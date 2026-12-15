@@ -8,12 +8,14 @@
  *    « Laisser le prix de la fiche » ;
  *  - vente à stock nul (vente forcée) : vérifier le stock et la commande.
  * Confirmation dans l'icône, aucune fenêtre ; messages dans la page. Onglet « Rapport » : tâches par caissière.
+ * 15/12 : onglet « Messages » (messages entre collègues, MessagesInternes.js), ouvert à tout utilisateur connecté ; sans
+ * le droit des tâches, seul cet onglet est montré. Ouverture ciblée (toasts, icônes de l'en-tête) : allerA(cible).
  */
 Ext.define('testextjs.view.commandemanagement.TachesInternes', {
     extend: 'Ext.tab.Panel',
     xtype: 'tachesinternes',
     title: 'Tâches en attente',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commandemanagement.MessagesInternes'],
 
     statics: {
         TYPES: {DECONDITIONNEMENT: 'Boîte ouverte', PRIX_MODIFIE: 'Prix modifié', VENTE_STOCK_NUL: 'Vente à stock nul'},
@@ -154,6 +156,11 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         ]
                     }]
             }, {
+                title: 'Messages', itemId: 'ongletMessages', xtype: 'messagesinternes',
+                listeners: {nonlus: function (m, n) {
+                        m.setTitle(n > 0 ? 'Messages (' + n + ')' : 'Messages');
+                    }}
+            }, {
                 title: 'Rapport', itemId: 'ongletRapport', layout: 'fit',
                 dockedItems: [{xtype: 'toolbar', dock: 'top', items: periode('r', 'btnRapport').concat([
                             {xtype: 'button', itemId: 'btnRapport', text: 'Rechercher', iconCls: 'fa fa-search',
@@ -175,13 +182,90 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                     }]
             }];
         me.callParent(arguments);
-        me.on('afterrender', me.recharger, me);
+        me.on('afterrender', me.demarrer, me);
         me.on('tabchange', function (p, onglet) {
             if (onglet.getItemId() === 'ongletRapport' && !me.rapportCharge) {
                 me.rapportCharge = true;
                 me.chargerRapport();
             }
         });
+    },
+
+    /**
+     * 15/12 : profil d'abord (droit des tâches, droit de voir tous les échanges) : sans le droit des tâches, seul
+     * l'onglet « Messages » est montré (et le bandeau dit « Messages ») ; puis la cible demandée (data, ou allerA).
+     */
+    demarrer: function () {
+        var me = this;
+        Ext.Ajax.request({url: '../api/v1/messages-internes/profil', method: 'GET',
+            callback: function (o, ok, rep) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                var p = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
+                if (p.success !== true) {
+                    me.recharger();
+                    return;
+                }
+                me.profil = p;
+                var messages = me.down('#ongletMessages');
+                if (!p.tachesDroit) {
+                    me.down('#ongletTaches').tab.hide();
+                    me.down('#ongletRapport').tab.hide();
+                    me.setActiveTab(messages);
+                    var app = window.testextjs && testextjs.app && testextjs.app.getController('App');
+                    var centre = app && app.getContentPanel ? app.getContentPanel() : null;
+                    if (centre && centre.items.getAt(0) === me) {
+                        centre.setTitle('Messages');
+                        document.title = document.title.split(' - ')[0] + ' - Messages';
+                    }
+                } else if (!(me.data && me.data.tacheId)) {
+                    me.recharger();
+                }
+                var cible = me.data || {};
+                messages.demarrer(p, cible.onglet === 'messages' ? cible : null);
+                me.allerA(cible, true);
+            }});
+    },
+
+    /** Cible : {onglet: 'messages', avec} (fil d'un collègue) ou {tacheId} (tâche en attente, sélectionnée). */
+    allerA: function (cible, auDemarrage) {
+        var me = this, messages = me.down('#ongletMessages');
+        cible = cible || {};
+        if (!me.profil) {
+            me.data = cible;
+            return;
+        }
+        if (cible.onglet === 'messages' || !me.profil.tachesDroit) {
+            me.setActiveTab(messages);
+            if (!auDemarrage) {
+                messages.rafraichir();
+                if (cible.avec) {
+                    messages.ouvrirFil(cible.avec);
+                }
+            }
+            return;
+        }
+        me.setActiveTab(me.down('#ongletTaches'));
+        if (cible.tacheId) {
+            me.down('#statut').setValue('EN_ATTENTE');
+            me.down('#type').setValue('');
+            me.down('#tDu').setValue(null);
+            me.down('#tAu').setValue(new Date());
+            var g = me.down('#grille'), s = g.getStore();
+            s.on('load', function () {
+                var r = s.findRecord('id', cible.tacheId, 0, false, true, true);
+                if (r) {
+                    g.getSelectionModel().select(r);
+                    g.getView().focusRow(r);
+                } else {
+                    me.dire('Cette tâche n\'est plus en attente.', true);
+                }
+            }, me, {single: true});
+            me.recharger();
+        } else if (!auDemarrage) {
+            me.recharger();
+        }
     },
 
     /** Message dans la page (jamais de fenêtre) ; erreur en rouge. */

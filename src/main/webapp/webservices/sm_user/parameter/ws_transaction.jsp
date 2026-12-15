@@ -68,6 +68,12 @@
             /* retour du 15/12 : longueur minimale des mots de passe, entier de 4 a 64 (memes regles que v1/app-params) */
             OTparameterManager.setMessage(commonparameter.PROCESS_FAILED);
             OTparameterManager.setDetailmessage(rest.service.impl.LongueurMotDePasse.refusParametre(str_VALUE));
+        } else if (request.getParameter("mode").toString().equals("update") && refusParametre == null && str_KEY != null
+                && rest.service.impl.messages.MessagesInternes.CLE_DUREE.equalsIgnoreCase(str_KEY.trim())
+                && rest.service.impl.messages.MessagesInternes.refusDuree(str_VALUE) != null) {
+            /* 15/12 : duree des toasts, entier de 0 a 600 secondes (memes regles que v1/app-params) */
+            OTparameterManager.setMessage(commonparameter.PROCESS_FAILED);
+            OTparameterManager.setDetailmessage(rest.service.impl.messages.MessagesInternes.refusDuree(str_VALUE));
         } else if (request.getParameter("mode").toString().equals("update") && refusParametre != null) {
             OTparameterManager.setMessage(commonparameter.PROCESS_FAILED);
             OTparameterManager.setDetailmessage(refusParametre);
