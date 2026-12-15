@@ -933,6 +933,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'activiteequipes',
     // menu « BFR » (ANALYSE DE GESTION, plan du 19/11)
     'bfr',
+    // menu « Reprise de l'historique » (ANALYSE DE GESTION, plan du 14/12, point 10 ; V8.6.5, droit P_SM_REPRISE_HISTORIQUE)
+    'reprisehistorique',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1127,6 +1129,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'activiteequipes',
     // menu « BFR » (plan du 19/11)
     'bfr',
+    // menu « Reprise de l'historique » (plan du 14/12, point 10)
+    'reprisehistorique',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)

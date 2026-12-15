@@ -799,6 +799,7 @@ Ext.application({
         'testextjs.view.caisseManager.GestionCaisseOnglets',
         'testextjs.view.activiteequipes.ActiviteEquipes',
         'testextjs.view.analyse.Bfr',
+        'testextjs.view.analyse.RepriseHistorique',
         'testextjs.view.notification.JournalMessages',
         'testextjs.view.vente.VentesEnCoursSaisie',
         'testextjs.view.vente.JournalSaisieVente',

@@ -200,6 +200,7 @@ window.PrestigeMetroIcones = {
     "confreremanager": "handshake", // Gestion des confrères
     "retrocessionmanager": "arrow-right-left", // Retrocession
     "pilotage": "gauge", // Pilotage de l'officine
+    "reprisehistorique": "history", // Reprise de l historique (plan du 14/12, point 10)
     "statfamilleartcl": "folder-tree", // Statistique famille
     "recap": "file-chart-column", // Rapport activité
     "compteExploitation": "calculator", // Compte d'exploitation
