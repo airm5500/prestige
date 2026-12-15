@@ -17,6 +17,11 @@ DELETE FROM maj_rapide_reserve_ligne WHERE maj_id = 990001;
 DELETE FROM maj_rapide_reserve WHERE id = 990001;
 SQL
 }
+# garde-fou (seconde contre-verification Codex) : la MAJ 990001 ne doit exister que si elle vient de ce test
+ETRANGERE=$(q "SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = 990001 AND IFNULL(lg_AJUSTEMENT_DETAIL_ID, '') NOT LIKE 'ZZAUDIT-V863%'")
+if [ "$(q "SELECT COUNT(*) FROM maj_rapide_reserve WHERE id = 990001")" != "0" ] && [ "$ETRANGERE" != "0" -o "$(q "SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = 990001")" = "0" ]; then
+  echo "FAIL  la MAJ 990001 existe deja et n'est pas un reste de ce test : rien n'est touche"; exit 1
+fi
 retirer
 $M <<SQL
 INSERT INTO maj_rapide_reserve (id, lg_EMPLACEMENT_ID, lg_USER_ID, statut, dt_CREATED, dt_UPDATED) VALUES (990001, '1', '$U', 'VALIDEE', NOW(), NOW());

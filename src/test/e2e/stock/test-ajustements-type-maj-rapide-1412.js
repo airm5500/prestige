@@ -118,10 +118,11 @@ const liste = (p) => p.evaluate((g) => {
     let corps = Buffer.from(rep0.b64, 'base64');
     /* poste de test : le dossier de sortie des editions vient de la configuration du poste (celui de domain1) ; sur un
        domaine secondaire la redirection repond 404 alors que le fichier est bien produit : on le lit sur le disque */
-    if (corps.slice(0, 5).toString() !== '%PDF-' && /\/data\/reports\/pdf\//.test(rep0.fin || '')) {
+    if (corps.slice(0, 5).toString() !== '%PDF-' && rep0.status === 404 && /\/data\/reports\/pdf\//.test(rep0.fin || '')) {
       const nom = decodeURIComponent(rep0.fin.split('/').pop());
       const dossiers = [process.env.DOSSIER_PDF_POSTE, 'D:/payara5/payara5/glassfish/domains/domain1/applications/prestige/data/reports/pdf'].filter(Boolean);
-      const trouve = dossiers.map((d) => path.join(d, nom)).find((x) => fs.existsSync(x));
+      /* fichier de ce nom produit dans les deux dernieres minutes seulement (seconde contre-verification Codex) */
+      const trouve = dossiers.map((d) => path.join(d, nom)).find((x) => fs.existsSync(x) && Date.now() - fs.statSync(x).mtimeMs < 120000);
       if (trouve) { corps = fs.readFileSync(trouve); rep0.status = 200; rep0.type = 'application/pdf (lu sur le disque)'; }
     }
     const rep = { status: () => rep0.status, headers: () => ({ 'content-type': rep0.type }) };

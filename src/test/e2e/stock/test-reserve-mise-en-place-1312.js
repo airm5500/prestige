@@ -384,6 +384,29 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('7. Rapport Excel = base, ligne par ligne (fiche R, principal, quantité reprise, réserve avant / après, total, statut)',
       rap.length === 4 && JSON.stringify(rap) === JSON.stringify(baseRap), JSON.stringify(rap) + ' / ' + JSON.stringify(baseRap));
 
+    /* contre-verification Codex (seconde relecture) : annulation de l'ajustement de la mise en place par le service du
+       bouton « Annuler cet ajustement » du menu Ajustements, avec le droit et un motif valable. Attendu : refus propre a
+       la MAJ rapide (code MAJ_RAPIDE), aucun stock ni ajustement modifie. */
+    const annulerParMenu = async () => {
+      const ajtMep = q(`SELECT lg_AJUSTEMENT_ID FROM maj_rapide_reserve WHERE id = ${mep}`);
+      const motif = q("SELECT id FROM t_motif_annulation_stock WHERE statut = 'enable' AND IFNULL(texte_libre, 0) = 0 ORDER BY id LIMIT 1");
+      const etatsAv = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
+      const nbAjt = q(`SELECT COUNT(*) FROM t_ajustement`);
+      const rep = await p.evaluate(async ([id, m]) => { const x = await fetch('../api/v1/annulation-stock/ajustement/' + encodeURIComponent(id),
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m, commentaire: 'essai' }) });
+        const t = await x.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* rien */ }
+        return { st: x.status, success: j.success, code: j.code || j.codeError || null, msg: String(j.msg || t).slice(0, 160) }; }, [ajtMep, motif]);
+      const bouges = TOUS.filter((id) => etat(id) !== etatsAv[id]);
+      return { ok: !!ajtMep && !!motif && rep.success === false && rep.code === 'MAJ_RAPIDE' && bouges.length === 0 && q(`SELECT COUNT(*) FROM t_ajustement`) === nbAjt,
+        detail: JSON.stringify({ ajtMep, motif, rep, bouges }) };
+    };
+
+    /* ---- 7 bis. fiches R encore actives (avant leur desactivation) ---- */
+    {
+      const r7 = await annulerParMenu();
+      ok('7 bis. Menu Ajustements, fiches R encore actives : l\'ajustement de la mise en place ne s\'annule pas (refus propre à la MAJ rapide, rien ne bouge)', r7.ok, r7.detail);
+    }
+
     /* ---- 8. desactivation, terminer ---- */
     /* 8a. R3 a encore 5 boites dans un autre magasin : sa desactivation est refusee, les 3 autres passent */
     const txtDes = await texteBouton('#mpDesactiver');
@@ -420,22 +443,10 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('8. Toujours un seul ajustement pour la mise en place : la 4e fiche validée plus tard s\'y ajoute (4 lignes)', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, false));
     ok('8. « Terminer » (question dans le bouton) : mise en place terminée', q(`SELECT statut FROM maj_rapide_reserve WHERE id = ${mep}`) === 'VALIDEE');
 
-    /* ---- 8 bis. l'ajustement de la mise en place ne s'annule pas par le menu Ajustements (contre-verification Codex) :
-       ce chemin inverserait les fiches R sans rendre les quantites aux reserves principales. Appel du service du
-       bouton « Annuler cet ajustement », avec le droit et un motif valable : refus, rien ne bouge. */
+    /* ---- 8 bis. meme refus apres la desactivation des fiches R ---- */
     {
-      const ajtMep = q(`SELECT lg_AJUSTEMENT_ID FROM maj_rapide_reserve WHERE id = ${mep}`);
-      const motif = q("SELECT id FROM t_motif_annulation_stock WHERE statut = 'enable' AND IFNULL(texte_libre, 0) = 0 ORDER BY id LIMIT 1");
-      const etats8 = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
-      const nbAjt = q(`SELECT COUNT(*) FROM t_ajustement`);
-      const rep8 = await p.evaluate(async ([id, m]) => { const x = await fetch('../api/v1/annulation-stock/ajustement/' + encodeURIComponent(id),
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m, commentaire: 'essai' }) });
-        const t = await x.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* rien */ }
-        return { st: x.status, success: j.success, code: j.code || j.codeError || null, msg: String(j.msg || t).slice(0, 160) }; }, [ajtMep, motif]);
-      const bouges = TOUS.filter((id) => etat(id) !== etats8[id]);
-      ok('8 bis. Menu Ajustements : l\'ajustement de la mise en place ne s\'annule pas par ce chemin (refus, aucun stock ni ajustement modifié)',
-        !!ajtMep && !!motif && rep8.success === false && bouges.length === 0 && q(`SELECT COUNT(*) FROM t_ajustement`) === nbAjt,
-        JSON.stringify({ ajtMep, motif, rep8, bouges }));
+      const r8 = await annulerParMenu();
+      ok('8 bis. Menu Ajustements, après désactivation : refus propre à la MAJ rapide, rien ne bouge', r8.ok, r8.detail);
     }
 
     /* ---- 9. annulation depuis la liste ---- */
