@@ -297,13 +297,62 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         // Nombre de produits par suggestion : une seule requete pour toute la page, et non une par
         // ligne, pour ne pas alourdir l'affichage de la liste.
         java.util.Map<String, Integer> compteurs = compterLignes(page);
+        java.util.Map<String, JSONObject> bons = bonsDesSuggestions(page);
 
         JSONArray results = new JSONArray();
         for (TSuggestionReserve s : page) {
             Integer nb = compteurs.get(s.getLgSUGGESTIONRESERVEID());
-            results.put(enteteJson(s).put("nb_produits", nb == null ? 0 : nb));
+            JSONObject e = enteteJson(s).put("nb_produits", nb == null ? 0 : nb);
+            JSONObject bl = s.getLgBONLIVRAISONID() == null ? null : bons.get(s.getLgBONLIVRAISONID());
+            if (bl != null) {
+                // date et heure d'entree, operateur : ceux de la suggestion, creee par l'entree en stock elle-meme
+                e.put("bl", new JSONObject(bl.toString()).put("dt_ENTREE", dateTexte(s.getDtCREATED()))
+                        .put("str_OPERATEUR", nomUtilisateur(s.getLgUSERCREATEURID())));
+            }
+            results.put(e);
         }
         return new JSONObject().put("total", total).put("results", results);
+    }
+
+    /**
+     * Plan du 15/12, point 7 : BL des suggestions creees par une entree en stock (numero, grossiste, date du BL,
+     * montants HT, TVA, TTC), en une requete pour toute la page. Un BL retire depuis n'est pas rendu : pas d'icone.
+     */
+    private java.util.Map<String, JSONObject> bonsDesSuggestions(List<TSuggestionReserve> page) {
+        java.util.Map<String, JSONObject> out = new java.util.HashMap<>();
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (TSuggestionReserve s : page) {
+            if (s.getLgBONLIVRAISONID() != null && !s.getLgBONLIVRAISONID().trim().isEmpty()) {
+                ids.add(s.getLgBONLIVRAISONID());
+            }
+        }
+        if (ids.isEmpty()) {
+            return out;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> lignes = em.createQuery("SELECT b.lgBONLIVRAISONID, b.strREFLIVRAISON, g.strLIBELLE,"
+                    + " b.dtDATELIVRAISON, b.intMHT, b.intTVA, b.intHTTC FROM TBonLivraison b LEFT JOIN b.lgORDERID o"
+                    + " LEFT JOIN o.lgGROSSISTEID g WHERE b.lgBONLIVRAISONID IN :ids")
+                    .setParameter("ids", new ArrayList<>(ids)).getResultList();
+            for (Object[] l : lignes) {
+                out.put(String.valueOf(l[0]), new JSONObject().put("lg_BON_LIVRAISON_ID", String.valueOf(l[0]))
+                        .put("str_REF_LIVRAISON", texte((String) l[1])).put("str_GROSSISTE", texte((String) l[2]))
+                        .put("dt_DATE_LIVRAISON",
+                                l[3] instanceof Date ? new SimpleDateFormat("dd/MM/yyyy").format((Date) l[3]) : "")
+                        .put("int_MHT", montantBl(l[4])).put("int_TVA", montantBl(l[5]))
+                        .put("int_HTTC", montantBl(l[6])));
+            }
+        } catch (Exception e) {
+            // l'icone du BL est une aide : la liste s'affiche sans elle plutot que d'echouer
+            LOG.log(Level.WARNING, "BL des suggestions non lus", e);
+            out.clear();
+        }
+        return out;
+    }
+
+    private static long montantBl(Object v) {
+        return v instanceof Number ? ((Number) v).longValue() : 0L;
     }
 
     /** Statuts d'une suggestion qui reste a traiter. */
@@ -1827,12 +1876,13 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon) {
+    public List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon,
+            String bonId) {
         List<String> creees = new ArrayList<>();
         if (familleIds == null || familleIds.isEmpty()) {
             return creees;
         }
-        SuggestionsDuBon bon = new SuggestionsDuBon(numeroBon);
+        SuggestionsDuBon bon = new SuggestionsDuBon(numeroBon, bonId);
         for (String familleId : familleIds) {
             try {
                 evaluerUnProduit(user, familleId, bon);
@@ -1850,10 +1900,13 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     /** Suggestions ouvertes pour un bon pendant son evaluation, une par sens, creees a la premiere ligne. */
     private static final class SuggestionsDuBon {
         final String numero;
+        /** plan du 15/12, point 7 : identifiant du BL, pose sur la suggestion creee (icone du BL dans la liste) */
+        final String bonId;
         final java.util.Map<String, TSuggestionReserve> parCategorie = new java.util.LinkedHashMap<>();
 
-        SuggestionsDuBon(String numero) {
+        SuggestionsDuBon(String numero, String bonId) {
             this.numero = numero == null || numero.trim().isEmpty() ? "?" : numero.trim();
+            this.bonId = bonId == null || bonId.trim().isEmpty() ? null : bonId.trim();
         }
     }
 
@@ -2054,6 +2107,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null) {
             s = ouvrirSuggestionAuto(user, categorie);
             s.setStrCOMMENTAIRE(TSuggestionReserve.COMMENTAIRE_BON + bon.numero);
+            s.setLgBONLIVRAISONID(bon.bonId);
             bon.parCategorie.put(categorie, s);
         }
         int reprises = em.createNativeQuery("UPDATE t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"

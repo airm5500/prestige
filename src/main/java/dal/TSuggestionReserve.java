@@ -81,6 +81,13 @@ public class TSuggestionReserve implements Serializable {
     @Column(name = "str_COMMENTAIRE", length = 500)
     private String strCOMMENTAIRE;
 
+    /*
+     * Plan du 15/12, point 7 : BL dont l'entree en stock a cree la suggestion (V8.6.9), lu par la liste pour l'icone du
+     * BL. Vide pour les autres suggestions.
+     */
+    @Column(name = "lg_BON_LIVRAISON_ID", length = 40)
+    private String lgBONLIVRAISONID;
+
     @JoinColumn(name = "motif_id", referencedColumnName = "id")
     @ManyToOne
     private MotifSuggestionReserve motif;
@@ -345,5 +352,13 @@ public class TSuggestionReserve implements Serializable {
     @Override
     public String toString() {
         return "dal.TSuggestionReserve[ lgSUGGESTIONRESERVEID=" + lgSUGGESTIONRESERVEID + " ]";
+    }
+
+    public String getLgBONLIVRAISONID() {
+        return lgBONLIVRAISONID;
+    }
+
+    public void setLgBONLIVRAISONID(String lgBONLIVRAISONID) {
+        this.lgBONLIVRAISONID = lgBONLIVRAISONID;
     }
 }
