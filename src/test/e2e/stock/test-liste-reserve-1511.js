@@ -153,7 +153,9 @@ const base = () => Object.fromEntries(q(`SELECT f.lg_FAMILLE_ID, CONCAT_WS('|', 
     /* saisies a la main : P2 seuil 3, P3 capacite 4 / seuil 2, P6 capacite 8 */
     const saisirCellule = async (k, col, valeur) => {
       const td = lignesLR().filter({ hasText: 'ZZLR' + k }).first().locator('td').nth(col);
-      await td.click();
+      /* plan du 15/12, point 1 : apres Entree dans la capacite, l'editeur du seuil s'ouvre et recouvre la cellule ;
+       le clic tombe dans l'editeur, comme celui d'un utilisateur (force : pas d'attente d'une cellule decouverte) */
+    await td.click({ force: true });
       await p.waitForTimeout(250);
       await p.keyboard.press('Control+A');
       await p.keyboard.type(String(valeur));

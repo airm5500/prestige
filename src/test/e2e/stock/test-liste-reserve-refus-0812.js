@@ -102,7 +102,9 @@ const refusBase = () => (tableExiste() ? Object.fromEntries(q(`SELECT lg_FAMILLE
   const vueLR = async () => p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe').getView().getEl().id);
   const saisirCellule = async (k, col, valeur) => {
     const td = p.locator('#' + await vueLR() + ' .x-grid-row').filter({ hasText: 'ZZLRF' + k }).first().locator('td').nth(col);
-    await td.click();
+    /* plan du 15/12, point 1 : apres Entree dans la capacite, l'editeur du seuil s'ouvre et recouvre la cellule ;
+       le clic tombe dans l'editeur, comme celui d'un utilisateur (force : pas d'attente d'une cellule decouverte) */
+    await td.click({ force: true });
     await p.waitForTimeout(250);
     await p.keyboard.press('Control+A');
     await p.keyboard.type(String(valeur));
