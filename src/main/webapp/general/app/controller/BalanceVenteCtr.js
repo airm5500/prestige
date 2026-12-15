@@ -212,7 +212,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             panneau.update('<div style="padding:10px;color:#7f8c8d;">Aucune vente sur la p&eacute;riode.</div>');
             return;
         }
-        panneau.update({lignes: brut.data || [], resume: brut.metaData || {}, v: ventilation});
+        panneau.update({lignes: panneau.up('balancesalecahs').lignesTableau(brut.data || [], brut.metaData || {}), resume: brut.metaData || {}, v: ventilation});
     },
 
     surChangementOnglet: function (onglets, nouvel) {

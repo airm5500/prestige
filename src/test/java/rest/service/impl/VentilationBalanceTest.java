@@ -18,6 +18,51 @@ import util.DateConverter;
  */
 public class VentilationBalanceTest {
 
+    /**
+     * Retour du 15/12 : des parts arrondies une a une donnaient 101 % (ou 100,1 %) au total, « pas presentable ». Quand
+     * toutes les parts sont positives, la derniere est le complement a 100.
+     */
+    @Test
+    public void lesPartsFontCent() {
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] { 51, 49 },
+                BalanceServiceImpl.pourcentages(101, 99), "51 + 50 avant la correction");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] { 67, 33 },
+                BalanceServiceImpl.pourcentages(2, 1));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] { 0, 0 }, BalanceServiceImpl.pourcentages(0, 0),
+                "chiffre d'affaires nul : pas de division par zero");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] { 100, 0 },
+                BalanceServiceImpl.pourcentages(500, 0));
+        // journee d'annulations : parts signees, laissees telles quelles
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new long[] { 150, -50 },
+                BalanceServiceImpl.pourcentages(300, -100));
+
+        SummaryDTO resume = new SummaryDTO();
+        resume.setMontantNet(2000);
+        BalanceDTO vo = ligne(Constant.VENTE_ASSURANCE, 1333, 1333);
+        vo.setMontantTp(667);
+        JSONObject v = VentilationBalance.construire(List.of(ligne(Constant.VENTE_COMPTANT, 667, 667), vo), resume,
+                null, null);
+        long ventes = Math.round(10 * (v.getJSONObject("comptant").getDouble("partVentes")
+                + v.getJSONObject("credit").getDouble("partVentes")));
+        long montants = Math.round(10 * (v.getJSONObject("comptant").getDouble("partMontant")
+                + v.getJSONObject("credit").getDouble("partMontant")
+                + v.getJSONObject("partClientCredit").getDouble("partMontant")));
+        assertEquals(1000, ventes, "parts des ventes : 33,4 + 66,7 = 100,1 avant la correction");
+        assertEquals(1000, montants, "parts du chiffre d'affaires : 33,4 + 33,4 + 33,3 = 100,1 avant la correction");
+        // relecture du 15/12 : sans vente au comptant, le reliquat ne doit pas donner une part negative
+        resume.setMontantNet(10000);
+        BalanceDTO tout = ligne(Constant.VENTE_ASSURANCE, 4, 10000);
+        tout.setMontantTp(5005);
+        JSONObject w = VentilationBalance.construire(List.of(ligne(Constant.VENTE_COMPTANT, 0, 0), tout), resume, null,
+                null);
+        double c = w.getJSONObject("comptant").getDouble("partMontant");
+        double o = w.getJSONObject("credit").getDouble("partMontant");
+        double k = w.getJSONObject("partClientCredit").getDouble("partMontant");
+        assertEquals(0.0, c, 0.001, "aucune vente au comptant : 0 %, jamais -0,1 %");
+        assertEquals(1000, Math.round(10 * (c + o + k)), "50,1 + 50,0 = 100,1 avant la correction");
+        assertTrue(o >= 0 && k >= 0, o + " / " + k);
+    }
+
     private static BalanceDTO ligne(String type, long ventes, long net) {
         BalanceDTO b = new BalanceDTO();
         b.setTypeVente(type);
