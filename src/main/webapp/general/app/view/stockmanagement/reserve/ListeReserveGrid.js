@@ -26,6 +26,30 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
     cls: 'lr-grille',
 
     statics: {
+        /* plan du 15/12, point 1 : texte preselectionne a l'arrivee du curseur (clavier ou clic), sans jamais avaler une
+           frappe : la selection (differee, Chrome) n'a lieu que si rien n'a ete tape depuis ; un clic dans le champ deja
+           actif reselectionne tout tant que la valeur n'a pas change. */
+        preselection: function (f, valeurDepart) {
+            var selectionner = function () {
+                if (!f.isDestroyed && f.inputEl && document.activeElement === f.inputEl.dom) {
+                    f.inputEl.dom.select();
+                }
+            };
+            f.on('focus', function () {
+                var v = f.getRawValue();
+                Ext.defer(function () {
+                    if (f.getRawValue() === v) {
+                        selectionner();
+                    }
+                }, 1);
+            });
+            f.inputEl.on('mouseup', function (ev) {
+                if (f.getRawValue() === valeurDepart(f)) {
+                    ev.preventDefault();
+                    selectionner();
+                }
+            });
+        },
         /* meme regle que rest.service.impl.reserve.RegleListeReserve */
         capacite: function (vmj, jours) {
             if (vmj === null || vmj === undefined || !(vmj > 0) || !(jours > 0)) {
@@ -123,11 +147,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         me.dockedItems = [{
                 xtype: 'toolbar', dock: 'top', itemId: 'lrFiltres', items: [
                     {xtype: 'textfield', itemId: 'lrRecherche', emptyText: 'CIP, désignation… (Entrée)', width: 230, enableKeyEvents: true,
-                        selectOnFocus: true,
                         listeners: {specialkey: function (f, e) {
                                 if (e.getKey() === e.ENTER) {
                                     me.chercher(true);
                                 }
+                            },
+                            focus: function (f) {
+                                f.valeurArrivee = f.getRawValue();
+                            },
+                            render: function (f) {
+                                testextjs.view.stockmanagement.reserve.ListeReserveGrid.preselection(f, function () {
+                                    return f.valeurArrivee;
+                                });
                             }}},
                     combo('lrZone', '../api/v1/common/rayons', 'Emplacement'),
                     combo('lrFamille', '../api/v1/common/famillearticles', 'Famille'),
@@ -273,12 +304,20 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                         e.value = l[e.field] === undefined ? null : l[e.field];
                         me.valeurDebut = e.value;
                         me.suiteClavier = null;
+                        /* seul un clic fait PENDANT la saisie la termine (voir garderChampClique) */
+                        me.dernierClic = null;
                         return true;
                     },
                     edit: function (ed, e) {
-                        var suite = me.suiteClavier;
+                        var suite = me.suiteClavier, rec = me.editionClavier;
                         me.suiteClavier = null;
-                        me.editionClavier = null;
+                        /* retire apres coup : Tab ouvre la cellule suivante pendant cet evenement, elle doit rester
+                           editable pour un produit hors reserve */
+                        Ext.defer(function () {
+                            if (me.editionClavier === rec) {
+                                me.editionClavier = null;
+                            }
+                        }, 1);
                         me.saisie(e.record, e.field, e.value, me.valeurDebut);
                         if (suite === 'capacite') {
                             me.editerClavier(e.record, 'seuilMini');
@@ -295,7 +334,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                 }})];
         /* editeur de cellule : texte preselectionne ; Entree enchaine sur le champ suivant (voir edit) */
         var editeur = function (champ) {
-            return {xtype: 'numberfield', minValue: 0, allowDecimals: false, selectOnFocus: true,
+            return {xtype: 'numberfield', minValue: 0, allowDecimals: false,
                 listeners: {specialkey: function (f, e) {
                         if (e.getKey() === e.ENTER) {
                             me.suiteClavier = champ;
@@ -304,12 +343,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                     /* clic dans un editeur deja ouvert (le seuil ouvert apres Entree) : le navigateur y poserait le
                        curseur et la frappe completerait la valeur ; tant que rien n'est tape, le clic reselectionne tout */
                     render: function (f) {
-                        f.inputEl.on('mouseup', function (ev) {
-                            var depart = me.valeurDebut === null || me.valeurDebut === undefined ? '' : String(me.valeurDebut);
-                            if (f.getRawValue() === depart) {
-                                ev.preventDefault();
-                                f.inputEl.dom.select();
-                            }
+                        testextjs.view.stockmanagement.reserve.ListeReserveGrid.preselection(f, function () {
+                            return me.valeurDebut === null || me.valeurDebut === undefined ? '' : String(me.valeurDebut);
                         });
                     }}};
         };
@@ -609,13 +644,26 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         rec.reject();
         if (!c) {
             c = me.nouveau(rec.data);
-            c.enReserve = true;
-            c.capacite = rec.get('capacite');
-            c.seuilMini = rec.get('seuilMini');
-            me.changements[id] = c;
+            c.enReserve = false;
+        }
+        /* plan du 15/12, point 1 (relecture) : taper une valeur coche le produit, comme la case : valeurs de la regle
+           VMJ proposees d'abord (un produit en attente de retrait est recoche) */
+        if (!c.enReserve) {
+            var n = me.nouveau(rec.data);
+            n.enReserve = true;
+            n.capacite = rec.get('capacite');
+            n.seuilMini = rec.get('seuilMini');
+            if (!n.base.enReserve) {
+                me.proposer(n);
+            }
+            c = me.changements[id] = n;
         }
         c.manuel[champ] = true;
         c[champ] = valeur === null || valeur === '' ? null : valeur;
+        /* produit nouvellement coche : le seuil non saisi suit la capacite tapee (meme regle que « recalculer ») */
+        if (champ === 'capacite' && !c.base.enReserve && c.propose && !c.manuel.seuilMini) {
+            c.seuilMini = testextjs.view.stockmanagement.reserve.ListeReserveGrid.seuil(c.capacite, me.regleSeuil);
+        }
         if (c.enReserve === c.base.enReserve && c.capacite === c.base.capacite && c.seuilMini === c.base.seuilMini) {
             delete me.changements[id];
         }
@@ -704,7 +752,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
     },
 
     enregistrer: function (b) {
-        var me = this, n = me.bilan();
+        var me = this, pl = me.getPlugin('lrEdition');
+        /* Ctrl + S pendant une saisie de cellule : la valeur tapee (sans Entree) compte */
+        if (pl && pl.editing) {
+            pl.completeEdit();
+        }
+        var n = me.bilan();
         if (!n.total) {
             return;
         }

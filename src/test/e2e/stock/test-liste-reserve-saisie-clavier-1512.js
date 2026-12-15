@@ -11,13 +11,15 @@
  *     dans le seuil, « 3 » sélectionné ; frappe 6 + Entrée : curseur dans la recherche, « ZZLRS1 » sélectionné ;
  *  2. la frappe ZZLRS2 remplace la recherche ; P2 (hors réserve) : 4 puis 2 → P2 coché « Nouveau » ;
  *  3. ZZLRS3 puis Entrée, Entrée, Entrée sans rien taper : aucun changement pour P3 ;
- *  4. ZZLRS4 (hors réserve) puis Entrée, Entrée, Entrée sans rien taper : P4 n'est pas coché ;
+ *  4. ZZLRS4 (hors réserve) puis Tab, Entrée sans rien taper : Tab ouvre son seuil, P4 n'est pas coché ;
+ *     4 bis. capacité 5 tapée : P4 coché, le seuil proposé suit la règle VMJ (⅔ de 5 = 4) ;
+ *     4 ter. P3 décoché (à retirer), puis 13 / 6 tapés : il est recoché ;
  *  5. clic dans la capacité de P1 (souris) : « 15 » sélectionné, la frappe 16 remplace (pas 1516) ; puis clic dans le
  *     seuil ouvert après Entrée : « 6 » reste sélectionné, la frappe 7 remplace ;
  *  6. clic dans la recherche pendant la saisie du seuil : le curseur y reste (avant : ExtJS le rendait à la grille et
  *     Ctrl + A cochait toute la page) ; recherche sans résultat : le curseur reste dans la recherche, texte sélectionné ;
- *  7. Enregistrer (confirmé dans le bouton) : bilan en base exact (P1 16 / 7, P2 en réserve 4 / 2, P3 et P4 intacts,
- *     aucun autre produit modifié) ; rapprochement écran rechargé = base ; aucune erreur JavaScript.
+ *  7. Ctrl + S deux fois pendant une saisie (17 tapé sans Entrée) : la valeur tapée compte ; bilan en base exact
+ *     (P1 17 / 7, P2 4 / 2, P3 13 / 6, P4 5 / 4, aucun autre produit modifié, contrôle ligne par ligne) ; rapprochement écran rechargé = base ; aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/stock/test-liste-reserve-saisie-clavier-1512.js
  */
 const C = require('../audits/commun');
@@ -44,7 +46,8 @@ function retirer() {
 const base = () => Object.fromEntries(q(`SELECT f.lg_FAMILLE_ID, CONCAT_WS('|', COALESCE(f.bool_RESERVE, 0), IFNULL(f.int_SEUIL_RESERVE, 'N'), IFNULL(f.int_SEUIL_MINI_RAYON, 'N'),`
   + ` (SELECT COUNT(*) FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2' AND t.lg_EMPLACEMENT_ID = '${EMPL}'))`
   + ` FROM t_famille f WHERE f.lg_FAMILLE_ID IN (${IDS})`).split('\n').filter(Boolean).map((l) => l.replace(/\r/g, '').split('\t')));
-const autres = () => q(`SELECT CONCAT(COUNT(*), '|', SUM(COALESCE(bool_RESERVE, 0)), '|', SUM(COALESCE(int_SEUIL_RESERVE, 0)), '|', SUM(COALESCE(int_SEUIL_MINI_RAYON, 0))) FROM t_famille WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
+/* autres produits : somme de controle ligne par ligne (deux changements ne se compensent pas) */
+const autres = () => q(`SELECT CONCAT(COUNT(*), '|', BIT_XOR(CRC32(CONCAT_WS('|', lg_FAMILLE_ID, COALESCE(bool_RESERVE, 0), IFNULL(int_SEUIL_RESERVE, 'N'), IFNULL(int_SEUIL_MINI_RAYON, 'N'))))) FROM t_famille WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
 
 (async () => {
   retirer();
@@ -175,26 +178,64 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), '|', SUM(COALESCE(bool_RESERVE, 
     ok('3. P3 : aucun changement (« Déjà en réserve »), le bandeau compte 2 changements', L.length === 1 && /Déjà en réserve/.test(L[0].etat) && /2 changement/.test(await bandeau()),
       JSON.stringify(L) + ' ' + await bandeau());
 
-    /* ---- 4. P4 hors reserve : Entree sans frappe ne le coche pas ---- */
+    /* ---- 4. P4 hors reserve : Tab puis Entree sans frappe ne le coche pas ---- */
     await chercher('ZZLRS4');
     f = await attendreFocus('capacite:ZZLRS4');
     const f4 = f;
-    await taper('');
-    await attendreFocus('seuilMini:ZZLRS4');
+    await p.keyboard.press('Tab');
+    const f4b = await attendreFocus('seuilMini:ZZLRS4');
+    ok('4. P4 hors réserve : Tab depuis la capacité ouvre son seuil', f4b.ou === 'seuilMini:ZZLRS4', decrire(f4b));
     await taper('');
     f = await attendreFocus('recherche');
     L = await lignes();
-    ok('4. P4 hors réserve : Entrée sans frappe ne le coche pas, retour à la recherche', f4.ou === 'capacite:ZZLRS4' && f.ou === 'recherche' && L.length === 1 && L[0].coche === '☐'
+    ok('4. P4 hors réserve : sans frappe il n\'est pas coché, retour à la recherche', f4.ou === 'capacite:ZZLRS4' && f.ou === 'recherche' && L.length === 1 && L[0].coche === '☐'
       && /2 changement/.test(await bandeau()), decrire(f4) + decrire(f) + JSON.stringify(L));
+
+    /* ---- 4 bis. P4 (VMJ 2) : la capacite tapee le coche, le seuil propose suit la regle (⅔ de 5 = 4) ---- */
+    await chercher('ZZLRS4');
+    await attendreFocus('capacite:ZZLRS4');
+    await taper('5');
+    f = await attendreFocus('seuilMini:ZZLRS4');
+    ok('4 bis. P4 : capacité 5 tapée, le seuil propose « 4 » (règle ⅔), présélectionné', f.ou === 'seuilMini:ZZLRS4' && f.valeur === '4' && toutSelectionne(f), decrire(f));
+    await taper('');
+    f = await attendreFocus('recherche');
+    L = await lignes();
+    ok('4 bis. P4 : coché « Nouveau » à 5 / 4, 3 changements', f.ou === 'recherche' && L.length === 1 && L[0].coche === '☑' && /^5/.test(L[0].cap) && /4/.test(L[0].seuil)
+      && /Nouveau/.test(L[0].etat) && /3 changement/.test(await bandeau()), JSON.stringify(L) + ' ' + await bandeau());
+
+    /* ---- 4 ter. P3 decoche (en attente de retrait), puis capacite et seuil tapes : il est recoche ---- */
+    await chercher('ZZLRS3');
+    await attendreFocus('capacite:ZZLRS3');
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(200);
+    const vue3 = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe').getView().getEl().id);
+    await p.locator('#' + vue3 + ' .x-grid-row').filter({ hasText: 'ZZLRS3' }).first().locator('.lr-case').click();
+    await p.waitForTimeout(200);
+    L = await lignes();
+    ok('4 ter. P3 décoché : « À retirer »', L.length === 1 && L[0].coche === '☐' && /retirer/.test(L[0].etat), JSON.stringify(L));
+    await V.cliquer(p, G + ' #lrRecherche');
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Control+A');
+    await chercher('ZZLRS3');
+    f = await attendreFocus('capacite:ZZLRS3');
+    await taper('13');
+    await attendreFocus('seuilMini:ZZLRS3');
+    await taper('6');
+    f = await attendreFocus('recherche');
+    L = await lignes();
+    ok('4 ter. P3 : 13 / 6 tapés, il est recoché (« Réglage modifié »), 4 changements', f.ou === 'recherche' && L.length === 1 && L[0].coche === '☑' && /^13/.test(L[0].cap)
+      && /^6/.test(L[0].seuil) && /Réglage modifié/.test(L[0].etat) && /4 changement/.test(await bandeau()), JSON.stringify(L) + ' ' + await bandeau());
 
     /* ---- 5. a la souris : clic dans la capacite de P1, la frappe remplace ---- */
     await chercher('ZZLRS');
     L = await lignes();
     ok('5. Recherche « ZZLRS » : les 4 produits', L.length === 4, JSON.stringify(L));
     /* l'editeur ouvert sur la capacite du premier produit recouvre la cellule : Echap le ferme sans rien changer */
+    await attendreFocus('capacite:ZZLRS1');
     await p.keyboard.press('Escape');
     await p.waitForTimeout(200);
-    ok('5. Échap ferme l\'éditeur ouvert sans rien changer (2 changements)', /2 changement/.test(await bandeau()), await bandeau());
+    const ouvert = await p.evaluate(() => !!Ext.getCmp('reservemanagerID').down('#ongletListe').getPlugin('lrEdition').getActiveEditor());
+    ok('5. Échap ferme l\'éditeur ouvert sur P1 sans rien changer (4 changements)', !ouvert && /4 changement/.test(await bandeau()), ouvert + ' ' + await bandeau());
     const vue = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe').getView().getEl().id);
     const iCap = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe').columns.findIndex((c) => c.dataIndex === 'capacite'));
     await p.locator('#' + vue + ' .x-grid-row').filter({ hasText: 'ZZLRS1' }).first().locator('td').nth(iCap).click();
@@ -227,18 +268,23 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), '|', SUM(COALESCE(bool_RESERVE, 
     f = await attendreFocus('recherche');
     ok('6. Recherche sans résultat : le curseur reste dans la recherche, texte présélectionné', f.ou === 'recherche' && f.valeur === 'ZZLRSAUCUN' && toutSelectionne(f), decrire(f));
 
-    /* ---- 7. enregistrement, bilan, rapprochement ---- */
-    await V.cliquer(p, G + ' #lrEnregistrer');
+    /* ---- 7. Ctrl + S pendant une saisie (17 tape dans la capacite de P1, sans Entree), bilan, rapprochement ---- */
+    await chercher('ZZLRS1');
+    await attendreFocus('capacite:ZZLRS1');
+    await p.keyboard.type('17', { delay: 20 });
+    await p.keyboard.press('Control+S');
     await p.waitForTimeout(600);
-    await V.cliquer(p, G + ' #lrEnregistrer');
-    await p.waitForFunction(() => /refus|enregistré|Échec/.test(Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText()), null, { timeout: 30000 });
+    await p.keyboard.press('Control+S');
+    await p.waitForFunction(() => /refus|enregistré|Échec/.test(Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText()), null, { timeout: 30000 }).catch(() => null);
     const t = await bandeau();
-    ok('7. Enregistrer : 2 produits enregistrés, aucun refus', /2 produit\(s\) enregistré\(s\)$/.test(t), t);
+    ok('7. Ctrl + S (deux fois) : 4 produits enregistrés, aucun refus', /4 produit\(s\) enregistré\(s\)$/.test(t), t);
     const apres = base();
     const attendu = { ...avant };
-    attendu[ID(1)] = '1|16|7|1';
+    attendu[ID(1)] = '1|17|7|1';
     attendu[ID(2)] = '1|4|2|1';
-    ok('7. Bilan en base : P1 16 / 7, P2 en réserve 4 / 2, P3 et P4 intacts', JSON.stringify(apres) === JSON.stringify(attendu), JSON.stringify(apres));
+    attendu[ID(3)] = '1|13|6|1';
+    attendu[ID(4)] = '1|5|4|1';
+    ok('7. Bilan en base : P1 17 / 7 (valeur tapée avant Ctrl + S), P2 4 / 2, P3 13 / 6, P4 5 / 4', JSON.stringify(apres) === JSON.stringify(attendu), JSON.stringify(apres));
     ok('7. Bilan : aucun autre produit modifié', autres() === autresAvant);
     await p.reload();
     await ouvrir();
