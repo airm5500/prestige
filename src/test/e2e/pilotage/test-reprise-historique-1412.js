@@ -61,7 +61,15 @@ async function saisirMois(p, c) {
   await vues.choisir(p, 'reprisehistorique #annee', String(Number(c.mois.slice(0, 4))));
   await vues.choisir(p, 'reprisehistorique #mois', LIBELLES[Number(c.mois.slice(5, 7)) - 1]);
   for (const [champ, v] of [['caTtc', c.caTtc], ['achatsTtc', c.achatsTtc], ['caHt', c.caHt], ['nbVentes', c.nbVentes]]) {
-    await vues.saisir(p, 'reprisehistorique #' + champ, v === null || v === undefined ? '' : String(v));
+    if (v === null || v === undefined) {
+      /* champ laisse vide : effacer ce qu'il contient, comme l'utilisateur */
+      await vues.cliquer(p, 'reprisehistorique #' + champ);
+      await p.keyboard.press('Control+A');
+      await p.keyboard.press('Delete');
+      await p.keyboard.press('Tab');
+    } else {
+      await vues.saisir(p, 'reprisehistorique #' + champ, String(v));
+    }
   }
 }
 /* Enregistrer : premier clic arme le bouton (« Confirmer ? »), second clic enregistre ; reponse du serveur attendue */
@@ -111,6 +119,8 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
       const r = await enregistrer(p);
       if (r.corps && r.corps.success) { ecrits.add(c.mois); }
       ok(`2. ${c.mois} : confirmation dans le bouton, puis enregistré`, /Confirmer/i.test(r.arme) && r.corps && r.corps.success === true, r.arme + ' | ' + JSON.stringify(r.corps));
+      const restes = await p.evaluate(() => ['caTtc', 'achatsTtc', 'caHt', 'nbVentes'].map((id) => Ext.ComponentQuery.query('reprisehistorique #' + id)[0].getRawValue()).join(''));
+      ok(`2. ${c.mois} : après l'enregistrement, les montants sont vidés (rien ne se reporte au mois suivant)`, restes === '', restes);
     }
 
     /* 3. rapprochement : saisie = grille = base */
@@ -163,8 +173,8 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
     const c0 = CAS[0], an0 = Number(c0.mois.slice(0, 4)), t0 = trimestre(c0.mois);
     const texteCellule = await p.evaluate(([an, t]) => { const gr = Ext.ComponentQuery.query('pilotage #detail-achatsventes')[0];
       const col = gr.headerCt.getGridColumns().filter((x) => x.dataIndex === 'an' + an + '_ca')[0]; const n = gr.getView().getCell(gr.getStore().getAt(t), col);
-      return n ? n.dom.textContent : ''; }, [an0, t0]);
-    const enChiffres = Number(String(texteCellule).split(/[a-zA-Z%]/)[0].replace(/\D/g, ''));
+      return n ? n.dom.querySelector('b').textContent + ' | ' + n.dom.textContent : ''; }, [an0, t0]);
+    const enChiffres = Number(String(texteCellule).split('|')[0].replace(/\D/g, ''));
     ok(`3. Écran du pilotage : cellule ${an0} T${t0 + 1} = pilotage serveur, mention « repris »`, enChiffres === cellule(apres, an0, t0, 'ca') && /repris/i.test(texteCellule), texteCellule);
     const texteBasc = await p.evaluate(([an, t]) => { const gr = Ext.ComponentQuery.query('pilotage #detail-achatsventes')[0];
       const col = gr.headerCt.getGridColumns().filter((x) => x.dataIndex === 'an' + an + '_ca')[0]; const n = gr.getView().getCell(gr.getStore().getAt(t), col);
@@ -211,7 +221,7 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
 
     /* 7. retrait d'un mois : confirmation dans l'icone */
     const c2 = CAS[2], an2 = Number(c2.mois.slice(0, 4)), t2 = trimestre(c2.mois);
-    const sel = await p.evaluate((m) => { const gr = Ext.ComponentQuery.query('reprisehistorique #grille')[0]; const r = gr.getStore().findRecord('mois', m); const n = gr.getView().getNode(r); const i = n.querySelector('.reprise-retirer'); return i ? '#' + n.id + ' .reprise-retirer' : null; }, c2.mois);
+    const sel = await p.evaluate((m) => { const gr = Ext.ComponentQuery.query('reprisehistorique #grille')[0]; const r = gr.getStore().findRecord('mois', m); const n = gr.getView().getNode(r); const i = n.querySelector('img[data-qtip="Retirer ce mois"]'); return i ? '#' + n.id + ' img[data-qtip="Retirer ce mois"]' : null; }, c2.mois);
     ok('7. Icône « Retirer » sur la ligne', !!sel);
     if (sel) {
       await p.click(sel);
@@ -249,7 +259,14 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
     ok('Déroulé sans exception', false, e.stack || String(e));
   } finally {
     droit.remettre();
-    if (sess) { await sess.b.close().catch(() => {}); }
+    /* retrait par la route de l'ecran : le serveur oublie aussi ses chiffres deja calcules du pilotage */
+    if (sess) {
+      for (const m of [...ecrits]) {
+        const r = await sess.api('DELETE', '../api/v1/reprise-historique/' + m).catch(() => ({}));
+        if (r.success) { ecrits.delete(m); }
+      }
+      await sess.b.close().catch(() => {});
+    }
     if (TABLE_OK() && ecrits.size) { exec(`DELETE FROM t_historique_externe WHERE mois IN (${[...ecrits].map((m) => `'${m}'`).join(',')})`); }
     ok('Jeu d\'essai retiré (mois du test)', !TABLE_OK() || q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois IN (${CAS.map((c) => `'${c.mois}'`).join(',')})`) === '0');
     process.exit(A.bilan() ? 1 : 0);
