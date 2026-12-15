@@ -40,16 +40,63 @@ try {
   exec("INSERT INTO t_inventaire (lg_INVENTAIRE_ID, str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID, lg_EMPLACEMENT_ID)"
     + " SELECT 'ZZE2E-TRACES-DESC', 'Inventaire reserve-TOUS ZZE2E', 'ZZE2E description', 'unique', 'enable', NOW(), NOW(), lg_USER_ID, '1'"
     + " FROM t_user WHERE str_LOGIN = " + traces.lit(ENV_E2E.LOGIN) + ' LIMIT 1');
-  cree = passage2.retenir('ZZE2E description%', avantDescription);
+  cree = passage2.retenir('ZZE2E description%', avantDescription, 1, 'str_DESCRIPTION');
   ok('Un inventaire au nom generique est retenu par sa description', JSON.stringify(cree) === '["ZZE2E-TRACES-DESC"]', JSON.stringify(cree));
   passage2.retirer();
   ok('Et retire par son identifiant', q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID='ZZE2E-TRACES-DESC'") === '0');
+
+  /* Retour Codex du 15/12 (contre-verification du correctif) */
+  const p3 = traces.inventaires(q, exec, NOM_TEST);
+  // 1.1 : deux inventaires apparaissent alors que le test en attend un : dans le doute, aucun n'est retenu
+  const avantDeux = p3.releve(LIBELLE + '%');
+  const deuxA = p3.leurre('ZZE2E-TRACES-DEUXA', LIBELLE + ' DEUX A', null);
+  const deuxB = p3.leurre('ZZE2E-TRACES-DEUXB', LIBELLE + ' DEUX B', null);
+  const retenusDeux = p3.retenir(LIBELLE + '%', avantDeux, 1);
+  p3.retirer();
+  ok('Deux nouveaux inventaires pour un attendu : aucun n est retenu ni supprime', retenusDeux.length === 0 && deuxA.present() && deuxB.present(), JSON.stringify(retenusDeux));
+  deuxA.retirer(); deuxB.retirer();
+
+  // 1.2 : un inventaire ancien dont la description change apres le releve n'est pas « nouveau »
+  const ancien = p3.leurre('ZZE2E-TRACES-ANCIEN', 'ZZE2E SANS LIBELLE', '2020-01-15 10:00:00');
+  const avantModif = p3.releve('ZZE2E modifie%', 'str_DESCRIPTION');
+  exec("UPDATE t_inventaire SET str_DESCRIPTION = 'ZZE2E modifie' WHERE lg_INVENTAIRE_ID = 'ZZE2E-TRACES-ANCIEN'");
+  const retenusModif = p3.retenir('ZZE2E modifie%', avantModif, 1, 'str_DESCRIPTION');
+  p3.retirer();
+  ok('Un inventaire ancien dont la description change apres le releve n est ni retenu ni supprime', retenusModif.length === 0 && ancien.present(), JSON.stringify(retenusModif));
+  ancien.retirer();
+
+  // 4.1 : le releve porte sur la colonne demandee ; une description conforme ne suffit pas pour le nom
+  const avantNom = p3.releve(LIBELLE + '%', 'str_NAME');
+  const descSeule = p3.leurre('ZZE2E-TRACES-DESCSEULE', 'NOM INCORRECT ZZE2E', null);
+  exec("UPDATE t_inventaire SET str_DESCRIPTION = " + traces.lit(LIBELLE + ' DESC') + " WHERE lg_INVENTAIRE_ID = 'ZZE2E-TRACES-DESCSEULE'");
+  const retenusNom = p3.retenir(LIBELLE + '%', avantNom, 1, 'str_NAME');
+  p3.retirer();
+  ok('Releve sur le nom : un inventaire dont seule la description est conforme n est pas retenu', retenusNom.length === 0 && descSeule.present(), JSON.stringify(retenusNom));
+  descSeule.retirer();
+
+  // 2.2 : l'identifiant journalise est repris par une autre ligne (base restauree) : elle n'est pas supprimee
+  const avantId = p3.releve(LIBELLE + '%');
+  const repris = p3.leurre('ZZE2E-TRACES-REPRIS', LIBELLE + ' REPRIS', null);
+  p3.retenir(LIBELLE + '%', avantId, 1);
+  exec("UPDATE t_inventaire SET str_NAME = 'ZZE2E AUTRE LIGNE' WHERE lg_INVENTAIRE_ID = 'ZZE2E-TRACES-REPRIS'");
+  p3.retirer();
+  ok('Identifiant journalise repris par une autre ligne : elle n est pas supprimee', repris.present());
+  repris.retirer();
+
+  // 2.4 : journal illisible : signale, conserve, rien n'est supprime
+  const fichierJournal = traces.journal(NOM_TEST).fichier;
+  fs.mkdirSync(require('path').dirname(fichierJournal), { recursive: true });
+  fs.writeFileSync(fichierJournal, '{"t_inventaire":["ZZE2E-TRAC');
+  let signale = false;
+  try { p3.retirer(); } catch (e) { signale = /illisible/.test(e.message); }
+  ok('Journal tronque : erreur signalee, fichier conserve', signale && fs.existsSync(fichierJournal));
+  fs.rmSync(fichierJournal, { force: true });
 } catch (e) {
   ok('Deroulement sans exception', false, e.stack);
 } finally {
   if (dehors) { dehors.retirer(); }
   if (interrompu) { interrompu.retirer(); }
-  exec("DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID='ZZE2E-TRACES-DESC'");
+  exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'");
   traces.journal(NOM_TEST).oublier('t_inventaire');
   ok('Aucune trace laissee', q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'") === '0');
 }
