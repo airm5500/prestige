@@ -18,6 +18,7 @@ import dal.enumeration.TypeNotification;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import rest.service.impl.taches.TachesInternes;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -80,6 +81,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
     private Comparator<AjustementDetailDTO> comparator = Comparator.comparing(AjustementDetailDTO::getDateOperation);
     @EJB
     private SuggestionService suggestionService;
+    @EJB
+    private TacheInterneService tacheInterneService;
+    @Resource
+    private javax.transaction.TransactionSynchronizationRegistry registreTransactions;
     @EJB
     private rest.service.SuggestionReserveService suggestionReserveService;
     @EJB
@@ -343,6 +348,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         final Typemvtproduit typemvtproduit = getTypemvtproduitByID(VENTE);
         final String statut = STATUT_IS_CLOSED;
         JSONArray items = new JSONArray();
+        // Plan du 14/12, point 9 : taches internes de la vente (boite ouverte, prix modifie, vente a stock nul),
+        // enregistrees apres la boucle, hors des depots.
+        final boolean signalerTaches = !isDepot && !contexteDepot;
+        final List<TacheInterneService.Signal> signaux = new ArrayList<>();
         verrouillerArticles(list, emplacement);
         list.stream().forEach(it -> {
 
@@ -351,6 +360,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             boolean isDetail = tFamille.getBoolDECONDITIONNE() == 1;
             TFamilleStock stockParent = null;
             TFamille otFamilleParent = null;
+            if (signalerTaches && TachesInternes.prixModifie(tFamille.getIntPRICE(), it.getIntPRICEUNITAIR())) {
+                signaux.add(new TacheInterneService.Signal(TachesInternes.PRIX_MODIFIE, tFamille, it.getIntQUANTITY(),
+                        null, tFamille.getIntPRICE(), it.getIntPRICEUNITAIR(), null));
+            }
             if (it.getIntPRICEUNITAIR().compareTo(tFamille.getIntPRICE()) != 0) {
                 saveMouvementPrice(tu, tFamille, tFamille.getIntPRICE(), it.getIntPRICEUNITAIR(), 0, ACTION_VENTE,
                         tp.getStrREF());
@@ -377,12 +390,23 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                 otFamilleParent = findProduitById(tFamille.getLgFAMILLEPARENTID());
                 stockParent = verrouiller(
                         findStockByProduitId(otFamilleParent.getLgFAMILLEID(), emplacement.getLgEMPLACEMENTID()));
+                Integer boiteAvant = stockParent.getIntNUMBERAVAILABLE();
                 deconditionner(tu, stockParent, familleStock, it.getIntQUANTITY());
+                int boites = TachesInternes.boitesOuvertes(boiteAvant, stockParent.getIntNUMBERAVAILABLE());
+                if (signalerTaches && boites > 0) {
+                    signaux.add(new TacheInterneService.Signal(TachesInternes.DECONDITIONNEMENT, otFamilleParent,
+                            boites, tFamille.getStrNAME() + " (" + it.getIntQUANTITY() + " vendus)", null, null,
+                            boiteAvant));
+                }
 
             }
             updatefamillenbvente(tFamille, it.getIntQUANTITY(), isDepot);
             // stock avant lu apres le deconditionnement eventuel : la ligne VENTE suit la ligne de deconditionnement
             initStock = familleStock.getIntNUMBERAVAILABLE();
+            if (signalerTaches && TachesInternes.venteForcee(initStock, it.getIntQUANTITY())) {
+                signaux.add(new TacheInterneService.Signal(TachesInternes.VENTE_STOCK_NUL, tFamille,
+                        it.getIntQUANTITY(), null, null, null, initStock));
+            }
             mouvementProduitService.saveMvtProduit(it.getIntPRICEUNITAIR(), it, typemvtproduit, tFamille, tu,
                     emplacement, it.getIntQUANTITY(), initStock,
                     familleStock.getIntNUMBERAVAILABLE() - it.getIntQUANTITY(), it.getValeurTva(), true, it.getIntUG());
@@ -410,6 +434,9 @@ public class MvtProduitServiceImpl implements MvtProduitService {
 
         });
         // makeSuggestionAutoAsync(list, emplacement);
+        if (!signaux.isEmpty()) {
+            signalerApresValidation(tp.getLgPREENREGISTREMENTID(), tp.getStrREF(), tu.getLgUSERID(), signaux);
+        }
         if (!items.isEmpty()) {
             Map<String, Object> donnee = new HashMap<>();
             donnee.put(NotificationUtils.ITEM_KEY.getId(), tp.getStrREF());
@@ -421,6 +448,43 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     tp.getLgPREENREGISTREMENTID());
         }
 
+    }
+
+    /**
+     * Plan du 14/12, point 9, retour Codex du 15/12 (reproduit par test-taches-internes-robustesse-1412) : les taches
+     * d'une vente sont signalees seulement APRES la validation effective de sa transaction, et hors de la cloture
+     * (appel asynchrone). Une cloture qui echoue apres coup ne laisse aucune tache ; la caisse n'attend jamais la table
+     * des taches. Aucune erreur ne remonte vers la vente.
+     */
+    private void signalerApresValidation(String venteId, String venteRef, String auteurId,
+            List<TacheInterneService.Signal> signaux) {
+        try {
+            if (registreTransactions != null
+                    && registreTransactions.getTransactionStatus() == javax.transaction.Status.STATUS_ACTIVE) {
+                registreTransactions.registerInterposedSynchronization(new javax.transaction.Synchronization() {
+                    @Override
+                    public void beforeCompletion() {
+                        // rien avant la validation
+                    }
+
+                    @Override
+                    public void afterCompletion(int statut) {
+                        if (statut != javax.transaction.Status.STATUS_COMMITTED) {
+                            return;
+                        }
+                        try {
+                            tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+                        } catch (Exception e) {
+                            LOG.log(Level.WARNING, "Taches internes non signalees pour la vente " + venteId, e);
+                        }
+                    }
+                });
+            } else {
+                tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Taches internes non signalees pour la vente " + venteId, e);
+        }
     }
 
     private void updateStockDepot(Typemvtproduit typemvtproduit, TUser ooTUser, TFamille oTFamille, Integer qty,

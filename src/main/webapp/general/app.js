@@ -800,6 +800,7 @@ Ext.application({
         'testextjs.view.activiteequipes.ActiviteEquipes',
         'testextjs.view.analyse.Bfr',
         'testextjs.view.analyse.RepriseHistorique',
+        'testextjs.view.commandemanagement.TachesInternes',
         'testextjs.view.notification.JournalMessages',
         'testextjs.view.vente.VentesEnCoursSaisie',
         'testextjs.view.vente.JournalSaisieVente',

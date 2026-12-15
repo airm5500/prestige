@@ -935,6 +935,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'bfr',
     // menu « Reprise de l'historique » (ANALYSE DE GESTION, plan du 14/12, point 10 ; V8.6.5, droit P_SM_REPRISE_HISTORIQUE)
     'reprisehistorique',
+    // menu « Tâches en attente » (GESTION DES COMMANDES, plan du 14/12, point 9)
+    'tachesinternes',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1131,6 +1133,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'bfr',
     // menu « Reprise de l'historique » (plan du 14/12, point 10)
     'reprisehistorique',
+    // menu « Tâches en attente » (plan du 14/12, point 9)
+    'tachesinternes',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)
