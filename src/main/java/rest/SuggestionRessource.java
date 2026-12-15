@@ -150,6 +150,13 @@ public class SuggestionRessource {
     public Response delete(@PathParam("id") String id) throws JSONException {
 
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        /* plan du 15/12, point 3 : ligne deja retiree, le pourquoi au lieu d'une erreur 500 */
+        if (id == null || em.find(dal.TSuggestionOrderDetails.class, id) == null) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(new JSONObject().put("success", false)
+                            .put("msg", "Ce produit n'est plus dans la suggestion : il a déjà été retiré.").toString())
+                    .build();
+        }
         /* Copiee dans les produits retires (recuperables) au nom de l'utilisateur connecte. */
         this.suggestionService.removeItem(id, tu == null ? null : tu.getLgUSERID());
         return Response.ok().build();

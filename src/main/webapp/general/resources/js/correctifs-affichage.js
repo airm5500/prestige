@@ -3162,6 +3162,26 @@ window.PrestigeSessionOnglet = (function () {
     return {changee: changee};
 })();
 
+/*
+ * Plan du 15/12, point 3 : le pourquoi d'un echec, lisible (message du serveur, sinon son statut), au lieu d'une page
+ * d'erreur brute ; une operation reussie ne montre plus de message.
+ *   failure: function (r) { Ext.MessageBox.alert('Suppression impossible', PrestigeErreur.texte(r)); }
+ */
+window.PrestigeErreur = {
+    texte: function (reponse, defaut) {
+        var t = reponse && reponse.responseText, o = t ? Ext.JSON.decode(t, true) : null,
+                m = o && (o.msg || o.message || o.errors);
+        if (!m && t && t.length < 200 && t.indexOf('<') < 0) {
+            m = t;
+        }
+        if (!m) {
+            m = (defaut || 'L\'opération n\'a pas abouti')
+                    + (reponse && reponse.status ? ' (erreur du serveur ' + reponse.status + ').' : ' : le serveur ne répond pas.');
+        }
+        return Ext.String.htmlEncode(String(m));
+    }
+};
+
 window.PrestigeToast = (function () {
     var COULEURS = {erreur: '#c62828', alerte: '#e67e22', ok: '#1b7f3b', info: '#1e3a5f'};
     var ICONES = {erreur: '⛔', alerte: '⚠', ok: '✔', info: 'ℹ'};

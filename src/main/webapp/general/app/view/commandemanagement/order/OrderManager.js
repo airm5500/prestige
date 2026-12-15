@@ -614,7 +614,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                 url: '../api/v1/commande/order/' + rec.get('lg_ORDER_ID'),
                 success: function () {
                     testextjs.app.getController('App').StopWaitingProcess();
-                    PrestigeToast.afficher('Commande supprimée : ' + rec.get('str_REF_ORDER'), {niveau: 'ok'});
+                    /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
                     grid.getStore().reload();
                 },
                 failure: function (response) {

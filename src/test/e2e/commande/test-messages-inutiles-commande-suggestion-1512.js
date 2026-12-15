@@ -1,0 +1,247 @@
+/* PLAN DU 15/12, POINT 3 : commande et suggestion, plus de message « opération effectuée avec succès ».
+ *
+ * Demande : la suppression d'un produit ne doit plus afficher « opération effectuée avec succès ». Plus aucun message
+ * de ce genre : en cas d'erreur, dire pourquoi ; sinon faire l'opération (ajout, suppression...) sans message.
+ *
+ * Parcours réel, souris et clavier, à 1366 × 768 :
+ *  1. menu « Commande en cours », « NOUVELLE COMMANDE », grossiste ; trois produits ajoutés (quantités 2, 3 et 1) ;
+ *  2. suppression du 2e produit par l'icône de la ligne (confirmation dans l'icône) ;
+ *  3. suggestion d'essai (deux lignes), ouverte depuis la liste : ajout d'un produit (quantité 2), quantité d'une
+ *     ligne passée à 5, puis suppression d'une ligne (quantité 0 + Entrée) ;
+ *  4. erreur : suppression d'une ligne de commande déjà retirée en base : le pourquoi (« déjà retiré »), liste rechargée ;
+ *  5. suggestion : changement de grossiste, sans message (avant : « Operation effectuée avec succes ») ;
+ *  6. liste des suggestions : suppression de la suggestion par son icône, sans message (avant : « Opération terminée ») ;
+ *  7. liste des commandes : suppression de la commande par son icône, sans message (avant : « Commande supprimée »).
+ * Pendant chaque opération, un observateur relève tout message visible (boîte, toast) : aucun message de réussite.
+ * Rapprochement et bilan : lignes de la grille = base (t_order_detail, t_suggestion_order_details), ni plus ni moins.
+ * Lancement seul : node src/test/e2e/commande/test-messages-inutiles-commande-suggestion-1512.js
+ */
+const L = require('../ligne-comptant/commun');
+const { A, ok, q, exec } = L;
+
+/* observateur : textes des boites de message et toasts visibles pendant l'operation */
+const poserObservateur = (p) => p.evaluate(() => {
+  window.__msg = [];
+  const regarder = () => {
+    document.querySelectorAll('.x-message-box, .prestige-toast, .x-window').forEach((x) => {
+      if (x.offsetParent === null || getComputedStyle(x).visibility === 'hidden') { return; }
+      if (x.classList.contains('x-window') && !x.classList.contains('x-message-box') && !/succ|effectu|réussi|reussi|erreur|impossible/i.test(x.innerText)) { return; }
+      const t = x.innerText.replace(/\s+/g, ' ').trim();
+      if (t && !window.__msg.includes(t)) { window.__msg.push(t); }
+    });
+  };
+  if (window.__obsMsg) { window.__obsMsg.disconnect(); }
+  window.__obsMsg = new MutationObserver(regarder);
+  window.__obsMsg.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  regarder();
+});
+const relever = async (p) => { await p.waitForTimeout(1500); return p.evaluate(() => window.__msg.slice()); };
+const reussite = (m) => m.filter((t) => /succ[eè]s|effectu[ée]e|réussi/i.test(t));
+const fermerBoites = (p) => p.evaluate(() => { Ext.WindowManager.each((w) => { if (w.isVisible() && w.isXType && w.isXType('messagebox')) { w.hide(); } }); });
+
+async function ajouter(p, produit, qte, url) {
+  const b = await p.evaluate(() => { const c = Ext.ComponentQuery.query('#str_NAME').filter((x) => x.isVisible(true)).pop();
+    const r = c.inputEl.dom.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  await p.mouse.click(b[0], b[1]);
+  await p.waitForTimeout(400);
+  if (!(await p.evaluate(() => document.activeElement && /str_NAME/.test(document.activeElement.id)))) {
+    await p.mouse.click(b[0], b[1]);
+    await p.waitForTimeout(300);
+  }
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(L.cip(produit), { delay: 20 });
+  await p.locator('.x-boundlist-item:visible').first().waitFor({ timeout: 20000 });
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.activeElement && /int_QUANTITE/.test(document.activeElement.id), null, { timeout: 15000 }).catch(() => {});
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(String(qte));
+  await poserObservateur(p);
+  const rep = p.waitForResponse((r) => r.url().includes(url), { timeout: 30000 });
+  await p.keyboard.press('Enter');
+  await rep;
+  return relever(p);
+}
+
+(async () => {
+  let sess = null;
+  const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
+  let commande = null;
+  const SUGG = 'ZZE2EMSG' + Date.now().toString(36).toUpperCase();
+  try {
+    const P = [L.produitSimple(71), L.produitSimple(72), L.produitSimple(73), L.produitSimple(74), L.produitSimple(75), L.produitSimple(76)];
+    sess = await A.connecter();
+    const p = sess.p;
+    await require('../support/question-nettoyage-suggestion').garder(p);
+    await p.setViewportSize({ width: 1366, height: 768 });
+    await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0];
+      return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
+
+    /* ---- 1. commande : trois ajouts ---- */
+    await L.ouvrirEcran(p, 'i_order_manager');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('i_order_manager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+    await p.locator('.x-btn-inner:visible').filter({ hasText: 'NOUVELLE COMMANDE' }).first().click();
+    await p.waitForFunction(() => Ext.getCmp('str_NAME') && Ext.getCmp('str_NAME').isVisible(true), null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    if (await p.evaluate(() => !Ext.getCmp('lgGROSSISTEID').getValue())) {
+      await p.locator('#lgGROSSISTEID .x-form-trigger').first().click();
+      await p.locator('.x-boundlist-item').filter({ visible: true }).first().click({ timeout: 15000 });
+      await p.waitForTimeout(400);
+    }
+    const m1 = [];
+    for (const [i, qte] of [[0, 2], [1, 3], [2, 1]]) {
+      m1.push(...await ajouter(p, P[i], qte, '/commande/item/add'));
+      if (i === 0) { commande = await p.evaluate(() => Me_Window.getNameintern()); }
+    }
+    ok('1. Commande : trois ajouts sans message de réussite', reussite(m1).length === 0, JSON.stringify(m1));
+    const lignesCmd = () => p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((r) => r.get('lg_FAMILLE_ID') + 'x' + r.get('int_NUMBER')).sort());
+    const baseCmd = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) ORDER BY CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) SEPARATOR ','), '') FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'`).split(',').filter(Boolean);
+    let g = await lignesCmd(), b = baseCmd();
+    ok('1. Rapprochement : grille = base, 3 lignes (2, 3, 1)', JSON.stringify(g) === JSON.stringify(b) && b.length === 3 && b.includes(P[1].id + 'x3'), JSON.stringify(g) + ' / ' + JSON.stringify(b));
+
+    /* ---- 2. commande : suppression par l'icone de la ligne (confirmation dans l'icone) ---- */
+    const cip1 = L.cip(P[1]);
+    const iconeSuppr = () => p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip1 }).first().locator('img[src*="delete.png"]').first();
+    await poserObservateur(p);
+    await iconeSuppr().click();
+    await p.waitForTimeout(500);
+    const rep2 = p.waitForResponse((r) => r.url().includes('/commande/item/') && r.request().method() === 'DELETE', { timeout: 30000 });
+    await p.locator('.prestige-confirmer-icone:visible').first().click();
+    await rep2;
+    const m2 = await relever(p);
+    ok('2. Commande : suppression d\'un produit sans message de réussite', reussite(m2).length === 0, JSON.stringify(m2));
+    await fermerBoites(p);
+    g = await lignesCmd(); b = baseCmd();
+    ok('2. Rapprochement et bilan : grille = base, 2 lignes, le produit supprimé n\'y est plus', JSON.stringify(g) === JSON.stringify(b) && b.length === 2 && !b.some((x) => x.startsWith(P[1].id + 'x')),
+      JSON.stringify(g) + ' / ' + JSON.stringify(b));
+
+    /* ---- 4. erreur : ligne deja retiree en base, puis suppression a l'ecran : le pourquoi est affiche ---- */
+    const cip2 = L.cip(P[2]);
+    exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}' AND lg_FAMILLE_ID = '${P[2].id}'`);
+    await poserObservateur(p);
+    await p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip2 }).first().locator('img[src*="delete.png"]').first().click();
+    await p.waitForTimeout(500);
+    await p.locator('.prestige-confirmer-icone:visible').first().click();
+    const m4 = await relever(p);
+    ok('4. Erreur (ligne déjà retirée) : un message dit pourquoi (« déjà retiré »), sans « succès »', m4.some((t) => /déjà été retiré/.test(t)) && reussite(m4).length === 0, JSON.stringify(m4));
+    await fermerBoites(p);
+    await p.waitForTimeout(800);
+    g = await lignesCmd(); b = baseCmd();
+    ok('4. La liste est rechargée : grille = base (1 ligne)', JSON.stringify(g) === JSON.stringify(b) && b.length === 1, JSON.stringify(g) + ' / ' + JSON.stringify(b));
+
+    /* ---- 3. suggestion d'essai ---- */
+    const G = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 1");
+    exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${SUGG}', '${SUGG}', '${G}', 'is_Process', NOW(), NOW());
+      INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL,
+        int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg) VALUES ('${SUGG}L0', '${SUGG}', '${G}', '${P[3].id}', 4, 400, 150, 100, NOW(), NOW(), 'is_Process', 0),
+        ('${SUGG}L1', '${SUGG}', '${G}', '${P[4].id}', 6, 500, 150, 100, NOW(), NOW(), 'is_Process', 0)`);
+    await L.ouvrirEcran(p, 'i_sugg_manager');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+    await p.waitForTimeout(1500);
+    await p.evaluate((r) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; if (gr.down('#filtreStatut')) { gr.down('#filtreStatut').setValue(''); }
+      Ext.getCmp('rechecher').setValue(r); gr.onRechClick(); }, SUGG);
+    await p.waitForFunction((r) => { const st = Ext.ComponentQuery.query('i_sugg_manager')[0].getStore(); return !st.isLoading() && st.findExact('str_REF', r) >= 0; }, SUGG, { timeout: 30000 });
+    await p.evaluate((r) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; gr.onManageDetailsClick(gr, gr.getStore().findExact('str_REF', r)); }, SUGG);
+    await p.waitForFunction(() => { const gr = Ext.getCmp('gridpanelSuggestionID'); return gr && !gr.getStore().isLoading() && gr.getStore().getCount() > 0 && Ext.getCmp('str_NAME'); }, null, { timeout: 60000 });
+    await p.locator('.sugg-fenetre-nettoyage').waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    await require('../support/question-nettoyage-suggestion').repondre(p);
+    await p.waitForTimeout(800);
+    const lignesSug = () => p.evaluate(() => Ext.getCmp('gridpanelSuggestionID').getStore().getRange().map((r) => r.get('lg_FAMILLE_ID') + 'x' + Number(r.get('int_NUMBER'))).sort());
+    const baseSug = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) ORDER BY CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) SEPARATOR ','), '') FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`).split(',').filter(Boolean);
+    const m3a = await ajouter(p, P[5], 2, '/suggestion/item/add');
+    ok('3. Suggestion : ajout sans message de réussite', reussite(m3a).length === 0, JSON.stringify(m3a));
+    /* quantite d'une ligne : clic dans la cellule QTE, 5, Entree ; puis 0 + Entree sur une autre ligne = suppression */
+    const cellQte = async (cip) => {
+      const col = await p.evaluate(() => Ext.getCmp('gridpanelSuggestionID').columns.findIndex((c) => c.dataIndex === 'int_NUMBER' && c.getEditor && c.getEditor()));
+      const vue = await p.evaluate(() => Ext.getCmp('gridpanelSuggestionID').getView().getEl().id);
+      return p.locator('#' + vue + ' .x-grid-row').filter({ hasText: cip }).first().locator('td').nth(col);
+    };
+    const saisirQte = async (cip, v, url, methode) => {
+      await (await cellQte(cip)).click();
+      await p.waitForTimeout(400);
+      await p.keyboard.press('Control+A');
+      await p.keyboard.type(String(v));
+      await poserObservateur(p);
+      const rep = p.waitForResponse((r) => r.url().includes(url) && (!methode || r.request().method() === methode), { timeout: 30000 }).catch(() => null);
+      await p.keyboard.press('Enter');
+      await rep;
+      return relever(p);
+    };
+    const m3b = await saisirQte(L.cip(P[3]), 5, '/suggestion/');
+    ok('3. Suggestion : quantité changée (4 → 5) sans message de réussite', reussite(m3b).length === 0, JSON.stringify(m3b));
+    const m3c = await saisirQte(L.cip(P[4]), 0, '/suggestion/item/', 'DELETE');
+    ok('3. Suggestion : suppression d\'une ligne (quantité 0) sans message de réussite', reussite(m3c).length === 0, JSON.stringify(m3c));
+    await fermerBoites(p);
+    await p.waitForTimeout(800);
+    const gs = await lignesSug(), bs = baseSug();
+    ok('3. Rapprochement et bilan : grille = base, 2 lignes (5 et 2), la ligne supprimée n\'y est plus', JSON.stringify(gs) === JSON.stringify(bs) && bs.length === 2
+      && bs.includes(P[3].id + 'x5') && bs.includes(P[5].id + 'x2'), JSON.stringify(gs) + ' / ' + JSON.stringify(bs));
+
+    /* ---- 5. suggestion : changement de grossiste (grossiste sans autre suggestion ouverte : pas de fusion) ---- */
+    const G2 = q(`SELECT g.str_LIBELLE FROM t_grossiste g WHERE g.str_STATUT = 'enable' AND g.lg_GROSSISTE_ID <> '${G}' AND NOT EXISTS (SELECT 1 FROM t_suggestion_order o`
+      + ` WHERE o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID AND o.str_STATUT IN ('is_Process', 'auto', 'pending')) ORDER BY g.str_LIBELLE LIMIT 1`);
+    await poserObservateur(p);
+    await p.locator('#lg_GROSSISTE_ID .x-form-trigger').first().click();
+    const repG = p.waitForResponse((r) => r.url().includes('/suggestion/change-grossiste'), { timeout: 30000 }).catch(() => null);
+    await p.locator('.x-boundlist-item:visible').filter({ hasText: G2 }).first().click({ timeout: 15000 });
+    await repG;
+    const m5 = await relever(p);
+    ok('5. Suggestion : grossiste changé sans message de réussite', reussite(m5).length === 0, JSON.stringify(m5));
+    ok('5. En base : la suggestion porte le nouveau grossiste', q(`SELECT g.str_LIBELLE FROM t_suggestion_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE o.lg_SUGGESTION_ORDER_ID = '${SUGG}'`) === G2, G2);
+    await fermerBoites(p);
+
+    /* ---- 6. liste des suggestions : suppression de la suggestion d'essai par son icone ---- */
+    await L.ouvrirEcran(p, 'i_sugg_manager');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+    await p.waitForTimeout(1200);
+    await p.evaluate((r) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; if (gr.down('#filtreStatut')) { gr.down('#filtreStatut').setValue(''); }
+      Ext.getCmp('rechecher').setValue(r); gr.onRechClick(); }, SUGG);
+    await p.waitForFunction((r) => { const st = Ext.ComponentQuery.query('i_sugg_manager')[0].getStore(); return !st.isLoading() && st.findExact('str_REF', r) >= 0; }, SUGG, { timeout: 30000 });
+    await p.waitForTimeout(600);
+    await poserObservateur(p);
+    await p.locator('.x-grid-row:visible').filter({ hasText: SUGG }).first().locator('img[src*="delete.gif"]').first().click();
+    await p.waitForTimeout(500);
+    const repS = p.waitForResponse((r) => r.url().includes('/suggestion/suggestion/') && r.request().method() === 'DELETE', { timeout: 30000 });
+    await p.locator('.prestige-confirmer-icone:visible').first().click();
+    await repS;
+    const m6 = await relever(p);
+    ok('6. Suppression d\'une suggestion : aucun message de réussite (« Opération terminée »)', reussite(m6).length === 0 && !m6.some((t) => /termin/i.test(t)), JSON.stringify(m6));
+    ok('6. Bilan : la suggestion d\'essai n\'est plus en cours', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}' AND str_STATUT IN ('is_Process', 'auto', 'pending')`) === '0');
+    await fermerBoites(p);
+
+    /* ---- 7. liste des commandes : suppression de la commande d'essai par son icone ---- */
+    const refCmd = q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${commande}'`);
+    await L.ouvrirEcran(p, 'i_order_manager');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('i_order_manager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+    await p.waitForTimeout(1200);
+    await p.evaluate((r) => { const c = Ext.ComponentQuery.query('#rechecher').filter((x) => x.isVisible(true)).pop(); c.setValue(r); c.up('i_order_manager').onRechClick(); }, refCmd);
+    await p.waitForTimeout(2000);
+    const icone = p.locator('.x-grid-row:visible').filter({ hasText: refCmd }).first().locator('img[src*="delete.gif"]').first();
+    for (let i = 0; i < 6 && !(await icone.isVisible().catch(() => false)); i++) {
+      await p.locator('.pbh-fl:visible').last().click().catch(() => {});
+      await p.waitForTimeout(400);
+    }
+    await poserObservateur(p);
+    await icone.click();
+    await p.waitForTimeout(500);
+    const repC = p.waitForResponse((r) => r.url().includes('/commande/order/') && r.request().method() === 'DELETE', { timeout: 30000 });
+    await p.locator('.prestige-confirmer-icone:visible').first().click();
+    await repC;
+    const m7 = await relever(p);
+    ok('7. Suppression d\'une commande : aucun message de réussite (« Commande supprimée »)', reussite(m7).length === 0 && !m7.some((t) => /supprim/i.test(t)), JSON.stringify(m7));
+    ok('7. Bilan : la commande d\'essai n\'existe plus', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${commande}'`) === '0');
+    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+  } catch (e) {
+    ok('Exécution sans exception', false, e && e.stack);
+  } finally {
+    if (sess) { await sess.b.close().catch(() => {}); }
+    try {
+      if (commande) { exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${commande}'`); }
+      exec(`DELETE FROM t_order WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}') AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`);
+      exec(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`);
+      ok('Nettoyage : commande et suggestion d\'essai retirées', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`) === '0'
+        && (!commande || q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${commande}'`) === '0'));
+      A.nettoyer();
+    } catch (e) { console.log('nettoyage : ' + e.message); }
+    process.exit(A.bilan() ? 1 : 0);
+  }
+})();

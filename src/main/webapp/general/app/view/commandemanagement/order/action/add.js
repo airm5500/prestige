@@ -1933,7 +1933,9 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                             },
                             failure: function (response) {
                                 testextjs.app.getController('App').StopWaitingProcess();
-                                Ext.MessageBox.alert('Error Message', response.responseText);
+                                /* plan du 15/12, point 3 : le pourquoi, lisible */
+                                Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
+                                grid.getStore().reload();
                             }
                         });
 

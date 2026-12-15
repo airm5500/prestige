@@ -1093,9 +1093,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                     Me_Window.doFusion(orderIdRef, lg_GROSSISTE_ID);
                                 }
                             });
-                } else {
-                    Ext.MessageBox.alert(' Message', "Operation effectuée avec succes");
                 }
+                /* plan du 15/12, point 3 : grossiste change sans message (la liste le montre) */
                 /* le nouveau grossiste peut avoir la disponibilite PharmaML desactivee */
                 Me_Window.chargerDispo();
             },
@@ -1302,7 +1301,7 @@ onRemoveClick: function (grid, rowIndex) {
                     },
                     failure: function (response) {
                         testextjs.app.getController('App').StopWaitingProcess();
-                        Ext.MessageBox.alert('Error Message', response.responseText);
+                        Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
                     }
                 });
             });
@@ -1321,7 +1320,9 @@ onRemoveClick: function (grid, rowIndex) {
             failure: function (response) {
                 // En cas d'échec, on annule l'intention de focus.
                 Me_Window.focusContext = null;
-                Ext.MessageBox.alert('Error Message', response.responseText);
+                /* plan du 15/12, point 3 : le pourquoi, lisible ; la grille reprend l'etat de la base */
+                Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
+                store.reload();
             }
         });
     }

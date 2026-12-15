@@ -730,16 +730,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
             success: function (response)
             {
                 testextjs.app.getController('App').StopWaitingProcess();
-                Ext.MessageBox.alert('Confirmation', 'Opération terminée');
+                /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
                 grid.getStore().reload();
 
             },
             failure: function (response)
             {
                 testextjs.app.getController('App').StopWaitingProcess();
-
-              
-                Ext.MessageBox.alert('Error Message', response.responseText);
+                Ext.MessageBox.alert('Commande non créée', PrestigeErreur.texte(response, 'La suggestion n\'a pas été transformée en commande'));
 
             }
         });
@@ -1056,15 +1054,13 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             success: function (response)
                             {
                                 _myAppController.StopWaitingProcess();
-                               
-                                Ext.MessageBox.alert('Confirmation', 'Opération terminée');
+                                /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
                                 grid.getStore().reload();
                             },
                             failure: function (response)
                             {
                                 _myAppController.StopWaitingProcess();
-
-                                Ext.MessageBox.alert('Error Message', response.responseText);
+                                Ext.MessageBox.alert('Suggestion non supprimée', PrestigeErreur.texte(response, 'La suggestion n\'a pas été supprimée'));
 
                             }
                         });
@@ -1495,15 +1491,22 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     if (btn !== 'yes') { return; }
                     const ids = suggCheckedIds.slice();
                     const progress = Ext.MessageBox.wait('Suppression . . .', 'Veuillez patienter');
-                    let remaining = ids.length;
-                    const done = function () {
+                    let remaining = ids.length, echecs = [];
+                    /* plan du 15/12, point 3 : plus de message de reussite ; un echec dit pourquoi (avant : ignore) */
+                    const done = function (options, succes, reponse) {
                         remaining--;
+                        if (!succes) {
+                            echecs.push(PrestigeErreur.texte(reponse, 'Suggestion non supprimée'));
+                        }
                         if (remaining <= 0) {
                             progress.hide();
                             suggCheckedIds = [];
                     Me.majCompteurCoches();
                             Me.getStore().reload();
-                            Ext.Msg.alert('Vider suggestion', ids.length + ' suggestion(s) supprimée(s).');
+                            if (echecs.length) {
+                                Ext.Msg.alert('Vider suggestion', echecs.length + ' suggestion(s) sur ' + ids.length
+                                        + ' non supprimée(s) : ' + echecs[0]);
+                            }
                         }
                     };
                     Ext.each(ids, function (id) {
