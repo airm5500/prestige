@@ -199,11 +199,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.historyView', {
                                 if (object.success === 0) {
                                     Ext.MessageBox.alert('Suppression ' + '[' + rec.get('str_REF') + ']', 'Impossible de Supprimer cette ligne');
                                     return;
-                                } else {
-                                    Ext.MessageBox.alert('Suppression ' + '[' + rec.get('str_REF') + ']', 'Suppression effectuee avec succes');
-//                                    
-
                                 }
+                                /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
                                 grid.getStore().reload();
                             },
                             failure: function (response)

@@ -1784,8 +1784,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 success: function (response) {
                     let reponse = Ext.JSON.decode(response.responseText, true) || {};
                     if (reponse.success) {
+                        /* plan du 15/12, point 3 : plus de message de reussite (« Code EAN mis a jour ») */
                         win.close();
-                        Ext.Msg.alert('Code EAN', reponse.message || 'Code EAN mis a jour.');
                     } else {
                         /* Le code appartient a un autre article : on garde la fenetre ouverte et on
                          * represente la saisie, ENTIEREMENT SELECTIONNEE. Le focus seul obligeait a
@@ -1853,7 +1853,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                                     champ.setValue(lu.codeEan);
                                                     champ.focus(true, 50);
                                                     Ext.defer(function () {
-                                                        champ.selectText();
+                                                        /* plan du 15/12, point 3 : saisie deja validee (scan rapide),
+                                                         * la fenetre est fermee et le champ detruit */
+                                                        if (!champ.isDestroyed && champ.inputEl) {
+                                                            champ.selectText();
+                                                        }
                                                     }, 80);
                                                 },
                                                 failure: function () {
@@ -1933,7 +1937,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                             },
                             failure: function (response) {
                                 testextjs.app.getController('App').StopWaitingProcess();
-                                Ext.MessageBox.alert('Error Message', response.responseText);
+                                /* plan du 15/12, point 3 : le pourquoi, lisible */
+                                Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
+                                grid.getStore().reload();
+                                /* contre-verification de Codex : montants recalcules aussi apres un refus */
+                                ecranCommande().getCommandeAmount(ecranCommande().getNameintern());
                             }
                         });
 

@@ -23,6 +23,8 @@ import java.util.logging.Logger;
 
 import javax.ejb.EJB;
 import javax.inject.Inject;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.*;
@@ -57,6 +59,8 @@ public class CommandeRessource {
 
     @Inject
     private HttpServletRequest servletRequest;
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
     @EJB
     CommandeService commandeService;
     @EJB
@@ -383,7 +387,16 @@ public class CommandeRessource {
     @DELETE
     @Path("item/{id}")
     public Response delete(@PathParam("id") String id) throws JSONException {
-
+        /*
+         * Plan du 15/12, point 3 : une ligne deja retiree (autre poste, double clic) faisait une erreur 500 sans
+         * explication ; le pourquoi est rendu, l'ecran recharge la liste.
+         */
+        if (id == null || em.find(dal.TOrderDetail.class, id) == null) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(new JSONObject().put("success", false)
+                            .put("msg", "Ce produit n'est plus dans la commande : il a déjà été retiré.").toString())
+                    .build();
+        }
         this.orderService.removeItem(id);
         return Response.ok().build();
     }
