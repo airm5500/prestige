@@ -73,9 +73,13 @@ public final class CumulMouvements {
         case DECONDITIONNEMENT_POSITIF:
             entrees += Math.abs((long) qteMvt);
             break;
+        case RETOUR_FOURNISSEUR:
+            // un retour sort sa quantite (positive) ; son annulation garde le type 09 avec une quantite negative
+            // (RegleAnnulationStock.quantiteMouvementInverse) : le stock revient, c'est une entree
+            ecart(-(long) qteMvt);
+            break;
         case AJUSTEMENT_NEGATIF:
         case DECONDITIONNEMENT_NEGATIF:
-        case RETOUR_FOURNISSEUR:
         case PERIME:
             sorties += Math.abs((long) qteMvt);
             break;

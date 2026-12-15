@@ -128,8 +128,13 @@ class MouvementsPointageCoherenceTest {
             s.general(CumulMouvements.AJUSTEMENT_NEGATIF, -q, s.rayon - q, "ajustement");
             break;
         case 7:
-            s.general(r.nextBoolean() ? CumulMouvements.PERIME : CumulMouvements.RETOUR_FOURNISSEUR, q, s.rayon - q,
-                    "sortie");
+            if (r.nextInt(3) == 0) { // annulation d'un retour fournisseur : type 09 garde, quantite negative, stock
+                                     // rendu
+                s.general(CumulMouvements.RETOUR_FOURNISSEUR, -q, s.rayon + q, "annulation-retour");
+            } else {
+                s.general(r.nextBoolean() ? CumulMouvements.PERIME : CumulMouvements.RETOUR_FOURNISSEUR, q, s.rayon - q,
+                        "sortie");
+            }
             break;
         case 8: { // deconditionnement : quantite positive, le sens suit le type
             boolean positif = r.nextBoolean();
@@ -156,6 +161,21 @@ class MouvementsPointageCoherenceTest {
         default: // type inconnu (creation, retour depot) : par son stock avant / apres
             s.general(r.nextBoolean() ? "10" : "13", q, s.rayon + (r.nextBoolean() ? q : -q), "autre");
         }
+    }
+
+    @Test
+    @DisplayName("Annulation d'un retour fournisseur (09 negatif, RegleAnnulationStock) : entree, pas sortie")
+    void annulationRetourFournisseur() {
+        CumulMouvements annule = new CumulMouvements().general(CumulMouvements.RETOUR_FOURNISSEUR, -3, 7, 10);
+        assertEquals(0, annule.qteVendue());
+        assertEquals(3, annule.qteEntree());
+        assertEquals(0, annule.qteAutresSorties());
+        assertEquals(3L, annule.variation());
+        CumulMouvements allerRetour = new CumulMouvements().general(CumulMouvements.RETOUR_FOURNISSEUR, 3, 10, 7)
+                .general(CumulMouvements.RETOUR_FOURNISSEUR, -3, 7, 10);
+        assertEquals(0L, allerRetour.variation());
+        assertEquals(3, allerRetour.qteEntree());
+        assertEquals(3, allerRetour.qteAutresSorties());
     }
 
     @Test
