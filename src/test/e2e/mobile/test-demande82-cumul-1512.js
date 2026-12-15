@@ -25,24 +25,27 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
-const CLE = 'e2e-demande82-cle-';
+/* prefixe propre a cette execution : le nettoyage ne touche jamais une cle d'un autre essai */
+const CLE = 'e2e-demande82-' + Date.now().toString(36) + '-';
 const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
 
 (async () => {
-  exec("DELETE FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'");
   /* le parametre est garde tel quel (valeur NULL ou texte exact, description, dates) : seule sa valeur change pendant l'essai */
   const ligneParam = () => q("SELECT IFNULL((SELECT MD5(CONCAT_WS('|', str_KEY, IFNULL(HEX(str_VALUE), '<N>'), IFNULL(str_DESCRIPTION, '<N>'), IFNULL(str_TYPE, '<N>'),"
     + " IFNULL(str_STATUT, '<N>'), IFNULL(dt_CREATED, '<N>'), IFNULL(dt_UPDATED, '<N>'))) FROM t_parameters WHERE str_KEY = '" + PARAM + "'), 'ABSENT')");
   const paramAvant = ligneParam();
   const valeurAvant = paramAvant === 'ABSENT' ? null : q("SELECT IF(str_VALUE IS NULL, 'N', CONCAT('V', HEX(str_VALUE))) FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
+  let b = null, L = [], paramCree = false;
+  try {
   if (paramAvant === 'ABSENT') {
+    paramCree = true;
     exec("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('" + PARAM + "', '0',"
       + " 'Inventaire : cumul de quantité (produit déjà compté : Remplacer ou Ajouter)', 'CUSTOMER', 'enable', NOW(), NOW())");
   }
   const cles = [];
   const INV = q("SELECT i.lg_INVENTAIRE_ID FROM t_inventaire i JOIN t_inventaire_famille f ON f.lg_INVENTAIRE_ID = i.lg_INVENTAIRE_ID"
     + " WHERE i.str_STATUT = 'enable' GROUP BY i.lg_INVENTAIRE_ID ORDER BY COUNT(*) DESC LIMIT 1");
-  const L = q("SELECT CONCAT_WS('|', i.lg_INVENTAIRE_FAMILLE_ID, i.int_NUMBER, IFNULL(i.dt_UPDATED, 'NULL'), IFNULL(i.str_UPDATED_ID, 'NULL'))"
+  L = q("SELECT CONCAT_WS('|', i.lg_INVENTAIRE_FAMILLE_ID, IFNULL(i.int_NUMBER, 'NULL'), IFNULL(i.dt_UPDATED, 'NULL'), IFNULL(HEX(i.str_UPDATED_ID), 'NULL'))"
     + " FROM t_inventaire_famille i WHERE i.lg_INVENTAIRE_ID = '" + INV + "' AND i.bool_INVENTAIRE = 1"
     + " AND IFNULL(i.str_STATUT, '') <> 'is_Closed' ORDER BY i.lg_INVENTAIRE_FAMILLE_ID LIMIT 4").split(/\r?\n/).map((l) => l.split('|'));
   const [A, B, C, D] = L;
@@ -52,7 +55,7 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     + " AND lg_INVENTAIRE_FAMILLE_ID NOT IN (" + L.map((l) => "'" + l[0] + "'").join(',') + ")");
   const autresAvant = instantane();
   ok('Jeu d\'essai : inventaire ouvert, quatre lignes', L.length === 4, INV);
-  const b = await ENV_E2E.lancer(chromium);
+  b = await ENV_E2E.lancer(chromium);
   const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
   const appel = (methode, route, corps) => p.evaluate(async ([m, r, c]) => {
     const o = { method: m, headers: { 'Content-Type': 'application/json' } };
@@ -70,7 +73,6 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     const x = await fetch('../api/v1/inventaire/ligne/quantite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) });
     return { s: x.status, j: await x.json().catch(() => null) };
   }, corps);
-  try {
     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 40000 });
@@ -170,14 +172,18 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
   } catch (e) {
     ok('Parcours sans exception', false, e.message);
   } finally {
-    await b.close();
-    L.forEach(([id, n, dt, u]) => exec("UPDATE t_inventaire_famille SET int_NUMBER = " + n + ", dt_UPDATED = " + (dt === 'NULL' ? 'NULL' : "'" + dt + "'")
-      + ", str_UPDATED_ID = " + (u === 'NULL' ? 'NULL' : "'" + u + "'") + " WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'"));
-    exec("DELETE FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'");
-    if (paramAvant === 'ABSENT') exec("DELETE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
-    else exec("UPDATE t_parameters SET str_VALUE = " + (valeurAvant === 'N' ? 'NULL' : "UNHEX('" + valeurAvant.slice(1) + "')") + " WHERE str_KEY = '" + PARAM + "'");
+    /* chaque etape du nettoyage est isolee : un echec n'empeche pas les suivantes */
+    const etape = async (nom, f) => { try { await f(); } catch (e) { ok('Nettoyage : ' + nom, false, e.message); } };
+    await etape('fermeture du navigateur', async () => { if (b) await b.close(); });
+    for (const [id, n, dt, u] of L) {
+      await etape('ligne ' + id, () => exec("UPDATE t_inventaire_famille SET int_NUMBER = " + n + ", dt_UPDATED = " + (dt === 'NULL' ? 'NULL' : "'" + dt + "'")
+        + ", str_UPDATED_ID = " + (u === 'NULL' ? 'NULL' : "UNHEX('" + u + "')") + " WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'"));
+    }
+    await etape('cles', () => exec("DELETE FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'"));
+    if (paramCree) await etape('parametre cree', () => exec("DELETE FROM t_parameters WHERE str_KEY = '" + PARAM + "'"));
+    else if (paramAvant !== 'ABSENT') await etape('parametre', () => exec("UPDATE t_parameters SET str_VALUE = " + (valeurAvant === 'N' ? 'NULL' : "UNHEX('" + valeurAvant.slice(1) + "')") + " WHERE str_KEY = '" + PARAM + "'"));
     const paramApres = ligneParam();
-    ok('Lignes remises à l\'identique, clés retirées, paramètre remis', L.every(([id, n, dt, u]) => q("SELECT CONCAT_WS('|', int_NUMBER, IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_UPDATED_ID, 'NULL')) FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'") === [n, dt, u].join('|'))
+    ok('Lignes remises à l\'identique, clés retirées, paramètre remis', L.every(([id, n, dt, u]) => q("SELECT CONCAT_WS('|', IFNULL(int_NUMBER, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(HEX(str_UPDATED_ID), 'NULL')) FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'") === [n, dt, u].join('|'))
       && q("SELECT COUNT(*) FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'") === '0' && paramApres === paramAvant, paramAvant + ' / ' + paramApres);
     const ko = res.filter((r) => !r.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
