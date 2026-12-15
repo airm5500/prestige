@@ -7678,8 +7678,25 @@ public class SalesServiceImpl implements SalesService {
         return new TTypeVente(id);
     }
 
+    /**
+     * Interblocage du 13/12 (essai de pic, 75 clotures refusees sur 150, erreur 1213 dans lireCompteur) : la creation
+     * d'une vente prenait le compteur des numeros (buildRefTmp, verrou exclusif) puis, a l'insertion de sa ligne, la
+     * fiche du produit (cle etrangere, verrou partage) ; la cloture prend les fiches de ses produits
+     * (MvtProduitServiceImpl.verrouillerArticles, verrou exclusif) puis le compteur (buildRef) : ordre inverse, cycle.
+     * La fiche est desormais prise ici, en verrou partage (le meme que celui de la cle etrangere, pris plus tot), avant
+     * le compteur : fiche puis compteur, dans les deux operations. Rien d'autre ne change (meme ligne, meme numero).
+     */
+    private void verrouillerProduitAvantNumero(String produitId) {
+        if (StringUtils.isBlank(produitId)) {
+            return;
+        }
+        this.em.createNativeQuery("SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID = ?1 LOCK IN SHARE MODE")
+                .setParameter(1, produitId).getResultList();
+    }
+
     private Pair<TPreenregistrement, TPreenregistrementDetail> initVente(SalesParams salesParams, boolean comptant) {
         TFamille tf = this.em.find(TFamille.class, salesParams.getProduitId());
+        verrouillerProduitAvantNumero(salesParams.getProduitId());
         TTypeVente oTTypeVente = fromId(salesParams.getTypeVenteId());
         TNatureVente oTNatureVente = newNatureVenteFromId(salesParams.getNatureVenteId());
         TRemise oTRemise = remiseFromId(salesParams.getRemiseId());

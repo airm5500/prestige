@@ -1,0 +1,992 @@
+{
+ "source": "tableau-bord/affluence (TableauBordServiceImpl.affluence), base ferke, lecture seule",
+ "periode": {
+  "semaines": 5,
+  "finExclue": "2026-12-07",
+  "jours": 32
+ },
+ "ventesParJour": {
+  "moyenne": 787,
+  "max": 1101
+ },
+ "rafales": {
+  "max5min": 17,
+  "max10min": 29,
+  "heuresLesPlusChargees": [
+   {
+    "ventes": 119,
+    "caissiers": 2
+   },
+   {
+    "ventes": 113,
+    "caissiers": 4
+   },
+   {
+    "ventes": 111,
+    "caissiers": 3
+   },
+   {
+    "ventes": 111,
+    "caissiers": 5
+   },
+   {
+    "ventes": 110,
+    "caissiers": 4
+   }
+  ]
+ },
+ "creuxMinutes": {
+  "mediane": 9,
+  "max": 22
+ },
+ "parHeure": [
+  {
+   "jour": 1,
+   "heure": 0,
+   "moyenne": 5,
+   "max": 5
+  },
+  {
+   "jour": 1,
+   "heure": 1,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 1,
+   "heure": 4,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 1,
+   "heure": 5,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 1,
+   "heure": 6,
+   "moyenne": 8,
+   "max": 8
+  },
+  {
+   "jour": 1,
+   "heure": 7,
+   "moyenne": 16,
+   "max": 25
+  },
+  {
+   "jour": 1,
+   "heure": 8,
+   "moyenne": 56.2,
+   "max": 68
+  },
+  {
+   "jour": 1,
+   "heure": 9,
+   "moyenne": 65.2,
+   "max": 71
+  },
+  {
+   "jour": 1,
+   "heure": 10,
+   "moyenne": 79,
+   "max": 98
+  },
+  {
+   "jour": 1,
+   "heure": 11,
+   "moyenne": 69.2,
+   "max": 85
+  },
+  {
+   "jour": 1,
+   "heure": 12,
+   "moyenne": 71.4,
+   "max": 83
+  },
+  {
+   "jour": 1,
+   "heure": 13,
+   "moyenne": 56.2,
+   "max": 74
+  },
+  {
+   "jour": 1,
+   "heure": 14,
+   "moyenne": 55.6,
+   "max": 63
+  },
+  {
+   "jour": 1,
+   "heure": 15,
+   "moyenne": 58.2,
+   "max": 71
+  },
+  {
+   "jour": 1,
+   "heure": 16,
+   "moyenne": 81.8,
+   "max": 99
+  },
+  {
+   "jour": 1,
+   "heure": 17,
+   "moyenne": 91.4,
+   "max": 104
+  },
+  {
+   "jour": 1,
+   "heure": 18,
+   "moyenne": 98.2,
+   "max": 111
+  },
+  {
+   "jour": 1,
+   "heure": 19,
+   "moyenne": 55.8,
+   "max": 71
+  },
+  {
+   "jour": 1,
+   "heure": 20,
+   "moyenne": 62,
+   "max": 62
+  },
+  {
+   "jour": 1,
+   "heure": 21,
+   "moyenne": 45,
+   "max": 45
+  },
+  {
+   "jour": 1,
+   "heure": 22,
+   "moyenne": 16,
+   "max": 16
+  },
+  {
+   "jour": 1,
+   "heure": 23,
+   "moyenne": 5,
+   "max": 5
+  },
+  {
+   "jour": 2,
+   "heure": 0,
+   "moyenne": 4,
+   "max": 4
+  },
+  {
+   "jour": 2,
+   "heure": 2,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 2,
+   "heure": 4,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 2,
+   "heure": 5,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 2,
+   "heure": 6,
+   "moyenne": 10,
+   "max": 10
+  },
+  {
+   "jour": 2,
+   "heure": 7,
+   "moyenne": 15,
+   "max": 23
+  },
+  {
+   "jour": 2,
+   "heure": 8,
+   "moyenne": 43.4,
+   "max": 47
+  },
+  {
+   "jour": 2,
+   "heure": 9,
+   "moyenne": 64,
+   "max": 72
+  },
+  {
+   "jour": 2,
+   "heure": 10,
+   "moyenne": 62.8,
+   "max": 72
+  },
+  {
+   "jour": 2,
+   "heure": 11,
+   "moyenne": 64.4,
+   "max": 74
+  },
+  {
+   "jour": 2,
+   "heure": 12,
+   "moyenne": 64.6,
+   "max": 79
+  },
+  {
+   "jour": 2,
+   "heure": 13,
+   "moyenne": 44,
+   "max": 48
+  },
+  {
+   "jour": 2,
+   "heure": 14,
+   "moyenne": 48.8,
+   "max": 58
+  },
+  {
+   "jour": 2,
+   "heure": 15,
+   "moyenne": 49.6,
+   "max": 64
+  },
+  {
+   "jour": 2,
+   "heure": 16,
+   "moyenne": 70.8,
+   "max": 78
+  },
+  {
+   "jour": 2,
+   "heure": 17,
+   "moyenne": 84.8,
+   "max": 101
+  },
+  {
+   "jour": 2,
+   "heure": 18,
+   "moyenne": 79.2,
+   "max": 101
+  },
+  {
+   "jour": 2,
+   "heure": 19,
+   "moyenne": 51.6,
+   "max": 84
+  },
+  {
+   "jour": 2,
+   "heure": 20,
+   "moyenne": 20.3,
+   "max": 59
+  },
+  {
+   "jour": 2,
+   "heure": 21,
+   "moyenne": 51,
+   "max": 51
+  },
+  {
+   "jour": 2,
+   "heure": 22,
+   "moyenne": 26,
+   "max": 26
+  },
+  {
+   "jour": 2,
+   "heure": 23,
+   "moyenne": 12,
+   "max": 12
+  },
+  {
+   "jour": 3,
+   "heure": 0,
+   "moyenne": 7,
+   "max": 7
+  },
+  {
+   "jour": 3,
+   "heure": 1,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 3,
+   "heure": 2,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 3,
+   "heure": 4,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 3,
+   "heure": 5,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 3,
+   "heure": 6,
+   "moyenne": 14,
+   "max": 14
+  },
+  {
+   "jour": 3,
+   "heure": 7,
+   "moyenne": 12.2,
+   "max": 19
+  },
+  {
+   "jour": 3,
+   "heure": 8,
+   "moyenne": 34,
+   "max": 42
+  },
+  {
+   "jour": 3,
+   "heure": 9,
+   "moyenne": 58.2,
+   "max": 68
+  },
+  {
+   "jour": 3,
+   "heure": 10,
+   "moyenne": 66.4,
+   "max": 71
+  },
+  {
+   "jour": 3,
+   "heure": 11,
+   "moyenne": 71.2,
+   "max": 88
+  },
+  {
+   "jour": 3,
+   "heure": 12,
+   "moyenne": 62.8,
+   "max": 73
+  },
+  {
+   "jour": 3,
+   "heure": 13,
+   "moyenne": 46.6,
+   "max": 58
+  },
+  {
+   "jour": 3,
+   "heure": 14,
+   "moyenne": 51.2,
+   "max": 56
+  },
+  {
+   "jour": 3,
+   "heure": 15,
+   "moyenne": 52.8,
+   "max": 60
+  },
+  {
+   "jour": 3,
+   "heure": 16,
+   "moyenne": 76.2,
+   "max": 85
+  },
+  {
+   "jour": 3,
+   "heure": 17,
+   "moyenne": 83.2,
+   "max": 92
+  },
+  {
+   "jour": 3,
+   "heure": 18,
+   "moyenne": 85.8,
+   "max": 98
+  },
+  {
+   "jour": 3,
+   "heure": 19,
+   "moyenne": 49.2,
+   "max": 77
+  },
+  {
+   "jour": 3,
+   "heure": 20,
+   "moyenne": 36,
+   "max": 70
+  },
+  {
+   "jour": 3,
+   "heure": 21,
+   "moyenne": 49,
+   "max": 49
+  },
+  {
+   "jour": 3,
+   "heure": 22,
+   "moyenne": 25,
+   "max": 25
+  },
+  {
+   "jour": 3,
+   "heure": 23,
+   "moyenne": 9,
+   "max": 9
+  },
+  {
+   "jour": 4,
+   "heure": 0,
+   "moyenne": 7,
+   "max": 7
+  },
+  {
+   "jour": 4,
+   "heure": 1,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 4,
+   "heure": 3,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 4,
+   "heure": 5,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 4,
+   "heure": 6,
+   "moyenne": 11,
+   "max": 11
+  },
+  {
+   "jour": 4,
+   "heure": 7,
+   "moyenne": 11.6,
+   "max": 27
+  },
+  {
+   "jour": 4,
+   "heure": 8,
+   "moyenne": 44,
+   "max": 51
+  },
+  {
+   "jour": 4,
+   "heure": 9,
+   "moyenne": 61.4,
+   "max": 81
+  },
+  {
+   "jour": 4,
+   "heure": 10,
+   "moyenne": 68,
+   "max": 77
+  },
+  {
+   "jour": 4,
+   "heure": 11,
+   "moyenne": 68.4,
+   "max": 78
+  },
+  {
+   "jour": 4,
+   "heure": 12,
+   "moyenne": 66.8,
+   "max": 76
+  },
+  {
+   "jour": 4,
+   "heure": 13,
+   "moyenne": 53.6,
+   "max": 56
+  },
+  {
+   "jour": 4,
+   "heure": 14,
+   "moyenne": 54,
+   "max": 66
+  },
+  {
+   "jour": 4,
+   "heure": 15,
+   "moyenne": 57.4,
+   "max": 66
+  },
+  {
+   "jour": 4,
+   "heure": 16,
+   "moyenne": 60.8,
+   "max": 88
+  },
+  {
+   "jour": 4,
+   "heure": 17,
+   "moyenne": 69.4,
+   "max": 87
+  },
+  {
+   "jour": 4,
+   "heure": 18,
+   "moyenne": 82.6,
+   "max": 89
+  },
+  {
+   "jour": 4,
+   "heure": 19,
+   "moyenne": 48.4,
+   "max": 68
+  },
+  {
+   "jour": 4,
+   "heure": 20,
+   "moyenne": 53,
+   "max": 53
+  },
+  {
+   "jour": 4,
+   "heure": 21,
+   "moyenne": 65,
+   "max": 65
+  },
+  {
+   "jour": 4,
+   "heure": 22,
+   "moyenne": 24,
+   "max": 24
+  },
+  {
+   "jour": 4,
+   "heure": 23,
+   "moyenne": 7,
+   "max": 7
+  },
+  {
+   "jour": 5,
+   "heure": 0,
+   "moyenne": 6,
+   "max": 6
+  },
+  {
+   "jour": 5,
+   "heure": 1,
+   "moyenne": 2,
+   "max": 2
+  },
+  {
+   "jour": 5,
+   "heure": 4,
+   "moyenne": 2,
+   "max": 2
+  },
+  {
+   "jour": 5,
+   "heure": 5,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 5,
+   "heure": 6,
+   "moyenne": 18,
+   "max": 18
+  },
+  {
+   "jour": 5,
+   "heure": 7,
+   "moyenne": 12.8,
+   "max": 19
+  },
+  {
+   "jour": 5,
+   "heure": 8,
+   "moyenne": 48.2,
+   "max": 52
+  },
+  {
+   "jour": 5,
+   "heure": 9,
+   "moyenne": 58.4,
+   "max": 65
+  },
+  {
+   "jour": 5,
+   "heure": 10,
+   "moyenne": 62.2,
+   "max": 72
+  },
+  {
+   "jour": 5,
+   "heure": 11,
+   "moyenne": 61.4,
+   "max": 69
+  },
+  {
+   "jour": 5,
+   "heure": 12,
+   "moyenne": 54.8,
+   "max": 65
+  },
+  {
+   "jour": 5,
+   "heure": 13,
+   "moyenne": 42.6,
+   "max": 48
+  },
+  {
+   "jour": 5,
+   "heure": 14,
+   "moyenne": 51.4,
+   "max": 65
+  },
+  {
+   "jour": 5,
+   "heure": 15,
+   "moyenne": 50.8,
+   "max": 57
+  },
+  {
+   "jour": 5,
+   "heure": 16,
+   "moyenne": 69.2,
+   "max": 75
+  },
+  {
+   "jour": 5,
+   "heure": 17,
+   "moyenne": 88.4,
+   "max": 95
+  },
+  {
+   "jour": 5,
+   "heure": 18,
+   "moyenne": 99.2,
+   "max": 111
+  },
+  {
+   "jour": 5,
+   "heure": 19,
+   "moyenne": 48,
+   "max": 59
+  },
+  {
+   "jour": 5,
+   "heure": 20,
+   "moyenne": 33.5,
+   "max": 66
+  },
+  {
+   "jour": 5,
+   "heure": 21,
+   "moyenne": 54,
+   "max": 54
+  },
+  {
+   "jour": 5,
+   "heure": 22,
+   "moyenne": 24,
+   "max": 24
+  },
+  {
+   "jour": 5,
+   "heure": 23,
+   "moyenne": 9,
+   "max": 9
+  },
+  {
+   "jour": 6,
+   "heure": 0,
+   "moyenne": 5,
+   "max": 5
+  },
+  {
+   "jour": 6,
+   "heure": 1,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 6,
+   "heure": 2,
+   "moyenne": 2,
+   "max": 2
+  },
+  {
+   "jour": 6,
+   "heure": 4,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 6,
+   "heure": 5,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 6,
+   "heure": 6,
+   "moyenne": 11,
+   "max": 11
+  },
+  {
+   "jour": 6,
+   "heure": 7,
+   "moyenne": 15.8,
+   "max": 26
+  },
+  {
+   "jour": 6,
+   "heure": 8,
+   "moyenne": 38.8,
+   "max": 43
+  },
+  {
+   "jour": 6,
+   "heure": 9,
+   "moyenne": 56.2,
+   "max": 66
+  },
+  {
+   "jour": 6,
+   "heure": 10,
+   "moyenne": 66.6,
+   "max": 82
+  },
+  {
+   "jour": 6,
+   "heure": 11,
+   "moyenne": 76.4,
+   "max": 96
+  },
+  {
+   "jour": 6,
+   "heure": 12,
+   "moyenne": 54.2,
+   "max": 78
+  },
+  {
+   "jour": 6,
+   "heure": 13,
+   "moyenne": 77.5,
+   "max": 87
+  },
+  {
+   "jour": 6,
+   "heure": 14,
+   "moyenne": 67.5,
+   "max": 73
+  },
+  {
+   "jour": 6,
+   "heure": 15,
+   "moyenne": 65.5,
+   "max": 67
+  },
+  {
+   "jour": 6,
+   "heure": 16,
+   "moyenne": 83,
+   "max": 84
+  },
+  {
+   "jour": 6,
+   "heure": 17,
+   "moyenne": 96,
+   "max": 101
+  },
+  {
+   "jour": 6,
+   "heure": 18,
+   "moyenne": 111.5,
+   "max": 113
+  },
+  {
+   "jour": 6,
+   "heure": 19,
+   "moyenne": 112.5,
+   "max": 119
+  },
+  {
+   "jour": 6,
+   "heure": 20,
+   "moyenne": 64,
+   "max": 71
+  },
+  {
+   "jour": 6,
+   "heure": 21,
+   "moyenne": 53.5,
+   "max": 63
+  },
+  {
+   "jour": 6,
+   "heure": 22,
+   "moyenne": 31,
+   "max": 36
+  },
+  {
+   "jour": 6,
+   "heure": 23,
+   "moyenne": 17,
+   "max": 20
+  },
+  {
+   "jour": 7,
+   "heure": 0,
+   "moyenne": 7.5,
+   "max": 14
+  },
+  {
+   "jour": 7,
+   "heure": 1,
+   "moyenne": 1,
+   "max": 1
+  },
+  {
+   "jour": 7,
+   "heure": 2,
+   "moyenne": 3,
+   "max": 3
+  },
+  {
+   "jour": 7,
+   "heure": 3,
+   "moyenne": 2,
+   "max": 2
+  },
+  {
+   "jour": 7,
+   "heure": 4,
+   "moyenne": 2,
+   "max": 2
+  },
+  {
+   "jour": 7,
+   "heure": 5,
+   "moyenne": 1.5,
+   "max": 2
+  },
+  {
+   "jour": 7,
+   "heure": 6,
+   "moyenne": 8.5,
+   "max": 13
+  },
+  {
+   "jour": 7,
+   "heure": 7,
+   "moyenne": 20.5,
+   "max": 21
+  },
+  {
+   "jour": 7,
+   "heure": 8,
+   "moyenne": 40,
+   "max": 44
+  },
+  {
+   "jour": 7,
+   "heure": 9,
+   "moyenne": 76.5,
+   "max": 77
+  },
+  {
+   "jour": 7,
+   "heure": 10,
+   "moyenne": 72,
+   "max": 76
+  },
+  {
+   "jour": 7,
+   "heure": 11,
+   "moyenne": 72,
+   "max": 78
+  },
+  {
+   "jour": 7,
+   "heure": 12,
+   "moyenne": 65.5,
+   "max": 72
+  },
+  {
+   "jour": 7,
+   "heure": 13,
+   "moyenne": 45.5,
+   "max": 50
+  },
+  {
+   "jour": 7,
+   "heure": 14,
+   "moyenne": 51,
+   "max": 54
+  },
+  {
+   "jour": 7,
+   "heure": 15,
+   "moyenne": 53,
+   "max": 65
+  },
+  {
+   "jour": 7,
+   "heure": 16,
+   "moyenne": 64,
+   "max": 67
+  },
+  {
+   "jour": 7,
+   "heure": 17,
+   "moyenne": 79,
+   "max": 91
+  },
+  {
+   "jour": 7,
+   "heure": 18,
+   "moyenne": 103.5,
+   "max": 108
+  },
+  {
+   "jour": 7,
+   "heure": 19,
+   "moyenne": 90,
+   "max": 94
+  },
+  {
+   "jour": 7,
+   "heure": 20,
+   "moyenne": 71.5,
+   "max": 78
+  },
+  {
+   "jour": 7,
+   "heure": 21,
+   "moyenne": 48.5,
+   "max": 56
+  },
+  {
+   "jour": 7,
+   "heure": 22,
+   "moyenne": 24.5,
+   "max": 27
+  },
+  {
+   "jour": 7,
+   "heure": 23,
+   "moyenne": 9.5,
+   "max": 10
+  }
+ ]
+}
