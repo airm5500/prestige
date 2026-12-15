@@ -32,6 +32,8 @@ public class AjustementDTO implements Serializable {
     private String origineId;
     /** Zone ajustee : RAYON ou RESERVE. */
     private String zone;
+    /** Plan du 14/12, point 2 : AJUSTEMENT ou MAJ_RAPIDE. */
+    private String type;
     /**
      * Valorisation de l'ECART, au prix d'achat puis au prix de vente.
      *
@@ -41,6 +43,10 @@ public class AjustementDTO implements Serializable {
      */
     private long valeurAchat;
     private long valeurVente;
+
+    public String getType() {
+        return type;
+    }
 
     public String getZone() {
         return zone;
@@ -148,6 +154,7 @@ public class AjustementDTO implements Serializable {
         this.heure = heureFormat.format(ajustement.getDtUPDATED());
         this.lgAJUSTEMENTID = ajustement.getLgAJUSTEMENTID();
         this.zone = ajustement.getStrZONE() == null ? "RAYON" : ajustement.getStrZONE();
+        this.type = ajustement.getStrTYPE();
 
         tpds.forEach((tpd) -> {
             MotifAjustement motif = tpd.getTypeAjustement();

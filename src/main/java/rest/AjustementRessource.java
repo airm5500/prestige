@@ -243,7 +243,7 @@ public class AjustementRessource {
     public Response allAjustement(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
             @QueryParam(value = "query") String query, @QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "typeFiltre") String typeFiltre,
-            @QueryParam(value = "zone") String zone) throws JSONException {
+            @QueryParam(value = "zone") String zone, @QueryParam(value = "nature") String nature) throws JSONException {
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
@@ -265,6 +265,7 @@ public class AjustementRessource {
         body.setUserId(tu);
         body.setTypeFiltre(typeFiltre);
         body.setZone(zone);
+        body.setTypeAjustement(nature);
         try {
             body.setDtEnd(LocalDate.parse(dtEnd));
             body.setDtStart(LocalDate.parse(dtStart));

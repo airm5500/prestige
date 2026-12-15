@@ -16,6 +16,12 @@ Ext.define('testextjs.model.caisse.Ajustement', {
             name: 'lgAJUSTEMENTID',
             type: 'string'
         },
+        /* plan du 14/12, point 2 : AJUSTEMENT ou MAJ_RAPIDE (colonne Type ; sans ce champ, la colonne disait toujours
+           « Ajustement ») */
+        {
+            name: 'type',
+            type: 'string'
+        },
         {
             name: 'dtUPDATED',
             type: 'string'
