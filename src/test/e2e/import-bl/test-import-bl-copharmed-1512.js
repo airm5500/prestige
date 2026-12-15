@@ -7,7 +7,8 @@
  * Fichier FABRIQUE (jamais un vrai BL) de 6 lignes : 15 colonnes, en-tete, separateur ;, fins de ligne CRLF :
  *   P1 x2 TVA 0 %, P2 x3 + 1 UG TVA 18 % prix public decimal « 1234.00 », P3 x1 TVA 0 % designation avec « ; »,
  *   P4 x4 + 2 UG TVA 18 % ; une ligne dont le CIP est inconnu mais dont un code alternatif est celui de P5 (x5) ;
- *   un produit inconnu partout (TVA 18 %, alternatifs inconnus).
+ *   un produit inconnu partout (TVA 18 %, alternatifs inconnus) ; un produit au CIP inconnu dont le seul alternatif est
+ *   le debut commun des EAN de plusieurs fiches (contre-verification de Codex : jamais le premier produit venu).
  * Controles :
  *  1. import : commande creee, numero de BL de la colonne B retenu (reponse et base) ;
  *  2. rapprochement fichier = commande (base) = ecran de la commande, ligne par ligne : produit, quantite, UG ;
@@ -51,6 +52,11 @@ const libre = (c) => q(`SELECT COUNT(*) FROM t_famille WHERE int_CIP LIKE '${c}%
   && q(`SELECT COUNT(*) FROM t_famille_grossiste WHERE str_CODE_ARTICLE LIKE '${c}%'`) === '0';
 const X1 = inconnu(1), X2 = inconnu(2), X3 = inconnu(3), X4 = inconnu(4);
 const NUM = '10-9' + T + '-00';
+/* debut de code (7 chiffres) commun a plusieurs fiches importables : ambigu, il ne doit designer aucune fiche */
+const AMBIGU = q("SELECT LEFT(f.int_EAN13, 7) p FROM t_famille f JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.str_STATUT = 'enable'"
+  + " WHERE f.str_STATUT = 'enable' AND f.bool_DECONDITIONNE = 0 AND LENGTH(f.int_EAN13) = 13 AND f.int_EAN13 REGEXP '^[0-9]+$'"
+  + " GROUP BY p HAVING COUNT(DISTINCT f.lg_FAMILLE_ID) > 1 ORDER BY p LIMIT 1");
+const X5 = inconnu(5);
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-copharmed-'));
 const ENTETE = 'Date;Numero Facture;Numero Ligne;Code Interne;Code Cip;Code CIP Alternatif;Description;Laboratoire;Quantite Demandee;Quantitee livree;Unite Gratuite;Prix de Cession Hors Taxe;Taux Taxe;Prix public;Prix TTC';
 const j = new Date();
@@ -62,7 +68,8 @@ const LIGNES = PRODUITS.length >= 5 ? [
   [P3.cip, '', '"ZZE2E COPH; TROIS"', 2, 1, 0, P3.paf, '0%', String(P3.prix)],
   [P4.cip, '', 'ZZE2E COPH QUATRE', 4, 4, 2, P4.paf + 7, '18%', String(P4.prix)],
   [X1, '"' + X4 + ';' + P5.cip + ';"', 'ZZE2E COPH ALTERNATIF', 5, 5, 0, P5.paf + 1, '0%', String(P5.prix)],
-  [X2, '"' + X3 + ';9;"', 'ZZE2E COPH INCONNU', 2, 2, 0, 1500, '18%', '2100']] : [];
+  [X2, '"' + X3 + ';9;"', 'ZZE2E COPH INCONNU', 2, 2, 0, 1500, '18%', '2100'],
+  [X5, '"' + AMBIGU + ';"', 'ZZE2E COPH AMBIGU', 1, 1, 0, 900, '0%', '1300']] : [];
 const texte = [ENTETE].concat(LIGNES.map(([c, alt, d, dem, liv, ug, pa, tx, pv], i) => [DATE, NUM, i + 1, '1000' + i, c, alt, d, 'ZZE2E LABO', dem, liv, ug, pa, tx, pv, pv].join(';'))).join('\r\n') + '\r\n';
 const FICHIER = path.join(DOSSIER, NUM + '.csv');
 const TABLES = ['t_order', 't_order_detail', 't_bon_livraison', 't_bon_livraison_detail', 't_lot', 't_warehouse', 'hmvtproduit', 'mvttransaction'];
@@ -81,8 +88,8 @@ function retirer() {
 }
 
 (async () => {
-  const pret = COPHARMED[0] && PRODUITS.length >= 5 && [X1, X2, X3, X4].every(libre);
-  ok('Précondition : grossiste Copharmed, 5 produits reconnus, 4 codes inconnus', pret, [COPHARMED.join(' '), PRODUITS.length].join(' / '));
+  const pret = COPHARMED[0] && PRODUITS.length >= 5 && [X1, X2, X3, X4, X5].every(libre) && /^[0-9]{7}$/.test(AMBIGU) && libre(AMBIGU) === false;
+  ok('Précondition : grossiste Copharmed, 5 produits reconnus, 5 codes inconnus, un début de code ambigu', pret, [COPHARMED.join(' '), PRODUITS.length, AMBIGU].join(' / '));
   if (!pret) { process.exit(1); }
   fs.writeFileSync(FICHIER, texte, 'utf8');
   const AVANT = compter();
@@ -150,8 +157,11 @@ function retirer() {
     const trace = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(code_brut, '>', IFNULL(lg_FAMILLE_ID, '-')) ORDER BY rang), '') FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${orderId}'`);
     ok('3. Code alternatif : la ligne au CIP inconnu retrouve P5 par la colonne F', base.some((x) => x.startsWith(P5.id + ':5:')), trace);
     const nr = o.nonReconnus || [];
-    ok('3. Non reconnus : seul le produit inconnu partout, avec TVA 18 et le code TVA 18', nr.length === 1 && nr[0].cip === X2 && Number(nr[0].tva) === 18
-      && !!nr[0].codeTvaId && q(`SELECT int_VALUE FROM t_code_tva WHERE lg_CODE_TVA_ID = '${nr[0].codeTvaId}'`) === '18', JSON.stringify(nr));
+    const nrX2 = nr.find((x) => x.cip === X2);
+    ok('3. Non reconnus : le produit inconnu partout, avec TVA 18 et le code TVA 18', !!nrX2 && Number(nrX2.tva) === 18
+      && !!nrX2.codeTvaId && q(`SELECT int_VALUE FROM t_code_tva WHERE lg_CODE_TVA_ID = '${nrX2.codeTvaId}'`) === '18', JSON.stringify(nr));
+    ok('3. Alternatif ambigu (début d\'EAN de plusieurs fiches) : aucune fiche prise au hasard, la ligne est non reconnue', nr.length === 2 && nr.some((x) => x.cip === X5), JSON.stringify(nr));
+    ok('3. Trace de correspondance : le CIP du fichier (colonne E) est gardé, pas le code alternatif', /(^|,)/.test(trace) && trace.includes(X1 + '>' + P5.id) && !trace.includes(P5.cip + '>'), trace);
 
     /* 4. montants du BL lus dans le fichier */
     const ht = LIGNES.reduce((s, [, , , , liv, , pa]) => s + liv * Math.trunc(pa), 0);

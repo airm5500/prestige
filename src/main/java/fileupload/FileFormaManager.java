@@ -336,7 +336,7 @@ public class FileFormaManager extends HttpServlet {
                         int ligne = createOrderDetailViaCsv(order, codeCopharmed, Integer.parseInt(cSVRecord.get(9)),
                                 Double.valueOf(cSVRecord.get(11)).intValue(),
                                 Double.valueOf(cSVRecord.get(13)).intValue(), Integer.parseInt(cSVRecord.get(10)), null,
-                                null, cSVRecord.get(6));
+                                null, cSVRecord.get(6), cSVRecord.get(4));
                         i += ligne;
                         if (ligne == 0) {
                             OrderItem orderItem = new OrderItem().dateBl(cSVRecord.get(0))
@@ -663,6 +663,12 @@ public class FileFormaManager extends HttpServlet {
             String numeroLot, String datePeremption, String designation) {
         return lignes().createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
                 designation);
+    }
+
+    public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
+            String numeroLot, String datePeremption, String designation, String codeFichier) {
+        return lignes().createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
+                designation, codeFichier);
     }
 
     public TFamilleGrossiste getTFamilleGrossiste(String codeCip) {

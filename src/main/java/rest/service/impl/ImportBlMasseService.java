@@ -79,7 +79,10 @@ public class ImportBlMasseService {
         for (DecoupageBl.Bl bl : fichier.getBls()) {
             int nonReconnus = 0;
             for (DecoupageBl.Ligne l : bl.getLignes()) {
-                String code = l.getCode() == null ? "" : l.getCode().trim();
+                String code0 = l.getCode() == null ? "" : l.getCode().trim();
+                /* contre-verification de Codex : l'analyse retient les codes alternatifs comme la creation */
+                String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(grossisteId, code0,
+                        fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), code0)) : code0;
                 if (!reconnus.computeIfAbsent(code, c -> lignes.estReconnu(grossisteId, c))) {
                     nonReconnus++;
                 }
@@ -176,7 +179,7 @@ public class ImportBlMasseService {
             String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(order, l.getCode(),
                     fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), l.getCode())) : l.getCode();
             int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
-                    l.getUg(), null, null, l.getDesignation());
+                    l.getUg(), null, null, l.getDesignation(), l.getCode());
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);
