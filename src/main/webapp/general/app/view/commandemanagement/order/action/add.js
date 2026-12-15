@@ -1853,7 +1853,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                                     champ.setValue(lu.codeEan);
                                                     champ.focus(true, 50);
                                                     Ext.defer(function () {
-                                                        champ.selectText();
+                                                        /* plan du 15/12, point 3 : saisie deja validee (scan rapide),
+                                                         * la fenetre est fermee et le champ detruit */
+                                                        if (!champ.isDestroyed && champ.inputEl) {
+                                                            champ.selectText();
+                                                        }
                                                     }, 80);
                                                 },
                                                 failure: function () {

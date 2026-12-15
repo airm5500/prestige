@@ -74,6 +74,8 @@ async function ajouter(p, produit, qte, url) {
     const P = [L.produitSimple(71), L.produitSimple(72), L.produitSimple(73), L.produitSimple(74), L.produitSimple(75), L.produitSimple(76)];
     sess = await A.connecter();
     const p = sess.p;
+    const piles = [];
+    p.on('pageerror', (e) => piles.push((e.stack || String(e)).split('\n').slice(0, 4).join(' / ')));
     /* contre-verification de Codex : le nettoyage ne retire que les commandes vues par CETTE page (jamais celles d'un autre poste) */
     p.on('response', (r) => { if (/\/api\/v1\/(commande|suggestion)\//.test(r.url()) && r.request().method() !== 'GET') { r.text().then((t) => { vuesPage.push(t); }).catch(() => {}); } });
     await require('../support/question-nettoyage-suggestion').garder(p);
@@ -105,9 +107,12 @@ async function ajouter(p, produit, qte, url) {
 
     /* ---- 2. commande : suppression par l'icone de la ligne (confirmation dans l'icone) ---- */
     const cip1 = L.cip(P[1]);
-    const iconeSuppr = () => p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip1 }).first().locator('img[src*="delete.png"]').first();
+    /* ligne de la grille de la commande retrouvee par son enregistrement (le CIP n'est pas toujours affiche tel quel) */
+    const ligneCmd = async (famille) => p.locator('#' + await p.evaluate((f) => { const g = Ext.getCmp('gridpanelID'), st = g.getStore();
+      return g.getView().getNode(st.getAt(st.findExact('lg_FAMILLE_ID', f))).id; }, famille));
+    const iconeSuppr = async () => (await ligneCmd(P[1].id)).locator('img[data-qtip="Supprimer"]').first();
     await poserObservateur(p);
-    await iconeSuppr().click();
+    await (await iconeSuppr()).click();
     await p.waitForTimeout(500);
     const rep2 = p.waitForResponse((r) => r.url().includes('/commande/item/') && r.request().method() === 'DELETE', { timeout: 30000 });
     await p.locator('.prestige-confirmer-icone:visible').first().click();
@@ -126,7 +131,7 @@ async function ajouter(p, produit, qte, url) {
     let ean = '';
     for (let k = 0; k < 20 && !ean; k++) { const e = '2990' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'); if (q(`SELECT COUNT(*) FROM t_famille WHERE int_EAN13 = '${e}'`) === '0') { ean = e; } }
     await poserObservateur(p);
-    await p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip0 }).first().locator('.vp-icone-ean').first().click();
+    await (await ligneCmd(P[0].id)).locator('.vp-icone-ean').first().click();
     const champEan = p.locator('.x-window:visible input[name="codeEan"]').first();
     await champEan.waitFor({ state: 'visible', timeout: 15000 });
     await champEan.fill(ean);
@@ -143,7 +148,7 @@ async function ajouter(p, produit, qte, url) {
     const cip2 = L.cip(P[2]);
     exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}' AND lg_FAMILLE_ID = '${P[2].id}'`);
     await poserObservateur(p);
-    await p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip2 }).first().locator('img[src*="delete.png"]').first().click();
+    await (await ligneCmd(P[2].id)).locator('img[data-qtip="Supprimer"]').first().click();
     await p.waitForTimeout(500);
     await p.locator('.prestige-confirmer-icone:visible').first().click();
     const m4 = await relever(p);
@@ -183,13 +188,19 @@ async function ajouter(p, produit, qte, url) {
     const m3a = await ajouter(p, P[5], 2, '/suggestion/item/add');
     ok('3. Suggestion : ajout sans message de réussite', reussite(m3a).length === 0, JSON.stringify(m3a));
     /* quantite d'une ligne : clic dans la cellule QTE, 5, Entree ; puis 0 + Entree sur une autre ligne = suppression */
-    const cellQte = async (cip) => {
-      const col = await p.evaluate(() => Ext.getCmp('gridpanelSuggestionID').columns.findIndex((c) => c.dataIndex === 'int_NUMBER' && c.getEditor && c.getEditor()));
-      const vue = await p.evaluate(() => Ext.getCmp('gridpanelSuggestionID').getView().getEl().id);
-      return p.locator('#' + vue + ' .x-grid-row').filter({ hasText: cip }).first().locator('td').nth(col);
+    /* cellule QTE de la ligne du produit, retrouvee par l'enregistrement et l'identifiant de colonne */
+    const cellQte = async (famille) => {
+      const ids = await p.evaluate((f) => { const g = Ext.getCmp('gridpanelSuggestionID'), st = g.getStore();
+        const col = g.columns.filter((c) => c.dataIndex === 'int_NUMBER' && c.getEditor && c.getEditor())[0];
+        return { ligne: g.getView().getNode(st.getAt(st.findExact('lg_FAMILLE_ID', f))).id, col: col.getId() }; }, famille);
+      return p.locator('#' + ids.ligne + ' td.x-grid-cell-' + ids.col);
     };
-    const saisirQte = async (cip, v, url, methode) => {
-      await (await cellQte(cip)).click();
+    const saisirQte = async (famille, v, url, methode) => {
+      const cq = await cellQte(famille);
+      /* la grille se redessine (couleurs des lignes) : clic de souris au centre de la cellule, comme l'utilisateur */
+      await p.waitForTimeout(600);
+      const r = await cq.evaluate((td) => { const b = td.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      await p.mouse.click(r.x, r.y);
       await p.waitForTimeout(400);
       await p.keyboard.press('Control+A');
       await p.keyboard.type(String(v));
@@ -199,9 +210,9 @@ async function ajouter(p, produit, qte, url) {
       await rep;
       return relever(p);
     };
-    const m3b = await saisirQte(L.cip(P[3]), 5, '/suggestion/');
+    const m3b = await saisirQte(P[3].id, 5, '/suggestion/');
     ok('3. Suggestion : quantité changée (4 → 5) sans message de réussite', reussite(m3b).length === 0, JSON.stringify(m3b));
-    const m3c = await saisirQte(L.cip(P[4]), 0, '/suggestion/item/', 'DELETE');
+    const m3c = await saisirQte(P[4].id, 0, '/suggestion/item/', 'DELETE');
     ok('3. Suggestion : suppression d\'une ligne (quantité 0) sans message de réussite', reussite(m3c).length === 0, JSON.stringify(m3c));
     await fermerBoites(p);
     await p.waitForTimeout(800);
@@ -231,7 +242,7 @@ async function ajouter(p, produit, qte, url) {
     await p.waitForFunction((r) => { const st = Ext.ComponentQuery.query('i_sugg_manager')[0].getStore(); return !st.isLoading() && st.findExact('str_REF', r) >= 0; }, SUGG, { timeout: 30000 });
     await p.waitForTimeout(600);
     await poserObservateur(p);
-    await p.locator('.x-grid-row:visible').filter({ hasText: SUGG }).first().locator('img[src*="delete.gif"]').first().click();
+    await p.locator('.x-grid-row:visible').filter({ hasText: SUGG }).first().locator('img[data-qtip="Supprimer"]').first().click();
     await p.waitForTimeout(500);
     const repS = p.waitForResponse((r) => r.url().includes('/suggestion/suggestion/') && r.request().method() === 'DELETE', { timeout: 30000 });
     await p.locator('.prestige-confirmer-icone:visible').first().click();
@@ -248,7 +259,7 @@ async function ajouter(p, produit, qte, url) {
     await p.waitForTimeout(1200);
     await p.evaluate((r) => { const c = Ext.ComponentQuery.query('#rechecher').filter((x) => x.isVisible(true)).pop(); c.setValue(r); c.up('i_order_manager').onRechClick(); }, refCmd);
     await p.waitForTimeout(2000);
-    const icone = p.locator('.x-grid-row:visible').filter({ hasText: refCmd }).first().locator('img[src*="delete.gif"]').first();
+    const icone = p.locator('.x-grid-row:visible').filter({ hasText: refCmd }).first().locator('img[data-qtip="Supprimer"]').first();
     for (let i = 0; i < 6 && !(await icone.isVisible().catch(() => false)); i++) {
       await p.locator('.pbh-fl:visible').last().click().catch(() => {});
       await p.waitForTimeout(400);
@@ -262,7 +273,7 @@ async function ajouter(p, produit, qte, url) {
     const m7 = await relever(p);
     ok('7. Suppression d\'une commande : aucun message de réussite (« Commande supprimée »)', reussite(m7).length === 0 && !m7.some((t) => /supprim/i.test(t)), JSON.stringify(m7));
     ok('7. Bilan : la commande d\'essai n\'existe plus', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${commande}'`) === '0');
-    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | ') + ' ' + JSON.stringify(piles));
   } catch (e) {
     ok('Exécution sans exception', false, e && e.stack);
   } finally {
