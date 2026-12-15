@@ -95,6 +95,7 @@ public class EtatStockRessource {
             @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
             @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @QueryParam("stock_cible") String cibleStock,
             @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("20") @QueryParam("limit") int limit) {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
@@ -106,9 +107,9 @@ public class EtatStockRessource {
             StockManager stockManager = new StockManager(odm, sessionUser);
             String type = StringUtils.isBlank(typeTransaction) ? "%%" : typeTransaction;
             JSONArray rows = stockManager.etatStock(false, type, StringUtils.defaultString(searchValue),
-                    familleArticleId, zoneGeoId, grossisteId, nombre(nombreStock), start, limit);
+                    familleArticleId, zoneGeoId, grossisteId, nombre(nombreStock), start, limit, cibleStock);
             int total = stockManager.etatStock(type, StringUtils.defaultString(searchValue), familleArticleId,
-                    zoneGeoId, grossisteId, nombre(nombreStock));
+                    zoneGeoId, grossisteId, nombre(nombreStock), cibleStock);
             return Response.ok().entity(new JSONObject().put("results", rows).put("total", total).toString()).build();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "list etat de stock", e);
@@ -173,14 +174,14 @@ public class EtatStockRessource {
 
     /** Toutes les lignes du RESULTAT DE LA RECHERCHE en cours (memes filtres que la liste, sans pagination). */
     private JSONArray lignesRecherche(TUser sessionUser, String searchValue, String typeTransaction,
-            String familleArticleId, String zoneGeoId, String grossisteId, String nombreStock) {
+            String familleArticleId, String zoneGeoId, String grossisteId, String nombreStock, String cibleStock) {
         dataManager odm = new dataManager();
         odm.initEntityManager();
         try {
             StockManager stockManager = new StockManager(odm, sessionUser);
             String type = StringUtils.isBlank(typeTransaction) ? "%%" : typeTransaction;
             return stockManager.etatStock(true, type, StringUtils.defaultString(searchValue), familleArticleId,
-                    zoneGeoId, grossisteId, nombre(nombreStock), 0, 0);
+                    zoneGeoId, grossisteId, nombre(nombreStock), 0, 0, cibleStock);
         } finally {
             odm.closeEntityManager();
         }
@@ -209,14 +210,15 @@ public class EtatStockRessource {
             @DefaultValue("") @FormParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
             @DefaultValue("") @FormParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @FormParam("lg_GROSSISTE_ID") String grossisteId,
-            @DefaultValue("") @FormParam("int_NUMBER") String nombreStock) {
+            @DefaultValue("") @FormParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @FormParam("stock_cible") String cibleStock) {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
             return deconnecte();
         }
         try {
             Set<String> ids = idsProduits(lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId,
-                    zoneGeoId, grossisteId, nombreStock));
+                    zoneGeoId, grossisteId, nombreStock, cibleStock));
             if (ids.isEmpty()) {
                 return Response.ok().entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
                         .put("errors", "Aucun produit dans le résultat de la recherche").toString()).build();
@@ -244,15 +246,17 @@ public class EtatStockRessource {
             @DefaultValue("") @FormParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
             @DefaultValue("") @FormParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @FormParam("lg_GROSSISTE_ID") String grossisteId,
-            @DefaultValue("") @FormParam("int_NUMBER") String nombreStock) {
+            @DefaultValue("") @FormParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @FormParam("stock_cible") String cibleStock) {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
             return deconnecte();
         }
         try {
             Set<String> ids = idsProduits(lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId,
-                    zoneGeoId, grossisteId, nombreStock));
-            return Response.ok().entity(etatStockService.creerSuggestion(sessionUser, new ArrayList<>(ids)).toString())
+                    zoneGeoId, grossisteId, nombreStock, cibleStock));
+            return Response.ok()
+                    .entity(etatStockService.creerSuggestion(sessionUser, new ArrayList<>(ids), cibleStock).toString())
                     .build();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "create suggestion etat de stock", e);
@@ -286,16 +290,17 @@ public class EtatStockRessource {
             @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
             @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
-            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock) {
+            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @QueryParam("stock_cible") String cibleStock) {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
         try {
             JSONArray lignes = lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId, zoneGeoId,
-                    grossisteId, nombreStock);
+                    grossisteId, nombreStock, cibleStock);
             byte[] pdf = stockReserveEditionService.editer(sessionUser, "ETAT DE STOCK - RAYON, RESERVE ET TOTAL",
-                    criteresEtatStock(searchValue, familleArticleId, zoneGeoId, grossisteId),
+                    criteresEtatStock(searchValue, familleArticleId, zoneGeoId, grossisteId, cibleStock),
                     stockReserveEditionService.lignesEtatStock(lignes));
             return Response.ok(pdf, "application/pdf")
                     .header("Content-Disposition", "inline; filename=\"etat_stock_reserve.pdf\"").build();
@@ -309,11 +314,15 @@ public class EtatStockRessource {
      * Rappel des criteres en sous-titre : une edition sans ses criteres n'est pas relisible un mois plus tard. 13/10 :
      * NOMS des rayons, familles et grossistes coches (avant : leurs identifiants).
      */
-    private String criteresEtatStock(String searchValue, String familleArticleId, String zoneGeoId,
-            String grossisteId) {
+    private String criteresEtatStock(String searchValue, String familleArticleId, String zoneGeoId, String grossisteId,
+            String cibleStock) {
         StringBuilder sb = new StringBuilder();
+        if (rest.service.impl.CibleStockEtat.reserve(cibleStock)) {
+            // plan du 14/12, point 3 : le filtre de stock porte sur la reserve
+            sb.append(rest.service.impl.CibleStockEtat.libelle(cibleStock));
+        }
         if (StringUtils.isNotBlank(searchValue)) {
-            sb.append("Recherche : ").append(searchValue);
+            sb.append(sb.length() > 0 ? " - " : "").append("Recherche : ").append(searchValue);
         }
         String filtres = libellesFiltres.resume(zoneGeoId, familleArticleId, grossisteId);
         if (!filtres.isEmpty()) {
@@ -331,13 +340,14 @@ public class EtatStockRessource {
             @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
             @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
-            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock) {
+            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @QueryParam("stock_cible") String cibleStock) {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
             return deconnecte();
         }
         JSONArray lignes = lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId, zoneGeoId,
-                grossisteId, nombreStock);
+                grossisteId, nombreStock, cibleStock);
         StreamingOutput output = (OutputStream out) -> {
             // BOM UTF-8 pour l'ouverture directe dans Excel avec les accents
             out.write(new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF });
@@ -366,13 +376,14 @@ public class EtatStockRessource {
             @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
             @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
             @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
-            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock) throws Exception {
+            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @QueryParam("stock_cible") String cibleStock) throws Exception {
         TUser sessionUser = currentUser();
         if (sessionUser == null) {
             return deconnecte();
         }
         JSONArray lignes = lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId, zoneGeoId,
-                grossisteId, nombreStock);
+                grossisteId, nombreStock, cibleStock);
         List<String[]> data = new ArrayList<>();
         for (int i = 0; i < lignes.length(); i++) {
             data.add(ligneExport(lignes.getJSONObject(i)));

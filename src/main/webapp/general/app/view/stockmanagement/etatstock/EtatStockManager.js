@@ -290,6 +290,28 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
             dockedItems: [{
                     xtype: 'toolbar', dock: 'top', itemId: 'filtresEtatStock',
                     items: [{
+                    /* plan du 14/12, point 3 : stock auquel s'applique le filtre (rayon par defaut, ou reserve des
+                       produits geres en reserve) ; repris par la liste, les editions, les exports, l'inventaire et
+                       la suggestion */
+                    xtype: 'combobox',
+                    itemId: 'stockCible',
+                    fieldLabel: 'Stock comparé',
+                    labelWidth: 95,
+                    width: 190,
+                    editable: false,
+                    forceSelection: true,
+                    queryMode: 'local',
+                    store: Ext.create('Ext.data.Store', {fields: ['code', 'libelle'],
+                        data: [{code: 'RAYON', libelle: 'Rayon'}, {code: 'RESERVE', libelle: 'Réserve'}]}),
+                    valueField: 'code',
+                    displayField: 'libelle',
+                    value: 'RAYON',
+                    listeners: {
+                        select: function () {
+                            Me.onRechClick();
+                        }
+                    }
+                }, '-', {
                     xtype: 'combobox',
                     name: 'str_TYPE_TRANSACTION',
                     margins: '0 0 0 10',
@@ -453,6 +475,12 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                         if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
                             lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
                         }
+                        if (Me.stockCible() === 'RESERVE') {
+                            // l'edition historique ne connait que le rayon : la cible reserve imprime l'edition
+                            // avec reserve, qui applique le meme filtre que la grille (plan du 14/12, point 3)
+                            window.open('../api/v1/etat-stock/pdf-reserve?' + Me.filtresQueryString());
+                            return;
+                        }
                         var linkUrl = "../webservices/stockmanagement/stock/ws_etatstock_pdf.jsp?lg_FAMILLEARTICLE_ID=" + lg_FAMILLEARTICLE_ID + "&lg_GROSSISTE_ID=" + lg_GROSSISTE_ID + "&lg_ZONE_GEO_ID=" + lg_ZONE_GEO_ID + "&search_value=" + val + "&int_NUMBER=" + int_NUMBER + "&str_TYPE_TRANSACTION=" + str_TYPE_TRANSACTION;
                         window.open(linkUrl);
                     }
@@ -476,7 +504,8 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                             lg_FAMILLEARTICLE_ID: valeur('lg_FAMILLEARTICLE_ID'),
                             lg_ZONE_GEO_ID: valeur('lg_ZONE_GEO_ID'),
                             lg_GROSSISTE_ID: valeur('lg_GROSSISTE_ID'),
-                            int_NUMBER: valeur('int_NUMBER')
+                            int_NUMBER: valeur('int_NUMBER'),
+                            stock_cible: Me.stockCible()
                         }));
                     }
                 }, '-', {
@@ -487,6 +516,7 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                     handler: this.onCreerInventaireClick
                 }, '-', {
                     text: 'Cr&eacute;er suggestion',
+                    itemId: 'creerSuggestion',
                     tooltip: 'Cr&eacute;er une nouvelle suggestion manuelle avec le r&eacute;sultat de la recherche en cours',
                     iconCls: 'pills',
                     scope: this,
@@ -525,7 +555,8 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                             lg_GROSSISTE_ID: '',
                             lg_DCI_ID: '',
                             int_NUMBER: '',
-                            str_TYPE_TRANSACTION: ''
+                            str_TYPE_TRANSACTION: '',
+                            stock_cible: ''
                         };
 
                         var int_NUMBER = Ext.getCmp('int_NUMBER').getValue();
@@ -541,6 +572,7 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                         myProxy.setExtraParam('search_value', search_value);
                         myProxy.setExtraParam('int_NUMBER', int_NUMBER);
                         myProxy.setExtraParam('str_TYPE_TRANSACTION', str_TYPE_TRANSACTION);
+                        myProxy.setExtraParam('stock_cible', Me.stockCible());
 
                     }
 
@@ -651,8 +683,14 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
             lg_FAMILLEARTICLE_ID: valeur('lg_FAMILLEARTICLE_ID'),
             lg_ZONE_GEO_ID: valeur('lg_ZONE_GEO_ID'),
             lg_GROSSISTE_ID: valeur('lg_GROSSISTE_ID'),
-            int_NUMBER: valeur('int_NUMBER')
+            int_NUMBER: valeur('int_NUMBER'),
+            stock_cible: this.stockCible()
         };
+    },
+    /* plan du 14/12, point 3 : stock compare choisi (RAYON par defaut) */
+    stockCible: function () {
+        var c = this.down('#stockCible');
+        return c && c.getValue() ? c.getValue() : 'RAYON';
     },
     filtresQueryString: function () {
         return Ext.Object.toQueryString(this.filtresCourants());
@@ -749,7 +787,9 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
         if (Ext.getCmp('int_NUMBER').getValue() !== null) {
             int_NUMBER = Ext.getCmp('int_NUMBER').getValue();
         }
-        this.getStore().load({
+        /* contre-verification Codex (14/12) : une nouvelle recherche repart de la page 1 (avant : page courante,
+           grille vide avec un total positif quand le resultat tient sur moins de pages) */
+        this.getStore().loadPage(1, {
             params: {
                 search_value: val.getValue(),
                 lg_FAMILLEARTICLE_ID: lg_FAMILLEARTICLE_ID,
@@ -757,7 +797,8 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                 lg_GROSSISTE_ID: lg_GROSSISTE_ID,
                 lg_DCI_ID: lg_DCI_ID,
                 int_NUMBER: int_NUMBER,
-                str_TYPE_TRANSACTION: str_TYPE_TRANSACTION
+                str_TYPE_TRANSACTION: str_TYPE_TRANSACTION,
+                stock_cible: this.stockCible()
             }
         });
 
