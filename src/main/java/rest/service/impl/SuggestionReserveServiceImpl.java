@@ -565,6 +565,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (libre || parMoi) {
             s.setLgUSERVERROUID(user);
             s.setDtVERROU(new Date());
+            // plan du 15/12, point 5 : ouverte pour traitement, elle ne recoit plus de produits automatiques
+            if (s.getDtOUVERTURE() == null) {
+                s.setDtOUVERTURE(s.getDtVERROU());
+            }
             em.merge(s);
             LOG.log(Level.INFO, "verrou pris suggestion={0} user={1}",
                     new Object[] { suggestionId, user.getLgUSERID() });
@@ -2073,6 +2077,15 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             rattacherAuBon(user, categorie, familleId, bon);
             return;
         }
+        /*
+         * Plan du 15/12, point 5 : une suggestion deja ouverte par un utilisateur ne recoit plus de produits ; le
+         * produit va dans une nouvelle suggestion. Encore propose (ligne ni traitee ni retiree) dans une suggestion
+         * automatique ouverte de ce sens, il n'y est pas propose une seconde fois : le meme deplacement serait fait
+         * deux fois.
+         */
+        if (dejaProposeDansSuggestionOuverte(user, categorie, familleId)) {
+            return;
+        }
         TSuggestionReserve s = suggestionAutoOuverte(user, categorie);
         if (s == null) {
             s = ouvrirSuggestionAuto(user, categorie);
@@ -2083,6 +2096,28 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             LOG.log(Level.INFO, "suggestion auto: produit={0} rattache a {1} ({2})",
                     new Object[] { familleId, s.getStrREF(), categorie });
         }
+    }
+
+    /**
+     * Produit encore a deplacer (ligne proposee, modifiee ou en echec) dans une suggestion automatique de ce sens non
+     * close, ouverte ou non, hors suggestions d'un bon (elles gardent leur propre regle, rattacherAuBon).
+     */
+    private boolean dejaProposeDansSuggestionOuverte(TUser user, String categorie, String familleId) {
+        Number n = (Number) em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_detail d"
+                + " JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
+                + " WHERE d.lg_FAMILLE_ID = ?1 AND d.str_ETAT IN (?2, ?3, ?10) AND s.str_ORIGINE = ?4 AND s.str_CATEGORIE = ?5"
+                + " AND s.str_STATUT IN (?6, ?7) AND s.lg_EMPLACEMENT_ID = ?8"
+                + " AND (s.str_COMMENTAIRE IS NULL OR s.str_COMMENTAIRE NOT LIKE ?9)").setParameter(1, familleId)
+                .setParameter(2, TSuggestionReserveDetail.ETAT_PROPOSEE)
+                .setParameter(3, TSuggestionReserveDetail.ETAT_MODIFIEE)
+                .setParameter(4, TSuggestionReserve.ORIGINE_AUTOMATIQUE).setParameter(5, categorie)
+                .setParameter(6, TSuggestionReserve.STATUT_A_TRAITER)
+                .setParameter(7, TSuggestionReserve.STATUT_EN_COURS)
+                .setParameter(8, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .setParameter(9, TSuggestionReserve.COMMENTAIRE_BON + "%")
+                /* contre-verification de Codex : une ligne en echec reste a rejouer dans sa suggestion */
+                .setParameter(10, TSuggestionReserveDetail.ETAT_ECHEC).setMaxResults(1).getSingleResult();
+        return n != null && n.intValue() > 0;
     }
 
     /**
