@@ -11,7 +11,10 @@
  *  5 bis. troisième article (quantité 2) ajouté après la remise : montant affiché et base recalculés aussitôt ;
  *  6. ergonomie à 1280 x 600 ;
  *  7. bilan : aucun mouvement de stock, de caisse ni de règlement ;
- *  8. enregistrer, rouvrir la proforma par « Modifier » : type, remise et montant de la remise réaffichés = base.
+ *  8. enregistrer, rouvrir la proforma par « Modifier » : type, remise et montant de la remise réaffichés = base ;
+ *  9. deux recalculs dont les réponses reviennent dans le désordre : la dernière demande l'emporte (écran = base) ;
+ * 10. recalcul en échec : message à l'écran, pas de montant périmé en silence ;
+ * 11. « Enregistrer » pendant un recalcul : la question d'impression attend la fin du recalcul ; base finale juste.
  * Tout ce que le test pose est retiré (proforma, lignes, client).
  */
 const { chromium } = require('playwright-core');
@@ -34,7 +37,7 @@ const PRODUITS = q("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.int_PRICE, s.int_NUMBER
   + " AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PRICE BETWEEN 300 AND 5000 AND s.int_NUMBER_AVAILABLE > 20 AND f.bool_DECONDITIONNE = 0 AND f.str_CODE_REMISE = '0'"
   + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
   + " AND NOT EXISTS (SELECT 1 FROM t_famille e WHERE e.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID)"
-  + " GROUP BY f.int_PRICE ORDER BY f.int_CIP LIMIT 3").split('\n').map((l) => l.split('\t'));
+  + " GROUP BY f.int_PRICE ORDER BY f.int_CIP LIMIT 7").split('\n').map((l) => l.split('\t'));
 const devis = [];
 
 function nettoyer() {
@@ -114,7 +117,7 @@ async function choisir(p, itemId, texte) {
   const p = await b.newPage({ viewport: { width: 1366, height: 768 } });
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   try {
-    ok('Jeu d\'essai : trois articles de prix différents, code remise 0', PRODUITS.length === 3 && PRODUITS[0][2] !== PRODUITS[1][2], JSON.stringify(PRODUITS.map((x) => [x[1], x[2]])));
+    ok('Jeu d\'essai : sept articles de prix différents, code remise 0', PRODUITS.length === 7 && PRODUITS[0][2] !== PRODUITS[1][2], JSON.stringify(PRODUITS.map((x) => [x[1], x[2]])));
     nettoyer();
     poser();
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
@@ -220,6 +223,62 @@ async function choisir(p, itemId, texte) {
     ok('8. Proforma rouverte par « Modifier » : type, remise et montant de la remise = base',
       Number(remBase[0]) > 0 && e8.type.txt === 'Remise Produit' && e8.remise.txt === remBase[1] && Number(e8.montant.val) === Number(remBase[0])
       && chiffres(e8.montant.txt.replace(/MONTANT REMISE/i, '')) === Number(remBase[0]), JSON.stringify({ base: remBase, txt: e8.montant.txt, val: e8.montant.val, type: e8.type.txt, remise: e8.remise.txt }));
+
+    /* 9 a 11 : seconde contre-verification Codex, courses du recalcul (reponses de net/vno retardees ou coupees) */
+    const lignesDe = (n) => [[3, Number(PRODUITS[0][2])], [1, Number(PRODUITS[1][2])], [2, Number(PRODUITS[2][2])]]
+      .concat(PRODUITS.slice(3, n).map((x) => [1, Number(x[2])]));
+    const remiseBase = () => Number(q("SELECT int_PRICE_REMISE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'"));
+    let plan = [];
+    const reponses = [];
+    await p.route(/\/api\/v1\/vente\/net\/vno/, async (route) => {
+      const r = plan.shift() || 'passe';
+      if (r === 'coupe') { await route.abort(); return; }
+      if (typeof r === 'number') {
+        /* reponse calculee par le serveur tout de suite, rendue a la page en retard (reponse perimee) */
+        const rep = await route.fetch();
+        await new Promise((ok2) => setTimeout(ok2, r));
+        await route.fulfill({ response: rep }).catch(() => {});
+        return;
+      }
+      await route.continue();
+    });
+    p.on('response', (r) => { if (/\/vente\/net\/vno/.test(r.url())) { reponses.push(Date.now()); } });
+
+    /* 9. desordre : la 1re reponse revient 6 s apres la 2e */
+    plan = [7000, 'passe'];
+    await taperArticle(p, PRODUITS[3][1], 1, /\/vente\/add\/item/);
+    await taperArticle(p, PRODUITS[4][1], 1, /\/vente\/add\/item/);
+    await p.waitForTimeout(9000);
+    const regle5 = regleDe(lignesDe(5));
+    const e9 = await essai(p);
+    ok('9. Réponses dans le désordre : montant affiché = règle sur 5 lignes = base', Number(e9.montant.val) === regle5 && remiseBase() === regle5,
+      JSON.stringify({ regle5, ecran: e9.montant.val, base: remiseBase() }));
+
+    /* 10. echec du recalcul */
+    plan = ['coupe'];
+    await taperArticle(p, PRODUITS[5][1], 1, /\/vente\/add\/item/);
+    await p.waitForTimeout(2000);
+    const msg10 = await p.evaluate(() => Array.from(document.querySelectorAll('.x-message-box')).filter((x) => x.offsetParent !== null).map((x) => x.innerText.replace(/\s+/g, ' ')).join(' | '));
+    ok('10. Recalcul en échec : message à l\'écran (remise à recalculer)', /remise/i.test(msg10), msg10 || 'aucun message');
+    const okBtn = p.locator('.x-message-box:visible .x-btn', { hasText: /^\s*OK\s*$/ }).first();
+    if (await okBtn.count()) { await okBtn.click(); await p.waitForTimeout(500); }
+
+    /* 11. Enregistrer pendant un recalcul de 5 s */
+    plan = [5000];
+    await taperArticle(p, PRODUITS[6][1], 1, /\/vente\/add\/item/);
+    const avantClic = reponses.length;
+    await vues.cliquer(p, 'doDevis #btnCloture');
+    const non11 = p.locator('.x-message-box:visible .x-btn', { hasText: /^\s*(Non|No)\s*$/ }).first();
+    await non11.waitFor({ timeout: 20000 });
+    const tQuestion = Date.now();
+    const tReponse = reponses.length > avantClic ? reponses[reponses.length - 1] : null;
+    await non11.click();
+    await visible(p, 'devismanager #addBtn');
+    await p.waitForTimeout(1000);
+    const regle7 = regleDe(lignesDe(7));
+    ok('11. « Enregistrer » pendant un recalcul : question d\'impression après la fin du recalcul ; base = règle sur 7 lignes',
+      tReponse !== null && tQuestion >= tReponse && remiseBase() === regle7, JSON.stringify({ tReponse, tQuestion, regle7, base: remiseBase() }));
+    await p.unroute(/\/api\/v1\/vente\/net\/vno/);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     await p.screenshot({ path: ENV_E2E.TMP + '/proforma-remises-echec.png' }).catch(() => {});
