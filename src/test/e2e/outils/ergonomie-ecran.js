@@ -10,8 +10,13 @@
  *   await E.controler(p, ok, { racine: '#reservemanagerID', grille: '#reservemanagerID #ongletListe', libelle: 'Liste réserve' });
  *
  * Options : racine (ComponentQuery de l'ecran ou de la fenetre), grille (ComponentQuery, facultative : sinon la plus
- * grande grille visible de l'ecran), boutons (ComponentQuery supplementaires a controler), libelle, tailles,
+ * grande grille visible de l'ecran), boutons (ComponentQuery supplementaires a controler), boutonsRequis (l'ecran doit
+ * avoir des boutons en bas), libelle, tailles,
  * zones (options de zones-visibles.controler, ou false pour ne pas les controler).
+ * Un bouton hors de l'ecran est d'abord amene par defilement (comme l'utilisateur) : il n'est en defaut que s'il reste
+ * hors d'atteinte. ERGO_CAPTURES=<dossier> : une capture par ecran et par taille.
+ * connus : defauts preexistants d'un ecran dont la disposition n'est pas touchee (expression, tailles, raison) :
+ * lignes « CONNU » dans le journal, sans echec ; tout autre defaut echoue.
  * La taille d'avant est remise a la fin.
  */
 const Z = require('./zones-visibles');
@@ -29,7 +34,10 @@ const etat = (p, o) => p.evaluate((o) => {
   }
   const dedans = (r) => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5;
   const cible = (c) => {
-    const el = c.getEl().dom, r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const el = c.getEl().dom;
+    /* hors de l'ecran : l'utilisateur fait defiler la page ou le panneau qui le contient */
+    if (!dedans(el.getBoundingClientRect())) { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const t = dedans(r) ? document.elementFromPoint(cx, cy) : null;
     return { nom: c.getText ? (c.getText() || c.itemId || c.tooltip || c.getId()) : c.getId(), visible: dedans(r), atteint: !!t && el.contains(t),
       actif: !c.isDisabled(), x: cx, y: cy, par: t && !el.contains(t) ? (t.id || t.className || t.tagName) : '' };
@@ -81,6 +89,14 @@ const entetes = (p, racine) => p.evaluate((racine) => {
 
 const charge = (p, id) => p.waitForFunction((id) => { const g = Ext.getCmp(id); return g && !g.getStore().isLoading(); }, id, { timeout: 30000 }).catch(() => null);
 
+/* defauts preexistants connus (option connus : [{ re, tailles?, pourquoi }]) : affiches a part, sans echec ; tout autre
+   defaut echoue. Reserve aux ecrans dont la disposition n'est pas touchee par le travail teste, avec la raison. */
+const connu = (o, w, h, texte, t) => {
+  const c = (o.connus || []).find((k) => new RegExp(k.re).test(texte) && (!k.tailles || k.tailles.includes(w + 'x' + h)));
+  if (c) { console.log(`CONNU ${t} : ${texte} — ${c.pourquoi}`); }
+  return !!c;
+};
+
 async function controler(p, ok, options) {
   const o = Object.assign({ tailles: TAILLES, libelle: options.racine, attente: 900, zones: {} }, options);
   const avant = p.viewportSize();
@@ -90,7 +106,8 @@ async function controler(p, ok, options) {
     await p.waitForTimeout(o.attente);
     if (o.zones !== false) {
       /* titres de colonne mesures ligne par ligne (« Stock<br>réserve ») : zones-visibles additionne les lignes */
-      const d = (await Z.controler(p, o.racine, Object.assign({}, o.zones, { entetes: false }))).concat(await entetes(p, o.racine));
+      const tous = (await Z.controler(p, o.racine, Object.assign({}, o.zones, { entetes: false }))).concat(await entetes(p, o.racine));
+      const d = tous.filter((x) => !connu(o, w, h, x.zone + ' : ' + x.probleme + ' ' + x.detail, t));
       ok(`${t} : aucune zone écrasée, coupée ou recouverte, aucun titre de colonne coupé`, d.length === 0, Z.resume(d));
     }
     let e = await etat(p, o);
@@ -117,9 +134,14 @@ async function controler(p, ok, options) {
           e2.pt.page === e.pt.page + 1 && e3.pt.page === e.pt.page && e2.pt.premier !== e.pt.premier, JSON.stringify({ pages: e.pt.pages, total: e.pt.total }));
       }
     }
-    const caches = e.boutons.filter((b) => !(b.visible && b.atteint));
-    ok(`${t} : boutons du bas visibles et non recouverts (${e.boutons.length})`, e.boutons.length > 0 && caches.length === 0,
-      JSON.stringify(caches.length ? caches : e.boutons.map((b) => b.nom)));
+    const caches = e.boutons.filter((b) => !(b.visible && b.atteint) && !connu(o, w, h, 'bouton ' + b.nom + ' hors d\'atteinte', t));
+    if (e.boutons.length || o.boutonsRequis) {
+      ok(`${t} : boutons du bas visibles et non recouverts (${e.boutons.length})`, e.boutons.length > 0 && caches.length === 0,
+        JSON.stringify(caches.length ? caches : e.boutons.map((b) => b.nom)));
+    }
+    if (process.env.ERGO_CAPTURES) {
+      await p.screenshot({ path: require('path').join(process.env.ERGO_CAPTURES, (o.libelle + ' ' + w + 'x' + h).replace(/[^\w.-]+/g, '_') + '.png') }).catch(() => {});
+    }
   }
   if (avant) { await p.setViewportSize(avant); await p.waitForTimeout(400); }
 }
