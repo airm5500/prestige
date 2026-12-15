@@ -223,6 +223,52 @@ public class BalanceCreditCaisseCoherenceTest {
         }
     }
 
+    /**
+     * Retour du 15/12 (plaque, journee du 12/12) : le tableau du haut du PDF affichait 56 225 sur la ligne CREDIT alors
+     * que l'indicateur CREDIT disait 50 177. La ligne CREDIT ne porte que la part des organismes ; la part du client
+     * (avec ses especes et son mobile money) a sa propre ligne, et le total ne change pas.
+     */
+    @Test
+    public void tableauDuHautCreditEgalPartDesOrganismes() {
+        JSONObject vno = new JSONObject().put("typeVente", "VNO").put("nbreVente", 137).put("montantTTC", 732130)
+                .put("montantRemise", 0).put("montantNet", 732130).put("montantEsp", 622040)
+                .put("montantMobilePayment", 110090).put("montantTp", 0);
+        JSONObject vo = new JSONObject().put("typeVente", "VO").put("nbreVente", 5).put("montantTTC", 56725)
+                .put("montantRemise", 500).put("montantNet", 56225).put("montantEsp", 3045)
+                .put("montantMobilePayment", 3005).put("montantTp", 50177);
+        JSONObject resume = new JSONObject().put("nbreVente", 142).put("montantTTC", 788855).put("montantRemise", 500)
+                .put("montantNet", 788355).put("montantEsp", 625085).put("montantMobilePayment", 113095);
+        List<BalanceEditionLigneDTO> haut = EditionBalance
+                .lignes(new JSONObject().put("data", new org.json.JSONArray().put(vno).put(vo)).put("metaData", resume))
+                .stream().filter(l -> EditionBalance.S_BALANCE.equals(l.getSection()))
+                .collect(java.util.stream.Collectors.toList());
+        BalanceEditionLigneDTO credit = trouver(haut, "CRÉDIT");
+        assertEquals("5", credit.getC1(), "nombre de ventes a credit");
+        assertEquals(EditionBalance.n(50177), credit.getC2(), "brut de la ligne CREDIT");
+        assertEquals(EditionBalance.n(0), credit.getC3(), "remise de la ligne CREDIT");
+        assertEquals(EditionBalance.n(50177), credit.getC4(), "net de la ligne CREDIT = part des organismes");
+        assertEquals(EditionBalance.n(0), credit.getC5(), "aucune espece sur la part des organismes");
+        assertEquals(EditionBalance.n(0), credit.getC6(), "aucun mobile money sur la part des organismes");
+        BalanceEditionLigneDTO client = trouver(haut, EditionBalance.LIBELLE_PART_CLIENT);
+        assertEquals("", client.getC1(), "pas de nombre de ventes sur la part client");
+        assertEquals(EditionBalance.n(6548), client.getC2());
+        assertEquals(EditionBalance.n(500), client.getC3());
+        assertEquals(EditionBalance.n(6048), client.getC4());
+        assertEquals(EditionBalance.n(3045), client.getC5());
+        assertEquals(EditionBalance.n(3005), client.getC6());
+        BalanceEditionLigneDTO total = trouver(haut, "TOTAL");
+        assertEquals(EditionBalance.n(788355), total.getC4(), "le total reste le chiffre d'affaires");
+        assertEquals(EditionBalance.n(732130 + 50177 + 6048), total.getC4(), "comptant + credit + part client = total");
+        assertEquals(4, haut.size(), "COMPTANT, CREDIT, part client, TOTAL");
+        // sans part client (tout est pris en charge) : pas de ligne en plus
+        vo.put("montantTTC", 50177).put("montantRemise", 0).put("montantNet", 50177).put("montantEsp", 0)
+                .put("montantMobilePayment", 0);
+        long sansClient = EditionBalance
+                .lignes(new JSONObject().put("data", new org.json.JSONArray().put(vno).put(vo)).put("metaData", resume))
+                .stream().filter(l -> EditionBalance.S_BALANCE.equals(l.getSection())).count();
+        assertEquals(3, sansClient, "pas de ligne part client quand elle est nulle");
+    }
+
     private static BalanceEditionLigneDTO trouver(List<BalanceEditionLigneDTO> lignes, String libelle) {
         return lignes.stream().filter(l -> libelle.trim().equals(l.getLibelle().trim())).findFirst()
                 .orElseThrow(() -> new AssertionError("ligne absente du PDF : " + libelle));

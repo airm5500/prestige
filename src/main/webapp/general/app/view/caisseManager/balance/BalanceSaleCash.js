@@ -536,6 +536,43 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
         };
     },
 
+    /**
+     * Retour du 15/12 : dans le tableau du haut, la ligne CREDIT ne porte que la part des organismes (comme
+     * l'indicateur CREDIT) ; la part du client, avec sa remise et ses encaissements, a sa propre ligne. Le total ne
+     * change pas : chaque montant n'est compte qu'une fois.
+     */
+    lignesTableau: function (lignes, resume) {
+        var sortie = [], ca = (resume && resume.montantNet) || 0, n = function (v) {
+            return Number(v) || 0;
+        };
+        Ext.each(lignes || [], function (l) {
+            if (l.typeVente !== 'VO') {
+                sortie.push(l);
+                return;
+            }
+            var tp = n(l.montantTp), partOrg = ca ? Math.round(tp * 100 / ca) : 0;
+            sortie.push(Ext.apply({}, {montantTTC: tp, montantRemise: 0, montantNet: tp, pourcentage: partOrg,
+                montantEsp: 0, montantCheque: 0, montantCB: 0, montantDiff: 0, montantMobilePayment: 0,
+                montantPointsFidelite: 0, montantTicketMonnaieUtilise: 0}, l));
+            var client = {typeVente: 'VO_CLIENT', partClient: true, nbreVente: null, panierMoyen: null, montantTp: null,
+                montantTTC: n(l.montantTTC) - tp, montantRemise: n(l.montantRemise), montantNet: n(l.montantNet) - tp,
+                pourcentage: n(l.pourcentage) - partOrg, montantEsp: n(l.montantEsp), montantCheque: n(l.montantCheque),
+                montantCB: n(l.montantCB), montantDiff: n(l.montantDiff), montantMobilePayment: n(l.montantMobilePayment),
+                montantPointsFidelite: n(l.montantPointsFidelite),
+                montantTicketMonnaieUtilise: n(l.montantTicketMonnaieUtilise)};
+            var vide = true;
+            Ext.Object.each(client, function (k, v) {
+                if (k !== 'pourcentage' && typeof v === 'number' && v !== 0) {
+                    vide = false;
+                }
+            });
+            if (!vide) {
+                sortie.push(client);
+            }
+        });
+        return sortie;
+    },
+
     libelleTypeVente: function (v) {
         if (v === 'VNO') {
             return 'COMPTANT';
@@ -573,15 +610,15 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<tr><th></th><th>Ventes</th><th>Brut TTC</th><th>Remise</th><th>Net TTC</th><th>%</th><th>Panier</th>',
                 '<th>Esp&egrave;ces</th><th>Ch&egrave;ques</th><th>Carte</th><th>Diff&eacute;r&eacute;</th><th>Mobile</th><th>Pts fid&eacute;lit&eacute;</th><th>Ticket monnaie</th><th>Tiers payant</th></tr>',
                 '<tpl for="lignes">',
-                '<tr><td class="vb-lib">{[this.type(values.typeVente)]}</td><td class="vb-n">{[this.n(values.nbreVente)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantTTC)]}</td><td class="vb-n">{[this.n(values.montantRemise)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantNet)]}</td><td class="vb-p">{[this.n(values.pourcentage)]} %</td>',
-                '<td class="vb-n">{[this.n(values.panierMoyen)]}</td><td class="vb-n">{[this.n(values.montantEsp)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantCheque)]}</td><td class="vb-n">{[this.n(values.montantCB)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantDiff)]}</td><td class="vb-n">{[this.n(values.montantMobilePayment)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantPointsFidelite)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantTicketMonnaieUtilise)]}</td>',
-                '<td class="vb-n">{[this.n(values.montantTp)]}</td></tr>',
+                '<tr{[values.partClient ? \' class="vb-operateur" data-vb="partClientHaut"\' : \'\']}><td class="vb-lib">{[this.type(values.typeVente)]}</td><td class="vb-n">{[this.nv(values.nbreVente)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantTTC)]}</td><td class="vb-n">{[this.nv(values.montantRemise)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantNet)]}</td><td class="vb-p">{[this.nv(values.pourcentage)]} %</td>',
+                '<td class="vb-n">{[this.nv(values.panierMoyen)]}</td><td class="vb-n">{[this.nv(values.montantEsp)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantCheque)]}</td><td class="vb-n">{[this.nv(values.montantCB)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantDiff)]}</td><td class="vb-n">{[this.nv(values.montantMobilePayment)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantPointsFidelite)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantTicketMonnaieUtilise)]}</td>',
+                '<td class="vb-n">{[this.nv(values.montantTp)]}</td></tr>',
                 '</tpl>',
                 '<tr class="vb-total"><td class="vb-lib">TOTAL</td><td class="vb-n">{[this.n(values.resume.nbreVente)]}</td>',
                 '<td class="vb-n">{[this.n(values.resume.montantTTC)]}</td><td class="vb-n">{[this.n(values.resume.montantRemise)]}</td>',
@@ -707,7 +744,14 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                     p: function (v) {
                         return Ext.util.Format.number(v || 0, '0.0') + ' %';
                     },
+                    /* retour du 15/12 : cellule vide (et non 0) la ou la ligne « part client » n'a rien a dire */
+                    nv: function (v) {
+                        return v === null ? '' : this.n(v);
+                    },
                     type: function (v) {
+                        if (v === 'VO_CLIENT') {
+                            return '&nbsp;&nbsp;&nbsp;Part client des ventes &agrave; cr&eacute;dit';
+                        }
                         return v === 'VNO' ? 'COMPTANT' : (v === 'VO' ? 'CR\u00c9DIT' : Ext.String.htmlEncode(v || ''));
                     },
                     kpi: function (libelle, valeur, brut, teinte) {

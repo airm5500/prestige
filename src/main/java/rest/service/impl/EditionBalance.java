@@ -73,9 +73,24 @@ public final class EditionBalance {
         resume = resume == null ? new JSONObject() : resume;
         v = v == null ? new JSONObject() : v;
 
-        // 1. la balance : COMPTANT, CREDIT, TOTAL
+        // 1. la balance : COMPTANT, CREDIT (part des organismes), part client des ventes a credit, TOTAL
         for (int i = 0; balances != null && i < balances.length(); i++) {
             JSONObject b = balances.getJSONObject(i);
+            if ("VO".equals(b.optString("typeVente"))) {
+                // Retour du 15/12 : la ligne CREDIT ne porte que la part des organismes, comme l'indicateur CREDIT
+                // du bandeau ; la part du client (remise, especes, mobile money) a sa propre ligne, le total reste.
+                long tp = b.optLong("montantTp");
+                long netClient = b.optLong("montantNet") - tp;
+                l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "CRÉDIT", false, false, n(b.optLong("nbreVente")), n(tp),
+                        n(0), n(tp), n(0), n(0)));
+                if (netClient != 0 || b.optLong("montantRemise") != 0 || b.optLong("montantEsp") != 0
+                        || b.optLong("montantMobilePayment") != 0) {
+                    l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, LIBELLE_PART_CLIENT, false, true, "",
+                            n(b.optLong("montantTTC") - tp), n(b.optLong("montantRemise")), n(netClient),
+                            n(b.optLong("montantEsp")), n(b.optLong("montantMobilePayment"))));
+                }
+                continue;
+            }
             l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, typeVente(b.optString("typeVente")), false, false,
                     n(b.optLong("nbreVente")), n(b.optLong("montantTTC")), n(b.optLong("montantRemise")),
                     n(b.optLong("montantNet")), n(b.optLong("montantEsp")), n(b.optLong("montantMobilePayment"))));

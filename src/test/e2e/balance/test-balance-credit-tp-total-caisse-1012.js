@@ -81,6 +81,11 @@ async function lireBalance(p, ctx) {
     const r = k ? k.getBoundingClientRect() : null;
     return { credit: ligne(/^CRÉDIT$/), partClient: ligne(/^Part client des ventes à crédit/), total: ligne(/^TOTAL$/), comptant: ligne(/^COMPTANT$/),
       ventesCredit: ligne(/^Ventes à crédit$/, 'Caisse'),
+      /* retour du 15/12 : tableau du haut (Balance vente / caisse) */
+      haut: { credit: ligne(/^CRÉDIT$/, 'Balance vente / caisse'), partClient: ligne(/^Part client des ventes à crédit/, 'Balance vente / caisse'),
+        comptant: ligne(/^COMPTANT$/, 'Balance vente / caisse'), total: ligne(/^TOTAL$/, 'Balance vente / caisse'),
+        deborde: (() => { const c = bloc('Balance vente / caisse'), t = c.querySelector('table'); const rc = c.getBoundingClientRect(), rt = t.getBoundingClientRect(); return rt.right > rc.right + 1 || rt.right > window.innerWidth + 1; })(),
+        coupe: Array.from(bloc('Balance vente / caisse').querySelectorAll('.vb-lib')).some((x) => x.scrollWidth > x.clientWidth + 1) },
       kpi: val ? val.textContent : null, kpiLib: lib ? lib.textContent : null,
       grasVal: val ? Number(getComputedStyle(val).fontWeight) : 0, grasLib: lib ? Number(getComputedStyle(lib).fontWeight) : 0,
       titre: k ? k.getAttribute('title') : null, kpiVisible: !!r && r.width > 0 && r.height > 0,
@@ -164,8 +169,27 @@ async function lireBalance(p, ctx) {
       JSON.stringify({ grasVal: e.grasVal, grasLib: e.grasLib, visible: e.kpiVisible }));
     ok('Ergonomie : le survol de « Total caisse » détaille les quatre modes', /Esp.ces .* \+ mobile money .* \+ carte bancaire .* \+ ch.ques/.test(e.titre || ''), e.titre);
 
+    /* retour du 15/12 : tableau du haut, ligne CRÉDIT = part des organismes seule ; colonnes : libellé, ventes, brut, remise, net, %, panier, espèces, chèques, carte, différé, mobile, points, ticket monnaie, tiers payant */
+    const h = e.haut || {}; ['credit', 'partClient', 'comptant', 'total'].forEach((k) => { h[k] = h[k] || []; });
+    const netVo = Number(vo.montantNet || 0);
+    ok('Écran, tableau du haut : CRÉDIT brut = net = tiers payant = part des organismes (et non le net des ventes à crédit)', n(h.credit[2]) === tp && n(h.credit[4]) === tp && n(h.credit[14]) === tp && n(h.credit[3]) === 0 && tp !== netVo, JSON.stringify(h.credit) + ' / ' + tp + ' / net ' + netVo);
+    ok('Écran, tableau du haut : aucun encaissement sur la ligne CRÉDIT (espèces, chèques, carte, différé, mobile)', [7, 8, 9, 10, 11].every((i) => n(h.credit[i]) === 0), JSON.stringify(h.credit));
+    ok('Écran, tableau du haut : ligne « Part client des ventes à crédit » = net − part des organismes, avec ses espèces et son mobile money', n(h.partClient[4]) === netVo - tp && n(h.partClient[7]) === Number(vo.montantEsp || 0) && n(h.partClient[11]) === Number(vo.montantMobilePayment || 0) && n(h.partClient[10]) === Number(vo.montantDiff || 0) && h.partClient[1] === '' && h.partClient[14] === '',
+      JSON.stringify(h.partClient) + ' / ' + (netVo - tp));
+    ok('Écran, tableau du haut : COMPTANT + CRÉDIT + part client = TOTAL (net, brut, espèces, mobile)', [2, 4, 7, 11].every((i) => n(h.comptant[i]) + n(h.credit[i]) + n(h.partClient[i]) === n(h.total[i])) && n(h.total[4]) === Number(md.montantNet), JSON.stringify(h.total));
+    ok('Écran, tableau du haut : les pourcentages font toujours 100', n(h.comptant[5]) + n(h.credit[5]) + n(h.partClient[5]) === 100, [h.comptant[5], h.credit[5], h.partClient[5]].join(' + '));
+    ok('Ergonomie : tableau du haut sans débordement ni libellé coupé à 1 280 × 600', h.deborde === false && h.coupe === false, JSON.stringify({ deborde: h.deborde, coupe: h.coupe }));
+
     /* PDF */
     const lignes = r.pdf.split('\n');
+    const iHaut = lignes.findIndex((l) => /Libellé\s+Ventes\s+Brut TTC/.test(l));
+    const hautPdf = iHaut < 0 ? [] : lignes.slice(iHaut, iHaut + 12);
+    const lh = (re) => (hautPdf.find((l) => re.test(l)) || '').trim();
+    const cols = (l) => l.replace(/^\D+/, '').split(/\s{2,}/).map((x) => n(x));
+    const hCredit = cols(lh(/^\s*CRÉDIT\s/)), hPart = cols(lh(/Part client des ventes à crédit/)), hCompt = cols(lh(/^\s*COMPTANT\s/)), hTot = cols(lh(/^\s*TOTAL\s/));
+    ok('PDF, tableau du haut : CRÉDIT brut = net = part des organismes, sans espèces ni mobile money', hCredit[1] === tp && hCredit[3] === tp && hCredit[2] === 0 && hCredit[4] === 0 && hCredit[5] === 0, JSON.stringify(hCredit) + ' / ' + tp);
+    ok('PDF, tableau du haut : part client = écran (net, espèces, mobile money)', hPart[2] === netVo - tp && hPart[3] === Number(vo.montantEsp || 0) && hPart[4] === Number(vo.montantMobilePayment || 0), JSON.stringify(hPart) + ' / ' + (netVo - tp));
+    ok('PDF, tableau du haut : COMPTANT + CRÉDIT + part client = TOTAL (net)', hCompt[3] + hCredit[3] + hPart[2] === hTot[3] && hTot[3] === Number(md.montantNet), [hCompt[3], hCredit[3], hPart[2], hTot[3]].join(' / '));
     const lp = (re) => (lignes.find((l) => re.test(l)) || '').trim();
     const pCredit = lp(/^\s*CRÉDIT\s+\d.*%/), pPart = lp(/Part client des ventes à crédit/), pVc = lp(/^\s*Ventes à crédit\s/), pTot = lp(/^\s*TOTAL CAISSE\s+\d/);
     ok('PDF : ligne CRÉDIT = écran (part des organismes)', pCredit.indexOf(fmt(tp)) >= 0, pCredit + ' / ' + fmt(tp));
