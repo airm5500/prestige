@@ -1483,6 +1483,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getBtnNewLambda().enable();
     },
     produitCmpAfterRender: function (cmp) {
+        const me = this;
         /*
          * Retour du 06/12 : un code colle a la souris (clic droit > Coller) ne lancait aucune recherche : la liste
          * n'est lancee par ExtJS qu'au relachement d'une touche (keyup). L'evenement « input » (collage, couper,
@@ -1498,6 +1499,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (!cmp.isDestroyed && cmp.getRawValue() === ''
                         && (cmp.getValue() || (cmp.lastSelection && cmp.lastSelection.length))) {
                     cmp.clearValue();
+                    me.viderInfosProduit();
                 }
                 if (!cmp.isDestroyed && !cmp.readOnly && !cmp.disabled && cmp.editable !== false && cmp.doQueryTask) {
                     cmp.doQueryTask.delay(cmp.queryDelay);
@@ -1512,23 +1514,70 @@ Ext.define('testextjs.controller.VenteCtr', {
             const assertValueExt = cmp.assertValue;
             cmp.assertValue = function () {
                 const texte = cmp.getRawValue();
-                if (cmp.forceSelection && texte !== cmp.getDisplayValue() && !cmp.findRecordByDisplay(texte)) {
+                const choisi = cmp.lastSelection && cmp.lastSelection.length === 1 ? cmp.lastSelection[0] : null;
+                /* libelle exact de l'article choisi remis (meme apres une recherche sans resultat) : il reste choisi */
+                const libelleChoisi = choisi && choisi.get ? choisi.get(cmp.displayField) : null;
+                const retire = cmp.forceSelection && texte !== cmp.getDisplayValue() && texte !== libelleChoisi
+                        && !cmp.findRecordByDisplay(texte);
+                if (retire) {
                     cmp.lastSelection = [];
                 }
-                return assertValueExt.apply(cmp, arguments);
+                const resultat = assertValueExt.apply(cmp, arguments);
+                /* quatrieme passe Codex : sortie pendant une recherche encore en route : ExtJS ne touche pas au champ
+                 * tant que le magasin charge (setValue differe) ; le texte tape restait, avec les infos de l'ancien
+                 * article. Meme resultat que sans recherche en route : champ vide. */
+                const enChargement = retire && cmp.store && cmp.store.loading;
+                if (enChargement) {
+                    cmp.value = null;
+                    cmp.lastSelection = [];
+                    cmp.setRawValue('');
+                }
+                if (retire && choisi && (enChargement || !cmp.getValue())) {
+                    me.viderInfosProduit();
+                }
+                return resultat;
             };
             /* retour du 14/12 : au retour dans le champ, le texte present est selectionne, la prochaine frappe le
-             * remplace. Selection faite tout de suite au focus : selectOnFocus d'ExtJS la differe (minuterie), et une
-             * lettre tapee aussitot apres le clic etait alors selectionnee puis remplacee par la suivante. Au clic,
-             * le navigateur pose le curseur apres le focus : la selection est refaite au relachement du clic qui a
-             * donne le focus, sauf si une partie du texte a ete selectionnee a la souris. */
+             * remplace. Pas de selectOnFocus d'ExtJS : sa selection est differee (minuterie), et une lettre tapee
+             * aussitot apres le clic etait selectionnee puis remplacee par la suivante.
+             * - focus au clavier (Tab) ou par le programme : selection immediate ;
+             * - focus par un clic : le navigateur pose le curseur au clic ; la selection est faite au relachement si
+             *   rien n'a ete selectionne a la souris (glisser, double clic respectes), ou a la premiere touche si
+             *   elle arrive avant le relachement (douchette) : aucun caractere perdu. */
             const champ = cmp.inputEl.dom;
             let clicDeFocus = false;
-            cmp.inputEl.on('mousedown', function () {
+            let curseurAuClic = -1; // position du curseur avant la selection faite au relachement du premier clic
+            let selectionAuClic = null; // selection du champ a l'appui du clic (avant que le navigateur la change)
+            cmp.inputEl.on('mousedown', function (e) {
+                const detail = e.browserEvent ? e.browserEvent.detail : 1;
+                /* quatrieme passe Codex : second clic d'un double clic juste apres la selection automatique : le curseur
+                 * est remis ou le premier clic l'avait pose, le navigateur selectionne alors le mot comme d'habitude */
+                if (detail >= 2 && curseurAuClic >= 0 && document.activeElement === champ) {
+                    champ.setSelectionRange(curseurAuClic, curseurAuClic);
+                }
+                curseurAuClic = -1;
                 clicDeFocus = document.activeElement !== champ;
+                selectionAuClic = clicDeFocus ? [champ.selectionStart, champ.selectionEnd] : null;
             });
             cmp.inputEl.on('focus', function () {
-                if (champ.value) {
+                if (champ.value && !clicDeFocus) {
+                    champ.select();
+                }
+            });
+            cmp.inputEl.on('keydown', function (e) {
+                const touche = e.browserEvent ? e.browserEvent.key : '';
+                /* quatrieme passe Codex : Maj (ou une autre touche de modification) seule ne decide rien : la touche
+                 * qui suit, majuscule comprise, remplace le texte ; Maj + fleche etend la selection depuis le curseur */
+                if (!clicDeFocus || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|OS)$/.test(touche)) {
+                    return;
+                }
+                clicDeFocus = false;
+                /* touche frappee avant le relachement : tout le texte, meme si le clic est tombe sur une ancienne
+                 * selection (le navigateur ne la defait qu'au relachement ; seul ce mot etait remplace). Une selection
+                 * faite en glissant pendant ce clic (differente de celle de l'appui) est respectee (cinquieme passe). */
+                const glisse = champ.selectionStart !== champ.selectionEnd && selectionAuClic
+                        && (champ.selectionStart !== selectionAuClic[0] || champ.selectionEnd !== selectionAuClic[1]);
+                if (champ.value && !glisse && !(e.shiftKey && /^(Arrow|Home|End|Page)/.test(touche))) {
                     champ.select();
                 }
             });
@@ -1536,10 +1585,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (clicDeFocus) {
                     clicDeFocus = false;
                     if (champ.value && champ.selectionStart === champ.selectionEnd) {
+                        curseurAuClic = champ.selectionStart;
                         e.preventDefault();
                         champ.select();
                     }
                 }
+            });
+            cmp.inputEl.on('blur', function () {
+                clicDeFocus = false;
             });
         }
         cmp.focus();
@@ -1595,16 +1648,29 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (!produitId) {
             /* retours du 10/10 (Q6) : apres l'ajout d'une etiquette GS1, son lot et sa peremption restent affiches */
             const g = me.infoGs1Garde;
+            /* cinquieme passe Codex : champ vide (ajout, article retire) : une reponse encore en route ne le remplit plus */
+            me.peremptionDemandee = null;
+            me.peremptionProduit = null;
             champ.setValue(g && Date.now() < g.jusque ? g.html : '');
             return;
         }
         me.infoGs1Garde = null;
-        me.peremptionDemandee = produitId;
+        /* cinquieme passe Codex : chaque demande a son numero (A, B puis A : la reponse de la premiere demande de A est
+         * aussi ignoree) */
+        me.numeroPeremption = (me.numeroPeremption || 0) + 1;
+        const demande = me.numeroPeremption;
+        me.peremptionDemandee = demande;
+        /* sixieme passe Codex : la peremption de l'article precedent ne reste pas affichee pendant le chargement ;
+         * septieme passe : le meme article redemande (choix puis Entree) garde la sienne, sans clignotement */
+        if (me.peremptionProduit !== produitId) {
+            champ.setValue('');
+        }
+        me.peremptionProduit = produitId;
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/vente/peremption-proche/' + produitId,
             success: function (reponse) {
-                if (me.peremptionDemandee !== produitId || !me.getPeremptionProcheField()) {
+                if (me.peremptionDemandee !== demande || !me.getPeremptionProcheField()) {
                     return; // un autre produit a ete choisi entre-temps
                 }
                 const r = Ext.JSON.decode(reponse.responseText, true) || {};
@@ -1634,9 +1700,24 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
             },
             failure: function () {
+                /* quatrieme passe Codex : l'echec tardif de l'ancien article n'efface pas la peremption du nouveau */
+                if (me.peremptionDemandee !== demande || !me.getPeremptionProcheField()) {
+                    return;
+                }
                 champ.setValue('');
             }
         });
+    },
+    /* retour du 14/12 : article retire du champ « Produit » (efface, ou autre texte a la sortie du champ) : son stock,
+     * son rayon et sa peremption ne restent plus affiches, comme apres un ajout */
+    viderInfosProduit: function () {
+        const me = this;
+        me.updateStockField(0);
+        if (me.getVnoemplacementField()) {
+            me.getVnoemplacementField().setValue('');
+        }
+        me.peremptionDemandee = null; // une reponse encore en route pour l'ancien article est ignoree
+        me.afficherPeremptionProche(null);
     },
     updateStockField: function (stock) {
         let me = this;
