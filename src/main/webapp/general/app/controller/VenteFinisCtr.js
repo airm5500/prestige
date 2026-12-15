@@ -526,6 +526,13 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
+                /* plan du 15/12, point 4 (contre-verification) : le ticket part sans question ; un echec ne reste plus silencieux */
+                Ext.MessageBox.show({
+                    title: 'Impression du ticket', width: 560, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.ERROR,
+                    msg: "Le ticket n'a pas pu être imprimé (" + (response && response.status
+                        ? 'erreur du serveur ' + response.status : 'le serveur ne répond pas')
+                        + ').'
+                });
             }
 
         });

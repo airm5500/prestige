@@ -310,7 +310,7 @@ async function annulerVente(p, ref) {
   /* plan du 15/12, point 4 : le ticket de l'annulation s'imprime directement ; il est intercepte (rien ne sort sur
      l'imprimante du poste) */
   const garde = (x) => x.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
-  const TICKET = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+\?reedition=true$/;
+  const TICKET = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+(\?reedition=true)?$/;
   await p.route(TICKET, garde);
   const rep = p.waitForResponse((x) => /\/vente\/annulation\/|\/vente-motifs\/annulation\//.test(x.url()), { timeout: 120000 });
   rep.catch(() => {});

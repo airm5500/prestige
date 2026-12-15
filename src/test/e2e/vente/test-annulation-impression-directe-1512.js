@@ -110,10 +110,16 @@ function nettoyer() {
   /* impression interceptee et relevee ; « refuser » simule un refus du serveur (vente incomplete, imprimante) */
   const impressions = [];
   let refuser = false;
+  let panne = false; // contre-verification de Codex : erreur HTTP de l'impression
   await p.context().route(/\/api\/v1\/vente\/ticket\//, (r) => {
     impressions.push(r.request().url());
+    if (panne) { return r.fulfill({ status: 500, contentType: 'text/html', body: '<html><body>Internal Server Error</body></html>' }); }
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(refuser ? { success: false, msg: 'Imprimante du poste indisponible (essai)' } : { success: true }) });
   });
+  /* fenetres (x-window, boites) visibles : aucune ne doit rester apres une annulation (attente d'impression comprise) */
+  const fenetres = () => p.evaluate(() => Array.from(document.querySelectorAll('.x-window')).filter((x) => x.offsetParent !== null || getComputedStyle(x).visibility === 'visible' && x.getBoundingClientRect().width > 0).length);
+  let F0 = 0;
+  const fenetre = async () => (await fenetres()) > F0;
   /* questions et messages affiches apres la confirmation */
   const relever = () => p.evaluate(() => {
     window.__vus = [];
@@ -138,8 +144,9 @@ function nettoyer() {
   };
   try {
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    const A = await vendre(1), B = await vendre(2), C = await vendre(3), D = await vendre(1);
-    ok('Préparation : quatre ventes au comptant clôturées', [A, B, C, D].every((v) => v.statut === 'is_Closed' && v.prix > 0) && stock() === 93, JSON.stringify([A, B, C, D]) + ' stock ' + stock());
+    const A = await vendre(1), B = await vendre(2), C = await vendre(3), D = await vendre(1), E = await vendre(1);
+    ok('Préparation : cinq ventes au comptant clôturées', [A, B, C, D, E].every((v) => v.statut === 'is_Closed' && v.prix > 0) && stock() === 92, JSON.stringify([A, B, C, D, E]) + ' stock ' + stock());
+    F0 = await fenetres();
 
     /* ----- A ----- */
     const mA = await annuler(A, 'Erreur de saisie');
@@ -171,12 +178,21 @@ function nettoyer() {
     ok('D : impression refusée, le pourquoi est affiché', mD.some((t) => /Imprimante du poste indisponible/.test(t)), JSON.stringify(mD));
     await p.evaluate(() => { if (Ext.Msg.isVisible()) { Ext.Msg.hide(); } });
 
+    /* ----- E : impression en erreur HTTP (serveur ou reseau) : le pourquoi est affiche, plus de silence ----- */
+    panne = true;
+    const mE = await annuler(E, 'Erreur de saisie');
+    panne = false;
+    ok('E : annulée, impression demandée une fois', annulee(E.id) && impressions.length === 4, JSON.stringify(impressions));
+    ok('E : erreur d\'impression, le pourquoi est affiché (ticket non imprimé, erreur du serveur)', mE.some((t) => /ticket n'a pas pu être imprimé/i.test(t) && /500/.test(t)), JSON.stringify(mE));
+    await p.evaluate(() => { if (Ext.Msg.isVisible()) { Ext.Msg.hide(); } });
+    ok('E : aucune fenêtre d\'attente restée ouverte', !(await fenetre()));
+
     /* ----- bilan ----- */
-    ok('Bilan stock : A, B, D rendent 1 + 2 + 1, C non (100 − 3)', stock() === 97, stock());
-    ok('Bilan : un motif par annulation (A, B, D), aucun pour C', motifs(A.id).startsWith('ANNULATION|VALIDEE|Erreur de saisie') && motifs(B.id).startsWith('ANNULATION|VALIDEE|Confusion de produit')
-      && motifs(D.id).startsWith('ANNULATION|VALIDEE|Erreur client') && motifs(C.id) === '' && q("SELECT COUNT(*) FROM vente_motif WHERE created_at >= '" + DEBUT + "'") === '3',
-      JSON.stringify([motifs(A.id), motifs(B.id), motifs(C.id), motifs(D.id)]));
-    ok('Bilan : trois appels d\'annulation et trois impressions, ni plus ni moins', appels.length === 3 && impressions.length === 3, JSON.stringify(appels));
+    ok('Bilan stock : A, B, D, E rendent 1 + 2 + 1 + 1, C non (100 − 3)', stock() === 97, stock());
+    ok('Bilan : un motif par annulation (A, B, D, E), aucun pour C', motifs(A.id).startsWith('ANNULATION|VALIDEE|Erreur de saisie') && motifs(B.id).startsWith('ANNULATION|VALIDEE|Confusion de produit')
+      && motifs(D.id).startsWith('ANNULATION|VALIDEE|Erreur client') && motifs(E.id).startsWith('ANNULATION|VALIDEE|Erreur de saisie') && motifs(C.id) === '' && q("SELECT COUNT(*) FROM vente_motif WHERE created_at >= '" + DEBUT + "'") === '4',
+      JSON.stringify([motifs(A.id), motifs(B.id), motifs(C.id), motifs(D.id), motifs(E.id)]));
+    ok('Bilan : quatre appels d\'annulation et quatre impressions, ni plus ni moins', appels.length === 4 && impressions.length === 4, JSON.stringify(appels));
     ok('Aucune erreur JavaScript ni fenêtre du navigateur', err.length === 0 && dialogues.length === 0, err.concat(dialogues).join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

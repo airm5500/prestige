@@ -110,7 +110,7 @@ function nettoyer() {
   const item = (texte) => p.locator('.prestige-motif-vente .x-menu-item').filter({ hasText: texte }).first();
   /* plan du 15/12, point 4 : le ticket de l'annulation s'imprime directement, sans question ; il est intercepte (rien
      ne sort sur l'imprimante du poste). Ancien code : la question d'impression recoit « Non ». */
-  await p.context().route(/\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+\?reedition=true$/,
+  await p.context().route(/\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+(\?reedition=true)?$/,
     (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
   const fermerTicket = async () => {
     await p.waitForTimeout(1500);
