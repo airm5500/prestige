@@ -320,9 +320,42 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), '|', BIT_XOR(CRC32(CONCAT_WS('|'
     await p.waitForFunction(() => /refus|enregistré|Échec/.test(Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText()), null, { timeout: 30000 }).catch(() => null);
     const t8 = await bandeau();
     ok('8. Ctrl + S (deux fois) : 1 produit enregistré', /1 produit\(s\) enregistré\(s\)$/.test(t8), t8);
+    /* le « ✓ enregistre » s'efface apres 2,5 s : le bouton doit alors dire l'etat reel (rien en attente : grise) */
+    await p.waitForTimeout(3500);
+    const bouton8 = await p.evaluate(() => { const b = Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer'); return { texte: b.getText(), grise: b.isDisabled() }; });
+    ok('8. 3 s après l\'enregistrement, le bouton dit l\'état réel : « Enregistrer », grisé', bouton8.texte === 'Enregistrer' && bouton8.grise, JSON.stringify(bouton8));
     const apres8 = base();
     attendu[ID(3)] = '1|15|6|1';
     ok('8. Bilan en base : P3 15 / 6, les autres inchangés', JSON.stringify(apres8) === JSON.stringify(attendu) && autres() === autresAvant, JSON.stringify(apres8));
+    /* ---- 9. ergonomie de l'ecran complet a 1280 x 600, 1366 x 768 et 1920 x 1080 (liste entiere, sans filtre) ---- */
+    await V.cliquer(p, G + ' #lrRecherche');
+    await p.keyboard.press('Control+A');
+    await p.keyboard.press('Backspace');
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(300);
+    await charge();
+    /* Entree ouvre la capacite du premier produit : Echap la referme, sinon la molette changerait ce nombre */
+    await p.waitForTimeout(400);
+    const enAttente = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletListe');
+      return Object.keys(g.changements).map((k) => { const c = g.changements[k]; return k + ':' + c.enReserve + '/' + c.capacite + '/' + c.seuilMini + ' base ' + c.base.enReserve + '/' + c.base.capacite + '/' + c.base.seuilMini; }); });
+    const f9 = await focus(), av9 = await enAttente();
+    /* capacite ouverte par Entree, rien tape : un clic ailleurs (la recherche) ne doit creer aucun changement */
+    await V.cliquer(p, G + ' #lrRecherche');
+    await p.waitForTimeout(400);
+    const cl9 = await enAttente();
+    ok('9. Capacité ouverte par Entrée, rien tapé, clic dans la recherche : aucun changement', cl9.length === 0, JSON.stringify({ f9, cl9 }));
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(300);
+    await charge();
+    await p.waitForTimeout(400);
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
+    const ap9 = await enAttente();
+    ok('9. Liste entière, Échap dans la capacité ouverte par Entrée : aucun changement en attente', ap9.length === 0, JSON.stringify({ f9, av9, ap9 }));
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: '#reservemanagerID', grille: G, libelle: '9. Liste réserve',
+      boutons: [G + ' #lrEnregistrer', G + ' #lrAnnuler'] });
+    const apErgo = await enAttente();
+    ok('9. Molette et pagination ne créent aucun changement', apErgo.length === 0, JSON.stringify(apErgo));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
