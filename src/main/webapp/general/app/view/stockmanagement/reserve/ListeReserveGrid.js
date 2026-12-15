@@ -892,6 +892,13 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                         me.fermerImport();
                     }
                     fin(ok + ' produit(s) enregistré(s)' + (me.refus.length ? ', ' + me.refus.length + ' refus' : ''), !me.refus.length);
+                    /* plan du 15/12 (ergonomie) : le « ✓ » efface (2,5 s, 6 s s'il y a des refus), le bouton reprenait
+                       le libelle d'avant l'enregistrement (« Enregistrer 1 changement(s) ») : il dit l'etat reel */
+                    setTimeout(function () {
+                        if (!me.isDestroyed) {
+                            me.majBandeau();
+                        }
+                    }, me.refus.length ? 6100 : 2600);
                     me.store.load();
                     me.compterBase();
                 }});
