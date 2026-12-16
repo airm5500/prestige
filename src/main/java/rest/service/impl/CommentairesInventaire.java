@@ -23,12 +23,25 @@ public final class CommentairesInventaire {
     private CommentairesInventaire() {
     }
 
-    /** Commentaire tel qu'il est enregistre ; null s'il ne reste rien. */
+    /**
+     * Commentaire tel qu'il est enregistre ; null s'il ne reste rien.
+     * <p>
+     * Demande 85 (15/12) : les caracteres hors du plan de base (emojis, 4 octets en UTF-8) et les demi-paires isolees
+     * sont retires. La colonne et les connexions a MariaDB sont en utf8 sur 3 octets : un seul emoji faisait echouer
+     * l'enregistrement (erreur 500, « Incorrect string value » au journal avec les premiers octets du texte). Meme
+     * regle que les anomalies du support (AnomalieRegles.texte).
+     */
     public static String normaliser(String texte) {
         if (texte == null) {
             return null;
         }
-        String t = texte.replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").trim();
+        /*
+         * seconde contre-verification Codex : les liants invisibles des emojis composes (U+200D, selecteurs U+FE00 a
+         * U+FE0F, U+20E3) et les autres caracteres de format invisibles (\p{Cf}) sont retires aussi, sinon un emoji
+         * famille laissait un commentaire invisible a la place de l'existant
+         */
+        String t = texte.replaceAll("[\\p{Cf}\\uFE00-\\uFE0F\\u20E3]", "").replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", " ")
+                .replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;
         }
@@ -36,6 +49,15 @@ public final class CommentairesInventaire {
             t = t.substring(0, t.offsetByCodePoints(0, LONGUEUR_MAX)).trim();
         }
         return t;
+    }
+
+    /**
+     * Demande 85 : vrai si le texte avait un contenu, mais rien que des caracteres retires (emojis seuls) ; l'envoi est
+     * alors refuse plutot que de retirer le commentaire existant.
+     */
+    public static boolean seulementCaracteresRetires(String texte) {
+        return texte != null && normaliser(texte) == null
+                && !texte.replaceAll("[\\p{Cntrl}\\u2028\\u2029\\s]", "").isEmpty();
     }
 
     /** Une ligne commentee, telle que lue en base. */

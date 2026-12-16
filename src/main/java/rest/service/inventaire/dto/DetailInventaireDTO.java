@@ -69,6 +69,30 @@ public class DetailInventaireDTO {
         this.dtUpdated = dtUpdated;
     }
 
+    /**
+     * Demande 85 (Prestige Inventaire V3 5.3.0) : commentaire de la ligne (t_inventaire_famille.str_COMMENTAIRE), lu
+     * dans la meme requete que la ligne par les sept routes ws/inventaires/details*.
+     */
+    public DetailInventaireDTO(Long id, String produitName, String produitCip, int produitPrixAchat, int produitPrixUni,
+            int quantiteInitiale, int quantiteSaisie, boolean boolInventaire, Date dtUpdated, String commentaire) {
+        this(id, produitName, produitCip, produitPrixAchat, produitPrixUni, quantiteInitiale, quantiteSaisie,
+                boolInventaire, dtUpdated);
+        this.commentaire = commentaire;
+    }
+
+    /* demande 85 : commentaire enregistre (deja normalise par CommentairesInventaire.normaliser), jamais masque */
+    private String commentaire;
+
+    /**
+     * Demande 85 : rendu sous la cle str_COMMENTAIRE, comme v1/inventaire/detail ; "" sans commentaire, jamais null,
+     * quels que soient les droits de la session (masquer() ne le touche pas).
+     */
+    @javax.json.bind.annotation.JsonbProperty("str_COMMENTAIRE")
+    @com.fasterxml.jackson.annotation.JsonProperty("str_COMMENTAIRE")
+    public String getCommentaire() {
+        return commentaire == null ? "" : commentaire;
+    }
+
     public boolean isBoolInventaire() {
         return boolInventaire;
     }
