@@ -1115,6 +1115,8 @@ public class SalesServiceImpl implements SalesService {
                 .setParameter(2, instant).setParameter(3, idA).executeUpdate();
         emg.createNativeQuery("UPDATE vente_exclu SET mvtDate = ?1, created_at = ?2 WHERE preenregistrement_id = ?3")
                 .setParameter(1, jour).setParameter(2, instant).setParameter(3, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE vente_reglement SET mvtDate = ?1 WHERE vente_id = ?2").setParameter(1, instant)
+                .setParameter(2, idA).executeUpdate();
         emg.createNativeQuery("UPDATE t_preenregistrement_compte_client_tiers_payent SET dt_CREATED = ?1,"
                 + " dt_UPDATED = ?1 WHERE lg_PREENREGISTREMENT_ID = ?2").setParameter(1, instant).setParameter(2, idA)
                 .executeUpdate();
