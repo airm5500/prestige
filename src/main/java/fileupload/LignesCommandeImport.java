@@ -324,6 +324,23 @@ public class LignesCommandeImport {
         }
     }
 
+    /**
+     * Contre-verification Codex du 16/12 (point 4) : vrai si la creation rendra cette ligne « a verifier » (meme
+     * recherche que {@link #createOrderDetailViaCsv} : produit du code principal, correspondance validee qui tranche,
+     * puis autres codes). Pour l'analyse de l'import en masse.
+     */
+    public boolean enConflit(String grossisteId, String code, List<String> autresCodes) {
+        if (code == null || autresCodes == null || autresCodes.isEmpty()) {
+            return false;
+        }
+        if (grossisteId != null && TraceImportGrossiste.familleValidee(em, grossisteId, code) != null) {
+            return false;
+        }
+        TFamilleGrossiste lien = getTFamilleGrossiste(code.trim());
+        return lien != null && lien.getLgFAMILLEID() != null
+                && !candidatsContradictoires(lien.getLgFAMILLEID().getLgFAMILLEID(), autresCodes).isEmpty();
+    }
+
     private JSONObject ligneAVerifier(List<String> candidats) {
         JSONArray produits = new JSONArray();
         StringBuilder noms = new StringBuilder();

@@ -62,7 +62,7 @@ public final class TraceImportGrossiste {
         String json = CorrespondanceRegles.candidatsJson(candidats);
         @SuppressWarnings("unchecked")
         java.util.List<Object[]> ex = em
-                .createNativeQuery("SELECT id, etat FROM correspondance_grossiste WHERE cle_grossiste = ?1"
+                .createNativeQuery("SELECT id, etat, candidats FROM correspondance_grossiste WHERE cle_grossiste = ?1"
                         + " AND code_grossiste = ?2 FOR UPDATE")
                 .setParameter(1, grossisteId).setParameter(2, normalise)
                 .setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList();
@@ -77,7 +77,23 @@ public final class TraceImportGrossiste {
             return;
         }
         Object[] e = ex.get(0);
+        /*
+         * contre-verification Codex du 16/12 (point 3) : les candidats s'ajoutent a ceux deja proposes (deux BL en
+         * attente, A/B puis A/C : le choix de B reste possible sur le premier) ; une decision de l'officine (VALIDEE
+         * sur une fiche devenue inactive, ou REJETEE) garde son etat, mais ses candidats suivent, pour que le choix
+         * fait dans la reconciliation soit accepte.
+         */
+        java.util.Set<String> union = new java.util.LinkedHashSet<>();
+        if (e[2] != null) {
+            new org.json.JSONArray(e[2].toString()).forEach(x -> union.add(x.toString()));
+        }
+        union.addAll(candidats);
+        String tous = CorrespondanceRegles.candidatsJson(new java.util.ArrayList<>(union));
         if ("VALIDEE".equals(e[1]) || "REJETEE".equals(e[1])) {
+            em.createNativeQuery("UPDATE correspondance_grossiste SET candidats = ?1, dt_maj = NOW(3) WHERE id = ?2"
+                    + " AND (candidats IS NULL OR candidats <> ?1)").setParameter(1, tous)
+                    .setParameter(2, ((Number) e[0]).longValue()).setFlushMode(javax.persistence.FlushModeType.COMMIT)
+                    .executeUpdate();
             return;
         }
         em.createNativeQuery("UPDATE correspondance_grossiste SET etat = 'PROPOSEE', source = 'BL', motif = ?1,"
@@ -85,7 +101,7 @@ public final class TraceImportGrossiste {
                 + " designation_grossiste = COALESCE(?4, designation_grossiste), dt_maj = NOW(3)"
                 + " WHERE id = ?5 AND (etat <> 'PROPOSEE' OR motif IS NULL OR motif <> ?1 OR candidats IS NULL"
                 + " OR candidats <> ?3)").setParameter(1, CorrespondanceRegles.Motif.CODES_EN_CONFLIT.name())
-                .setParameter(2, CorrespondanceRegles.SCORE_A_VALIDER).setParameter(3, json)
+                .setParameter(2, CorrespondanceRegles.SCORE_A_VALIDER).setParameter(3, tous)
                 .setParameter(4, couper(designation, 200)).setParameter(5, ((Number) e[0]).longValue())
                 .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
     }

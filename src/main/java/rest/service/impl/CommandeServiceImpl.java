@@ -1973,15 +1973,29 @@ public class CommandeServiceImpl implements CommandeService {
                 detail.setUg(dto.getUg());
                 getEm().persist(detail);
             } else {
-                existing.setIntNUMBER(existing.getIntNUMBER() + dto.getQty());
                 /*
                  * contre-verification du 07/12 (point 4) : les UG de la ligne rapprochee s'ajoutent aussi (avant :
                  * perdues quand le produit etait deja dans la commande) ; elles ne sont jamais facturees.
+                 * Contre-verification Codex du 16/12 (point 1) : le montant s'ajoute ligne par ligne, chaque ligne a
+                 * son prix d'achat (avant : quantite totale x prix d'achat de la ligne existante ; 3 boites a 327 F et
+                 * 200 a 320 F donnaient 66 381 F au lieu de 64 981 F). Memes regles que l'import (CumulLigneImport).
                  */
-                existing.setUg(existing.getUg() + Math.max(dto.getUg(), 0));
+                int pafLigne = dto.getPrixAchat() > 0 ? dto.getPrixAchat()
+                        : java.util.Objects.requireNonNullElse(famille.getIntPAF(), 0);
+                fileupload.CumulLigneImport cumul = fileupload.CumulLigneImport
+                        .existant(java.util.Objects.requireNonNullElse(existing.getIntNUMBER(), 0),
+                                java.util.Objects.requireNonNullElse(existing.getUg(), 0),
+                                java.util.Objects.requireNonNullElse(existing.getIntPAFDETAIL(), 0),
+                                java.util.Objects.requireNonNullElse(existing.getIntPRICEDETAIL(), 0),
+                                java.util.Objects.requireNonNullElse(existing.getIntPRICE(), 0))
+                        .ajouter(dto.getQty(), dto.getUg(), pafLigne, 0);
+                existing.setIntNUMBER(cumul.getQuantite());
+                existing.setUg(cumul.getUg());
                 existing.setIntQTEMANQUANT(0);
                 existing.setIntQTEREPGROSSISTE(existing.getIntNUMBER());
-                existing.setIntPRICE(existing.getIntNUMBER() * existing.getIntPAFDETAIL());
+                existing.setIntPAFDETAIL(cumul.getPrixAchat());
+                existing.setPrixAchat(cumul.getPrixAchat());
+                existing.setIntPRICE(cumul.getMontant());
                 existing.setDtUPDATED(new java.util.Date());
                 getEm().merge(existing);
             }

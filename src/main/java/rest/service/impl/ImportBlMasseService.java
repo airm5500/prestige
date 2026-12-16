@@ -85,6 +85,15 @@ public class ImportBlMasseService {
                         fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), code0)) : code0;
                 if (!reconnus.computeIfAbsent(code, c -> lignes.estReconnu(grossisteId, c))) {
                     nonReconnus++;
+                } else if (NumeroBlImport.UBIPHARM.equals(modele) && lignes.enConflit(grossisteId, code,
+                        fileupload.CodesContradictoires.autresCodes(l.getColonnes(),
+                                fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                                fileupload.CodesContradictoires.NB_COLONNES_LABOREX, code0))) {
+                    /*
+                     * contre-verification Codex du 16/12 (point 4) : ligne aux codes contradictoires, hors commande a
+                     * la creation (a verifier) ; comptee ligne par ligne, ses autres codes pouvant changer
+                     */
+                    nonReconnus++;
                 }
             }
             JSONObject etat = etats.get(bl.getNumero());

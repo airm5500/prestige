@@ -910,6 +910,10 @@ public class CommandeRessource {
         dto.setPrixAchat(c.optInt("prixAchat", 0));
         dto.setUg(c.optInt("ug", 0));
         JSONObject ligne = commandeService.addLigneReconciliee(dto);
+        if (!ligne.optBoolean("success", false)) {
+            correspondanceGrossiste.libererLigneEnConflit(orderId, c.optString("code", null),
+                    c.optString("familleId", null));
+        }
         return Response.ok().entity(ligne
                 .put("msg",
                         ligne.optBoolean("success", false) ? r.corps.optString("msg")

@@ -165,7 +165,8 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
 
     /* ---------- BL 2 : une ligne contradictoire, deux coherentes ---------- */
     const L2 = [
-      { code: E, des: 'PELADOL EXTRA 325MG/50MG/30MG CPR B/10', qte: 200, pa: 327, pv: 495, autres: [INCONNU, P.code] },
+      /* contre-verification Codex (point 1) : prix d'achat de la ligne contradictoire different de la ligne coherente */
+      { code: E, des: 'PELADOL EXTRA 325MG/50MG/30MG CPR B/10', qte: 200, pa: 320, pv: 495, autres: [INCONNU, P.code] },
       { code: N.code, des: 'NATUREX SP MENTHE SACH/10ML B/12', qte: 4, pa: N.pa, pv: N.pv, autres: [E] },
       { code: P.code, des: 'PELADOL EXTRA 325MG CPR B/10', qte: 3, pa: P.pa, pv: P.pv, autres: [INCONNU] },
     ];
@@ -212,8 +213,17 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     await p.waitForFunction(([id, c]) => { const s = Ext.getCmp(id).getGrid().getStore(); const r = s.getAt(s.findExact('cip', c)); return r && r.get('statut') === 'associe'; }, [fenetreId, E], { timeout: 30000 }).catch(() => {});
     const apres = await ligneEcran(E);
     ok('Second clic : ligne « Associé » à PELADOL', apres.statut === 'associe' && apres.famille === P.des, JSON.stringify(apres));
-    ok('Commande : PELADOL = 3 + 200 boîtes, au prix d\'achat du BL (327) ; NATUREX inchangé (4)',
+    ok('Commande : PELADOL = 3 + 200 boîtes, prix d\'achat de la première ligne (327) ; NATUREX inchangé (4)',
       det2(P.id) === `1|203|${P.pa}` && det2(N.id) === `1|4|${N.pa}`, det2(P.id) + ' / ' + det2(N.id));
+    const montant = () => q(`SELECT int_PRICE FROM t_order_detail WHERE lg_ORDER_ID = '${c2.orderId}' AND lg_FAMILLE_ID = '${P.id}'`);
+    ok('Commande : montant PELADOL = 3 × 327 + 200 × 320 = 64 981 (chaque ligne à son prix)', montant() === String(3 * 327 + 200 * 320), montant());
+    /* contre-verification Codex (point 2) : le meme choix renvoye (second poste, double envoi) n'ajoute rien */
+    const rejeu = await p.evaluate(async (corps) => (await fetch('../api/v1/commande/reconcilier-ligne-a-verifier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) })).json(),
+      { orderId: c2.orderId, code: E, familleId: P.id, qty: 200, prixAchat: 320, ug: 0 });
+    ok('Même choix renvoyé une seconde fois : refusé (« déjà traitée »), commande inchangée (203, 64 981)',
+      rejeu.success === false && /déjà été traitée/.test(rejeu.msg || '') && det2(P.id) === `1|203|${P.pa}` && montant() === '64981', JSON.stringify(rejeu) + ' ' + det2(P.id) + ' ' + montant());
+    const trace = q(`SELECT CONCAT_WS('|', COUNT(*), SUM(lg_FAMILLE_ID = '${P.id}')) FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${c2.orderId}' AND code_normalise = '${E}'`);
+    ok('Base : la trace d\'import de la ligne porte le produit choisi (relue à la clôture du BL)', trace === '1|1', trace);
     const corr2 = q(`SELECT CONCAT_WS('|', etat, source, lg_FAMILLE_ID, IFNULL(lg_USER_VALIDATION, '-')) FROM correspondance_grossiste WHERE cle_grossiste = '${G}' AND code_grossiste = '${E}'`);
     ok('Base : correspondance VALIDEE pour PELADOL, par l\'utilisateur', /^VALIDEE\|HUMAIN\|/.test(corr2) && corr2.split('|')[2] === P.id && corr2.split('|')[3] !== '-', corr2);
     ok('Bilan : une seule correspondance créée', Number(q('SELECT COUNT(*) FROM correspondance_grossiste')) === Number(corrAvant) + 1);
@@ -223,6 +233,48 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     const c3 = await importer(ecrire('bl3', csv([L2[0]])), false);
     const det3 = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER)), '') FROM t_order_detail WHERE lg_ORDER_ID = '${c3.orderId}'`);
     ok('BL 3 : la même ligne va directement sur PELADOL (200), rien à vérifier', (c3.nonReconnus || []).length === 0 && det3 === P.id + ':200', JSON.stringify({ nr: c3.nonReconnus, det3 }));
+    /* ---------- contre-verification Codex (points 3 et 4) : correspondance rejetee entre-temps ---------- */
+    exec(`UPDATE correspondance_grossiste SET etat = 'REJETEE', lg_FAMILLE_ID = NULL WHERE cle_grossiste = '${G}' AND code_grossiste = '${E}'`);
+    /* analyse de l'import en masse (droit du compte support) : la ligne contradictoire est comptee comme la creation
+       la traitera */
+    {
+      const s2 = await C.connecter(require('../outils/poste').LOGIN_SUPPORT);
+      const p2 = s2.p;
+      try {
+        await p2.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
+        await p2.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading(), null, { timeout: 60000 });
+        await p2.waitForTimeout(1500);
+        await p2.locator('#OderGrid').getByText('IMPORTER DES BL', { exact: true }).click({ timeout: 30000 });
+        await p2.waitForFunction(() => Ext.getCmp('fenetreImportBlMasse') && Ext.getCmp('fenetreImportBlMasse').isVisible(true), null, { timeout: 20000 });
+        const choisirMasse = async (itemId, texte) => {
+          const id = await p2.evaluate((i) => Ext.getCmp('fenetreImportBlMasse').down('#' + i).getEl().down('.x-form-trigger').id, itemId);
+          await p2.locator('#' + id).click();
+          await p2.locator('.x-boundlist-item').filter({ visible: true, hasText: new RegExp('^' + texte + '$') }).first().click();
+        };
+        await p2.locator('#fenetreImportBlMasse input[type=file]').setInputFiles(ecrire('masse', csv([L2[0], L2[2]])));
+        await choisirMasse('modeleBl', 'UBIPHARM'); await choisirMasse('grossisteBl', GROSSISTE);
+        await p2.locator('#fenetreImportBlMasse').getByText('Analyser', { exact: true }).click();
+        await p2.waitForFunction(() => Ext.getCmp('fenetreImportBlMasse').down('#grilleBl').getStore().getCount() === 1, null, { timeout: 60000 });
+        const analyse = await p2.evaluate(() => { const r = Ext.getCmp('fenetreImportBlMasse').down('#grilleBl').getStore().getAt(0); return [r.get('lignes'), r.get('nonReconnus')]; });
+        ok('Import en masse, analyse : 2 lignes dont 1 à traiter (la ligne aux codes contradictoires), comme à la création', JSON.stringify(analyse) === '[2,1]', JSON.stringify(analyse));
+        ok('Import en masse : aucune erreur JavaScript', s2.erreurs.length === 0, s2.erreurs.join(' | '));
+      } finally {
+        await s2.b.close();
+      }
+    }
+    /* BL 4 : la ligne est de nouveau a verifier ; le choix est accepte malgre le rejet anterieur */
+    const c4 = await importer(ecrire('bl4', csv([L2[0]])), true);
+    fenetreId = await fenetre();
+    ok('BL 4 (correspondance rejetée) : la ligne est à vérifier, rien dans la commande', fenetreId && (c4.nonReconnus || []).length === 1 && q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${c4.orderId}'`) === '0', JSON.stringify(c4.nonReconnus));
+    const sel4 = `#${fenetreId} .reconcile-action[data-action=choisir][data-famille="${P.id}"]`;
+    await p.locator(sel4).click(); await p.waitForTimeout(500);
+    await p.locator(sel4).click();
+    const ok4 = await p.waitForFunction(([id, c]) => { const s = Ext.getCmp(id).getGrid().getStore(); const r = s.getAt(s.findExact('cip', c)); return r && r.get('statut') === 'associe'; }, [fenetreId, E], { timeout: 30000 }).then(() => true, () => false);
+    const det4 = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER)), '') FROM t_order_detail WHERE lg_ORDER_ID = '${c4.orderId}'`);
+    const corr4 = q(`SELECT CONCAT_WS('|', etat, lg_FAMILLE_ID) FROM correspondance_grossiste WHERE cle_grossiste = '${G}' AND code_grossiste = '${E}'`);
+    ok('BL 4 : choix de PELADOL accepté malgré le rejet antérieur (ligne associée, 200 sur PELADOL, correspondance VALIDEE)',
+      ok4 && det4 === P.id + ':200' && corr4 === 'VALIDEE|' + P.id, JSON.stringify({ ok4, det4, corr4, ecran: await ligneEcran(E) }));
+    await fermer();
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
