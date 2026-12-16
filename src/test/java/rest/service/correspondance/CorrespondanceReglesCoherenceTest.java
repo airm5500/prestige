@@ -158,9 +158,9 @@ class CorrespondanceReglesCoherenceTest {
         }
         // le tirage couvre tous les motifs
         for (Motif mo : Motif.values()) {
-            if (mo == Motif.RECU_EN_BL || mo == Motif.DESIGNATION) {
-                // reception d'un BL (ReceptionBlCoherenceTest) et designation (ApprocheeCoherenceTest) : jamais par
-                // decider
+            if (mo == Motif.RECU_EN_BL || mo == Motif.DESIGNATION || mo == Motif.CODES_EN_CONFLIT) {
+                // reception d'un BL (ReceptionBlCoherenceTest), designation (ApprocheeCoherenceTest) et codes
+                // contradictoires d'une ligne de BL (CodesContradictoiresCoherenceTest, import) : jamais par decider
                 assertEquals(0, vus.getOrDefault(mo, 0));
                 continue;
             }
