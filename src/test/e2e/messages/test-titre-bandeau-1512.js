@@ -96,11 +96,23 @@ const attendreEcran = (p, xtype) => p.waitForFunction((x) => { const e = Ext.Com
     b = await bandeau(p);
     const libTaches = await libelleMenu(p, 'tachesinternes');
     ok('4. Tâches en attente par le menu : bandeau = libellé du menu', b.titre === libTaches && b.titre === 'Tâches en attente', JSON.stringify(b) + ' / ' + libTaches);
+    /* 5. en-tete aux trois tailles : les icones (messages, taches, cloche, panier, deconnexion) entieres, sans chevauchement */
+    for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(900);
+      const ic = await p.evaluate(() => ['vr-panier-btn', 'msg-btn', 'tache-btn', 'notif-bell', 'hdr-logout-btn'].map((id) => document.getElementById(id))
+        .filter((e) => e && e.offsetParent !== null).map((e) => { const r = e.getBoundingClientRect(); const c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { id: e.id, g: Math.round(r.left), d: Math.round(r.right), dedans: r.left >= 0 && r.right <= innerWidth && r.top >= 0, atteint: !!c && e.contains(c) }; }));
+      const chevauche = ic.some((x, i) => ic.some((y, j) => i !== j && x.g < y.d - 1 && y.g < x.d - 1));
+      ok('5. [' + w + 'x' + h + '] En-tête : icônes entières, atteignables, sans chevauchement (dont l\'enveloppe)', ic.length >= 4 && ic.some((x) => x.id === 'msg-btn')
+        && ic.every((x) => x.dedans && x.atteint) && !chevauche, JSON.stringify(ic));
+    }
     ok('4. Aucune erreur JS, aucune fenêtre du navigateur', erreurs.length === 0 && dialogues.length === 0, JSON.stringify(erreurs.concat(dialogues)).slice(0, 300));
   } catch (e) {
     ok('Parcours sans exception', false, String(e && e.stack || e).slice(0, 400));
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
-    A.bilan();
+    /* code de sortie : 1 s'il reste un echec (lanceurs et validateur) */
+    process.exit(A.bilan() ? 1 : 0);
   }
 })();

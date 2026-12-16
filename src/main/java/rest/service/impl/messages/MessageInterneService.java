@@ -183,16 +183,37 @@ public class MessageInterneService {
                     .put("creeLe", date(r[7])).put("luLe", date(r[8])).put("lu", r[8] != null)
                     .put("sens", envoye ? "envoye" : "recu"));
         }
-        return ok().put("data", data).put("total", data.length()).put("nomAvec", nomDe(avec)).put("nomDe", nomDe(de));
+        /* « de » et « avec » rendus : l'ecran ecarte la reponse d'un fil qu'il n'affiche plus (clics rapides) */
+        return ok().put("data", data).put("total", data.length()).put("nomAvec", nomDe(avec)).put("nomDe", nomDe(de))
+                .put("de", de).put("avec", avec);
     }
 
-    /** Messages recus de « avec » marques lus (et signales : plus de toast pour eux). Nombre marque. */
-    public JSONObject lus(String moi, String avec) {
-        int n = em
-                .createNativeQuery("UPDATE t_message_interne_dest d JOIN t_message_interne m ON m.id = d.message_id"
+    /**
+     * Messages recus de « avec » marques lus (et signales : plus de toast pour eux). Nombre marque. Avec « ids » :
+     * seuls ces messages, ceux que l'ecran affichait (un message arrive entre l'affichage et le marquage reste non lu).
+     */
+    public JSONObject lus(String moi, String avec, List<String> ids) {
+        if (ids != null && ids.isEmpty()) {
+            return ok().put("marques", 0).put("nonLus", nonLus(moi));
+        }
+        StringBuilder sql = new StringBuilder(
+                "UPDATE t_message_interne_dest d JOIN t_message_interne m ON m.id = d.message_id"
                         + " SET d.lu_le = NOW(3), d.signale_le = IFNULL(d.signale_le, NOW(3))"
-                        + " WHERE d.destinataire_id = ?1 AND m.expediteur_id = ?2 AND d.lu_le IS NULL")
-                .setParameter(1, moi).setParameter(2, avec).executeUpdate();
+                        + " WHERE d.destinataire_id = ?1 AND m.expediteur_id = ?2 AND d.lu_le IS NULL");
+        if (ids != null) {
+            sql.append(" AND m.id IN (");
+            for (int i = 0; i < ids.size(); i++) {
+                sql.append(i == 0 ? "" : ", ").append('?').append(i + 3);
+            }
+            sql.append(')');
+        }
+        javax.persistence.Query u = em.createNativeQuery(sql.toString()).setParameter(1, moi).setParameter(2, avec);
+        if (ids != null) {
+            for (int i = 0; i < ids.size(); i++) {
+                u.setParameter(i + 3, ids.get(i));
+            }
+        }
+        int n = u.executeUpdate();
         return ok().put("marques", n).put("nonLus", nonLus(moi));
     }
 

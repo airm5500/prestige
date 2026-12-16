@@ -72,6 +72,10 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
                     {xtype: 'combobox', itemId: 'echangesDe', fieldLabel: 'Échanges de', labelWidth: 78, width: 300,
                         hidden: true, store: gens, queryMode: 'local', displayField: 'nom', valueField: 'id',
                         anyMatch: true, typeAhead: false, forceSelection: true, editable: true,
+                        /* noms encodes : un nom ne s'interprete jamais comme du HTML */
+                        listConfig: {getInnerTpl: function () {
+                                return '{nom:htmlEncode}';
+                            }},
                         listeners: {select: function (c, r) {
                                 me.changerDe(r[0] ? r[0].get('id') : null);
                             }}},
@@ -239,11 +243,30 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
         }
     },
 
+    /** Fil affiche de nouveau sous les yeux (onglet active, page au premier plan) : ses messages recus passent lus. */
+    revoirFil: function () {
+        var me = this;
+        if (me.profil && !me.isDestroyed && me.avec && me.de === me.profil.moi && me.isVisible(true) && !document.hidden
+                && me.down('#zone').getLayout().getActiveItem().getItemId() === 'carteFil') {
+            me.chargerFil();
+        }
+    },
+
     /** Demarrage avec le profil (moi, voitTout) ; cible facultative {avec}. */
     demarrer: function (profil, cible) {
         var me = this;
         me.profil = profil;
         me.de = profil.moi;
+        if (!me.surVisibilite) {
+            me.surVisibilite = function () {
+                me.revoirFil();
+            };
+            document.addEventListener('visibilitychange', me.surVisibilite);
+            me.on('activate', me.revoirFil, me);
+            me.on('destroy', function () {
+                document.removeEventListener('visibilitychange', me.surVisibilite);
+            });
+        }
         if (profil.voitTout) {
             var c = me.down('#echangesDe');
             c.show();
@@ -286,6 +309,19 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
         }
     },
 
+    /** Retour a ses propres echanges (la liste « Echanges de » peut etre filtree par la frappe : filtre retire). */
+    revenirAMoi: function () {
+        var me = this, c = me.down('#echangesDe');
+        if (!me.profil) {
+            return;
+        }
+        if (c.getStore().isFiltered()) {
+            c.getStore().clearFilter();
+        }
+        c.setValue(me.profil.moi);
+        me.changerDe(me.profil.moi);
+    },
+
     changerDe: function (de) {
         var me = this;
         me.de = de || me.profil.moi;
@@ -322,6 +358,13 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
             me.dire(brut.message || 'Lecture refusée.', true);
             return;
         }
+        /* reponse d'un fil qui n'est plus celui demande (clics rapides, reponse lente) : on relit le bon fil */
+        if (brut.avec !== undefined && (brut.avec !== me.avec || brut.de !== me.de)) {
+            if (me.avec && me.down('#zone').getLayout().getActiveItem().getItemId() === 'carteFil') {
+                me.chargerFil();
+            }
+            return;
+        }
         var titre = me.de === me.profil.moi ? 'Échanges avec ' + (brut.nomAvec || '')
                 : 'Échanges de ' + (brut.nomDe || '') + ' avec ' + (brut.nomAvec || '') + ' (lecture seule)';
         me.down('#filTitre').update(Ext.String.htmlEncode(titre));
@@ -334,29 +377,35 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
         if (me.de !== me.profil.moi) {
             return;
         }
-        var nonLus = 0;
+        /* lu seulement sous les yeux : onglet « Messages » affiche et page au premier plan (sinon a son retour) */
+        if (!me.isVisible(true) || document.hidden) {
+            return;
+        }
+        var ids = [], avec = me.avec;
         s.each(function (r) {
             if (r.get('sens') === 'recu' && !r.get('lu')) {
-                nonLus++;
+                ids.push(r.get('id'));
             }
         });
-        if (nonLus > 0) {
-            Ext.Ajax.request({url: '../api/v1/messages-internes/lus', method: 'POST', jsonData: {avec: me.avec},
+        if (ids.length > 0) {
+            /* seuls les messages affiches passent lus (un message arrive entre-temps reste non lu) */
+            Ext.Ajax.request({url: '../api/v1/messages-internes/lus', method: 'POST', jsonData: {avec: avec, ids: ids},
                 callback: function (o, ok, rep) {
                     var x = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
                     if (typeof prestigeMessagesBadge === 'function' && x.nonLus !== undefined) {
                         prestigeMessagesBadge(x.nonLus);
                     }
+                    if (me.isDestroyed) {
+                        return;
+                    }
                     /* le fil est relu : l'ecran montre « Lu le » comme la base (sinon il restait sur « Non lu ») */
-                    if (x.success === true && !me.isDestroyed) {
+                    if (x.success === true && me.avec === avec) {
                         me.chargerFil();
                     }
-                    var c = me.down('#conversations').getStore().findRecord('avec', me.avec, 0, false, true, true);
-                    if (c) {
-                        c.set('nonLus', 0);
-                        c.commit();
-                    }
-                    me.fireEvent('nonlus', me, me.totalNonLus());
+                    /* compteurs relus en base (un message arrive entre-temps reste compte) */
+                    me.chargerConversations(function () {
+                        me.fireEvent('nonlus', me, me.totalNonLus());
+                    });
                 }});
         }
     },
@@ -377,8 +426,7 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
     nouveau: function () {
         var me = this;
         if (me.de !== me.profil.moi) {
-            me.down('#echangesDe').setValue(me.profil.moi);
-            me.changerDe(me.profil.moi);
+            me.revenirAMoi();
         }
         me.down('#zone').getLayout().setActiveItem(me.down('#carteNouveau'));
         me.down('#destinataire').focus(false, 100);

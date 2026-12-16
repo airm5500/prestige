@@ -36,6 +36,8 @@ public final class ParametresNumeriques {
             "SUPPORT_RETENTION_INFO", "SUPPORT_RETENTION_WARN", "KEY_RISQUE_JOURS_RUPTURE_FOURNISSEUR",
             "KEY_VALORISATION_PDF_MOIS_CONSERVES", "KEY_PREVISION_JOURS_EN_COURS", "KEY_PREVISION_MOIS_TEST",
             "KEY_PREVISION_PLAFOND_COUVERTURE", "KEY_RECEPTION_MOIS_PEREMPTION_COURTE",
+            /* duree des toasts en secondes (0 = jusqu'a la fermeture, 1 = une seconde : jamais un interrupteur) */
+            "KEY_NOTIFICATION_DUREE_TOAST",
             /* codes et numeros (jamais des interrupteurs) */
             "KEY_AVIS_PORT_PUBLIC", "KEY_CODE_EMETTEUR", "KEY_CODE_FACTURE", "KEY_INDICATIF_PAYS",
             "KEY_PREFIXE_CIP_INTERNE", "KEY_TVA_ACCOUNT", "KEY_VALORISATION_RESERVE_DEPUIS", "SMS_DEFAULT_EXPEDITEUR",

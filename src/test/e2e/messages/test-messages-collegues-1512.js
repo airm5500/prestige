@@ -340,6 +340,7 @@ const idMessage = (msg) => q(`SELECT id FROM t_message_interne WHERE texte = '${
     retirer();
     if (PARAM_AVANT !== 'ABSENT') { exec(`UPDATE t_parameters SET str_VALUE = '${PARAM_AVANT}' WHERE str_KEY = '${CLE}'`); }
     ok('11. Bilan après retrait : tables, comptes et paramètre comme avant', compte() === AVANT && valeurParam() === PARAM_AVANT, compte() + ' / ' + AVANT);
-    A.bilan();
+    /* code de sortie : 1 s'il reste un echec (lanceurs et validateur) */
+    process.exit(A.bilan() ? 1 : 0);
   }
 })();

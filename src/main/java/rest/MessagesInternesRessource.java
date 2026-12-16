@@ -182,8 +182,23 @@ public class MessagesInternesRessource {
         if (o == null || o.optString("avec", "").isEmpty()) {
             return json(MessageInterneService.echec("Demande illisible."));
         }
+        /* ids : messages affiches a l'ecran (500 au plus) ; absents = tous les messages recus de ce collegue */
+        java.util.List<String> ids = null;
+        org.json.JSONArray a = o.optJSONArray("ids");
+        if (a != null) {
+            if (a.length() > 500) {
+                return json(MessageInterneService.echec("Demande illisible."));
+            }
+            ids = new java.util.ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                String id = a.optString(i, "");
+                if (!id.isEmpty()) {
+                    ids.add(id);
+                }
+            }
+        }
         try {
-            return json(service.lus(u.getLgUSERID(), o.optString("avec")));
+            return json(service.lus(u.getLgUSERID(), o.optString("avec"), ids));
         } catch (Exception e) {
             return erreur("lecture", e);
         }

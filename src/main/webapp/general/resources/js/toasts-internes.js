@@ -173,6 +173,10 @@
         /* fetch et non Ext.Ajax : cet appel periodique ne doit declencher aucun ecouteur global (sondes de geometrie,
            mesure de l'ouverture des ecrans, roue d'attente des boutons) */
         fetch(URL, {credentials: 'same-origin', cache: 'no-store'}).then(function (rep) {
+            /* session perdue (le filtre repond 401) : plus d'interrogation */
+            if (rep.status === 401) {
+                return {deconnecte: true};
+            }
             return rep.ok ? rep.json() : null;
         }).then(function (r) {
             enCours = false;

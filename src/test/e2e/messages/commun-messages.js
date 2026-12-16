@@ -9,7 +9,9 @@ const COMPTES = {
   A: { id: 'ZZE2E-MSGA', login: 'zze2emsga', prenom: 'ZZE2E', nom: 'Awa', role: 'Vendeur' },
   B: { id: 'ZZE2E-MSGB', login: 'zze2emsgb', prenom: 'ZZE2E', nom: 'Bintou', role: 'Caissiere' },
   P: { id: 'ZZE2E-MSGP', login: 'zze2emsgp', prenom: 'ZZE2E', nom: 'Pharma', role: 'Pharmacien' },
-  C: { id: 'ZZE2E-MSGC', login: 'zze2emsgc', prenom: 'ZZE2E', nom: 'Commande', role: 'Commande/Stock' }
+  C: { id: 'ZZE2E-MSGC', login: 'zze2emsgc', prenom: 'ZZE2E', nom: 'Commande', role: 'Commande/Stock' },
+  /* nom porteur de balises : doit s'afficher tel quel partout (jamais interprete) */
+  X: { id: 'ZZE2E-MSGX', login: 'zze2emsgx', prenom: 'ZZE2E', nom: 'Xavier <i>gras</i>', role: 'Vendeur' }
 };
 const IDS = Object.values(COMPTES).map((c) => "'" + c.id + "'").join(',');
 const nomComplet = (c) => c.prenom + ' ' + c.nom;

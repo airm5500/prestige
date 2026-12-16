@@ -196,4 +196,10 @@ class MessagesInternesCoherenceTest {
         assertNotNull(MessagesInternes.refusNomGroupe("x".repeat(81)));
         assertNull(MessagesInternes.refusNomGroupe("x".repeat(80)));
     }
+
+    /** La duree des toasts est un nombre : l'ecran des parametrages ne la montre jamais en interrupteur (0 ou 1). */
+    @Test
+    void dureeToastJamaisInterrupteur() {
+        assertTrue(util.ParametresNumeriques.estNumerique(MessagesInternes.CLE_DUREE));
+    }
 }

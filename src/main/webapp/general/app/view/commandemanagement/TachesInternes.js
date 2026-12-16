@@ -237,6 +237,10 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             return;
         }
         if (cible.onglet === 'messages' || !me.profil.tachesDroit) {
+            /* toast ou enveloppe : ses propres messages, meme si l'on consultait les echanges d'un autre */
+            if (cible.onglet === 'messages' && messages.profil && messages.de !== messages.profil.moi) {
+                messages.revenirAMoi();
+            }
             me.setActiveTab(messages);
             if (!auDemarrage) {
                 messages.rafraichir();
