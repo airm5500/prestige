@@ -201,6 +201,10 @@ public class ImportBlMasseService {
                 if (lignes.aVerifier() != null) {
                     nr.put("aVerifier", lignes.aVerifier());
                 }
+                /* demande du 16/12 (suivi, point 2) : trace d'import de la ligne, pour une association sure */
+                if (fileupload.LignesCommandeImport.derniereTrace() != null) {
+                    nr.put("traceId", fileupload.LignesCommandeImport.derniereTrace());
+                }
                 String codeTva = fileupload.TvaImport.codeTvaId(l.getTaux(), tableTva);
                 nr.put("codeTvaId", codeTva == null ? JSONObject.NULL : codeTva);
                 nonReconnus.put(nr);

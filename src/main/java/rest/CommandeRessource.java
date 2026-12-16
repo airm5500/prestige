@@ -879,6 +879,55 @@ public class CommandeRessource {
      * ligne (sa trace d'import : quantite, prix, UG) va sur le produit choisi, qui devient la correspondance validee du
      * code chez le grossiste de la commande (BL suivants). Une ligne n'est traitee qu'une fois.
      */
+    /**
+     * Demande du 16/12 (suivi, point 2) : association d'une ligne non reconnue, designee par sa trace d'import. Corps :
+     * {@code orderId, traceId, familleId, field, qty, prixAchat, ug}. Une ligne n'est associee qu'une fois.
+     */
+    @POST
+    @Path("reconciliation/associer")
+    public Response associerLigneReconciliation(String corps) {
+        dal.TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        JSONObject c = lireCorps(corps);
+        if (c == null || c.optString("orderId", "").isEmpty() || c.optLong("traceId", 0) <= 0
+                || c.optString("familleId", "").isEmpty()) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok()
+                .entity(commandeService.associerLigne(c.getString("orderId"), c.getLong("traceId"),
+                        c.getString("familleId"), c.optString("field", null), c.optInt("qty", 0),
+                        c.optInt("prixAchat", 0), c.optInt("ug", 0), u.getStrLOGIN()).toString())
+                .build();
+    }
+
+    /** Demande du 16/12 (suivi, point 2) : « Defaire » une association. Corps : {@code orderId, traceId}. */
+    @POST
+    @Path("reconciliation/defaire")
+    public Response defaireLigneReconciliation(String corps) {
+        dal.TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        JSONObject c = lireCorps(corps);
+        if (c == null || c.optString("orderId", "").isEmpty() || c.optLong("traceId", 0) <= 0) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok().entity(commandeService.defaireLigne(c.getString("orderId"), c.getLong("traceId"),
+                c.optString("version", null), u.getStrLOGIN()).toString()).build();
+    }
+
+    private static JSONObject lireCorps(String corps) {
+        try {
+            return new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
     @POST
     @Path("reconcilier-ligne-a-verifier")
     public Response reconcilierLigneAVerifier(String corps) {

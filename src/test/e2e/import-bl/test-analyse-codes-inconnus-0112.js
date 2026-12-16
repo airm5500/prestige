@@ -106,7 +106,9 @@ const lienAvant = new Map();
   const lot = codes.slice(0, 600);
   const sql = lot.map((c, k) => `SELECT ${k}, fg.lg_FAMILLE_ID, IFNULL(fg.int_PRICE, -1) FROM t_famille_grossiste fg JOIN t_famille f ON f.lg_FAMILLE_ID = fg.lg_FAMILLE_ID`
     + ` WHERE (f.int_CIP LIKE ${sqlTexte(c + '%')} OR f.int_EAN13 LIKE ${sqlTexte(c + '%')} OR fg.str_CODE_ARTICLE LIKE ${sqlTexte(c + '%')})`
-    + ` AND f.bool_DECONDITIONNE = 0 AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable' LIMIT 1`).join(';\n');
+    /* suivi du 16/12 : la requete d'avant n'avait pas d'ordre (lien retenu selon le plan de la base, qui change avec les
+       index) ; la regle fixee le 01/12 est le plus petit lg_FAMILLE_GROSSISTE_ID (LignesCommandeImport.CHOIX_LIEN) */
+    + ` AND f.bool_DECONDITIONNE = 0 AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable' ORDER BY fg.lg_FAMILLE_GROSSISTE_ID LIMIT 1`).join(';\n');
   lignesParEntree(sql + ';').forEach((l) => { const [k, famille, prix] = l.split('\t'); lienAvant.set(lot[Number(k)], { famille, prix: Number(prix) }); });
 }
 /* fiche seule, comme findByCodeCipOrEan (CIP-QTE, quand aucun lien grossiste ne repond), pour les codes 300 a 599 */

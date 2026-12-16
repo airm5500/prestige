@@ -203,6 +203,14 @@ public class FileFormaManager extends HttpServlet {
         }
     }
 
+    /** Demande du 16/12 (suivi, point 2) : la derniere ligne non reconnue ajoutee porte l'identifiant de sa trace. */
+    private void marquerTrace() {
+        List<OrderItem> l = items();
+        if (!l.isEmpty()) {
+            l.get(l.size() - 1).traceId(LignesCommandeImport.derniereTrace());
+        }
+    }
+
     /** Demande du 01/12 : creation sortie dans {@link LignesCommandeImport} (partagee avec l'import en masse). */
     private LignesCommandeImport lignes() {
         return new LignesCommandeImport(em);
@@ -354,6 +362,7 @@ public class FileFormaManager extends HttpServlet {
                                     .prixAchat(Double.valueOf(cSVRecord.get(11)).intValue())
                                     .tva(TvaImport.taux(tauxCopharmed)).tauxBrut(tauxCopharmed);
                             items().add(orderItem);
+                            marquerTrace();
                         }
 
                     }
@@ -380,6 +389,7 @@ public class FileFormaManager extends HttpServlet {
                                 new BigDecimal(cSVRecord.get(2)).intValue(),
                                 new BigDecimal(cSVRecord.get(3)).intValue(), TvaImport.taux(cSVRecord.get(4)),
                                 new BigDecimal(cSVRecord.get(5)).intValue()).tauxBrut(cSVRecord.get(4)));
+                        marquerTrace();
                     }
 
                     if ((count % 20) == 0) {
@@ -405,6 +415,7 @@ public class FileFormaManager extends HttpServlet {
                                 TvaImport.taux(cSVRecord.get(4)), Integer.parseInt(cSVRecord.get(5))).ug(0)
                                         .tauxBrut(cSVRecord.get(4))
                                         .setDatePeremption(DateUtil.convertStringToDate(cSVRecord.get(7))));
+                        marquerTrace();
                     }
 
                     if ((count % 20) == 0) {
@@ -446,6 +457,7 @@ public class FileFormaManager extends HttpServlet {
                                 /* contre-verification du 07/12 : classement sur les prix decimaux (0.5 : payee) */
                                 .ligneUg(ligneUg);
                         items().add(orderItem);
+                        marquerTrace();
                     }
                     if ((count % 20) == 0) {
                         em.flush();
@@ -472,6 +484,8 @@ public class FileFormaManager extends HttpServlet {
                     if (ligne == 0) {
 
                         items().add(new OrderItem().cip(cSVRecord.get(0)).cmde(qty));
+
+                        marquerTrace();
                     }
 
                     if ((count % 20) == 0) {
@@ -505,6 +519,8 @@ public class FileFormaManager extends HttpServlet {
 
                         items().add(new OrderItem().cip(cSVRecord.get(0)).cmde(Integer.valueOf(cSVRecord.get(1)))
                                 .cmdeL(qty).prixAchat(prixAchat));
+
+                        marquerTrace();
                     }
 
                     if ((count % 20) == 0) {
@@ -816,6 +832,7 @@ public class FileFormaManager extends HttpServlet {
                 Integer.parseInt(cSVRecord.get(6)), Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)),
                 Double.valueOf(cSVRecord.get(9)), cSVRecord.get(10), TvaImport.taux(tauxLaborex))
                         .prixAchat(Double.valueOf(cSVRecord.get(8)).intValue()).tauxBrut(tauxLaborex));
+        marquerTrace();
     }
 
     /** Liste DPCI des produits non reconnus, lignes d'unites gratuites fusionnees ({@link FusionUgReconciliation}). */
@@ -858,6 +875,9 @@ public class FileFormaManager extends HttpServlet {
             if (item.getLigneUg() != null) {
                 obj.add(FusionUgReconciliation.MARQUEUR_UG, item.getLigneUg());
             }
+            if (item.getTraceId() != null) {
+                obj.add("traceId", item.getTraceId());
+            }
             if (item.getAVerifier() != null) {
                 try (javax.json.JsonReader lecteur = Json.createReader(new java.io.StringReader(item.getAVerifier()))) {
                     obj.add("aVerifier", lecteur.readObject());
@@ -886,6 +906,11 @@ public class FileFormaManager extends HttpServlet {
             obj.add("nbTotal", nbTotal);
             obj.add("csvFile", csvFile != null ? csvFile : "");
             obj.add("nonReconnus", nonReconnus);
+            /*
+             * contre-verification Codex du 16/12 : lignes d'origine, gardees tant que la commande vit (la trace fait
+             * foi)
+             */
+            obj.add("origine", nonReconnus);
             String content = obj.build().toString();
             Files.write(reconciliationFilePath(orderId), content.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
@@ -910,7 +935,28 @@ public class FileFormaManager extends HttpServlet {
             JSONObject payload = new JSONObject(sb.toString());
             JSONArray remaining = payload.optJSONArray("nonReconnus");
             java.nio.file.Path path = reconciliationFilePath(orderId);
-            if (remaining == null || remaining.length() == 0) {
+            /*
+             * contre-verification Codex du 16/12 : les lignes d'origine du fichier sont conservees (celles envoyees par
+             * la fenetre ne servent qu'a defaut) ; le fichier n'est plus supprime quand il ne reste rien a traiter,
+             * pour que les associations puissent etre defaites a la reouverture.
+             */
+            JSONArray origine = null;
+            if (Files.exists(path)) {
+                try {
+                    origine = new JSONObject(new String(Files.readAllBytes(path), StandardCharsets.UTF_8))
+                            .optJSONArray("origine");
+                } catch (Exception ignore) {
+                }
+            }
+            if (origine == null) {
+                origine = payload.optJSONArray("origine");
+            }
+            if (origine != null) {
+                payload.put("origine", origine);
+            } else {
+                payload.remove("origine");
+            }
+            if ((remaining == null || remaining.length() == 0) && origine == null) {
                 Files.deleteIfExists(path);
             } else {
                 // Préserve le nom du fichier CSV mémorisé à l'import pour que le
@@ -937,6 +983,63 @@ public class FileFormaManager extends HttpServlet {
         }
     }
 
+    /**
+     * Demande du 16/12 (suivi, point 2) : lignes associees par la reconciliation (trace avec son association), relues a
+     * la reouverture pour pouvoir les « Defaire » tant que le BL n'est pas cree.
+     */
+    /**
+     * Contre-verification Codex du 16/12 : lignes de la reconciliation refaites depuis les lignes d'origine et l'etat
+     * des traces en base. Trace associee par la reconciliation : « Associe » (avec « Defaire »), valeurs d'origine ;
+     * trace traitee autrement (creation, ligne a verifier) : retiree ; trace libre : la ligne telle que la fenetre l'a
+     * laissee (« Ignore », TVA choisie), sinon celle d'origine, a traiter. Les lignes sans trace suivent le fichier,
+     * comme avant.
+     */
+    JSONArray depuisOrigine(String orderId, JSONArray origine, JSONArray fichier) {
+        return ReconciliationRestante.lignes(origine, fichier, ReconciliationRestante.etats(em, orderId));
+    }
+
+    JSONArray sansLignesTraitees(String orderId, JSONArray lignes) {
+        JSONArray l = new JSONArray();
+        if (lignes == null) {
+            return l;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> traitees = em.createNativeQuery(
+                "SELECT id FROM ligne_import_grossiste WHERE lg_ORDER_ID = ?1" + " AND lg_FAMILLE_ID IS NOT NULL")
+                .setParameter(1, orderId).getResultList();
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        for (Object o : traitees) {
+            ids.add(((Number) o).longValue());
+        }
+        for (int i = 0; i < lignes.length(); i++) {
+            JSONObject x = lignes.optJSONObject(i);
+            if (x == null || !x.has("traceId") || !ids.contains(x.optLong("traceId"))) {
+                l.put(lignes.get(i));
+            }
+        }
+        return l;
+    }
+
+    JSONArray lignesAssociees(String orderId) {
+        JSONArray l = new JSONArray();
+        @SuppressWarnings("unchecked")
+        List<Object[]> r = em
+                .createNativeQuery("SELECT t.id, t.code_brut, t.designation_brute, t.prix_achat, t.association,"
+                        + " f.str_NAME FROM ligne_import_grossiste t LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID"
+                        + " WHERE t.lg_ORDER_ID = ?1 AND t.association IS NOT NULL ORDER BY t.rang")
+                .setParameter(1, orderId).getResultList();
+        for (Object[] x : r) {
+            JSONObject a = new JSONObject(String.valueOf(x[4]));
+            l.put(new JSONObject().put("traceId", ((Number) x[0]).longValue()).put("cip", x[1] == null ? "" : x[1])
+                    .put("libelle", x[2] == null ? "" : x[2]).put("cmde", a.optInt("quantite"))
+                    .put("cmdeL", a.optInt("quantite")).put("ug", a.optInt("ug"))
+                    .put("prixAchat", x[3] == null ? 0 : ((Number) x[3]).intValue()).put("statut", "associe")
+                    .put("associeParTrace", true).put("familleId", a.optString("famille"))
+                    .put("familleName", x[5] == null ? "" : x[5]));
+        }
+        return l;
+    }
+
     private void handleReconciliationRead(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String orderId = request.getParameter("orderId");
         try (PrintWriter out = response.getWriter()) {
@@ -952,6 +1055,20 @@ public class FileFormaManager extends HttpServlet {
             String content = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
             JSONObject stored = new JSONObject(content);
             stored.put("success", true);
+            /*
+             * demande du 16/12 (suivi, point 2) : le fichier est reecrit par chaque fenetre ouverte, avec sa vue ; une
+             * fenetre restee ouverte sur un autre onglet y remet une ligne traitee ailleurs. La trace fait foi : une
+             * ligne dont la trace a un produit n'est plus a traiter ; celles associees reviennent avec « Defaire ».
+             */
+            if (stored.optJSONArray("origine") != null) {
+                stored.put("nonReconnus",
+                        depuisOrigine(orderId, stored.getJSONArray("origine"), stored.optJSONArray("nonReconnus")));
+                stored.put("associees", new JSONArray());
+            } else {
+                stored.put("nonReconnus", sansLignesTraitees(orderId, stored.optJSONArray("nonReconnus")));
+                stored.put("associees", lignesAssociees(orderId));
+            }
+            stored.remove("origine");
             out.println(stored.toString());
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Erreur lecture fichier de reconciliation", e);

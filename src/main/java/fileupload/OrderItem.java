@@ -273,6 +273,17 @@ public class OrderItem implements Serializable {
 
     /** Demande du 16/12 : ligne a verifier (codes contradictoires), JSON du message et des produits ; null sinon. */
     private String aVerifier;
+    /** Demande du 16/12 (suivi, point 2) : trace d'import de la ligne non reconnue. */
+    private Long traceId;
+
+    public OrderItem traceId(Long traceId) {
+        this.traceId = traceId;
+        return this;
+    }
+
+    public Long getTraceId() {
+        return traceId;
+    }
 
     public OrderItem aVerifier(String aVerifier) {
         this.aVerifier = aVerifier;

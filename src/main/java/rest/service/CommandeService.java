@@ -77,6 +77,13 @@ public interface CommandeService {
     /** Demande du 16/12 : choix du produit d'une ligne de BL aux codes contradictoires (par sa trace d'import). */
     JSONObject choisirLigneAVerifier(String orderId, long traceId, String familleId, String utilisateur);
 
+    /** Demande du 16/12 (suivi, point 2) : association sure d'une ligne non reconnue (par sa trace d'import). */
+    JSONObject associerLigne(String orderId, long traceId, String familleId, String field, int qty, int prixAchat,
+            int ug, String utilisateur);
+
+    /** Demande du 16/12 (suivi, point 2) : « Defaire » une association, tant que le BL n'est pas cree. */
+    JSONObject defaireLigne(String orderId, long traceId, String versionAffichee, String utilisateur);
+
     /**
      * Reconciliation BL : produits du depot de l'operateur dont le CIP, le nom, l'EAN ou le code article commence par
      * la saisie ; {@code desactives} : aussi les produits desactives (marques). 50 au plus.
