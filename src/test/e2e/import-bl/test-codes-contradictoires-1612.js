@@ -109,7 +109,11 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     if (corps.orderId) { commandes.push(corps.orderId); }
     await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click({ timeout: 20000 });
     if (reconciliation) {
-      await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => /Réconciliation/.test(w.title || '') && w.isVisible()), null, { timeout: 20000 });
+      /* ancien code : tout est « reconnu » (la ligne contradictoire part sur NATUREX), la reconciliation ne s'ouvre pas ;
+         on poursuit pour que les controles de la commande le disent */
+      const ouverte = await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => /Réconciliation/.test(w.title || '') && w.isVisible()), null, { timeout: 20000 }).then(() => true, () => false);
+      ok('Import ' + path.basename(fichier) + ' : la réconciliation s\'ouvre (lignes hors commande)', ouverte, JSON.stringify((corps.nonReconnus || []).map((x) => x.cip)));
+      if (!ouverte) { return corps; }
       await p.waitForLoadState('networkidle').catch(() => {});
       await p.waitForTimeout(1200);
     }
@@ -167,7 +171,7 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     ];
     const c2 = await importer(ecrire('bl2', csv(L2)), true);
     fenetreId = await fenetre();
-    const det2 = (id) => q(`SELECT CONCAT_WS('|', COUNT(*), IFNULL(SUM(int_NUMBER), 0), IFNULL(MAX(int_PAFDETAIL), 0)) FROM t_order_detail WHERE lg_ORDER_ID = '${c2.orderId}' AND lg_FAMILLE_ID = '${id}'`);
+    const det2 = (id) => q(`SELECT CONCAT_WS('|', COUNT(*), IFNULL(SUM(int_NUMBER), 0), IFNULL(MAX(int_PAF_DETAIL), 0)) FROM t_order_detail WHERE lg_ORDER_ID = '${c2.orderId}' AND lg_FAMILLE_ID = '${id}'`);
     ok('BL 2 : la ligne aux codes contradictoires n\'entre pas sur NATUREX (seules ses 4 boîtes)', det2(N.id) === `1|4|${N.pa}`, det2(N.id));
     ok('BL 2 : PELADOL reçoit seulement sa ligne cohérente (3 boîtes)', det2(P.id) === `1|3|${P.pa}`, det2(P.id));
     const nr = (c2.nonReconnus || []).map((x) => [x.cip, x.aVerifier ? x.aVerifier.candidats.map((k) => k.id).join(',') : null]);
