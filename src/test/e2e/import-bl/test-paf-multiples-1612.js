@@ -6,6 +6,12 @@
  * Rapprochement du montant d'achat partout où il apparaît : commande, ligne de BL (quantité × prix d'achat, base de
  * l'écran de contrôle et des avoirs), mouvement d'entrée (quantité × prix d'achat), valeur du stock au PMP. Attendu :
  * 64 981 partout.
+ * NON REPRODUIT EN PRODUCTION (vérifié le 16/12, lecture seule) : aucune des 11 bases du poste (appaul, capitale,
+ * clementine, ferke, laborex_v1_db, leana, moaye, ndk, plaque, pontmain, providence) n'a, dans ses traces d'import, un
+ * même produit à deux prix d'achat non nuls dans un même BL. Les répétitions réelles sont DPCI (ligne d'unités
+ * gratuites à 0 F, traitée en UG) ou un même prix répété. Le cas 3 × 327 + 200 × 320 est construit (le vrai BL BKE
+ * 784055 porte une seule ligne PELADOL EXTRA, 200 × 327). Règle du « défaut constaté en production avant correction » :
+ * non corrigé ; ce test reste un constat, ses trois contrôles de montant échouent tant que rien n'est décidé.
  * Tout est retiré à la fin. Lancement seul : node src/test/e2e/import-bl/test-paf-multiples-1612.js
  */
 const C = require('../audits/commun');
