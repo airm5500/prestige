@@ -4,6 +4,8 @@
 SELECT z.str_LIBELLEE                   AS `Emplacement`,
        p.int_CIP                        AS `CIP`,
        p.str_NAME                       AS `Désignation`,
+       p.int_PAF                        AS `Prix d'achat`,
+       p.int_PRICE                      AS `Prix de vente`,
        f.int_NUMBER_INIT                AS `Stock de départ`,
        f.int_NUMBER                     AS `Quantité comptée`,
        f.int_NUMBER - f.int_NUMBER_INIT AS `Écart`,
@@ -21,6 +23,8 @@ ORDER BY z.str_LIBELLEE, p.str_NAME;
 SELECT z.str_LIBELLEE                   AS `Emplacement`,
        p.int_CIP                        AS `CIP`,
        p.str_NAME                       AS `Désignation`,
+       p.int_PAF                        AS `Prix d'achat`,
+       p.int_PRICE                      AS `Prix de vente`,
        f.int_NUMBER_INIT                AS `Stock de départ`
 FROM t_inventaire_famille f
 JOIN t_famille p ON p.lg_FAMILLE_ID = f.lg_FAMILLE_ID
