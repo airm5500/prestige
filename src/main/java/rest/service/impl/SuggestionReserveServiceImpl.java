@@ -1025,8 +1025,29 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             d.setStrETAT(TSuggestionReserveDetail.ETAT_TRAITEE);
             d.setIntQTEDEPLACEE(qte);
             d.setLgMOUVEMENTID(r.optString("lg_MOUVEMENT_ID", null));
+            if (d.getStrCODEECHEC() != null) {
+                // plan du 15/12 : le motif venait de l'echec precedent (« Rien a envoyer... ») : il ne reste pas sur
+                // une ligne reussie ; un motif saisi par l'utilisateur (ligne sans code d'echec) est garde
+                d.setStrMOTIFLIGNE(null);
+            }
             d.setStrCODEECHEC(null);
         } else {
+            /*
+             * Plan du 15/12, point 8 : reserve -> rayon, la reserve est a 0 au traitement (vendue, ajustee, inventoriee
+             * ou deja envoyee depuis la creation) : la ligne n'avait plus rien a deplacer. Elle reste non traitee (meme
+             * etat, memes quantites), mais avec un code et un motif qui disent pourquoi : affichee « Sans objet ». Une
+             * reserve seulement insuffisante reste un echec.
+             */
+            if (TSuggestionReserve.CATEGORIE_RAYON.equals(categorie)
+                    && "STOCK_RESERVE_INSUFFISANT".equals(r.optString("code", "")) && r.has("int_DISPONIBLE")
+                    && r.optInt("int_DISPONIBLE", -1) == 0) {
+                String empl = parent != null && parent.getLgEMPLACEMENTID() != null
+                        ? parent.getLgEMPLACEMENTID().getLgEMPLACEMENTID()
+                        : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+                r.put("code", ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER).put("message",
+                        ExplicationSuggestionReserve
+                                .motifRienAEnvoyer(dernierMouvementReserve(familleId, empl, d.getDtCREATED())));
+            }
             d.setStrETAT(TSuggestionReserveDetail.ETAT_ECHEC);
             d.setIntQTEDEPLACEE(0);
             d.setStrCODEECHEC(r.optString("code", "ERREUR_TECHNIQUE"));
@@ -1035,6 +1056,145 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         d.setDtUPDATED(new Date());
         em.merge(d);
         return r;
+    }
+
+    // ------------------------------------------------- plan du 15/12, points 8 et 9 : historique d'une ligne
+
+    private static final String MOUVEMENT_RESERVE_SELECT = "SELECT m.lg_MOUVEMENT_ID, m.dt_CREATED, m.str_TYPE,"
+            + " m.str_ORIGINE, m.int_QTE, m.int_STOCK_RAYON_AVANT, m.int_STOCK_RAYON_APRES, m.int_STOCK_RESERVE_AVANT,"
+            + " m.int_STOCK_RESERVE_APRES, COALESCE(NULLIF(m.str_MOTIF_MAJ, ''), m.str_MOTIF_ANNULATION, ''), u.str_LOGIN"
+            + " FROM t_mouvement_reserve m LEFT JOIN t_user u ON u.lg_USER_ID = m.lg_USER_ID"
+            + " WHERE m.lg_FAMILLE_ID = ?1 AND m.lg_EMPLACEMENT_ID = ?2 AND m.dt_CREATED >= ?3";
+
+    private static ExplicationSuggestionReserve.MouvementReserve mouvementReserve(Object[] r) {
+        return new ExplicationSuggestionReserve.MouvementReserve(r[0] == null ? null : String.valueOf(r[0]),
+                (Date) r[1], (String) r[2], (String) r[3], entier(r[4]), entier(r[5]), entier(r[6]), entier(r[7]),
+                entier(r[8]), (String) r[9], (String) r[10]);
+    }
+
+    private static int entier(Object o) {
+        return o instanceof Number ? ((Number) o).intValue() : 0;
+    }
+
+    /** Dernier mouvement de reserve du produit depuis une date (creation de la ligne), ou null. */
+    private ExplicationSuggestionReserve.MouvementReserve dernierMouvementReserve(String familleId, String empl,
+            Date depuis) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery(
+                            MOUVEMENT_RESERVE_SELECT + " ORDER BY m.dt_CREATED DESC, m.lg_MOUVEMENT_ID DESC LIMIT 1")
+                    .setParameter(1, familleId).setParameter(2, empl)
+                    .setParameter(3, depuis == null ? new Date(0) : depuis).getResultList();
+            return l.isEmpty() ? null : mouvementReserve(l.get(0));
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "dernierMouvementReserve famille=" + familleId, e);
+            return null;
+        }
+    }
+
+    @Override
+    public JSONObject historiqueLigne(TUser user, String detailId) {
+        TSuggestionReserveDetail d = detailId == null ? null : em.find(TSuggestionReserveDetail.class, detailId);
+        if (d == null || d.getLgFAMILLEID() == null || d.getLgSUGGESTIONRESERVEID() == null) {
+            return echec("Ligne introuvable.");
+        }
+        TSuggestionReserve s = d.getLgSUGGESTIONRESERVEID();
+        if (!memeEmplacement(user, s)) {
+            return echec("Ligne introuvable.");
+        }
+        String familleId = d.getLgFAMILLEID().getLgFAMILLEID();
+        String empl = s.getLgEMPLACEMENTID() != null ? s.getLgEMPLACEMENTID().getLgEMPLACEMENTID()
+                : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        Date creation = d.getDtCREATED() != null ? d.getDtCREATED() : s.getDtCREATED();
+        // debut : dernier mouvement de reserve avant la creation, sinon dernier mouvement du rayon, sinon la creation
+        Date debut = (Date) em
+                .createNativeQuery("SELECT MAX(dt_CREATED) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = ?1"
+                        + " AND lg_EMPLACEMENT_ID = ?2 AND dt_CREATED < ?3")
+                .setParameter(1, familleId).setParameter(2, empl).setParameter(3, creation).getSingleResult();
+        if (debut == null) {
+            debut = (Date) em
+                    .createNativeQuery("SELECT MAX(createdAt) FROM HMvtProduit WHERE lg_FAMILLE_ID = ?1"
+                            + " AND lg_EMPLACEMENT_ID = ?2 AND createdAt < ?3")
+                    .setParameter(1, familleId).setParameter(2, empl).setParameter(3, creation).getSingleResult();
+        }
+        if (debut == null) {
+            debut = creation;
+        }
+        List<ExplicationSuggestionReserve.MouvementReserve> reserves = new ArrayList<>();
+        @SuppressWarnings("unchecked")
+        List<Object[]> lr = em.createNativeQuery(MOUVEMENT_RESERVE_SELECT + " ORDER BY m.dt_CREATED, m.lg_MOUVEMENT_ID")
+                .setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut).getResultList();
+        for (Object[] r : lr) {
+            reserves.add(mouvementReserve(r));
+        }
+        // mouvements du rayon (ventes, ajustements, entrees...) : jamais de donnee client
+        @SuppressWarnings("unchecked")
+        List<Object[]> lh = em.createNativeQuery("SELECT h.createdAt, h.typeMvt, t.description, h.qteMvt, h.qteDebut,"
+                + " h.qteFinale, h.pkey, u.str_LOGIN FROM HMvtProduit h LEFT JOIN typemvtproduit t ON t.ID = h.typeMvt"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = h.lg_USER_ID WHERE h.lg_FAMILLE_ID = ?1"
+                + " AND h.lg_EMPLACEMENT_ID = ?2 AND h.createdAt >= ?3 ORDER BY h.createdAt, h.uuid")
+                .setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut).getResultList();
+        java.util.Map<String, String> motifs = motifsAjustement(lh);
+        List<ExplicationSuggestionReserve.MouvementRayon> rayons = new ArrayList<>();
+        for (Object[] r : lh) {
+            String type = r[1] == null ? "" : String.valueOf(r[1]);
+            rayons.add(new ExplicationSuggestionReserve.MouvementRayon((Date) r[0], type, (String) r[2], entier(r[3]),
+                    entier(r[4]), entier(r[5]), motifs.get(String.valueOf(r[6])), (String) r[7]));
+        }
+        ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
+        l.categorie = s.getStrCATEGORIE();
+        l.reference = s.getStrREF();
+        l.creation = creation;
+        l.createur = s.getLgUSERCREATEURID() != null ? s.getLgUSERCREATEURID().getStrLOGIN() : "";
+        l.rayon = nz(d.getIntSTOCKRAYON());
+        l.reserve = nz(d.getIntSTOCKRESERVE());
+        l.objectif = nz(d.getIntCIBLE());
+        l.propose = nz(d.getIntQTEPROPOSEE());
+        l.retenue = quantiteARetenir(d);
+        l.etat = d.getStrETAT();
+        l.codeEchec = d.getStrCODEECHEC();
+        l.motifLigne = d.getStrMOTIFLIGNE();
+        l.deplacee = nz(d.getIntQTEDEPLACEE());
+        l.mouvementTraitement = d.getLgMOUVEMENTID();
+        l.dateTraitement = TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())
+                || TSuggestionReserveDetail.ETAT_ECHEC.equals(d.getStrETAT()) ? d.getDtUPDATED() : null;
+        l.traitant = s.getLgUSERTRAITANTID() != null ? s.getLgUSERTRAITANTID().getStrLOGIN() : "";
+        JSONObject actuel = reserveService.proposition(user, familleId, s.getStrCATEGORIE());
+        if (actuel != null) {
+            l.rayonActuel = actuel.optInt("int_STOCK_RAYON", 0);
+            l.reserveActuel = actuel.optInt("int_STOCK_RESERVE", 0);
+        }
+        return ExplicationSuggestionReserve.historique(l, reserves, rayons).put("success", true)
+                .put("int_CIP", texte(d.getLgFAMILLEID().getIntCIP()))
+                .put("str_NAME", texte(d.getLgFAMILLEID().getStrNAME()));
+    }
+
+    /** Motif (libelle) des ajustements du rayon lus dans HMvtProduit, par identifiant de ligne d'ajustement. */
+    private java.util.Map<String, String> motifsAjustement(List<Object[]> mouvements) {
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        List<String> ids = new ArrayList<>();
+        for (Object[] r : mouvements) {
+            if (("07".equals(r[1]) || "08".equals(r[1])) && r[6] != null) {
+                ids.add(String.valueOf(r[6]));
+            }
+        }
+        if (ids.isEmpty()) {
+            return out;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT a.lg_AJUSTEMENTDETAIL_ID, m.libelle FROM t_ajustement_detail a"
+                            + " JOIN motif_ajustement m ON m.id = a.motif_ajustement_id WHERE a.lg_AJUSTEMENTDETAIL_ID IN ?1")
+                    .setParameter(1, ids).getResultList();
+            for (Object[] r : l) {
+                out.put(String.valueOf(r[0]), r[1] == null ? "" : String.valueOf(r[1]));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "motifsAjustement", e);
+        }
+        return out;
     }
 
     /** Recalcule le statut de l'en-tete apres un traitement, et renseigne les acteurs et les dates. */
@@ -1093,6 +1253,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         int demandes = 0;
         int reussis = 0;
         int echoues = 0;
+        int sansObjet = 0;
         int supprimes = 0;
         int ignores = 0;
 
@@ -1107,7 +1268,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 demandes++;
                 traites.put(l);
             } else if (TSuggestionReserveDetail.ETAT_ECHEC.equals(etat)) {
-                echoues++;
+                // plan du 15/12, point 8 : une ligne sans objet (reserve a 0) n'est pas un echec ; comptee a part
+                if (ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER.equals(d.getStrCODEECHEC())) {
+                    sansObjet++;
+                } else {
+                    echoues++;
+                }
                 demandes++;
                 nonTraites.put(l);
             } else if (TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(etat)
@@ -1122,9 +1288,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
 
         return new JSONObject().put("success", true).put("entete", enteteJson(s)).put("total_demande", demandes)
-                .put("total_reussi", reussis).put("total_echoue", echoues).put("total_supprime", supprimes)
-                .put("total_ignore", ignores).put("articles_traites", traites).put("articles_non_traites", nonTraites)
-                .put("relancable", echoues > 0);
+                .put("total_reussi", reussis).put("total_echoue", echoues).put("total_sans_objet", sansObjet)
+                .put("total_supprime", supprimes).put("total_ignore", ignores).put("articles_traites", traites)
+                .put("articles_non_traites", nonTraites).put("relancable", echoues + sansObjet > 0);
     }
 
     /**
@@ -1197,8 +1363,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             row.createCell(col++).setCellValue(nz(d.getIntQTEPROPOSEE()));
             row.createCell(col++).setCellValue(d.getIntQTERETENUE() != null ? d.getIntQTERETENUE() : 0);
             row.createCell(col++).setCellValue(nz(d.getIntQTEDEPLACEE()));
-            row.createCell(col++).setCellValue(texte(d.getStrETAT()));
-            row.createCell(col++).setCellValue(texte(d.getStrCODEECHEC()));
+            boolean sansObjetLigne = TSuggestionReserveDetail.ETAT_ECHEC.equals(d.getStrETAT())
+                    && ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER.equals(d.getStrCODEECHEC());
+            row.createCell(col++).setCellValue(sansObjetLigne ? "SANS OBJET" : texte(d.getStrETAT()));
+            row.createCell(col++).setCellValue(sansObjetLigne ? "" : texte(d.getStrCODEECHEC()));
             row.createCell(col++).setCellValue(texte(d.getStrMOTIFLIGNE()));
             if (avecPointage && d.getIntSTOCKREELCONTROLE() != null && d.getIntSTOCKTHEORIQUECONTROLE() != null) {
                 row.createCell(col++).setCellValue(d.getIntSTOCKTHEORIQUECONTROLE());
@@ -2445,6 +2613,17 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 json.put("int_PROPOSITION_ACTUELLE", actuel.optInt("int_PROPOSITION", 0));
             }
         }
+        /*
+         * Plan du 15/12, point 8 : declencheur en clair, « a la creation » (valeurs figees de la ligne) puis «
+         * maintenant » (stock actuel) ; texte court pour la cellule, phrase entiere pour l'infobulle. Calcul et
+         * quantites inchanges : str_FORMULE reste la trace figee (export, impression).
+         */
+        String[] declencheur = ExplicationSuggestionReserve.declencheur(
+                d.getLgSUGGESTIONRESERVEID() != null ? d.getLgSUGGESTIONRESERVEID().getStrCATEGORIE() : null,
+                nz(d.getIntSTOCKRAYON()), nz(d.getIntSTOCKRESERVE()), nz(d.getIntCIBLE()), nz(d.getIntQTEPROPOSEE()),
+                d.getDtCREATED(), json.has("int_STOCK_RAYON_ACTUEL") ? json.getInt("int_STOCK_RAYON_ACTUEL") : null,
+                json.has("int_STOCK_RESERVE_ACTUEL") ? json.getInt("int_STOCK_RESERVE_ACTUEL") : null);
+        json.put("str_DECLENCHEUR_COURT", declencheur[0]).put("str_DECLENCHEUR", declencheur[1]);
         return json;
     }
 

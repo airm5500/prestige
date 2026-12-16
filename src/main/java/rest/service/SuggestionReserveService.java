@@ -100,6 +100,14 @@ public interface SuggestionReserveService {
     JSONObject detail(TUser user, String suggestionId);
 
     /**
+     * Plan du 15/12, point 9 : ce qui est arrive au produit d'une ligne, en lecture seule. Tableau chronologique depuis
+     * le dernier mouvement de reserve avant la creation de la suggestion (ventes regroupees, reappros, ajustements avec
+     * leur motif, inventaire de reserve, creation, traitement ; operateur, rayon et reserve apres chaque etape) et
+     * conclusion en clair. Aucune donnee client.
+     */
+    JSONObject historiqueLigne(TUser user, String detailId);
+
+    /**
      * Prend la suggestion pour la traiter, si personne d'autre ne l'occupe.
      *
      * <p>
