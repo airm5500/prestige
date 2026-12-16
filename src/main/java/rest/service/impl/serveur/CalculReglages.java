@@ -99,6 +99,13 @@ public final class CalculReglages {
             }
         }
         c.payara = ConfigPayara.lire(xml);
+        if (racine != null) {
+            /* etape C4 du plan des sondes (16/12) : rotation de server.log */
+            java.nio.file.Path journal = Paths.get(racine, "config", "logging.properties");
+            if (Files.isRegularFile(journal)) {
+                c.payara.lireJournal(new String(Files.readAllBytes(journal), StandardCharsets.ISO_8859_1));
+            }
+        }
         c.domaine = ApplicationPayara.domaine(StringUtils.defaultString(racine, "domain1"), xml);
         c.ram = MesureServeur.ramMachine();
         c.variables = variables;

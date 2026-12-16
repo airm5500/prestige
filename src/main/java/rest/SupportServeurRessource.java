@@ -130,7 +130,7 @@ public class SupportServeurRessource {
                 .put("pool", new JSONObject(poolReparation.etat()))
                 /* pontmain (03/12) : trajet vers la base visee par le pool, mesure a l'ouverture de l'ecran */
                 .put("bddCible", String.join(":", job.TrajetBase.cibleAffichee()))
-                .put("bddTcpMs", n(job.TrajetBase.tcpVersLaBaseMs()))
+                .put("bddTcpMs", n(job.TrajetBase.releveEcran()))
                 .put("bddRequeteMs", n(job.TrajetBase.medianeMs(vie::allerRetourMs)))
                 .put("role", appConfig == null || appConfig.isServerMode() ? "Serveur" : "Caisse");
         CauseArret.Diagnostic c = watchdog.getDerniereCause();
@@ -343,6 +343,84 @@ public class SupportServeurRessource {
 
     @EJB
     private rest.service.LogService logService;
+    @EJB
+    private rest.service.impl.serveur.RapportJourService rapportJour;
+
+    /** Periode Du / Au (AAAA-MM-JJ), au plus 31 jours, jamais dans le futur ; null si refusee. */
+    static java.time.LocalDate[] periode(String du, String au, java.time.LocalDate aujourdhui) {
+        try {
+            java.time.LocalDate d = du == null || du.isEmpty() ? aujourdhui : java.time.LocalDate.parse(du);
+            java.time.LocalDate a = au == null || au.isEmpty() ? d : java.time.LocalDate.parse(au);
+            if (a.isAfter(aujourdhui)) {
+                a = aujourdhui;
+            }
+            if (d.isAfter(a) || java.time.temporal.ChronoUnit.DAYS.between(d,
+                    a) >= rest.service.impl.serveur.RapportJourService.JOURS_MAX_PERIODE) {
+                return null;
+            }
+            return new java.time.LocalDate[] { d, a };
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Etape D du plan des sondes (16/12) : rapport du jour de ce Payara, une ligne par jour et par poste sur la periode
+     * (31 jours au plus).
+     */
+    @GET
+    @Path("rapport-jour")
+    public Response rapportPeriode(@javax.ws.rs.QueryParam("du") String du, @javax.ws.rs.QueryParam("au") String au) {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        java.time.LocalDate[] p = periode(du, au, java.time.LocalDate.now());
+        if (p == null) {
+            return echec("Période refusée : du ... au ..., 31 jours au plus.");
+        }
+        return ok(rapportJour.periode(p[0], p[1]));
+    }
+
+    /** Rapport complet d'un jour. */
+    @GET
+    @Path("rapport-jour/{jour}")
+    public Response rapportDuJour(@javax.ws.rs.PathParam("jour") String jour) {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        java.time.LocalDate[] p = periode(jour, jour, java.time.LocalDate.now());
+        if (p == null) {
+            return echec("Jour refusé.");
+        }
+        return ok(new JSONObject().put("rapport", rapportJour.rapport(p[0])));
+    }
+
+    /** Rapports de la periode en une page HTML a telecharger. */
+    @GET
+    @Path("rapport-jour-telecharger")
+    @Produces("text/html")
+    public Response rapportTelecharger(@javax.ws.rs.QueryParam("du") String du,
+            @javax.ws.rs.QueryParam("au") String au) {
+        Response c = controle();
+        if (c != null) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
+        java.time.LocalDate[] p = periode(du, au, java.time.LocalDate.now());
+        if (p == null) {
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        }
+        java.util.List<JSONObject> l = new java.util.ArrayList<>();
+        for (java.time.LocalDate j = p[0]; !j.isAfter(p[1]); j = j.plusDays(1)) {
+            l.add(rapportJour.rapport(j));
+        }
+        String machine = job.PosteLocal.nomMachine();
+        return Response.ok(rest.service.impl.serveur.RapportJourHtml.html(l, machine), "text/html; charset=utf-8")
+                .header("Content-Disposition", "attachment; filename=\"rapport-du-jour-" + machine + "-" + p[0]
+                        + (p[0].equals(p[1]) ? "" : "-au-" + p[1]) + ".html\"")
+                .build();
+    }
 
     private TUser utilisateur() {
         HttpSession s = servletRequest.getSession(false);

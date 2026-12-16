@@ -87,6 +87,78 @@ public final class TrajetBase {
         return medianeDe(ESSAIS, () -> tcpMs(c[0], port, DELAI_MS));
     }
 
+    /**
+     * Etape C3 du plan des sondes (16/12) : chaque connexion TCP ouverte puis fermee sans s'authentifier ecrit deux
+     * lignes « Aborted connection » dans le journal de MariaDB (107 Mo a capitale, 8 640 a 30 000 lignes par jour). Le
+     * surveillant (toutes les 2 min) ne mesure plus le trajet TCP que toutes les {@link #INTERVALLE_SURVEILLANT_MS} ms,
+     * une seule connexion (une seconde seulement pour confirmer un echec) ; entre deux, rien n'est mesure (null). Le
+     * temps de reponse de la base reste mesure a chaque passage par le pool (SELECT 1), sans connexion nouvelle.
+     */
+    static final long INTERVALLE_SURVEILLANT_MS = 10 * 60_000L;
+    /** Tolerance sur l'heure des passages du surveillant (un passage en avance de quelques secondes mesure). */
+    static final long TOLERANCE_MS = 30_000L;
+    /** Duree de vie de la mesure montree par l'ecran de stabilite (actualise toutes les 15 s). */
+    static final long CACHE_ECRAN_MS = 60_000L;
+    private static final Object VERROU = new Object();
+    private static long dernierReleveMs = Long.MIN_VALUE;
+    private static long dernierEcranMs = Long.MIN_VALUE;
+    private static Double dernierEcran;
+
+    /** Une connexion TCP vers la base du pool (ms), null si elle echoue. */
+    static java.util.function.Supplier<Double> connexionVersLaBase() {
+        return () -> {
+            String[] c = cible();
+            return tcpMs(c[0], Integer.parseInt(c[1]), DELAI_MS);
+        };
+    }
+
+    /** Releve TCP du surveillant : null quand ce n'est pas l'heure de mesurer (voir INTERVALLE_SURVEILLANT_MS). */
+    public static Double releveDuSurveillant() {
+        return releveDuSurveillant(System.currentTimeMillis(), connexionVersLaBase());
+    }
+
+    static Double releveDuSurveillant(long maintenantMs, java.util.function.Supplier<Double> connexion) {
+        synchronized (VERROU) {
+            if (dernierReleveMs != Long.MIN_VALUE && maintenantMs >= dernierReleveMs
+                    && maintenantMs - dernierReleveMs < INTERVALLE_SURVEILLANT_MS - TOLERANCE_MS) {
+                return null;
+            }
+            dernierReleveMs = maintenantMs;
+        }
+        Double v = connexion.get();
+        return v != null ? v : connexion.get();
+    }
+
+    /** Trajet TCP pour l'ecran de stabilite : mesure gardee une minute, une seule connexion (deux si echec). */
+    public static Double releveEcran() {
+        return releveEcran(System.currentTimeMillis(), connexionVersLaBase());
+    }
+
+    static Double releveEcran(long maintenantMs, java.util.function.Supplier<Double> connexion) {
+        synchronized (VERROU) {
+            if (dernierEcranMs != Long.MIN_VALUE && maintenantMs >= dernierEcranMs
+                    && maintenantMs - dernierEcranMs < CACHE_ECRAN_MS) {
+                return dernierEcran;
+            }
+        }
+        Double v = connexion.get();
+        v = v != null ? v : connexion.get();
+        synchronized (VERROU) {
+            dernierEcranMs = maintenantMs;
+            dernierEcran = v;
+        }
+        return v;
+    }
+
+    /** Pour les tests : oublie les releves precedents. */
+    static void oublier() {
+        synchronized (VERROU) {
+            dernierReleveMs = Long.MIN_VALUE;
+            dernierEcranMs = Long.MIN_VALUE;
+            dernierEcran = null;
+        }
+    }
+
     /** Mediane de {@link #ESSAIS} mesures d'une duree (ms) ; pour l'aller-retour SQL. */
     public static Double medianeMs(DoubleSupplier mesure) {
         return medianeDe(ESSAIS, () -> {

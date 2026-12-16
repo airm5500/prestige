@@ -235,10 +235,19 @@ public final class ReglagesServeur {
                 "Valeur pour un disque SSD ; la valeur par défaut (200) est prévue pour un disque à plateaux.");
         nombre(l, mariadb, "innodb_flush_log_at_trx_commit", "Écriture sûre à chaque validation", 1, 1, 1,
                 "1 : aucune vente perdue en cas de coupure de courant. Ne pas baisser.");
+        /*
+         * etape C2 du plan des sondes (16/12) : seuil ramene a 1 s, celui du journal des requetes lentes de Payara ; a
+         * 2 s, la cloture de 6,5 s de capitale et les nets de 1 a 2 s de ferke restaient sans requete designee
+         */
         interrupteur(l, mariadb, "slow_query_log", "Journal des requêtes lentes", true,
-                "Garde la trace des requêtes de plus de 2 s : indispensable pour expliquer une lenteur.");
-        nombre(l, mariadb, "long_query_time", "Seuil d'une requête lente (secondes)", 2, 1, 5,
-                "Au-delà de ce temps, la requête est notée dans le journal des requêtes lentes.");
+                "Garde la trace des requêtes de plus d'1 s : indispensable pour expliquer une lenteur (rapport du jour).");
+        nombre(l, mariadb, "long_query_time", "Seuil d'une requête lente (secondes)", 1, 1, 1,
+                "Au-delà de ce temps, la requête est notée dans le journal des requêtes lentes ; 1 s, comme le journal des requêtes lentes de Payara.");
+        if (mariadb.containsKey("skip_name_resolve")) {
+            Reglage r = interrupteur(l, mariadb, "skip_name_resolve", "Pas de recherche du nom des postes", true,
+                    "Sans ce réglage, MariaDB cherche le nom de chaque poste à chaque connexion (61 000 avertissements par jour à capitale). Il demande que les comptes soient donnés par adresse : outils\\officine\\10-mesures-mariadb.ps1 le vérifie avant de le poser, hors ouverture (redémarrage de MariaDB).");
+            r.ligne = "skip-name-resolve=1";
+        }
         interrupteur(l, mariadb, "innodb_print_all_deadlocks", "Trace des interblocages", true,
                 "Chaque interblocage (deux caisses sur le même produit) est écrit dans le journal d'erreurs de MariaDB.");
 

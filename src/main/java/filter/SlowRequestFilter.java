@@ -87,6 +87,12 @@ public class SlowRequestFilter implements Filter {
             if (suivi != null) {
                 EN_COURS.remove(suivi);
             }
+            /*
+             * etape C1 du plan des sondes (16/12) : tout appel de plus d'1 s est note dans le journal local du poste
+             * (logs/requetes-lentes-AAAA-MM-JJ.log), sans la base ni le seuil du support : il reste lisible meme
+             * pendant une coupure entre la caisse et le serveur
+             */
+            noterLocal(request, response, start);
             try {
                 if (supportEventService != null && request instanceof HttpServletRequest) {
                     long duree = System.currentTimeMillis() - start;
@@ -103,6 +109,61 @@ public class SlowRequestFilter implements Filter {
             } catch (Exception ignore) {
                 // la mesure ne doit jamais perturber la requete
             }
+        }
+    }
+
+    /** Ligne du journal local des requetes lentes ; ne leve jamais (la mesure ne gene pas la requete). */
+    static void noterLocal(ServletRequest request, ServletResponse response, long debutMs) {
+        try {
+            long duree = System.currentTimeMillis() - debutMs;
+            if (!rest.service.impl.serveur.RequetesLentesJournal.aNoter(duree)
+                    || !(request instanceof HttpServletRequest)) {
+                return;
+            }
+            HttpServletRequest req = (HttpServletRequest) request;
+            String poste = req.getHeader("X-Poste");
+            try {
+                poste = poste == null ? null : java.net.URLDecoder.decode(poste, "UTF-8");
+            } catch (Exception e) {
+                /* en-tete mal encode : pris tel quel, puis nettoye */
+            }
+            int statut = response instanceof javax.servlet.http.HttpServletResponse
+                    ? ((javax.servlet.http.HttpServletResponse) response).getStatus() : 0;
+            java.time.LocalDateTime debut = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(debutMs),
+                    java.time.ZoneId.systemDefault());
+            org.json.JSONObject ligne = rest.service.impl.serveur.RequetesLentesJournal.ligne(debut, req.getMethod(),
+                    req.getRequestURI(), duree, statut, compte(req), poste,
+                    rest.service.impl.serveur.SondeGelsJournal.requeteLocale(req.getRemoteAddr(), req.getLocalAddr()),
+                    job.PosteLocal.nomMachine(), req.getHeader(ServerTimingFilter.ENTETE_SONDE),
+                    job.PosteLocal.nomMachine(), rest.service.impl.serveur.SondeGelsJournal.domaine());
+            java.nio.file.Path dossier = rest.service.impl.serveur.JournalJour.dossier();
+            java.time.LocalDate jour = debut.toLocalDate();
+            purgerUneFoisParJour(dossier, jour);
+            rest.service.impl.serveur.JournalJour.ecrire(dossier,
+                    rest.service.impl.serveur.RequetesLentesJournal.PREFIXE, jour, ligne.toString());
+        } catch (Exception | LinkageError e) {
+            // la mesure ne doit jamais perturber la requete
+        }
+    }
+
+    private static volatile java.time.LocalDate dernierePurge;
+
+    private static void purgerUneFoisParJour(java.nio.file.Path dossier, java.time.LocalDate jour) {
+        if (!jour.equals(dernierePurge)) {
+            dernierePurge = jour;
+            rest.service.impl.serveur.JournalJour.purger(dossier,
+                    rest.service.impl.serveur.RequetesLentesJournal.PREFIXE, jour,
+                    rest.service.impl.serveur.JournalJour.JOURS_GARDES);
+        }
+    }
+
+    private static String compte(HttpServletRequest req) {
+        try {
+            HttpSession session = req.getSession(false);
+            Object u = session == null ? null : session.getAttribute(Constant.AIRTIME_USER);
+            return u instanceof TUser ? ((TUser) u).getStrLOGIN() : "";
+        } catch (Exception e) {
+            return "";
         }
     }
 

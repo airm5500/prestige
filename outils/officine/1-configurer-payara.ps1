@@ -10,6 +10,12 @@
      de connexion (5 s) et de lecture (10 min) et tcpKeepAlive : une coupure du reseau echoue en un temps borne au
      lieu de figer la caisse (rapport d'exploitation du 13/11, point 2).
   Sur chaque POSTE DE CAISSE qui a son propre Payara : -PoolSeulement (seul le pool est regle).
+  Partout (serveur et caisses), etape C4 du plan des sondes (16/12) :
+   - ramasse-miettes demande par le systeme (System.gc, chaque heure) sans arret des requetes :
+     -XX:+ExplicitGCInvokesConcurrent, sauf si -XX:+DisableExplicitGC est deja pose ;
+   - server.log en fichiers de 20 Mo (au lieu de 2 Mo), au moins 30 fichiers gardes : une erreur du matin n'est plus
+     effacee l'apres-midi, et deux rotations dans la meme seconde n'ecrasent plus un fichier.
+  -Mesures : ces deux reglages seulement (rien d'autre n'est touche ; redemarrage necessaire pour l'option Java).
   Sur demande seulement :
    - -DelaisJdbc : delai de requete (300 s) et reprise des connexions oubliees (120 s). A ne poser que si aucun etat
      ne depasse ces durees (voir par. 6 du rapport : la suggestion depassait 10 min avant sa correction) ;
@@ -25,6 +31,7 @@
     .\1-configurer-payara.ps1 -Xmx 6g -Redemarrer
     .\1-configurer-payara.ps1 -DelaisJdbc -ArretSurSaturation -Redemarrer
     .\1-configurer-payara.ps1 -PoolSeulement -Redemarrer      # poste de caisse
+    .\1-configurer-payara.ps1 -Mesures -Redemarrer            # etape C4 seule, serveur ou caisse
     .\1-configurer-payara.ps1 -Annuler        # retour aux valeurs d'origine (5 fils, sans diagnostic ni delais)
 #>
 param(
@@ -41,6 +48,7 @@ param(
     [int]$DelaiConnexionOubliee = 120,
     [switch]$ArretSurSaturation,
     [switch]$PoolSeulement,
+    [switch]$Mesures,
     [int]$DelaiConnexionMs = 5000,
     [int]$DelaiLectureMs = 600000,
     [switch]$Lire,
@@ -50,6 +58,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $FILS = 'configs.config.server-config.thread-pools.thread-pool.http-thread-pool'
 $JDBC = "resources.jdbc-connection-pool.$Pool"
+$ROTATION = 'com.sun.enterprise.server.logging.GFFileHandler.rotationLimitInBytes'
+$HISTORIQUE = 'com.sun.enterprise.server.logging.GFFileHandler.maxHistoryFiles'
 
 function Asadmin {
     # PowerShell 5 traiterait toute ligne d'erreur d'asadmin comme fatale : seul son code de sortie compte
@@ -63,7 +73,9 @@ function Etat {
     Write-Host "--- Fils HTTP"
     Asadmin get "$FILS.*" | Select-String -Pattern '(max|min)-thread-pool-size' | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- Options Java concernees"
-    Options | Where-Object { $_ -match '^-Xmx|HeapDump|ExitOnOutOfMemory|^-Xlog:gc' } | ForEach-Object { Write-Host "  $_" }
+    Options | Where-Object { $_ -match '^-Xmx|HeapDump|ExitOnOutOfMemory|^-Xlog:gc|ExplicitGC' } | ForEach-Object { Write-Host "  $_" }
+    Write-Host "--- Journal server.log"
+    Asadmin list-log-attributes | Where-Object { $_ -match 'GFFileHandler\.(rotationLimitInBytes|maxHistoryFiles)' } | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- Pool $Pool"
     Asadmin get "$JDBC.*" | Select-String -Pattern 'statement-timeout|connection-leak|connection-validation|validation-classname|max-pool-size|connectTimeout|socketTimeout|tcpKeepAlive|fail-all-connections|connection-creation-retry' |
         Where-Object { $_ -notmatch 'password' } | ForEach-Object { Write-Host "  $_" }
@@ -92,6 +104,23 @@ function AjouterOption([string]$o) {
     Write-Host "  ajoutee : $o"
 }
 
+# etape C4 du plan des sondes (16/12) : Full GC horaire sans arret, et server.log plus large
+function ReglerMesures {
+    if (Options | Where-Object { $_ -match 'ExplicitGCInvokesConcurrent|DisableExplicitGC' }) {
+        Write-Host "  ramasse-miettes explicite : deja regle"
+    } else {
+        AjouterOption '-XX:+ExplicitGCInvokesConcurrent'
+    }
+    $historique = -1
+    foreach ($l in (Asadmin list-log-attributes)) {
+        if ($l -match ([regex]::Escape($HISTORIQUE) + '\s*<?(\d+)>?')) { $historique = [int]$Matches[1] }
+    }
+    $valeurs = "$ROTATION=20971520"
+    if ($historique -gt 0 -and $historique -lt 20) { $valeurs += ":$HISTORIQUE=30" }
+    Asadmin set-log-attributes $valeurs | Out-Null
+    Write-Host "  server.log : fichiers de 20 Mo$(if ($historique -gt 0 -and $historique -lt 20) { ', 30 fichiers gardes' })"
+}
+
 Write-Host "Domaine $Domaine, port d'administration $PortAdmin"
 Write-Host "=== Avant"
 Etat
@@ -107,6 +136,10 @@ if ($Annuler) {
         "$JDBC.connection-leak-reclaim=false" "$JDBC.is-connection-validation-required=false" | Out-Null
     Asadmin set "$JDBC.connection-validation-method=table" | Out-Null
     Asadmin set "$JDBC.property.connectTimeout=0" "$JDBC.property.socketTimeout=0" | Out-Null
+    RetirerOptions 'ExplicitGCInvokesConcurrent'
+    Asadmin set-log-attributes "$ROTATION=2000000" | Out-Null
+} elseif ($Mesures) {
+    ReglerMesures
 } else {
     if ($PoolSeulement) {
         Write-Host "  poste de caisse : seul le pool $Pool est regle (fils, memoire et diagnostic laisses tels quels)"
@@ -160,6 +193,7 @@ if ($Annuler) {
     # retour de la base). Les connexions mortes sont remplacees par la verification avant emploi.
     Asadmin set "$JDBC.fail-all-connections=false" "$JDBC.connection-creation-retry-attempts=0" | Out-Null
     Write-Host "  pool $Pool : aucun essai de connexion pendant la requete, pool conserve sur une connexion morte"
+    ReglerMesures
     if ($DelaisJdbc) {
         Asadmin set "$JDBC.statement-timeout-in-seconds=$DelaiRequete" `
             "$JDBC.connection-leak-timeout-in-seconds=$DelaiConnexionOubliee" "$JDBC.connection-leak-reclaim=true" | Out-Null

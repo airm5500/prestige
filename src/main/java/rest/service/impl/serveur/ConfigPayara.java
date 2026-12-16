@@ -46,6 +46,42 @@ public final class ConfigPayara {
     public String niveauSurveillancePool = "OFF", niveauSurveillanceFils = "OFF";
     public List<String> optionsJvm = new ArrayList<>();
     public boolean lu;
+    /**
+     * Etape C4 du plan des sondes (16/12) : rotation de server.log (config/logging.properties), -1 si inconnue. A 2 Mo,
+     * un fichier tenait 11 a 105 min pendant un flot d'erreurs (ferke) ; deux rotations dans la meme seconde ecrasaient
+     * un fichier (sanwi : 06:46 a 14:16 perdus).
+     */
+    public long rotationOctets = -1;
+    public int historiqueFichiers = -1;
+    public static final long ROTATION_CONSEILLEE = 20L * 1024 * 1024;
+    public static final long ROTATION_MIN = 10L * 1024 * 1024;
+    public static final int HISTORIQUE_MIN = 20, HISTORIQUE_CONSEILLE = 30;
+    static final String CLE_ROTATION = "com.sun.enterprise.server.logging.GFFileHandler.rotationLimitInBytes";
+    static final String CLE_HISTORIQUE = "com.sun.enterprise.server.logging.GFFileHandler.maxHistoryFiles";
+
+    /** Lit la rotation de server.log dans le texte de logging.properties (valeurs inconnues : -1). */
+    public ConfigPayara lireJournal(String proprietes) {
+        rotationOctets = -1;
+        historiqueFichiers = -1;
+        for (String l : (proprietes == null ? "" : proprietes).split("\\r?\\n")) {
+            String t = l.trim();
+            int i = t.indexOf('=');
+            if (t.startsWith("#") || i < 0) {
+                continue;
+            }
+            String cle = t.substring(0, i).trim(), v = t.substring(i + 1).trim();
+            try {
+                if (CLE_ROTATION.equals(cle)) {
+                    rotationOctets = Long.parseLong(v);
+                } else if (CLE_HISTORIQUE.equals(cle)) {
+                    historiqueFichiers = Integer.parseInt(v);
+                }
+            } catch (NumberFormatException e) {
+                /* valeur illisible : inconnue */
+            }
+        }
+        return this;
+    }
 
     private static String attribut(String balise, String nom) {
         Matcher m = Pattern.compile("\\s" + Pattern.quote(nom) + "=\"([^\"]*)\"").matcher(balise);
@@ -423,6 +459,35 @@ public final class ConfigPayara {
                         ? "Le chemin du journal contient la lettre du disque (D:) : au prochain redémarrage, Java refusera de démarrer et Payara ne repartira pas. Retirer l'option et la reposer corrigée."
                         : "Montre si le serveur passait son temps à libérer de la mémoire avant de ralentir ou de tomber (5 fichiers de 20 Mo).",
                 (gcBloquant != null ? "asadmin delete-jvm-options " + echapper(gcBloquant) + "\n" : "") + gcConseille);
+        /*
+         * etape C4 du plan des sondes (16/12) : Full GC force chaque heure par System.gc() (ramasse-miettes distribue
+         * de RMI), jusqu'a 1 s d'arret de toutes les requetes (capitale, caisse4). -XX:+ExplicitGCInvokesConcurrent le
+         * fait sans arret ; -XX:+DisableExplicitGC, deja pose sur certains postes, l'evite aussi.
+         */
+        boolean gcExpliciteOk = option(options, "-XX:+ExplicitGCInvokesConcurrent")
+                || option(options, "-XX:+DisableExplicitGC");
+        reglage(l, "gc-explicite", "Ramasse-miettes demandé par le système (System.gc)",
+                option(options, "-XX:+ExplicitGCInvokesConcurrent") ? "sans arrêt"
+                        : option(options, "-XX:+DisableExplicitGC") ? "ignoré" : "arrêt complet",
+                "sans arrêt", gcExpliciteOk ? Niveau.OK : Niveau.A_AJUSTER,
+                "Une collection complète forcée chaque heure arrête toutes les requêtes jusqu'à 1 s (capitale). Avec cette option, elle se fait sans arrêter les caisses.",
+                gcExpliciteOk ? "" : "asadmin create-jvm-options " + echapper("-XX:+ExplicitGCInvokesConcurrent"));
+        if (rotationOctets >= 0 || historiqueFichiers >= 0) {
+            boolean rotationOk = rotationOctets >= ROTATION_MIN
+                    && (historiqueFichiers == 0 || historiqueFichiers >= HISTORIQUE_MIN);
+            String commande = "asadmin set-log-attributes " + CLE_ROTATION + "=" + ROTATION_CONSEILLEE
+                    + (historiqueFichiers > 0 && historiqueFichiers < HISTORIQUE_MIN
+                            ? ":" + CLE_HISTORIQUE + "=" + HISTORIQUE_CONSEILLE : "");
+            reglage(l, "journal-rotation", "Taille des fichiers du journal de Payara (server.log)",
+                    (rotationOctets < 0 ? "?" : ReglagesServeur.taille(rotationOctets)) + ", "
+                            + (historiqueFichiers == 0 ? "fichiers gardés sans limite"
+                                    : historiqueFichiers < 0 ? "? fichiers gardés"
+                                            : historiqueFichiers + " fichiers gardés"),
+                    ReglagesServeur.taille(ROTATION_CONSEILLEE) + ", au moins " + HISTORIQUE_MIN + " fichiers gardés",
+                    rotationOk ? Niveau.OK : Niveau.A_AJUSTER,
+                    "Avec des fichiers de 2 Mo, une erreur du matin est effacée l'après-midi, et deux rotations dans la même seconde écrasent un fichier. Le changement prend effet sans redémarrage.",
+                    rotationOk ? "" : commande);
+        }
         return l;
     }
 
