@@ -655,6 +655,58 @@ public class CorrespondanceGrossisteService {
                         .put("ligne", lignes(l).getJSONObject(0)));
     }
 
+    /**
+     * Demande du 16/12 : choix, dans la reconciliation d'un BL (commande {@code commandeId}), du produit d'une ligne
+     * dont les codes se contredisaient. La correspondance a valider du code chez ce grossiste (motif CODES_EN_CONFLIT)
+     * devient VALIDEE pour la fiche choisie, qui doit etre l'un de ses candidats et active : les BL suivants prennent
+     * ce produit. Deja VALIDEE pour cette fiche : accepte sans rien reecrire (second clic, autre poste).
+     */
+    public Reponse choisirCodeEnConflit(String commandeId, String code, String familleId, String utilisateur) {
+        String normalise = CorrespondanceRegles.normaliser(code);
+        if (commandeId == null || normalise.isEmpty() || familleId == null) {
+            return refus(400, "Ligne incomplète");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> g = em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_order WHERE lg_ORDER_ID = ?1")
+                .setParameter(1, commandeId).getResultList();
+        String grossisteId = g.isEmpty() ? null : (String) g.get(0);
+        if (grossisteId == null) {
+            return refus(404, "Commande introuvable");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT id, etat, motif, candidats, lg_FAMILLE_ID"
+                        + " FROM correspondance_grossiste WHERE cle_grossiste = ?1 AND code_grossiste = ?2 FOR UPDATE")
+                .setParameter(1, grossisteId).setParameter(2, normalise).getResultList();
+        if (l.isEmpty()) {
+            return refus(404, "Aucun choix en attente pour ce code chez ce grossiste.");
+        }
+        Object[] c = l.get(0);
+        if (Etat.VALIDEE.name().equals(c[1]) && familleId.equals(c[4])) {
+            return new Reponse(200, new JSONObject().put("success", true).put("msg", "Produit déjà choisi"));
+        }
+        List<String> candidats = new ArrayList<>();
+        if (c[3] != null) {
+            new JSONArray(c[3].toString()).forEach(x -> candidats.add(x.toString()));
+        }
+        if (!Etat.PROPOSEE.name().equals(c[1]) || !Motif.CODES_EN_CONFLIT.name().equals(c[2])) {
+            return refus(409, "Ce code a été traité entre-temps dans « Correspondance grossistes ».");
+        }
+        if (!candidats.contains(familleId)) {
+            return refus(400, "Ce produit ne fait pas partie des choix proposés.");
+        }
+        if (((Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID = ?1 AND str_STATUT = 'enable'")
+                .setParameter(1, familleId).getSingleResult()).intValue() != 1) {
+            return refus(400, "Produit introuvable ou inactif");
+        }
+        em.createNativeQuery("UPDATE correspondance_grossiste SET etat = 'VALIDEE', source = 'HUMAIN',"
+                + " lg_FAMILLE_ID = ?1, famille_contradiction = NULL, lg_USER_VALIDATION = ?2, dt_validation = NOW(),"
+                + " dt_maj = NOW(3) WHERE id = ?3").setParameter(1, familleId).setParameter(2, utilisateur)
+                .setParameter(3, ((Number) c[0]).longValue()).executeUpdate();
+        return new Reponse(200, new JSONObject().put("success", true).put("msg", "Produit retenu pour ce code"));
+    }
+
     /** Fiches actives pour « Autre produit » : CIP ou EAN exact, ou designation contenant le texte. */
     public JSONObject rechercherFiches(String texte, int limit) {
         JSONArray a = new JSONArray();

@@ -204,6 +204,85 @@ public class LignesCommandeImport {
 
     public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
             String numeroLot, String datePeremption, String designation) {
+        return createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
+                designation, java.util.Collections.emptyList());
+    }
+
+    /** Derniere ligne refusee pour codes contradictoires (voir {@link #aVerifier()}), null sinon. */
+    private JSONObject aVerifier;
+
+    /**
+     * Demande du 16/12 : apres un appel qui a rendu 0, la ligne « a verifier » (message et produits entre lesquels
+     * choisir) si ses codes se contredisaient ; null si elle etait simplement inconnue.
+     */
+    public JSONObject aVerifier() {
+        return aVerifier;
+    }
+
+    /** Fiches actives (non deconditionnees) qui portent exactement ce code : CIP, EAN13 ou code chez un grossiste. */
+    static final String FICHES_DU_CODE = "SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.int_CIP = ?1"
+            + " AND f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0"
+            + " UNION SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.int_EAN13 = ?1"
+            + " AND f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0"
+            + " UNION SELECT f.lg_FAMILLE_ID FROM t_famille_grossiste fg JOIN t_famille f"
+            + " ON f.lg_FAMILLE_ID = fg.lg_FAMILLE_ID WHERE fg.str_CODE_ARTICLE = ?1 AND fg.str_STATUT = 'enable'"
+            + " AND f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0";
+
+    private java.util.Set<String> fichesDuCode(String code) {
+        @SuppressWarnings("unchecked")
+        List<Object> l = em.createNativeQuery(FICHES_DU_CODE).setParameter(1, code)
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList();
+        java.util.Set<String> s = new java.util.TreeSet<>();
+        l.forEach(x -> s.add((String) x));
+        return s;
+    }
+
+    /**
+     * Demande du 16/12 : produits entre lesquels choisir si les autres codes de la ligne designent un autre produit que
+     * le code principal (liste vide sinon). Une erreur de lecture ne bloque pas l'import : la ligne reste comme avant.
+     */
+    private List<String> candidatsContradictoires(String principale, List<String> autresCodes) {
+        if (autresCodes == null || autresCodes.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        try {
+            java.util.Map<String, java.util.Set<String>> parCode = new java.util.LinkedHashMap<>();
+            for (String c : autresCodes) {
+                parCode.put(c, fichesDuCode(c));
+            }
+            return CodesContradictoires.candidats(principale, parCode);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "import de commande : autres codes de la ligne illisibles", e);
+            return java.util.Collections.emptyList();
+        }
+    }
+
+    private JSONObject ligneAVerifier(List<String> candidats) {
+        JSONArray produits = new JSONArray();
+        StringBuilder noms = new StringBuilder();
+        for (String id : candidats) {
+            TFamille f = em.find(TFamille.class, id);
+            if (f != null) {
+                produits.put(new JSONObject().put("id", id).put("nom", f.getStrNAME() == null ? "" : f.getStrNAME())
+                        .put("cip", f.getIntCIP() == null ? "" : f.getIntCIP()));
+                noms.append(noms.length() == 0 ? "" : " / ").append(f.getStrNAME());
+            }
+        }
+        return new JSONObject().put("motif", "CODES_EN_CONFLIT")
+                .put("message", "Les codes de cette ligne désignent des produits différents (" + noms
+                        + ") : choisissez le bon produit.")
+                .put("candidats", produits);
+    }
+
+    /**
+     * @param autresCodes
+     *            autres codes du produit lus sur la meme ligne (fichier Laborex, colonnes M a Q) ; demande du 16/12 :
+     *            s'ils designent un autre produit que le code principal, la ligne n'entre pas dans la commande, elle
+     *            est « a verifier » ({@link #aVerifier()}) et proposee dans l'ecran « Correspondance grossistes »
+     */
+    public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
+            String numeroLot, String datePeremption, String designation, List<String> autresCodes) {
+        aVerifier = null;
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste = null;
@@ -221,6 +300,21 @@ public class LignesCommandeImport {
                     && (oTFamille == null || !validee.getLgFAMILLEID().equals(oTFamille.getLgFAMILLEID()))) {
                 oTFamille = validee;
                 oTFamilleGrossiste = null; // prix public : celui de la fiche validee
+            }
+            /*
+             * demande du 16/12 (NATUREX / PELADOL EXTRA) : une correspondance validee par l'officine tranche ; sinon,
+             * des autres codes qui designent un autre produit rendent la ligne « a verifier »
+             */
+            if (oTFamille != null && validee == null) {
+                List<String> candidats = candidatsContradictoires(oTFamille.getLgFAMILLEID(), autresCodes);
+                if (!candidats.isEmpty()) {
+                    TraceImportGrossiste.signalerCodesContradictoires(em,
+                            order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
+                            codeCip, designation, candidats);
+                    tracerLigne(order, codeCip, designation, null, null, qty, intPafDetail);
+                    aVerifier = ligneAVerifier(candidats);
+                    return 0;
+                }
             }
             if (oTFamille != null) {
                 oTOrderDetail = findFamilleInTOrderDetail(order.getLgORDERID(), oTFamille.getLgFAMILLEID());

@@ -172,11 +172,20 @@ public class ImportBlMasseService {
         /* plan du 03/12, point 4 : code TVA de meme valeur que le taux du fichier, pour la creation du produit */
         java.util.Map<Integer, String> tableTva = fileupload.TvaImport.table(em);
         for (DecoupageBl.Ligne l : bl.getLignes()) {
+            /* demande du 16/12 : fichier Laborex, autres codes du produit (colonnes M a Q) */
+            List<String> autres = NumeroBlImport.UBIPHARM.equals(modele)
+                    ? fileupload.CodesContradictoires.autresCodes(l.getColonnes(),
+                            fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                            fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode())
+                    : java.util.Collections.emptyList();
             int ok = lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(), l.getPrixAchat(),
-                    l.getPrixVente(), l.getUg(), null, null, l.getDesignation());
+                    l.getPrixVente(), l.getUg(), null, null, l.getDesignation(), autres);
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);
+                if (lignes.aVerifier() != null) {
+                    nr.put("aVerifier", lignes.aVerifier());
+                }
                 String codeTva = fileupload.TvaImport.codeTvaId(l.getTaux(), tableTva);
                 nr.put("codeTvaId", codeTva == null ? JSONObject.NULL : codeTva);
                 nonReconnus.put(nr);

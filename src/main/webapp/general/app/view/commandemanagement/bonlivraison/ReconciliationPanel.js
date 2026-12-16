@@ -214,14 +214,18 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             return r.statut === 'pending' && r.anomalies && r.anomalies.length > 0;
         }).length;
         var aVerifier = Ext.Array.filter(me.rows, function (r) {
-            return r.statut === 'pending' && r.sim === 'rouge';
+            return r.statut === 'pending' && (r.sim === 'rouge' || !!r.aVerifier);
         }).length;
+        /* demande du 16/12 : les lignes aux codes contradictoires sont a verifier des l'ouverture */
+        var codesEnConflit = Ext.Array.some(me.rows, function (r) {
+            return r.statut === 'pending' && !!r.aVerifier;
+        });
         return '<div style="font-size:14px;">'
             + '<b>Produits non reconnus à traiter : ' + total + '</b>'
             + ' &nbsp;|&nbsp; '
             + '<span id="reconcile-score" style="color:' + (done === total ? 'green' : 'darkorange') + ';font-weight:bold;">'
             + done + '/' + total + ' réconciliés</span>'
-            + (me.verifie ? ' &nbsp;|&nbsp; <span class="reconcile-a-verifier" style="color:#c62828;">' + aVerifier + ' à vérifier</span>' : '')
+            + (me.verifie || codesEnConflit ? ' &nbsp;|&nbsp; <span class="reconcile-a-verifier" style="color:#c62828;">' + aVerifier + ' à vérifier</span>' : '')
             + ' &nbsp;|&nbsp; <span class="reconcile-incomplets" style="color:#c62828;">' + incomplets + ' avec « ! »</span>'
             + '</div>';
     },
@@ -267,7 +271,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
 
     /** Ligne creable en masse : en attente, verifiee, sans information manquante. */
     cochable: function (r) {
-        return r.statut === 'pending' && !!r.sim && (!r.anomalies || r.anomalies.length === 0);
+        /* demande du 16/12 : une ligne aux codes contradictoires ne se cree pas, on choisit l'un des produits */
+        return r.statut === 'pending' && !!r.sim && (!r.anomalies || r.anomalies.length === 0) && !r.aVerifier;
     },
 
     lignesCochees: function () {
@@ -459,7 +464,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var store = Ext.create('Ext.data.Store', {
             fields: ['rang', 'cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName',
-                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche'],
+                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier'],
             data: me.rows
         });
 
@@ -513,6 +518,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         return;
                     }
                     var action = target.getAttribute('data-action');
+                    if (action === 'choisir') {
+                        if (record.get('statut') === 'pending' && record.get('aVerifier')) {
+                            me.choisirProduit(record, rang, target.getAttribute('data-famille'));
+                        }
+                        return;
+                    }
                     if (action === 'ignorer') {
                         if (record.get('statut') === 'ignore') {
                             // remettre en attente si ignoré par erreur
@@ -565,8 +576,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     text: 'Statut',
                     dataIndex: 'statut',
                     width: 92,
-                    renderer: function (v) {
+                    renderer: function (v, meta, rec) {
                         if (v === 'associe') return '<span style="color:green;font-weight:bold;">&#10004; Associé</span>';
+                        if (v === 'pending' && rec.get('aVerifier')) {
+                            meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(rec.get('aVerifier').message || '') + '"';
+                            return '<span class="reconcile-codes-conflit" style="color:#c62828;font-weight:bold;">&#9888; À vérifier</span>';
+                        }
                         if (v === 'cree') return '<span style="color:green;font-weight:bold;">&#10010; Créé</span>';
                         if (v === 'ignore') return '<span style="color:gray;">&#10006; Ignoré</span>';
                         return '<span style="color:darkorange;">&#9203; En attente</span>';
@@ -587,11 +602,14 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     dataIndex: 'libelle',
                     flex: 2,
                     minWidth: 120,
-                    renderer: function (v, metaData) {
+                    renderer: function (v, metaData, rec) {
                         if (v) {
                             metaData.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(v) + '"';
                         }
-                        return Ext.String.htmlEncode(v || '');
+                        var conflit = rec.get('statut') === 'pending' && rec.get('aVerifier');
+                        return Ext.String.htmlEncode(v || '') + (conflit
+                            ? '<div style="color:#c62828;font-size:11px;white-space:normal;">Codes du BL contradictoires : choisir le produit</div>'
+                            : '');
                     }
                 },
                 {text: 'Qté cmd.', dataIndex: 'cmde', width: 55, align: 'center'},
@@ -652,7 +670,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     sortable: false,
                     menuDisabled: true,
                     dataIndex: 'statut',
-                    renderer: function (v) {
+                    renderer: function (v, meta, rec) {
                         if (v === 'associe' || v === 'cree') {
                             return '<span style="color:gray;">Traité</span>';
                         }
@@ -664,6 +682,25 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         };
                         if (v === 'ignore') {
                             return btn('ignorer', 'Remettre en attente', '#e65100');
+                        }
+                        var conflit = rec.get('aVerifier');
+                        if (conflit) {
+                            /* demande du 16/12 : un bouton par produit possible ; la confirmation se fait dans le
+                               bouton (second clic), sans fenetre */
+                            var arme = me.choixArme && me.choixArme.rang === rec.get('rang') ? me.choixArme.famille : null;
+                            var html = '';
+                            Ext.Array.each(conflit.candidats || [], function (c) {
+                                var nom = c.nom || c.cip || '';
+                                var court = nom.length > 22 ? nom.substring(0, 21) + '…' : nom;
+                                var confirmer = arme === c.id;
+                                html += '<a href="#" class="reconcile-action" data-action="choisir" data-famille="'
+                                    + Ext.String.htmlEncode(c.id) + '" title="' + Ext.String.htmlEncode(nom + (c.cip ? ' (CIP ' + c.cip + ')' : '')) + '" '
+                                    + 'style="display:block;margin:1px 2px;padding:2px 6px;border:1px solid ' + (confirmer ? '#c62828' : '#1565c0') + ';'
+                                    + 'border-radius:3px;color:' + (confirmer ? '#fff' : '#1565c0') + ';background:' + (confirmer ? '#c62828' : 'transparent') + ';'
+                                    + 'text-decoration:none;font-size:11px;cursor:pointer;white-space:nowrap;overflow:hidden;">'
+                                    + (confirmer ? 'Confirmer : ' : 'Prendre ') + Ext.String.htmlEncode(court) + (confirmer ? ' ?' : '') + '</a>';
+                            });
+                            return html + btn('ignorer', 'Ignorer', '#757575');
                         }
                         return btn('associer', 'Associer', '#1565c0')
                             + btn('creer', 'Créer', '#2e7d32')
@@ -1137,6 +1174,58 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             failure: function () {
                 dialog.setLoading(false);
                 Ext.Msg.alert('Erreur', 'Erreur réseau lors de la mise à jour du code.');
+            }
+        });
+    },
+
+    /**
+     * Demande du 16/12 : ligne dont les codes se contredisaient. Premier clic sur « Prendre … » : le bouton demande
+     * confirmation ; second clic : le produit devient la correspondance validee du code chez ce grossiste (BL suivants)
+     * et la ligne s'ajoute a la commande.
+     */
+    choisirProduit: function (record, rang, familleId) {
+        var me = this;
+        if (!me.choixArme || me.choixArme.rang !== rang || me.choixArme.famille !== familleId) {
+            me.choixArme = {rang: rang, famille: familleId};
+            me.getGrid().getView().refresh();
+            return;
+        }
+        me.choixArme = null;
+        var candidat = Ext.Array.findBy(record.get('aVerifier').candidats || [], function (c) {
+            return c.id === familleId;
+        }) || {};
+        me.getGrid().setLoading('Enregistrement du choix...');
+        Ext.Ajax.request({
+            url: '../api/v1/commande/reconcilier-ligne-a-verifier',
+            method: 'POST',
+            jsonData: {
+                orderId: me.getOrderId(),
+                code: record.get('cip'),
+                familleId: familleId,
+                qty: me.quantitePayee(record),
+                prixAchat: record.get('prixAchat') || 0,
+                ug: record.get('ug') || 0
+            },
+            success: function (response) {
+                me.getGrid().setLoading(false);
+                var res = Ext.JSON.decode(response.responseText, true) || {};
+                if (res.success) {
+                    record.set('statut', 'associe');
+                    record.set('familleName', candidat.nom || '');
+                    me.rows[rang].statut = 'associe';
+                    me.rows[rang].familleId = familleId;
+                    me.rows[rang].familleName = candidat.nom || '';
+                    me.updateScore();
+                } else {
+                    me.getGrid().getView().refresh();
+                    me.afficherRapport('<span style="color:#c62828;font-weight:bold;">'
+                        + Ext.String.htmlEncode(res.msg || res.message || 'Le choix n\'a pas pu être enregistré.') + '</span>');
+                }
+            },
+            failure: function () {
+                me.getGrid().setLoading(false);
+                me.getGrid().getView().refresh();
+                me.afficherRapport('<span style="color:#c62828;font-weight:bold;">Le serveur n\'a pas répondu.</span>');
             }
         });
     },
