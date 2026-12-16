@@ -582,11 +582,13 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
             callback: fin,
             success: function (response) {
                 var res = Ext.JSON.decode(response.responseText, true);
-                if (res && res.success && res.nonReconnus && res.nonReconnus.length > 0) {
+                /* demande du 16/12 (suivi, point 2) : les lignes associees reviennent, pour pouvoir les defaire */
+                var lignes = res && res.success ? (res.nonReconnus || []).concat(res.associees || []) : [];
+                if (lignes.length > 0) {
                     Ext.create('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel', {
                         orderId: orderId,
                         grossisteId: res.grossisteId,
-                        nonReconnus: res.nonReconnus,
+                        nonReconnus: lignes,
                         nbReconnus: res.nbReconnus || 0,
                         nbTotal: res.nbTotal || 0,
                         csvLink: res.csvFile ? '../VericationCommande?fileName=' + res.csvFile : null,

@@ -155,6 +155,9 @@ public class CommandeServiceImpl implements CommandeService {
     private rest.service.impl.journal.JournalInventaireService journalInventaireService;
     @EJB
     private ReportExcelExportService reportExcelExportService;
+    /* demande du 16/12 (suivi, point 2) : code de la fiche ecrit dans la transaction de l'association */
+    @EJB
+    private rest.service.ProduitService produitService;
 
     public EntityManager getEm() {
         return em;
@@ -1948,6 +1951,13 @@ public class CommandeServiceImpl implements CommandeService {
      */
     private TOrderDetail ajouterOuCumuler(TOrder order, TFamille famille, int qty, int prixAchat, int ug) {
         TOrderDetail existing = findByProductAndOrder(order, famille);
+        if (existing != null) {
+            /*
+             * demande du 16/12 (suivi, point 2) : valeurs relues en base sous le verrou de la commande (l'entite peut
+             * venir du cache, avec la quantite d'avant une association faite par un autre poste)
+             */
+            getEm().refresh(existing);
+        }
         if (existing == null) {
             TOrderDetail detail = new TOrderDetail();
             detail.setLgORDERDETAILID(org.apache.commons.lang.RandomStringUtils.randomAlphanumeric(20));
@@ -2083,6 +2093,243 @@ public class CommandeServiceImpl implements CommandeService {
         }
     }
 
+    /**
+     * Demande du 16/12 (suivi, point 2) : codes de la fiche chez le grossiste (CIP, EAN13, lignes produit-grossiste).
+     */
+    private JSONObject etatCodes(String familleId, String grossisteId) {
+        Object[] f = (Object[]) getEm()
+                .createNativeQuery("SELECT int_CIP, int_EAN13 FROM t_famille WHERE lg_FAMILLE_ID = ?1")
+                .setParameter(1, familleId).getSingleResult();
+        org.json.JSONArray fg = new org.json.JSONArray();
+        @SuppressWarnings("unchecked")
+        List<Object[]> lignes = getEm().createNativeQuery("SELECT lg_FAMILLE_GROSSISTE_ID, str_CODE_ARTICLE, str_STATUT"
+                + " FROM t_famille_grossiste WHERE lg_FAMILLE_ID = ?1 AND lg_GROSSISTE_ID = ?2 ORDER BY lg_FAMILLE_GROSSISTE_ID")
+                .setParameter(1, familleId).setParameter(2, grossisteId == null ? "" : grossisteId).getResultList();
+        for (Object[] l : lignes) {
+            fg.put(new JSONObject().put("id", String.valueOf(l[0])).put("code", l[1] == null ? JSONObject.NULL : l[1])
+                    .put("statut", l[2] == null ? JSONObject.NULL : l[2]));
+        }
+        return new JSONObject().put("cip", f[0] == null ? JSONObject.NULL : f[0])
+                .put("ean", f[1] == null ? JSONObject.NULL : f[1]).put("fg", fg);
+    }
+
+    private static final String SANS_BL = "SELECT COUNT(*) FROM t_bon_livraison WHERE lg_ORDER_ID = ?1";
+
+    /**
+     * Demande du 16/12 (suivi, point 2) : association d'une ligne non reconnue, designee par sa trace d'import. Une
+     * seule transaction, la commande verrouillee : la trace doit etre a cette commande et encore sans produit (une
+     * ligne n'est associee qu'une fois) ; le code de la fiche est ecrit comme avant
+     * ({@code ProduitService.updateCodeCip}, choix « Type de code » inchanges) ; la ligne de commande est ajoutee ou
+     * cumulee ; la trace garde ce qui a ete fait (quantite, UG, montant, ligne creee, codes avant et apres) pour «
+     * Defaire ».
+     */
+    @Override
+    public JSONObject associerLigne(String orderId, long traceId, String familleId, String field, int qty,
+            int prixAchat, int ug, String utilisateur) {
+        JSONObject json = new JSONObject().put("success", false);
+        try {
+            userTransaction.begin();
+            javax.persistence.EntityManager e = getEm();
+            @SuppressWarnings("unchecked")
+            List<Object> cmd = e
+                    .createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_order WHERE lg_ORDER_ID = ?1 FOR UPDATE")
+                    .setParameter(1, orderId).getResultList();
+            @SuppressWarnings("unchecked")
+            List<Object[]> tr = e
+                    .createNativeQuery("SELECT code_brut, lg_FAMILLE_ID, association FROM ligne_import_grossiste"
+                            + " WHERE id = ?1 AND lg_ORDER_ID = ?2 FOR UPDATE")
+                    .setParameter(1, traceId).setParameter(2, orderId).getResultList();
+            String refus = null;
+            if (cmd.isEmpty() || tr.isEmpty()) {
+                refus = "Ligne introuvable dans cette commande.";
+            } else if (tr.get(0)[1] != null) {
+                refus = "Cette ligne a déjà été traitée (associée sur un autre poste ?).";
+            } else if (qty < 0 || ug < 0 || qty + ug == 0) {
+                refus = "Quantité illisible.";
+            }
+            TOrder order = refus == null ? e.find(TOrder.class, orderId) : null;
+            TFamille famille = refus == null ? e.find(TFamille.class, familleId) : null;
+            if (refus == null && famille == null) {
+                refus = "Produit introuvable.";
+            }
+            if (refus != null) {
+                userTransaction.rollback();
+                return json.put("msg", refus);
+            }
+            String grossisteId = (String) cmd.get(0);
+            String code = (String) tr.get(0)[0];
+            JSONObject avant = etatCodes(familleId, grossisteId);
+            rest.service.dto.UpdateCipDTO dto = new rest.service.dto.UpdateCipDTO();
+            dto.setNewCip(code);
+            dto.setGrossisteId(grossisteId);
+            dto.setField(field);
+            JSONObject r = produitService.updateCodeCip(familleId, dto);
+            if (!r.optBoolean("success")) {
+                userTransaction.rollback();
+                return json.put("msg", r.optString("message", "Impossible de mettre à jour le code."));
+            }
+            e.flush();
+            JSONObject apres = etatCodes(familleId, grossisteId);
+            TOrderDetail present = findByProductAndOrder(order, famille);
+            if (present != null) {
+                e.refresh(present);
+            }
+            int qAvant = present == null ? 0 : java.util.Objects.requireNonNullElse(present.getIntNUMBER(), 0);
+            int ugAvant = present == null ? 0 : java.util.Objects.requireNonNullElse(present.getUg(), 0);
+            int mAvant = present == null ? 0 : java.util.Objects.requireNonNullElse(present.getIntPRICE(), 0);
+            int pafAvant = present == null ? 0 : java.util.Objects.requireNonNullElse(present.getIntPAFDETAIL(), 0);
+            TOrderDetail detail = ajouterOuCumuler(order, famille, qty, prixAchat, ug);
+            e.flush();
+            JSONObject association = new JSONObject().put("famille", familleId)
+                    .put("detail", detail.getLgORDERDETAILID()).put("detailCree", present == null)
+                    .put("quantite", detail.getIntNUMBER() - qAvant).put("ug", detail.getUg() - ugAvant)
+                    .put("montant", detail.getIntPRICE() - mAvant).put("pafAvant", pafAvant)
+                    .put("pafApres", detail.getIntPAFDETAIL()).put("quantiteApres", detail.getIntNUMBER())
+                    .put("codesAvant", avant).put("codesApres", apres)
+                    .put("field", field == null ? JSONObject.NULL : field).put("par", utilisateur)
+                    .put("le", java.time.LocalDateTime.now().toString());
+            e.createNativeQuery("UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = ?1, lg_ORDERDETAIL_ID = ?2,"
+                    + " association = ?3 WHERE id = ?4").setParameter(1, familleId)
+                    .setParameter(2, detail.getLgORDERDETAILID()).setParameter(3, association.toString())
+                    .setParameter(4, traceId).executeUpdate();
+            userTransaction.commit();
+            return json.put("success", true).put("traceId", traceId);
+        } catch (Exception ex) {
+            LOG.log(Level.SEVERE, "association d'une ligne de BL", ex);
+            annuler();
+            return json.put("msg", "L'association n'a pas pu être enregistrée.");
+        }
+    }
+
+    private void annuler() {
+        try {
+            if (userTransaction.getStatus() == Status.STATUS_ACTIVE
+                    || userTransaction.getStatus() == Status.STATUS_MARKED_ROLLBACK) {
+                userTransaction.rollback();
+            }
+        } catch (SystemException ex) {
+            LOG.log(Level.SEVERE, null, ex);
+        }
+    }
+
+    /**
+     * Demande du 16/12 (suivi, point 2) : « Defaire » une association faite par {@link #associerLigne}. Une seule
+     * transaction, la commande verrouillee ; refuse une fois le BL cree. Retire de la ligne de commande exactement ce
+     * que l'association avait ajoute (quantite, UG, montant ; ligne supprimee si elle avait ete creee par l'association
+     * et qu'elle revient a zero ; prix d'achat d'avant si la ligne n'a pas change depuis) ; remet les codes de la fiche
+     * d'avant, a condition qu'ils soient encore ceux que l'association avait laisses (sinon refus : une association
+     * plus recente du meme produit est a defaire d'abord) ; la trace redevient sans produit (ligne associable).
+     */
+    @Override
+    public JSONObject defaireLigne(String orderId, long traceId, String utilisateur) {
+        JSONObject json = new JSONObject().put("success", false);
+        try {
+            userTransaction.begin();
+            javax.persistence.EntityManager e = getEm();
+            @SuppressWarnings("unchecked")
+            List<Object> cmd = e
+                    .createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_order WHERE lg_ORDER_ID = ?1 FOR UPDATE")
+                    .setParameter(1, orderId).getResultList();
+            @SuppressWarnings("unchecked")
+            List<Object[]> tr = e
+                    .createNativeQuery("SELECT association, lg_ORDERDETAIL_ID FROM ligne_import_grossiste"
+                            + " WHERE id = ?1 AND lg_ORDER_ID = ?2 FOR UPDATE")
+                    .setParameter(1, traceId).setParameter(2, orderId).getResultList();
+            String refus = null;
+            if (cmd.isEmpty() || tr.isEmpty()) {
+                refus = "Ligne introuvable dans cette commande.";
+            } else if (tr.get(0)[0] == null) {
+                refus = "Cette ligne n'est plus associée (déjà défaite sur un autre poste ?).";
+            } else if (((Number) e.createNativeQuery(SANS_BL).setParameter(1, orderId).getSingleResult())
+                    .intValue() > 0) {
+                refus = "Le bon de livraison est déjà créé : la correction se fait au contrôle du BL.";
+            }
+            if (refus != null) {
+                userTransaction.rollback();
+                return json.put("msg", refus);
+            }
+            JSONObject a = new JSONObject(tr.get(0)[0].toString());
+            String familleId = a.getString("famille");
+            String grossisteId = (String) cmd.get(0);
+            /* codes de la fiche : remis seulement s'ils sont encore ceux laisses par l'association */
+            JSONObject actuel = etatCodes(familleId, grossisteId);
+            JSONObject codesApres = a.getJSONObject("codesApres");
+            if (!actuel.similar(codesApres)) {
+                userTransaction.rollback();
+                return json.put("msg", "Les codes du produit ont changé depuis cette association (une association plus"
+                        + " récente du même produit ?) : défaites d'abord la plus récente.");
+            }
+            JSONObject codesAvant = a.getJSONObject("codesAvant");
+            e.createNativeQuery("UPDATE t_famille SET int_CIP = ?1, int_EAN13 = ?2 WHERE lg_FAMILLE_ID = ?3")
+                    .setParameter(1, codesAvant.isNull("cip") ? null : codesAvant.getString("cip"))
+                    .setParameter(2, codesAvant.isNull("ean") ? null : codesAvant.getString("ean"))
+                    .setParameter(3, familleId).executeUpdate();
+            java.util.Map<String, JSONObject> avantParId = new java.util.HashMap<>();
+            for (Object o : codesAvant.getJSONArray("fg")) {
+                JSONObject l = (JSONObject) o;
+                avantParId.put(l.getString("id"), l);
+            }
+            for (Object o : codesApres.getJSONArray("fg")) {
+                JSONObject l = (JSONObject) o;
+                JSONObject av = avantParId.get(l.getString("id"));
+                if (av == null) {
+                    e.createNativeQuery("DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID = ?1")
+                            .setParameter(1, l.getString("id")).executeUpdate();
+                } else {
+                    e.createNativeQuery("UPDATE t_famille_grossiste SET str_CODE_ARTICLE = ?1, str_STATUT = ?2"
+                            + " WHERE lg_FAMILLE_GROSSISTE_ID = ?3")
+                            .setParameter(1, av.isNull("code") ? null : av.getString("code"))
+                            .setParameter(2, av.isNull("statut") ? null : av.getString("statut"))
+                            .setParameter(3, l.getString("id")).executeUpdate();
+                }
+            }
+            /* ligne de commande : retrait exact de ce que l'association avait ajoute */
+            String detailId = a.getString("detail");
+            @SuppressWarnings("unchecked")
+            List<Object[]> d = e
+                    .createNativeQuery("SELECT int_NUMBER, ug, int_PRICE, int_PAF_DETAIL FROM t_order_detail"
+                            + " WHERE lg_ORDERDETAIL_ID = ?1 FOR UPDATE")
+                    .setParameter(1, detailId).getResultList();
+            if (d.isEmpty()) {
+                userTransaction.rollback();
+                return json.put("msg", "La ligne de commande de ce produit a été supprimée : rien à défaire.");
+            }
+            fileupload.DefaireAssociation r = fileupload.DefaireAssociation.calculer(((Number) d.get(0)[0]).intValue(),
+                    d.get(0)[1] == null ? 0 : ((Number) d.get(0)[1]).intValue(),
+                    d.get(0)[2] == null ? 0 : ((Number) d.get(0)[2]).intValue(),
+                    d.get(0)[3] == null ? 0 : ((Number) d.get(0)[3]).intValue(), a.getInt("quantite"), a.getInt("ug"),
+                    a.getInt("montant"), a.getBoolean("detailCree"), a.getInt("quantiteApres"), a.getInt("pafAvant"));
+            if (r == null) {
+                userTransaction.rollback();
+                return json.put("msg",
+                        "La quantité de la ligne de commande a été modifiée depuis : rien n'est défait.");
+            }
+            if (r.isSupprimer()) {
+                e.createNativeQuery("DELETE FROM t_order_detail WHERE lg_ORDERDETAIL_ID = ?1").setParameter(1, detailId)
+                        .executeUpdate();
+            } else {
+                e.createNativeQuery("UPDATE t_order_detail SET int_NUMBER = ?1, int_QTE_REP_GROSSISTE = ?1, ug = ?2,"
+                        + " int_PRICE = ?3, int_PAF_DETAIL = ?4, prixAchat = ?4, dt_UPDATED = NOW()"
+                        + " WHERE lg_ORDERDETAIL_ID = ?5").setParameter(1, r.getQuantite()).setParameter(2, r.getUg())
+                        .setParameter(3, r.getMontant()).setParameter(4, r.getPrixAchat()).setParameter(5, detailId)
+                        .executeUpdate();
+            }
+            e.createNativeQuery("UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = NULL, lg_ORDERDETAIL_ID = NULL,"
+                    + " association = NULL WHERE id = ?1").setParameter(1, traceId).executeUpdate();
+            userTransaction.commit();
+            /* les entites lues avant restent dans le cache : relues a la prochaine lecture */
+            getEm().getEntityManagerFactory().getCache().evict(TOrderDetail.class, detailId);
+            getEm().getEntityManagerFactory().getCache().evict(TFamille.class, familleId);
+            getEm().getEntityManagerFactory().getCache().evict(dal.TFamilleGrossiste.class);
+            LOG.log(Level.INFO, "association defaite : trace {0}, par {1}", new Object[] { traceId, utilisateur });
+            return json.put("success", true);
+        } catch (Exception ex) {
+            LOG.log(Level.SEVERE, "defaire une association de ligne de BL", ex);
+            annuler();
+            return json.put("msg", "L'association n'a pas pu être défaite.");
+        }
+    }
+
     @Override
     public JSONObject addLigneReconciliee(ReconcilierLigneDTO dto) {
         JSONObject json = new JSONObject();
@@ -2093,7 +2340,32 @@ public class CommandeServiceImpl implements CommandeService {
                 return json.put("success", false).put("message", "Commande ou produit introuvable");
             }
             userTransaction.begin();
-            ajouterOuCumuler(order, famille, dto.getQty(), dto.getPrixAchat(), dto.getUg());
+            /* demande du 16/12 (suivi, point 2) : un ajout a la fois par commande (meme verrou que l'association) */
+            getEm().createNativeQuery("SELECT lg_ORDER_ID FROM t_order WHERE lg_ORDER_ID = ?1 FOR UPDATE")
+                    .setParameter(1, dto.getOrderId()).getResultList();
+            /*
+             * la ligne designee par sa trace n'est traitee qu'une fois (creation sur un poste, association sur un
+             * autre)
+             */
+            if (dto.getTraceId() != null) {
+                List<?> t = getEm()
+                        .createNativeQuery("SELECT lg_FAMILLE_ID FROM ligne_import_grossiste WHERE id = ?1"
+                                + " AND lg_ORDER_ID = ?2 FOR UPDATE")
+                        .setParameter(1, dto.getTraceId()).setParameter(2, dto.getOrderId()).getResultList();
+                if (!t.isEmpty() && t.get(0) != null) {
+                    userTransaction.rollback();
+                    return json.put("success", false).put("message",
+                            "Cette ligne a déjà été traitée (associée sur un autre poste ?).");
+                }
+            }
+            TOrderDetail d = ajouterOuCumuler(order, famille, dto.getQty(), dto.getPrixAchat(), dto.getUg());
+            if (dto.getTraceId() != null) {
+                getEm().flush();
+                getEm().createNativeQuery("UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = ?1, lg_ORDERDETAIL_ID = ?2"
+                        + " WHERE id = ?3 AND lg_ORDER_ID = ?4").setParameter(1, famille.getLgFAMILLEID())
+                        .setParameter(2, d.getLgORDERDETAILID()).setParameter(3, dto.getTraceId())
+                        .setParameter(4, dto.getOrderId()).executeUpdate();
+            }
             userTransaction.commit();
             return json.put("success", true);
         } catch (Exception e) {

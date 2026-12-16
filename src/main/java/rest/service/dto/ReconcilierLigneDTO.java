@@ -8,6 +8,16 @@ public class ReconcilierLigneDTO {
     private int prixAchat;
     private int prixUn;
     private int ug;
+    /** Demande du 16/12 (suivi, point 2) : trace d'import de la ligne (facultative). */
+    private Long traceId;
+
+    public Long getTraceId() {
+        return traceId;
+    }
+
+    public void setTraceId(Long traceId) {
+        this.traceId = traceId;
+    }
 
     public String getOrderId() {
         return orderId;

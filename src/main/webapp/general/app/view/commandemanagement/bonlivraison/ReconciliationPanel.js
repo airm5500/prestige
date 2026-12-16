@@ -464,7 +464,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var store = Ext.create('Ext.data.Store', {
             fields: ['rang', 'cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName',
-                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier'],
+                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier', 'traceId', 'associeParTrace'],
             data: me.rows
         });
 
@@ -518,6 +518,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         return;
                     }
                     var action = target.getAttribute('data-action');
+                    if (action === 'defaire') {
+                        if (record.get('statut') === 'associe' && record.get('associeParTrace')) {
+                            me.defaire(record, rang);
+                        }
+                        return;
+                    }
                     if (action === 'choisir') {
                         if (record.get('statut') === 'pending' && record.get('aVerifier')) {
                             me.choisirProduit(record, rang, target.getAttribute('data-famille'));
@@ -671,6 +677,18 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     menuDisabled: true,
                     dataIndex: 'statut',
                     renderer: function (v, meta, rec) {
+                        if (v === 'associe' && rec.get('associeParTrace')) {
+                            /* demande du 16/12 (suivi, point 2) : une association se defait tant que le BL n'est pas
+                               cree ; confirmation dans le bouton (second clic), sans fenetre */
+                            var armeD = me.defaireArme === rec.get('rang');
+                            return '<span style="color:gray;">Associé</span>'
+                                + '<a href="#" class="reconcile-action" data-action="defaire" title="Retirer cette ligne'
+                                + ' de la commande et rendre au produit ses codes d\'avant" style="display:inline-block;margin:1px 2px;'
+                                + 'padding:2px 6px;border:1px solid ' + (armeD ? '#c62828' : '#e65100') + ';border-radius:3px;'
+                                + 'color:' + (armeD ? '#fff' : '#e65100') + ';background:' + (armeD ? '#c62828' : 'transparent') + ';'
+                                + 'text-decoration:none;font-size:11px;cursor:pointer;">'
+                                + (armeD ? 'Confirmer : défaire ?' : 'Défaire') + '</a>';
+                        }
                         if (v === 'associe' || v === 'cree') {
                             return '<span style="color:gray;">Traité</span>';
                         }
@@ -837,7 +855,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     familleId: familleId,
                     qty: me.quantitePayee(r),
                     prixAchat: r.prixAchat || 0,
-                    ug: r.ug || 0
+                    ug: r.ug || 0,
+                    traceId: r.traceId || null
                 },
                 success: function (response) {
                     var res = Ext.JSON.decode(response.responseText, true);
@@ -1138,6 +1157,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
 
     appliquerAssociation: function (blRecord, rowIndex, produitRecord, dialog, field) {
         var me = this;
+        /* demande du 16/12 (suivi, point 2) : ligne designee par sa trace d'import : code de la fiche et ligne de
+           commande ecrits ensemble par le serveur, une seule fois, et l'association peut etre defaite */
+        if (blRecord.get('traceId')) {
+            me.associerParTrace(blRecord, rowIndex, produitRecord, dialog, field);
+            return;
+        }
         var familleId = produitRecord.get('lgFAMILLEID');
         var codeImporte = blRecord.get('cip');
         var qty = me.quantitePayee(blRecord);
@@ -1228,7 +1253,81 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         });
     },
 
-    ajouterLigneCommande: function (familleId, qty, prixAchat, ug, callback) {
+    associerParTrace: function (blRecord, rowIndex, produitRecord, dialog, field) {
+        var me = this;
+        var familleId = produitRecord.get('lgFAMILLEID');
+        dialog.setLoading('Mise à jour en cours...');
+        Ext.Ajax.request({
+            url: '../api/v1/commande/reconciliation/associer',
+            method: 'POST',
+            jsonData: {
+                orderId: me.getOrderId(),
+                traceId: blRecord.get('traceId'),
+                familleId: familleId,
+                field: field,
+                qty: me.quantitePayee(blRecord),
+                prixAchat: blRecord.get('prixAchat') || 0,
+                ug: blRecord.get('ug') || 0
+            },
+            success: function (response) {
+                var res = Ext.JSON.decode(response.responseText, true) || {};
+                if (res.success) {
+                    blRecord.set('statut', 'associe');
+                    blRecord.set('familleName', produitRecord.get('strNAME'));
+                    blRecord.set('associeParTrace', true);
+                    Ext.apply(me.rows[rowIndex], {statut: 'associe', familleId: familleId,
+                        familleName: produitRecord.get('strNAME'), associeParTrace: true});
+                    dialog.destroy();
+                    me.updateScore();
+                } else {
+                    dialog.setLoading(false);
+                    Ext.Msg.alert('Association refusée', Ext.String.htmlEncode(res.msg || 'L\'association n\'a pas pu être enregistrée.'));
+                }
+            },
+            failure: function () {
+                dialog.setLoading(false);
+                Ext.Msg.alert('Erreur', 'Erreur réseau lors de l\'association.');
+            }
+        });
+    },
+
+    /** Demande du 16/12 (suivi, point 2) : premier clic arme le bouton, second clic defait l'association. */
+    defaire: function (record, rang) {
+        var me = this;
+        if (me.defaireArme !== rang) {
+            me.defaireArme = rang;
+            me.getGrid().getView().refresh();
+            return;
+        }
+        me.defaireArme = null;
+        me.getGrid().setLoading('Retrait de l\'association...');
+        Ext.Ajax.request({
+            url: '../api/v1/commande/reconciliation/defaire',
+            method: 'POST',
+            jsonData: {orderId: me.getOrderId(), traceId: record.get('traceId')},
+            success: function (response) {
+                me.getGrid().setLoading(false);
+                var res = Ext.JSON.decode(response.responseText, true) || {};
+                if (res.success) {
+                    Ext.apply(me.rows[rang], {statut: 'pending', familleId: null, familleName: null,
+                        associeParTrace: false});
+                    me.updateScore();
+                    me.afficherRapport('Association défaite : la ligne est de nouveau à associer.');
+                } else {
+                    me.getGrid().getView().refresh();
+                    me.afficherRapport('<span style="color:#c62828;font-weight:bold;">'
+                        + Ext.String.htmlEncode(res.msg || 'L\'association n\'a pas pu être défaite.') + '</span>');
+                }
+            },
+            failure: function () {
+                me.getGrid().setLoading(false);
+                me.getGrid().getView().refresh();
+                me.afficherRapport('<span style="color:#c62828;font-weight:bold;">Le serveur n\'a pas répondu.</span>');
+            }
+        });
+    },
+
+    ajouterLigneCommande: function (familleId, qty, prixAchat, ug, callback, traceId) {
         var me = this;
         Ext.Ajax.request({
             url: '../api/v1/commande/reconcilier-ligne',
@@ -1238,7 +1337,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 familleId: familleId,
                 qty: qty,
                 prixAchat: prixAchat,
-                ug: ug
+                ug: ug,
+                /* demande du 16/12 (suivi, point 2) : la trace marque la ligne traitee (refus sur un autre poste) */
+                traceId: traceId || null
             },
             success: function (response) {
                 var res = Ext.JSON.decode(response.responseText, true);
@@ -1478,7 +1579,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                             me.rows[rowIndex].codeTvaId = values.lg_CODE_TVA_ID || me.rows[rowIndex].codeTvaId;
                             dialog.destroy();
                             me.updateScore();
-                        });
+                        }, blRecord.get('traceId'));
                     };
 
                     if (res.ref) {

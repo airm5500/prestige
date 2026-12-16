@@ -200,6 +200,19 @@ public class LignesCommandeImport {
                 order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(), code,
                 designation, famille == null ? null : famille.getLgFAMILLEID(),
                 detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat);
+        /* demande du 16/12 (suivi, point 2) : la ligne non reconnue est designee par sa trace dans la reconciliation */
+        DERNIERE_TRACE.set(famille != null ? null : ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()")
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult()).longValue());
+    }
+
+    /**
+     * Demande du 16/12 (suivi, point 2) : identifiant de la trace d'import de la derniere ligne NON reconnue traitee
+     * dans ce fil, ou null (ligne reconnue). Lu juste apres l'appel d'import de la ligne, pour la reconciliation.
+     */
+    private static final ThreadLocal<Long> DERNIERE_TRACE = new ThreadLocal<>();
+
+    public static Long derniereTrace() {
+        return DERNIERE_TRACE.get();
     }
 
     /**
@@ -367,6 +380,8 @@ public class LignesCommandeImport {
     public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
             String numeroLot, String datePeremption, String designation, String codeFichier, List<String> autresCodes) {
         aVerifier = null;
+        DERNIERE_TRACE.remove();
+
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste = null;
@@ -399,6 +414,7 @@ public class LignesCommandeImport {
                             order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
                             codeFichier, designation, qty, ug, intPafDetail, candidats);
                     aVerifier = ligneAVerifier(candidats).put("traceId", traceId);
+                    DERNIERE_TRACE.set(traceId);
                     return 0;
                 }
             }
@@ -567,6 +583,7 @@ public class LignesCommandeImport {
     }
 
     public int createTOrderDetailViaCsv(TOrder order, String codeCip, int qty, Integer prixAchat) {
+        DERNIERE_TRACE.remove();
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste;
