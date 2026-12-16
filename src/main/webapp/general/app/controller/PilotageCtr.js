@@ -1260,7 +1260,9 @@ Ext.define('testextjs.controller.PilotageCtr', {
         var montants = [];
         var variations = [];
         Ext.each(annees, function (an) {
-            Ext.each(['ca', 'achat', 'ratio', 'poidsCa', 'poidsAchat'], function (suffixe) {
+            /* plan du 14/12, point 10 : repris = mois repris d'un autre logiciel dans la periode, mixte = l'un d'eux
+               porte aussi des ventes Prestige (mois du basculement) */
+            Ext.each(['ca', 'achat', 'ratio', 'poidsCa', 'poidsAchat', 'repris', 'mixte'], function (suffixe) {
                 montants.push({cle: 'an' + an + '_' + suffixe});
             });
             /* Une variation ABSENTE n'est pas une variation NULLE : la case doit rester muette. */
@@ -1291,6 +1293,13 @@ Ext.define('testextjs.controller.PilotageCtr', {
              */
             if (!record.get(prefixe + quoi)) {
                 return '';
+            }
+            /* plan du 14/12, point 10 : un montant qui contient des mois repris d'un autre logiciel le dit */
+            var repris = Number(record.get(prefixe + 'repris')) || 0;
+            if (repris) {
+                out.push('<div class="pilotage-seconde-ligne pilotage-repris" style="color:#8a6d3b">'
+                        + (record.get(prefixe + 'mixte') ? 'repris + Prestige' : (repris > 1 ? repris + ' mois repris' : 'repris'))
+                        + '</div>');
             }
             var poids = record.get(prefixe + (quoi === 'ca' ? 'poidsCa' : 'poidsAchat'));
             if (poids) {

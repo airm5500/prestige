@@ -46,6 +46,9 @@ public class TAjustement implements Serializable {
     public static final String ZONE_RAYON = "RAYON";
     /** Ajustement du stock reserve, sans toucher au rayon. */
     public static final String ZONE_RESERVE = "RESERVE";
+    /** Plan du 14/12, point 2 : nature de l'ajustement (colonne str_TYPE). */
+    public static final String TYPE_AJUSTEMENT = "AJUSTEMENT";
+    public static final String TYPE_MAJ_RAPIDE = "MAJ_RAPIDE";
     @Id
     @Basic(optional = false)
     @Column(name = "lg_AJUSTEMENT_ID", nullable = false, length = 40)
@@ -57,6 +60,12 @@ public class TAjustement implements Serializable {
     /** Zone ciblee : RAYON (comportement historique) ou RESERVE. */
     @Column(name = "str_ZONE", length = 10)
     private String strZONE = ZONE_RAYON;
+    /**
+     * Plan du 14/12, point 2 : AJUSTEMENT (saisie du menu) ou MAJ_RAPIDE (mise en place de la reserve). Valeur par
+     * defaut posee par la base ; le serveur la change par requete native (ReserveServiceImpl), jamais par l'entite.
+     */
+    @Column(name = "str_TYPE", length = 20, insertable = false, updatable = false)
+    private String strTYPE;
     @Column(name = "str_STATUT", length = 20)
     private String strSTATUT;
     @Column(name = "dt_CREATED")
@@ -96,6 +105,10 @@ public class TAjustement implements Serializable {
 
     public String getStrCOMMENTAIRE() {
         return strCOMMENTAIRE;
+    }
+
+    public String getStrTYPE() {
+        return strTYPE == null || strTYPE.trim().isEmpty() ? TYPE_AJUSTEMENT : strTYPE;
     }
 
     public String getStrZONE() {

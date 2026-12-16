@@ -65,6 +65,17 @@ public class AccountResource {
                 .put("cumulQuantite", cumulQuantite);
     }
 
+    /**
+     * Demande 85 (Prestige Inventaire V3 5.3.0) : capacites.commentaireLigne = true, les lignes des routes
+     * ws/inventaires/details* portent str_COMMENTAIRE. S'ajoute a l'objet « capacites » s'il existe deja (cumulServeur,
+     * demande 82) sans le remplacer.
+     */
+    static JSONObject capaciteCommentaireLigne(JSONObject json) {
+        JSONObject capacites = json.optJSONObject("capacites");
+        json.put("capacites", (capacites == null ? new JSONObject() : capacites).put("commentaireLigne", true));
+        return json;
+    }
+
     @EJB
     private rest.service.impl.RhBadgeService rhBadgeService;
     @Inject
@@ -99,7 +110,7 @@ public class AccountResource {
         if (motDePasseProvisoire.aChanger(login, managedUser == null ? null : managedUser.getPassword())) {
             limite.succes(login, ip);
             return Response.ok().entity(json.put("success", false).put("changerMotDePasse", true)
-                    .put("longueurMin", rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN)
+                    .put("longueurMin", motDePasseProvisoire.longueurMin())
                     .put("message", "Mot de passe provisoire : choisissez votre nouveau mot de passe.").toString())
                     .build();
         }
@@ -363,10 +374,13 @@ public class AccountResource {
         hs.setAttribute("PRESTIGE_ROLE", role.toString());
         json.put("role", role);
         json.put("droits", droitsInventaire(lstTPrivilege, receptionMobile.cumulQuantiteInventaire()));
+        /* demande 82 A : le serveur additionne lui-meme une saisie « ajouter » (ligne/quantite, mode + cle) */
+        json.put("capacites", new JSONObject().put("cumulServeur", true));
         json.put("success", true);
         json.put("privileges", new JSONArray(
                 List.of(new Privilege("canUpdatePrice", asAuthority), new Privilege("showStock", afficherStockVente))));
 
+        capaciteCommentaireLigne(json);
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -384,6 +398,25 @@ public class AccountResource {
         json.put("success", invalide);
         return Response.ok().entity(json.toString()).build();
 
+    }
+
+    /**
+     * Retour du 15/12 : longueur minimale des mots de passe en vigueur, pour les ecrans (Mon compte, utilisateurs) qui
+     * la rappellent avant l'envoi. Le serveur la verifie de toute facon.
+     */
+    @GET
+    @Path("mot-de-passe-regle")
+    public Response regleMotDePasse() {
+        HttpSession hs = request.getSession(false);
+        TUser tu = hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        return Response.ok().entity(
+                new JSONObject().put("success", true).put("longueurMin", motDePasseProvisoire.longueurMin()).toString())
+                .build();
     }
 
     @GET
@@ -411,9 +444,47 @@ public class AccountResource {
             throw new RuntimeException(Constant.DECONNECTED_MESSAGE);
         }
 
+        /*
+         * Plan du 15/12, point 2 : seul le compte connecte se modifie ici (l'identifiant envoye par l'ecran etait pris
+         * tel quel : un compte connecte pouvait changer le mot de passe d'un autre). Le nouveau mot de passe compte au
+         * moins 8 caracteres, comme a l'ecran et a la reinitialisation par un administrateur. Jamais trace.
+         */
+        JSONObject json = new JSONObject();
+        if (accountInfo == null) {
+            return Response.ok().entity(json.put("success", false).put("msg", "Demande vide.").toString()).build();
+        }
+        if (accountInfo.getLgUSERID() != null && !accountInfo.getLgUSERID().equals(tu.getLgUSERID())) {
+            return Response.status(Response.Status.FORBIDDEN).entity(
+                    json.put("success", false).put("msg", "Seul votre propre compte se modifie ici.").toString())
+                    .build();
+        }
+        String mdp = accountInfo.getStrPASSWORD();
+        /*
+         * contre-verification de Codex : un mot de passe fait d'espaces serait enregistre puis toujours refuse a la
+         * connexion (vide pour l'ecran de connexion)
+         */
+        if (mdp != null && !mdp.isEmpty() && mdp.trim().isEmpty()) {
+            return Response.ok()
+                    .entity(json.put("success", false).put("msg",
+                            "Le mot de passe ne peut pas être fait seulement d'espaces : rien n'est enregistré.")
+                            .toString())
+                    .build();
+        }
+        /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN, 8 par defaut) */
+        int longueur = motDePasseProvisoire.longueurMin();
+        if (mdp != null && !mdp.isEmpty() && mdp.length() < longueur) {
+            return Response.ok()
+                    .entity(json.put("success", false).put("msg",
+                            rest.service.impl.LongueurMotDePasse.message(longueur) + " : rien n'est enregistré.")
+                            .toString())
+                    .build();
+        }
+        accountInfo.setLgUSERID(tu.getLgUSERID());
         tu = this.userService.updateProfilUser(accountInfo);
         hs.setAttribute(Constant.AIRTIME_USER, tu);
-        return Response.ok().build();
+        return Response.ok()
+                .entity(json.put("success", true).put("motDePasseChange", mdp != null && !mdp.isEmpty()).toString())
+                .build();
     }
 
     /** Code de role stable (SYSTEME, SUPER_ADMINISTRATEUR, ADMINISTRATEUR, PHARMACIEN, AUTRE) et libelle affichable. */
@@ -468,6 +539,9 @@ public class AccountResource {
                 .entity(new JSONObject().put("success", true)
                         .put("profil", String.valueOf(hs.getAttribute("PRESTIGE_XTYPEUSER")))
                         .put("role", role == null ? roleDe(tu) : new JSONObject(role.toString())).put("droits", noms)
+                        /* demande 82 C : relu a l'ouverture d'un inventaire, sans reconnexion */
+                        .put("droitsInventaire", droitsInventaire(l == null ? java.util.Collections.emptyList() : l,
+                                receptionMobile.cumulQuantiteInventaire()))
                         .toString())
                 .build();
     }

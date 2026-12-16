@@ -112,6 +112,7 @@
         <script src="resources/js/barre-horizontale.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Banniere « session WhatsApp a reconnecter » (droits verifies par le serveur) -->
         <script src="resources/js/alerte-whatsapp.js?v=<%= JetonDeploiement.JETON %>"></script>
+        <script src="resources/js/toasts-internes.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Rappel « date et heure du systeme fausses » (tous les utilisateurs, toutes les 5 minutes) -->
         <script src="resources/js/alerte-horloge.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Ventes en saisie : signal de l'ecran, interruption, choix du Retour (cahier du 24/11, point 2) -->

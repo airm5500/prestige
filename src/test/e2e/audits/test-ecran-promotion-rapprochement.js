@@ -19,6 +19,7 @@
  * Lancement seul : node src/test/e2e/audits/test-ecran-promotion-rapprochement.js
  */
 const { chromium } = require('playwright-core');
+const TICKET_ANNULATION_1512 = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+(\?reedition=true)?$/;
 const A = require('./commun');
 const vues = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
@@ -210,10 +211,14 @@ const compter = (sql) => Number(q(sql));
     await p.waitForTimeout(800);
     const rang = await p.evaluate((id) => { const g = Ext.ComponentQuery.query('ventemanager gridpanel')[0], s = g.getStore();
       return g.getView().getNode(s.getAt(s.findExact('lgPREENREGISTREMENTID', id))).id; }, vente);
+    /* plan du 15/12, point 4 : le ticket d'annulation part sans question ; il est intercepte, jamais imprime */
+    await p.context().route(TICKET_ANNULATION_1512, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
     await p.locator(`#${rang} img[data-qtip="Annuler.Vente"]`).filter({ visible: true }).first().click();
     await vues.confirmerAnnulation(p);
-    for (let i = 0; i < 60 && !/impression/i.test(await vues.texteMessage(p)); i++) { await p.waitForTimeout(1000); }
+    /* plan du 15/12, point 4 : plus de question d'impression ; on attend la question (ancien code) ou la fin de l'attente */
+    for (let i = 0, tx = ''; i < 60 && !/impression/i.test(tx = await vues.texteMessage(p)) && (i < 3 || tx); i++) { await p.waitForTimeout(1000); }
     await vues.repondre(p, 'no').catch(() => {});
+    await p.context().unroute(TICKET_ANNULATION_1512);
     await p.waitForTimeout(1000);
     const annulation = q(`SELECT IFNULL(MAX(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE lg_PARENT_ID = '${vente}' AND int_PRICE < 0`);
     if (annulation) { A.etat.ventes.push(annulation); }

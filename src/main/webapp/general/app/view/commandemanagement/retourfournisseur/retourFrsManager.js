@@ -204,7 +204,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     flex: 1
                 },
                 {
-                    header: 'Opearateur',
+                    header: 'Opérateur',
                     dataIndex: 'lg_USER_ID',
                     flex: 1
                 },

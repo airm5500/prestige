@@ -27,7 +27,7 @@ import javax.xml.bind.annotation.XmlRootElement;
 @XmlRootElement
 @NamedQueries({
         @NamedQuery(name = "TSuggestionReserve.findAll", query = "SELECT s FROM TSuggestionReserve s ORDER BY s.dtCREATED DESC"),
-        @NamedQuery(name = "TSuggestionReserve.findOuverteAuto", query = "SELECT s FROM TSuggestionReserve s WHERE s.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND s.strCATEGORIE = :categorie AND s.strORIGINE = :origine AND s.strSTATUT IN ('A_TRAITER','EN_COURS') AND (s.strCOMMENTAIRE IS NULL OR s.strCOMMENTAIRE NOT LIKE 'Entrée en stock du BL %') ORDER BY s.dtCREATED DESC") })
+        @NamedQuery(name = "TSuggestionReserve.findOuverteAuto", query = "SELECT s FROM TSuggestionReserve s WHERE s.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND s.strCATEGORIE = :categorie AND s.strORIGINE = :origine AND s.strSTATUT = 'A_TRAITER' AND s.dtOUVERTURE IS NULL AND (s.strCOMMENTAIRE IS NULL OR s.strCOMMENTAIRE NOT LIKE 'Entrée en stock du BL %') ORDER BY s.dtCREATED DESC") })
 public class TSuggestionReserve implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -81,6 +81,13 @@ public class TSuggestionReserve implements Serializable {
     @Column(name = "str_COMMENTAIRE", length = 500)
     private String strCOMMENTAIRE;
 
+    /*
+     * Plan du 15/12, point 7 : BL dont l'entree en stock a cree la suggestion (V8.6.9), lu par la liste pour l'icone du
+     * BL. Vide pour les autres suggestions.
+     */
+    @Column(name = "lg_BON_LIVRAISON_ID", length = 40)
+    private String lgBONLIVRAISONID;
+
     @JoinColumn(name = "motif_id", referencedColumnName = "id")
     @ManyToOne
     private MotifSuggestionReserve motif;
@@ -131,6 +138,14 @@ public class TSuggestionReserve implements Serializable {
     @Column(name = "dt_VERROU")
     @Temporal(TemporalType.TIMESTAMP)
     private Date dtVERROU;
+    /**
+     * Plan du 15/12, point 5 : premiere ouverture pour traitement par un utilisateur. Une suggestion automatique
+     * ouverte ne recoit plus de produits (findOuverteAuto) : ce qui arrive ensuite va dans une nouvelle suggestion,
+     * comme les suggestions de commande prises en main.
+     */
+    @Column(name = "dt_OUVERTURE")
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date dtOUVERTURE;
 
     /**
      * Controle du travail fait : qui a constate sur le terrain que le deplacement a bien ete realise, quand, et ce
@@ -318,6 +333,14 @@ public class TSuggestionReserve implements Serializable {
         this.dtVERROU = dtVERROU;
     }
 
+    public Date getDtOUVERTURE() {
+        return dtOUVERTURE;
+    }
+
+    public void setDtOUVERTURE(Date dtOUVERTURE) {
+        this.dtOUVERTURE = dtOUVERTURE;
+    }
+
     public Collection<TSuggestionReserveDetail> getDetails() {
         return details;
     }
@@ -345,5 +368,13 @@ public class TSuggestionReserve implements Serializable {
     @Override
     public String toString() {
         return "dal.TSuggestionReserve[ lgSUGGESTIONRESERVEID=" + lgSUGGESTIONRESERVEID + " ]";
+    }
+
+    public String getLgBONLIVRAISONID() {
+        return lgBONLIVRAISONID;
+    }
+
+    public void setLgBONLIVRAISONID(String lgBONLIVRAISONID) {
+        this.lgBONLIVRAISONID = lgBONLIVRAISONID;
     }
 }

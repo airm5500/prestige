@@ -183,13 +183,23 @@ public class InventaireServiceImpl implements InventaireService {
             return new JSONObject().put("status", 413).put("success", 0).put("code", "TROP_DE_LIGNES").put("message",
                     VERSEMENT_MAX_LIGNES + " lignes au plus par versement.");
         }
-        TInventaire inv = idInventaire == null ? null : em.find(TInventaire.class, idInventaire);
-        if (inv == null) {
+        /*
+         * Seconde relecture Codex du 13/12 : l'etat est lu sous le verrou de l'inventaire, avant toute autre lecture :
+         * un versement arrive pendant la cloture attend sa fin, puis la voit close (sinon il ecrivait sur une ligne
+         * close).
+         */
+        @SuppressWarnings("unchecked")
+        List<Object[]> etat = idInventaire == null ? java.util.Collections.emptyList()
+                : em.createNativeQuery(
+                        "SELECT str_STATUT, str_NAME FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1" + " FOR UPDATE")
+                        .setParameter(1, idInventaire).getResultList();
+        if (etat.isEmpty()) {
             return new JSONObject().put("status", 410).put("success", 0).put("code", "INVENTAIRE_INCONNU");
         }
-        if (Constant.STATUT_IS_CLOSED.equals(inv.getStrSTATUT()) || Constant.STATUT_DELETE.equals(inv.getStrSTATUT())) {
+        String statutVerrouille = String.valueOf(etat.get(0)[0]);
+        if (Constant.STATUT_IS_CLOSED.equals(statutVerrouille) || Constant.STATUT_DELETE.equals(statutVerrouille)) {
             return new JSONObject().put("status", 409).put("success", 0).put("code", "INVENTAIRE_CLOTURE")
-                    .put("message", "Inventaire « " + inv.getStrNAME() + " » clôturé : rien n'a été enregistré.");
+                    .put("message", "Inventaire « " + etat.get(0)[1] + " » clôturé : rien n'a été enregistré.");
         }
         em.createNativeQuery("DELETE FROM t_inventaire_versement WHERE created_at < NOW() - INTERVAL 30 DAY")
                 .executeUpdate();
@@ -347,7 +357,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon");
@@ -392,7 +402,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon " + "AND o.dtUPDATED IS NULL ");
@@ -437,7 +447,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon " + "AND o.dtUPDATED IS NOT NULL ");
@@ -482,7 +492,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire" + " AND o.boolINVENTAIRE=true ");
 
@@ -525,7 +535,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.dtUPDATED IS NULL" // ✅
                             + " AND o.boolINVENTAIRE=true " // filtre
@@ -572,7 +582,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.dtUPDATED IS NOT NULL" // ✅
                             + " AND o.boolINVENTAIRE=true "
@@ -620,7 +630,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.boolINVENTAIRE=true "
                             + "AND COALESCE(o.intNUMBERINIT, 0) <> COALESCE(o.intNUMBER, 0)");
@@ -690,6 +700,108 @@ public class InventaireServiceImpl implements InventaireService {
         }
         em.merge(ligne);
         return json.put("success", 1).put("int_NUMBER", quantite);
+    }
+
+    /** Demande 82 A : mode de la saisie ; absent = remplacer (terminaux actuels) ; null = mode inconnu. */
+    public static String modeSaisie(String mode) {
+        String m = StringUtils.trimToEmpty(mode).toLowerCase(java.util.Locale.ROOT);
+        if (m.isEmpty() || "remplacer".equals(m)) {
+            return "remplacer";
+        }
+        return "ajouter".equals(m) ? "ajouter" : null;
+    }
+
+    /** Demande 82 A : cle de la saisie donnee par le terminal, 16 a 64 caracteres sans espace autour. */
+    public static boolean cleValide(String cle) {
+        String c = StringUtils.trimToEmpty(cle);
+        return c.length() >= 16 && c.length() <= 64;
+    }
+
+    /** Demande 82 A : meme regle que le versement en lot ; une ligne jamais comptee part de 0, pas du stock. */
+    public static int quantiteApresAjout(boolean dejaComptee, int ancienne, int saisie) {
+        return dejaComptee ? ancienne + saisie : saisie;
+    }
+
+    /** Demande 82 A : la quantite finale n'est rendue qu'avec le droit de voir le deja compte. */
+    public static JSONObject reponseAjout(long id, int finale, int ajoute, boolean dejaTraite, boolean voirDejaCompte) {
+        JSONObject r = new JSONObject().put("success", 1).put("id", id).put("ajoute", ajoute).put("dejaTraite",
+                dejaTraite);
+        if (voirDejaCompte) {
+            r.put("quantite", finale);
+        }
+        return r;
+    }
+
+    @Override
+    public JSONObject ajouterQuantiteLigne(Long ligneId, Integer quantite, String cle, boolean voirDejaCompte) {
+        JSONObject json = new JSONObject();
+        if (ligneId == null) {
+            return json.put("success", 0).put("errors", "Ligne d'inventaire non identifiee.");
+        }
+        // memes refus que le remplacement (quantite absente ou negative), sans plafond propre a « ajouter »
+        if (quantite == null || quantite < 0) {
+            return json.put("success", 0).put("errors", "Quantite invalide.");
+        }
+        if (!cleValide(cle)) {
+            return json.put("status", 400).put("success", 0).put("code", "CLE_INVALIDE").put("errors",
+                    "Une saisie « ajouter » porte une cle de 16 a 64 caracteres.");
+        }
+        String c = cle.trim();
+        TInventaireFamille ligne = em.find(TInventaireFamille.class, ligneId);
+        if (ligne == null) {
+            return json.put("success", 0).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return json.put("success", 0).put("code", "INVENTAIRE_CLOTURE").put("errors", cloture);
+        }
+        String auteur = null;
+        try {
+            TUser u = sessionHelperService.getCurrentUser();
+            auteur = u == null ? null : u.getLgUSERID();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "ajouterQuantiteLigne : auteur non identifie", e);
+        }
+        String inventaireId = ligne.getLgINVENTAIREID() == null ? "" : ligne.getLgINVENTAIREID().getLgINVENTAIREID();
+        String empreinte = empreinte("ligne|" + ligneId + "|" + quantite);
+        em.createNativeQuery("DELETE FROM t_inventaire_versement WHERE created_at < NOW() - INTERVAL 30 DAY")
+                .executeUpdate();
+        // la cle est reservee d'abord : un second envoi simultane de la meme saisie attend le premier, puis lit sa
+        // reponse
+        int reservee = em
+                .createNativeQuery("INSERT IGNORE INTO t_inventaire_versement (cle, lg_INVENTAIRE_ID,"
+                        + " empreinte, rapport, lg_USER_ID, created_at) VALUES (?1, ?2, ?3, '{}', ?4, NOW())")
+                .setParameter(1, c).setParameter(2, inventaireId).setParameter(3, empreinte).setParameter(4, auteur)
+                .executeUpdate();
+        if (reservee == 0) {
+            @SuppressWarnings("unchecked")
+            // lecture courante (verrou partage) : l'instantane de la transaction, pris avant que l'envoi simultane de
+            // la
+            // meme cle soit valide, ne voit pas encore sa reponse et faisait repondre 409 au second terminal
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT lg_INVENTAIRE_ID, empreinte, rapport"
+                            + " FROM t_inventaire_versement WHERE cle = ?1 LOCK IN SHARE MODE")
+                    .setParameter(1, c).getResultList();
+            JSONObject precedente = l.isEmpty() ? null : new JSONObject(String.valueOf(l.get(0)[2]));
+            if (precedente == null || !empreinte.equals(l.get(0)[1]) || !precedente.has("quantite")) {
+                return new JSONObject().put("status", 409).put("success", 0).put("code", "CLE_REUTILISEE").put("errors",
+                        "Cette cle a deja servi pour une autre saisie.");
+            }
+            return reponseAjout(ligneId, precedente.getInt("quantite"), quantite, true, voirDejaCompte);
+        }
+        em.createNativeQuery("UPDATE t_inventaire_famille SET int_NUMBER = CASE WHEN dt_UPDATED IS NULL THEN ?1"
+                + " ELSE int_NUMBER + ?1 END, dt_UPDATED = NOW(), str_UPDATED_ID = ?2"
+                + " WHERE lg_INVENTAIRE_FAMILLE_ID = ?3").setParameter(1, quantite).setParameter(2, auteur)
+                .setParameter(3, ligneId).executeUpdate();
+        int finale = ((Number) em
+                .createNativeQuery("SELECT int_NUMBER FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = ?1")
+                .setParameter(1, ligneId).getSingleResult()).intValue();
+        em.createNativeQuery("UPDATE t_inventaire_versement SET rapport = ?1 WHERE cle = ?2")
+                .setParameter(1, new JSONObject().put("ligne", ligneId).put("quantite", finale).toString())
+                .setParameter(2, c).executeUpdate();
+        // l'entite chargee plus haut ne doit pas masquer l'ecriture directe
+        em.getEntityManagerFactory().getCache().evict(TInventaireFamille.class, ligneId);
+        return reponseAjout(ligneId, finale, quantite, false, voirDejaCompte);
     }
 
     @Override
@@ -1183,10 +1295,135 @@ public class InventaireServiceImpl implements InventaireService {
             return r.put("success", false).put("status", 409).put("errors",
                     cloture.replace("la quantité n'a pas été enregistrée", "le commentaire n'a pas été enregistré"));
         }
+        if (CommentairesInventaire.seulementCaracteresRetires(commentaire)) {
+            /* demande 85 : emojis seuls, rien a enregistrer ; le commentaire existant est garde */
+            return r.put("success", false).put("status", 400).put("errors",
+                    "Les émojis et symboles spéciaux ne sont pas acceptés dans le commentaire.");
+        }
         /* le commentaire ne compte pas la ligne : dt_UPDATED (pastille « Compté ») et la quantite restent tels quels */
         String texte = CommentairesInventaire.normaliser(commentaire);
         ligne.setStrCOMMENTAIRE(texte);
         return r.put("success", true).put("status", 200).put("str_COMMENTAIRE", texte == null ? "" : texte);
+    }
+
+    /**
+     * Cahier des charges du 13/12 : MAJ rapide de la reserve et reserve comptee saisies depuis la ligne.
+     *
+     * <p>
+     * Verrous dans l'ordre de la cloture : l'inventaire (FOR UPDATE, la cloture le prend aussi en premier), puis la
+     * ligne. Un inventaire clos ou en cours de cloture refuse (409). Le stock de depart suit la MAJ (depart hors MAJ +
+     * quantite transferee) et la quantite comptee prend le rayon apres MAJ quand la repartition change ; une reserve
+     * comptee modifiee seule ne touche pas au comptage. Tout vide : la MAJ est retiree, le stock de depart revient, le
+     * comptage reste. Rien n'est ecrit en stock ni en mouvement.
+     * </p>
+     */
+    @Override
+    public JSONObject enregistrerMajReserve(Long ligneId, Integer rayon, Integer reserve, Integer reserveComptee,
+            TUser auteur) {
+        JSONObject r = new JSONObject();
+        if (ligneId == null) {
+            return r.put("success", false).put("status", 404).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        List<?> inv = em
+                .createNativeQuery(
+                        "SELECT lg_INVENTAIRE_ID FROM t_inventaire_famille" + " WHERE lg_INVENTAIRE_FAMILLE_ID = ?1")
+                .setParameter(1, ligneId).getResultList();
+        if (inv.isEmpty()) {
+            return r.put("success", false).put("status", 404).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        String inventaireId = String.valueOf(inv.get(0));
+        @SuppressWarnings("unchecked")
+        List<Object[]> entete = em
+                .createNativeQuery("SELECT str_STATUT, str_TYPE, str_NAME, dt_UPDATED"
+                        + " FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                .setParameter(1, inventaireId).getResultList();
+        if (entete.isEmpty()) {
+            return r.put("success", false).put("status", 404).put("errors", "Cet inventaire n'existe plus.");
+        }
+        String statut = String.valueOf(entete.get(0)[0]);
+        if (Constant.STATUT_IS_CLOSED.equals(statut) || Constant.STATUT_DELETE.equals(statut)) {
+            String le = entete.get(0)[3] == null ? ""
+                    : " le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(entete.get(0)[3]);
+            return r.put("success", false).put("status", 409).put("errors", "Inventaire « " + entete.get(0)[2]
+                    + " » clôturé" + le + " : aucune modification possible, la MAJ n'a pas été enregistrée.");
+        }
+        if ("reserve".equalsIgnoreCase(String.valueOf(entete.get(0)[1]))) {
+            return r.put("success", false).put("status", 422).put("errors",
+                    "Sur un inventaire de la réserve, la réserve se compte directement dans la quantité.");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> lig = em.createNativeQuery("SELECT i.int_NUMBER_INIT, i.int_MAJ_QTE, i.int_NUMBER,"
+                + " (SELECT t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+                + " AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable' AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID"
+                + " LIMIT 1), i.int_RESERVE_COMPTEE FROM t_inventaire_famille i"
+                + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID"
+                + " WHERE i.lg_INVENTAIRE_FAMILLE_ID = ?1 FOR UPDATE").setParameter(1, ligneId).getResultList();
+        Object[] l = lig.get(0);
+        if (l[3] == null) {
+            return r.put("success", false).put("status", 422).put("errors",
+                    "Ce produit n'a pas de stock réserve configuré : pas de MAJ rapide possible.");
+        }
+        int depart = l[0] == null ? 0 : ((Number) l[0]).intValue();
+        Integer ancienne = l[1] == null ? null : ((Number) l[1]).intValue();
+        int base = depart - (ancienne == null ? 0 : ancienne);
+        int reserveMachine = ((Number) l[3]).intValue();
+        String auteurId = auteur == null ? null : auteur.getLgUSERID();
+        boolean rienSaisi = rayon == null && reserve == null && reserveComptee == null;
+        MajReserveInventaire.Saisie s = rienSaisi ? null
+                : MajReserveInventaire.saisir(base, reserveMachine, rayon, reserve, reserveComptee);
+        if (s != null && s.refus != null) {
+            return r.put("success", false).put("status", 422).put("errors", s.refus);
+        }
+        if (s == null || (s.quantite == 0 && s.reserveComptee == null)) {
+            /* retrait de la MAJ : le stock de depart revient, le comptage reste ce qu'il est */
+            /* rayon ressaisi a sa valeur de depart : la repartition change, le comptage suit (rayon apres MAJ) */
+            boolean compteSuit = !rienSaisi && ancienne != null && ancienne != 0;
+            if (ancienne != null) {
+                javax.persistence.Query retrait = em.createNativeQuery("UPDATE t_inventaire_famille SET"
+                        + " int_NUMBER_INIT = ?1, int_MAJ_QTE = NULL, int_MAJ_RAYON_VU = NULL, int_MAJ_RESERVE_VU = NULL,"
+                        + " int_RESERVE_COMPTEE = NULL, lg_USER_MAJ = NULL, dt_MAJ = NULL"
+                        + (compteSuit
+                                ? ", int_NUMBER = ?1, dt_UPDATED = NOW(), str_UPDATED_ID = IFNULL(?3, str_UPDATED_ID)"
+                                : "")
+                        + " WHERE lg_INVENTAIRE_FAMILLE_ID = ?2").setParameter(1, base).setParameter(2, ligneId);
+                /*
+                 * le 3e parametre n'existe que si le comptage suit : sinon Hibernate refusait la requete et la MAJ
+                 * n'etait jamais retiree (defaut trouve par test-inventaire-maj-reserve-1312.js)
+                 */
+                if (compteSuit) {
+                    retrait.setParameter(3, auteurId);
+                }
+                retrait.executeUpdate();
+            }
+            if (compteSuit) {
+                l[2] = base;
+            }
+            LOG.log(Level.INFO, "majReserveInventaire ligne={0} retiree user={1}", new Object[] { ligneId, auteurId });
+            return r.put("success", true).put("status", 200).put("retiree", true).put("int_NUMBER_INIT", base)
+                    .put("int_NUMBER", l[2] == null ? 0 : ((Number) l[2]).intValue())
+                    .put("int_STOCK_RESERVE", reserveMachine);
+        }
+        boolean repartitionChangee = ancienne == null ? s.quantite != 0 : ancienne != s.quantite;
+        em.createNativeQuery("UPDATE t_inventaire_famille SET int_NUMBER_INIT = ?1, int_MAJ_QTE = ?2,"
+                + " int_MAJ_RAYON_VU = ?3, int_MAJ_RESERVE_VU = ?4, int_RESERVE_COMPTEE = ?5, lg_USER_MAJ = ?6,"
+                + " dt_MAJ = NOW()"
+                + (repartitionChangee
+                        ? ", int_NUMBER = ?1, dt_UPDATED = NOW(), str_UPDATED_ID = IFNULL(?6, str_UPDATED_ID)" : "")
+                + " WHERE lg_INVENTAIRE_FAMILLE_ID = ?7").setParameter(1, s.rayonApres).setParameter(2, s.quantite)
+                .setParameter(3, base).setParameter(4, reserveMachine).setParameter(5, s.reserveComptee)
+                .setParameter(6, auteurId).setParameter(7, ligneId).executeUpdate();
+        int compte = repartitionChangee ? s.rayonApres : (l[2] == null ? 0 : ((Number) l[2]).intValue());
+        LOG.log(Level.INFO, "majReserveInventaire ligne={0} depart {1}->{2} transfert={3} user={4}",
+                new Object[] { ligneId, depart, s.rayonApres, s.quantite, auteurId });
+        r.put("success", true).put("status", 200).put("int_NUMBER_INIT", s.rayonApres).put("int_NUMBER", compte)
+                .put("int_MAJ_QTE", s.quantite).put("int_RAYON_APRES", s.rayonApres)
+                .put("int_RESERVE_DEDUITE", s.reserveDeduite).put("int_STOCK_RESERVE", reserveMachine)
+                .put("int_MAJ_RAYON_VU", base).put("compteModifie", repartitionChangee).put("str_MAJ_LIBELLE",
+                        MajReserveInventaire.libelle(s.quantite, s.rayonApres, s.reserveDeduite, s.reserveComptee));
+        if (s.reserveComptee != null) {
+            r.put("int_RESERVE_COMPTEE", s.reserveComptee).put("int_ECART_RESERVE", s.ecartReserve);
+        }
+        return r;
     }
 
     @Override
@@ -1202,7 +1439,20 @@ public class InventaireServiceImpl implements InventaireService {
     }
 
     @Override
-    public void refreshStockLigneInventaire(String inventaireId) {
+    public boolean refreshStockLigneInventaire(String inventaireId) {
+        /*
+         * Seconde relecture Codex du 13/12 : l'etat est relu sous le verrou de l'inventaire (celui de la cloture et de
+         * la saisie d'une MAJ). Une actualisation dont le controle est passe avant la cloture attend la fin de
+         * celle-ci, puis la voit close et n'ecrit rien (sinon le depart d'une ligne close etait reecrit).
+         */
+        @SuppressWarnings("unchecked")
+        List<Object> etat = em
+                .createNativeQuery("SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                .setParameter(1, inventaireId).getResultList();
+        if (etat.isEmpty() || Constant.STATUT_IS_CLOSED.equals(String.valueOf(etat.get(0)))
+                || Constant.STATUT_DELETE.equals(String.valueOf(etat.get(0)))) {
+            return false;
+        }
         // Determine le type d'inventaire : pour un inventaire reserve, la valeur
         // initiale doit provenir du stock reserve (t_type_stock_famille type 2),
         // pas du stock rayon (t_famille_stock.int_NUMBER_AVAILABLE).
@@ -1223,9 +1473,13 @@ public class InventaireServiceImpl implements InventaireService {
                     + "     WHERE s.lg_FAMILLE_STOCK_ID = f.lg_FAMILLE_STOCK_ID) LIMIT 1) "
                     + "WHERE f.lg_INVENTAIRE_ID=?1 AND f.bool_INVENTAIRE=true";
         } else {
-            query = "UPDATE t_inventaire_famille f SET f.int_NUMBER_INIT=(SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_STOCK_ID= f.lg_FAMILLE_STOCK_ID ) WHERE f.lg_INVENTAIRE_ID=?1 AND f.bool_INVENTAIRE=true";
+            /*
+             * cahier des charges du 13/12 : une MAJ rapide saisie reste dans le stock de depart (machine + transfert)
+             */
+            query = "UPDATE t_inventaire_famille f SET f.int_NUMBER_INIT=(SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_STOCK_ID= f.lg_FAMILLE_STOCK_ID ) + IFNULL(f.int_MAJ_QTE, 0) WHERE f.lg_INVENTAIRE_ID=?1 AND f.bool_INVENTAIRE=true";
         }
         em.createNativeQuery(query).setParameter(1, inventaireId).executeUpdate();
+        return true;
     }
 
     @Override

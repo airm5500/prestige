@@ -45,7 +45,8 @@ class CommentairesInventaireCoherenceTest {
             String c = CommentairesInventaire.normaliser(brut);
             if (c == null) {
                 vides++;
-                assertTrue(brut.trim().replaceAll("[\\p{Cntrl}\\u2028\\s]", "").isEmpty(), brut);
+                /* demande 85 : les emojis (hors du plan de base) sont retires comme les espaces */
+                assertTrue(brut.trim().replaceAll("[\\p{Cntrl}\\u2028\\s]|[^\\u0000-\\uFFFF]", "").isEmpty(), brut);
                 continue;
             }
             assertTrue(c.codePointCount(0, c.length()) <= CommentairesInventaire.LONGUEUR_MAX, c);

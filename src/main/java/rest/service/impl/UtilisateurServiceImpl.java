@@ -151,6 +151,14 @@ public class UtilisateurServiceImpl implements UtilisateurService {
             if (StringUtils.isBlank(login) || StringUtils.isBlank(password)) {
                 return json.put("success", FAILED).put("errors", "Login et mot de passe sont obligatoires");
             }
+            /*
+             * retour du 15/12 : le serveur ne controlait aucune longueur a la creation (seul l'ecran demandait 8
+             * caracteres) ; longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN, 8 par defaut)
+             */
+            int longueur = LongueurMotDePasse.lire(em);
+            if (LongueurMotDePasse.tropCourt(password, longueur)) {
+                return json.put("success", FAILED).put("errors", LongueurMotDePasse.message(longueur));
+            }
             List<TUser> doublons = em
                     .createQuery("SELECT t FROM TUser t WHERE t.strLOGIN = ?1 AND t.strSTATUT = ?2", TUser.class)
                     .setParameter(1, login.trim()).setParameter(2, commonparameter.statut_enable).getResultList();
@@ -289,8 +297,10 @@ public class UtilisateurServiceImpl implements UtilisateurService {
             if (user == null) {
                 return json.put("success", FAILED).put("errors", "Utilisateur introuvable");
             }
-            if (StringUtils.isBlank(password) || password.length() < 8) {
-                return json.put("success", FAILED).put("errors", "Le mot de passe doit contenir au moins 8 caractères");
+            /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN, 8 par defaut) */
+            int longueur = LongueurMotDePasse.lire(em);
+            if (StringUtils.isBlank(password) || LongueurMotDePasse.tropCourt(password, longueur)) {
+                return json.put("success", FAILED).put("errors", LongueurMotDePasse.message(longueur));
             }
             // MEME hachage que le flux de connexion : Md5.encode
             user.setStrPASSWORD(Md5.encode(password));

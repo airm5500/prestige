@@ -526,6 +526,13 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
+                /* plan du 15/12, point 4 (contre-verification) : le ticket part sans question ; un echec ne reste plus silencieux */
+                Ext.MessageBox.show({
+                    title: 'Impression du ticket', width: 560, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.ERROR,
+                    msg: "Le ticket n'a pas pu être imprimé (" + (response && response.status
+                        ? 'erreur du serveur ' + response.status : 'le serveur ne répond pas')
+                        + ').'
+                });
             }
 
         });
@@ -548,14 +555,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                                 progress.hide();
                                 const object = Ext.JSON.decode(response.responseText, false);
                                 if (object.success) {
-
-                                    Ext.MessageBox.confirm('Message',
-                                            'Confirmer l\'impression du ticket',
-                                            function (btn) {
-                                                if (btn === 'yes') {
-                                                    me.onPrintTicket(object.ref, rec.get('lgTYPEVENTEID'));
-                                                }
-                                            });
+                                    /* plan du 15/12, point 4 : l'annulation vient d'etre confirmee dans le motif ; le
+                                       ticket s'imprime directement, sans seconde question */
+                                    me.onPrintTicket(object.ref, rec.get('lgTYPEVENTEID'));
                                     me.doSearch();
                                 } else {
                                     progress.hide();

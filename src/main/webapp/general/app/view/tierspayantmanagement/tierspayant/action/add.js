@@ -757,10 +757,30 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.action.add', {
                             defaults: {flex: 1, labelWidth: 105, margin: '0 10 0 0'},
                             items: [
                                 {
+                                    /* plan du 14/12, point 8 : la case reste la valeur enregistree (bool_INTERDICTION) ;
+                                     * l'interrupteur ci-dessous la pilote */
                                     xtype: 'checkbox',
                                     fieldLabel: 'Interdiction',
                                     name: 'bool_INTERDICTION',
-                                    id: 'bool_INTERDICTION'
+                                    id: 'bool_INTERDICTION',
+                                    hidden: true
+                                },
+                                {
+                                    /* plan du 14/12, point 8 : interdiction de servir (interrupteur ; le serveur refuse toute
+                                     * vente qui porte ce tiers payant). Etat enregistre avec la fiche. */
+                                    xtype: 'button',
+                                    id: 'btnInterdictionTp',
+                                    enableToggle: true,
+                                    cls: 'prestige-interrupteur',
+                                    text: 'Interdiction de servir : non',
+                                    toggleHandler: function (b, actif) {
+                                        b.setText('Interdiction de servir : ' + (actif ? 'OUI' : 'non'));
+                                        var cb = Ext.getCmp('bool_INTERDICTION');
+                                        if (cb && cb.getValue() !== actif) {
+                                            cb.setValue(actif);
+                                        }
+                                    },
+                                    flex: 1
                                 },
                                 {
                                     xtype: 'checkbox',
@@ -946,6 +966,9 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.action.add', {
 
             Ext.getCmp('dbl_SEUIL_MINIMUM').setValue(this.getOdatasource().dbl_SEUIL_MINIMUM);
             Ext.getCmp('bool_INTERDICTION').setValue(this.getOdatasource().bool_INTERDICTION);
+            // plan du 14/12, point 8 : l'interrupteur se presente dans l'etat enregistre
+            Ext.getCmp('btnInterdictionTp').toggle(this.getOdatasource().bool_INTERDICTION === true
+                    || this.getOdatasource().bool_INTERDICTION === 1 || this.getOdatasource().bool_INTERDICTION === 'true');
             Ext.getCmp('str_CODE_COMPTABLE').setValue(this.getOdatasource().str_CODE_COMPTABLE);
             Ext.getCmp('bool_PRENUM_FACT_SUBROGATOIRE').setValue(this.getOdatasource().bool_PRENUM_FACT_SUBROGATOIRE);
             Ext.getCmp('int_NUMERO_DECOMPTE').setValue(this.getOdatasource().int_NUMERO_DECOMPTE);

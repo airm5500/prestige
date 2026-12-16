@@ -338,7 +338,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                        « Import de BL en masse » (P_IMPORT_BL_MASSE, que seul le super administrateur accorde) */
                     text: 'IMPORTER DES BL',
                     itemId: 'btnImporterDesBl',
-                    tooltip: 'Importer un fichier de plusieurs BL (DPCI, UBIPHARM) : une commande par numéro de BL',
+                    tooltip: 'Importer un fichier de plusieurs BL (DPCI, UBIPHARM, COPHARMED) : une commande par numéro de BL',
                     iconCls: 'importicon',
                     cls: 'btn-primary',
                     hidden: true,
@@ -614,7 +614,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                 url: '../api/v1/commande/order/' + rec.get('lg_ORDER_ID'),
                 success: function () {
                     testextjs.app.getController('App').StopWaitingProcess();
-                    PrestigeToast.afficher('Commande supprimée : ' + rec.get('str_REF_ORDER'), {niveau: 'ok'});
+                    /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
                     grid.getStore().reload();
                 },
                 failure: function (response) {

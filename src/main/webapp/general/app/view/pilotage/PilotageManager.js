@@ -205,7 +205,7 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
          * et on reserve en bas la place des mois ecrits en biais - sans cette reserve, le dernier caractere
          * de chaque mois passait sous le bord du cadre.
          */
-        axeMontants: function (champs, sansGrille) {
+        axeMontants: function (champs, sansGrille, entiers) {
             return {
                 type: 'Numeric',
                 position: 'left',
@@ -234,6 +234,10 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
                     fill: '#333333',
                     renderer: function (v) {
                         var absolu = Math.abs(v);
+                        /* plan du 14/12, point 7 : onglet Achats / Ventes en montants entiers (« pas 139M ») */
+                        if (entiers === true) {
+                            return Ext.util.Format.number(v, '0,000');
+                        }
                         if (absolu >= 1000000) {
                             /* Une decimale seulement quand l'echelle est basse : « 1,5 M » apprend quelque
                                chose, « 250,0 M » n'apprend rien de plus que « 250 M ». */
@@ -879,7 +883,9 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
              */
             /* Quatre trimestres, leurs deux rangs d'en-tete et la ligne des totaux : trois cent quarante
                pixels. En dessous, le total passait sous le bord - or c'est lui qu'on regarde en dernier. */
-            contenu.push(Ext.apply(me.detail(onglet.cle), {flex: undefined, height: 340, minHeight: 0}));
+            /* plan du 14/12, point 7 : police agrandie (pilotage-av) ; hauteur reprise pour les lignes plus hautes */
+            contenu.push(Ext.apply(me.detail(onglet.cle), {flex: undefined, height: 380, minHeight: 0,
+                cls: 'pilotage-av'}));
             contenu.push(me.graphiqueAchatsVentes());
             me.courbeMasquee = true;
             return {
@@ -1043,7 +1049,8 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
              * passait a la ligne et la bande doublait de hauteur. Plus larges, elles tiennent sur une seule
              * rangee basse - et la place ainsi gagnee revient a la courbe (20/09).
              */
-            cls: cle === 'achatsventes' ? 'pilotage-tuiles pilotage-tuiles-larges' : 'pilotage-tuiles',
+            /* plan du 14/12, point 7 : pilotage-av, police agrandie de l'onglet Achats / Ventes */
+            cls: cle === 'achatsventes' ? 'pilotage-tuiles pilotage-tuiles-larges pilotage-av' : 'pilotage-tuiles',
             itemSelector: 'div.pilotage-tuile',
             emptyText: '<div class="pilotage-vide">Choisissez une période puis « Actualiser ».</div>',
             deferEmptyText: false,
@@ -1152,6 +1159,9 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
                 '</div>',
                 '</tpl>',
                 {
+                    /* plan du 14/12, point 7 : l'onglet Achats / Ventes montre les montants entiers (« je veux des
+                     * montants entiers et non 139M ») ; les autres onglets gardent l'abreviation */
+                    entiers: cle === 'achatsventes',
                     montant: function (valeur, unite) {
                         if (valeur === null || valeur === undefined) {
                             return '-';
@@ -1160,6 +1170,9 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
                         var absolu = Math.abs(valeur);
                         /* Les montants d'une officine se comptent en millions : on les abrege pour qu'ils
                          * restent lisibles dans une tuile, le detail mensuel donnant la valeur exacte. */
+                        if (unite === 'FCFA' && this.entiers) {
+                            return signe + Ext.util.Format.number(Math.round(absolu), '0,000');
+                        }
                         if (unite === 'FCFA' && absolu >= 1000000) {
                             return signe + Ext.util.Format.number(absolu / 1000000, '0,000.0') + ' M';
                         }
@@ -2666,7 +2679,7 @@ Ext.define('testextjs.view.pilotage.PilotageManager', {
                     store: this.stores.achatsventes.detail,
                     /* Les couleurs du diagramme : une par annee, la plus recente la plus franche. */
                     theme: 'PilotageBandes',
-                    axes: [testextjs.view.pilotage.PilotageManager.axeMontants(['libelle'], true), {
+                    axes: [testextjs.view.pilotage.PilotageManager.axeMontants(['libelle'], true, true), {
                             type: 'Category',
                             position: 'bottom',
                             fields: ['libelle'],

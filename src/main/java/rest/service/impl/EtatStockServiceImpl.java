@@ -64,6 +64,21 @@ public class EtatStockServiceImpl implements EtatStockService {
         }
     }
 
+    /** Stock de reserve (type de stock 2) du produit dans l'emplacement, 0 sans ligne de reserve active. */
+    private int stockReserve(String familleId, String emplacementId) {
+        try {
+            List<?> r = em
+                    .createNativeQuery("SELECT int_NUMBER FROM t_type_stock_famille WHERE lg_FAMILLE_ID = ?1"
+                            + " AND lg_EMPLACEMENT_ID = ?2 AND lg_TYPE_STOCK_ID = '2' AND str_STATUT = 'enable'")
+                    .setParameter(1, familleId).setParameter(2, emplacementId).setMaxResults(1).getResultList();
+            if (!r.isEmpty() && r.get(0) != null) {
+                return ((Number) r.get(0)).intValue();
+            }
+        } catch (Exception ignore) {
+        }
+        return 0;
+    }
+
     /** Stock disponible du produit dans l'emplacement de l'utilisateur (0 si introuvable). */
     private int stockDisponible(String familleId, String emplacementId) {
         try {
@@ -101,6 +116,11 @@ public class EtatStockServiceImpl implements EtatStockService {
 
     @Override
     public JSONObject creerSuggestion(TUser user, List<String> familleIds) {
+        return creerSuggestion(user, familleIds, CibleStockEtat.RAYON);
+    }
+
+    @Override
+    public JSONObject creerSuggestion(TUser user, List<String> familleIds, String cibleStock) {
         JSONObject json = new JSONObject();
         try {
             if (familleIds == null || familleIds.isEmpty()) {
@@ -131,9 +151,12 @@ public class EtatStockServiceImpl implements EtatStockService {
                     ordres.put(grossiste.getLgGROSSISTEID(), ordre);
                     grossistes.put(grossiste.getLgGROSSISTEID(), grossiste);
                 }
-                // Quantite prealimentee : seuil de reappro - stock disponible, au moins 1 (modifiable ensuite)
-                int seuil = famille.getIntSEUILMIN() != null ? famille.getIntSEUILMIN() : 0;
-                int quantite = Math.max(1, seuil - stockDisponible(familleId, emplacementId));
+                // Quantite prealimentee (modifiable ensuite), au moins 1 : seuil de reappro - stock rayon ; cible
+                // reserve (plan du 14/12, point 3) : seuil reserve - stock reserve
+                boolean surReserve = CibleStockEtat.reserve(cibleStock);
+                int quantite = CibleStockEtat.quantiteSuggeree(cibleStock, famille.getIntSEUILMIN(),
+                        famille.getIntSEUILRESERVE(), surReserve ? 0 : stockDisponible(familleId, emplacementId),
+                        surReserve ? stockReserve(familleId, emplacementId) : 0);
                 ajouterLigne(ordre, famille, grossiste, quantite);
                 produits++;
             }

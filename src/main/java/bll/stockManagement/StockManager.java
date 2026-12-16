@@ -2339,6 +2339,16 @@ public class StockManager extends bllBase {
 
     public JSONArray etatStock(boolean all, String str_TYPE_TRANSACTION, String criteria, String lg_FAMILLEARTICLE_ID,
             String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int int_NUMBER, int start, int limit) {
+        return etatStock(all, str_TYPE_TRANSACTION, criteria, lg_FAMILLEARTICLE_ID, lg_ZONE_GEO_ID, lg_GROSSISTE_ID,
+                int_NUMBER, start, limit, rest.service.impl.CibleStockEtat.RAYON);
+    }
+
+    /**
+     * Plan du 14/12, point 3 : {@code cibleStock} choisit le stock compare par le filtre (« RAYON » par defaut, «
+     * RESERVE » : stock de reserve des produits geres en reserve, seuil atteint = seuil reserve).
+     */
+    public JSONArray etatStock(boolean all, String str_TYPE_TRANSACTION, String criteria, String lg_FAMILLEARTICLE_ID,
+            String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int int_NUMBER, int start, int limit, String cibleStock) {
         String lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         JSONArray aray = new JSONArray();
         try {
@@ -2375,30 +2385,40 @@ public class StockManager extends bllBase {
                 Join<TFamille, TGrossiste> g = root.join("lgGROSSISTEID", JoinType.INNER);
                 predicate = cb.and(predicate, g.get("lgGROSSISTEID").in(util.FiltreListe.valeurs(lg_GROSSISTE_ID)));
             }
+            javax.persistence.criteria.Expression<Integer> compare = st.get(TFamilleStock_.intNUMBERAVAILABLE);
+            javax.persistence.criteria.Expression<Integer> seuilCompare = root.get(TFamille_.intSEUILMIN);
+            if (rest.service.impl.CibleStockEtat.reserve(cibleStock)) {
+                Join<TFamille, TTypeStockFamille> sr = root.join("tTypeStockFamilleCollection", JoinType.INNER);
+                predicate = cb.and(predicate,
+                        cb.equal(sr.get("lgTYPESTOCKID").get("lgTYPESTOCKID"), TYPE_STOCK_RESERVE_ID),
+                        cb.equal(sr.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), lg_EMPLACEMENT_ID),
+                        cb.equal(sr.get("strSTATUT"), "enable"), cb.isTrue(root.<Boolean> get("boolRESERVE")));
+                compare = sr.<Integer> get("intNUMBER");
+                seuilCompare = root.<Integer> get("intSEUILRESERVE");
+            }
             switch (str_TYPE_TRANSACTION) {
             case Parameter.LESS:
-                Predicate LESS = cb.lessThan(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate LESS = cb.lessThan(compare, int_NUMBER);
                 predicate = cb.and(predicate, LESS);
                 break;
             case Parameter.EQUAL:
-                Predicate EQUAL = cb.equal(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate EQUAL = cb.equal(compare, int_NUMBER);
                 predicate = cb.and(predicate, EQUAL);
                 break;
             case Parameter.SEUIL:
-                Predicate SEUIL = cb.lessThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE),
-                        root.get(TFamille_.intSEUILMIN));
+                Predicate SEUIL = cb.lessThanOrEqualTo(compare, seuilCompare);
                 predicate = cb.and(predicate, SEUIL);
                 break;
             case Parameter.MORE:
-                Predicate MORE = cb.greaterThan(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate MORE = cb.greaterThan(compare, int_NUMBER);
                 predicate = cb.and(predicate, MORE);
                 break;
             case Parameter.MOREOREQUAL:
-                Predicate MOREOREQUAL = cb.greaterThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate MOREOREQUAL = cb.greaterThanOrEqualTo(compare, int_NUMBER);
                 predicate = cb.and(predicate, MOREOREQUAL);
                 break;
             case Parameter.LESSOREQUAL:
-                Predicate LESSOREQUAL = cb.lessThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate LESSOREQUAL = cb.lessThanOrEqualTo(compare, int_NUMBER);
                 predicate = cb.and(predicate, LESSOREQUAL);
                 break;
             default:
@@ -2529,12 +2549,22 @@ public class StockManager extends bllBase {
 
     public int etatStock(String str_TYPE_TRANSACTION, String criteria, String lg_FAMILLEARTICLE_ID,
             String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int int_NUMBER) {
+        return etatStock(str_TYPE_TRANSACTION, criteria, lg_FAMILLEARTICLE_ID, lg_ZONE_GEO_ID, lg_GROSSISTE_ID,
+                int_NUMBER, rest.service.impl.CibleStockEtat.RAYON);
+    }
+
+    /** Comptage de la liste ci-dessus, meme choix du stock compare (plan du 14/12, point 3). */
+    public int etatStock(String str_TYPE_TRANSACTION, String criteria, String lg_FAMILLEARTICLE_ID,
+            String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int int_NUMBER, String cibleStock) {
         String lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         EntityManager em = this.getOdataManager().getEm();
         JSONArray aray = new JSONArray();
         String lg_TYPE_STOCK_ID = "1";
         if (!lg_EMPLACEMENT_ID.equals("1")) {
             lg_TYPE_STOCK_ID = "3";
+        }
+        if (rest.service.impl.CibleStockEtat.reserve(cibleStock)) {
+            lg_TYPE_STOCK_ID = TYPE_STOCK_RESERVE_ID;
         }
         try {
 
@@ -2568,30 +2598,39 @@ public class StockManager extends bllBase {
                 Join<TFamille, TGrossiste> g = root.join("lgGROSSISTEID", JoinType.INNER);
                 predicate = cb.and(predicate, g.get("lgGROSSISTEID").in(util.FiltreListe.valeurs(lg_GROSSISTE_ID)));
             }
+            javax.persistence.criteria.Expression<Integer> compare = st.get(TFamilleStock_.intNUMBERAVAILABLE);
+            javax.persistence.criteria.Expression<Integer> seuilCompare = root.get(TFamille_.intSEUILMIN);
+            if (rest.service.impl.CibleStockEtat.reserve(cibleStock)) {
+                // la jointure sp porte deja le type de stock : elle passe sur la reserve de l'emplacement
+                predicate = cb.and(predicate,
+                        cb.equal(sp.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), lg_EMPLACEMENT_ID),
+                        cb.equal(sp.get("strSTATUT"), "enable"), cb.isTrue(root.<Boolean> get("boolRESERVE")));
+                compare = sp.<Integer> get("intNUMBER");
+                seuilCompare = root.<Integer> get("intSEUILRESERVE");
+            }
             switch (str_TYPE_TRANSACTION) {
             case Parameter.LESS:
-                Predicate LESS = cb.lessThan(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate LESS = cb.lessThan(compare, int_NUMBER);
                 predicate = cb.and(predicate, LESS);
                 break;
             case Parameter.EQUAL:
-                Predicate EQUAL = cb.equal(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate EQUAL = cb.equal(compare, int_NUMBER);
                 predicate = cb.and(predicate, EQUAL);
                 break;
             case Parameter.SEUIL:
-                Predicate SEUIL = cb.lessThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE),
-                        root.get(TFamille_.intSEUILMIN));
+                Predicate SEUIL = cb.lessThanOrEqualTo(compare, seuilCompare);
                 predicate = cb.and(predicate, SEUIL);
                 break;
             case Parameter.MORE:
-                Predicate MORE = cb.greaterThan(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate MORE = cb.greaterThan(compare, int_NUMBER);
                 predicate = cb.and(predicate, MORE);
                 break;
             case Parameter.MOREOREQUAL:
-                Predicate MOREOREQUAL = cb.greaterThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate MOREOREQUAL = cb.greaterThanOrEqualTo(compare, int_NUMBER);
                 predicate = cb.and(predicate, MOREOREQUAL);
                 break;
             case Parameter.LESSOREQUAL:
-                Predicate LESSOREQUAL = cb.lessThanOrEqualTo(st.get(TFamilleStock_.intNUMBERAVAILABLE), int_NUMBER);
+                Predicate LESSOREQUAL = cb.lessThanOrEqualTo(compare, int_NUMBER);
                 predicate = cb.and(predicate, LESSOREQUAL);
                 break;
             default:

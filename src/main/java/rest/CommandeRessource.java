@@ -23,6 +23,8 @@ import java.util.logging.Logger;
 
 import javax.ejb.EJB;
 import javax.inject.Inject;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.*;
@@ -57,6 +59,8 @@ public class CommandeRessource {
 
     @Inject
     private HttpServletRequest servletRequest;
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
     @EJB
     CommandeService commandeService;
     @EJB
@@ -69,6 +73,8 @@ public class CommandeRessource {
     rest.service.impl.CreationBlImportesService creationBlImportes;
     @EJB
     rest.service.impl.EntreeStockBlLotService entreeStockBlLot;
+    @EJB
+    rest.service.impl.mouvements.MouvementsPeriodeService mouvementsPeriode;
 
     /**
      * Retours du 11/10 : scan d'une etiquette DataMatrix+ / QR+ d'un grossiste dans la commande en cours (produit, prix
@@ -381,7 +387,16 @@ public class CommandeRessource {
     @DELETE
     @Path("item/{id}")
     public Response delete(@PathParam("id") String id) throws JSONException {
-
+        /*
+         * Plan du 15/12, point 3 : une ligne deja retiree (autre poste, double clic) faisait une erreur 500 sans
+         * explication ; le pourquoi est rendu, l'ecran recharge la liste.
+         */
+        if (id == null || em.find(dal.TOrderDetail.class, id) == null) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(new JSONObject().put("success", false)
+                            .put("msg", "Ce produit n'est plus dans la commande : il a déjà été retiré.").toString())
+                    .build();
+        }
         this.orderService.removeItem(id);
         return Response.ok().build();
     }
@@ -665,6 +680,25 @@ public class CommandeRessource {
                     .entity(new JSONObject().put("success", false).put("msg", "Aucun prix reçu.").toString()).build();
         }
         return Response.ok().entity(orderService.modifierPrixLigneBl(id, dto, tu).toString()).build();
+    }
+
+    /**
+     * Demande mobile 81 (15/12) : quantites vendue et entree par ligne du BL depuis la reference du pointage
+     * ({@code reference} THEORIQUE : depuis la creation de la ligne, entree de ce BL exclue ; MACHINE : depuis
+     * {@code depuis}). Memes droits que la lecture des lignes ({@code bon/items/{id}}) ; 401 sans session.
+     */
+    @GET
+    @Path("bon/{blId}/mouvements")
+    public Response mouvementsPointageBl(@PathParam("blId") String blId, @QueryParam("reference") String reference,
+            @QueryParam("depuis") String depuis, @QueryParam("detailId") String detailId) {
+        HttpSession session = servletRequest.getSession(false);
+        TUser tu = session == null ? null : (TUser) session.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(new JSONObject().put("success", false).put("code", "SESSION").toString()).build();
+        }
+        return Response.ok().entity(mouvementsPeriode.pointageBl(tu, blId, reference, depuis, detailId).toString())
+                .build();
     }
 
     @GET

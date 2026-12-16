@@ -147,4 +147,10 @@ public interface ClientService {
 
     /** Enregistre le consentement (null = non renseigne). */
     org.json.JSONObject enregistrerConsentement(String clientId, Boolean consent);
+
+    /** Plan du 14/12, point 8 : interdiction de servir le client (lecture). */
+    org.json.JSONObject lireInterdiction(String clientId);
+
+    /** Plan du 14/12, point 8 : interdiction de servir le client (enregistrement). */
+    org.json.JSONObject enregistrerInterdiction(String clientId, boolean interdit);
 }

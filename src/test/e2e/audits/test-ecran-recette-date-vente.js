@@ -20,6 +20,7 @@
  * Lancement seul : node src/test/e2e/audits/test-ecran-recette-date-vente.js
  */
 const { chromium } = require('playwright-core');
+const TICKET_ANNULATION_1512 = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+(\?reedition=true)?$/;
 /* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
 const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
@@ -228,10 +229,14 @@ const dates = (id) => q(`SELECT CONCAT_WS(' ', DATE(p.dt_UPDATED), (SELECT m.mvt
     /* 3. annulation d'une vente d'hier, quantite 3 */
     droitAnnuler.accorder();
     const ligneT = await chercher(triple, HIER_ECRAN);
+    /* plan du 15/12, point 4 : le ticket d'annulation part sans question ; il est intercepte, jamais imprime */
+    await p.context().route(TICKET_ANNULATION_1512, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
     await icone(ligneT, 'Annuler.Vente').click();
     await confirmerAnnulation(p);
-    for (let i = 0; i < 60 && !/impression/i.test(await texteMessage(p)); i++) { await p.waitForTimeout(1000); }
+    /* plan du 15/12, point 4 : plus de question d'impression ; on attend la question (ancien code) ou la fin de l'attente */
+    for (let i = 0, tx = ''; i < 60 && !/impression/i.test(tx = await texteMessage(p)) && (i < 3 || tx); i++) { await p.waitForTimeout(1000); }
     await repondre(p, 'no').catch(() => {});
+    await p.context().unroute(TICKET_ANNULATION_1512);
     await p.waitForTimeout(1000);
     const annulation = q(`SELECT IFNULL(MAX(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE lg_PARENT_ID = '${triple.id}' AND int_PRICE < 0`);
     for (let i = 0; i < 20 && stockProduit() !== stock0 - 3; i++) { await p.waitForTimeout(500); }

@@ -902,7 +902,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
              */
             form.insert(1, { xtype: 'container', itemId: 'banniereSemblables', cls: 'banniere-semblables', hidden: true,
                 margin: '0 0 8 0', padding: '6 10', style: { background: '#fff4e5', border: '1px solid #f0b35b', borderRadius: '3px' } });
-            this.semblable = PrestigeArticleSemblable.brancher({ cip: g('int_CIP'), nom: g('str_DESCRIPTION'), bandeau: g('banniereSemblables') });
+            this.semblable = PrestigeArticleSemblable.brancher({ cip: g('int_CIP'), nom: g('str_DESCRIPTION'), bandeau: g('banniereSemblables'), sansCipIdentique: true });
         }
 
         // Demande du 02/12 : l'historique de la fiche n'est plus un onglet de la modification ; il s'ouvre par le bouton

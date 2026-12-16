@@ -69,6 +69,12 @@ public interface SuggestionReserveService {
     JSONObject pointage(TUser user, String suggestionId);
 
     /**
+     * Demande mobile 81 : quantites vendue et entree, par ligne du pointage, sur le stock de la destination, de
+     * {@code depuis} (dt_LECTURE du pointage) a maintenant.
+     */
+    JSONObject mouvements(TUser user, String suggestionId, String depuis, String detailId);
+
+    /**
      * Suggestions restant a traiter dans l'emplacement de l'utilisateur, pour la cloche de notifications.
      *
      * <p>
@@ -92,6 +98,14 @@ public interface SuggestionReserveService {
 
     /** En-tete et lignes d'une suggestion, avec l'explication de chaque proposition et le stock actuel. */
     JSONObject detail(TUser user, String suggestionId);
+
+    /**
+     * Plan du 15/12, point 9 : ce qui est arrive au produit d'une ligne, en lecture seule. Tableau chronologique depuis
+     * le dernier mouvement de reserve avant la creation de la suggestion (ventes regroupees, reappros, ajustements avec
+     * leur motif, inventaire de reserve, creation, traitement ; operateur, rayon et reserve apres chaque etape) et
+     * conclusion en clair. Aucune donnee client.
+     */
+    JSONObject historiqueLigne(TUser user, String detailId);
 
     /**
      * Prend la suggestion pour la traiter, si personne d'autre ne l'occupe.
@@ -229,9 +243,13 @@ public interface SuggestionReserveService {
      * automatique plus ancienne y est reprise (retiree de l'ancienne) ; une ligne deja modifiee ou deplacee reste ou
      * elle est. Les ventes gardent la suggestion automatique ouverte commune. Ne leve jamais.
      *
+     * @param bonId
+     *            identifiant du BL, garde sur la suggestion creee (plan du 15/12, point 7 : icone du BL dans la liste)
+     *
      * @return identifiants des suggestions creees pour ce bon
      */
-    java.util.List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon);
+    java.util.List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon,
+            String bonId);
 
     /**
      * Cree une suggestion portant sur TOUS les articles d'un resultat de recherche, et non sur une selection.

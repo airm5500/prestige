@@ -165,6 +165,35 @@ public class ClientRessource {
                 .location(java.net.URI.create(servletRequest.getContextPath() + file)).build();
     }
 
+    /** Plan du 14/12, point 8 : interdiction de servir le client (interrupteur de la fiche) : lecture. */
+    @GET
+    @Path("{clientId}/interdiction")
+    public Response lireInterdiction(@PathParam("clientId") String clientId) {
+        HttpSession hs = servletRequest.getSession();
+        if (hs.getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(clientService.lireInterdiction(clientId).toString()).build();
+    }
+
+    /** Plan du 14/12, point 8 : interdiction de servir le client : enregistrement (valeur = true / false). */
+    @POST
+    @Path("{clientId}/interdiction")
+    public Response enregistrerInterdiction(@PathParam("clientId") String clientId,
+            @QueryParam("valeur") String valeur) {
+        HttpSession hs = servletRequest.getSession();
+        if (hs.getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        /* valeur absente ou inconnue : refusee (avant : lue comme « non », ce qui levait l'interdiction) */
+        String v = valeur == null ? "" : valeur.trim();
+        if (!("true".equalsIgnoreCase(v) || "1".equals(v) || "false".equalsIgnoreCase(v) || "0".equals(v))) {
+            return Response.ok().entity(ResultFactory.getFailResult("Valeur attendue : true ou false")).build();
+        }
+        boolean interdit = "true".equalsIgnoreCase(v) || "1".equals(v);
+        return Response.ok().entity(clientService.enregistrerInterdiction(clientId, interdit).toString()).build();
+    }
+
     /** Consentement SMS / WhatsApp de la fiche client (point 2) : lecture. */
     @GET
     @Path("{clientId}/consentement")

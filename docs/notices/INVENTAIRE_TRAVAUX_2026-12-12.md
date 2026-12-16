@@ -238,3 +238,128 @@ Après une recherche, la barre de pagination ouvre la saisie sur la première li
 | filtre prix d'achat | 6/12 : `plaque` n'a que 2 produits au PAF supérieur au prix de vente, déjà connu |
 
 Tests de cohérence : `CommentairesInventaireCoherenceTest` 4/4, `EcartsInventaireCoherenceTest` 4/4, `EcartsInventaireNomEtNombreTest` 2/2.
+
+---
+
+# MAJ rapide de la réserve et réserve comptée depuis la saisie d'inventaire (cahier des charges validé le 13/12)
+
+## Ce qui est livré
+- **Colonne de rappel** en lecture seule : « Stock réserve » sur un inventaire du rayon, « Stock rayon » sur un
+  inventaire de la réserve ; lue avec la page (une requête pour toute la page), vide sans réserve, visible seulement
+  avec le droit du stock machine.
+- **Bouton ⇅ MAJ** sur la ligne d'un produit avec réserve, nouveau droit `P_INVENTAIRE_MAJ_RESERVE` (V8.6.0 : super
+  administrateur, administrateur, pharmacien), masqué en consultation et sur un inventaire de la réserve. Bulle sous la
+  ligne : stock machine relu à l'ouverture ; nouveau rayon OU nouvelle réserve (l'autre déduit, total inchangé) ;
+  réserve comptée facultative ; aperçu rayon après, réserve déduite, réserve comptée, écart en bulle rouge / verte.
+  Entrée enregistre et revient à la quantité ; Échap revient sans rien ; aucune fenêtre surgissante.
+- **Saisie** : rien ne bouge en stock. La quantité comptée et le stock de départ prennent le rayon après MAJ (écart
+  rayon 0) ; la ligne affiche « MAJ : 16 / 14 · réserve comptée 11 (−3) ». Modifiable ou retirable (champs vides)
+  jusqu'à la clôture. Refus serveur : inventaire clos (409), inventaire de réserve, produit sans réserve, valeurs hors
+  stock (422).
+- **Clôture**, dans une seule transaction et dans cet ordre : (a) la MAJ (une seule MAJ rapide « Inventaire X »
+  validée, une ligne et un mouvement `MAJ_RAPIDE` par produit), appliquée au stock présent à la clôture ; (b) l'écart
+  de réserve (mouvement `AJUSTEMENT`, origine `INVENTAIRE`), figé sur la ligne ; (c) l'inventaire du rayon comme
+  avant. Réserve devenue insuffisante : toute la clôture est refusée, produit nommé, rien n'est modifié.
+- **Traçabilité** : badge « Inventaire « X », clôturé le … à … » et annulation refusée (écran et serveur) dans le menu
+  MAJ rapides ; « Imprimer les MAJ réserve » (avant clôture : saisies ; après : valeurs appliquées) ; colonnes « Écart
+  réserve » et « × prix achat » dans la liste des écarts imprimée (seulement s'il y a un écart de réserve : sinon
+  l'édition est identique à avant) ; suivi des mouvements.
+
+## Où la donnée apparaît, et le test qui compare
+`test-inventaire-maj-reserve-1312.js` (42 contrôles) compare ligne par ligne : bulle (machine, aperçu), ligne de la
+grille (rappel, libellé, compté, départ, écart), base (`t_inventaire_famille`), rapport PDF avant et après clôture,
+stocks rayon et réserve, mouvements de réserve (types, quantités, avant / après, origine), MAJ « Inventaire X » et ses
+lignes, historique d'inventaire `HMvtProduit`, liste des écarts imprimée, menu MAJ rapides (badge, annulation), suivi
+mouvement article complet, consultation de l'inventaire clos.
+
+## Règles de calcul et cohérence
+`MajReserveInventaireCoherenceTest` (7 tests ; 20 000 cas pour la saisie, 20 000 pour la clôture, graines fixes) :
+saisie identique au menu (`MajRapideReserve.calculer`), total inchangé, jamais de stock négatif, écart = comptée −
+déduite ; clôture : rayon après + réserve après = total + écart réserve + écart rayon ; vente, recomptage, refus ;
+libellé ; liste des écarts avec écart de réserve ; rapport ; échappement du produit dans le refus.
+`MajReserveLigneDetailTest` (2 × 4 000 cas) : valeurs de la MAJ seulement avec un des deux droits ; après clôture, la
+ligne affiche les valeurs appliquées. Mutations essayées (réserve comptée ignorée, rayon final = compté, signe de la
+réserve inversé) : toutes détectées.
+
+## Bilan avant / après
+Avant la clôture : aucun stock, mouvement ni MAJ rapide. Après : stocks exacts des 9 produits, 9 mouvements de réserve
+exactement (6 `MAJ_RAPIDE`, 3 `AJUSTEMENT`), 1 MAJ et 6 lignes, 9 historiques, version JPA du stock avancée ; chaîne
+réserve après MAJ = réserve avant ajustement. Retrait : stocks, version, date du dernier inventaire et type 1 remis à
+l'identique (seule `dt_UPDATED` du stock ne peut pas l'être : un déclencheur de la base la force à `NOW()`).
+
+## Cas variés
+Vers le rayon + réserve comptée (−3) ; vers la réserve ; réserve comptée seule (+1) ; trois modifications (la
+dernière fait foi) ; vente pendant l'inventaire ; MAJ retirée puis recomptage ; Échap puis MAJ puis quantité corrigée
+(écart rayon −1) ; produit sans réserve ; refus 422 ; réponse lente du serveur ; MAJ enregistrée par un autre poste
+pendant l'attente de la clôture ; ancienne clôture JSP ; consultation et refus 409.
+
+## Échec d'abord
+- Ancien écran (`66ddec54b`) : pas de colonne de rappel ni de bouton (2 échecs).
+- Défauts trouvés par le test lui-même et corrigés : curseur repris par la ligne pendant la frappe dans la bulle ;
+  crayon poussé hors de la cellule par un libellé long ; retrait de la MAJ refusé par Hibernate (paramètre 3 lié sans
+  exister dans la requête : la MAJ n'était jamais retirée).
+
+## Contre-vérification Codex (`docs/notices/codex-maj-reserve-1312/`)
+Avis : défavorable en l'état. Reconfirmation point par point :
+
+| Point de Codex | Reconfirmation | Test | Suite |
+|---|---|---|---|
+| Clôture : lecture avant le verrou, instantané périmé | Confirmé (`em.find` avant `FOR UPDATE`, REPEATABLE READ) | Cas I (autre poste tient le verrou et écrit la MAJ) : échoue sur un WAR d'essai sans le correctif (I ignoré, 14/52) | Corrigé : verrou avant toute lecture ordinaire |
+| Version JPA du stock non avancée | Confirmé (introduit ; `STOCK_RAYON` existant ne l'avance pas non plus : préexistant, laissé) | Version A, B, I : [0,0,0] sans le correctif | Corrigé dans la MAJ appliquée |
+| Ancienne clôture JSP perd les MAJ | Confirmé (aucun écran ne l'appelle, mais elle répond) | Clôture JSP : acceptée par l'ancien code | Corrigé : refus si une ligne porte une MAJ |
+| Produit non échappé dans le refus (HTML) | Confirmé | `produitEchappeDansLeMessageDeRefus` | Corrigé |
+| Valeurs de la MAJ exposées sans droit | Confirmé | `MajReserveLigneDetailTest` | Corrigé (droit du stock ou de la MAJ) ; PDF avec le droit du stock seul : voulu |
+| Libellé après clôture ≠ rapport | Confirmé | E en consultation | Corrigé (valeurs appliquées) |
+| Réponse tardive écrase la saisie | Confirmé | Réponse lente de 900 ms : saisie écrasée par l'ancien code | Corrigé |
+| Vente + recomptage sur la même ligne | Comportement voulu : comme aujourd'hui, un écart remplace le rayon par le compté | — | Non modifié |
+| Rayon intermédiaire négatif avec recomptage | Choix : le compté fait foi ; la trace dit l'état machine | — | Non modifié, signalé |
+| Actualisation / versement après la clôture | Course préexistante (contrôle puis écriture) | — | Non modifié, suivi à part |
+| Deux postes sur la même bulle | Dernier enregistrement gagne | — | Non modifié, limite |
+| MAJ du menu pendant l'inventaire sur le même produit | Bulle : rayon de départ et réserve actuelle | — | Limite : faire la MAJ par la bulle seulement |
+| Ordre d'affichage transfert / ajustement à la même seconde | Historique trié sur la seconde | — | Mineur, signalé ; le récapitulatif ne cite pas les écarts de réserve (liste imprimée : oui) |
+
+## Limites connues
+- `ecarts/nombre` ne compte pas les lignes qui n'ont qu'un écart de réserve.
+- Les anciennes JSP de saisie peuvent réécrire le stock de départ (`InventaireManager.java:237`).
+- Le comptage n'est pas remis au rayon après MAJ quand seule la réserve comptée change.
+- Pas de MAJ sur un inventaire de la réserve : la réserve s'y compte directement.
+- Test d'impression filtrée : jeu d'essai insuffisant sur `plaque` (un seul produit « Default » à CIP de 7 chiffres),
+  sans lien avec ce travail.
+- Le 13/12 entre 16 h 33 et 16 h 36, domain7 a été redéployé sous le verrou global (mesure de pic) : signalé.
+
+## Seconde relecture Codex (`RETOUR_CODEX_2.md`, sur `d65b031a5`) : défavorable, reconfirmation
+
+| Point de Codex | Reconfirmation | Test (échec sur `d65b031a5`) | Suite |
+|---|---|---|---|
+| 1 verrou avant lecture, 2 version, 4 échappement, 6 valeurs appliquées | Justes | — | Rien à faire |
+| 3 Clôture JSP : contrôle et procédure sans verrou commun ; texte de succès renvoyé | Confirmé | Clôture JSP pendant qu'un autre poste tient le verrou et enregistre une MAJ : l'ancien chemin lance la procédure (`success: 1`) | Corrigé : contrôle et procédure dans une transaction ouverte par le verrou de l'inventaire (la procédure valide à la fin) ; réponse `success: 0` avec le motif |
+| 7 Réponse lente : `dejaSaisi` bloquait aussi la valeur enregistrée de l'autre champ (perte de la réserve comptée) | Confirmé (introduit par la 1re correction) | Rayon seul modifié puis Entrée : réserve comptée envoyée vide ; et l'inverse : transfert remis à 0 | Corrigé : reprise champ par champ |
+| Actualiser le stock / versement pendant la clôture (course préexistante, jugée bloquante) | Confirmé | « Actualiser le stock » réécrit le départ d'une ligne en cours de clôture ; versement écrit 99 | Corrigé : état relu sous le verrou de l'inventaire dans la même transaction ; 409 et message clair |
+| 5 Départ (`int_TAUX_MARQUE`) visible sans droit | Préexistant : le départ part vers tous depuis toujours, l'écran en a besoin pour l'écart ; la MAJ n'expose rien de plus | — | Non modifié, signalé |
+| Délai fixe de 800 ms du cas I | Le cas a échoué sur le WAR d'essai sans correction et passe avec : il prouve | — | Gardé |
+
+Test d'écran : 48 contrôles. Les cinq nouveaux échouent sur `d65b031a5` et passent avec les corrections.
+
+## Annulation d'une MAJ venue d'un inventaire (consigne du 13/12 : jamais permise)
+Avant la clôture, aucune MAJ rapide n'existe : seule la saisie de la bulle, modifiable jusqu'à la clôture. Après la
+clôture, la MAJ « Inventaire X » ne peut pas être annulée : bouton grisé et refus serveur, contrôlés par le test.
+
+## Troisième relecture Codex (`RETOUR_CODEX_3.md`, sur `d3abb6e07`) : défavorable, reconfirmation
+- Actualisation, versement, bulle à réponse lente : jugés justes.
+- **Bloquant, confirmé** : clôture JSP dont le verrou n'est pas obtenu dans le délai (50 s) : l'exception rendait 0
+  et la page annonçait « Clôture effectuée avec succès ». Test : un autre poste garde le verrou 56 s ; échoue sur
+  `d3abb6e07` (`success: 1`), passe après correction (`isEchecCloture()`, `success: 0` et motif).
+- **Synchronisation des tests, confirmé** : l'autre poste annonce « verrou pris » (client mariadb `--unbuffered`, sinon
+  l'annonce n'arrivait qu'à la fin) ; chaque cas vérifie en base (`INNODB_TRX`, `LOCK WAIT`) que la requête de
+  l'application a réellement attendu, et le code de sortie de l'autre poste.
+- **Défaut du poste trouvé en chemin** : le client `mariadb.exe` 10.6.18 de Windows perd parfois toute sa sortie
+  (code 0, rien sur stderr) : 11 lectures vides sur 400, aucune sur 1 200 avec `--unbuffered`. Faux échecs possibles
+  dans tous les tests d'écran qui lisent la base par ce client (`outils/poste.js`). Corrigé dans ce test seulement.
+
+Test d'écran : 53 contrôles, trois passages de suite au vert ; série inventaire et menu MAJ rapides au vert.
+
+## Quatrième relecture Codex (`RETOUR_CODEX_4.md`, sur `3d2fb7940`) : FAVORABLE
+- Clôture JSP en échec : juste. `--unbuffered` : juste. Aucun nouveau défaut bloquant.
+- Suites non bloquantes (reconfirmées, robustesse des tests seulement) : rattacher l'attente constatée au verrou du
+  client du scénario (aujourd'hui toute transaction en `LOCK WAIT` compte ; seul domain7 se connecte à `plaque`) ;
+  faire échouer `tenirVerrou` si le client quitte avant « VERROU_PRIS » ; ajouter le cas JSP réussi à zéro article.

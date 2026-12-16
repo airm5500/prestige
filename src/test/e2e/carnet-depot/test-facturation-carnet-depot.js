@@ -11,7 +11,8 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', s], { encoding: 'utf8' });
-const MARQUE = 'E2ECD';
+const NETTOYAGE = require('./nettoyage-carnet-depot');
+const MARQUE = NETTOYAGE.MARQUE;
 
 /* Deux tiers payants : A est un carnet depot, B un tiers payant ordinaire. Chacun recoit des
    factures ET des bons non factures, pour que chaque ecran puisse etre pris en defaut s'il
@@ -21,13 +22,8 @@ const ORDINAIRE = MARQUE + '-TP-NORMAL';
 const NB_FACTURES_DEPOT = 3;
 
 function nettoyer() {
-  exec("DELETE FROM t_facture_detail WHERE lg_FACTURE_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
+  /* Identifiants exacts, casse respectee : voir nettoyage-carnet-depot.js. */
+  NETTOYAGE.requetesNettoyage().forEach(r => exec(r));
 }
 
 function clonerTiersPayant(id, nom, estDepot) {
@@ -122,27 +118,30 @@ function semer() {
 }
 
 (async () => {
-  semer();
-  const b = await ENV_E2E.lancer(chromium);
-  const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
-  const err = []; p.on('pageerror', e => err.push(String(e.message)));
-  await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
-  await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
-  await p.waitForURL('**/general/**', { timeout: 30000 });
-  await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 60000 });
-  await p.waitForTimeout(3000);
-
-  const appel = (url) => p.evaluate(async (u) => {
-    const r = await fetch(u);
-    const t = await r.text();
-    let json = null; try { json = JSON.parse(t); } catch (e) { }
-    return { status: r.status, json: json, texte: t.slice(0, 300) };
-  }, url);
-
-  const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-
+  /* Semis, navigateur et connexion DANS le try : un echec ici laissait les donnees du test en
+     base (constate le 15/12 : 5 factures, 2 tiers payants, 2 ventes). */
+  let b = null;
   try {
+    semer();
+    b = await ENV_E2E.lancer(chromium);
+    const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
+    const err = []; p.on('pageerror', e => err.push(String(e.message)));
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+    await p.waitForURL('**/general/**', { timeout: 30000 });
+    await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 60000 });
+    await p.waitForTimeout(3000);
+
+    const appel = (url) => p.evaluate(async (u) => {
+      const r = await fetch(u);
+      const t = await r.text();
+      let json = null; try { json = JSON.parse(t); } catch (e) { }
+      return { status: r.status, json: json, texte: t.slice(0, 300) };
+    }, url);
+
+    const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const demain = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
     // ---- Scenario A : la liste NORMALE ignore les carnets depot
     const normales = await appel('../api/v1/facturation/summary/provisoires?start=0&limit=500');
     const idsNormaux = ((normales.json && normales.json.data) || []).map(f => f.lgFACTUREID);
@@ -339,9 +338,16 @@ function semer() {
        JSON.stringify(creation.magasins));
 
     ok('aucune erreur JavaScript', err.length === 0, err.slice(0, 3).join(' | '));
+  } catch (e) {
+    ok('le test va jusqu au bout sans exception', false, String(e && e.message || e));
   } finally {
-    await b.close();
+    /* Le nettoyage ne depend pas de la fermeture du navigateur. */
+    try { if (b) { await b.close(); } } catch (e) { console.log('fermeture du navigateur : ' + e.message); }
     nettoyer();
+    /* Bilan : plus aucune donnee du test (prefixe exact, casse respectee). */
+    const restes = NETTOYAGE.TABLES.map(t => t.table + '=' + q('SELECT COUNT(*) FROM ' + t.table
+      + ' WHERE ' + t.cle + " LIKE BINARY '" + MARQUE + "-%'")).filter(s => !/=0$/.test(s));
+    ok('nettoyage : aucune donnee du test ne reste', restes.length === 0, restes.join(','));
   }
   const total = res.length, passes = res.filter(r => r.c).length;
   console.log('\n===== ' + passes + '/' + total + ' PASS =====');

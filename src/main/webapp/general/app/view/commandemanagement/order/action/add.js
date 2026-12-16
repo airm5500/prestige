@@ -118,6 +118,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
             }
         });
         let store = Ext.create('testextjs.store.Search');
+        /* retours du 14/12 : recherche d'article par « contient » dans la saisie de commande */
+        store.getProxy().setExtraParam('mode', 'contient');
         let store_type = new Ext.data.Store({
             fields: ['str_TYPE_TRANSACTION', 'str_desc'],
             data: [
@@ -1782,8 +1784,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 success: function (response) {
                     let reponse = Ext.JSON.decode(response.responseText, true) || {};
                     if (reponse.success) {
+                        /* plan du 15/12, point 3 : plus de message de reussite (« Code EAN mis a jour ») */
                         win.close();
-                        Ext.Msg.alert('Code EAN', reponse.message || 'Code EAN mis a jour.');
                     } else {
                         /* Le code appartient a un autre article : on garde la fenetre ouverte et on
                          * represente la saisie, ENTIEREMENT SELECTIONNEE. Le focus seul obligeait a
@@ -1851,7 +1853,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                                     champ.setValue(lu.codeEan);
                                                     champ.focus(true, 50);
                                                     Ext.defer(function () {
-                                                        champ.selectText();
+                                                        /* plan du 15/12, point 3 : saisie deja validee (scan rapide),
+                                                         * la fenetre est fermee et le champ detruit */
+                                                        if (!champ.isDestroyed && champ.inputEl) {
+                                                            champ.selectText();
+                                                        }
                                                     }, 80);
                                                 },
                                                 failure: function () {
@@ -1931,7 +1937,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                             },
                             failure: function (response) {
                                 testextjs.app.getController('App').StopWaitingProcess();
-                                Ext.MessageBox.alert('Error Message', response.responseText);
+                                /* plan du 15/12, point 3 : le pourquoi, lisible */
+                                Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
+                                grid.getStore().reload();
+                                /* contre-verification de Codex : montants recalcules aussi apres un refus */
+                                ecranCommande().getCommandeAmount(ecranCommande().getNameintern());
                             }
                         });
 
@@ -2235,6 +2245,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
     proposerCreationScan: function (saisie, r, qte) {
         const me = this, i = r.infos;
         me.scanACreer = saisie;
+        me.brancherSemblablesScan();
         me.etatScan(Ext.String.htmlEncode(r.message), '#b9770e');
         Ext.getCmp('scanCreationTitre').update('<b>Produit inconnu</b> — informations lues sur l\'étiquette'
                 + (i.gro ? ' (' + Ext.String.htmlEncode(i.gro) + ')' : '') + (i.lot ? ', lot ' + Ext.String.htmlEncode(i.lot) : '')
@@ -2271,10 +2282,32 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
         });
         Ext.getCmp('scanCreation').show();
         Ext.getCmp(i.nom ? 'scanPaf' : 'scanNom').focus(true, 100);
+        me.semblablesScan.verifier();
+    },
+
+    /**
+     * Retours du 14/12 : la fiche d'un produit inconnu scanne est comparee a l'existant comme en creation rapide
+     * (meme appel serveur : fiches actives et desactivees au nom semblable, au CIP semblable ou au meme CIP). La liste
+     * s'affiche sous le formulaire ; s'il y en a une, le bouton demande « Créer quand même ? » et le second clic cree.
+     * Toute modification d'un champ remet le bouton a son texte d'origine. Aucune fenetre surgissante.
+     */
+    brancherSemblablesScan: function () {
+        const me = this, g = function (id) {
+            return Ext.getCmp(id);
+        };
+        if (!me.semblablesScan) {
+            me.semblablesScan = PrestigeArticleSemblable.brancher({cip: g('scanCip'), nom: g('scanNom'), zone: g('scanCreationEtat'),
+                libelleBouton: 'Créer la fiche et ajouter',
+                autres: ['scanEan', 'scanPv', 'scanPaf', 'scanFamille', 'scanEmplacement', 'scanTva', 'scanQte'].map(g)});
+        }
+        me.semblablesScan.reinitialiser();
     },
 
     fermerCreationScan: function () {
         this.scanACreer = null;
+        if (this.semblablesScan) {
+            this.semblablesScan.reinitialiser();
+        }
         Ext.getCmp('scanCreation').hide();
         this.etatScan('');
         this.viderSaisieScan();
@@ -2299,6 +2332,17 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
         }
         if (!Ext.getCmp('lgGROSSISTEID').getValue()) {
             etat('Choisissez d\'abord le grossiste de la commande.');
+            return;
+        }
+        /* retours du 14/12 : produit semblable (actif ou desactive) : « Créer quand même ? » dans le bouton. Saisie
+           valide : l'ancien message d'erreur s'efface (la liste des semblables est reaffichee par le controle) */
+        Ext.getCmp('scanCreationEtat').update('');
+        if (me.semblablesScan && !me.semblablesScan.avantEnregistrer(Ext.getCmp('scanCreer'), function () {
+            /* reprise apres la recherche : rien si le formulaire a ete ferme (« Annuler ») entre-temps */
+            if (me.scanACreer && Ext.getCmp('scanCreation').isVisible()) {
+                me.creerProduitScanne();
+            }
+        })) {
             return;
         }
         Ext.getCmp('scanCreer').disable();

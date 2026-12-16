@@ -32,6 +32,20 @@ import util.Constant;
  */
 public class user extends bllBase {
 
+    /**
+     * Retour du 15/12 : ces anciennes pages (webservices/sm_user/utilisateur et myaccount) restent appelables
+     * directement ; elles suivent la longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN), comme les routes REST. Vrai
+     * si le mot de passe est trop court (message d'erreur pose, rien n'est ecrit).
+     */
+    private boolean refusLongueur(String motDePasse) {
+        int longueur = rest.service.impl.LongueurMotDePasse.lire(this.getOdataManager().getEm());
+        if (rest.service.impl.LongueurMotDePasse.tropCourt(motDePasse, longueur) || motDePasse.trim().isEmpty()) {
+            this.buildErrorTraceMessage(rest.service.impl.LongueurMotDePasse.message(longueur));
+            return true;
+        }
+        return false;
+    }
+
     public user(dataManager OdataManager) {
         this.setOdataManager(OdataManager);
         this.checkDatamanager();
@@ -41,6 +55,9 @@ public class user extends bllBase {
             String str_LAST_NAME, String lg_ROLE_ID, String lg_Language_ID, String str_LIEU_TRAVAIL, String str_TYPE) {
         TEmplacement OTEmplacement = null;
         try {
+            if (refusLongueur(str_PASSWORD)) {
+                return;
+            }
 
             TUser OTUser = new TUser();
 
@@ -61,12 +78,8 @@ public class user extends bllBase {
             // str_IDS
             OTUser.setStrIDS(str_IDS);
 
-            // str_PASSWORD
-            String Str_Password_MD5 = Md5.encode(str_PASSWORD);
-
-            new logger().OCategory.info("Str_Password_MD5  depuis bll   " + Str_Password_MD5);
-
-            OTUser.setStrPASSWORD(Str_Password_MD5);
+            // str_PASSWORD : jamais journalise, ni en clair ni son empreinte (contre-verification de Codex, 15/12)
+            OTUser.setStrPASSWORD(Md5.encode(str_PASSWORD));
             // str_FIRST_NAME
             OTUser.setStrFIRSTNAME(str_FIRST_NAME);
             // str_LAST_NAME
@@ -174,12 +187,13 @@ public class user extends bllBase {
 
     public void updatePassword(String lg_USER_ID, String str_PASSWORD) {
         try {
+            if (refusLongueur(str_PASSWORD)) {
+                return;
+            }
             TUser OTUser = this.getUserById(lg_USER_ID);
 
-            // str_PASSWORD
-            String Str_Password_MD5 = Md5.encode(str_PASSWORD);
-            new logger().OCategory.info("Str_Password_MD5  depuis bll   " + Str_Password_MD5);
-            OTUser.setStrPASSWORD(Str_Password_MD5);
+            // str_PASSWORD : jamais journalise, ni en clair ni son empreinte (contre-verification de Codex, 15/12)
+            OTUser.setStrPASSWORD(Md5.encode(str_PASSWORD));
             this.persiste(OTUser);
             this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
         } catch (Exception e) {
@@ -263,6 +277,9 @@ public class user extends bllBase {
         boolean result = false;
         TUser OTUser = null;
         try {
+            if (str_PASSWORD != null && !str_PASSWORD.isEmpty() && refusLongueur(str_PASSWORD)) {
+                return false;
+            }
             OTUser = this.getUserById(lg_USER_ID);
             OTUser.setStrFIRSTNAME(str_FIRST_NAME);
             OTUser.setStrLASTNAME(str_LAST_NAME);

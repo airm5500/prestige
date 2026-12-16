@@ -430,6 +430,27 @@ public class ParametreRessource {
             if (refus != null) {
                 return refus;
             }
+            /* retour du 15/12 : longueur minimale des mots de passe, entier borne (rien n'est enregistre sinon) */
+            /* contre-verification de Codex : la base compare les cles sans la casse */
+            if (rest.service.impl.LongueurMotDePasse.CLE.equalsIgnoreCase(StringUtils.trim(key))) {
+                String refusLongueur = rest.service.impl.LongueurMotDePasse.refusParametre(value);
+                if (refusLongueur != null) {
+                    return Response.ok()
+                            .entity(new JSONObject().put("success", false).put("errors", refusLongueur).toString())
+                            .build();
+                }
+                value = value.trim();
+            }
+            /* 15/12 : duree des toasts (messages entre collegues, taches), entier de 0 a 600 secondes */
+            if (rest.service.impl.messages.MessagesInternes.CLE_DUREE.equalsIgnoreCase(StringUtils.trim(key))) {
+                String refusDuree = rest.service.impl.messages.MessagesInternes.refusDuree(value);
+                if (refusDuree != null) {
+                    return Response.ok()
+                            .entity(new JSONObject().put("success", false).put("errors", refusDuree).toString())
+                            .build();
+                }
+                value = value.trim();
+            }
             String ancienneValeur = avant == null ? null : avant.getStrVALUE();
             if (util.ParametresSecrets.estSecret(key) && util.ParametresSecrets.MASQUE.equals(value)) {
                 value = ancienneValeur; // valeur masquee renvoyee par l'ecran : le secret ne change pas

@@ -161,103 +161,103 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
 
         this.callParent();
     },
+    /*
+     * Plan du 15/12, point 2 : le resultat s'affiche a cote du bouton, sans fenetre, et l'ecran reste ouvert. Avant :
+     * aucun message apres un changement reussi (retour direct a l'accueil) et, pour un mot de passe de moins de
+     * 8 caracteres, une boite d'erreur VIDE (comparaison du texte au nombre 8) : rien n'etait enregistre, sans le dire.
+     * Le mot de passe n'est jamais affiche ni trace.
+     */
     buttons: [
+        {xtype: 'component', itemId: 'compteResultat', flex: 1, html: ''},
         {
             text: 'Enregistrer',
             id: 'btn_savemyaccountID',
             name: 'btn_savemyaccount',
-            /*disabled: true,
-             formBind: true,*/
             handler: function () {
                 Me.onbtnsave();
             }
 
         }],
+
+    resultatCompte: function (ok, texte) {
+        const r = this.down('#compteResultat');
+        if (r && !r.isDestroyed) {
+            r.update('<span class="mdp-resultat" data-ok="' + (ok ? 1 : 0) + '" style="font-weight:600;color:' + (ok ? '#17987e' : '#c0392b') + '">'
+                    + Ext.String.htmlEncode(texte) + '</span>');
+        }
+    },
+
     onbtnsave: function () {
-
-        let pass1 = Ext.getCmp('str_password').getValue();
-        let pass2 = Ext.getCmp('str_password_conf').getValue();
-        let str_FIRST_NAME = Ext.getCmp('str_first_name').getValue();
-        let str_LAST_NAME = Ext.getCmp('str_last_name').getValue();
-        let lg_USER_ID = Ext.getCmp('lg_user_id').getValue();
-        let message = "";
-      
-        if (pass1 !== null && pass1 !== "") {
-            const nbCaractere = pass1.length;
-            if (pass1 === pass2 && (nbCaractere > 8 || nbCaractere === 8)) {
-                Ext.Ajax.request({
-                    method: 'POST',
-                    url: '../api/v1/user/account',
-                    headers: {'Content-Type': 'application/json'},
-                    params: Ext.JSON.encode({
-                        strLASTNAME: str_LAST_NAME,
-                        strFIRSTNAME: str_FIRST_NAME,
-                        strPASSWORD: pass1,
-                        lgUSERID: lg_USER_ID
-                    }),
-                    success: function (response) {
-                
-                        testextjs.app.getController('App').onLoadNewComponent(xtypeload, "", "");
-
-                    },
-                    failure: function (response) {
-
-                        /// const object = Ext.JSON.decode(response.responseText, false);
-                        console.log("Bug " + response.responseText);
-
-                        Ext.MessageBox.show({
-                            title: 'Message d\'erreur',
-                            width: 320,
-                            msg: response.responseText,
-                            buttons: Ext.MessageBox.OK,
-                            icon: Ext.MessageBox.ERROR
-                        });
-
-                    }
-                });
-            } else {
-                if (pass1 < 8) {
-                    message = "Le mot de passe doit avoir au minimum 8 caracteres";
-                }
-
-                if (pass1 !== pass2) {
-                    message = "Mot de passe differents";
-                }
-                Ext.MessageBox.show({
-                    title: 'Message d\'erreur',
-                    width: 320,
-                    msg: message,
-                    buttons: Ext.MessageBox.OK,
-                    icon: Ext.MessageBox.WARNING
-                });
-            }
-        } else {
-            Ext.Ajax.request({
-                method: 'POST',
-                url: '../api/v1/user/account',
-                headers: {'Content-Type': 'application/json'},
-                params: Ext.JSON.encode({
-                    strLASTNAME: str_LAST_NAME,
-                    strFIRSTNAME: str_FIRST_NAME,
-                    lgUSERID: lg_USER_ID
-                }),
-                success: function (response) {
-                    testextjs.app.getController('App').onLoadNewComponent(xtypeload, "", "");
-
-                },
-                failure: function (response) {
-                    Ext.MessageBox.show({
-                        title: 'Message d\'erreur',
-                        width: 320,
-                        msg: response.responseText,
-                        buttons: Ext.MessageBox.OK,
-                        icon: Ext.MessageBox.ERROR
-                    });
-
-
+        const me = this;
+        /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN), relue avant la verification */
+        const champMdp0 = me.down('[name=str_PASSWORD]');
+        if (window.PrestigeMotDePasse && !me.regleLue && champMdp0 && (champMdp0.getValue() || '') !== '') {
+            return PrestigeMotDePasse.charger(function () {
+                me.regleLue = true;
+                try {
+                    me.onbtnsave();
+                } finally {
+                    me.regleLue = false;
                 }
             });
         }
+        const longueurMin = window.PrestigeMotDePasse ? PrestigeMotDePasse.longueur() : 8;
+        /* champs lus dans CET ecran (des identifiants comme str_first_name existent aussi dans l'ecran Officine) */
+        const champ = (nom) => me.down('[name=' + nom + ']');
+        const champMdp = champ('str_PASSWORD'), champConf = champ('str_PASSWORD_CONF');
+        const pass1 = champMdp.getValue() || '', pass2 = champConf.getValue() || '';
+        const bouton = me.down('button[name=btn_savemyaccount]');
+        if (pass1 !== '' || pass2 !== '') {
+            /* contre-verification de Codex : des espaces seuls passaient, puis la connexion les refusait toujours */
+            if (pass1.trim() === '') {
+                return me.resultatCompte(false, 'Le mot de passe ne peut pas être fait seulement d\'espaces : rien n\'est enregistré.');
+            }
+            if (pass1.length < longueurMin) {
+                return me.resultatCompte(false, 'Le mot de passe doit compter au moins ' + longueurMin + ' caractères : rien n\'est enregistré.');
+            }
+            if (pass1 !== pass2) {
+                return me.resultatCompte(false, 'Les deux mots de passe sont différents : rien n\'est enregistré.');
+            }
+        }
+        const corps = {
+            strLASTNAME: champ('str_LAST_NAME').getValue(),
+            strFIRSTNAME: champ('str_FIRST_NAME').getValue(),
+            lgUSERID: champ('lg_USER_ID').getValue()
+        };
+        if (pass1 !== '') {
+            corps.strPASSWORD = pass1;
+        }
+        me.resultatCompte(true, '');
+        bouton.disable();
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/user/account',
+            headers: {'Content-Type': 'application/json'},
+            params: Ext.JSON.encode(corps),
+            success: function (response) {
+                bouton.enable();
+                const d = Ext.JSON.decode(response.responseText || '{}', true) || {};
+                if (d.success === false) {
+                    return me.resultatCompte(false, d.msg || 'Enregistrement refusé.');
+                }
+                /* contre-verification de Codex : seule la confirmation du serveur vaut reussite (une page de connexion
+                   apres expiration, ou une reponse vide, arrive aussi en 200) */
+                if (d.success !== true) {
+                    return me.resultatCompte(false, 'Enregistrement non confirmé par le serveur : reconnectez-vous puis réessayez.');
+                }
+                champMdp.setRawValue('');
+                champConf.setRawValue('');
+                champMdp.clearInvalid();
+                champConf.clearInvalid();
+                me.resultatCompte(true, pass1 !== '' ? 'Mot de passe modifié : il servira à la prochaine connexion.'
+                        : 'Informations enregistrées.');
+            },
+            failure: function (response) {
+                bouton.enable();
+                const d = Ext.JSON.decode(response.responseText || '{}', true) || {};
+                me.resultatCompte(false, 'Enregistrement impossible' + (d.msg ? ' : ' + d.msg : (response.status ? ' (erreur ' + response.status + ')' : ' : le serveur ne répond pas')) + '.');
+            }
+        });
     },
 
     /*

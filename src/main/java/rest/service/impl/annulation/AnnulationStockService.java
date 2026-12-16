@@ -256,6 +256,16 @@ public class AnnulationStockService {
         if (ajustement == null) {
             return refus("INTROUVABLE", "Ajustement introuvable : actualisez la liste.");
         }
+        /*
+         * Plan du 14/12, point 2 (seconde contre-verification Codex, prouve par test-reserve-mise-en-place-1312, etape
+         * 7 bis) : l'ajustement d'une MAJ rapide de la reserve ne s'annule que par l'ecran des MAJ rapides, qui retire
+         * aussi les quantites ajoutees aux reserves des fiches principales. Annule ici, il rendait le stock aux fiches
+         * R sans le retirer des reserves : stock double.
+         */
+        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(ajustement.getStrTYPE())) {
+            return refus("MAJ_RAPIDE", "Cet ajustement vient d'une MAJ rapide de la réserve : annulez-la depuis l'écran"
+                    + " des MAJ rapides (les réserves des fiches principales seront reprises). Rien n'a été modifié.");
+        }
         Object origine = em
                 .createNativeQuery("SELECT lg_AJUSTEMENT_ORIGINE_ID FROM t_ajustement WHERE lg_AJUSTEMENT_ID = ?1")
                 .setParameter(1, ajustementId).getSingleResult();

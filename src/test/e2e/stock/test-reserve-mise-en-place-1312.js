@@ -72,6 +72,8 @@ const LOGIN = ENV_E2E.LOGIN;
 const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + LOGIN + "'");
 const droitMaj = privilegeEssai(q, exec, LOGIN, 'P_RESERVE_MAJ_RAPIDE');
 const droitAnnuler = privilegeEssai(q, exec, LOGIN, 'P_RESERVE_MAJ_RAPIDE_ANNULER');
+/* plan du 14/12, point 2, contre-verification Codex : droit d'annuler un ajustement depuis le menu Ajustements */
+const droitAnnulerAjt = privilegeEssai(q, exec, LOGIN, 'P_ANNULER_AJUSTEMENT');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const lignesQ = (sql) => q(sql).split('\n').filter(Boolean).map((l) => l.replace(/\r/g, '').split('\t'));
 
@@ -127,6 +129,12 @@ const mvtReserve = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, str_TYPE,
 /* ajustements : famille|quantite|avant|apres */
 const ajustements = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, int_NUMBER, int_NUMBER_CURRENT_STOCK, int_NUMBER_AFTER_STOCK)`
   + ` FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS}) ORDER BY lg_FAMILLE_ID, dt_CREATED, int_NUMBER`).map((l) => l[0]);
+/* plan du 14/12, point 2 : ajustements des lignes d'une mise en place (validation : quantites negatives ; annulation :
+   positives) : nombre d'ajustements|type|nombre de lignes|o si c'est celui note sur la MAJ */
+const ajustementsMep = (id, annulation) => q(`SELECT CONCAT_WS('|', COUNT(DISTINCT a.lg_AJUSTEMENT_ID), IFNULL(MIN(a.str_TYPE), '-'), COUNT(*),`
+  + ` IF(MIN(a.lg_AJUSTEMENT_ID) = MAX(a.lg_AJUSTEMENT_ID) AND MIN(a.lg_AJUSTEMENT_ID) = (SELECT ${annulation ? 'lg_AJUSTEMENT_ANNULATION_ID' : 'lg_AJUSTEMENT_ID'}`
+  + ` FROM maj_rapide_reserve WHERE id = ${Number(id) || 0}), 'o', 'n')) FROM t_ajustement_detail d JOIN t_ajustement a ON a.lg_AJUSTEMENT_ID = d.lg_AJUSTEMENT_ID`
+  + ` WHERE d.lg_FAMILLE_ID IN (${IDS}) AND d.int_NUMBER ${annulation ? '>' : '<'} 0`);
 /* mouvements generaux : famille|type|qte|debut|fin|utilisateur */
 const hmvt = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, typeMvt, qteMvt, qteDebut, qteFinale, lg_USER_ID)`
   + ` FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS}) ORDER BY lg_FAMILLE_ID, createdAt, qteMvt`).map((l) => l[0]);
@@ -137,7 +145,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
 (async () => {
   retirer();
   droitMaj.remettre(); droitMaj.reprendre(); droitAnnuler.remettre(); droitAnnuler.reprendre();
-  droitMaj.accorder(); droitAnnuler.accorder();
+  droitAnnulerAjt.remettre(); droitAnnulerAjt.reprendre();
+  droitMaj.accorder(); droitAnnuler.accorder(); droitAnnulerAjt.accorder();
   const modele = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
   PR.forEach((x) => creerProduit(modele, IDP(x.k), 'ZZMEP' + x.k, 'ZZAUDIT MEP ' + x.k, x.rayon, x.reserve, x.actif));
@@ -338,6 +347,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresRayon
       && q(`SELECT COUNT(*) FROM t_ajustement_detail WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresAjust);
 
+    /* plan du 14/12, point 2 : UN ajustement pour la mise en place (type MAJ rapide, noté sur la MAJ), qui porte ses lignes */
+    ok('5. Un seul ajustement pour la mise en place (type MAJ_RAPIDE, noté sur la MAJ), qui porte les 3 lignes des fiches R', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|3|o', ajustementsMep(mep, false));
     /* ---- 6. ligne refusee revue puis validee ---- */
     const l6 = await ligneDe(IDR(3));
     ok('6. La fiche refusée reprend le stock actuel (2) ; sa confirmation est à refaire', l6 && l6.c.sourceVu === '2' && q(`SELECT bool_CONFIRME FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND lg_FAMILLE_SOURCE_ID = '${IDR(3)}'`) === '0', JSON.stringify(l6 && l6.c));
@@ -373,6 +384,29 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('7. Rapport Excel = base, ligne par ligne (fiche R, principal, quantité reprise, réserve avant / après, total, statut)',
       rap.length === 4 && JSON.stringify(rap) === JSON.stringify(baseRap), JSON.stringify(rap) + ' / ' + JSON.stringify(baseRap));
 
+    /* contre-verification Codex (seconde relecture) : annulation de l'ajustement de la mise en place par le service du
+       bouton « Annuler cet ajustement » du menu Ajustements, avec le droit et un motif valable. Attendu : refus propre a
+       la MAJ rapide (code MAJ_RAPIDE), aucun stock ni ajustement modifie. */
+    const annulerParMenu = async () => {
+      const ajtMep = q(`SELECT lg_AJUSTEMENT_ID FROM maj_rapide_reserve WHERE id = ${mep}`);
+      const motif = q("SELECT id FROM t_motif_annulation_stock WHERE statut = 'enable' AND IFNULL(texte_libre, 0) = 0 ORDER BY id LIMIT 1");
+      const etatsAv = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
+      const nbAjt = q(`SELECT COUNT(*) FROM t_ajustement`);
+      const rep = await p.evaluate(async ([id, m]) => { const x = await fetch('../api/v1/annulation-stock/ajustement/' + encodeURIComponent(id),
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m, commentaire: 'essai' }) });
+        const t = await x.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* rien */ }
+        return { st: x.status, success: j.success, code: j.code || j.codeError || null, msg: String(j.msg || t).slice(0, 160) }; }, [ajtMep, motif]);
+      const bouges = TOUS.filter((id) => etat(id) !== etatsAv[id]);
+      return { ok: !!ajtMep && !!motif && rep.success === false && rep.code === 'MAJ_RAPIDE' && bouges.length === 0 && q(`SELECT COUNT(*) FROM t_ajustement`) === nbAjt,
+        detail: JSON.stringify({ ajtMep, motif, rep, bouges }) };
+    };
+
+    /* ---- 7 bis. fiches R encore actives (avant leur desactivation) ---- */
+    {
+      const r7 = await annulerParMenu();
+      ok('7 bis. Menu Ajustements, fiches R encore actives : l\'ajustement de la mise en place ne s\'annule pas (refus propre à la MAJ rapide, rien ne bouge)', r7.ok, r7.detail);
+    }
+
     /* ---- 8. desactivation, terminer ---- */
     /* 8a. R3 a encore 5 boites dans un autre magasin : sa desactivation est refusee, les 3 autres passent */
     const txtDes = await texteBouton('#mpDesactiver');
@@ -406,7 +440,14 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     await pause(300);
     await V.cliquer(p, M + ' #mpTerminer');
     await pause(1500);
+    ok('8. Toujours un seul ajustement pour la mise en place : la 4e fiche validée plus tard s\'y ajoute (4 lignes)', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, false));
     ok('8. « Terminer » (question dans le bouton) : mise en place terminée', q(`SELECT statut FROM maj_rapide_reserve WHERE id = ${mep}`) === 'VALIDEE');
+
+    /* ---- 8 bis. meme refus apres la desactivation des fiches R ---- */
+    {
+      const r8 = await annulerParMenu();
+      ok('8 bis. Menu Ajustements, après désactivation : refus propre à la MAJ rapide, rien ne bouge', r8.ok, r8.detail);
+    }
 
     /* ---- 9. annulation depuis la liste ---- */
     await V.cliquer(p, M + ' #mpRetour');
@@ -433,6 +474,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT GROUP_CONCAT(DISTINCT statut) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep}`) === 'ANNULEE'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND dt_SOURCE_DESACTIVEE IS NOT NULL`) === '0',
       JSON.stringify(mvtReserve()) + ' ' + JSON.stringify(ajustements()) + ' ' + JSON.stringify(hmvt()));
+    ok('9. Annulation : un seul ajustement d\'annulation (type MAJ_RAPIDE, noté sur la MAJ), 4 lignes positives ; celui de la validation garde ses 4 lignes',
+      ajustementsMep(mep, true) === '1|MAJ_RAPIDE|4|o' && ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, true) + ' / ' + ajustementsMep(mep, false));
     ok('9. Annulation : le lot de R1 retrouve ses 7 boîtes', lot1() === '7', lot1());
     ok('9. Annulation : seuls les codes grossiste et stocks actifs avant la désactivation sont réactivés (le code déjà inactif le reste)',
       codesR2() === `${G_ACTIF}=enable,${G_INACTIF}=disable` && stockR3Ailleurs() === '0|enable', codesR2() + ' / ailleurs ' + stockR3Ailleurs());
@@ -500,6 +543,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     if (s) { await s.b.close().catch(() => {}); }
     retirer();
     droitMaj.reprendre(); droitMaj.remettre(); droitAnnuler.reprendre(); droitAnnuler.remettre();
+    droitAnnulerAjt.reprendre(); droitAnnulerAjt.remettre();
     ok('Nettoyage : produits, mises en place, mouvements, ajustements et journal d\'essai retirés, droits remis',
       q(`SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS})`) === '0' && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${IDS})`) === '0'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id IN (${Number(mep) || 0}, ${Number(mepErgo) || 0})`) === '0'

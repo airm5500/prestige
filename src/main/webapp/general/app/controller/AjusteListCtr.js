@@ -77,6 +77,9 @@ Ext.define('testextjs.controller.AjusteListCtr', {
         }, {
             ref: 'zoneFiltre',
             selector: 'ajustementgestion #zoneFiltre'
+        }, {
+            ref: 'natureFiltre',
+            selector: 'ajustementgestion #natureFiltre'
         }
     ],
     config: {
@@ -127,6 +130,9 @@ Ext.define('testextjs.controller.AjusteListCtr', {
                 click: this.onAddReserveClick
             },
             'ajustementgestion #zoneFiltre': {
+                select: this.doSearch
+            },
+            'ajustementgestion #natureFiltre': {
                 select: this.doSearch
             },
             'ajustementgestion #typeAjustement': {
@@ -359,6 +365,7 @@ Ext.define('testextjs.controller.AjusteListCtr', {
         myProxy.setExtraParam('typeFiltre', me.getTypeAjustement().getValue());
         var zone = me.getZoneFiltre();
         myProxy.setExtraParam('zone', (zone && zone.getValue()) ? zone.getValue() : '');
+        myProxy.setExtraParam('nature', me.natureChoisie());
         myProxy.setExtraParam('query', me.getQueryField().getValue());
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
@@ -440,9 +447,15 @@ Ext.define('testextjs.controller.AjusteListCtr', {
                 "dtEnd": me.getDtEnd().getSubmitValue(),
                 "typeFiltre": me.getTypeAjustement().getValue(),
                 "zone": me.getZoneFiltre() && me.getZoneFiltre().getValue()
-                        ? me.getZoneFiltre().getValue() : ''
+                        ? me.getZoneFiltre().getValue() : '',
+                "nature": me.natureChoisie()
             }
         });
+    },
+    /* plan du 14/12, point 2 : type choisi (AJUSTEMENT, MAJ_RAPIDE) ou vide pour tous */
+    natureChoisie: function () {
+        var n = this.getNatureFiltre();
+        return (n && n.getValue()) ? n.getValue() : '';
     },
     onPdfClick: function () {
         var me = this;
@@ -454,7 +467,8 @@ Ext.define('testextjs.controller.AjusteListCtr', {
             typeFiltre = '';
         }
         var linkUrl = '../DataReportingServlet?mode=ALL_AJUSTEMENTS&dtStart=' + dtStart + '&dtEnd=' + dtEnd
-                + '&typeFiltre=' + typeFiltre + '&query=' + query;
+                + '&typeFiltre=' + typeFiltre + '&query=' + query
+                + '&nature=' + encodeURIComponent(me.natureChoisie());
         window.open(linkUrl);
     }
 

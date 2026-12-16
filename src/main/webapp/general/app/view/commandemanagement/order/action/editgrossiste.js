@@ -150,11 +150,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.editgrossiste', {
 
                     Ext.MessageBox.alert('Error Message', object.errors);
                     return;
-                } else {
-
-                    Ext.MessageBox.alert('MODIFICATION DE PRIX', 'PRIX MODIFIE AVEC SUCCES');
-
                 }
+                /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
 
                 OviewItem.getStore().reload();
 

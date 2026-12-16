@@ -197,6 +197,33 @@ Ext.define('testextjs.view.Header', {
                                 + '<span class="hdr-panier-croix">✕</span>'
                                 + '<span id="vr-badge" style="display:none;">0</span>'
                                 + '</span>'
+                    },
+                    /* 15/12 : messages entre collegues (onglet « Messages » de « Tâches en attente »), pour tout
+                     * utilisateur connecte ; pastille = messages recus non lus (resources/js/toasts-internes.js). */
+                    {
+                        xtype: 'component',
+                        id: 'msg-btn',
+                        width: 38,
+                        margin: '0 6 0 6',
+                        html: '<span class="hdr-bell hdr-messages" onclick="prestigeOuvrirMessages()"'
+                                + ' title="Messages entre collègues">'
+                                + '<i class="fa fa-envelope"></i>'
+                                + '<span id="msg-badge" style="display:none;">0</span>'
+                                + '</span>'
+                    },
+                    /* Plan du 14/12, point 9 : taches en attente des charges de commande (boites ouvertes, prix
+                     * modifies, ventes a stock nul). Cachee sans le droit du menu ; pastille rouge en retard. */
+                    {
+                        xtype: 'component',
+                        id: 'tache-btn',
+                        hidden: true,
+                        width: 38,
+                        margin: '0 6 0 6',
+                        html: '<span class="hdr-bell hdr-taches" onclick="prestigeOuvrirTaches()"'
+                                + ' title="Tâches en attente : boîtes ouvertes, prix modifiés, ventes à stock nul">'
+                                + '<i class="fa ' + PRESTIGE_ICONE_TACHES + '"></i>'
+                                + '<span id="tache-badge" style="display:none;">0</span>'
+                                + '</span>'
                     }, {
                 xtype: 'component',
                 id: 'notif-bell',
@@ -247,6 +274,7 @@ Ext.define('testextjs.view.Header', {
             if (typeof prestigeVentesRateesBadge === 'function') {
                 prestigeVentesRateesBadge();
             }
+            prestigeTachesBadge();
             // Rafraichissement du badge de la cloche ET du panier des ventes ratees : un seul cycle, au delai du
             // parametre KEY_NOTIFICATION_REFRESH_SECONDS (t_parameters), defaut 60 s, minimum 15 s.
             // Retour du 18/11 : le parametre est relu a chaque cycle. Lu une seule fois a la connexion, un changement
@@ -265,6 +293,7 @@ Ext.define('testextjs.view.Header', {
                                 if (typeof prestigeVentesRateesBadge === 'function') {
                                     prestigeVentesRateesBadge();
                                 }
+                                prestigeTachesBadge();
                                 cycleNotifications();
                             }, delai * 1000);
                         }
@@ -1080,6 +1109,75 @@ var PrestigeNotif = (function () {
 function prestigeDelaiNotifications(valeur) {
     var delai = parseInt(valeur, 10);
     return isNaN(delai) || delai < 15 ? 60 : delai;
+}
+
+/*
+ * Plan du 14/12, point 9 : icone des taches en attente. Une seule ligne a changer pour une autre icone :
+ * 'fa-clipboard-check' (presse-papiers coche, retenu) ou 'fa-envelope' (enveloppe).
+ */
+var PRESTIGE_ICONE_TACHES = 'fa-clipboard-check';
+
+/** Actualise la pastille des taches : cachee sans le droit du menu, rouge si une tache depasse le delai. */
+function prestigeTachesBadge() {
+    Ext.Ajax.request({
+        method: 'GET',
+        url: '../api/v1/taches-internes/compteur',
+        callback: function (opts, succes, response) {
+            var r = succes ? Ext.JSON.decode(response.responseText, true) : null;
+            var btn = Ext.getCmp('tache-btn');
+            if (!btn || !r) {
+                return;
+            }
+            if (r.success !== true) {
+                if (r.interdit) {
+                    btn.hide();
+                }
+                return;
+            }
+            if (!btn.isVisible()) {
+                btn.show();
+            }
+            var badge = Ext.get('tache-badge');
+            if (!badge) {
+                return;
+            }
+            var total = r.enAttente || 0;
+            badge.dom.innerHTML = total > 99 ? '99+' : total;
+            badge.setStyle('display', total > 0 ? 'inline-block' : 'none');
+            badge[r.enRetard > 0 ? 'addCls' : 'removeCls']('tache-badge-retard');
+            badge.dom.title = r.enRetard > 0 ? r.enRetard + ' en retard (plus de ' + r.delai + ' min)' : '';
+        }
+    });
+}
+
+/**
+ * Clic sur l'icone (ou sur un toast) : ecran « Tâches en attente ». cible (facultative) : {onglet: 'messages', avec:
+ * collegue} ou {tacheId}. Ecran deja ouvert : il va a la cible sans etre recree.
+ */
+function prestigeOuvrirTaches(cible) {
+    var ouvert = Ext.ComponentQuery.query('tachesinternes')[0];
+    if (ouvert && ouvert.isVisible(true) && typeof ouvert.allerA === 'function') {
+        ouvert.allerA(cible || {});
+        return;
+    }
+    testextjs.app.getController('App').onRedirectTo('tachesinternes', cible || {});
+}
+
+/** 15/12 : icone des messages : onglet « Messages » de « Tâches en attente ». */
+function prestigeOuvrirMessages(avec) {
+    prestigeOuvrirTaches({onglet: 'messages', avec: avec || null});
+}
+
+/** 15/12 : pastille des messages recus non lus. */
+function prestigeMessagesBadge(nombre) {
+    var badge = Ext.get('msg-badge');
+    if (!badge) {
+        return;
+    }
+    var n = Number(nombre) || 0;
+    badge.dom.innerHTML = n > 99 ? '99+' : n;
+    badge.setStyle('display', n > 0 ? 'inline-block' : 'none');
+    badge.dom.title = n > 0 ? n + ' message' + (n > 1 ? 's' : '') + ' non lu' + (n > 1 ? 's' : '') : '';
 }
 
 // Alias retro-compatible (appele depuis add.js / ReserveManager.js)

@@ -340,6 +340,34 @@ public class PilotageService {
         CACHE.clear();
     }
 
+    /* ============================================ reprise de l'historique (plan du 14/12, point 10) */
+
+    public JSONObject repriseListe() {
+        return PilotageHistoriqueExterne.liste(em);
+    }
+
+    /** Controle puis enregistre un mois repris ; message d'erreur, ou null si enregistre. */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
+    public String repriseEnregistrer(String mois, Long caTtc, Long achatsTtc, Long caHt, Long nbVentes, String userId) {
+        String erreur = PilotageHistoriqueExterne.controler(mois, caTtc, achatsTtc, caHt, nbVentes,
+                java.time.YearMonth.now(), PilotageHistoriqueExterne.basculement(em));
+        if (erreur != null) {
+            return erreur;
+        }
+        PilotageHistoriqueExterne.enregistrer(em, new PilotageHistoriqueExterne.Mois(mois.trim(), caTtc, achatsTtc,
+                caHt, nbVentes == null ? null : nbVentes.intValue()), userId);
+        /* les chiffres deja calcules du pilotage ne valent plus */
+        CACHE.clear();
+        return null;
+    }
+
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
+    public boolean repriseRetirer(String mois) {
+        boolean fait = PilotageHistoriqueExterne.retirer(em, mois);
+        CACHE.clear();
+        return fait;
+    }
+
     private Map<String, Long> charges(Periode p) {
         return PilotageCharges.parMois(em, java.time.YearMonth.from(p.debut),
                 java.time.YearMonth.from(p.fin.minusDays(1)));
@@ -2548,21 +2576,35 @@ public class PilotageService {
                 mois.add(String.format("%04d-%02d", an, m));
             }
         }
-        Map<String, PilotageAgregats.Agregat> connus = agregats.agregats(mois);
+        Map<String, PilotageAgregats.Agregat> agreges = agregats.agregats(mois);
+        /*
+         * Plan du 14/12, point 10 : les mois repris d'un autre logiciel (t_historique_externe) s'ajoutent aux mois
+         * Prestige ; le mois du basculement s'additionne (« repris + Prestige »).
+         */
+        Map<String, double[]> prestige = new java.util.LinkedHashMap<>();
+        agreges.forEach((k, a) -> prestige.put(k, new double[] { a.caTTC, a.achatTTC }));
+        Map<String, PilotageHistoriqueExterne.Fusion> connus = PilotageHistoriqueExterne.fusionner(prestige,
+                PilotageHistoriqueExterne.parMois(em, mois));
 
-        /* Cumul par annee et par periode : ventes, achats. */
+        /* Cumul par annee et par periode : ventes, achats, mois repris. */
         double[][] ventes = new double[ANNEES_COMPAREES][parAn];
         double[][] achats = new double[ANNEES_COMPAREES][parAn];
+        int[][] repris = new int[ANNEES_COMPAREES][parAn];
+        boolean[][] mixtes = new boolean[ANNEES_COMPAREES][parAn];
         for (int i = 0; i < ANNEES_COMPAREES; i++) {
             int an = premiereAnnee + i;
             for (int m = 1; m <= 12; m++) {
-                PilotageAgregats.Agregat a = connus.get(String.format("%04d-%02d", an, m));
+                PilotageHistoriqueExterne.Fusion a = connus.get(String.format("%04d-%02d", an, m));
                 if (a == null) {
                     continue;
                 }
                 int periode = (m - 1) / moisParPeriode;
                 ventes[i][periode] += a.caTTC;
                 achats[i][periode] += a.achatTTC;
+                if (a.repris) {
+                    repris[i][periode]++;
+                    mixtes[i][periode] = mixtes[i][periode] || a.mixte;
+                }
             }
         }
 
@@ -2581,6 +2623,11 @@ public class PilotageService {
                 double achat = achats[i][p];
                 ligne.put(prefixe + "ca", arrondi(ca));
                 ligne.put(prefixe + "achat", arrondi(achat));
+                /*
+                 * nombre de mois repris d'un autre logiciel dans la periode ; mixte : l'un d'eux porte aussi Prestige
+                 */
+                ligne.put(prefixe + "repris", repris[i][p]);
+                ligne.put(prefixe + "mixte", mixtes[i][p] ? 1 : 0);
                 /* Le ratio ne se calcule pas quand on n'a rien achete : il serait infini, pas eleve. */
                 ligne.put(prefixe + "ratio", achat == 0 ? 0d : arrondi(ca / achat));
                 ligne.put(prefixe + "poidsCa", part(ca, somme(ventes[i])));
@@ -2659,7 +2706,8 @@ public class PilotageService {
                 .put("libelleDecoupage", libelleDecoupage(type)).put("note",
                         "Ventes et achats viennent des mêmes agrégats mensuels que les autres onglets : "
                                 + "cet onglet ne relit ni les ventes ni les bons de livraison, il additionne des mois "
-                                + "déjà calculés.");
+                                + "déjà calculés. Les mois repris d'un autre logiciel (menu « Reprise de "
+                                + "l'historique ») s'y ajoutent, marqués « repris ».");
     }
 
     private static double somme(double[] valeurs) {
@@ -2675,10 +2723,11 @@ public class PilotageService {
     }
 
     /** Cumul des {@code nbMois} premiers mois d'une annee, en ventes ou en achats. */
-    private static double cumul(Map<String, PilotageAgregats.Agregat> connus, int annee, int nbMois, boolean enVentes) {
+    private static double cumul(Map<String, PilotageHistoriqueExterne.Fusion> connus, int annee, int nbMois,
+            boolean enVentes) {
         double total = 0;
         for (int m = 1; m <= nbMois && m <= 12; m++) {
-            PilotageAgregats.Agregat a = connus.get(String.format("%04d-%02d", annee, m));
+            PilotageHistoriqueExterne.Fusion a = connus.get(String.format("%04d-%02d", annee, m));
             if (a != null) {
                 total += enVentes ? a.caTTC : a.achatTTC;
             }

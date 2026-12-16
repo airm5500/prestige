@@ -321,6 +321,25 @@ Ext.define('testextjs.view.configmanagement.client.action.addClientLast', {
                                     hidden: true
                                 },
                                 {
+                                    /* plan du 14/12, point 8 : interdiction de servir (interrupteur, sans fenetre ; le serveur
+                                     * refuse toute vente qui porte ce client). Lue et enregistree par l'API ; montree en
+                                     * modification. */
+                                    xtype: 'fieldcontainer',
+                                    fieldLabel: 'Service',
+                                    id: 'cnt_INTERDICTION_CLIENT',
+                                    hidden: true,
+                                    items: [{
+                                            xtype: 'button',
+                                            id: 'btnInterdictionClient',
+                                            enableToggle: true,
+                                            cls: 'prestige-interrupteur',
+                                            text: 'Interdiction de servir : non',
+                                            toggleHandler: function (b, actif) {
+                                                b.setText('Interdiction de servir : ' + (actif ? 'OUI' : 'non'));
+                                            }
+                                        }]
+                                },
+                                {
                                     fieldLabel: 'Code Postal',
                                     emptyText: 'CODE POSTAL',
                                     name: 'str_CODE_POSTAL',
@@ -684,6 +703,20 @@ Ext.define('testextjs.view.configmanagement.client.action.addClientLast', {
                     }
                 }
             });
+            // plan du 14/12, point 8 : interdiction de servir, lue par l'API
+            Ext.Ajax.request({
+                method: 'GET',
+                url: '../api/v1/client/' + encodeURIComponent(ref) + '/interdiction',
+                success: function (response) {
+                    var r = Ext.JSON.decode(response.responseText, true) || {};
+                    var bt = Ext.getCmp('btnInterdictionClient'), cnt = Ext.getCmp('cnt_INTERDICTION_CLIENT');
+                    if (bt && cnt && r.success) {
+                        bt.toggle(r.interdit === true);
+                        bt.valeurInitiale = r.interdit === true;
+                        cnt.show();
+                    }
+                }
+            });
             Ext.getCmp('str_CODE_POSTAL').setValue(this.getOdatasource().str_CODE_POSTAL);
             Ext.getCmp('lg_VILLE_ID').setValue(this.getOdatasource().lg_VILLE_ID);
             //  Ext.getCmp('lg_MEDECIN_ID').setValue(this.getOdatasource().lg_MEDECIN_ID);
@@ -887,6 +920,20 @@ Ext.define('testextjs.view.configmanagement.client.action.addClientLast', {
                             if (cbWa && cbWa.isVisible() && cbWa.getValue() !== cbWa.valeurInitiale) {
                                 Ext.Ajax.request({method: 'POST',
                                     url: '../api/v1/client/' + ref + '/consentement-whatsapp?valeur=' + (cbWa.getValue() ? 'true' : 'false')});
+                            }
+                            // plan du 14/12, point 8 : interdiction de servir enregistree par l'API, si elle a change
+                            var btInterdit = Ext.getCmp('btnInterdictionClient');
+                            if (btInterdit && btInterdit.isVisible(true) && !!btInterdit.pressed !== btInterdit.valeurInitiale) {
+                                Ext.Ajax.request({method: 'POST',
+                                    url: '../api/v1/client/' + encodeURIComponent(ref) + '/interdiction?valeur='
+                                            + (btInterdit.pressed ? 'true' : 'false'),
+                                    callback: function (o, ok, response) {
+                                        var r = ok ? (Ext.JSON.decode(response.responseText, true) || {}) : {};
+                                        if (!r.success) {
+                                            Ext.MessageBox.alert('Interdiction de servir',
+                                                    "L'interdiction de servir n'a pas été enregistrée : " + (r.msg || 'erreur du serveur'));
+                                        }
+                                    }});
                             }
                             Ext.MessageBox.alert('Confirmation', object.errors);
                             if (type === "clientmanager") {

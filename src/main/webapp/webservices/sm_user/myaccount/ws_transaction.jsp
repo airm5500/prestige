@@ -47,7 +47,7 @@
 
     if (request.getParameter("str_PASSWORD") != null) {
         str_PASSWORD = request.getParameter("str_PASSWORD");
-        new logger().OCategory.info("str_PASSWORD " + str_PASSWORD);
+        /* plan du 15/12, point 2 : le mot de passe n'est jamais journalise */
     }
 
     ObllBase.setDetailmessage("PAS D'ACTION");

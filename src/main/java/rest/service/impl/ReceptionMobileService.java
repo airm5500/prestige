@@ -51,7 +51,9 @@ public class ReceptionMobileService {
                  * controle livraison et le pointage BL au profil ; la capacite dit au mobile que le serveur les gere
                  */
                 .put("comparaisonStockBl", comparaisonStockBl(parametre(KEY_BL_COMPARAISON_STOCK, "0")))
-                .put("controleBlCentralise", true);
+                .put("controleBlCentralise", true)
+                /* demande 81 : GET v1/commande/bon/{blId}/mouvements (quantites vendue et entree par ligne) */
+                .put("mouvementsPointageBl", true);
     }
 
     /** Demande 75 : 0 = stock theorique (defaut), 1 = stock machine. */
@@ -64,9 +66,20 @@ public class ReceptionMobileService {
         return "1".equals(StringUtils.trimToEmpty(valeur)) ? "MACHINE" : "THEORIQUE";
     }
 
-    /** Demande 75 B : cumul de quantite de l'inventaire (parametre de l'officine), vrai seulement pour 1. */
+    /** Demande 75 B : cumul de quantite de l'inventaire (parametre de l'officine). */
     public boolean cumulQuantiteInventaire() {
-        return "1".equals(parametre(KEY_INVENTAIRE_CUMUL_QUANTITE, "0"));
+        return cumulActif(parametre(KEY_INVENTAIRE_CUMUL_QUANTITE, "0"));
+    }
+
+    private static final java.util.Set<String> CUMUL_VRAI = java.util.Set.of("1", "oui", "o", "true", "vrai", "y",
+            "yes");
+
+    /**
+     * Demande 82 B : l'officine qui ecrit « OUI » ou « O » croyait le cumul actif alors que seul « 1 » l'activait. Vrai
+     * pour 1, oui, o, true, vrai, y, yes (casse et espaces ignores), faux pour toute autre valeur.
+     */
+    public static boolean cumulActif(String valeur) {
+        return valeur != null && CUMUL_VRAI.contains(valeur.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     /* ------------------------------------------------------------------ D11 */

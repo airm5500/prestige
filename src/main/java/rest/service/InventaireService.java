@@ -55,13 +55,21 @@ public interface InventaireService {
 
     org.json.JSONObject updateDetailQuantity(UpdateInventaireDetailDTO updateInventaire);
 
-    void refreshStockLigneInventaire(String inventaireId);
+    /** faux : inventaire clos (lu sous verrou), rien n'est reecrit */
+    boolean refreshStockLigneInventaire(String inventaireId);
 
     /** Commentaire facultatif d'une ligne (retour du 13/12) : {success, status, str_COMMENTAIRE | errors}. */
     org.json.JSONObject enregistrerCommentaireLigne(Long ligneId, String commentaire);
 
     /** Motif du refus de modifier cet inventaire (cloture ou supprime) ; null s'il est en cours. */
     String refusModificationInventaire(String inventaireId);
+
+    /**
+     * Cahier des charges du 13/12 : MAJ rapide de la reserve et reserve comptee saisies sur une ligne d'inventaire du
+     * rayon. Rien ne bouge en stock : la cloture applique. Statut HTTP dans {@code status}.
+     */
+    org.json.JSONObject enregistrerMajReserve(Long ligneId, Integer rayon, Integer reserve, Integer reserveComptee,
+            dal.TUser auteur);
 
     int create(Set<String> produitIds, String description);
 
@@ -103,6 +111,14 @@ public interface InventaireService {
      * {@code errors}, pour que l'ecran de saisie reagisse comme avant.
      */
     org.json.JSONObject updateQuantiteLigne(Long ligneId, Integer quantite);
+
+    /**
+     * Demande 82 A : saisie « ajouter » d'un terminal, additionnee par le serveur dans une seule instruction (deux
+     * terminaux sur la meme ligne s'additionnent) ; la cle du terminal empeche de compter deux fois une saisie
+     * renvoyee. Le retour porte {@code status} quand il n'est pas 200 ; la quantite finale n'est rendue qu'avec le
+     * droit de voir le deja compte.
+     */
+    org.json.JSONObject ajouterQuantiteLigne(Long ligneId, Integer quantite, String cle, boolean voirDejaCompte);
 
     /**
      * Retire une ligne d'un inventaire. Remplace le mode {@code deleteInventaireFamille} de ws_transactions.jsp.
