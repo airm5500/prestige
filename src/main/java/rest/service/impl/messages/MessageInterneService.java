@@ -183,9 +183,7 @@ public class MessageInterneService {
                     .put("creeLe", date(r[7])).put("luLe", date(r[8])).put("lu", r[8] != null)
                     .put("sens", envoye ? "envoye" : "recu"));
         }
-        /* « de » et « avec » rendus : l'ecran ecarte la reponse d'un fil qu'il n'affiche plus (clics rapides) */
-        return ok().put("data", data).put("total", data.length()).put("nomAvec", nomDe(avec)).put("nomDe", nomDe(de))
-                .put("de", de).put("avec", avec);
+        return ok().put("data", data).put("total", data.length()).put("nomAvec", nomDe(avec)).put("nomDe", nomDe(de));
     }
 
     /**

@@ -61,7 +61,7 @@ async function listeEchangesDe(p, frappe) {
 
 (async () => {
   retirer();
-  ok('Précondition : tables des messages présentes (migration V8.7.0)', TABLES_OK());
+  ok('Précondition : tables des messages présentes (migration V8.7.1)', TABLES_OK());
   const AVANT = compte();
   creerComptes(['A', 'B', 'P', 'X']);
   const sessions = [];

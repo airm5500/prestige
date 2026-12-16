@@ -358,13 +358,6 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
             me.dire(brut.message || 'Lecture refusée.', true);
             return;
         }
-        /* reponse d'un fil qui n'est plus celui demande (clics rapides, reponse lente) : on relit le bon fil */
-        if (brut.avec !== undefined && (brut.avec !== me.avec || brut.de !== me.de)) {
-            if (me.avec && me.down('#zone').getLayout().getActiveItem().getItemId() === 'carteFil') {
-                me.chargerFil();
-            }
-            return;
-        }
         var titre = me.de === me.profil.moi ? 'Échanges avec ' + (brut.nomAvec || '')
                 : 'Échanges de ' + (brut.nomDe || '') + ' avec ' + (brut.nomAvec || '') + ' (lecture seule)';
         me.down('#filTitre').update(Ext.String.htmlEncode(titre));

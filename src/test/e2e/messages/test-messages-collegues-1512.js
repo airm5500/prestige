@@ -56,7 +56,7 @@ const idMessage = (msg) => q(`SELECT id FROM t_message_interne WHERE texte = '${
 (async () => {
   retirer();
   const PARAM_AVANT = valeurParam();
-  ok('Précondition : tables des messages présentes (migration V8.7.0)', TABLES_OK());
+  ok('Précondition : tables des messages présentes (migration V8.7.1)', TABLES_OK());
   ok('Précondition : paramètre ' + CLE + ' présent, 45 par défaut', PARAM_AVANT === '45', PARAM_AVANT);
   if (PARAM_AVANT !== 'ABSENT') { exec(`UPDATE t_parameters SET str_VALUE = '45' WHERE str_KEY = '${CLE}'`); }
   const AVANT = compte();
