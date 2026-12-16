@@ -85,6 +85,15 @@ public class ImportBlMasseService {
                         fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), code0)) : code0;
                 if (!reconnus.computeIfAbsent(code, c -> lignes.estReconnu(grossisteId, c))) {
                     nonReconnus++;
+                } else if (NumeroBlImport.UBIPHARM.equals(modele) && lignes.enConflit(grossisteId, code,
+                        fileupload.CodesContradictoires.autresCodes(l.getColonnes(),
+                                fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                                fileupload.CodesContradictoires.NB_COLONNES_LABOREX, code0))) {
+                    /*
+                     * contre-verification Codex du 16/12 (point 4) : ligne aux codes contradictoires, hors commande a
+                     * la creation (a verifier) ; comptee ligne par ligne, ses autres codes pouvant changer
+                     */
+                    nonReconnus++;
                 }
             }
             JSONObject etat = etats.get(bl.getNumero());
@@ -178,11 +187,20 @@ public class ImportBlMasseService {
             /* plan du 15/12, point 6 : codes alternatifs Copharmed (colonne F) si le CIP n'est pas reconnu */
             String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(order, l.getCode(),
                     fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), l.getCode())) : l.getCode();
+            /* demande du 16/12 : fichier Laborex, autres codes du produit (colonnes M a Q) */
+            List<String> autres = NumeroBlImport.UBIPHARM.equals(modele)
+                    ? fileupload.CodesContradictoires.autresCodes(l.getColonnes(),
+                            fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                            fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode())
+                    : java.util.Collections.emptyList();
             int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
-                    l.getUg(), null, null, l.getDesignation(), l.getCode());
+                    l.getUg(), null, null, l.getDesignation(), l.getCode(), autres);
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);
+                if (lignes.aVerifier() != null) {
+                    nr.put("aVerifier", lignes.aVerifier());
+                }
                 String codeTva = fileupload.TvaImport.codeTvaId(l.getTaux(), tableTva);
                 nr.put("codeTvaId", codeTva == null ? JSONObject.NULL : codeTva);
                 nonReconnus.put(nr);

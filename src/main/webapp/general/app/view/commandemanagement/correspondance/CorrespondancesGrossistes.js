@@ -42,6 +42,7 @@ Ext.define('testextjs.view.commandemanagement.correspondance.CorrespondancesGros
     LIB_ETAT: {AUTO_EXACTE: 'Automatique', PROPOSEE: 'À valider', VALIDEE: 'Validée', REJETEE: 'Rejetée', CONTREDITE: 'Contredite'},
     LIB_MOTIF: {
         DESIGNATION: 'proposé par la désignation', CODE_AMBIGU: 'code porté par plusieurs produits',
+        CODES_EN_CONFLIT: 'codes du BL contradictoires',
         DESACCORD_CODE_CLE: 'code et CIP en désaccord', CLE_AMBIGUE: 'CIP porté par plusieurs produits',
         INTROUVABLE: 'aucun produit proche', RECU_EN_BL: 'appris d\'un BL', CODE_GROSSISTE_CONNU: 'code déjà connu',
         CLE_UNIQUE: 'même CIP ou EAN'

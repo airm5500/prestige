@@ -1942,6 +1942,147 @@ public class CommandeServiceImpl implements CommandeService {
         return new JSONObject().put("success", true).put("total", data.length()).put("data", data);
     }
 
+    /**
+     * Ligne de commande du produit : creee, ou cumulee a la ligne existante (chaque ligne a son prix d'achat, UG non
+     * facturees, regles de {@link fileupload.CumulLigneImport}). Dans la transaction de l'appelant.
+     */
+    private TOrderDetail ajouterOuCumuler(TOrder order, TFamille famille, int qty, int prixAchat, int ug) {
+        TOrderDetail existing = findByProductAndOrder(order, famille);
+        if (existing == null) {
+            TOrderDetail detail = new TOrderDetail();
+            detail.setLgORDERDETAILID(org.apache.commons.lang.RandomStringUtils.randomAlphanumeric(20));
+            detail.setLgORDERID(order);
+            detail.setLgFAMILLEID(famille);
+            detail.setLgGROSSISTEID(order.getLgGROSSISTEID());
+            detail.setIntNUMBER(qty);
+            detail.setIntQTEREPGROSSISTE(qty);
+            detail.setIntQTEMANQUANT(0);
+            detail.setIntPRICEDETAIL(famille.getIntPRICE());
+            int paf = prixAchat > 0 ? prixAchat : famille.getIntPAF();
+            detail.setIntPAFDETAIL(paf);
+            detail.setPrixAchat(paf);
+            detail.setIntPRICE(qty * paf);
+            detail.setStrSTATUT(DateConverter.STATUT_PROCESS);
+            detail.setDtCREATED(new java.util.Date());
+            detail.setDtUPDATED(detail.getDtCREATED());
+            detail.setUg(ug);
+            getEm().persist(detail);
+            return detail;
+        } else {
+            /*
+             * contre-verification du 07/12 (point 4) : les UG de la ligne rapprochee s'ajoutent aussi (avant : perdues
+             * quand le produit etait deja dans la commande) ; elles ne sont jamais facturees. Contre-verification Codex
+             * du 16/12 (point 1) : le montant s'ajoute ligne par ligne, chaque ligne a son prix d'achat (avant :
+             * quantite totale x prix d'achat de la ligne existante ; 3 boites a 327 F et 200 a 320 F donnaient 66 381 F
+             * au lieu de 64 981 F). Memes regles que l'import (CumulLigneImport).
+             */
+            int pafLigne = prixAchat > 0 ? prixAchat : java.util.Objects.requireNonNullElse(famille.getIntPAF(), 0);
+            fileupload.CumulLigneImport cumul = fileupload.CumulLigneImport
+                    .existant(java.util.Objects.requireNonNullElse(existing.getIntNUMBER(), 0),
+                            java.util.Objects.requireNonNullElse(existing.getUg(), 0),
+                            java.util.Objects.requireNonNullElse(existing.getIntPAFDETAIL(), 0),
+                            java.util.Objects.requireNonNullElse(existing.getIntPRICEDETAIL(), 0),
+                            java.util.Objects.requireNonNullElse(existing.getIntPRICE(), 0))
+                    .ajouter(qty, ug, pafLigne, 0);
+            existing.setIntNUMBER(cumul.getQuantite());
+            existing.setUg(cumul.getUg());
+            existing.setIntQTEMANQUANT(0);
+            existing.setIntQTEREPGROSSISTE(existing.getIntNUMBER());
+            existing.setIntPAFDETAIL(cumul.getPrixAchat());
+            existing.setPrixAchat(cumul.getPrixAchat());
+            existing.setIntPRICE(cumul.getMontant());
+            existing.setDtUPDATED(new java.util.Date());
+            return getEm().merge(existing);
+        }
+    }
+
+    /**
+     * Demande du 16/12 (codes contradictoires d'une ligne de BL), contre-verification Codex : choix du produit d'une
+     * ligne « a verifier », designee par sa trace d'import. Dans une seule transaction, la commande verrouillee (un
+     * choix a la fois par commande) : la trace doit appartenir a la commande, etre encore sans produit et proposer ce
+     * produit (actif, non deconditionne) ; la quantite, le prix et les UG sont ceux de la trace ; la correspondance du
+     * code chez le grossiste devient VALIDEE pour ce produit (BL suivants) ; la ligne est ajoutee ou cumulee ; la trace
+     * garde le produit et la ligne de commande. Tout ou rien.
+     */
+    @Override
+    public JSONObject choisirLigneAVerifier(String orderId, long traceId, String familleId, String utilisateur) {
+        JSONObject json = new JSONObject().put("success", false);
+        try {
+            userTransaction.begin();
+            javax.persistence.EntityManager em = getEm();
+            @SuppressWarnings("unchecked")
+            List<Object> cmd = em
+                    .createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_order WHERE lg_ORDER_ID = ?1 FOR UPDATE")
+                    .setParameter(1, orderId).getResultList();
+            @SuppressWarnings("unchecked")
+            List<Object[]> tr = em.createNativeQuery("SELECT code_normalise, candidats, quantite, ug, prix_achat,"
+                    + " lg_FAMILLE_ID FROM ligne_import_grossiste WHERE id = ?1 AND lg_ORDER_ID = ?2 FOR UPDATE")
+                    .setParameter(1, traceId).setParameter(2, orderId).getResultList();
+            String refus = null;
+            if (cmd.isEmpty() || tr.isEmpty() || tr.get(0)[1] == null) {
+                refus = "Ligne introuvable dans cette commande.";
+            } else if (tr.get(0)[5] != null) {
+                refus = "Cette ligne a déjà été traitée.";
+            } else if (tr.get(0)[0] == null || cmd.get(0) == null) {
+                /* troisieme contre-verification Codex : sans code ni grossiste, rien a retenir pour les BL suivants */
+                refus = "Ligne sans code produit ou commande sans grossiste : à traiter comme une ligne inconnue.";
+            } else if (!new org.json.JSONArray(tr.get(0)[1].toString()).toList().contains(familleId)) {
+                refus = "Ce produit ne fait pas partie des choix proposés pour cette ligne.";
+            } else if (((Number) em
+                    .createNativeQuery("SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID = ?1"
+                            + " AND str_STATUT = 'enable' AND COALESCE(bool_DECONDITIONNE, 0) = 0")
+                    .setParameter(1, familleId).getSingleResult()).intValue() != 1) {
+                refus = "Produit introuvable, inactif ou déconditionné.";
+            }
+            if (refus != null) {
+                userTransaction.rollback();
+                return json.put("msg", refus);
+            }
+            Object[] t = tr.get(0);
+            String grossisteId = (String) cmd.get(0);
+            String code = (String) t[0];
+            if (grossisteId != null && code != null) {
+                @SuppressWarnings("unchecked")
+                List<Object[]> c = em
+                        .createNativeQuery("SELECT id, etat, lg_FAMILLE_ID FROM correspondance_grossiste"
+                                + " WHERE cle_grossiste = ?1 AND code_grossiste = ?2 FOR UPDATE")
+                        .setParameter(1, grossisteId).setParameter(2, code).getResultList();
+                if (!c.isEmpty() && !("VALIDEE".equals(c.get(0)[1]) && familleId.equals(c.get(0)[2]))) {
+                    em.createNativeQuery("UPDATE correspondance_grossiste SET etat = 'VALIDEE', source = 'HUMAIN',"
+                            + " lg_FAMILLE_ID = ?1, famille_contradiction = NULL, lg_USER_VALIDATION = ?2,"
+                            + " dt_validation = NOW(), dt_maj = NOW(3) WHERE id = ?3").setParameter(1, familleId)
+                            .setParameter(2, utilisateur).setParameter(3, ((Number) c.get(0)[0]).longValue())
+                            .executeUpdate();
+                }
+            }
+            TOrder order = em.find(TOrder.class, orderId);
+            TFamille famille = em.find(TFamille.class, familleId);
+            int qty = t[2] == null ? 0 : ((Number) t[2]).intValue();
+            int ug = t[3] == null ? 0 : ((Number) t[3]).intValue();
+            int prixAchat = t[4] == null ? 0 : ((Number) t[4]).intValue();
+            TOrderDetail detail = ajouterOuCumuler(order, famille, qty, prixAchat, ug);
+            em.flush();
+            em.createNativeQuery(
+                    "UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = ?1, lg_ORDERDETAIL_ID = ?2" + " WHERE id = ?3")
+                    .setParameter(1, familleId).setParameter(2, detail.getLgORDERDETAILID()).setParameter(3, traceId)
+                    .executeUpdate();
+            userTransaction.commit();
+            return json.put("success", true).put("msg", "Produit retenu pour cette ligne et pour les BL suivants")
+                    .put("quantite", qty).put("ug", ug).put("prixAchat", prixAchat);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "choix du produit d'une ligne a verifier", e);
+            try {
+                if (userTransaction.getStatus() == Status.STATUS_ACTIVE
+                        || userTransaction.getStatus() == Status.STATUS_MARKED_ROLLBACK) {
+                    userTransaction.rollback();
+                }
+            } catch (SystemException ex) {
+                LOG.log(Level.SEVERE, null, ex);
+            }
+            return json.put("msg", "Le choix n'a pas pu être enregistré.");
+        }
+    }
+
     @Override
     public JSONObject addLigneReconciliee(ReconcilierLigneDTO dto) {
         JSONObject json = new JSONObject();
@@ -1952,39 +2093,7 @@ public class CommandeServiceImpl implements CommandeService {
                 return json.put("success", false).put("message", "Commande ou produit introuvable");
             }
             userTransaction.begin();
-            TOrderDetail existing = findByProductAndOrder(order, famille);
-            if (existing == null) {
-                TOrderDetail detail = new TOrderDetail();
-                detail.setLgORDERDETAILID(org.apache.commons.lang.RandomStringUtils.randomAlphanumeric(20));
-                detail.setLgORDERID(order);
-                detail.setLgFAMILLEID(famille);
-                detail.setLgGROSSISTEID(order.getLgGROSSISTEID());
-                detail.setIntNUMBER(dto.getQty());
-                detail.setIntQTEREPGROSSISTE(dto.getQty());
-                detail.setIntQTEMANQUANT(0);
-                detail.setIntPRICEDETAIL(famille.getIntPRICE());
-                int paf = dto.getPrixAchat() > 0 ? dto.getPrixAchat() : famille.getIntPAF();
-                detail.setIntPAFDETAIL(paf);
-                detail.setPrixAchat(paf);
-                detail.setIntPRICE(dto.getQty() * paf);
-                detail.setStrSTATUT(DateConverter.STATUT_PROCESS);
-                detail.setDtCREATED(new java.util.Date());
-                detail.setDtUPDATED(detail.getDtCREATED());
-                detail.setUg(dto.getUg());
-                getEm().persist(detail);
-            } else {
-                existing.setIntNUMBER(existing.getIntNUMBER() + dto.getQty());
-                /*
-                 * contre-verification du 07/12 (point 4) : les UG de la ligne rapprochee s'ajoutent aussi (avant :
-                 * perdues quand le produit etait deja dans la commande) ; elles ne sont jamais facturees.
-                 */
-                existing.setUg(existing.getUg() + Math.max(dto.getUg(), 0));
-                existing.setIntQTEMANQUANT(0);
-                existing.setIntQTEREPGROSSISTE(existing.getIntNUMBER());
-                existing.setIntPRICE(existing.getIntNUMBER() * existing.getIntPAFDETAIL());
-                existing.setDtUPDATED(new java.util.Date());
-                getEm().merge(existing);
-            }
+            ajouterOuCumuler(order, famille, dto.getQty(), dto.getPrixAchat(), dto.getUg());
             userTransaction.commit();
             return json.put("success", true);
         } catch (Exception e) {

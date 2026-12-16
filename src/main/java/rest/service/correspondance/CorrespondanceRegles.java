@@ -44,7 +44,12 @@ public final class CorrespondanceRegles {
         /**
          * proposition par la designation (lot 3, {@link CorrespondanceApprochee}), jamais produite par {@link #decider}
          */
-        DESIGNATION
+        DESIGNATION,
+        /**
+         * demande du 16/12 : les codes d'une meme ligne de BL designent des produits differents ; ecrite a l'import
+         * ({@link TraceImportGrossiste#signalerCodesContradictoires}), jamais produite par {@link #decider}
+         */
+        CODES_EN_CONFLIT
     }
 
     /** Score d'une correspondance apprise d'un BL cloture : produit recu et entre en stock sous ce code. */

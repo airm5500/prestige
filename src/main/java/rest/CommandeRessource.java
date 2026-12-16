@@ -874,6 +874,33 @@ public class CommandeRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /**
+     * Demande du 16/12 : ligne de BL dont les codes se contredisaient. Corps : {@code orderId, traceId, familleId}. La
+     * ligne (sa trace d'import : quantite, prix, UG) va sur le produit choisi, qui devient la correspondance validee du
+     * code chez le grossiste de la commande (BL suivants). Une ligne n'est traitee qu'une fois.
+     */
+    @POST
+    @Path("reconcilier-ligne-a-verifier")
+    public Response reconcilierLigneAVerifier(String corps) {
+        dal.TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        JSONObject c;
+        try {
+            c = new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+        } catch (JSONException e) {
+            c = null;
+        }
+        if (c == null || c.optString("orderId", "").isEmpty() || c.optLong("traceId", 0) <= 0
+                || c.optString("familleId", "").isEmpty()) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok().entity(commandeService.choisirLigneAVerifier(c.getString("orderId"), c.getLong("traceId"),
+                c.getString("familleId"), u.getStrLOGIN()).toString()).build();
+    }
+
     @javax.ejb.EJB
     private rest.service.impl.ReceptionMobileService receptionMobile;
 

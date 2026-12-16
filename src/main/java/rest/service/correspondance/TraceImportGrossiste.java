@@ -47,6 +47,82 @@ public final class TraceImportGrossiste {
     }
 
     /**
+     * Demande du 16/12 : ligne de BL dont les codes designent des produits differents (NATUREX / PELADOL EXTRA). Le
+     * code principal devient, chez ce grossiste, une correspondance a valider (PROPOSEE, motif CODES_EN_CONFLIT, source
+     * BL : le recalcul par les tables ne la touche pas) dont les candidats sont les produits en cause ; elle apparait
+     * dans l'ecran « Correspondance grossistes ». Une correspondance VALIDEE ou REJETEE n'est pas modifiee : c'est une
+     * decision de l'officine. Rien n'est ecrit sans grossiste, ou pour un code de plus de 40 caracteres.
+     */
+    public static void signalerCodesContradictoires(EntityManager em, String grossisteId, String code,
+            String designation, java.util.List<String> candidats) {
+        String normalise = CorrespondanceRegles.normaliser(code);
+        if (grossisteId == null || normalise.isEmpty() || normalise.length() > 40) {
+            return;
+        }
+        String json = CorrespondanceRegles.candidatsJson(candidats);
+        @SuppressWarnings("unchecked")
+        java.util.List<Object[]> ex = em
+                .createNativeQuery("SELECT id, etat, candidats FROM correspondance_grossiste WHERE cle_grossiste = ?1"
+                        + " AND code_grossiste = ?2 FOR UPDATE")
+                .setParameter(1, grossisteId).setParameter(2, normalise)
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList();
+        if (ex.isEmpty()) {
+            em.createNativeQuery("INSERT INTO correspondance_grossiste (cle_grossiste, lg_GROSSISTE_ID, code_grossiste,"
+                    + " designation_grossiste, lg_FAMILLE_ID, etat, source, motif, score, candidats, dt_creation, dt_maj)"
+                    + " VALUES (?1, ?1, ?2, ?3, NULL, 'PROPOSEE', 'BL', ?4, ?5, ?6, NOW(3), NOW(3))")
+                    .setParameter(1, grossisteId).setParameter(2, normalise).setParameter(3, couper(designation, 200))
+                    .setParameter(4, CorrespondanceRegles.Motif.CODES_EN_CONFLIT.name())
+                    .setParameter(5, CorrespondanceRegles.SCORE_A_VALIDER).setParameter(6, json)
+                    .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
+            return;
+        }
+        Object[] e = ex.get(0);
+        /*
+         * contre-verification Codex du 16/12 (point 3) : les candidats s'ajoutent a ceux deja proposes (deux BL en
+         * attente, A/B puis A/C : le choix de B reste possible sur le premier) ; une decision de l'officine (VALIDEE
+         * sur une fiche devenue inactive, ou REJETEE) garde son etat, mais ses candidats suivent, pour que le choix
+         * fait dans la reconciliation soit accepte.
+         */
+        java.util.Set<String> union = new java.util.LinkedHashSet<>();
+        if (e[2] != null) {
+            new org.json.JSONArray(e[2].toString()).forEach(x -> union.add(x.toString()));
+        }
+        union.addAll(candidats);
+        String tous = CorrespondanceRegles.candidatsJson(new java.util.ArrayList<>(union));
+        if ("VALIDEE".equals(e[1]) || "REJETEE".equals(e[1])) {
+            em.createNativeQuery("UPDATE correspondance_grossiste SET candidats = ?1, dt_maj = NOW(3) WHERE id = ?2"
+                    + " AND (candidats IS NULL OR candidats <> ?1)").setParameter(1, tous)
+                    .setParameter(2, ((Number) e[0]).longValue()).setFlushMode(javax.persistence.FlushModeType.COMMIT)
+                    .executeUpdate();
+            return;
+        }
+        em.createNativeQuery("UPDATE correspondance_grossiste SET etat = 'PROPOSEE', source = 'BL', motif = ?1,"
+                + " lg_FAMILLE_ID = NULL, score = ?2, candidats = ?3,"
+                + " designation_grossiste = COALESCE(?4, designation_grossiste), dt_maj = NOW(3)"
+                + " WHERE id = ?5 AND (etat <> 'PROPOSEE' OR motif IS NULL OR motif <> ?1 OR candidats IS NULL"
+                + " OR candidats <> ?3)").setParameter(1, CorrespondanceRegles.Motif.CODES_EN_CONFLIT.name())
+                .setParameter(2, CorrespondanceRegles.SCORE_A_VALIDER).setParameter(3, tous)
+                .setParameter(4, couper(designation, 200)).setParameter(5, ((Number) e[0]).longValue())
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
+    }
+
+    /**
+     * Demande du 16/12 (contre-verification Codex) : trace d'une ligne aux codes contradictoires, sans produit, avec
+     * ses UG et les produits entre lesquels choisir ; renvoie son identifiant, que la reconciliation renvoie avec le
+     * choix.
+     */
+    public static long tracerAVerifier(EntityManager em, String commandeId, String grossisteId, String code,
+            String designation, Integer quantite, Integer ug, Integer prixAchat, java.util.List<String> candidats) {
+        tracer(em, commandeId, grossisteId, code, designation, null, null, quantite, prixAchat);
+        long id = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()")
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult()).longValue();
+        em.createNativeQuery("UPDATE ligne_import_grossiste SET candidats = ?1, ug = ?2 WHERE id = ?3")
+                .setParameter(1, CorrespondanceRegles.candidatsJson(candidats)).setParameter(2, ug).setParameter(3, id)
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
+        return id;
+    }
+
+    /**
      * @param familleId
      *            fiche retenue par l'import, ou null si la ligne n'a pas ete reconnue
      * @param detailId

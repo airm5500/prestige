@@ -223,7 +223,9 @@ const fiche = (id) => q(`SELECT CONCAT_WS('|', f.int_CIP, IFNULL(f.int_EAN13, ''
     await p.locator('.x-window .x-btn').filter({ visible: true, hasText: /Stocker comme EAN13/ }).first().click();
     ok(`Ligne ${W} : statut « Associé »`, await associe(W), await statut(W));
     const l3 = q(`SELECT CONCAT_WS('|', COUNT(*), SUM(int_NUMBER), SUM(ug), SUM(int_PRICE)) FROM t_order_detail WHERE lg_ORDER_ID = '${d3.orderId}' AND lg_FAMILLE_ID = '${P1.id}'`);
-    ok(`Ligne de commande existante de ${P1.des} : 2 + 3 = 5 payées, 1 UG (non facturée), montant 5 × ${P1.pa}`, l3 === `1|5|1|${5 * P1.pa}`, l3);
+    /* contre-verification Codex du 16/12 : chaque ligne a son prix d'achat, comme a l'import (CumulLigneImport) ;
+       avant : 5 x ${P1.pa}, les 3 boites a ${P1.pa + 7} etaient comptees au prix de la ligne existante */
+    ok(`Ligne de commande existante de ${P1.des} : 2 + 3 = 5 payées, 1 UG (non facturée), montant 2 × ${P1.pa} + 3 × ${P1.pa + 7}`, l3 === `1|5|1|${2 * P1.pa + 3 * (P1.pa + 7)}`, l3);
     await fermer();
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {

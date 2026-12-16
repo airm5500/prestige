@@ -302,9 +302,15 @@ public class FileFormaManager extends HttpServlet {
                 for (CSVRecord cSVRecord : parser) {
                     if (count > 0) {
                         numerosBl.ajouter(NumeroBlImport.UBIPHARM, colonnes(cSVRecord));
-                        int ligne = buildOrderDetailFromLaborexRecord(order, cSVRecord);
+                        LignesCommandeImport lignesLaborex = lignes();
+                        int ligne = buildOrderDetailFromLaborexRecord(lignesLaborex, order, cSVRecord);
                         if (ligne == 0) {
                             buildOrderItemFromLaborexRecord(cSVRecord);
+                            /* demande du 16/12 : ligne dont les codes se contredisent, a verifier */
+                            if (lignesLaborex.aVerifier() != null) {
+                                List<OrderItem> l = items();
+                                l.get(l.size() - 1).aVerifier(lignesLaborex.aVerifier().toString());
+                            }
                         }
                         i += ligne;
                     }
@@ -786,10 +792,14 @@ public class FileFormaManager extends HttpServlet {
         return 0;
     }
 
-    private int buildOrderDetailFromLaborexRecord(TOrder order, CSVRecord cSVRecord) {
-        return createOrderDetailViaCsv(order, cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7)),
+    private int buildOrderDetailFromLaborexRecord(LignesCommandeImport lignesLaborex, TOrder order,
+            CSVRecord cSVRecord) {
+        /* demande du 16/12 : autres codes du produit (colonnes M a Q), controles contre le code principal */
+        return lignesLaborex.createOrderDetailViaCsv(order, cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7)),
                 Double.valueOf(cSVRecord.get(8)).intValue(), Double.valueOf(cSVRecord.get(9)).intValue(),
-                Integer.parseInt(cSVRecord.get(6)), null, null, cSVRecord.get(4));
+                Integer.parseInt(cSVRecord.get(6)), null, null, cSVRecord.get(4), cSVRecord.get(3),
+                CodesContradictoires.autresCodes(colonnes(cSVRecord), CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                        CodesContradictoires.NB_COLONNES_LABOREX, cSVRecord.get(3)));
     }
 
     private void buildOrderItemFromLaborexRecord(CSVRecord cSVRecord) {
@@ -847,6 +857,11 @@ public class FileFormaManager extends HttpServlet {
             obj.add("ligne", item.getLigne() != null ? item.getLigne() : 0);
             if (item.getLigneUg() != null) {
                 obj.add(FusionUgReconciliation.MARQUEUR_UG, item.getLigneUg());
+            }
+            if (item.getAVerifier() != null) {
+                try (javax.json.JsonReader lecteur = Json.createReader(new java.io.StringReader(item.getAVerifier()))) {
+                    obj.add("aVerifier", lecteur.readObject());
+                }
             }
             arrayBuilder.add(obj);
         }

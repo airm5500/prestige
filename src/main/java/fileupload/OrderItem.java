@@ -271,6 +271,18 @@ public class OrderItem implements Serializable {
         this.prixUn = prixUn;
     }
 
+    /** Demande du 16/12 : ligne a verifier (codes contradictoires), JSON du message et des produits ; null sinon. */
+    private String aVerifier;
+
+    public OrderItem aVerifier(String aVerifier) {
+        this.aVerifier = aVerifier;
+        return this;
+    }
+
+    public String getAVerifier() {
+        return aVerifier;
+    }
+
     public OrderItem tauxBrut(String tauxBrut) {
         this.tauxBrut = tauxBrut;
         return this;
