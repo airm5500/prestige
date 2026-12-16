@@ -1022,7 +1022,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste. '
                             + 'Un clic sur une ligne affiche le détail du jour en dessous. Requêtes lentes : plus d\'une seconde sur ce serveur. '
                             + 'Le rapport d\'un jour passé est gardé 30 jours.</div>'},
-                grille('rjPostes', ['jour', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
+                Ext.apply(grille('rjPostes', ['jour', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
                     'requetesLentesPireMs', 'operationsLentes', 'mariadbLentes', 'mariadbPireS', 'pausesNotables', 'minutesCoupure', 'redemarrages'], [
                     {text: 'Jour', dataIndex: 'jour', width: 90, renderer: function (v) {
                             return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) : '';
@@ -1040,7 +1040,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                     {text: 'Pauses ramasse-miettes', dataIndex: 'pausesNotables', width: 150, align: 'right', renderer: zero},
                     {text: 'Coupures (min)', dataIndex: 'minutesCoupure', width: 100, align: 'right', renderer: zero},
                     {text: 'Redémarrages', dataIndex: 'redemarrages', width: 95, align: 'right', renderer: zero}
-                ], 'Aucun relevé sur la période.'),
+                ], 'Aucun relevé sur la période.'), {height: 170}),
                 {xtype: 'component', itemId: 'rjResume', html: ''},
                 {xtype: 'tabpanel', itemId: 'rjDetail', flex: 1, minHeight: 200, plain: true, items: [
                         Ext.apply(grille('rjRequetes', ['date', 'poste', 'utilisateur', 'methode', 'route', 'ms', 'statut', 'sondeId', 'coupure'], [
