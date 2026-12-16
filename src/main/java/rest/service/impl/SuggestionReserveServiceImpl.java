@@ -591,6 +591,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null || !memeEmplacement(user, s)) {
             return echec("Suggestion introuvable.");
         }
+        /*
+         * Plan du 15/12 (suite, 16/12), confirme par test : deux postes qui ouvraient au meme instant lisaient tous
+         * deux la suggestion libre et obtenaient tous deux la saisie. Relue sous verrou avant toute decision : les
+         * ouvertures passent l'une apres l'autre et voient l'etat a jour.
+         */
+        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         JSONObject detail = detail(user, suggestionId);
         if (!detail.optBoolean("success", false)) {
             return detail;
@@ -600,7 +606,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         boolean perime = s.getDtVERROU() == null
                 || (System.currentTimeMillis() - s.getDtVERROU().getTime()) > VERROU_EXPIRATION_MS;
         boolean libre = occupant == null || perime;
-        boolean parMoi = occupant != null && occupant.getLgUSERID().equals(user.getLgUSERID());
+        // plan du 15/12 (suite) : « par moi » = meme utilisateur ET meme poste ; sur un autre poste, consultation seule
+        boolean parMoi = occupant != null && occupant.getLgUSERID().equals(user.getLgUSERID()) && memePoste(s);
 
         // Une suggestion close n'est plus modifiable : inutile de la verrouiller.
         boolean close = TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())
@@ -612,8 +619,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                     .put("motif_lecture_seule", "Cette suggestion est cloturee : elle est consultable uniquement.");
         }
         if (libre || parMoi) {
-            s.setLgUSERVERROUID(user);
-            s.setDtVERROU(new Date());
+            prendreVerrou(user, s);
             // plan du 15/12, point 5 : ouverte pour traitement, elle ne recoit plus de produits automatiques
             if (s.getDtOUVERTURE() == null) {
                 s.setDtOUVERTURE(s.getDtVERROU());
@@ -628,9 +634,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         LOG.log(Level.INFO, "verrou refuse suggestion={0} occupant={1} demandeur={2}",
                 new Object[] { suggestionId, occupant.getLgUSERID(), user.getLgUSERID() });
         return detail.put("modifiable", false).put("verrou_par", nomUtilisateur(occupant))
-                .put("verrou_depuis", dateTexte(s.getDtVERROU())).put("motif_lecture_seule",
-                        nomUtilisateur(occupant) + " a ouvert cette suggestion depuis " + dateTexte(s.getDtVERROU())
-                                + ". Vous pouvez la consulter, mais pas la modifier tant qu'elle est occupee.");
+                .put("verrou_poste", texte(s.getStrPOSTEVERROUNOM())).put("verrou_depuis", dateTexte(s.getDtVERROU()))
+                .put("motif_lecture_seule", occupation(s) + ". Vous pouvez la consulter, mais pas la modifier tant"
+                        + " qu'elle est ouverte là-bas.");
     }
 
     @Override
@@ -640,9 +646,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Suggestion introuvable.");
         }
         // On ne libere que SON propre verrou : personne ne peut deloger quelqu'un d'autre.
-        if (s.getLgUSERVERROUID() != null && s.getLgUSERVERROUID().getLgUSERID().equals(user.getLgUSERID())) {
+        // plan du 15/12 (suite) : et seulement depuis le poste qui le tient (une consultation ailleurs ne le libere
+        // pas)
+        if (s.getLgUSERVERROUID() != null && s.getLgUSERVERROUID().getLgUSERID().equals(user.getLgUSERID())
+                && memePoste(s)) {
             s.setLgUSERVERROUID(null);
             s.setDtVERROU(null);
+            s.setStrPOSTEVERROU(null);
+            s.setStrPOSTEVERROUNOM(null);
             em.merge(s);
             LOG.log(Level.INFO, "verrou libere suggestion={0} user={1}",
                     new Object[] { suggestionId, user.getLgUSERID() });
@@ -661,10 +672,49 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     static final String MESSAGE_SUPPRIMEE_AILLEURS = "Cette suggestion a ete supprimee : vos modifications ne sont pas"
             + " enregistrees.";
 
+    /**
+     * Plan du 15/12 (suite, 16/12) : la suggestion est-elle tenue par le poste de la requete en cours ? Poste inconnu
+     * (verrou d'avant la migration, ou traitement sans requete) : on ne bloque pas.
+     */
+    private static boolean memePoste(TSuggestionReserve s) {
+        String ici = util.ContexteRequete.identifiantPoste();
+        return s.getStrPOSTEVERROU() == null || ici == null || s.getStrPOSTEVERROU().equalsIgnoreCase(couper(ici));
+    }
+
+    private static void prendreVerrou(TUser user, TSuggestionReserve s) {
+        s.setLgUSERVERROUID(user);
+        s.setDtVERROU(new Date());
+        String id = util.ContexteRequete.identifiantPoste();
+        if (id != null) {
+            String nom = util.ContexteRequete.poste();
+            s.setStrPOSTEVERROU(couper(id));
+            s.setStrPOSTEVERROUNOM(couper(nom != null && !nom.trim().isEmpty() ? nom : id));
+        }
+    }
+
+    private static String couper(String v) {
+        return v == null ? null : v.length() > 100 ? v.substring(0, 100) : v;
+    }
+
+    /** « Prenom Nom a deja ouvert cette suggestion sur le poste P depuis le ... » (poste omis s'il est inconnu). */
+    private static String occupation(TSuggestionReserve s) {
+        String poste = s.getStrPOSTEVERROUNOM();
+        return nomUtilisateur(s.getLgUSERVERROUID()) + " a déjà ouvert cette suggestion"
+                + (poste != null && !poste.trim().isEmpty() ? " sur le poste " + poste : "") + " depuis "
+                + dateTexte(s.getDtVERROU());
+    }
+
     private JSONObject verifierVerrou(TUser user, TSuggestionReserve s) {
         if (s == null) {
             return echec("Suggestion introuvable.");
         }
+        /*
+         * Plan du 15/12 (suite, 16/12), risque confirme par test : la suggestion avait ete lue avant d'attendre une
+         * suppression en cours sur l'autre onglet ou poste ; le controle ci-dessous portait sur cette lecture ancienne,
+         * puis l'en-tete etait reecrit en entier avec l'ancien statut : la suggestion supprimee repassait « a traiter »
+         * et son stock etait deplace. Relue ici sous verrou (lecture a jour), avant tout controle et toute ecriture.
+         */
+        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         /*
          * Demande du 13/11 : supprimee depuis un autre poste pendant qu'on la modifiait ici. Sans ce refus, la saisie
          * continuait sur une suggestion supprimee et reprenait son verrou.
@@ -675,14 +725,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         TUser occupant = s.getLgUSERVERROUID();
         boolean perime = s.getDtVERROU() == null
                 || (System.currentTimeMillis() - s.getDtVERROU().getTime()) > VERROU_EXPIRATION_MS;
-        if (occupant != null && !perime && !occupant.getLgUSERID().equals(user.getLgUSERID())) {
-            return echec(nomUtilisateur(occupant) + " a ouvert cette suggestion depuis " + dateTexte(s.getDtVERROU())
-                    + " : vos modifications ne peuvent pas etre enregistrees tant qu'elle est occupee.").put("code",
-                            "SUGGESTION_OCCUPEE");
+        if (occupant != null && !perime && (!occupant.getLgUSERID().equals(user.getLgUSERID()) || !memePoste(s))) {
+            return echec(occupation(s) + " : vos modifications ne peuvent pas être enregistrées tant qu'elle y est"
+                    + " ouverte.").put("code", "SUGGESTION_OCCUPEE");
         }
         // L'utilisateur travaille dessus : on repousse l'expiration.
-        s.setLgUSERVERROUID(user);
-        s.setDtVERROU(new Date());
+        prendreVerrou(user, s);
         em.merge(s);
         return null;
     }
@@ -742,6 +790,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (d == null) {
             return echec("Ligne introuvable.");
         }
+        relireSousVerrou(d);
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : sa quantite n'est plus modifiable.");
         }
@@ -780,6 +829,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (d == null) {
             return echec("Ligne introuvable.");
         }
+        relireSousVerrou(d);
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : elle ne peut plus etre retiree.");
         }
@@ -797,6 +847,21 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         LOG.log(Level.INFO, "ligne retiree detail={0} user={1}", new Object[] { detailId, user.getLgUSERID() });
         return new JSONObject().put("success", true).put("lg_SUGGESTION_RESERVE_DETAIL_ID", detailId)
                 .put("str_ETAT", TSuggestionReserveDetail.ETAT_SUPPRIMEE).put("message", "Ligne retiree.");
+    }
+
+    /**
+     * Plan du 15/12 (suite, 16/12), risque confirme par test : une ligne modifiee ou retiree pendant son traitement
+     * (deux onglets du meme poste). La modification ecrivait la ligne puis la suggestion, le traitement tenait la
+     * suggestion puis ecrivait la ligne : interblocage, l'une des deux echouait (erreur 500), et la ligne lue avant
+     * l'attente pouvait repasser « modifiee » apres le traitement. On prend d'abord la suggestion, comme le traitement
+     * (meme ordre : suggestion puis ligne), puis on relit la ligne a jour (lecture verrouillee) : les controles d'etat
+     * portent sur l'etat valide.
+     */
+    private void relireSousVerrou(TSuggestionReserveDetail d) {
+        if (d.getLgSUGGESTIONRESERVEID() != null) {
+            em.refresh(d.getLgSUGGESTIONRESERVEID(), javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
+        em.refresh(d, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
     }
 
     /** Motif enregistre quand une suggestion manuelle est supprimee sans motif saisi (plan du 10/11, point 3). */
@@ -841,7 +906,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         TUser occupant = s.getLgUSERVERROUID();
         boolean ouverteAilleurs = occupant != null && s.getDtVERROU() != null
                 && (System.currentTimeMillis() - s.getDtVERROU().getTime()) <= VERROU_EXPIRATION_MS
-                && !occupant.getLgUSERID().equals(user.getLgUSERID());
+                && (!occupant.getLgUSERID().equals(user.getLgUSERID()) || !memePoste(s));
+        String posteOccupant = texte(s.getStrPOSTEVERROUNOM());
         // Un mouvement de stock deja execute ne doit jamais pouvoir etre masque par une suppression. Compte lu en base
         // (et non sur les lignes gardees en memoire) : une ligne traitee a l'instant sur l'autre poste est vue.
         Long traitees = em
@@ -857,6 +923,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         s.setLgUSERVERROUID(null);
         s.setDtVERROU(null);
+        s.setStrPOSTEVERROU(null);
+        s.setStrPOSTEVERROUNOM(null);
         s.setStrSTATUT(TSuggestionReserve.STATUT_SUPPRIMEE);
         // Borne alignee sur la colonne str_COMMENTAIRE (500) : un motif plus long ferait echouer
         // l'enregistrement au lieu d'etre simplement raccourci.
@@ -869,9 +937,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 new Object[] { suggestionId, user.getLgUSERID(), ouverteAilleurs });
         JSONObject ok = new JSONObject().put("success", true).put("ouverte_ailleurs", ouverteAilleurs);
         return ok.put("message",
-                ouverteAilleurs
-                        ? "Suggestion " + s.getStrREF() + " supprimée. Elle était ouverte par "
-                                + nomUtilisateur(occupant) + " : ses modifications ne seront plus enregistrées."
+                ouverteAilleurs ? "Suggestion " + s.getStrREF() + " supprimée. Elle était ouverte par "
+                        + nomUtilisateur(occupant) + (posteOccupant.isEmpty() ? "" : " sur le poste " + posteOccupant)
+                        + " : ses modifications ne seront plus enregistrées."
                         : "Suggestion " + s.getStrREF() + " supprimée.");
     }
 
@@ -999,9 +1067,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
          * Demande du 13/11 : la suggestion peut etre supprimee depuis un autre poste pendant son traitement. Meme
          * verrou d'ecriture que supprimerSuggestion : supprimee, plus aucun stock ne bouge pour elle.
          */
-        TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID() == null ? null
-                : em.find(TSuggestionReserve.class, d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(),
-                        javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        // plan du 15/12 (suite) : relue sous verrou (refresh), et non find : deja chargee avec la ligne, find posait
+        // le verrou sans relire, et une suppression validee pendant l'attente n'etait pas vue
+        TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID();
+        if (parent != null) {
+            em.refresh(parent, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
         if (parent != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(parent.getStrSTATUT())) {
             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
