@@ -2023,6 +2023,9 @@ public class CommandeServiceImpl implements CommandeService {
                 refus = "Ligne introuvable dans cette commande.";
             } else if (tr.get(0)[5] != null) {
                 refus = "Cette ligne a déjà été traitée.";
+            } else if (tr.get(0)[0] == null || cmd.get(0) == null) {
+                /* troisieme contre-verification Codex : sans code ni grossiste, rien a retenir pour les BL suivants */
+                refus = "Ligne sans code produit ou commande sans grossiste : à traiter comme une ligne inconnue.";
             } else if (!new org.json.JSONArray(tr.get(0)[1].toString()).toList().contains(familleId)) {
                 refus = "Ce produit ne fait pas partie des choix proposés pour cette ligne.";
             } else if (((Number) em

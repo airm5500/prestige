@@ -497,7 +497,15 @@ public class LignesCommandeImport {
 
     /** Identifiant du lien retenu, ou null ; une erreur de base remonte. */
     private String choixLien(String codeCip) {
-        String motif = codeCip + "%";
+        /*
+         * troisieme contre-verification Codex du 16/12 : un code absent ou blanc donnait le motif « % » et retenait la
+         * premiere fiche de la base, sans rapport avec la ligne ; il ne designe aucun produit (ligne hors commande,
+         * comme « code produit absent » de l'import en masse)
+         */
+        if (codeCip == null || codeCip.trim().isEmpty()) {
+            return null;
+        }
+        String motif = codeCip.trim() + "%";
         @SuppressWarnings("unchecked")
         /*
          * mesure du 02/12 : lecture des fiches seules, que l'import ne modifie pas ; sans vidage de la session avant la

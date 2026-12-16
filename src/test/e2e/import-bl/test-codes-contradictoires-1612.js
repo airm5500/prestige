@@ -285,6 +285,15 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     ok('BL 4 : choix de PELADOL accepté malgré le rejet antérieur (ligne associée, 200 sur PELADOL, correspondance VALIDEE)',
       ok4 && det4 === P.id + ':200' && corr4 === 'VALIDEE|' + P.id, JSON.stringify({ ok4, det4, corr4, ecran: await ligneEcran(E) }));
     await fermer();
+
+    /* ---------- troisieme contre-verification Codex : code principal blanc (colonne D faite d'espaces) ---------- */
+    const c5 = await importer(ecrire('bl5', csv([{ code: '   ', des: 'PELADOL EXTRA 325MG/50MG/30MG CPR B/10', qte: 9, pa: 320, pv: 495, autres: [N.code, P.code] }])), true);
+    fenetreId = await fenetre();
+    const det5 = q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${c5.orderId}'`);
+    const nr5 = (c5.nonReconnus || []).map((x) => ({ cip: (x.cip || '').trim(), aVerifier: !!x.aVerifier }));
+    ok('BL 5, code principal blanc : aucune fiche retenue au hasard, ligne hors commande ordinaire (ni à vérifier, ni produit proposé)',
+      det5 === '0' && JSON.stringify(nr5) === JSON.stringify([{ cip: '', aVerifier: false }]), JSON.stringify({ det5, nr5 }));
+    if (fenetreId) { await fermer(); }
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
