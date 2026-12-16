@@ -155,13 +155,19 @@ const tenir = (sql) => new Promise((resolve, reject) => {
   const ligneP = (cmd) => q(`SELECT CONCAT_WS('|', COUNT(*), IFNULL(SUM(int_NUMBER), 0), IFNULL(SUM(int_PRICE), 0)) FROM t_order_detail WHERE lg_ORDER_ID = '${cmd}' AND lg_FAMILLE_ID = '${P.id}'`);
 
   /* onglet ou page : liste des commandes, icone « Reconcilier les produits non reconnus » de la commande */
-  const ouvrirReconciliation = async (pg, cmd) => {
+  const ouvrirReconciliation = async (pg, cmd, essai = 0) => {
     await pg.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
     await pg.waitForFunction(() => Ext.getCmp('OderGrid') && Ext.getCmp('OderGrid').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading() && Ext.getCmp('OderGrid').getStore().getCount() > 0, null, { timeout: 60000 });
     /* la liste peut se recharger juste apres l'ouverture (deuxieme ouverture dans le meme onglet) */
     await pg.waitForFunction((id) => { const st = Ext.getCmp('OderGrid').getStore(); return !st.isLoading() && st.findExact('lg_ORDER_ID', id) >= 0; }, cmd, { timeout: 30000 }).catch(() => {});
     const rang = await pg.evaluate((id) => Ext.getCmp('OderGrid').getStore().findExact('lg_ORDER_ID', id), cmd);
-    if (rang < 0) { throw new Error('commande absente de la liste'); }
+    if (rang < 0 && essai === 0) {
+      /* liste restee sur un ancien chargement : la page est rechargee (F5), puis la liste rouverte */
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+      return ouvrirReconciliation(pg, cmd, 1);
+    }
+    if (rang < 0) { throw new Error('commande absente de la liste : ' + q(`SELECT CONCAT_WS('|', str_STATUT, (SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${cmd}'), (SELECT GROUP_CONCAT(CONCAT_WS(':', IFNULL(lg_FAMILLE_ID, '-'), IF(association IS NULL, 's', 'a'))) FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${cmd}')) FROM t_order WHERE lg_ORDER_ID = '${cmd}'`)); }
     const icone = await pg.evaluate((r) => {
       const n = Ext.getCmp('OderGrid').getView().getNode(r);
       const im = [...n.querySelectorAll('img')].filter((x) => /coches/.test(x.getAttribute('src') || '') || /Réconcilier/.test(x.getAttribute('data-qtip') || ''));
@@ -247,9 +253,11 @@ const tenir = (sql) => new Promise((resolve, reject) => {
     ok('Produits P, Q, R créés', !!P.id && !!Q.id && !!R.id);
     const codesP0 = codes(P.id);
 
-    /* ---------- commande 1 : X1 et X2 (meme code A1), Y (A2), Z (A3) ; P absent ---------- */
-    const L1 = [{ code: A1, des: 'LIGNE ALPHA', qte: 5, pa: 610 }, { code: A1, des: 'LIGNE BRAVO', qte: 2, pa: 625 },
-      { code: A2, des: 'LIGNE CHARLIE', qte: 4, pa: 600 }, { code: A3, des: 'LIGNE DELTA', qte: 3, pa: 620 }].map((l) => Object.assign(l, { pv: 900 }));
+    /* ---------- commande 1 : R reconnu, ALPHA et BRAVO (meme code A1), CHARLIE (A2), DELTA (A3) ; P absent ---------- */
+    /* R reconnu (1 boite) : la liste des commandes en cours ne montre pas une commande sans ligne (comportement
+       d'avant) ; il garde la commande 1 visible quand toutes ses lignes inconnues sont defaites */
+    const L1 = [{ code: R.x, des: R.des, qte: 1, pa: R.pa }, { code: A1, des: 'LIGNE ALPHA', qte: 5, pa: 610 }, { code: A1, des: 'LIGNE BRAVO', qte: 2, pa: 625 },
+      { code: A2, des: 'LIGNE CHARLIE', qte: 4, pa: 600 }, { code: A3, des: 'LIGNE DELTA', qte: 3, pa: 620 }].map((l) => Object.assign({ pv: 900 }, l));
     const c1 = (await importer(ecrire('c1', csvUbi(L1)), 'UBIPHARM', 'LABOREX-CI YOP')).orderId;
     fa = await fenetreDe(p);
     ok('Commande 1 : quatre lignes inconnues (deux de même code)', await p.evaluate((id) => Ext.getCmp(id).getGrid().getStore().getCount(), fa) === 4);

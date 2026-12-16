@@ -160,12 +160,18 @@ const tenir = (sql) => new Promise((resolve, reject) => {
   const ligneP = (cmd) => q(`SELECT CONCAT_WS('|', COUNT(*), IFNULL(SUM(int_NUMBER), 0), IFNULL(SUM(int_PRICE), 0)) FROM t_order_detail WHERE lg_ORDER_ID = '${cmd}' AND lg_FAMILLE_ID = '${P.id}'`);
 
   /* onglet ou page : liste des commandes, icone « Reconcilier les produits non reconnus » de la commande */
-  const ouvrirReconciliation = async (pg, cmd) => {
+  const ouvrirReconciliation = async (pg, cmd, essai = 0) => {
     await pg.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
     await pg.waitForFunction(() => Ext.getCmp('OderGrid') && Ext.getCmp('OderGrid').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading() && Ext.getCmp('OderGrid').getStore().getCount() > 0, null, { timeout: 60000 });
     /* la liste peut se recharger juste apres l'ouverture (deuxieme ouverture dans le meme onglet) */
     await pg.waitForFunction((id) => { const st = Ext.getCmp('OderGrid').getStore(); return !st.isLoading() && st.findExact('lg_ORDER_ID', id) >= 0; }, cmd, { timeout: 30000 }).catch(() => {});
     const rang = await pg.evaluate((id) => Ext.getCmp('OderGrid').getStore().findExact('lg_ORDER_ID', id), cmd);
+    if (rang < 0 && essai === 0) {
+      /* liste restee sur un ancien chargement : la page est rechargee (F5), puis la liste rouverte */
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+      return ouvrirReconciliation(pg, cmd, 1);
+    }
     if (rang < 0) { throw new Error('commande absente de la liste'); }
     const icone = await pg.evaluate((r) => {
       const n = Ext.getCmp('OderGrid').getView().getNode(r);
