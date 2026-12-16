@@ -51,10 +51,12 @@ const ligneDe = (famille) => {
 const seuilDe = (famille) => Number(q(`SELECT IFNULL(int_SEUIL_MIN, 0) FROM t_famille WHERE lg_FAMILLE_ID = '${famille}'`));
 const sommes = () => q(`SELECT CONCAT(IFNULL(SUM(int_PRICE), 0), '|', IFNULL(SUM(CAST(int_PRICE_DETAIL AS SIGNED) * int_NUMBER), 0)) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'`).split('|').map(Number);
 let idsAvantG = null;
+let debutG = '';
 function retirerCreesG() {
   if (idsAvantG === null) { return; }
-  const crees = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", o.lg_SUGGESTION_ORDER_ID, "'")), '') FROM t_suggestion_order o WHERE o.lg_GROSSISTE_ID = '${G}' AND o.dt_CREATED >= NOW() - INTERVAL 1 HOUR`
-    + ` AND FIND_IN_SET(o.lg_SUGGESTION_ORDER_ID, '${idsAvantG}') = 0 AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID AND d.lg_FAMILLE_ID <> '${P3.id}')`);
+  const crees = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", o.lg_SUGGESTION_ORDER_ID, "'")), '') FROM t_suggestion_order o WHERE o.lg_GROSSISTE_ID = '${G}' AND o.dt_CREATED >= '${debutG}'`
+    + ` AND FIND_IN_SET(o.lg_SUGGESTION_ORDER_ID, '${idsAvantG}') = 0 AND (SELECT COUNT(*) FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID) = 1`
+    + ` AND EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID AND d.lg_FAMILLE_ID = '${P3.id}' AND d.int_NUMBER IN (0, -1, 2000000000))`);
   if (crees) { q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${crees}); DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${crees});`); }
 }
 function retirer() {
@@ -214,6 +216,7 @@ function retirer() {
 
     /* G (4e contre-verification) : creation directe sans garde ; totaux de la liste tronques en entier */
     const nbSugg = () => q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
+    debutG = q('SELECT DATE_FORMAT(NOW(), \'%Y-%m-%d %H:%i:%s\')');
     idsAvantG = q(`SELECT IFNULL(GROUP_CONCAT(lg_SUGGESTION_ORDER_ID), '') FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
     const avantG = nbSugg();
     for (const qte of [null, 0, -1, 2000000000]) {
