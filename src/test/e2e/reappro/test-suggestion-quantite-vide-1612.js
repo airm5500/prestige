@@ -205,13 +205,42 @@ function retirer() {
       await p.keyboard.press('Escape'); await p.waitForTimeout(500);
     }
 
+    /* H4 et H5 (troisieme relecture de Codex) : collage a la souris (le navigateur emet 'input', pas de touche) */
+    const coller = (texte) => p.evaluate((t) => { const a = document.activeElement; a.value = t; a.dispatchEvent(new Event('input', { bubbles: true })); }, texte);
+    for (const d of ['7,999', '1,001']) {
+      await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+      await p.waitForTimeout(1000);
+      const nH4 = envois.length; const avantH4 = ligne('L1');
+      await coller(d);
+      await p.keyboard.press('Tab');
+      await p.waitForTimeout(2000);
+      e = await ecran(); const apresH4 = ligne('L1');
+      ok(`H4. « ${d} » collé à la souris puis Tab : rien envoyé, grille et base gardent 9`,
+        envois.length === nH4 && suppressions.length === 0 && e.grille[M + 'L1'] === 9 && apresH4.n === 9 && apresH4.dt === avantH4.dt,
+        JSON.stringify({ envois: envois.slice(nH4), grille: e.grille, base: apresH4 }));
+      await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+    }
+    /* H5 : champ efface au clavier, puis 12 colle a la souris, puis Tab : 12 enregistre */
+    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+    await p.waitForTimeout(1000);
+    await vider();
+    const nH5 = envois.length;
+    await coller('12');
+    const attH5 = p.waitForResponse((x) => /update-qte-cmde/.test(x.url()), { timeout: 8000 }).catch(() => null);
+    await p.keyboard.press('Tab');
+    await attH5;
+    await p.waitForTimeout(1800);
+    e = await ecran(); l1 = ligne('L1');
+    ok('H5. Champ effacé puis 12 collé à la souris, Tab : 12 enregistré (1 200), grille = base, un seul envoi',
+      l1.n === 12 && l1.prix === 1200 && e.grille[M + 'L1'] === 12 && envois.length === nH5 + 1, JSON.stringify({ base: l1, grille: e.grille, envois: envois.slice(nH5) }));
+
     /* rapprochement final : grille, base, montants */
     e = await ecran();
     const [a1, v1] = sommes();
     const l3 = ligne('L3');
     ok('Rapprochement : grille = base, ligne par ligne', e.grille[M + 'L1'] === ligne('L1').n && e.grille[M + 'L2'] === l2.n && e.grille[M + 'L3'] === l3.n, JSON.stringify({ grille: e.grille }));
-    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 9 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
-    ok('Rapprochement : montants affichés = sommes en base (achat 2 750, vente 3 760)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 900 + 1400 + 450 && v1 === 9 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
+    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 12 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
+    ok('Rapprochement : montants affichés = sommes en base (achat 3 050, vente 4 210)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 1200 + 1400 + 450 && v1 === 12 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
 
     /* serveur : garde pour tout autre appelant (l'ecran n'envoie plus de quantite vide) */
     const appel = async (corps) => {
@@ -232,7 +261,7 @@ function retirer() {
     /* bilan : seules les lignes touchees ont change */
     const attendu = avant.split(';').map((x) => {
       const c = x.split(':');
-      if (c[0] === M + 'L1') { c[2] = '9'; c[3] = '900'; }
+      if (c[0] === M + 'L1') { c[2] = '12'; c[3] = '1200'; }
       if (c[0] === M + 'L2') { c[2] = '7'; c[3] = '1400'; }
       if (c[0] === M + 'L3') { c[2] = '0'; c[3] = '0'; }
       return c.join(':');

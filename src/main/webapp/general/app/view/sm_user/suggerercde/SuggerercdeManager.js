@@ -420,10 +420,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         minText: 'La quantité ne peut pas être négative',
                                         enableKeyEvents: true,
                                         listeners: {
-                                            /* texte tape, lu avant que le champ ne l'arrondisse (1,001 -> 1) a sa
-                                               fermeture par Tab ou clic ailleurs */
-                                            keyup: function (field) {
-                                                Me_Window._brutQte = field.getRawValue();
+                                            /* texte saisi (clavier, collage a la souris), lu avant que le champ ne
+                                               l'arrondisse (1,001 -> 1) a sa fermeture par Tab ou clic ailleurs ;
+                                               'input' suit toute modification par l'utilisateur, pas les reecritures
+                                               du champ lui-meme */
+                                            afterrender: function (field) {
+                                                field.inputEl.on('input', function () {
+                                                    Me_Window._brutQte = field.getRawValue();
+                                                });
                                             },
                                             specialkey: function (field, e) {
                                                 if (e.getKey() === e.ENTER) {
