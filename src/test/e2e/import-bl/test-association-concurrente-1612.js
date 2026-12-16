@@ -1,5 +1,8 @@
 /* SUIVI DU 16/12, POINT 2 : L'ASSOCIATION ORDINAIRE D'UNE LIGNE DE BL NE VERROUILLE PAS LA LIGNE DE COMMANDE.
  *
+ * CORRIGE le 16/12 (association sure, voir test-association-defaire-1612.js) : sur l'ancien code, (b) 7 -> 11 boites
+ * et (a) une association perdue (16 ou 18 au lieu de 23) ; sur le nouveau, les deux passent.
+ *
  * Deux onglets du même poste (même session) ont la même réconciliation ouverte : l'onglet A par l'import, l'onglet B
  * par l'icône « Réconcilier les produits non reconnus » de la liste des commandes. Vrais clics (« Associer »,
  * recherche, sélection, « Confirmer : ajouter le code … ? »). Produit P créé par la réconciliation d'un BL Ubipharm ;
@@ -207,6 +210,8 @@ const tenir = (sql) => new Promise((resolve, reject) => {
     await b3.bt.click().catch(() => {});
     await p2.waitForTimeout(2500);
     const apresB3 = ligneP(cmd);
+    /* association sure (16/12) : le refus s'affiche dans B ; on le ferme */
+    if (await p2.evaluate(() => Ext.Msg.isVisible())) { await p2.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click().catch(() => {}); await p2.waitForTimeout(300); }
     ok('(b) Même ligne U3 associée une seconde fois dans B : refusée, P reste à 7 boîtes', apresB3 === apresA3, JSON.stringify({ apresA3, apresB3, ecranB: await statut(p2, fb, U[2].code) }));
     /* fenetre d'association de B eventuellement restee ouverte */
     for (let k = 0; k < 2; k++) {
