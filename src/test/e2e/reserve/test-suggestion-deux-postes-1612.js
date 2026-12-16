@@ -14,12 +14,14 @@
  *  4. poste A ferme la fenêtre : verrou libéré ; B rouvre : saisie permise, verrou poste B ; A rouvre : consultation
  *     seule, bandeau qui nomme le poste B ;
  *  5. un autre utilisateur sur un poste C tient la suggestion : A voit son nom et le poste C ;
- *  6. deux onglets du même poste : saisie permise dans les deux (inchangé).
+ *  6. deux onglets du même poste : saisie permise dans les deux (inchangé) ;
+ *  7. les postes A et B ouvrent au même instant (la suggestion étant tenue un moment par une connexion à part, pour
+ *     forcer les deux ouvertures à se croiser) : une seule obtient la saisie, l'autre est en consultation seule.
  * Bilan : aucun mouvement de réserve, stocks inchangés ; jeu d'essai retiré (marque ZZE2E).
  * Lancement seul : node src/test/e2e/reserve/test-suggestion-deux-postes-1612.js
  */
 const { chromium } = require('playwright-core');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const ENV_E2E = require('../outils/poste');
 const { connexion, ouvrirMenu } = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
@@ -78,7 +80,10 @@ async function ouvrirMenuReserve(p) {
 /* double-clic sur la suggestion ; rend l'etat de la fenetre ouverte */
 async function ouvrirSuggestion(p) {
   await p.waitForTimeout(600);
+  /* l'etat de la fenetre n'est definitif qu'apres la reponse d'ouverture (elle peut attendre une autre ouverture) */
+  const rep = p.waitForResponse((r) => /\/ouvrir/.test(r.url()), { timeout: 60000 });
   await p.locator('.x-grid-row').filter({ visible: true, hasText: REF_S }).first().dblclick();
+  await rep;
   await p.waitForFunction(() => Ext.ComponentManager.all.getArray().some((x) => x.isXType && x.isXType('button') && x.text === 'Traiter la suggestion' && x.rendered && x.isVisible(true)), null, { timeout: 30000 });
   await p.waitForTimeout(1500);
   return etat(p);
@@ -184,6 +189,23 @@ async function editeurOuvert(p, e) {
     ok('6. Deux onglets du même poste : saisie permise dans les deux', eA4.traiterActif && eA5.traiterActif && !eA4.bandeau && !eA5.bandeau, JSON.stringify([eA4, eA5]));
     await fermer(pA2, eA5.fen);
     await fermer(pA, eA4.fen);
+
+    /* 7. ouvertures simultanees depuis A et B, la suggestion etant tenue 6 s */
+    const tenue = new Promise((resolve, reject) => { const c = spawn('mariadb', [...ENV_E2E.MARIADB, DB, '-sN', '-e',
+      `START TRANSACTION; SELECT COUNT(*) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID}' FOR UPDATE; SELECT SLEEP(6); COMMIT;`]);
+      c.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('connexion de blocage : code ' + code)))); c.on('error', reject); });
+    await pA.waitForTimeout(1500);
+    const t0 = Date.now();
+    const [e7a, e7b] = await Promise.all([ouvrirSuggestion(pA), ouvrirSuggestion(pB)]);
+    await tenue;
+    const ms7 = Date.now() - t0;
+    ok('7. Ordre forcé : les deux ouvertures ont attendu la suggestion tenue (plus de 3 s)', ms7 > 3000, ms7 + ' ms');
+    ok('7. Ouvertures simultanées depuis A et B : une seule obtient la saisie, l\'autre est en consultation seule avec le nom du poste', (e7a.traiterActif !== e7b.traiterActif)
+      && [e7a, e7b].filter((x) => !x.traiterActif).every((x) => /d[ée]j[àa] ouvert/.test(x.bandeau) && x.bandeau.indexOf(U1[1]) >= 0),
+      JSON.stringify([e7a, e7b]) + ' ' + verrou());
+    ok('7. Verrou en base = le poste qui a la saisie', verrou() === `${U1[0]}|${e7a.traiterActif ? PA : PB}`, verrou());
+    await fermer(pA, e7a.fen);
+    await fermer(pB, e7b.fen);
 
     ok('Bilan : aucun mouvement de réserve, stocks inchangés', q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}'`) === '0' && stocks() === stocksAvant, stocks());
     ok('Aucune erreur JavaScript', [pA, pB, pA2].every((p) => p.erreurs.length === 0), JSON.stringify([pA, pB, pA2].map((p) => p.erreurs.slice(0, 2))));

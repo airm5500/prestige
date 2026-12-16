@@ -591,6 +591,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null || !memeEmplacement(user, s)) {
             return echec("Suggestion introuvable.");
         }
+        /*
+         * Plan du 15/12 (suite, 16/12), confirme par test : deux postes qui ouvraient au meme instant lisaient tous
+         * deux la suggestion libre et obtenaient tous deux la saisie. Relue sous verrou avant toute decision : les
+         * ouvertures passent l'une apres l'autre et voient l'etat a jour.
+         */
+        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         JSONObject detail = detail(user, suggestionId);
         if (!detail.optBoolean("success", false)) {
             return detail;
@@ -703,6 +709,13 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Suggestion introuvable.");
         }
         /*
+         * Plan du 15/12 (suite, 16/12), risque confirme par test : la suggestion avait ete lue avant d'attendre une
+         * suppression en cours sur l'autre onglet ou poste ; le controle ci-dessous portait sur cette lecture ancienne,
+         * puis l'en-tete etait reecrit en entier avec l'ancien statut : la suggestion supprimee repassait « a traiter »
+         * et son stock etait deplace. Relue ici sous verrou (lecture a jour), avant tout controle et toute ecriture.
+         */
+        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        /*
          * Demande du 13/11 : supprimee depuis un autre poste pendant qu'on la modifiait ici. Sans ce refus, la saisie
          * continuait sur une suggestion supprimee et reprenait son verrou.
          */
@@ -777,6 +790,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (d == null) {
             return echec("Ligne introuvable.");
         }
+        relireSousVerrou(d);
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : sa quantite n'est plus modifiable.");
         }
@@ -815,6 +829,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (d == null) {
             return echec("Ligne introuvable.");
         }
+        relireSousVerrou(d);
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : elle ne peut plus etre retiree.");
         }
@@ -832,6 +847,21 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         LOG.log(Level.INFO, "ligne retiree detail={0} user={1}", new Object[] { detailId, user.getLgUSERID() });
         return new JSONObject().put("success", true).put("lg_SUGGESTION_RESERVE_DETAIL_ID", detailId)
                 .put("str_ETAT", TSuggestionReserveDetail.ETAT_SUPPRIMEE).put("message", "Ligne retiree.");
+    }
+
+    /**
+     * Plan du 15/12 (suite, 16/12), risque confirme par test : une ligne modifiee ou retiree pendant son traitement
+     * (deux onglets du meme poste). La modification ecrivait la ligne puis la suggestion, le traitement tenait la
+     * suggestion puis ecrivait la ligne : interblocage, l'une des deux echouait (erreur 500), et la ligne lue avant
+     * l'attente pouvait repasser « modifiee » apres le traitement. On prend d'abord la suggestion, comme le traitement
+     * (meme ordre : suggestion puis ligne), puis on relit la ligne a jour (lecture verrouillee) : les controles d'etat
+     * portent sur l'etat valide.
+     */
+    private void relireSousVerrou(TSuggestionReserveDetail d) {
+        if (d.getLgSUGGESTIONRESERVEID() != null) {
+            em.refresh(d.getLgSUGGESTIONRESERVEID(), javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
+        em.refresh(d, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
     }
 
     /** Motif enregistre quand une suggestion manuelle est supprimee sans motif saisi (plan du 10/11, point 3). */
@@ -1037,9 +1067,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
          * Demande du 13/11 : la suggestion peut etre supprimee depuis un autre poste pendant son traitement. Meme
          * verrou d'ecriture que supprimerSuggestion : supprimee, plus aucun stock ne bouge pour elle.
          */
-        TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID() == null ? null
-                : em.find(TSuggestionReserve.class, d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(),
-                        javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        // plan du 15/12 (suite) : relue sous verrou (refresh), et non find : deja chargee avec la ligne, find posait
+        // le verrou sans relire, et une suppression validee pendant l'attente n'etait pas vue
+        TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID();
+        if (parent != null) {
+            em.refresh(parent, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
         if (parent != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(parent.getStrSTATUT())) {
             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
