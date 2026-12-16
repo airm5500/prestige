@@ -53,13 +53,17 @@ const ROLE = q(`SELECT ru.lg_ROLE_ID FROM t_user u JOIN t_role_user ru ON ru.lg_
 const DROITS_ROLE = q(`SELECT CONCAT_WS('|', rp.lg_ROLE_PRIVILEGE, rp.lg_ROLE_ID, rp.lg_PRIVILEGE_ID, IFNULL(rp.dt_CREATED, 'NULL'), IFNULL(rp.dt_UPDATED, 'NULL'), p.str_NAME)
   FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID
   WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME IN ('${INV_DROITS.join("','")}')`).split('\n').filter(Boolean).map((l) => l.split('|'));
-const retirer = (noms) => q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID
-  WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME IN ('${noms.join("','")}')`);
+let droitsTouches = false;
+const retirer = (noms) => { droitsTouches = true; q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID
+  WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME IN ('${noms.join("','")}')`); };
+/* droits du role remis tels quels, en une seule transaction, et seulement s'ils ont ete touches */
 const rendreDroits = () => {
-  retirer(INV_DROITS);
-  for (const [id, r, p, c, u] of DROITS_ROLE) {
-    q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES (${sqlv(id)}, ${sqlv(r)}, ${sqlv(p)}, ${sqlv(c)}, ${sqlv(u)})`);
-  }
+  if (!droitsTouches) { return; }
+  q('START TRANSACTION; ' + `DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID
+    WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME IN ('${INV_DROITS.join("','")}'); `
+    + DROITS_ROLE.map(([id, r, p, c, u]) => `INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES (${sqlv(id)}, ${sqlv(r)}, ${sqlv(p)}, ${sqlv(c)}, ${sqlv(u)}); `).join('')
+    + 'COMMIT;');
+  droitsTouches = false;
 };
 
 /* 14 produits actifs de 2 rayons (7 + 7) et 4 autres, avec une ligne de stock a l'emplacement du compte d'essai */
@@ -146,9 +150,11 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
           ok('Écriture puis effacement (' + nom + ') : 200 (« à effacer » en base) puis 200 et str_COMMENTAIRE = ""',
             r.http === 200 && enregistre === 'à effacer' && e.http === 200 && e.j.str_COMMENTAIRE === '', r.brut.slice(0, 80) + ' / ' + enregistre + ' / ' + e.brut.slice(0, 80));
         } else if (nom.startsWith('commentaire gardé')) {
-          const e = await commenter(l.id, ' 😀 🧪 ');
-          ok('Emojis seuls : 400 avec message, commentaire existant gardé en base',
-            r.http === 200 && e.http === 400 && e.j && e.j.success === false && /émojis/.test(e.j.errors || '') && commentairesBase(INV)[l.id] === 'Garder ce texte', e.http + ' ' + e.brut.slice(0, 160));
+          for (const seuls of [' 😀 🧪 ', '👨\u200D👩\u200D👧\u200D👦', '🏳\uFE0F\u200D🌈', '\u200B']) {
+            const e = await commenter(l.id, seuls);
+            ok('Emojis seuls ' + JSON.stringify(seuls) + ' : 400 avec message, commentaire existant gardé en base',
+              r.http === 200 && e.http === 400 && e.j && e.j.success === false && /émojis/.test(e.j.errors || '') && commentairesBase(INV)[l.id] === 'Garder ce texte', e.http + ' ' + e.brut.slice(0, 160));
+          }
         } else {
           ok('Écriture (' + nom + ') : 200, réponse = texte enregistré attendu', r.http === 200 && r.j && r.j.str_COMMENTAIRE === attendu,
             r.http + ' ' + (r.j && typeof r.j.str_COMMENTAIRE === 'string' ? JSON.stringify(r.j.str_COMMENTAIRE).slice(0, 60) + ' (' + [...r.j.str_COMMENTAIRE].length + ' car.)' : r.brut.slice(0, 160)));
@@ -156,7 +162,8 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
       }
       if (qte !== null) {
         const c = await compter(l.id, qte);
-        ok('Comptage de la ligne (' + nom + ') : 200', c.http === 200, c.brut.slice(0, 120));
+        const enBase = q(`SELECT CONCAT_WS('|', int_NUMBER, dt_UPDATED IS NOT NULL) FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = '${l.id}'`);
+        ok('Comptage de la ligne (' + nom + ') : 200, quantité ' + qte + ' en base, ligne comptée', c.http === 200 && enBase === qte + '|1', c.brut.slice(0, 120) + ' base ' + enBase);
       }
     }
     const baseA = commentairesBase(INV);
@@ -164,13 +171,16 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
       CAS.filter(([l, , a]) => baseA[l.id] !== a).map(([l, , a, , n]) => n + ' : ' + JSON.stringify(baseA[l.id]).slice(0, 40) + ' ≠ ' + JSON.stringify(a).slice(0, 40)).join(' ; '));
 
     /* inventaire B : un commentaire, une ligne comptee, puis cloture (statut seul) */
-    await commenter(LB[0].id, 'Avant clôture ✓');
-    await commenter(LB[2].id, 'Compté avant clôture');
-    await compter(LB[2].id, 4);
+    const prepB = [await commenter(LB[0].id, 'Avant clôture ✓'), await commenter(LB[2].id, 'Compté avant clôture'), await compter(LB[2].id, 4)];
+    ok('Inventaire B : deux commentaires et un comptage enregistrés (200)', prepB.every((x) => x.http === 200), prepB.map((x) => x.http).join(','));
+    if (!crees.includes(INVB) || q(`SELECT str_NAME FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${INVB}'`) !== MARQUE + 'B') { throw new Error('inventaire B inattendu'); }
     q(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${INVB}'`);
     const refus = await commenter(LB[0].id, 'Après clôture');
-    ok('Inventaire clôturé : écriture du commentaire refusée (409), commentaire inchangé en base',
-      refus.http === 409 && commentairesBase(INVB)[LB[0].id] === 'Avant clôture ✓', refus.http + ' ' + refus.brut.slice(0, 120));
+    const refusEmoji = await commenter(LB[0].id, '😀');
+    ok('Inventaire clôturé : écriture refusée (409, y compris emojis seuls), commentaire inchangé en base',
+      refus.http === 409 && refusEmoji.http === 409 && commentairesBase(INVB)[LB[0].id] === 'Avant clôture ✓', refus.http + ' / ' + refusEmoji.http + ' ' + refus.brut.slice(0, 120));
+    const inconnue = await commenter('999999999999', '😀');
+    ok('Ligne inconnue, emojis seuls : 404 (avant le 400)', inconnue.http === 404, inconnue.http + ' ' + inconnue.brut.slice(0, 100));
 
     /* ---------------- lectures */
     const routes = (inv, lignes) => {
@@ -188,15 +198,16 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
       const o = {};
       for (const u of routes(inv, lignes)) {
         const entier = await appel(u);
-        const pages = [];
+        const pages = [], pagesBrut = [];
         let pagesOk = true;
         for (let debut = 0; debut < 40; debut += 3) {
           const p = await appel(u + '&page=' + debut + '&maxResult=3');
           if (p.http !== 200 || !Array.isArray(p.j)) { pagesOk = false; break; }
           pages.push(...p.j);
+          pagesBrut.push([(p.brut.match(/"str_COMMENTAIRE"\s*:/g) || []).length, p.j.length]);
           if (p.j.length < 3) { break; }
         }
-        o[u] = { entier, pages, pagesOk };
+        o[u] = { entier, pages, pagesOk: pagesOk && pagesBrut.every(([k, n]) => k === n) };
       }
       return o;
     };
@@ -280,8 +291,10 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
     ok('Filtre « Commentées » du web : exactement les lignes à commentaire non vide des routes de l\'application',
       JSON.stringify(Object.keys(webCommentees).sort()) === JSON.stringify(attenduesCommentees)
         && JSON.stringify(Object.keys(ws).filter((id) => ws[id] !== '').sort()) === JSON.stringify(attenduesCommentees), Object.keys(webCommentees).length + ' / ' + attenduesCommentees.length);
+    const ligneL1 = (lecturesA[Object.keys(lecturesA).find((u) => u.includes('/detailsAll?'))].entier.j || []).find((l) => String(l.id) === LA[1].id) || {};
     ok('Une ligne commentée non comptée reste « non comptée » (detailsAllUntouched, sans dtUpdated)',
-      parRoute('detailsAllUntouched').includes(LA[1].id) && !parRoute('detailsAllTouched').includes(LA[1].id));
+      parRoute('detailsAllUntouched').includes(LA[1].id) && !parRoute('detailsAllTouched').includes(LA[1].id) && !ligneL1.dtUpdated
+        && q(`SELECT dt_UPDATED IS NULL FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = '${LA[1].id}'`) === '1', JSON.stringify(ligneL1).slice(0, 200));
 
     const lecturesB = await lireTout(INVB, LB);
     verifier('Inventaire clôturé, avec les droits', INVB, lecturesB, []);
@@ -305,11 +318,11 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
           const a = await compte();
           const r = await appel(u + suffixe);
           const b = await compte();
-          mesures.push([u.replace('v1/ws/inventaires/', '').split('?')[0] + suffixe, b.motif - a.motif, b.total - a.total, (r.j || []).length]);
+          mesures.push([u.replace('v1/ws/inventaires/', '').split('?')[0] + suffixe, b.motif - a.motif, b.total - a.total, r.http === 200 && Array.isArray(r.j) ? r.j.length : -1]);
         }
       }
       console.log('  requêtes SQL par lecture (t_inventaire_famille / toutes / lignes) : ' + mesures.map((m) => m[0] + ' ' + m[1] + '/' + m[2] + '/' + m[3]).join(' ; '));
-      const conforme = (m) => (m[3] > 0 ? m[1] === REQUETES_PAR_PAGE && m[2] === REQUETES_EN_TOUT : m[1] === REQUETES_PAR_PAGE - 1 && m[2] === REQUETES_EN_TOUT - 1);
+      const conforme = (m) => m[3] >= 0 && (m[3] > 0 ? m[1] === REQUETES_PAR_PAGE && m[2] === REQUETES_EN_TOUT : m[1] === REQUETES_PAR_PAGE - 1 && m[2] === REQUETES_EN_TOUT - 1);
       ok('Requêtes SQL par lecture inchangées : ' + REQUETES_PAR_PAGE + ' sur t_inventaire_famille et ' + REQUETES_EN_TOUT + ' en tout (page vide : une de moins), ' + mesures.length + ' mesures',
         mesures.length > 0 && mesures.every(conforme), mesures.filter((m) => !conforme(m)).map((m) => m.join(' ')).join(' ; '));
     } else {
@@ -318,10 +331,12 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);
   } finally {
-    try { rendreDroits(); } catch (e) { console.log('  droits du rôle non remis : ' + e.message); }
+    try { rendreDroits(); } catch (e) { ok('Droits du rôle remis', false, e.message); }
     try {
       await connexion();
       for (const id of crees) {
+        /* garde : seulement un inventaire cree par ce test (libelle exact) */
+        if (!/^ZZE2E-D85-[AB]$/.test(q(`SELECT str_NAME FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${id}'`))) { console.log('  inventaire ' + id + ' non retiré : libellé inattendu'); continue; }
         q(`UPDATE t_inventaire SET str_STATUT = 'enable' WHERE lg_INVENTAIRE_ID = '${id}' AND str_STATUT = 'is_Closed'`);
         const s = await appel('v1/inventaire/supprimer', 'POST', { lg_INVENTAIRE_ID: id });
         if (!(s.j && s.j.success === 1)) { console.log('  suppression par la route refusée : ' + s.brut.slice(0, 120)); }

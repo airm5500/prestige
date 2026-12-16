@@ -36,7 +36,7 @@ import rest.service.inventaire.dto.DetailInventaireDTO;
 class Demande85CoherenceTest {
 
     private static final Random R = new Random(85_1512L);
-    private static final String ALPHABET = "abcXYZ éèàçœŒñ«»—✓😀🧪\n\t\r ";
+    private static final String ALPHABET = "abcXYZ  éèàçœŒñ«»—✓😀🧪\n\t\r\u2028\u200D\uFE0F\u00A0\u0085\u00AD";
 
     private static String texteAuHasard() {
         switch (R.nextInt(8)) {
@@ -147,6 +147,15 @@ class Demande85CoherenceTest {
         assertFalse(CommentairesInventaire.seulementCaracteresRetires("  \n\t "));
         assertFalse(CommentairesInventaire.seulementCaracteresRetires(null));
         assertFalse(CommentairesInventaire.seulementCaracteresRetires("ok 😀"));
+        /* seconde contre-verification Codex : emojis composes, liants invisibles (U+200D, U+FE0F, U+20E3) retires */
+        assertNull(CommentairesInventaire.normaliser("👨\u200D👩\u200D👧\u200D👦"));
+        assertTrue(CommentairesInventaire.seulementCaracteresRetires("👨\u200D👩\u200D👧\u200D👦"));
+        assertNull(CommentairesInventaire.normaliser("🏳\uFE0F\u200D🌈"));
+        assertTrue(CommentairesInventaire.seulementCaracteresRetires("🏳\uFE0F\u200D🌈"));
+        assertEquals("\u2764", CommentairesInventaire.normaliser("\u2764\uFE0F"));
+        assertEquals("1 ok", CommentairesInventaire.normaliser("1\uFE0F\u20E3 ok"));
+        assertEquals("ab", CommentairesInventaire.normaliser("a\u200Bb\uFEFF"));
+        assertTrue(CommentairesInventaire.seulementCaracteresRetires("\uDE00"));
         assertEquals("é ".repeat(126) + "éz", CommentairesInventaire.normaliser("😀é".repeat(127) + "z"));
         int refuses = 0, retires = 0;
         for (int i = 0; i < 20_000; i++) {
@@ -156,10 +165,9 @@ class Demande85CoherenceTest {
             }
             String c = CommentairesInventaire.normaliser(brut);
             boolean refuse = CommentairesInventaire.seulementCaracteresRetires(brut);
-            String garde = brut == null ? ""
-                    : brut.replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", "").replaceAll("[\\p{Cntrl}\\u2028\\u2029\\s]", "");
+            /* egal a une reference independante (parcours des points de code), y compris null */
+            assertEquals(reference(brut), c, brut);
             if (c == null) {
-                assertTrue(garde.isEmpty(), brut);
                 refuses += refuse ? 1 : 0;
                 assertEquals(brut != null && !brut.replaceAll("[\\p{Cntrl}\\u2028\\u2029\\s]", "").isEmpty(), refuse);
                 continue;
@@ -168,14 +176,43 @@ class Demande85CoherenceTest {
             assertTrue(c.codePoints().allMatch(cp -> cp <= 0xFFFF && !Character.isSurrogate((char) cp)), c);
             assertTrue(c.length() <= CommentairesInventaire.LONGUEUR_MAX, c);
             assertEquals(c, CommentairesInventaire.normaliser(c), "stable");
-            /* rien d'autre n'est perdu : texte garde, sans espaces, = debut de celui du brut */
-            String sansEspaces = c.replaceAll("\\s", "");
-            assertTrue(garde.startsWith(sansEspaces), brut + " -> " + c);
             if (brut.length() != brut.replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", "").length()) {
                 retires++;
             }
         }
         assertTrue(refuses > 10 && retires > 1000, refuses + " refus, " + retires + " textes avec emojis");
+    }
+
+    /**
+     * Reference independante de la normalisation (seconde contre-verification Codex) : liants invisibles retires ; hors
+     * du plan de base, demi-paires, controles C0 et DEL, U+2028/2029 et espaces ASCII = separateur ; separateurs
+     * reduits, bords coupes, 255 points de code au plus.
+     */
+    private static String reference(String brut) {
+        if (brut == null) {
+            return null;
+        }
+        StringBuilder b = new StringBuilder();
+        brut.codePoints().forEach(cp -> {
+            if (Character.getType(cp) == Character.FORMAT || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0x20E3) {
+                return;
+            }
+            boolean separateur = cp > 0xFFFF || (cp >= 0xD800 && cp <= 0xDFFF) || cp <= 0x20 || cp == 0x7F
+                    || cp == 0x2028 || cp == 0x2029;
+            if (!separateur) {
+                b.appendCodePoint(cp);
+            } else if (b.length() > 0 && b.charAt(b.length() - 1) != ' ') {
+                b.append(' ');
+            }
+        });
+        String t = b.toString().trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.codePointCount(0, t.length()) > CommentairesInventaire.LONGUEUR_MAX) {
+            t = t.substring(0, t.offsetByCodePoints(0, CommentairesInventaire.LONGUEUR_MAX)).trim();
+        }
+        return t;
     }
 
     @Test

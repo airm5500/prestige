@@ -35,8 +35,13 @@ public final class CommentairesInventaire {
         if (texte == null) {
             return null;
         }
-        String t = texte.replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", " ").replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ")
-                .replaceAll("\\s+", " ").trim();
+        /*
+         * seconde contre-verification Codex : les liants invisibles des emojis composes (U+200D, selecteurs U+FE00 a
+         * U+FE0F, U+20E3) et les autres caracteres de format invisibles (\p{Cf}) sont retires aussi, sinon un emoji
+         * famille laissait un commentaire invisible a la place de l'existant
+         */
+        String t = texte.replaceAll("[\\p{Cf}\\uFE00-\\uFE0F\\u20E3]", "").replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", " ")
+                .replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;
         }
