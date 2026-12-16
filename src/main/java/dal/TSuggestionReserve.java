@@ -147,6 +147,13 @@ public class TSuggestionReserve implements Serializable {
     @Temporal(TemporalType.TIMESTAMP)
     private Date dtOUVERTURE;
 
+    /** Plan du 15/12 (suite) : poste qui tient le verrou (identifiant compare) et son nom affiche. */
+    @Column(name = "str_POSTE_VERROU", length = 100)
+    private String strPOSTEVERROU;
+
+    @Column(name = "str_POSTE_VERROU_NOM", length = 100)
+    private String strPOSTEVERROUNOM;
+
     /**
      * Controle du travail fait : qui a constate sur le terrain que le deplacement a bien ete realise, quand, et ce
      * qu'il a eventuellement observe. Tant que {@code dtCONTROLE} est nul, la suggestion est traitee mais non
@@ -339,6 +346,22 @@ public class TSuggestionReserve implements Serializable {
 
     public void setDtOUVERTURE(Date dtOUVERTURE) {
         this.dtOUVERTURE = dtOUVERTURE;
+    }
+
+    public String getStrPOSTEVERROU() {
+        return strPOSTEVERROU;
+    }
+
+    public void setStrPOSTEVERROU(String strPOSTEVERROU) {
+        this.strPOSTEVERROU = strPOSTEVERROU;
+    }
+
+    public String getStrPOSTEVERROUNOM() {
+        return strPOSTEVERROUNOM;
+    }
+
+    public void setStrPOSTEVERROUNOM(String strPOSTEVERROUNOM) {
+        this.strPOSTEVERROUNOM = strPOSTEVERROUNOM;
     }
 
     public Collection<TSuggestionReserveDetail> getDetails() {
