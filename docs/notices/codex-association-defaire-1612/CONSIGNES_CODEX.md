@@ -1,6 +1,6 @@
 # Contre-verification : association sure et « Defaire » dans la reconciliation d'un BL (16/12, suivi point 2)
 
-Branche `PRES-/ferke-suivi-1612`. Diff a relire : `git diff 1ee496227 HEAD -- src/main` (et les tests ajoutes).
+Branche `PRES-/ferke-suivi-1612`, commits `a6630f6e1` et `7a67451c9`. Diff a relire : `git diff 1ee496227 7a67451c9` (code et tests).
 WAR de HEAD deploye sur domain8 (http://localhost:15090/prestige, base providence, copie d'essai).
 Tu ne modifies aucun fichier du depot et n'ecris dans aucune base, sauf par les tests ci-dessous. Ne lis aucune
 colonne nominative ; n'ouvre pas `D:\CONF\LABOREX\CONF`. Temporaires sous `D:/projet/p3/tmp-codex-1612` uniquement.

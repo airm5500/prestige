@@ -82,7 +82,7 @@ public interface CommandeService {
             int ug, String utilisateur);
 
     /** Demande du 16/12 (suivi, point 2) : « Defaire » une association, tant que le BL n'est pas cree. */
-    JSONObject defaireLigne(String orderId, long traceId, String utilisateur);
+    JSONObject defaireLigne(String orderId, long traceId, String versionAffichee, String utilisateur);
 
     /**
      * Reconciliation BL : produits du depot de l'operateur dont le CIP, le nom, l'EAN ou le code article commence par

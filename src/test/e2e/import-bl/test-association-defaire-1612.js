@@ -163,6 +163,8 @@ const tenir = (sql) => new Promise((resolve, reject) => {
   const ouvrirReconciliation = async (pg, cmd) => {
     await pg.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
     await pg.waitForFunction(() => Ext.getCmp('OderGrid') && Ext.getCmp('OderGrid').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading() && Ext.getCmp('OderGrid').getStore().getCount() > 0, null, { timeout: 60000 });
+    /* la liste peut se recharger juste apres l'ouverture (deuxieme ouverture dans le meme onglet) */
+    await pg.waitForFunction((id) => { const st = Ext.getCmp('OderGrid').getStore(); return !st.isLoading() && st.findExact('lg_ORDER_ID', id) >= 0; }, cmd, { timeout: 30000 }).catch(() => {});
     const rang = await pg.evaluate((id) => Ext.getCmp('OderGrid').getStore().findExact('lg_ORDER_ID', id), cmd);
     if (rang < 0) { throw new Error('commande absente de la liste'); }
     const icone = await pg.evaluate((r) => {

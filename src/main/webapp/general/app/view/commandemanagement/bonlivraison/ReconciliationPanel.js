@@ -419,6 +419,15 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 grossisteId: me.getGrossisteId(),
                 nbReconnus: me.getNbReconnus(),
                 nbTotal: me.getNbTotal(),
+                /* contre-verification Codex du 16/12 : lignes d'origine (le serveur garde les siennes s'il en a) */
+                origine: Ext.Array.map(me.getNonReconnus() || [], function (r) {
+                    var c = Ext.apply({}, r);
+                    Ext.Array.each(['statut', 'familleId', 'familleName', 'associeParTrace', 'version', 'anomalies', 'sim',
+                        'semblables', 'coche', 'rang'], function (k) {
+                        delete c[k];
+                    });
+                    return c;
+                }),
                 nonReconnus: Ext.Array.map(remaining, function (r) {
                     /* l'etat de la verification ne se garde pas : elle se refait a la reouverture */
                     var c = Ext.apply({}, r);
@@ -464,7 +473,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var store = Ext.create('Ext.data.Store', {
             fields: ['rang', 'cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName',
-                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier', 'traceId', 'associeParTrace'],
+                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier', 'traceId', 'associeParTrace', 'version'],
             data: me.rows
         });
 
@@ -1275,8 +1284,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     blRecord.set('statut', 'associe');
                     blRecord.set('familleName', produitRecord.get('strNAME'));
                     blRecord.set('associeParTrace', true);
+                    blRecord.set('version', res.version);
                     Ext.apply(me.rows[rowIndex], {statut: 'associe', familleId: familleId,
-                        familleName: produitRecord.get('strNAME'), associeParTrace: true});
+                        familleName: produitRecord.get('strNAME'), associeParTrace: true, version: res.version});
                     dialog.destroy();
                     me.updateScore();
                 } else {
@@ -1304,13 +1314,13 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         Ext.Ajax.request({
             url: '../api/v1/commande/reconciliation/defaire',
             method: 'POST',
-            jsonData: {orderId: me.getOrderId(), traceId: record.get('traceId')},
+            jsonData: {orderId: me.getOrderId(), traceId: record.get('traceId'), version: record.get('version')},
             success: function (response) {
                 me.getGrid().setLoading(false);
                 var res = Ext.JSON.decode(response.responseText, true) || {};
                 if (res.success) {
                     Ext.apply(me.rows[rang], {statut: 'pending', familleId: null, familleName: null,
-                        associeParTrace: false});
+                        associeParTrace: false, version: null});
                     me.updateScore();
                     me.afficherRapport('Association défaite : la ligne est de nouveau à associer.');
                 } else {

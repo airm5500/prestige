@@ -916,9 +916,8 @@ public class CommandeRessource {
             return Response.ok()
                     .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
         }
-        return Response.ok().entity(
-                commandeService.defaireLigne(c.getString("orderId"), c.getLong("traceId"), u.getStrLOGIN()).toString())
-                .build();
+        return Response.ok().entity(commandeService.defaireLigne(c.getString("orderId"), c.getLong("traceId"),
+                c.optString("version", null), u.getStrLOGIN()).toString()).build();
     }
 
     private static JSONObject lireCorps(String corps) {
