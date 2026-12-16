@@ -570,6 +570,14 @@ public class LignesCommandeImport {
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste;
+        /*
+         * quatrieme contre-verification Codex du 16/12 : une ligne sans code (vide ou espaces) cherchait « % » sur la
+         * fiche seule et ajoutait sa quantite a la premiere fiche de la base ; elle est hors commande, tracee
+         */
+        if (codeCip == null || codeCip.trim().isEmpty()) {
+            tracerLigne(order, codeCip == null ? "" : codeCip, null, null, null, qty, prixAchat);
+            return 0;
+        }
         try {
             try {
                 oTFamilleGrossiste = getTFamilleGrossiste(codeCip.trim());
@@ -632,6 +640,9 @@ public class LignesCommandeImport {
     }
 
     private TFamille findByCodeCipOrEan(String codeCipOrCodeEan) {
+        if (codeCipOrCodeEan == null || codeCipOrCodeEan.trim().isEmpty()) {
+            return null; // jamais « % » : aucune fiche pour un code absent
+        }
         try {
             TypedQuery<TFamille> query = em.createQuery(
                     "SELECT o FROM TFamille o WHERE o.intCIP LIKE ?1 OR o.intEAN13 LIKE ?1", TFamille.class);

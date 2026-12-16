@@ -88,15 +88,15 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
   const { b, p, erreurs } = await C.connecter();
   const fenetre = () => p.evaluate(() => { const w = Ext.ComponentQuery.query('window').filter((x) => /Réconciliation/.test(x.title || '') && x.isVisible())[0]; return w ? w.id : null; });
   const bouton = (texte) => p.locator('.x-window .x-btn').filter({ visible: true, hasText: texte }).first();
-  const importer = async (fichier, reconciliation) => {
+  const importer = async (fichier, reconciliation, modele = 'UBIPHARM') => {
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('i_order_manager', '', '', ''));
     await p.locator('text=IMPORTER UNE COMMANDE').first().click({ timeout: 30000 });
     await p.waitForFunction(() => Ext.getCmp('xlsxdialog') && Ext.getCmp('formImport') && Ext.getCmp('formImport').rendered, null, { timeout: 15000 });
     await p.setInputFiles('#xlsxdialog input[type=file]', fichier);
     const champ = (n) => p.evaluate((x) => Ext.getCmp('formImport').down('[name=' + x + ']').inputEl.id, n);
     await p.click('#' + await champ('modeBL'));
-    await p.keyboard.type('UBIP');
-    await p.locator('.x-boundlist-item:visible', { hasText: /^UBIPHARM$/ }).first().click();
+    await p.keyboard.type(modele.slice(0, 9));
+    await p.locator('.x-boundlist-item:visible', { hasText: new RegExp('^' + modele + '$') }).first().click();
     await p.click('#' + await champ('lg_GROSSISTE_ID'));
     await p.keyboard.type(GROSSISTE);
     await p.locator('.x-boundlist-item:visible', { hasText: new RegExp('^' + GROSSISTE + '$') }).first().click({ timeout: 20000 });
@@ -294,6 +294,19 @@ const csv = (L) => 'Etab;Facture;Ligne;CIP/EAN13;Designation;Cmde;UG;Livree;PA;P
     ok('BL 5, code principal blanc : aucune fiche retenue au hasard, ligne hors commande ordinaire (ni à vérifier, ni produit proposé)',
       det5 === '0' && JSON.stringify(nr5) === JSON.stringify([{ cip: '', aVerifier: false }]), JSON.stringify({ det5, nr5 }));
     if (fenetreId) { await fermer(); }
+
+    /* ---------- quatrieme contre-verification Codex : import CIP-QTE, lignes sans code ---------- */
+    const f6 = ecrire('cipqte', 'CIP;QTE\r\n   ;9\r\n;7\r\n' + P.code + ';2\r\n');
+    const c6 = await importer(f6, false, 'MODEL CIP-QTE');
+    await p.waitForTimeout(1500);
+    for (let k = 0; k < 3 && await p.locator('.x-window .x-tool-close').filter({ visible: true }).count(); k++) {
+      await p.locator('.x-window .x-tool-close').filter({ visible: true }).last().click().catch(() => {});
+      await p.waitForTimeout(500);
+    }
+    const det6 = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER)), '') FROM t_order_detail WHERE lg_ORDER_ID = '${c6.orderId}'`);
+    const tr6 = q(`SELECT CONCAT_WS('|', COUNT(*), SUM(lg_FAMILLE_ID IS NULL)) FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${c6.orderId}'`);
+    ok('Import CIP-QTE, deux lignes sans code (espaces, vide) et une ligne PELADOL de 2 : seule PELADOL entre (2), aucune fiche au hasard ; 3 traces dont 2 sans produit',
+      det6 === P.id + ':2' && tr6 === '3|2', JSON.stringify({ det6, tr6 }));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
