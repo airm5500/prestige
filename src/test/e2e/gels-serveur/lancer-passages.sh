@@ -1,0 +1,86 @@
+#!/bin/bash
+# PASSAGES DE L'ESSAI DES GELS DU POSTE SERVEUR (16/12).
+#
+# Usage :
+#   bash lancer-passages.sh <dossier> <nom>=<war> ...   (chaque passage pris par D:/projet/p3/avec-verrou.sh <domaine>)
+# Chaque argument <nom>=<war> est un passage, dans l'ordre donne (alterner les versions : A B A B A B).
+# Pour chaque passage :
+#  1. si le WAR change : undeploy, arret du domaine, politique JACC retiree, demarrage (JDK 17), deploy, redemarrage
+#     (bibliotheque native du port serie tenue par l'ancien chargeur sinon), attente de la fin du prechauffage du Pilotage ;
+#  2. attente qu'aucune campagne ne tourne (verrou global et verrou de domain7 absents) : un passage mesure fausse les
+#     mesures de temps des autres, et l'inverse ;
+#  3. releve systeme (releve-systeme.ps1) pendant tout le passage, essai-gels-serveur-1612.js, fin du releve.
+# Variables : DOMAINE (domain10), PORT_ADMIN (17048), PORT_HTTP (17090), TEMOIN_MIN, COMPTABLE_MIN.
+set -u
+DOSSIER="$1"; shift
+DOMAINE="${DOMAINE:-domain10}"; PORT_ADMIN="${PORT_ADMIN:-17048}"; PORT_HTTP="${PORT_HTTP:-17090}"
+ICI="$(cd "$(dirname "$0")" && pwd)"
+export AS_JAVA="C:/Program Files/Eclipse Adoptium/jdk-17.0.20.101-hotspot"; export JAVA_HOME="$AS_JAVA"
+ASADMIN="/d/payara5/payara5/bin/asadmin"; A="$ASADMIN --port $PORT_ADMIN"
+RACINE_DOM="/d/payara5/payara5/glassfish/domains/$DOMAINE"
+mkdir -p "$DOSSIER"
+dit() { echo "$(date '+%d/%m %H:%M:%S') $*" | tee -a "$DOSSIER/journal.txt"; }
+
+deployer() {
+  local war="$1"
+  dit "deploiement de $war sur $DOMAINE"
+  $A undeploy prestige >/dev/null 2>&1
+  $ASADMIN stop-domain "$DOMAINE" 2>&1 | tail -1
+  rm -rf "$RACINE_DOM/generated/policy/prestige"
+  $ASADMIN start-domain "$DOMAINE" 2>&1 | tail -1
+  $A deploy --name prestige --contextroot prestige "$war" 2>&1 | tail -2
+  local avant; avant=$(grep -ac "calculees d" "$RACINE_DOM/logs/server.log" 2>/dev/null); avant=${avant:-0}
+  $ASADMIN restart-domain "$DOMAINE" 2>&1 | tail -1
+  local c=000
+  for i in $(seq 1 40); do c=$(curl -s -o /dev/null -w "%{http_code}" -m 60 "http://localhost:$PORT_HTTP/prestige/"); [ "$c" = 200 ] && break; sleep 15; done
+  dit "serveur : http $c"
+  [ "$c" = 200 ] || return 1
+  # fin du prechauffage du Pilotage (requetes lourdes au demarrage) : nouvelle ligne « calculees d'avance », 10 min au plus
+  for i in $(seq 1 60); do
+    local apres; apres=$(grep -ac "calculees d" "$RACINE_DOM/logs/server.log" 2>/dev/null); [ "${apres:-0}" -gt "$avant" ] && break
+    sleep 10
+  done
+  dit "prechauffage : $(grep -a 'calculees d' "$RACINE_DOM/logs/server.log" | tail -1 | cut -c1-200)"
+  sleep 60
+}
+
+attendre_calme() {
+  local dit_une_fois=0
+  while [ -d /d/projet/p3/verrou-tests-ecran ] || [ -d /d/projet/p3/verrou-tests-ecran-domain7 ]; do
+    [ $dit_une_fois = 0 ] && dit "campagne en cours ($(cat /d/projet/p3/verrou-tests-ecran*/qui 2>/dev/null | tr '\n' ' ' | cut -c1-200)), attente"
+    dit_une_fois=1; sleep 60
+  done
+}
+
+if [ "${1:-}" = "un" ]; then
+  # un passage, sous le verrou du domaine pose par avec-verrou.sh : <n> <nom> <war>
+  n="$2"; nom="$3"; war="$4"
+  if [ "$(cat "$DOSSIER/war-deploye.txt" 2>/dev/null)" != "$war" ]; then
+    rm -f "$DOSSIER/war-deploye.txt"
+    deployer "$war" || { dit "deploiement en echec"; exit 1; }
+    echo "$war" > "$DOSSIER/war-deploye.txt"
+  fi
+  base="$DOSSIER/p$n-$nom"
+  arret="$base.arret"; rm -f "$arret"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ICI/releve-systeme.ps1")" -Sortie "$(cygpath -w "$base-systeme.csv")" -Arret "$(cygpath -w "$arret")" -Pas 2 &
+  rel=$!
+  pidjava=$(netstat -ano | grep LISTENING | grep ":$PORT_HTTP " | head -1 | awk '{print $NF}')
+  echo "$pidjava" > "$base-pid-java.txt"
+  dit "passage $n ($nom) : debut ; java du domaine pid $pidjava"
+  ( cd "$ICI/.." && BASE="http://localhost:$PORT_HTTP/prestige" E2E_DOMAINE="$DOMAINE" VERSION="$nom" SORTIE="$(cygpath -w "$base.json")" \
+      node gels-serveur/essai-gels-serveur-1612.js ) > "$base.log" 2>&1
+  touch "$arret"; wait $rel; rm -f "$arret"
+  dit "passage $n ($nom) : fin ; $(grep -c '^PASS' "$base.log") PASS, $(grep -c '^FAIL' "$base.log") FAIL"
+  exit 0
+fi
+
+# serie : chaque passage sous son propre verrou ; l'attente d'une campagne se fait hors verrou (sinon une mesure de
+# temps qui a pris le verrou global attendrait ce verrou de domaine, et ce script le verrou global)
+n=0
+for passage in "$@"; do
+  n=$((n + 1)); nom="${passage%%=*}"; war="${passage#*=}"
+  [ -f "$DOSSIER/p$n-$nom.json" ] && { dit "passage $n ($nom) deja fait, saute"; continue; }
+  attendre_calme
+  /d/projet/p3/avec-verrou.sh "$DOMAINE" "gels-serveur-sanwi, passage $n ($nom)" bash "$0" "$DOSSIER" un "$n" "$nom" "$war"
+done
+dit "tous les passages faits"
