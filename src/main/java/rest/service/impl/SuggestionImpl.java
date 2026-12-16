@@ -1620,14 +1620,37 @@ public class SuggestionImpl implements SuggestionService {
 
     }
 
+    /**
+     * Quantite commandee d'une ligne de suggestion : refusee si absente ou negative (0 reste permis).
+     *
+     * @return le message de refus, ou null si la quantite est acceptable
+     */
+    public static String refusQuantiteCommande(Integer qte) {
+        if (qte == null) {
+            return "Saisissez une quantité (0 pour retirer la ligne).";
+        }
+        if (qte < 0) {
+            return "La quantité ne peut pas être négative.";
+        }
+        return null;
+    }
+
+    /** Montant d'achat d'une ligne : quantite x prix d'achat (calcul inchange). */
+    public static int montantAchatLigne(int qte, int prixAchat) {
+        return qte * prixAchat;
+    }
+
     @Override
     public void updateItemQteCmde(SuggestionOrderDetailDTO suggestionOrderDetail) {
-        Objects.requireNonNull(suggestionOrderDetail.getQte(), "Le quantité ne doit pas être null");
+        String refus = refusQuantiteCommande(suggestionOrderDetail.getQte());
+        if (refus != null) {
+            throw new IllegalArgumentException(refus);
+        }
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
-            suggestionOrderDetails
-                    .setIntPRICE(suggestionOrderDetail.getQte() * suggestionOrderDetails.getIntPAFDETAIL());
+            suggestionOrderDetails.setIntPRICE(
+                    montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
             suggestionOrderDetails.setDtUPDATED(new Date());
             getEmg().merge(suggestionOrderDetails);
         }

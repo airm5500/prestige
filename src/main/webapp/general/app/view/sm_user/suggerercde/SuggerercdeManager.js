@@ -416,8 +416,19 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         minValue: 0,
                                         selectOnFocus: true,
                                         allowBlank: false,
+                                        blankText: 'Saisissez une quantité (0 pour retirer la ligne)',
+                                        minText: 'La quantité ne peut pas être négative',
                                         enableKeyEvents: true,
                                         listeners: {
+                                            /* texte saisi (clavier, collage a la souris), lu avant que le champ ne
+                                               l'arrondisse (1,001 -> 1) a sa fermeture par Tab ou clic ailleurs ;
+                                               'input' suit toute modification par l'utilisateur, pas les reecritures
+                                               du champ lui-meme */
+                                            afterrender: function (field) {
+                                                field.inputEl.on('input', function () {
+                                                    Me_Window._brutQte = field.getRawValue();
+                                                });
+                                            },
                                             specialkey: function (field, e) {
                                                 if (e.getKey() === e.ENTER) {
                                                     e.stopEvent();
@@ -431,7 +442,41 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                                         return;
                                                     }
 
-                                                    var value = field.getValue();
+                                                    /* plaque, 15/12 : quantite effacee puis Entree, le serveur recevait
+                                                       une quantite vide (erreur 500 et fenetre « Erreur »). Une quantite
+                                                       decimale (0,001 arrondi a 0) supprimait la ligne. Seul un entier
+                                                       positif ou nul est accepte, lu sur le texte saisi ; sinon rien
+                                                       n'est envoye, le champ dit pourquoi et reste en saisie. */
+                                                    var brut = String(field.getRawValue() || '').trim();
+                                                    var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
+                                                    /* la grille enregistre aussi la cellule a sa fermeture (evenement
+                                                       'edit', 10 ms apres Entree) : on lui dit que Entree s'en charge */
+                                                    record._qteParEntree = value === null ? 'refus' : 'envoi';
+                                                    if (value === null) {
+                                                        var negative = /^-/.test(brut);
+                                                        var decimale = /[.,]/.test(brut);
+                                                        /* la grille ferme l'editeur sur Entree : on le rouvre sur la
+                                                           meme ligne, vide, avec le message dans le champ */
+                                                        var plugin = grid.getPlugin('cellplugin');
+                                                        var colonne = grid.down('gridcolumn[dataIndex=int_NUMBER]');
+                                                        Ext.defer(function () {
+                                                            /* ligne retiree ou grille rechargee entre-temps, ou autre
+                                                               cellule deja en saisie : on ne touche a rien */
+                                                            if (grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0
+                                                                    || plugin.activeEditor) {
+                                                                return;
+                                                            }
+                                                            plugin.startEdit(record, colonne);
+                                                            var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+                                                            if (ed && ed.field && plugin.context && plugin.context.record === record) {
+                                                                ed.field.setRawValue('');
+                                                                ed.field.markInvalid(negative ? 'La quantité ne peut pas être négative'
+                                                                    : (decimale ? 'Saisissez une quantité entière' : Me_Window.MESSAGE_QUANTITE_VIDE));
+                                                                ed.field.focus(false);
+                                                            }
+                                                        }, 30);
+                                                        return;
+                                                    }
 
                                                     if (value === 0) {
                                                         Me_Window.onRemoveClick(grid, position.row);
@@ -613,6 +658,20 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
 
         Me_Window.garderCurseurHorsGrille(Ext.getCmp('gridpanelSuggestionID'));
 
+        const grilleQte = Ext.getCmp('gridpanelSuggestionID');
+        grilleQte.on('beforeedit', function (editor, e) {
+            if (e.field === 'int_NUMBER') {
+                Me_Window._brutQte = undefined;
+            }
+        });
+        /* saisie refusee et annulee par la grille (champ vide) : l'evenement 'edit' ne vient pas, le drapeau d'Entree
+           ne doit pas rester sur la ligne (seconde relecture de Codex, 16/12) */
+        grilleQte.on('canceledit', function (editor, e) {
+            if (e.field === 'int_NUMBER' && e.record) {
+                delete e.record._qteParEntree;
+            }
+        });
+
         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
             const OGrid = Ext.getCmp('gridpanelSuggestionID');
             let datas;
@@ -620,6 +679,24 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             const suggId = e.record.data.lg_SUGGESTION_ORDER_ID;
 
             if (e.field === 'int_NUMBER') {
+                /* Entree est traitee par son propre gestionnaire (envoi ou refus) ; Tab ou clic ailleurs fermaient la
+                   cellule en affichant une quantite jamais enregistree (retour de Codex du 16/12) */
+                const parEntree = e.record._qteParEntree;
+                delete e.record._qteParEntree;
+                const v = e.value;
+                const entier = typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
+                const brut = Me_Window._brutQte;
+                Me_Window._brutQte = undefined;
+                const texteEntier = brut === undefined || /^\d+$/.test(String(brut).trim());
+                if (parEntree === 'refus' || !entier || !texteEntier || (!parEntree && v === 0)) {
+                    /* refusee, ou 0 hors Entree (retrait de ligne reserve a Entree) : la grille revient a la base */
+                    e.record.set('int_NUMBER', e.originalValue);
+                    e.record.commit();
+                    return;
+                }
+                if (!parEntree && v !== Number(e.originalValue)) {
+                    Me_Window.updateQty(e.record, v, null, true);
+                }
                 return;
             }
 
@@ -748,8 +825,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         }
     },
 
+    MESSAGE_QUANTITE_VIDE: 'Saisissez une quantité (0 pour retirer la ligne)',
+
     // Utilise la mise à jour locale (sans reload) pour être rapide 
-    updateQty: function(record, quantity, position) {
+    updateQty: function(record, quantity, position, sansNavigation) {
         const grid = Ext.getCmp('gridpanelSuggestionID');
         
         Ext.Ajax.request({
@@ -763,6 +842,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             success: function(response) {
                 record.set('int_NUMBER', quantity);
                 record.commit();
+
+                if (sansNavigation) {
+                    /* Tab ou clic ailleurs : montants mis a jour, le curseur reste ou l'utilisateur l'a mis */
+                    Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'));
+                    return;
+                }
                 
                 Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'), function() {
                     const store = grid.getStore();
