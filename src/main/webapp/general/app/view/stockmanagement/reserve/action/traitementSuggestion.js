@@ -209,8 +209,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     // a bouge de l'ancienne valeur. Le serveur refuse deja, l'ecran ne doit pas
                     // laisser croire que c'est possible.
                     var etat = e.record && e.record.get('str_ETAT');
+                    // plan du 15/12 (suite) : ouverte sur un autre poste, consultation seule (le drapeau
+                    // « disabled » du greffon ne suffisait pas : la saisie s'ouvrait quand meme)
                     if (etat === 'TRAITEE' || etat === 'SUPPRIMEE' || etat === 'ANNULEE'
-                            || me.suggestionCloturee) {
+                            || me.suggestionCloturee || me.modifiable === false) {
                         return false;
                     }
                     me.ligneEnCours = e.rowIdx;
@@ -708,7 +710,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                             || res.entete.str_STATUT === 'SUPPRIMEE'
                             || res.entete.str_STATUT === 'ANNULEE');
                     me.suggestionCloturee = cloturee;
-                    me.btnTraiter.setDisabled(cloturee);
+                    // plan du 15/12 (suite) : en consultation seule (ouverte sur un autre poste), le bouton
+                    // reste grise ; avant, cette ligne le reactivait juste apres appliquerVerrou
+                    me.btnTraiter.setDisabled(cloturee || !me.modifiable);
                     // Une fois la suggestion traitee, le document utile n'est plus la suggestion a
                     // emmener dans les rayons mais le compte rendu de ce qui a ete fait.
                     var traitee = res.entete && (res.entete.str_STATUT === 'TRAITEE'
@@ -740,7 +744,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                             echec = true;
                         }
                     });
-                    btnReessayer.setVisible(echec);
+                    btnReessayer.setVisible(echec && me.modifiable);
 
                     // L'annulation n'apparait que s'il existe un mouvement a defaire ET que le
                     // privilege est detenu. Le serveur revalide de toute facon.

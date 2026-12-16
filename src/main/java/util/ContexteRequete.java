@@ -69,6 +69,19 @@ public final class ContexteRequete {
         return c.poste;
     }
 
+    /**
+     * Plan du 15/12 (suite) : identifiant stable du poste, pour un verrou de saisie : nom saisi sur le poste (X-Poste),
+     * sinon son adresse IP (le nom reseau change quand la resolution DNS aboutit : il ne sert qu'a l'affichage). Sans
+     * requete : null.
+     */
+    public static String identifiantPoste() {
+        Contexte c = COURANT.get();
+        if (c == null) {
+            return null;
+        }
+        return c.posteDeclare != null ? c.posteDeclare : c.ip;
+    }
+
     private static final ThreadLocal<Boolean> SANS_APPAREIL = new ThreadLocal<>();
 
     /**

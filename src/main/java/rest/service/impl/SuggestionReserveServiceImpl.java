@@ -549,7 +549,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         boolean perime = s.getDtVERROU() == null
                 || (System.currentTimeMillis() - s.getDtVERROU().getTime()) > VERROU_EXPIRATION_MS;
         boolean libre = occupant == null || perime;
-        boolean parMoi = occupant != null && occupant.getLgUSERID().equals(user.getLgUSERID());
+        // plan du 15/12 (suite) : « par moi » = meme utilisateur ET meme poste ; sur un autre poste, consultation seule
+        boolean parMoi = occupant != null && occupant.getLgUSERID().equals(user.getLgUSERID()) && memePoste(s);
 
         // Une suggestion close n'est plus modifiable : inutile de la verrouiller.
         boolean close = TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())
@@ -561,8 +562,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                     .put("motif_lecture_seule", "Cette suggestion est cloturee : elle est consultable uniquement.");
         }
         if (libre || parMoi) {
-            s.setLgUSERVERROUID(user);
-            s.setDtVERROU(new Date());
+            prendreVerrou(user, s);
             em.merge(s);
             LOG.log(Level.INFO, "verrou pris suggestion={0} user={1}",
                     new Object[] { suggestionId, user.getLgUSERID() });
@@ -573,9 +573,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         LOG.log(Level.INFO, "verrou refuse suggestion={0} occupant={1} demandeur={2}",
                 new Object[] { suggestionId, occupant.getLgUSERID(), user.getLgUSERID() });
         return detail.put("modifiable", false).put("verrou_par", nomUtilisateur(occupant))
-                .put("verrou_depuis", dateTexte(s.getDtVERROU())).put("motif_lecture_seule",
-                        nomUtilisateur(occupant) + " a ouvert cette suggestion depuis " + dateTexte(s.getDtVERROU())
-                                + ". Vous pouvez la consulter, mais pas la modifier tant qu'elle est occupee.");
+                .put("verrou_poste", texte(s.getStrPOSTEVERROUNOM())).put("verrou_depuis", dateTexte(s.getDtVERROU()))
+                .put("motif_lecture_seule", occupation(s) + ". Vous pouvez la consulter, mais pas la modifier tant"
+                        + " qu'elle est ouverte là-bas.");
     }
 
     @Override
@@ -585,9 +585,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Suggestion introuvable.");
         }
         // On ne libere que SON propre verrou : personne ne peut deloger quelqu'un d'autre.
-        if (s.getLgUSERVERROUID() != null && s.getLgUSERVERROUID().getLgUSERID().equals(user.getLgUSERID())) {
+        // plan du 15/12 (suite) : et seulement depuis le poste qui le tient (une consultation ailleurs ne le libere
+        // pas)
+        if (s.getLgUSERVERROUID() != null && s.getLgUSERVERROUID().getLgUSERID().equals(user.getLgUSERID())
+                && memePoste(s)) {
             s.setLgUSERVERROUID(null);
             s.setDtVERROU(null);
+            s.setStrPOSTEVERROU(null);
+            s.setStrPOSTEVERROUNOM(null);
             em.merge(s);
             LOG.log(Level.INFO, "verrou libere suggestion={0} user={1}",
                     new Object[] { suggestionId, user.getLgUSERID() });
@@ -606,6 +611,38 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     static final String MESSAGE_SUPPRIMEE_AILLEURS = "Cette suggestion a ete supprimee : vos modifications ne sont pas"
             + " enregistrees.";
 
+    /**
+     * Plan du 15/12 (suite, 16/12) : la suggestion est-elle tenue par le poste de la requete en cours ? Poste inconnu
+     * (verrou d'avant la migration, ou traitement sans requete) : on ne bloque pas.
+     */
+    private static boolean memePoste(TSuggestionReserve s) {
+        String ici = util.ContexteRequete.identifiantPoste();
+        return s.getStrPOSTEVERROU() == null || ici == null || s.getStrPOSTEVERROU().equalsIgnoreCase(couper(ici));
+    }
+
+    private static void prendreVerrou(TUser user, TSuggestionReserve s) {
+        s.setLgUSERVERROUID(user);
+        s.setDtVERROU(new Date());
+        String id = util.ContexteRequete.identifiantPoste();
+        if (id != null) {
+            String nom = util.ContexteRequete.poste();
+            s.setStrPOSTEVERROU(couper(id));
+            s.setStrPOSTEVERROUNOM(couper(nom != null && !nom.trim().isEmpty() ? nom : id));
+        }
+    }
+
+    private static String couper(String v) {
+        return v == null ? null : v.length() > 100 ? v.substring(0, 100) : v;
+    }
+
+    /** « Prenom Nom a deja ouvert cette suggestion sur le poste P depuis le ... » (poste omis s'il est inconnu). */
+    private static String occupation(TSuggestionReserve s) {
+        String poste = s.getStrPOSTEVERROUNOM();
+        return nomUtilisateur(s.getLgUSERVERROUID()) + " a déjà ouvert cette suggestion"
+                + (poste != null && !poste.trim().isEmpty() ? " sur le poste " + poste : "") + " depuis "
+                + dateTexte(s.getDtVERROU());
+    }
+
     private JSONObject verifierVerrou(TUser user, TSuggestionReserve s) {
         if (s == null) {
             return echec("Suggestion introuvable.");
@@ -620,14 +657,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         TUser occupant = s.getLgUSERVERROUID();
         boolean perime = s.getDtVERROU() == null
                 || (System.currentTimeMillis() - s.getDtVERROU().getTime()) > VERROU_EXPIRATION_MS;
-        if (occupant != null && !perime && !occupant.getLgUSERID().equals(user.getLgUSERID())) {
-            return echec(nomUtilisateur(occupant) + " a ouvert cette suggestion depuis " + dateTexte(s.getDtVERROU())
-                    + " : vos modifications ne peuvent pas etre enregistrees tant qu'elle est occupee.").put("code",
-                            "SUGGESTION_OCCUPEE");
+        if (occupant != null && !perime && (!occupant.getLgUSERID().equals(user.getLgUSERID()) || !memePoste(s))) {
+            return echec(occupation(s) + " : vos modifications ne peuvent pas être enregistrées tant qu'elle y est"
+                    + " ouverte.").put("code", "SUGGESTION_OCCUPEE");
         }
         // L'utilisateur travaille dessus : on repousse l'expiration.
-        s.setLgUSERVERROUID(user);
-        s.setDtVERROU(new Date());
+        prendreVerrou(user, s);
         em.merge(s);
         return null;
     }
@@ -786,7 +821,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         TUser occupant = s.getLgUSERVERROUID();
         boolean ouverteAilleurs = occupant != null && s.getDtVERROU() != null
                 && (System.currentTimeMillis() - s.getDtVERROU().getTime()) <= VERROU_EXPIRATION_MS
-                && !occupant.getLgUSERID().equals(user.getLgUSERID());
+                && (!occupant.getLgUSERID().equals(user.getLgUSERID()) || !memePoste(s));
+        String posteOccupant = texte(s.getStrPOSTEVERROUNOM());
         // Un mouvement de stock deja execute ne doit jamais pouvoir etre masque par une suppression. Compte lu en base
         // (et non sur les lignes gardees en memoire) : une ligne traitee a l'instant sur l'autre poste est vue.
         Long traitees = em
@@ -802,6 +838,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         s.setLgUSERVERROUID(null);
         s.setDtVERROU(null);
+        s.setStrPOSTEVERROU(null);
+        s.setStrPOSTEVERROUNOM(null);
         s.setStrSTATUT(TSuggestionReserve.STATUT_SUPPRIMEE);
         // Borne alignee sur la colonne str_COMMENTAIRE (500) : un motif plus long ferait echouer
         // l'enregistrement au lieu d'etre simplement raccourci.
@@ -814,9 +852,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 new Object[] { suggestionId, user.getLgUSERID(), ouverteAilleurs });
         JSONObject ok = new JSONObject().put("success", true).put("ouverte_ailleurs", ouverteAilleurs);
         return ok.put("message",
-                ouverteAilleurs
-                        ? "Suggestion " + s.getStrREF() + " supprimée. Elle était ouverte par "
-                                + nomUtilisateur(occupant) + " : ses modifications ne seront plus enregistrées."
+                ouverteAilleurs ? "Suggestion " + s.getStrREF() + " supprimée. Elle était ouverte par "
+                        + nomUtilisateur(occupant) + (posteOccupant.isEmpty() ? "" : " sur le poste " + posteOccupant)
+                        + " : ses modifications ne seront plus enregistrées."
                         : "Suggestion " + s.getStrREF() + " supprimée.");
     }
 
