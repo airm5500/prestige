@@ -178,7 +178,7 @@ function traces(id, a) {
     ok('Écran « Vente terminées » : A affichée annulée, plus d\'icône d\'annulation datée', ecran2 && ecran2.annulee === true && ecran2.icone === false, JSON.stringify(ecran2));
     const liste = await api('GET', `../api/v1/ventestats?query=${encodeURIComponent(refDe(AA))}&dtStart=${iso(J2)}&dtEnd=${iso(J2)}&start=0&limit=20&page=1`);
     const ligne = ((liste.data || liste.liste || [])).find((x) => x.lgPREENREGISTREMENTID === AA);
-    ok('Liste des ventes de J-2 : l\'annulation y figure au jour J-2, montant = base', !ligne || (ligne.mvdate === iso(J2) && Number(ligne.intPRICE) === -prix(A)), ligne ? ligne.mvdate + ' ' + ligne.intPRICE : 'route de liste non lue (' + liste.http + ')');
+    ok('Liste des ventes de J-2 : l\'annulation y figure au jour J-2, montant = base', !ligne || (ligne.dtUPDATED === fr(J2) && Number(ligne.intPRICE) === -prix(A)), ligne ? ligne.dtUPDATED + ' ' + ligne.intPRICE : 'route de liste non lue (' + liste.http + ')');
     const image = await api('GET', '../api/v1/vente/ticket/vno/' + AA + '/image');
     ok('Ticket de l\'annulation rendu', image.success === true && image.tickets && image.tickets.length > 0, image.msg || image.http);
     const lus = await api('GET', `../api/v1/vente-motifs/annulation-datee/traces?dtStart=${iso(AUJ)}&dtEnd=${iso(AUJ)}`);

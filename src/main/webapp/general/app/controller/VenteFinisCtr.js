@@ -657,13 +657,18 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             }
         });
     },
+    /* jour de la vente tel que la liste le donne : dtUPDATED (jj/mm/aaaa), sinon mvdate (aaaa-mm-jj) */
+    jourDeVente: function (rec) {
+        return (rec.get('dtUPDATED') && Ext.Date.parse(rec.get('dtUPDATED'), 'd/m/Y'))
+                || (rec.get('mvdate') && Ext.Date.parse(rec.get('mvdate'), 'Y-m-d')) || null;
+    },
     /* icone visible : droit, vente terminee non annulee, d'un jour passe dans la limite du recul */
     annulationDateePossible: function (rec) {
         const me = this, droit = me.annulationDatee;
-        if (!droit || rec.get('cancel') || !(rec.get('intPRICE') > 0) || !rec.get('mvdate')) {
+        if (!droit || rec.get('cancel') || !(rec.get('intPRICE') > 0)) {
             return false;
         }
-        const jour = Ext.Date.parse(rec.get('mvdate'), 'Y-m-d');
+        const jour = me.jourDeVente(rec);
         if (!jour) {
             return false;
         }
@@ -676,7 +681,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         if (!me.annulationDateePossible(rec)) {
             return;
         }
-        const jour = Ext.Date.format(Ext.Date.parse(rec.get('mvdate'), 'Y-m-d'), 'd/m/Y');
+        const jour = Ext.Date.format(me.jourDeVente(rec), 'd/m/Y');
         PrestigeMotifVente.choisir(e && e.getTarget ? e.getTarget() : null, {
             titre: 'Annuler à la date de la vente (' + jour + ')',
             avis: 'L\'annulation sera enregistrée au ' + jour + ' (caisse, recette, stock). Les états déjà édités de ce'
