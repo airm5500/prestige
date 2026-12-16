@@ -667,7 +667,7 @@ public class CommandeServiceImpl implements CommandeService {
             List<String> suggestionsDuBon = new ArrayList<>();
             try {
                 suggestionsDuBon = suggestionReserveService.evaluerApresEntree(user, famillesEntreesEnStock,
-                        bonLivraison.getStrREFLIVRAISON());
+                        bonLivraison.getStrREFLIVRAISON(), bonLivraison.getLgBONLIVRAISONID());
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "Suggestions de reserve non evaluees apres cloture du BL " + id, e);
             }

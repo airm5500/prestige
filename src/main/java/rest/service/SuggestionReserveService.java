@@ -235,9 +235,13 @@ public interface SuggestionReserveService {
      * automatique plus ancienne y est reprise (retiree de l'ancienne) ; une ligne deja modifiee ou deplacee reste ou
      * elle est. Les ventes gardent la suggestion automatique ouverte commune. Ne leve jamais.
      *
+     * @param bonId
+     *            identifiant du BL, garde sur la suggestion creee (plan du 15/12, point 7 : icone du BL dans la liste)
+     *
      * @return identifiants des suggestions creees pour ce bon
      */
-    java.util.List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon);
+    java.util.List<String> evaluerApresEntree(TUser user, java.util.Collection<String> familleIds, String numeroBon,
+            String bonId);
 
     /**
      * Cree une suggestion portant sur TOUS les articles d'un resultat de recherche, et non sur une selection.
