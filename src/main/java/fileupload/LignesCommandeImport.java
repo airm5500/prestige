@@ -395,8 +395,10 @@ public class LignesCommandeImport {
                     TraceImportGrossiste.signalerCodesContradictoires(em,
                             order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
                             codeCip, designation, candidats);
-                    tracerLigne(order, codeFichier, designation, null, null, qty, intPafDetail);
-                    aVerifier = ligneAVerifier(candidats);
+                    long traceId = TraceImportGrossiste.tracerAVerifier(em, order.getLgORDERID(),
+                            order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
+                            codeFichier, designation, qty, ug, intPafDetail, candidats);
+                    aVerifier = ligneAVerifier(candidats).put("traceId", traceId);
                     return 0;
                 }
             }

@@ -874,13 +874,10 @@ public class CommandeRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
-    @EJB
-    rest.service.correspondance.CorrespondanceGrossisteService correspondanceGrossiste;
-
     /**
-     * Demande du 16/12 : ligne de BL dont les codes se contredisaient. Corps : {@code orderId, code, familleId, qty,
-     * prixAchat, ug}. Le produit choisi devient la correspondance validee du code chez le grossiste de la commande (les
-     * BL suivants le prennent), puis la ligne s'ajoute a la commande comme une ligne associee.
+     * Demande du 16/12 : ligne de BL dont les codes se contredisaient. Corps : {@code orderId, traceId, familleId}. La
+     * ligne (sa trace d'import : quantite, prix, UG) va sur le produit choisi, qui devient la correspondance validee du
+     * code chez le grossiste de la commande (BL suivants). Une ligne n'est traitee qu'une fois.
      */
     @POST
     @Path("reconcilier-ligne-a-verifier")
@@ -893,32 +890,15 @@ public class CommandeRessource {
         try {
             c = new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
         } catch (JSONException e) {
+            c = null;
+        }
+        if (c == null || c.optString("orderId", "").isEmpty() || c.optLong("traceId", 0) <= 0
+                || c.optString("familleId", "").isEmpty()) {
             return Response.ok()
                     .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
         }
-        String orderId = c.optString("orderId", null);
-        rest.service.correspondance.CorrespondanceGrossisteService.Reponse r = correspondanceGrossiste
-                .choisirCodeEnConflit(orderId, c.optString("code", null), c.optString("familleId", null),
-                        u.getStrLOGIN());
-        if (!r.corps.optBoolean("success", false)) {
-            return Response.ok().entity(r.corps.toString()).build();
-        }
-        ReconcilierLigneDTO dto = new ReconcilierLigneDTO();
-        dto.setOrderId(orderId);
-        dto.setFamilleId(c.optString("familleId"));
-        dto.setQty(c.optInt("qty", 0));
-        dto.setPrixAchat(c.optInt("prixAchat", 0));
-        dto.setUg(c.optInt("ug", 0));
-        JSONObject ligne = commandeService.addLigneReconciliee(dto);
-        if (!ligne.optBoolean("success", false)) {
-            correspondanceGrossiste.libererLigneEnConflit(orderId, c.optString("code", null),
-                    c.optString("familleId", null));
-        }
-        return Response.ok().entity(ligne
-                .put("msg",
-                        ligne.optBoolean("success", false) ? r.corps.optString("msg")
-                                : "Produit retenu pour ce code, mais la ligne n'a pas pu être ajoutée à la commande.")
-                .toString()).build();
+        return Response.ok().entity(commandeService.choisirLigneAVerifier(c.getString("orderId"), c.getLong("traceId"),
+                c.getString("familleId"), u.getStrLOGIN()).toString()).build();
     }
 
     @javax.ejb.EJB

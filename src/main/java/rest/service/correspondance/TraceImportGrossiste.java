@@ -107,6 +107,22 @@ public final class TraceImportGrossiste {
     }
 
     /**
+     * Demande du 16/12 (contre-verification Codex) : trace d'une ligne aux codes contradictoires, sans produit, avec
+     * ses UG et les produits entre lesquels choisir ; renvoie son identifiant, que la reconciliation renvoie avec le
+     * choix.
+     */
+    public static long tracerAVerifier(EntityManager em, String commandeId, String grossisteId, String code,
+            String designation, Integer quantite, Integer ug, Integer prixAchat, java.util.List<String> candidats) {
+        tracer(em, commandeId, grossisteId, code, designation, null, null, quantite, prixAchat);
+        long id = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()")
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult()).longValue();
+        em.createNativeQuery("UPDATE ligne_import_grossiste SET candidats = ?1, ug = ?2 WHERE id = ?3")
+                .setParameter(1, CorrespondanceRegles.candidatsJson(candidats)).setParameter(2, ug).setParameter(3, id)
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
+        return id;
+    }
+
+    /**
      * @param familleId
      *            fiche retenue par l'import, ou null si la ligne n'a pas ete reconnue
      * @param detailId

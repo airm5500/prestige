@@ -1198,13 +1198,11 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         Ext.Ajax.request({
             url: '../api/v1/commande/reconcilier-ligne-a-verifier',
             method: 'POST',
+            /* la ligne est designee par sa trace d'import : quantite, prix et UG sont relus par le serveur */
             jsonData: {
                 orderId: me.getOrderId(),
-                code: record.get('cip'),
-                familleId: familleId,
-                qty: me.quantitePayee(record),
-                prixAchat: record.get('prixAchat') || 0,
-                ug: record.get('ug') || 0
+                traceId: record.get('aVerifier').traceId,
+                familleId: familleId
             },
             success: function (response) {
                 me.getGrid().setLoading(false);

@@ -74,6 +74,9 @@ public interface CommandeService {
 
     JSONObject addLigneReconciliee(ReconcilierLigneDTO dto);
 
+    /** Demande du 16/12 : choix du produit d'une ligne de BL aux codes contradictoires (par sa trace d'import). */
+    JSONObject choisirLigneAVerifier(String orderId, long traceId, String familleId, String utilisateur);
+
     /**
      * Reconciliation BL : produits du depot de l'operateur dont le CIP, le nom, l'EAN ou le code article commence par
      * la saisie ; {@code desactives} : aussi les produits desactives (marques). 50 au plus.
