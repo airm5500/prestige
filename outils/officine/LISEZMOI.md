@@ -23,6 +23,7 @@ Règles communes :
 | 8 | `7-service-payara.ps1 -Installer`, sur le serveur **et sur chaque caisse qui a son propre Payara** | hors des heures d'ouverture | Payara redémarre en service Windows, puis démarre avec le PC |
 | 9 | `8-lanceur-caisse.ps1 -CreerRaccourci`, sur chaque caisse (`-Url http://serveur:8080/prestige` si Prestige est sur un autre poste) | une fois | le raccourci « Prestige » remplace l'ancien |
 | 10 | `9-tache-heure.ps1`, sur le serveur qui a Payara (en administrateur) | une fois | aucun : le bouton « Mettre à jour » de la fenêtre de blocage de l'heure fonctionne ensuite sans droits d'administrateur |
+| 11 | `1-configurer-payara.ps1 -Mesures -Redemarrer` sur le serveur **et sur chaque caisse qui a son propre Payara**, puis `10-mesures-mariadb.ps1 -Redemarrer` sur le serveur | hors des heures d'ouverture | Payara puis MariaDB redémarrent ; ensuite, rapport du jour complet (notice `docs/notices/SONDES_SERVEUR_RAPPORT_JOUR.md`) |
 
 **`7-service-payara.ps1`** (rapport d'exploitation du 13/11, point 4) : sans option, il affiche seulement l'état
 (service, démarrage automatique, relance si arrêt). `-Installer` crée le service (`asadmin create-service`), le règle en
@@ -38,6 +39,8 @@ pas de service ou que Windows refuse ; il ne démarre jamais le serveur d'un aut
 « Réessayer ». Essai : `essais/essai-lanceur-caisse.py` (faux serveur, 10 cas, aucun vrai Payara lancé).
 
 **`9-tache-heure.ps1`** (cahier des charges du 24/11) : Prestige se bloque quand l'heure du serveur est fausse. Le bouton « Mettre à jour » ne peut pas remettre l'heure lui-même (Payara n'a pas les droits d'administrateur) : il déclenche la tâche Windows « Prestige - Heure », créée une fois par ce script et exécutée par SYSTEM (`w32tm /resync /force`). Les utilisateurs du poste peuvent seulement la lancer, ni la modifier ni la supprimer. Le script règle aussi le service de temps en démarrage automatique et lève ses limites de correction (sinon Windows refuse de corriger une horloge partie en 2189). `-Lire` affiche l'état sans rien changer, `-Retirer` supprime la tâche, `-Annuler -MaxPos 54000 -MaxNeg 54000` remet les limites relevées par `-Lire`. Si la tâche est absente, la fenêtre de blocage le dit et renvoie à l'administrateur.
+
+**`10-mesures-mariadb.ps1`** (plan des sondes, étape C, 16/12) : journal des requêtes lentes de MariaDB (`slow_query_log=1`, `long_query_time=1`, fichier `prestige-lent.log` du dossier des données), actif tout de suite par `SET GLOBAL` et écrit dans `my.ini` après une copie datée ; `skip-name-resolve` seulement si aucun compte de MariaDB n'est déclaré par un nom de machine et si chaque compte `localhost` a sa forme `127.0.0.1` (sinon le script refuse et nomme les comptes). Mot de passe root en saisie masquée, gardé nulle part. `-Lire` affiche l'état, `-SansResolution:$false` laisse `skip-name-resolve` de côté, `-Essai` contrôle les règles du script sans MariaDB.
 
 `E:\` désigne ici un **autre disque** que celui de la base (second disque, clé USB, NAS) : une panne du disque de la
 base ne doit pas emporter ses sauvegardes.

@@ -31,7 +31,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
     initComponent: function () {
         var me = this;
         me.styles();
-        me.items = [me.ongletEtat(), me.ongletExperience(), me.ongletArrets(), me.ongletReglages(), me.ongletPostes(), me.ongletSauvegardes(), me.ongletLexique()];
+        me.items = [me.ongletEtat(), me.ongletExperience(), me.ongletArrets(), me.ongletReglages(), me.ongletPostes(), me.ongletRapportJour(), me.ongletSauvegardes(), me.ongletLexique()];
         me.callParent(arguments);
         me.on('afterrender', function () {
             me.chargerEtat();
@@ -48,6 +48,10 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 me.chargerPostes();
             } else if (t.itemId === 'ongletExperience') {
                 me.chargerExperience();
+            } else if (t.itemId === 'ongletRapportJour') {
+                if (!me.rapportCharge) {
+                    me.chargerRapportJour();
+                }
             } else if (t.itemId === 'ongletSauvegardes') {
                 me.chargerSauvegardes(true);
             } else if (t.itemId === 'ongletLexique') {
@@ -977,6 +981,291 @@ Ext.define('testextjs.view.support.SupportServeur', {
     /* ============================================================================================ lexique */
 
     /* ============================================================================================ sauvegardes */
+
+    /* ============================================================================================ rapport du jour */
+
+    /* Plan des sondes, etape D (16/12) : rapport produit par ce Payara a partir de ses journaux du jour (sonde des gels,
+     * requetes de plus d'une seconde, garde de la machine, journal lent de MariaDB si la base est sur cette machine,
+     * ramasse-miettes). Aucune donnee de patient : routes avec {id}, nature de la requete SQL sans son texte. */
+    ongletRapportJour: function () {
+        var me = this, aujourdhui = Ext.Date.clearTime(new Date()), debut = Ext.Date.add(aujourdhui, Ext.Date.DAY, -6);
+        var ms = function (v) {
+            return v === null || v === undefined || v === '' ? '—' : me.nombre(v) + ' ms';
+        };
+        var zero = function (v) {
+            return !v ? '<span style="color:#aab7b8">0</span>' : me.nombre(v);
+        };
+        var grille = function (itemId, champs, colonnes, vide) {
+            return {xtype: 'gridpanel', itemId: itemId, columnLines: true, border: false,
+                store: Ext.create('Ext.data.Store', {fields: champs, data: []}),
+                viewConfig: {emptyText: '<div style="padding:14px;color:#7f8c8d">' + vide + '</div>', deferEmptyText: false},
+                columns: colonnes};
+        };
+        var txt = function (v) {
+            return me.esc(v);
+        };
+        return {
+            title: 'Rapport du jour', itemId: 'ongletRapportJour', iconCls: 'fa fa-file-text-o', layout: {type: 'vbox', align: 'stretch'},
+            tbar: [{xtype: 'datefield', itemId: 'rjDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y',
+                    value: debut, maxValue: aujourdhui},
+                {xtype: 'datefield', itemId: 'rjAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y',
+                    value: aujourdhui, maxValue: aujourdhui,
+                    plugins: [{ptype: 'champperiode', debut: 'rjDu', declencher: 'rjAfficher', libelle: 'Période', largeur: 230}]},
+                {text: 'Afficher', itemId: 'rjAfficher', iconCls: 'fa fa-search', handler: function () {
+                        me.chargerRapportJour();
+                    }},
+                {text: 'Télécharger', itemId: 'rjTelecharger', iconCls: 'fa fa-download', handler: function () {
+                        me.telechargerRapportJour();
+                    }},
+                '->', {xtype: 'tbtext', itemId: 'rjEtat', text: ''}],
+            items: [
+                {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste. '
+                            + 'Un clic sur une ligne affiche le détail du jour en dessous. Requêtes lentes : plus d\'une seconde sur ce serveur. '
+                            + 'Le rapport d\'un jour passé est gardé 30 jours.</div>'},
+                Ext.apply(grille('rjPostes', ['jour', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
+                    'requetesLentesPireMs', 'operationsLentes', 'mariadbLentes', 'mariadbPireS', 'pausesNotables', 'minutesCoupure', 'redemarrages'], [
+                    {text: 'Jour', dataIndex: 'jour', width: 90, renderer: function (v) {
+                            return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) : '';
+                        }},
+                    {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 120, renderer: function (v, m, r) {
+                            return me.esc(v) + (r.get('payara') ? ' <span class="srv-lex-ici">ce serveur</span>' : '');
+                        }},
+                    {text: 'Relevés', tooltip: 'Relevés envoyés par la sonde des gels', dataIndex: 'releves', width: 75, align: 'right', renderer: zero},
+                    {text: 'Gels', dataIndex: 'gels', width: 55, align: 'right', renderer: zero},
+                    {text: 'Pire gel', dataIndex: 'pireGelMs', width: 85, align: 'right', renderer: ms},
+                    {text: 'Requêtes > 1 s', dataIndex: 'requetesLentes', width: 110, align: 'right', renderer: zero},
+                    {text: 'Pire requête', dataIndex: 'requetesLentesPireMs', width: 95, align: 'right', renderer: ms},
+                    {text: 'Op. lentes', tooltip: 'Opérations lentes vues par la sonde (vente, recherche...)', dataIndex: 'operationsLentes', width: 90, align: 'right', renderer: zero},
+                    {text: 'MariaDB', tooltip: 'Requêtes lentes de MariaDB (plus d\'une seconde)', dataIndex: 'mariadbLentes', width: 80, align: 'right', renderer: zero},
+                    {text: 'Pauses', tooltip: 'Pauses du ramasse-miettes de 100 ms ou plus', dataIndex: 'pausesNotables', width: 75, align: 'right', renderer: zero},
+                    {text: 'Coupures', tooltip: 'Minutes sans réponse de la base', dataIndex: 'minutesCoupure', width: 85, align: 'right', renderer: zero},
+                    {text: 'Redémarrages', dataIndex: 'redemarrages', width: 110, align: 'right', renderer: zero}
+                ], 'Aucun relevé sur la période.'), {height: 170}),
+                {xtype: 'component', itemId: 'rjResume', html: ''},
+                {xtype: 'tabpanel', itemId: 'rjDetail', flex: 1, minHeight: 200, plain: true, items: [
+                        Ext.apply(grille('rjRequetes', ['date', 'poste', 'utilisateur', 'methode', 'route', 'ms', 'statut', 'sondeId', 'coupure'], [
+                            {text: 'Heure', dataIndex: 'date', width: 70, renderer: function (v) {
+                                    return v ? v.substring(11) : '';
+                                }},
+                            {text: 'Poste', dataIndex: 'poste', width: 130, renderer: txt},
+                            {text: 'Utilisateur', dataIndex: 'utilisateur', width: 110, renderer: txt},
+                            {text: 'Route', dataIndex: 'route', flex: 1, minWidth: 220, renderer: function (v, m, r) {
+                                    return me.esc(r.get('methode') + ' ' + v);
+                                }},
+                            {text: 'Durée', dataIndex: 'ms', width: 85, align: 'right', renderer: ms},
+                            {text: 'Statut', dataIndex: 'statut', width: 60, align: 'right'},
+                            {text: 'Réseau', dataIndex: 'coupure', width: 70, renderer: function (v) {
+                                    return v ? '<span class="srv-critique">coupé</span>' : '';
+                                }},
+                            {text: 'Identifiant sonde', dataIndex: 'sondeId', width: 150, renderer: txt}
+                        ], 'Aucune requête de plus d\'une seconde.'), {title: 'Requêtes lentes'}),
+                        Ext.apply(grille('rjGels', ['heure', 'poste', 'ms', 'cause', 'origine', 'ecran', 'chemin'], [
+                            {text: 'Heure', dataIndex: 'heure', width: 90},
+                            {text: 'Poste', dataIndex: 'poste', width: 130, renderer: txt},
+                            {text: 'Durée', dataIndex: 'ms', width: 85, align: 'right', renderer: ms},
+                            {text: 'Origine probable', dataIndex: 'origine', width: 120, renderer: function (v) {
+                                    return me.esc({reseau: 'réseau', base: 'base', serveur: 'serveur', navigateur: 'navigateur', inconnue: 'inconnue'}[v] || v);
+                                }},
+                            {text: 'Cause notée', dataIndex: 'cause', width: 140, renderer: txt},
+                            {text: 'Écran', dataIndex: 'ecran', width: 140, renderer: txt},
+                            {text: 'Appel en cours', dataIndex: 'chemin', flex: 1, minWidth: 160, renderer: txt}
+                        ], 'Aucun gel relevé.'), {title: 'Gels'}),
+                        Ext.apply(grille('rjFenetres', ['minute', 'gels', 'requetesLentes', 'mariadb', 'pausesMs', 'coupure', 'postes'], [
+                            {text: 'Minute', dataIndex: 'minute', width: 80, renderer: function (v) {
+                                    return me.esc(me.heureMinute(v));
+                                }},
+                            {text: 'Gels', dataIndex: 'gels', width: 60, align: 'right', renderer: zero},
+                            {text: 'Requêtes > 1 s', dataIndex: 'requetesLentes', width: 100, align: 'right', renderer: zero},
+                            {text: 'MariaDB lentes', dataIndex: 'mariadb', width: 100, align: 'right', renderer: zero},
+                            {text: 'Pauses (ms)', dataIndex: 'pausesMs', width: 90, align: 'right', renderer: zero},
+                            {text: 'Réseau', dataIndex: 'coupure', width: 70, renderer: function (v) {
+                                    return v ? '<span class="srv-critique">coupé</span>' : '';
+                                }},
+                            {text: 'Postes', dataIndex: 'postes', flex: 1, renderer: function (v) {
+                                    return me.esc((v || []).join(', '));
+                                }}
+                        ], 'Aucune minute difficile.'), {title: 'Minutes difficiles'}),
+                        Ext.apply(grille('rjMariadb', ['date', 'client', 'dureeS', 'verrouS', 'lignesExaminees', 'nature', 'coupure'], [
+                            {text: 'Heure', dataIndex: 'date', width: 70, renderer: function (v) {
+                                    return v ? v.substring(11) : '';
+                                }},
+                            {text: 'Machine cliente', dataIndex: 'client', width: 150, renderer: txt},
+                            {text: 'Durée (s)', dataIndex: 'dureeS', width: 80, align: 'right'},
+                            {text: 'Attente de verrou (s)', dataIndex: 'verrouS', width: 140, align: 'right'},
+                            {text: 'Lignes lues', dataIndex: 'lignesExaminees', width: 100, align: 'right', renderer: me.nombre},
+                            {text: 'Nature', dataIndex: 'nature', flex: 1, minWidth: 160, renderer: txt}
+                        ], 'Aucune requête lente de MariaDB.'), {title: 'MariaDB'}),
+                        Ext.apply(grille('rjPauses', ['date', 'ms', 'type'], [
+                            {text: 'Heure', dataIndex: 'date', width: 70, renderer: function (v) {
+                                    return v ? v.substring(11) : '';
+                                }},
+                            {text: 'Pause (ms)', dataIndex: 'ms', width: 100, align: 'right'},
+                            {text: 'Nature', dataIndex: 'type', flex: 1, renderer: txt}
+                        ], 'Aucune pause de 100 ms ou plus.'), {title: 'Ramasse-miettes'}),
+                        Ext.apply(grille('rjEvenements', ['quand', 'quoi', 'detail'], [
+                            {text: 'Quand', dataIndex: 'quand', width: 150, renderer: txt},
+                            {text: 'Événement', dataIndex: 'quoi', width: 170, renderer: txt},
+                            {text: 'Détail', dataIndex: 'detail', flex: 1, renderer: txt}
+                        ], 'Aucune coupure ni redémarrage.'), {title: 'Coupures et redémarrages'})
+                    ]}
+            ],
+            listeners: {
+                afterrender: function (o) {
+                    o.down('#rjPostes').on('select', function (sm, r) {
+                        me.detailRapportJour(r.get('jour'));
+                    });
+                }
+            }
+        };
+    },
+
+    /* « 10:40 » tel quel ; « 2026-12-15T10:40:00 » ramene a « 10:40 » (retour de Codex du 16/12 : heure vide) */
+    heureMinute: function (v) {
+        v = v === null || v === undefined ? '' : String(v);
+        return v.length > 8 ? v.substring(11, 16) : v.substring(0, 5);
+    },
+
+    viderRapportJour: function (tout) {
+        var o = this.down('#ongletRapportJour');
+        if (tout) {
+            o.down('#rjPostes').getStore().removeAll();
+        }
+        o.down('#rjResume').update('');
+        Ext.each(['#rjRequetes', '#rjGels', '#rjFenetres', '#rjMariadb', '#rjPauses', '#rjEvenements'], function (i) {
+            o.down(i).getStore().removeAll();
+        });
+    },
+
+    periodeRapportJour: function () {
+        var o = this.down('#ongletRapportJour'), du = o.down('#rjDu').getValue(), au = o.down('#rjAu').getValue();
+        if (!du || !au) {
+            return null;
+        }
+        return 'du=' + Ext.Date.format(du, 'Y-m-d') + '&au=' + Ext.Date.format(au, 'Y-m-d');
+    },
+
+    chargerRapportJour: function () {
+        var me = this, o = me.down('#ongletRapportJour'), etat = o.down('#rjEtat'), p = me.periodeRapportJour();
+        if (!p) {
+            etat.setText('<span class="srv-critique">Choisir la période.</span>');
+            return;
+        }
+        me.rapportCharge = true;
+        etat.setText('Calcul du rapport…');
+        /* seule la derniere demande compte (retour de Codex du 16/12 : une reponse plus lente remplacait la plus recente) */
+        var jeton = me.rjJetonPeriode = (me.rjJetonPeriode || 0) + 1;
+        me.appel('GET', 'rapport-jour?' + p, null, function (r) {
+            if (me.isDestroyed || jeton !== me.rjJetonPeriode) {
+                return;
+            }
+            if (!r.success) {
+                me.viderRapportJour(true);
+                etat.setText('<span class="srv-critique">' + me.esc(r.message) + '</span>');
+                return;
+            }
+            etat.setText('Serveur ' + me.esc(r.machine) + ' : ' + (r.postes || []).length + ' ligne(s)');
+            var g = o.down('#rjPostes');
+            me.viderRapportJour(false);
+            g.getStore().loadData(r.postes || []);
+            var jours = r.jours || [];
+            if (jours.length) {
+                var dernier = jours[jours.length - 1].jour, idx = g.getStore().findBy(function (x) {
+                    return x.get('jour') === dernier;
+                });
+                if (idx >= 0) {
+                    g.getSelectionModel().select(idx);
+                } else {
+                    me.detailRapportJour(dernier);
+                }
+            }
+        });
+    },
+
+    detailRapportJour: function (jour) {
+        var me = this, o = me.down('#ongletRapportJour');
+        if (!jour) {
+            return;
+        }
+        var jeton = me.rjJetonDetail = (me.rjJetonDetail || 0) + 1;
+        me.appel('GET', 'rapport-jour/' + encodeURIComponent(jour), null, function (r) {
+            /* seul le dernier jour choisi s'affiche, quel que soit l'ordre des reponses (retour de Codex du 16/12) */
+            if (me.isDestroyed || jeton !== me.rjJetonDetail) {
+                return;
+            }
+            if (!r.success || !r.rapport) {
+                me.viderRapportJour(false);
+                o.down('#rjEtat').setText('<span class="srv-critique">' + me.esc(r.message || 'Rapport illisible.') + '</span>');
+                return;
+            }
+            o.down('#rjResume').jour = jour;
+            var d = r.rapport, t = d.totaux || {}, rl = d.requetesLentes || {}, m = d.mariadb || {}, gc = d.ramasseMiettes || {},
+                    mm = d.machineMesures || {}, ev = [];
+            Ext.each(d.coupures || [], function (c) {
+                ev.push({quand: me.heureMinute(c.debutMinute) + ' → ' + me.heureMinute(c.finMinute),
+                    quoi: 'Coupure vers la base (' + c.minutes + ' min)', detail: c.raison || ''});
+            });
+            Ext.each(d.redemarrages || [], function (x) {
+                ev.push({quand: String(x.date).substring(11), quoi: x.type, detail: ''});
+            });
+            var lignes = [jour.substring(8, 10) + '/' + jour.substring(5, 7) + '/' + jour.substring(0, 4) + ' : '
+                        + me.nombre(t.gels) + ' gel(s), ' + me.nombre(t.requetesLentes) + ' requête(s) de plus d\'une seconde (pire '
+                        + ms(rl.pireMs) + '), ' + me.nombre(t.mariadbLentes) + ' requête(s) lente(s) MariaDB, '
+                        + me.nombre(t.pausesNotables) + ' pause(s) notable(s), ' + me.nombre(t.minutesCoupure) + ' minute(s) de coupure, '
+                        + me.nombre(t.redemarrages) + ' redémarrage(s).'];
+            if (mm.mesures) {
+                lignes.push('Machine : processeur au plus ' + (mm.cpuMachineMax === null ? '—' : mm.cpuMachineMax + ' %')
+                        + ', mémoire libre au moins ' + (mm.ramLibreMinMo === null ? '—' : me.nombre(mm.ramLibreMinMo) + ' Mo')
+                        + ', disque libre au moins ' + (mm.disqueLibreMinMo === null ? '—' : me.nombre(mm.disqueLibreMinMo) + ' Mo') + '.');
+            }
+            if (!m.disponible) {
+                lignes.push('MariaDB : ' + m.raison);
+            }
+            if (!gc.disponible) {
+                lignes.push('Ramasse-miettes : ' + gc.raison);
+            }
+            if ((d.postesSansReleve || []).length) {
+                lignes.push('Postes sans relevé ce jour : ' + d.postesSansReleve.join(', ') + '.');
+            }
+            if (rl.plafondAtteint || d.plafondSonde) {
+                lignes.push('Journal plein ce jour (20 Mo) : les dernières lignes manquent.');
+            }
+            if (rl.listeTronquee || m.listeTronquee) {
+                lignes.push('Listes limitées aux 300 premières lignes du jour.');
+            }
+            o.down('#rjResume').update('<div class="srv-etat" style="padding:6px 10px">' + Ext.Array.map(lignes, function (x) {
+                return me.esc(x);
+            }).join('<br>') + '</div>');
+            o.down('#rjRequetes').getStore().loadData(rl.liste || []);
+            o.down('#rjGels').getStore().loadData(d.gels || []);
+            o.down('#rjFenetres').getStore().loadData(d.fenetres || []);
+            o.down('#rjMariadb').getStore().loadData(m.liste || []);
+            o.down('#rjPauses').getStore().loadData(gc.liste || []);
+            o.down('#rjEvenements').getStore().loadData(ev);
+        });
+        function ms(v) {
+            return v === null || v === undefined || v === '' ? '—' : me.nombre(v) + ' ms';
+        }
+    },
+
+    telechargerRapportJour: function () {
+        var o = this.down('#ongletRapportJour'), p = this.periodeRapportJour(), a, du = o.down('#rjDu').getValue(),
+                au = o.down('#rjAu').getValue();
+        if (!p) {
+            this.down('#rjEtat').setText('<span class="srv-critique">Choisir la période.</span>');
+            return;
+        }
+        /* Ext.Date.diff n'existe pas dans ExtJS 4 : ecart en jours calcule (heure d'ete comprise) */
+        if (du > au || Math.round((Ext.Date.clearTime(au, true) - Ext.Date.clearTime(du, true)) / 86400000) >= 31) {
+            this.down('#rjEtat').setText('<span class="srv-critique">Période refusée : 31 jours au plus.</span>');
+            return;
+        }
+        a = document.createElement('a');
+        a.href = this.URL + 'rapport-jour-telecharger?' + p;
+        a.setAttribute('download', '');
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    },
 
     /* retour du 01/11 : sauvegarde de la base toutes les heures (une heure perdue au plus), copie sur un second dossier,
        conservation, historique ; marche a suivre pour restaurer. Retour du 12/11 : horaires reglables, sur le serveur

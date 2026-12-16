@@ -61,6 +61,9 @@ public class SlowRequestFilter implements Filter {
     @EJB
     private rest.service.SuggestionLenteurService suggestionLenteurService;
 
+    /** Route de la requete selon le modele de JAX-RS (pose par ServerTimingFilter). */
+    public static final String ATTRIBUT_ROUTE = "prestige.route";
+
     private volatile long lastConfigLoad = 0L;
     private volatile boolean enabled = true;
     private volatile long thresholdMs = 5000L;
@@ -68,6 +71,42 @@ public class SlowRequestFilter implements Filter {
     @Override
     public void init(FilterConfig filterConfig) throws ServletException {
         // rien a initialiser
+    }
+
+    @Override
+    public void destroy() {
+        java.util.concurrent.ExecutorService e = ecrivain;
+        ecrivain = null;
+        if (e != null) {
+            e.shutdown();
+        }
+    }
+
+    /**
+     * Ecritures du journal local, hors de la requete (retour de Codex du 16/12 : un disque bloque retenait chaque
+     * requete lente qui se terminait). Un seul fil, 1000 lignes en attente au plus ; au-dela, la ligne est perdue
+     * plutot que d'attendre.
+     */
+    private static volatile java.util.concurrent.ExecutorService ecrivain;
+
+    private static java.util.concurrent.ExecutorService ecrivain() {
+        java.util.concurrent.ExecutorService e = ecrivain;
+        if (e == null) {
+            synchronized (SlowRequestFilter.class) {
+                e = ecrivain;
+                if (e == null) {
+                    e = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L,
+                            java.util.concurrent.TimeUnit.MILLISECONDS,
+                            new java.util.concurrent.ArrayBlockingQueue<>(1000), r -> {
+                                Thread t = new Thread(r, "prestige-requetes-lentes");
+                                t.setDaemon(true);
+                                return t;
+                            }, new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy());
+                    ecrivain = e;
+                }
+            }
+        }
+        return e;
     }
 
     @Override
@@ -87,9 +126,16 @@ public class SlowRequestFilter implements Filter {
             if (suivi != null) {
                 EN_COURS.remove(suivi);
             }
+            /*
+             * etape C1 du plan des sondes (16/12) : tout appel de plus d'1 s est note dans le journal local du poste
+             * (logs/requetes-lentes-AAAA-MM-JJ.log), sans la base ni le seuil du support : il reste lisible meme
+             * pendant une coupure entre la caisse et le serveur
+             */
+            /* duree mesuree une fois, avant la mesure elle-meme (retour de Codex du 16/12) */
+            long duree = System.currentTimeMillis() - start;
+            noterLocal(request, response, start);
             try {
                 if (supportEventService != null && request instanceof HttpServletRequest) {
-                    long duree = System.currentTimeMillis() - start;
                     // La configuration n'est relue (acces base) que pour les requetes deja lentes :
                     // le chemin nominal ne fait aucun appel base, et si la base est bloquee seules
                     // les requetes deja en difficulte attendent ici.
@@ -103,6 +149,74 @@ public class SlowRequestFilter implements Filter {
             } catch (Exception ignore) {
                 // la mesure ne doit jamais perturber la requete
             }
+        }
+    }
+
+    /** Ligne du journal local des requetes lentes ; ne leve jamais (la mesure ne gene pas la requete). */
+    static void noterLocal(ServletRequest request, ServletResponse response, long debutMs) {
+        try {
+            long duree = System.currentTimeMillis() - debutMs;
+            if (!rest.service.impl.serveur.RequetesLentesJournal.aNoter(duree)
+                    || !(request instanceof HttpServletRequest)) {
+                return;
+            }
+            HttpServletRequest req = (HttpServletRequest) request;
+            String poste = req.getHeader("X-Poste");
+            try {
+                poste = poste == null ? null : java.net.URLDecoder.decode(poste, "UTF-8");
+            } catch (Exception e) {
+                /* en-tete mal encode : pris tel quel, puis nettoye */
+            }
+            int statut = response instanceof javax.servlet.http.HttpServletResponse
+                    ? ((javax.servlet.http.HttpServletResponse) response).getStatus() : 0;
+            java.time.LocalDateTime debut = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(debutMs),
+                    java.time.ZoneId.systemDefault());
+            org.json.JSONObject ligne = rest.service.impl.serveur.RequetesLentesJournal.ligne(debut, req.getMethod(),
+                    req.getRequestURI(), duree, statut, compte(req), poste,
+                    rest.service.impl.serveur.SondeGelsJournal.requeteLocale(req.getRemoteAddr(), req.getLocalAddr()),
+                    job.PosteLocal.nomMachine(), req.getHeader(ServerTimingFilter.ENTETE_SONDE),
+                    job.PosteLocal.nomMachine(), rest.service.impl.serveur.SondeGelsJournal.domaine(), modele(req));
+            java.nio.file.Path dossier = rest.service.impl.serveur.JournalJour.dossier();
+            java.time.LocalDate jour = debut.toLocalDate();
+            String texte = ligne.toString();
+            ecrivain().execute(() -> {
+                try {
+                    purgerUneFoisParJour(dossier, jour);
+                    rest.service.impl.serveur.JournalJour.ecrire(dossier,
+                            rest.service.impl.serveur.RequetesLentesJournal.PREFIXE, jour, texte);
+                } catch (Exception | LinkageError e) {
+                    // la mesure ne doit jamais perturber le serveur
+                }
+            });
+        } catch (Exception | LinkageError e) {
+            // la mesure ne doit jamais perturber la requete
+        }
+    }
+
+    /** Route selon le modele de JAX-RS, posee par ServerTimingFilter ; null hors JAX-RS. */
+    private static String modele(HttpServletRequest req) {
+        Object o = req.getAttribute(ATTRIBUT_ROUTE);
+        return o instanceof String ? (String) o : null;
+    }
+
+    private static volatile java.time.LocalDate dernierePurge;
+
+    private static void purgerUneFoisParJour(java.nio.file.Path dossier, java.time.LocalDate jour) {
+        if (!jour.equals(dernierePurge)) {
+            dernierePurge = jour;
+            rest.service.impl.serveur.JournalJour.purger(dossier,
+                    rest.service.impl.serveur.RequetesLentesJournal.PREFIXE, jour,
+                    rest.service.impl.serveur.JournalJour.JOURS_GARDES);
+        }
+    }
+
+    private static String compte(HttpServletRequest req) {
+        try {
+            HttpSession session = req.getSession(false);
+            Object u = session == null ? null : session.getAttribute(Constant.AIRTIME_USER);
+            return u instanceof TUser ? ((TUser) u).getStrLOGIN() : "";
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -173,8 +287,4 @@ public class SlowRequestFilter implements Filter {
         }
     }
 
-    @Override
-    public void destroy() {
-        // rien a liberer
-    }
 }

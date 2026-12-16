@@ -27,8 +27,13 @@ public final class ApplicationPayara {
     /** Chemin admis dans une option de la JVM (pas d'espace, de guillemet ni de caractere special de cmd). */
     private static final String CHEMIN = "(?:[A-Za-z0-9_./\\-]|\\\\:|%p)+";
 
-    private static final List<Pattern> SET = new ArrayList<>(), JVM = new ArrayList<>();
+    private static final List<Pattern> SET = new ArrayList<>(), JVM = new ArrayList<>(), JOURNAL = new ArrayList<>();
     static {
+        /* etape C4 du plan des sondes (16/12) : rotation de server.log, deux formes seulement */
+        JOURNAL.add(Pattern
+                .compile("com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.rotationLimitInBytes=20971520"
+                        + "(?::com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.maxHistoryFiles=30)?"));
+        JVM.add(Pattern.compile("-XX\\\\:\\+ExplicitGCInvokesConcurrent"));
         SET.add(Pattern.compile(
                 "configs\\.config\\.server-config\\.thread-pools\\.thread-pool\\.http-thread-pool\\.max-thread-pool-size=\\d{1,4}"));
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.(?:"
@@ -86,7 +91,8 @@ public final class ApplicationPayara {
             return false;
         }
         List<Pattern> formes = "set".equals(a.get(0)) ? SET
-                : "create-jvm-options".equals(a.get(0)) || "delete-jvm-options".equals(a.get(0)) ? JVM : null;
+                : "create-jvm-options".equals(a.get(0)) || "delete-jvm-options".equals(a.get(0)) ? JVM
+                        : "set-log-attributes".equals(a.get(0)) ? JOURNAL : null;
         if (formes == null) {
             return false;
         }

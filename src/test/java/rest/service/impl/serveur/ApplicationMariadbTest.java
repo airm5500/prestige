@@ -90,7 +90,7 @@ class ApplicationMariadbTest {
         assertEquals("1 Go", packet.avant);
         Action lent = a(l, "slow_query_log");
         assertEquals(1, lent.valeur);
-        assertEquals(2, a(l, "long_query_time").valeur);
+        assertEquals(1, a(l, "long_query_time").valeur);
         for (Action x : l) {
             assertTrue(ApplicationMariadb.connu(x.cle), x.cle);
         }
