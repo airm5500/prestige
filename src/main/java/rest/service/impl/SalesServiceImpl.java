@@ -407,6 +407,93 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     public JSONObject annulerVente(TUser ooTUser, String id) {
+        return annulerVenteControlee(ooTUser, id, false, null);
+    }
+
+    /**
+     * Recul maximal par defaut (jours) d'une annulation a la date de la vente (parametre KEY_ANNULATION_DATEE_RECUL_J).
+     */
+    static final int RECUL_ANNULATION_DATEE_DEFAUT = 7;
+    static final String CLE_RECUL_ANNULATION_DATEE = "KEY_ANNULATION_DATEE_RECUL_J";
+
+    /**
+     * Demande du 16/12 : annuler une vente d'un jour passe a la date de la vente, sans toucher a l'horloge du serveur.
+     * Memes controles que l'annulation du jour, plus : vente d'un jour passe, recul maximal parametrable. Les ecritures
+     * (contre-passation, caisse, recette, mouvements de stock) portent la date de la vente, comme une annulation faite
+     * ce jour-la. Trace : qui, quand reellement, date d'effet, motif (t_annulation_datee).
+     */
+    @Override
+    public JSONObject annulerVenteDatee(TUser ooTUser, String id, String motif) {
+        if (StringUtils.isBlank(motif)) {
+            return new JSONObject().put("success", false).put("code", "MOTIF").put("msg", "Le motif est obligatoire.");
+        }
+        return annulerVenteControlee(ooTUser, id, true, motif.trim());
+    }
+
+    @Override
+    public int reculAnnulationDatee() {
+        return findParamettre(CLE_RECUL_ANNULATION_DATEE).map(p -> {
+            try {
+                return Math.max(0, Integer.parseInt(p.getStrVALUE().trim()));
+            } catch (Exception e) {
+                return RECUL_ANNULATION_DATEE_DEFAUT;
+            }
+        }).orElse(RECUL_ANNULATION_DATEE_DEFAUT);
+    }
+
+    @Override
+    public org.json.JSONArray tracesAnnulationDatee(LocalDate debut, LocalDate fin) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEm()
+                .createNativeQuery("SELECT t.vente_id, v.str_REF, a.str_REF, u.str_LOGIN,"
+                        + " t.dt_saisie, t.date_effet, t.motif, t.annulation_id FROM t_annulation_datee t"
+                        + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
+                        + " LEFT JOIN t_preenregistrement a ON a.lg_PREENREGISTREMENT_ID = t.annulation_id"
+                        + " LEFT JOIN t_user u ON u.lg_USER_ID = t.user_id"
+                        + " WHERE t.dt_saisie >= ?1 AND t.dt_saisie < ?2 ORDER BY t.dt_saisie DESC")
+                .setParameter(1, java.sql.Timestamp.valueOf(debut.atStartOfDay()))
+                .setParameter(2, java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay())).getResultList();
+        for (Object[] x : l) {
+            a.put(new JSONObject().put("venteId", x[0]).put("venteRef", x[1]).put("annulationRef", x[2])
+                    .put("utilisateur", x[3]).put("saisie", instantLu(x[4]).format(f))
+                    .put("effet", instantLu(x[5]).format(f)).put("motif", x[6]).put("annulationId", x[7]));
+        }
+        return a;
+    }
+
+    private static LocalDateTime instantLu(Object o) {
+        return o instanceof LocalDateTime ? (LocalDateTime) o : ((java.sql.Timestamp) o).toLocalDateTime();
+    }
+
+    /** Motif de refus propre a l'annulation datee, null si la date d'effet est admise. */
+    static String refusAnnulationDatee(LocalDate jourVente, LocalDate aujourdhui, int reculMax) {
+        if (jourVente == null) {
+            return "Date de la vente inconnue : annulation datée impossible.";
+        }
+        if (!jourVente.isBefore(aujourdhui)) {
+            return "Cette vente est du jour : utilisez l'annulation habituelle.";
+        }
+        long recul = java.time.temporal.ChronoUnit.DAYS.between(jourVente, aujourdhui);
+        if (recul > reculMax) {
+            return "Vente du " + jourVente.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    + " : l'annulation à la date de la vente est limitée à " + reculMax + " jour(s) en arrière.";
+        }
+        return null;
+    }
+
+    /**
+     * Instant d'effet d'une annulation datee : une minute apres la fin de la vente, sans jamais quitter le jour de la
+     * vente (23:59:59 au plus).
+     */
+    static LocalDateTime instantEffetAnnulation(LocalDateTime finVente) {
+        LocalDateTime finDuJour = finVente.toLocalDate().atTime(23, 59, 59);
+        LocalDateTime effet = finVente.plusMinutes(1).withNano(0);
+        return effet.isAfter(finDuJour) ? finDuJour : effet;
+    }
+
+    private JSONObject annulerVenteControlee(TUser ooTUser, String id, boolean datee, String motifDatee) {
         /*
          * Demandes des applications mobiles (lot 1) : verrou sur la vente, pour qu'une seconde annulation (double clic,
          * rechargement, nouvelle tentative d'un telephone, deux appels simultanes) attende la premiere puis la voie
@@ -444,6 +531,18 @@ public class SalesServiceImpl implements SalesService {
             // ticket monnaie (lot 3, R5) : un ticket deja utilise ou rembourse bloque l'annulation
             refus = ticketMonnaieService.refusAnnulation(preenregistrement.getLgPREENREGISTREMENTID());
         }
+        LocalDateTime effet = null;
+        if (refus == null && datee) {
+            Date fin = preenregistrement.getDtUPDATED() != null ? preenregistrement.getDtUPDATED()
+                    : preenregistrement.getDtCREATED();
+            LocalDateTime finVente = fin == null ? null
+                    : java.time.LocalDateTime.ofInstant(fin.toInstant(), java.time.ZoneId.systemDefault());
+            refus = refusAnnulationDatee(finVente == null ? null : finVente.toLocalDate(), LocalDate.now(),
+                    reculAnnulationDatee());
+            if (refus == null) {
+                effet = instantEffetAnnulation(finVente);
+            }
+        }
         if (refus != null) {
             json = new JSONObject();
             json.put("success", false);
@@ -452,7 +551,11 @@ public class SalesServiceImpl implements SalesService {
             return json;
         }
 
-        JSONObject resultat = annulerVente(ooTUser, preenregistrement);
+        JSONObject resultat = annulerVente(ooTUser, preenregistrement, effet);
+        if (resultat.optBoolean("success", false) && effet != null) {
+            tracerAnnulationDatee(preenregistrement, resultat.optString("ref", null), ooTUser, effet, motifDatee);
+            resultat.put("dateEffet", effet.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
+        }
         if (resultat.optBoolean("success", false)) {
             // vente par kit : les kits vendus passent a ANNULE (qui, quand, vente d'annulation)
             kitTraceService.annulerKits(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser,
@@ -817,11 +920,18 @@ public class SalesServiceImpl implements SalesService {
         return getEm().find(Typemvtproduit.class, id);
     }
 
-    private JSONObject annulerVente(TUser ooTUser, TPreenregistrement tp) throws JSONException {
+    /**
+     * @param effet
+     *            null : annulation du jour (regle historique) ; sinon instant d'effet (jour de la vente) d'une
+     *            annulation datee : toutes ses ecritures sont redatees, comme une annulation faite ce jour-la.
+     */
+    private JSONObject annulerVente(TUser ooTUser, TPreenregistrement tp, LocalDateTime effet) throws JSONException {
         EntityManager emg = this.getEm();
         JSONObject json = new JSONObject();
         final boolean checked = tp.getChecked();
-        final boolean sameDate = DateConverter.convertDateToLocalDate(tp.getDtUPDATED()).isEqual(LocalDate.now());
+        // annulation datee : meme jour que la vente par construction, pas d'instantane d'« annulation anterieure »
+        final boolean sameDate = effet != null
+                || DateConverter.convertDateToLocalDate(tp.getDtUPDATED()).isEqual(LocalDate.now());
         String ref = "";
         try {
 
@@ -937,8 +1047,13 @@ public class SalesServiceImpl implements SalesService {
 
             });
 
+            if (effet != null) {
+                daterAnnulationALaVente(tp, newItem, effet);
+            }
             String desc = "Annulation de la [ " + tp.getStrREF() + " montant  " + tp.getIntPRICE() + " ] par "
-                    + ooTUser.getStrFIRSTNAME() + " " + ooTUser.getStrLASTNAME();
+                    + ooTUser.getStrFIRSTNAME() + " " + ooTUser.getStrLASTNAME()
+                    + (effet == null ? "" : " à la date de la vente ("
+                            + effet.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")) + ")");
             logService.updateItem(ooTUser, tp.getStrREF(), desc, TypeLog.ANNULATION_DE_VENTE, tp);
 
             Map<String, Object> donneesMap = new HashMap<>();
@@ -968,6 +1083,55 @@ public class SalesServiceImpl implements SalesService {
         }
         return json;
 
+    }
+
+    /**
+     * Annulation datee : redate a l'instant d'effet (jour de la vente) tout ce que l'annulation vient d'ecrire, et la
+     * neutralise comme une annulation du jour meme (vente et contre-passation non comptees, checked = 0, comme le fait
+     * copyTransaction le jour de la vente). Meme procede que daterModificationALaVenteDOrigine.
+     */
+    private void daterAnnulationALaVente(TPreenregistrement tp, TPreenregistrement annulation, LocalDateTime effet) {
+        EntityManager emg = getEm();
+        emg.flush();
+        java.sql.Timestamp instant = java.sql.Timestamp.valueOf(effet);
+        java.sql.Date jour = java.sql.Date.valueOf(effet.toLocalDate());
+        String idA = annulation.getLgPREENREGISTREMENTID();
+        String idV = tp.getLgPREENREGISTREMENTID();
+        emg.createNativeQuery("UPDATE t_preenregistrement SET dt_CREATED = ?1, dt_UPDATED = ?1, checked = 0"
+                + " WHERE lg_PREENREGISTREMENT_ID = ?2").setParameter(1, instant).setParameter(2, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE t_preenregistrement SET dt_ANNULER = ?1 WHERE lg_PREENREGISTREMENT_ID = ?2")
+                .setParameter(1, instant).setParameter(2, idV).executeUpdate();
+        emg.createNativeQuery("UPDATE t_preenregistrement_detail SET dt_CREATED = ?1, dt_UPDATED = ?1"
+                + " WHERE lg_PREENREGISTREMENT_ID = ?2").setParameter(1, instant).setParameter(2, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE mvttransaction SET createdAt = ?1, mvtdate = ?2, checked = 0 WHERE pkey = ?3")
+                .setParameter(1, instant).setParameter(2, jour).setParameter(3, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE mvttransaction SET checked = 0 WHERE pkey = ?1").setParameter(1, idV)
+                .executeUpdate();
+        emg.createNativeQuery("UPDATE t_recettes SET dt_CREATED = ?1, dt_UPDATED = ?1 WHERE str_REF_FACTURE = ?2")
+                .setParameter(1, instant).setParameter(2, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE hmvtproduit h JOIN t_preenregistrement_detail d"
+                + " ON d.lg_PREENREGISTREMENT_DETAIL_ID = h.lg_PREENREGISTREMENT_DETAIL_ID"
+                + " SET h.mvtdate = ?1, h.createdAt = ?2 WHERE d.lg_PREENREGISTREMENT_ID = ?3").setParameter(1, jour)
+                .setParameter(2, instant).setParameter(3, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE vente_exclu SET mvtDate = ?1, created_at = ?2 WHERE preenregistrement_id = ?3")
+                .setParameter(1, jour).setParameter(2, instant).setParameter(3, idA).executeUpdate();
+        emg.createNativeQuery("UPDATE t_preenregistrement_compte_client_tiers_payent SET dt_CREATED = ?1,"
+                + " dt_UPDATED = ?1 WHERE lg_PREENREGISTREMENT_ID = ?2").setParameter(1, instant).setParameter(2, idA)
+                .executeUpdate();
+        // les entites gerees relisent la base : un flush ulterieur ne remet pas les anciennes dates
+        emg.refresh(annulation);
+        emg.refresh(tp);
+    }
+
+    /** Trace de l'annulation datee : qui, date reelle de saisie, date d'effet, motif. Aucun journal du motif. */
+    private void tracerAnnulationDatee(TPreenregistrement vente, String annulationId, TUser user, LocalDateTime effet,
+            String motif) {
+        getEm().createNativeQuery("INSERT INTO t_annulation_datee (id, vente_id, annulation_id, user_id, dt_saisie,"
+                + " date_effet, motif) VALUES (?1, ?2, ?3, ?4, NOW(), ?5, ?6)")
+                .setParameter(1, UUID.randomUUID().toString()).setParameter(2, vente.getLgPREENREGISTREMENTID())
+                .setParameter(3, annulationId).setParameter(4, user.getLgUSERID())
+                .setParameter(5, java.sql.Timestamp.valueOf(effet))
+                .setParameter(6, motif.length() > 255 ? motif.substring(0, 255) : motif).executeUpdate();
     }
 
     private Optional<VenteExclus> findByVenteId(String venteId) {

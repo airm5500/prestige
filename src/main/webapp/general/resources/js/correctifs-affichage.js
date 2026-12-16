@@ -3325,6 +3325,12 @@ window.PrestigeMotifVente = (function () {
             var menu, arme = null, items = [{xtype: 'component', cls: 'prestige-motif-titre',
                     html: Ext.String.htmlEncode(options.titre || 'Motif'),
                     style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
+            /* demande du 16/12 : options.avis, un avertissement lu avant de choisir (annulation datee) */
+            if (options.avis) {
+                items.push({xtype: 'component', cls: 'prestige-motif-avis', width: 300,
+                    html: Ext.String.htmlEncode(options.avis),
+                    style: 'padding:6px 10px;color:#8a4b00;background:#fff6e5;border-bottom:1px solid #d0d7e2;white-space:normal'});
+            }
             Ext.Array.each(motifs, function (m) {
                 if (m.texteLibre) {
                     items.push({xtype: 'textfield', itemId: 'texte-' + m.id, cls: 'prestige-motif-texte', width: 260,

@@ -23,6 +23,21 @@ public interface SalesService {
 
     JSONObject annulerVente(TUser ooTUser, String id);
 
+    /** Annulation d'une vente d'un jour passe, datee du jour de la vente (demande du 16/12). */
+    default JSONObject annulerVenteDatee(TUser ooTUser, String id, String motif) {
+        return new JSONObject().put("success", false).put("msg", "Annulation à la date de la vente indisponible.");
+    }
+
+    /** Recul maximal (jours) de l'annulation datee. */
+    default int reculAnnulationDatee() {
+        return 0;
+    }
+
+    /** Traces des annulations datees saisies entre deux jours (inclus). */
+    default org.json.JSONArray tracesAnnulationDatee(java.time.LocalDate debut, java.time.LocalDate fin) {
+        return new org.json.JSONArray();
+    }
+
     JSONObject createPreVente(SalesParams salesParams);
 
     JSONObject createPreVenteVo(SalesParams salesParams);

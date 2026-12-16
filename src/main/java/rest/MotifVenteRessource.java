@@ -91,6 +91,81 @@ public class MotifVenteRessource {
         return json(res);
     }
 
+    /** Droit dedie de l'annulation a la date de la vente (demande du 16/12). */
+    public static final String P_BT_ANNULER_VENTE_DATEE = "P_BT_ANNULER_VENTE_DATEE";
+
+    @SuppressWarnings("unchecked")
+    private boolean droitAnnulationDatee() {
+        return CommonUtils.hasAuthorityByName(
+                (List<TPrivilege>) servletRequest.getSession().getAttribute(Constant.USER_LIST_PRIVILEGE),
+                P_BT_ANNULER_VENTE_DATEE);
+    }
+
+    /** L'ecran demande une fois s'il montre l'icone « Annuler à la date de la vente », et jusqu'a quel recul. */
+    @GET
+    @Path("annulation-datee/droit")
+    public Response droitAnnulationDateeRoute() {
+        if (utilisateur() == null) {
+            return refus(Constant.DECONNECTED_MESSAGE);
+        }
+        boolean autorise = droitAnnulationDatee();
+        return json(new JSONObject().put("success", true).put("autorise", autorise).put("reculJours",
+                autorise ? salesService.reculAnnulationDatee() : 0));
+    }
+
+    /**
+     * Annulation d'une vente d'un jour passe, datee du jour de la vente : droit dedie, motif obligatoire (meme liste
+     * que l'annulation habituelle, enregistre aussi dans le recapitulatif des motifs).
+     */
+    @POST
+    @Path("annulation-datee/{id}")
+    public Response annulerDatee(@PathParam("id") String id, String corps) {
+        TUser tu = utilisateur();
+        if (tu == null) {
+            return refus(Constant.DECONNECTED_MESSAGE);
+        }
+        if (!droitAnnulationDatee()) {
+            return refus("Vous n'avez pas l'autorisation d'annuler une vente à la date de la vente");
+        }
+        JSONObject p = corps == null || corps.isEmpty() ? new JSONObject() : new JSONObject(corps);
+        String motifId = p.optString("motifId", ""), commentaire = p.optString("commentaire", "").trim();
+        String r = motifVenteService.refus(motifId, commentaire);
+        if (r != null) {
+            return refus(r);
+        }
+        String libelle = null;
+        org.json.JSONArray motifs = motifVenteService.motifs();
+        for (int i = 0; i < motifs.length(); i++) {
+            if (motifId.equals(motifs.getJSONObject(i).optString("id"))) {
+                libelle = motifs.getJSONObject(i).optString("libelle");
+            }
+        }
+        String texte = (libelle == null ? "" : libelle) + (commentaire.isEmpty() ? "" : " : " + commentaire);
+        JSONObject origine = motifVenteService.origine(id);
+        JSONObject res = salesService.annulerVenteDatee(tu, id, texte);
+        if (res.optBoolean("success") && origine != null) {
+            motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
+        }
+        return json(res);
+    }
+
+    /** Lecture des traces d'annulation datee (qui, saisie reelle, date d'effet, motif), par jour de saisie. */
+    @GET
+    @Path("annulation-datee/traces")
+    public Response tracesAnnulationDatee(@QueryParam("dtStart") String dtStart, @QueryParam("dtEnd") String dtEnd) {
+        if (utilisateur() == null) {
+            return refus(Constant.DECONNECTED_MESSAGE);
+        }
+        if (!droitAnnulationDatee()) {
+            return refus("Vous n'avez pas l'autorisation de consulter les annulations datées");
+        }
+        java.time.LocalDate fin = dtEnd == null || dtEnd.isEmpty() ? java.time.LocalDate.now()
+                : java.time.LocalDate.parse(dtEnd);
+        java.time.LocalDate debut = dtStart == null || dtStart.isEmpty() ? fin.minusDays(30)
+                : java.time.LocalDate.parse(dtStart);
+        return json(new JSONObject().put("success", true).put("data", salesService.tracesAnnulationDatee(debut, fin)));
+    }
+
     @POST
     @Path("modification/{id}")
     public Response modification(@PathParam("id") String id, String corps) {
