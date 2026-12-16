@@ -1183,6 +1183,11 @@ public class InventaireServiceImpl implements InventaireService {
             return r.put("success", false).put("status", 409).put("errors",
                     cloture.replace("la quantité n'a pas été enregistrée", "le commentaire n'a pas été enregistré"));
         }
+        if (CommentairesInventaire.seulementCaracteresRetires(commentaire)) {
+            /* demande 85 : emojis seuls, rien a enregistrer ; le commentaire existant est garde */
+            return r.put("success", false).put("status", 400).put("errors",
+                    "Les émojis et symboles spéciaux ne sont pas acceptés dans le commentaire.");
+        }
         /* le commentaire ne compte pas la ligne : dt_UPDATED (pastille « Compté ») et la quantite restent tels quels */
         String texte = CommentairesInventaire.normaliser(commentaire);
         ligne.setStrCOMMENTAIRE(texte);

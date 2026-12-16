@@ -130,6 +130,54 @@ class Demande85CoherenceTest {
                 int.class, int.class, int.class, boolean.class, Date.class, String.class));
     }
 
+    /**
+     * Demande 85 : colonne et connexions en utf8 sur 3 octets. Un commentaire enregistre ne contient jamais de
+     * caractere hors du plan de base ni de demi-paire ; le reste du texte est garde dans l'ordre ; un texte fait
+     * d'emojis seuls est refuse (le commentaire existant reste), un texte vide retire le commentaire.
+     */
+    @Test
+    void emojisRetiresDuCommentaire() {
+        assertEquals("Périmé — lot n°3 ✓ « à revoir »",
+                CommentairesInventaire.normaliser("Périmé 😀 — lot n°3 ✓ « à revoir » 🧪"));
+        assertEquals("a b", CommentairesInventaire.normaliser("a😀b"));
+        assertNull(CommentairesInventaire.normaliser("😀 🧪"));
+        assertTrue(CommentairesInventaire.seulementCaracteresRetires("😀 🧪"));
+        assertTrue(CommentairesInventaire.seulementCaracteresRetires("\uD83D"));
+        assertFalse(CommentairesInventaire.seulementCaracteresRetires(""));
+        assertFalse(CommentairesInventaire.seulementCaracteresRetires("  \n\t "));
+        assertFalse(CommentairesInventaire.seulementCaracteresRetires(null));
+        assertFalse(CommentairesInventaire.seulementCaracteresRetires("ok 😀"));
+        assertEquals("é ".repeat(126) + "éz", CommentairesInventaire.normaliser("😀é".repeat(127) + "z"));
+        int refuses = 0, retires = 0;
+        for (int i = 0; i < 20_000; i++) {
+            String brut = texteAuHasard();
+            if (brut != null && R.nextInt(10) == 0) {
+                brut = brut + "\uD83D"; // demi-paire isolee
+            }
+            String c = CommentairesInventaire.normaliser(brut);
+            boolean refuse = CommentairesInventaire.seulementCaracteresRetires(brut);
+            String garde = brut == null ? ""
+                    : brut.replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", "").replaceAll("[\\p{Cntrl}\\u2028\\u2029\\s]", "");
+            if (c == null) {
+                assertTrue(garde.isEmpty(), brut);
+                refuses += refuse ? 1 : 0;
+                assertEquals(brut != null && !brut.replaceAll("[\\p{Cntrl}\\u2028\\u2029\\s]", "").isEmpty(), refuse);
+                continue;
+            }
+            assertFalse(refuse);
+            assertTrue(c.codePoints().allMatch(cp -> cp <= 0xFFFF && !Character.isSurrogate((char) cp)), c);
+            assertTrue(c.length() <= CommentairesInventaire.LONGUEUR_MAX, c);
+            assertEquals(c, CommentairesInventaire.normaliser(c), "stable");
+            /* rien d'autre n'est perdu : texte garde, sans espaces, = debut de celui du brut */
+            String sansEspaces = c.replaceAll("\\s", "");
+            assertTrue(garde.startsWith(sansEspaces), brut + " -> " + c);
+            if (brut.length() != brut.replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", "").length()) {
+                retires++;
+            }
+        }
+        assertTrue(refuses > 10 && retires > 1000, refuses + " refus, " + retires + " textes avec emojis");
+    }
+
     @Test
     void capaciteDeLaConnexion() {
         assertEquals("{\"commentaireLigne\":true}",

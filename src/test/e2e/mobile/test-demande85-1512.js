@@ -5,17 +5,19 @@
  * str_COMMENTAIRE (chaine, "" sans commentaire, jamais null, jamais masque par les droits), lu dans la meme requete.
  * Ce que le test etablit, par les routes de l'application avec une vraie session (v1/user/auth) :
  *  - jeu varie, ecrit par la route d'ecriture de l'application (POST v1/inventaire/ligne/commentaire) : sans
- *    commentaire, commentaire court, 300 caracteres (ramenes a 255), exactement 255 caracteres, accents et emojis,
- *    retours a la ligne et tabulations (ramenes a une ligne), commentaire efface ; lignes comptees (quantite 0, 1, 7)
- *    et non comptees, avec et sans ecart ;
+ *    commentaire, commentaire court, 300 caracteres (ramenes a 255), accents, emojis (retires : base en utf8 sur 3
+ *    octets ; avant, erreur 500), emojis seuls (400, commentaire existant garde), retours a la ligne et tabulations
+ *    (ramenes a une ligne), commentaire efface ; lignes comptees (quantite 0, 1, 7) et non comptees, avec et sans ecart ;
  *  - inventaire cloture (statut is_Closed pose en base le temps du test : la cloture reelle toucherait le stock) :
  *    commentaire toujours lu, ecriture refusee (409) et commentaire inchange ;
  *  - rapprochement ligne par ligne : str_COMMENTAIRE identique entre les sept routes, v1/inventaire/detail (et son
  *    filtre « Commentées ») et la base, sans et avec page / maxResult (pages de 3 lignes recollees = liste entiere) ;
+ *    chaque route rend exactement ses lignes (rayon, comptees, non comptees, ecarts), quantites = base ;
  *  - compte sans P_INVENTAIRE_VOIR_STOCK_THEORIQUE / P_INVENTAIRE_VOIR_DEJA_COMPTE : quantiteInitiale et
  *    quantiteSaisie absents, str_COMMENTAIRE present et identique ;
  *  - (COMPTEUR_SQL=http://127.0.0.1:<port>, relais src/test/e2e/outils/compteur-sql.js devant la base du domaine)
- *    nombre de requetes SQL par page : REQUETES_PAR_PAGE (2 : la ligne et ses auteurs) sur t_inventaire_famille.
+ *    nombre de requetes SQL par lecture, mesure sur l'ancien code (15/12) : 2 sur t_inventaire_famille (la ligne et
+ *    ses auteurs) et 5 en tout ; page vide : 1 et 4.
  * Bilan : inventaires du test (libelle ZZE2E-D85-*) supprimes par la route de l'ecran, droits du role remis ; stock,
  * articles, droits et tables d'inventaire identiques (CHECKSUM avant / apres).
  * Lancement seul : node src/test/e2e/mobile/test-demande85-1512.js
@@ -28,6 +30,7 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const API = (process.env.BASE || 'http://localhost:8080/prestige') + '/api/';
 const COMPTEUR = process.env.COMPTEUR_SQL || '';
 const REQUETES_PAR_PAGE = Number(process.env.REQUETES_PAR_PAGE || 2);
+const REQUETES_EN_TOUT = Number(process.env.REQUETES_EN_TOUT || 5);
 const sqlv = (v) => (v === 'NULL' ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
 const MARQUE = 'ZZE2E-D85-';
 const EMPREINTE = () => q('CHECKSUM TABLE t_famille_stock, t_famille, t_role_privelege, t_inventaire, t_inventaire_famille')
@@ -68,8 +71,10 @@ const PROD_A = ZONES.flatMap((z) => CANDIDATS.filter((c) => c[1] === z).slice(0,
 const PROD_B = ZONES.flatMap((z) => CANDIDATS.filter((c) => c[1] === z).slice(7, 9).map((c) => c[0]));
 
 const LONG300 = 'Carton ouvert au déballage, ' + 'x'.repeat(272); // 300 caracteres : ramene a 255
-const EMOJIS = 'Périmé 😀 — lot n°3 ✓ « à revoir » ñ ç Œ';
+const EMOJIS = 'Périmé 😀 — lot n°3 ✓ « à revoir » ñ ç Œ 🧪';
+const EMOJIS_GARDE = 'Périmé — lot n°3 ✓ « à revoir » ñ ç Œ'; // emojis retires (4 octets), le reste intact
 const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emojis
+const PILE255_GARDE = 'é '.repeat(126) + 'éz';
 
 (async () => {
   let cookie = '';
@@ -92,8 +97,10 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
     ok('Préconditions : 2 rayons de 9 produits au moins à l\'emplacement du compte d\'essai, droits d\'inventaire du rôle',
       ZONES.length === 2 && PROD_A.length === 14 && PROD_B.length === 4 && DROITS_ROLE.length === 2,
       JSON.stringify({ zones: ZONES.length, a: PROD_A.length, b: PROD_B.length, droits: DROITS_ROLE.length }));
+    if (res.some((r) => !r.c)) { throw new Error('préconditions non remplies : arrêt avant toute écriture'); }
     const auth = await connexion();
     ok('Connexion de l\'application (v1/user/auth)', auth && auth.success === true, JSON.stringify(auth).slice(0, 200));
+    ok('Connexion : capacites.commentaireLigne = true', auth && auth.capacites && auth.capacites.commentaireLigne === true, JSON.stringify(auth && auth.capacites));
 
     /* ---------------- jeu d'essai : deux inventaires crees par la route de l'ecran */
     const creer = async (nom, produits) => {
@@ -104,6 +111,7 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
     const ca = await creer('A', PROD_A);
     const cb = await creer('B', PROD_B);
     ok('Inventaires d\'essai créés (14 et 4 lignes)', ca.j && ca.j.lignes === 14 && cb.j && cb.j.lignes === 4, ca.brut.slice(0, 150) + ' / ' + cb.brut.slice(0, 150));
+    if (!(ca.j && ca.j.lignes === 14 && cb.j && cb.j.lignes === 4)) { throw new Error('inventaires d\'essai non créés'); }
     const INV = ca.j.lgInventaireId, INVB = cb.j.lgInventaireId;
     const lignesDe = (inv) => q(`SELECT CONCAT_WS('|', f.lg_INVENTAIRE_FAMILLE_ID, p.lg_ZONE_GEO_ID, f.int_NUMBER_INIT) FROM t_inventaire_famille f
       JOIN t_famille p ON p.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.lg_INVENTAIRE_ID = '${inv}' ORDER BY p.lg_ZONE_GEO_ID, p.str_NAME, f.lg_INVENTAIRE_FAMILLE_ID`)
@@ -117,10 +125,11 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
       [LA[0], null, '', null, 'sans commentaire, non comptée'],
       [LA[1], 'Carton abîmé', 'Carton abîmé', null, 'commentaire court, non comptée'],
       [LA[2], LONG300, LONG300.slice(0, 255), 0, '300 caractères ramenés à 255, comptée à 0'],
-      [LA[3], EMOJIS, EMOJIS, 7, 'accents et emojis, comptée à 7'],
+      [LA[3], EMOJIS, EMOJIS_GARDE, 7, 'accents et emojis (emojis retirés), comptée à 7'],
       [LA[4], 'à effacer', '', 2, 'commentaire effacé, comptée à 2'],
       [LA[5], '  deux\nlignes\tet   espaces  ', 'deux lignes et espaces', null, 'retours à la ligne ramenés à une ligne, non comptée'],
-      [LA[7], PILE255, PILE255, 1, '255 points de code (emojis), comptée à 1 (autre rayon)'],
+      [LA[6], 'Garder ce texte', 'Garder ce texte', null, 'commentaire gardé, puis emojis seuls refusés (400)'],
+      [LA[7], PILE255, PILE255_GARDE, 1, '255 points de code dont 127 emojis, comptée à 1 (autre rayon)'],
       [LA[8], null, '', LA[8].init, 'sans commentaire, comptée sans écart (autre rayon)'],
       [LA[9], 'Rayon du bas', 'Rayon du bas', LA[9].init + 3, 'commentaire, compté avec écart (autre rayon)'],
     ];
@@ -128,11 +137,17 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
       if (texte !== null) {
         const r = await commenter(l.id, texte);
         if (nom.startsWith('commentaire effacé')) {
+          const enregistre = commentairesBase(INV)[l.id];
           const e = await commenter(l.id, '');
-          ok('Écriture puis effacement (' + nom + ') : 200 puis 200 et str_COMMENTAIRE = ""', r.http === 200 && e.http === 200 && e.j.str_COMMENTAIRE === '', r.brut.slice(0, 80) + ' / ' + e.brut.slice(0, 80));
+          ok('Écriture puis effacement (' + nom + ') : 200 (« à effacer » en base) puis 200 et str_COMMENTAIRE = ""',
+            r.http === 200 && enregistre === 'à effacer' && e.http === 200 && e.j.str_COMMENTAIRE === '', r.brut.slice(0, 80) + ' / ' + enregistre + ' / ' + e.brut.slice(0, 80));
+        } else if (nom.startsWith('commentaire gardé')) {
+          const e = await commenter(l.id, ' 😀 🧪 ');
+          ok('Emojis seuls : 400 avec message, commentaire existant gardé en base',
+            r.http === 200 && e.http === 400 && e.j && e.j.success === false && /émojis/.test(e.j.errors || '') && commentairesBase(INV)[l.id] === 'Garder ce texte', e.http + ' ' + e.brut.slice(0, 160));
         } else {
           ok('Écriture (' + nom + ') : 200, réponse = texte enregistré attendu', r.http === 200 && r.j && r.j.str_COMMENTAIRE === attendu,
-            r.http + ' ' + (r.j ? JSON.stringify(r.j.str_COMMENTAIRE).slice(0, 60) + ' (' + [...(r.j.str_COMMENTAIRE || '')].length + ' car.)' : r.brut.slice(0, 120)));
+            r.http + ' ' + (r.j && typeof r.j.str_COMMENTAIRE === 'string' ? JSON.stringify(r.j.str_COMMENTAIRE).slice(0, 60) + ' (' + [...r.j.str_COMMENTAIRE].length + ' car.)' : r.brut.slice(0, 160)));
         }
       }
       if (qte !== null) {
@@ -148,7 +163,6 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
     await commenter(LB[0].id, 'Avant clôture ✓');
     await commenter(LB[2].id, 'Compté avant clôture');
     await compter(LB[2].id, 4);
-    const statutB = q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${INVB}'`);
     q(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${INVB}'`);
     const refus = await commenter(LB[0].id, 'Après clôture');
     ok('Inventaire clôturé : écriture du commentaire refusée (409), commentaire inchangé en base',
@@ -182,8 +196,29 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
       }
       return o;
     };
+    /* lignes attendues de chaque route, lues en base */
+    const attenduesBase = (inv) => {
+      const o = {};
+      q(`SELECT CONCAT_WS('|', f.lg_INVENTAIRE_FAMILLE_ID, p.lg_ZONE_GEO_ID, f.dt_UPDATED IS NOT NULL, IFNULL(f.int_NUMBER_INIT, 0) <> IFNULL(f.int_NUMBER, 0), f.int_NUMBER_INIT, f.int_NUMBER)
+        FROM t_inventaire_famille f JOIN t_famille p ON p.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.lg_INVENTAIRE_ID = '${inv}' AND f.bool_INVENTAIRE = 1`)
+        .split('\n').filter(Boolean).forEach((l) => { const [id, z, t, e, i, n] = l.split('|'); o[id] = { z, touche: t === '1', ecart: e === '1', init: Number(i), saisie: Number(n) }; });
+      return o;
+    };
+    const attenduesRoute = (u, lignes) => {
+      const nom = u.replace('v1/ws/inventaires/', '').split('?')[0];
+      const rayon = (u.match(/idRayon=([^&]+)/) || [])[1];
+      return Object.keys(lignes).filter((id) => {
+        const l = lignes[id];
+        if (rayon && l.z !== rayon) { return false; }
+        if (/Untouched/.test(nom)) { return !l.touche; }
+        if (/Touched/.test(nom)) { return l.touche; }
+        if (/Ecarts/.test(nom)) { return l.ecart; }
+        return true;
+      }).sort();
+    };
     const verifier = (titre, inv, lectures, champsAbsents) => {
       const base = commentairesBase(inv);
+      const lignesBase = attenduesBase(inv);
       const ecarts = [];
       let n = 0;
       const vus = new Set();
@@ -191,16 +226,21 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
         const court = u.replace('v1/ws/inventaires/', '').split('?')[0];
         if (entier.http !== 200 || !Array.isArray(entier.j)) { ecarts.push(court + ' : ' + entier.http); continue; }
         if (!pagesOk || JSON.stringify(pages) !== JSON.stringify(entier.j)) { ecarts.push(court + ' : pages de 3 recollées ≠ liste entière'); }
+        const ids = entier.j.map((l) => String(l.id)).sort();
+        if (JSON.stringify(ids) !== JSON.stringify(attenduesRoute(u, lignesBase))) { ecarts.push(court + ' : lignes ' + ids.join(',') + ' ≠ attendues ' + attenduesRoute(u, lignesBase).join(',')); }
         for (const l of entier.j.concat(pages)) {
           n++; vus.add(String(l.id));
           if (!Object.prototype.hasOwnProperty.call(l, 'str_COMMENTAIRE')) { ecarts.push(court + ' ' + l.id + ' sans str_COMMENTAIRE'); continue; }
           if (typeof l.str_COMMENTAIRE !== 'string') { ecarts.push(court + ' ' + l.id + ' str_COMMENTAIRE ' + typeof l.str_COMMENTAIRE); }
           if (l.str_COMMENTAIRE !== base[String(l.id)]) { ecarts.push(court + ' ' + l.id + ' ' + JSON.stringify(l.str_COMMENTAIRE).slice(0, 30) + ' ≠ base ' + JSON.stringify(base[String(l.id)]).slice(0, 30)); }
           for (const c of champsAbsents) { if (c in l) { ecarts.push(court + ' ' + l.id + ' garde ' + c); } }
+          const b = lignesBase[String(l.id)] || {};
+          if (!champsAbsents.includes('quantiteInitiale') && l.quantiteInitiale !== b.init) { ecarts.push(court + ' ' + l.id + ' quantiteInitiale ' + l.quantiteInitiale + ' ≠ base ' + b.init); }
+          if (!champsAbsents.includes('quantiteSaisie') && l.quantiteSaisie !== b.saisie) { ecarts.push(court + ' ' + l.id + ' quantiteSaisie ' + l.quantiteSaisie + ' ≠ base ' + b.saisie); }
         }
       }
-      ok(titre + ' : ' + n + ' lignes lues (' + Object.keys(lectures).length + ' lectures, entières et par pages de 3), str_COMMENTAIRE = base sur chacune'
-        + (champsAbsents.length ? ', ' + champsAbsents.join(' et ') + ' absents' : ''),
+      ok(titre + ' : ' + n + ' lignes lues (' + Object.keys(lectures).length + ' lectures, entières et par pages de 3), lignes attendues par route, str_COMMENTAIRE = base sur chacune'
+        + (champsAbsents.length ? ', ' + champsAbsents.join(' et ') + ' absents, l\'autre = base' : ', quantités = base'),
       n > 0 && ecarts.length === 0 && vus.size === Object.keys(base).length, ecarts.slice(0, 6).join(' ; ') + (vus.size !== Object.keys(base).length ? ' ; lignes vues ' + vus.size + '/' + Object.keys(base).length : ''));
     };
 
@@ -254,15 +294,16 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
         }
       }
       console.log('  requêtes SQL par lecture (t_inventaire_famille / toutes / lignes) : ' + mesures.map((m) => m[0] + ' ' + m[1] + '/' + m[2] + '/' + m[3]).join(' ; '));
-      ok('Requêtes SQL sur t_inventaire_famille par page : ' + REQUETES_PAR_PAGE + ' sur chaque lecture (' + mesures.length + ' mesures)',
-        mesures.every((m) => m[1] === REQUETES_PAR_PAGE || (m[3] === 0 && m[1] === 1)), mesures.filter((m) => m[1] !== REQUETES_PAR_PAGE).map((m) => m.join(' ')).join(' ; '));
+      const conforme = (m) => (m[3] > 0 ? m[1] === REQUETES_PAR_PAGE && m[2] === REQUETES_EN_TOUT : m[1] === REQUETES_PAR_PAGE - 1 && m[2] === REQUETES_EN_TOUT - 1);
+      ok('Requêtes SQL par lecture inchangées : ' + REQUETES_PAR_PAGE + ' sur t_inventaire_famille et ' + REQUETES_EN_TOUT + ' en tout (page vide : une de moins), ' + mesures.length + ' mesures',
+        mesures.length > 0 && mesures.every(conforme), mesures.filter((m) => !conforme(m)).map((m) => m.join(' ')).join(' ; '));
     } else {
       console.log('  (COMPTEUR_SQL absent : nombre de requêtes non mesuré)');
     }
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);
   } finally {
-    rendreDroits();
+    try { rendreDroits(); } catch (e) { console.log('  droits du rôle non remis : ' + e.message); }
     try {
       await connexion();
       for (const id of crees) {
@@ -273,7 +314,7 @@ const PILE255 = '😀é'.repeat(127) + 'z'; // 255 points de code dont 127 emoji
     } catch (e) { console.log('  nettoyage par la route : ' + e.message); }
     /* filet : seulement les inventaires de ce test */
     for (const id of crees) {
-      q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${id}'`);
+      q(`DELETE f FROM t_inventaire_famille f JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = f.lg_INVENTAIRE_ID WHERE f.lg_INVENTAIRE_ID = '${id}' AND i.str_NAME LIKE '${MARQUE}%'`);
       q(`DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${id}' AND str_NAME LIKE '${MARQUE}%'`);
     }
     const apres = EMPREINTE();
