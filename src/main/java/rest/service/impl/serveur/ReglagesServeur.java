@@ -136,11 +136,20 @@ public final class ReglagesServeur {
             long min, long max, String pourquoi) {
         Reglage r = new Reglage("MARIADB", cle, libelle);
         long a = octets(v.get(cle));
-        r.actuel = a < 0 ? "?" : String.valueOf(a);
+        /* retour de Codex du 16/12 : 1.900000 tronque en 1 paraissait correct ; la valeur decimale est comparee */
+        double d = a;
+        if (a >= 0) {
+            try {
+                d = Double.parseDouble(v.get(cle).trim());
+            } catch (NumberFormatException e) {
+                d = a;
+            }
+        }
+        r.actuel = a < 0 ? "?" : d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
         r.conseille = String.valueOf(conseille);
         r.ligne = cle + "=" + conseille;
         r.explication = pourquoi;
-        r.niveau = a < 0 || a < min || a > max ? Niveau.A_AJUSTER : Niveau.OK;
+        r.niveau = a < 0 || d < min || d > max ? Niveau.A_AJUSTER : Niveau.OK;
         l.add(r);
         return r;
     }

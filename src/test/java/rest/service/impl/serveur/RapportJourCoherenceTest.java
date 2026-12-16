@@ -86,9 +86,13 @@ class RapportJourCoherenceTest {
                 s.garde.add(g.toString());
                 if (h.nextInt(200) == 0) {
                     s.garde.add(new JSONObject().put("date", jour.atTime(t).format(D)).put("type", "arret").toString());
+                    boolean redeploiement = h.nextBoolean();
                     s.garde.add(new JSONObject().put("date", jour.atTime(t.plusSeconds(30)).format(D))
-                            .put("type", "demarrage").put("redeploiement", h.nextBoolean()).toString());
-                    demarrages++;
+                            .put("type", "demarrage").put("redeploiement", redeploiement).toString());
+                    /* un redeploiement sans redemarrage n'est pas un redemarrage (retour de Codex du 16/12) */
+                    if (!redeploiement) {
+                        demarrages++;
+                    }
                 }
                 t = t.plusMinutes(1);
             }

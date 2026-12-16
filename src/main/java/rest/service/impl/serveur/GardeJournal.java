@@ -71,13 +71,22 @@ public final class GardeJournal {
         o.put("tasMaxMo", m == null || m.memoireMaxMo == null ? JSONObject.NULL : m.memoireMaxMo);
         o.put("disqueLibreMo", disqueLibreMo == null ? JSONObject.NULL : disqueLibreMo);
         o.put("disqueEcritureMs", arrondi(disqueEcritureMs));
-        o.put("base", baseMs == null ? "coupure" : "ok");
+        o.put("base", baseMs != null ? "ok" : estCoupure(raisonCoupure) ? "coupure" : "erreur");
         o.put("baseMs", arrondi(baseMs));
         if (baseMs == null && raisonCoupure != null) {
             o.put("raison", raisonCoupure);
         }
         o.put("gcPauses", Math.max(0, gcPauses)).put("gcMs", Math.max(0, gcMs));
         return o;
+    }
+
+    /**
+     * Vraie coupure : pas de reponse dans le delai, base injoignable, appel precedent encore bloque. Pool absent,
+     * interruption ou erreur SQL locale ne sont pas des coupures du reseau (retour de Codex du 16/12) : « erreur ».
+     */
+    static boolean estCoupure(String raison) {
+        return raison == null || raison.startsWith("pas de reponse") || "base injoignable".equals(raison)
+                || "appel precedent bloque".equals(raison);
     }
 
     private static Object arrondi(Double d) {

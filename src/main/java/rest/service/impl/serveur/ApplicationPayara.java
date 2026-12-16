@@ -31,8 +31,8 @@ public final class ApplicationPayara {
     static {
         /* etape C4 du plan des sondes (16/12) : rotation de server.log, deux formes seulement */
         JOURNAL.add(Pattern
-                .compile("com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.rotationLimitInBytes=\\d{7,9}"
-                        + "(?::com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.maxHistoryFiles=\\d{1,3})?"));
+                .compile("com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.rotationLimitInBytes=20971520"
+                        + "(?::com\\.sun\\.enterprise\\.server\\.logging\\.GFFileHandler\\.maxHistoryFiles=30)?"));
         JVM.add(Pattern.compile("-XX\\\\:\\+ExplicitGCInvokesConcurrent"));
         SET.add(Pattern.compile(
                 "configs\\.config\\.server-config\\.thread-pools\\.thread-pool\\.http-thread-pool\\.max-thread-pool-size=\\d{1,4}"));

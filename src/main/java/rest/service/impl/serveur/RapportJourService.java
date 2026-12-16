@@ -80,15 +80,32 @@ public class RapportJourService {
         return r;
     }
 
-    private static void garder(Path dossier, LocalDate jour, JSONObject r) {
+    static void garder(Path dossier, LocalDate jour, JSONObject r) {
+        /*
+         * un fichier temporaire par producteur (retour de Codex du 16/12 : la tache de nuit et une consultation
+         * partageaient le meme .tmp) ; remplacement atomique quand le systeme le permet
+         */
+        Path tmp = null;
         try {
             Files.createDirectories(dossier);
-            Path tmp = dossier.resolve(PREFIXE + "-" + jour + ".tmp");
-            Files.write(tmp, r.toString().getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING);
-            Files.move(tmp, fichierRapport(dossier, jour), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            tmp = Files.createTempFile(dossier, PREFIXE + "-" + jour + "-", ".tmp");
+            Files.write(tmp, r.toString().getBytes(StandardCharsets.UTF_8), StandardOpenOption.TRUNCATE_EXISTING);
+            try {
+                Files.move(tmp, fichierRapport(dossier, jour), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, fichierRapport(dossier, jour), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.INFO, "rapport du jour non garde : {0}", e.getClass().getSimpleName());
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException e) {
+                    /* deja deplace ou retenu : ignore */
+                }
+            }
         }
     }
 
@@ -127,10 +144,14 @@ public class RapportJourService {
     /** Fichier du journal du ramasse-miettes : option -Xlog:gc*:file=..., sinon logs/gc.log. */
     static Path journalGc(Path dossier, List<String> options) {
         for (String o : options) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^-Xlog:gc[^:]*:(?:file=)?\"?([^:\"]+)\"?")
-                    .matcher(o);
+            /*
+             * chemin entre guillemets, ou avec sa lettre de lecteur (retour de Codex du 16/12 : « D:/... » donnait « D
+             * »)
+             */
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("^-Xlog:gc[^:]*:(?:file=)?(?:\"([^\"]+)\"|((?:[A-Za-z]:)?[^:\"]+))").matcher(o);
             if (o.startsWith("-Xlog:gc") && m.find()) {
-                return Paths.get(m.group(1)).toAbsolutePath();
+                return Paths.get(m.group(1) != null ? m.group(1) : m.group(2)).toAbsolutePath();
             }
         }
         return dossier.resolve("gc.log");

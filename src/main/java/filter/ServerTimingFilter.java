@@ -45,6 +45,41 @@ public class ServerTimingFilter implements ContainerRequestFilter, ContainerResp
         if (id != null) {
             reponse.getHeaders().putSingle(ENTETE_SONDE, id);
         }
+        /*
+         * plan des sondes, etape C (retour de Codex du 16/12) : route selon le modele de JAX-RS (noms des parametres,
+         * jamais leurs valeurs), pour le journal des requetes lentes ; les proprietes de Jersey sont les attributs de
+         * la requete du servlet
+         */
+        try {
+            String r = rest.service.impl.serveur.RequetesLentesJournal.routeDuModele(modeles(requete.getUriInfo()));
+            if (r != null) {
+                requete.setProperty(SlowRequestFilter.ATTRIBUT_ROUTE, r);
+            }
+        } catch (RuntimeException | LinkageError e) {
+            // la mesure ne doit jamais perturber la reponse
+        }
+    }
+
+    /** Modeles de chemin choisis par Jersey (ExtendedUriInfo.getMatchedTemplates), sans dependance a Jersey. */
+    static java.util.List<String> modeles(Object uriInfo) {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        if (uriInfo == null) {
+            return l;
+        }
+        try {
+            Object t = uriInfo.getClass().getMethod("getMatchedTemplates").invoke(uriInfo);
+            if (t instanceof java.util.List) {
+                for (Object m : (java.util.List<?>) t) {
+                    Object s = m == null ? null : m.getClass().getMethod("getTemplate").invoke(m);
+                    if (s instanceof String) {
+                        l.add((String) s);
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            l.clear();
+        }
+        return l;
     }
 
     /** Identifiant d'appel de la sonde s'il a la forme attendue, sinon null (rien n'est renvoye). */

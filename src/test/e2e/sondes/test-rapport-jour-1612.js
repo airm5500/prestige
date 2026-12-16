@@ -50,7 +50,10 @@ const RAPPORT_GARDE = path.join(LOGS, 'rapport-jour-' + JOUR + '.json');
 const lignes = () => { try { return fs.readFileSync(FICHIER, 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
 const lire = (l) => { try { return JSON.parse(l); } catch (e) { return null; } };
 let LIGNES_AVANT = null;
-const estDuTest = (o) => o && o.utilisateur === LOGIN && o.route === ROUTE;
+/* ligne du test : son identifiant de sonde (pris dans l'en-tete envoye), son compte et sa route ; jamais une autre
+   ligne du meme compte (retour de Codex du 16/12) */
+let SONDE_ID = null;
+const estDuTest = (o) => o && SONDE_ID !== null && o.sondeId === SONDE_ID && o.utilisateur === LOGIN && o.route === ROUTE;
 const nouvelles = () => LIGNES_AVANT === null ? [] : lignes().slice(LIGNES_AVANT.length).map(lire).filter(Boolean);
 function retirerLignes() {
   if (LIGNES_AVANT === null) { return 0; }
@@ -76,12 +79,13 @@ function verrouillerTable(ms) {
   let b = null, PARAM_AVANT = null, BASE_AVANT = null;
   verrouiller('test-rapport-jour-1612');
   try {
-    droit.remettre(); droit.accorder();
+    droit.remettre();
+    /* empreinte prise avant toute ecriture du test (droit d'essai, parametre), comparee apres leur retrait */
+    BASE_AVANT = empreinteBase();
+    droit.accorder();
     PARAM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
     q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = '" + PARAM + "'");
-    BASE_AVANT = empreinteBase();
     LIGNES_AVANT = lignes();
-    const gardeAvant = fs.existsSync(RAPPORT_GARDE);
 
     b = await ENV_E2E.lancer(chromium);
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 }, acceptDownloads: true });
@@ -89,6 +93,8 @@ function verrouillerTable(ms) {
     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
     p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await connexion(p, LOGIN, 'e2etest');
+    /* toute fenetre montree pendant le test est comptee, meme refermee ensuite */
+    await p.evaluate(() => { window.__fenetres = []; Ext.util.Observable.observe(Ext.window.Window, { show: (w) => window.__fenetres.push(w.title || w.xtype) }); });
     await ouvrirMenu(p, 'CENTRE DE SUPPORT', 'Stabilité du serveur');
     await p.waitForFunction(() => Ext.ComponentQuery.query('supportserveur').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     const onglet = (titre) => p.locator('.supportserveur .x-tab').filter({ hasText: titre }).first();
@@ -98,7 +104,7 @@ function verrouillerTable(ms) {
     await onglet('Rapport du jour').click();
     const avant = (await (await rapportAvant).json()).rapport;
     ok('rapport du jour affiche a l\'ouverture de l\'onglet', avant && avant.jour === JOUR, avant && avant.jour);
-    ok('aucun rapport garde pour aujourd\'hui (seuls les jours passes)', fs.existsSync(RAPPORT_GARDE) === gardeAvant);
+    ok('aucun rapport garde pour aujourd\'hui (seuls les jours passes)', !fs.existsSync(RAPPORT_GARDE));
 
     /* ---------- A. requete lente provoquee par le clic reel sur « Arrêts » ---------- */
     const v = verrouillerTable(1800);
@@ -112,6 +118,7 @@ function verrouillerTable(ms) {
     const dureeNav = Date.now() - t0;
     await v.fin;
     const sondeId = enTetes['x-sonde-id'] || '';
+    SONDE_ID = sondeId;
     ok('A. appel de l\'ecran de plus d\'une seconde', dureeNav >= 1000, dureeNav + ' ms');
     ok('A. la sonde marque l\'appel (X-Sonde-Id)', /^[A-Za-z0-9_.:-]{4,80}$/.test(sondeId), sondeId);
     let du = [];
@@ -166,8 +173,44 @@ function verrouillerTable(ms) {
     const dl = await telechargement;
     const html = fs.readFileSync(await dl.path(), 'utf8');
     ok('B. page telechargee : nom avec le jour', new RegExp('rapport-du-jour-.+-' + JOUR + '\\.html$').test(dl.suggestedFilename()), dl.suggestedFilename());
-    ok('B. page telechargee : la ligne de l\'appel (identifiant, route, duree)', html.indexOf(sondeId) >= 0 && html.indexOf(ROUTE) >= 0 && html.indexOf(String(L.ms)) >= 0);
+    const ligneHtml = (html.match(/<tr[\s\S]*?<\/tr>/g) || []).filter((t) => t.indexOf(sondeId) >= 0);
+    ok('B. page telechargee : une ligne de l\'appel, avec sa route, sa duree, son poste et son compte', ligneHtml.length === 1
+      && ligneHtml[0].indexOf(ROUTE) >= 0 && ligneHtml[0].indexOf('>' + L.ms + '<') >= 0 && ligneHtml[0].indexOf(L.poste) >= 0
+      && ligneHtml[0].indexOf(L.utilisateur) >= 0, ligneHtml.join(' ').slice(0, 400));
     ok('B. page telechargee : aucun texte SQL', !/\bSELECT\b[^<]{0,80}\bFROM\b/i.test(html));
+
+    /* minutes difficiles : l'heure de chaque minute est affichee (la requete provoquee en fait une) */
+    await p.locator('.supportserveur #' + await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #rjDetail')[0].getId()) + ' .x-tab').filter({ hasText: 'Minutes difficiles' }).first().click();
+    const minutes = await p.evaluate(() => { const g = Ext.ComponentQuery.query('supportserveur #rjFenetres')[0];
+      return Array.from(g.getView().getEl().dom.querySelectorAll('.x-grid-row')).map((n) => n.querySelector('.x-grid-cell-inner').textContent.trim()); });
+    const minuteAppel = String(L.date).slice(11, 16);
+    ok('C. minutes difficiles : heure affichee, celle de l\'appel comprise', minutes.length > 0 && minutes.every((x) => /^\d\d:\d\d$/.test(x)) && minutes.indexOf(minuteAppel) >= 0, minutes.join(', '));
+
+    /* deux jours choisis vite : la reponse d'hier, retardee, ne remplace pas celle d'aujourd'hui */
+    const hier = new Date(maintenant.getTime() - 86400000);
+    const HIER = hier.getFullYear() + '-' + d2(hier.getMonth() + 1) + '-' + d2(hier.getDate());
+    const deux = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
+    await saisirPeriode(p, 'supportserveur #rjAu', HIER.slice(8, 10) + '/' + HIER.slice(5, 7) + '/' + HIER.slice(0, 4), JOUR_FR);
+    await deux;
+    await p.waitForTimeout(1500);
+    await p.route('**/support/serveur/rapport-jour/' + HIER, async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+    const ligneDuJour = (j) => p.locator('#' + await_id).locator('.x-grid-row').filter({ hasText: j.slice(8, 10) + '/' + j.slice(5, 7) + '/' + j.slice(0, 4) }).first();
+    const await_id = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #rjPostes')[0].getView().getEl().id);
+    const aHier = await ligneDuJour(HIER).count();
+    ok('C. periode de deux jours : une ligne pour hier (journaux du domaine)', aHier > 0);
+    if (aHier > 0) {
+      const rHier = p.waitForResponse((r) => r.url().indexOf('/rapport-jour/' + HIER) >= 0, { timeout: 60000 });
+      await ligneDuJour(HIER).click();
+      await p.waitForTimeout(200);
+      const rJour = p.waitForResponse((r) => r.url().indexOf('/rapport-jour/' + JOUR) >= 0, { timeout: 60000 });
+      await ligneDuJour(JOUR).click();
+      await rJour; await rHier; await p.waitForTimeout(500);
+      const vu = await p.evaluate(() => { const o = Ext.ComponentQuery.query('supportserveur #ongletRapportJour')[0];
+        return { jour: o.down('#rjResume').jour, resume: o.down('#rjResume').el.dom.textContent, choisi: o.down('#rjPostes').getSelectionModel().getSelection().map((r) => r.get('jour')),
+          requete: o.down('#rjRequetes').getStore().findBy((r) => r.get('sondeId') === null) }; });
+      ok('C. reponse d\'hier arrivee apres : le detail reste celui d\'aujourd\'hui', vu.jour === JOUR && vu.resume.indexOf(JOUR_FR) === 0 && vu.choisi.indexOf(JOUR) >= 0, JSON.stringify(vu).slice(0, 300));
+    }
+    await p.unroute('**/support/serveur/rapport-jour/' + HIER);
 
     /* periode trop longue : message dans l'ecran, aucune fenetre */
     const refus = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 60000 });
@@ -177,6 +220,13 @@ function verrouillerTable(ms) {
     await p.waitForTimeout(300);
     const etat = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #rjEtat')[0].el.dom.textContent);
     ok('C. plus de 31 jours : refus dit dans l\'ecran', Rf.success === false && /31 jours/.test(etat), etat);
+    const restes = await p.evaluate(() => ['#rjPostes', '#rjRequetes', '#rjGels'].map((i) => Ext.ComponentQuery.query('supportserveur ' + i)[0].getStore().getCount()));
+    ok('C. plus de 31 jours : plus rien de l\'ancienne consultation', restes.every((n) => n === 0), restes.join(','));
+    let telecharge = false; const ecoute = () => { telecharge = true; }; p.on('download', ecoute);
+    await p.locator('.supportserveur .x-btn').filter({ hasText: 'Télécharger' }).first().click();
+    await p.waitForTimeout(1500); p.off('download', ecoute);
+    const etat2 = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #rjEtat')[0].el.dom.textContent);
+    ok('C. telechargement d\'une periode refusee : rien n\'est telecharge, refus dit dans l\'ecran', !telecharge && /31 jours/.test(etat2), etat2);
 
     /* ---------- D. ergonomie a 1280 x 600 ---------- */
     const E = await p.evaluate(() => {
@@ -192,22 +242,28 @@ function verrouillerTable(ms) {
     ok('D. champ « Période » visible', E.periode.d <= 1280 && E.periode.b <= 600, JSON.stringify(E.periode));
     ok('D. en-tetes de la grille du haut lisibles en entier', E.entetes.every((x) => !x.coupe), E.entetes.filter((x) => x.coupe).map((x) => x.t).join(', '));
     ok('D. detail d\'au moins 150 px', E.detail >= 150, E.detail);
-    ok('D. aucune fenetre ni boite de message', dialogues.length === 0 && await p.evaluate(() => Ext.ComponentQuery.query('window{isVisible()}').length) === 0, dialogues.join(' | '));
+    const fenetres = await p.evaluate(() => window.__fenetres);
+    ok('D. aucune fenetre ni boite de message, a aucun moment', dialogues.length === 0 && fenetres.length === 0, dialogues.concat(fenetres).join(' | '));
     ok('D. aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('deroulement', false, e.stack);
   } finally {
     if (b) { await b.close().catch(() => {}); }
-    const retirees = retirerLignes();
-    try { if (PARAM_AVANT !== null) { q("UPDATE t_parameters SET str_VALUE = '" + PARAM_AVANT + "' WHERE str_KEY = '" + PARAM + "'"); } } catch (e) { erreurs.push('parametre : ' + e.message); }
-    try { droit.reprendre(); } catch (e) { erreurs.push('droit : ' + e.message); }
+    const nettoyage = [];
+    let retirees = -1;
+    try { retirees = retirerLignes(); } catch (e) { nettoyage.push('journal : ' + e.message); }
+    try { if (PARAM_AVANT !== null) { q("UPDATE t_parameters SET str_VALUE = '" + PARAM_AVANT + "' WHERE str_KEY = '" + PARAM + "'"); } } catch (e) { nettoyage.push('parametre : ' + e.message); }
+    try { droit.reprendre(); } catch (e) { nettoyage.push('droit : ' + e.message); }
+    ok('E. nettoyage sans erreur', nettoyage.length === 0, nettoyage.join(' | '));
     if (LIGNES_AVANT !== null) {
       const t = lignes();
       ok('E. nettoyage : la ligne du test retiree, et elle seule', retirees === 1 && t.slice(0, LIGNES_AVANT.length).join('\n') === LIGNES_AVANT.join('\n')
         && t.slice(LIGNES_AVANT.length).every((l) => !estDuTest(lire(l))), retirees);
     }
-    if (BASE_AVANT !== null) { ok('E. bilan : rien en base (evenements du support, droits, parametres)', empreinteBase() === BASE_AVANT, BASE_AVANT); }
-    ok('E. bilan : parametre ' + PARAM + ' remis', PARAM_AVANT === null || q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'") === PARAM_AVANT);
+    try {
+      if (BASE_AVANT !== null) { const apres = empreinteBase(); ok('E. bilan : rien en base (evenements du support, droits, parametres)', apres === BASE_AVANT, BASE_AVANT + ' / ' + apres); }
+      ok('E. bilan : parametre ' + PARAM + ' remis', PARAM_AVANT === null || q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'") === PARAM_AVANT);
+    } catch (e) { ok('E. bilan lisible', false, e.message); }
     leverVerrous();
     const ko = res.filter((x) => !x.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' verifications');

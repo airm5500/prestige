@@ -9,11 +9,13 @@
    - pool de connexions a la base : verification des connexions avant emploi (apres une coupure de MariaDB), delai
      de connexion (5 s) et de lecture (10 min) et tcpKeepAlive : une coupure du reseau echoue en un temps borne au
      lieu de figer la caisse (rapport d'exploitation du 13/11, point 2).
-  Sur chaque POSTE DE CAISSE qui a son propre Payara : -PoolSeulement (seul le pool est regle).
+  Sur chaque POSTE DE CAISSE qui a son propre Payara : -PoolSeulement (le pool, plus les deux reglages C4 ci-dessous ;
+  rien d'autre).
   Partout (serveur et caisses), etape C4 du plan des sondes (16/12) :
    - ramasse-miettes demande par le systeme (System.gc, chaque heure) sans arret des requetes :
      -XX:+ExplicitGCInvokesConcurrent, sauf si -XX:+DisableExplicitGC est deja pose ;
-   - server.log en fichiers de 20 Mo (au lieu de 2 Mo), au moins 30 fichiers gardes : une erreur du matin n'est plus
+   - server.log en fichiers de 20 Mo (au lieu de 2 Mo), au moins 20 fichiers gardes (30 poses s'il y en a
+     moins) : une erreur du matin n'est plus
      effacee l'apres-midi, et deux rotations dans la meme seconde n'ecrasent plus un fichier.
   -Mesures : ces deux reglages seulement (rien d'autre n'est touche ; redemarrage necessaire pour l'option Java).
   Sur demande seulement :
@@ -106,7 +108,8 @@ function AjouterOption([string]$o) {
 
 # etape C4 du plan des sondes (16/12) : Full GC horaire sans arret, et server.log plus large
 function ReglerMesures {
-    if (Options | Where-Object { $_ -match 'ExplicitGCInvokesConcurrent|DisableExplicitGC' }) {
+    # option active seulement (-XX:+...) : -XX:-ExplicitGCInvokesConcurrent ne compte pas (retour de Codex du 16/12)
+    if (Options | Where-Object { $_ -match '-XX\\?:\+(ExplicitGCInvokesConcurrent|DisableExplicitGC)' }) {
         Write-Host "  ramasse-miettes explicite : deja regle"
     } else {
         AjouterOption '-XX:+ExplicitGCInvokesConcurrent'

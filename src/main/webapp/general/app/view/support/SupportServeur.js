@@ -1072,7 +1072,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                         ], 'Aucun gel relevé.'), {title: 'Gels'}),
                         Ext.apply(grille('rjFenetres', ['minute', 'gels', 'requetesLentes', 'mariadb', 'pausesMs', 'coupure', 'postes'], [
                             {text: 'Minute', dataIndex: 'minute', width: 80, renderer: function (v) {
-                                    return v ? me.esc(String(v).substring(11)) : '';
+                                    return me.esc(me.heureMinute(v));
                                 }},
                             {text: 'Gels', dataIndex: 'gels', width: 60, align: 'right', renderer: zero},
                             {text: 'Requêtes > 1 s', dataIndex: 'requetesLentes', width: 100, align: 'right', renderer: zero},
@@ -1119,6 +1119,23 @@ Ext.define('testextjs.view.support.SupportServeur', {
         };
     },
 
+    /* « 10:40 » tel quel ; « 2026-12-15T10:40:00 » ramene a « 10:40 » (retour de Codex du 16/12 : heure vide) */
+    heureMinute: function (v) {
+        v = v === null || v === undefined ? '' : String(v);
+        return v.length > 8 ? v.substring(11, 16) : v.substring(0, 5);
+    },
+
+    viderRapportJour: function (tout) {
+        var o = this.down('#ongletRapportJour');
+        if (tout) {
+            o.down('#rjPostes').getStore().removeAll();
+        }
+        o.down('#rjResume').update('');
+        Ext.each(['#rjRequetes', '#rjGels', '#rjFenetres', '#rjMariadb', '#rjPauses', '#rjEvenements'], function (i) {
+            o.down(i).getStore().removeAll();
+        });
+    },
+
     periodeRapportJour: function () {
         var o = this.down('#ongletRapportJour'), du = o.down('#rjDu').getValue(), au = o.down('#rjAu').getValue();
         if (!du || !au) {
@@ -1135,21 +1152,21 @@ Ext.define('testextjs.view.support.SupportServeur', {
         }
         me.rapportCharge = true;
         etat.setText('Calcul du rapport…');
+        /* seule la derniere demande compte (retour de Codex du 16/12 : une reponse plus lente remplacait la plus recente) */
+        var jeton = me.rjJetonPeriode = (me.rjJetonPeriode || 0) + 1;
         me.appel('GET', 'rapport-jour?' + p, null, function (r) {
-            if (me.isDestroyed) {
+            if (me.isDestroyed || jeton !== me.rjJetonPeriode) {
                 return;
             }
             if (!r.success) {
+                me.viderRapportJour(true);
                 etat.setText('<span class="srv-critique">' + me.esc(r.message) + '</span>');
                 return;
             }
             etat.setText('Serveur ' + me.esc(r.machine) + ' : ' + (r.postes || []).length + ' ligne(s)');
             var g = o.down('#rjPostes');
+            me.viderRapportJour(false);
             g.getStore().loadData(r.postes || []);
-            o.down('#rjResume').update('');
-            Ext.each(['#rjRequetes', '#rjGels', '#rjFenetres', '#rjMariadb', '#rjPauses', '#rjEvenements'], function (i) {
-                o.down(i).getStore().removeAll();
-            });
             var jours = r.jours || [];
             if (jours.length) {
                 var dernier = jours[jours.length - 1].jour, idx = g.getStore().findBy(function (x) {
@@ -1166,19 +1183,25 @@ Ext.define('testextjs.view.support.SupportServeur', {
 
     detailRapportJour: function (jour) {
         var me = this, o = me.down('#ongletRapportJour');
-        if (!jour || me.rapportJourAffiche === jour) {
+        if (!jour) {
             return;
         }
-        me.rapportJourAffiche = jour;
+        var jeton = me.rjJetonDetail = (me.rjJetonDetail || 0) + 1;
         me.appel('GET', 'rapport-jour/' + encodeURIComponent(jour), null, function (r) {
-            me.rapportJourAffiche = null;
-            if (me.isDestroyed || !r.success || !r.rapport) {
+            /* seul le dernier jour choisi s'affiche, quel que soit l'ordre des reponses (retour de Codex du 16/12) */
+            if (me.isDestroyed || jeton !== me.rjJetonDetail) {
                 return;
             }
+            if (!r.success || !r.rapport) {
+                me.viderRapportJour(false);
+                o.down('#rjEtat').setText('<span class="srv-critique">' + me.esc(r.message || 'Rapport illisible.') + '</span>');
+                return;
+            }
+            o.down('#rjResume').jour = jour;
             var d = r.rapport, t = d.totaux || {}, rl = d.requetesLentes || {}, m = d.mariadb || {}, gc = d.ramasseMiettes || {},
                     mm = d.machineMesures || {}, ev = [];
             Ext.each(d.coupures || [], function (c) {
-                ev.push({quand: String(c.debutMinute).substring(11) + ' → ' + String(c.finMinute).substring(11),
+                ev.push({quand: me.heureMinute(c.debutMinute) + ' → ' + me.heureMinute(c.finMinute),
                     quoi: 'Coupure vers la base (' + c.minutes + ' min)', detail: c.raison || ''});
             });
             Ext.each(d.redemarrages || [], function (x) {
@@ -1207,7 +1230,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 lignes.push('Journal plein ce jour (20 Mo) : les dernières lignes manquent.');
             }
             if (rl.listeTronquee || m.listeTronquee) {
-                lignes.push('Listes limitées aux 300 plus longues.');
+                lignes.push('Listes limitées aux 300 premières lignes du jour.');
             }
             o.down('#rjResume').update('<div class="srv-etat" style="padding:6px 10px">' + Ext.Array.map(lignes, function (x) {
                 return me.esc(x);
@@ -1225,9 +1248,14 @@ Ext.define('testextjs.view.support.SupportServeur', {
     },
 
     telechargerRapportJour: function () {
-        var p = this.periodeRapportJour(), a;
+        var o = this.down('#ongletRapportJour'), p = this.periodeRapportJour(), a, du = o.down('#rjDu').getValue(),
+                au = o.down('#rjAu').getValue();
         if (!p) {
             this.down('#rjEtat').setText('<span class="srv-critique">Choisir la période.</span>');
+            return;
+        }
+        if (Ext.Date.diff(du, au, Ext.Date.DAY) >= 31 || du > au) {
+            this.down('#rjEtat').setText('<span class="srv-critique">Période refusée : 31 jours au plus.</span>');
             return;
         }
         a = document.createElement('a');

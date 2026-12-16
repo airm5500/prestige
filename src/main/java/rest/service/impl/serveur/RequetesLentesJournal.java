@@ -33,9 +33,47 @@ public final class RequetesLentesJournal {
         return dureeMs >= SEUIL_MS;
     }
 
-    /** Route d'un appel : la meme forme que les chemins de la sonde des gels (rapprochement par chemin). */
+    /**
+     * Route d'un appel sans modele JAX-RS connu : point d'entree et ressource seulement, la suite devient « :x »
+     * (retour de Codex du 16/12 : « recherche/dupont » gardait le texte saisi). UUID devenus {id}.
+     */
     public static String route(String uri) {
-        return SondeGelsJournal.chemin(new JSONObject().put("u", uri == null ? "" : uri));
+        String c = SondeGelsJournal.chemin(new JSONObject().put("u", uri == null ? "" : uri));
+        String[] p = c.split("/");
+        int debut = p.length >= 2 && "api".equals(p[0]) ? 3 : 1;
+        for (int i = debut; i < p.length; i++) {
+            if (!"{id}".equals(p[i])) {
+                p[i] = ":x";
+            }
+        }
+        return String.join("/", p);
+    }
+
+    private static final Pattern MODELE = Pattern
+            .compile("api/v\\d{1,2}(/([A-Za-z][A-Za-z0-9_.-]{0,60}|\\{[A-Za-z][A-Za-z0-9_]{0,40}\\})){0,12}");
+
+    /**
+     * Route a partir des modeles de chemin choisis par JAX-RS (du plus profond au plus haut, comme les donne Jersey) :
+     * « api/v1/produit/{id}/lots/{code} ». Les valeurs n'y sont jamais : seulement les noms des parametres. Null si
+     * rien n'est connu ou si la forme est inattendue.
+     */
+    public static String routeDuModele(java.util.List<String> modeles) {
+        if (modeles == null || modeles.isEmpty()) {
+            return null;
+        }
+        StringBuilder b = new StringBuilder("api");
+        for (int i = modeles.size() - 1; i >= 0; i--) {
+            String m = modeles.get(i) == null ? "" : modeles.get(i);
+            /* {code: [A-Z0-9]+} -> {code} */
+            m = m.replaceAll("\\{\\s*([A-Za-z][A-Za-z0-9_]*)\\s*:[^}]*\\}", "{$1}");
+            for (String s : m.split("/")) {
+                if (!s.isEmpty()) {
+                    b.append('/').append(s);
+                }
+            }
+        }
+        String r = b.toString();
+        return MODELE.matcher(r).matches() ? r : null;
     }
 
     /**
@@ -51,12 +89,20 @@ public final class RequetesLentesJournal {
     public static JSONObject ligne(LocalDateTime debut, String methode, String uri, long dureeMs, int statut,
             String compte, String enTetePoste, boolean locale, String nomMachine, String sondeId, String serveur,
             String domaine) {
+        return ligne(debut, methode, uri, dureeMs, statut, compte, enTetePoste, locale, nomMachine, sondeId, serveur,
+                domaine, null);
+    }
+
+    public static JSONObject ligne(LocalDateTime debut, String methode, String uri, long dureeMs, int statut,
+            String compte, String enTetePoste, boolean locale, String nomMachine, String sondeId, String serveur,
+            String domaine, String modele) {
         String[] poste = SondeGelsJournal.poste(enTetePoste, null, locale, nomMachine);
         String m = methode == null ? "" : methode.toUpperCase(Locale.ROOT);
         String c = compte == null ? "" : compte.trim();
         String id = filter.ServerTimingFilter.identifiantSonde(sondeId);
+        String r = modele != null && MODELE.matcher(modele).matches() ? modele : route(uri);
         JSONObject o = new JSONObject().put("date", debut.format(DATE))
-                .put("methode", METHODE.matcher(m).matches() ? m : "").put("route", route(uri))
+                .put("methode", METHODE.matcher(m).matches() ? m : "").put("route", r)
                 .put("ms", Math.max(0, Math.min(dureeMs, 86_400_000L)))
                 .put("statut", statut >= 100 && statut <= 599 ? statut : 0)
                 .put("utilisateur", COMPTE.matcher(c).matches() ? c : "").put("poste", poste[0])

@@ -30,7 +30,8 @@ param(
     [string]$Client = 'D:\Program Files\MariaDB 10.6\bin\mariadb.exe',
     [int]$Port = 3306,
     [ValidateRange(1, 10)][int]$Seuil = 1,
-    [string]$FichierLent = 'prestige-lent.log',
+    # nom simple, dans le dossier des donnees : ni chemin, ni apostrophe, ni retour a la ligne
+    [ValidatePattern('^[A-Za-z0-9_.-]{1,64}$')][string]$FichierLent = 'prestige-lent.log',
     [bool]$SansResolution = $true,
     [switch]$Lire,
     [switch]$Redemarrer,
@@ -44,7 +45,9 @@ function Regler([string[]]$lignes, [string]$cle, [string]$valeur) {
     $res = New-Object System.Collections.Generic.List[string]
     $section = ''
     $fait = $false
-    $motif = '^\s*#?\s*' + ($cle -replace '[-_]', '[-_]') + '\s*(=|$)'
+    # « cle », « cle=... », « cle # commentaire » (retour de Codex du 16/12 : la forme commentee en fin de ligne
+    # n'etait pas reconnue et la cle se retrouvait en double)
+    $motif = '^\s*#?\s*' + ($cle -replace '[-_]', '[-_]') + '\s*(=|#|\s|$)'
     foreach ($l in $lignes) {
         if ($l -match '^\s*\[(.+)\]') {
             if ($section -eq 'mysqld' -and -not $fait) { $res.Add("$cle=$valeur"); $fait = $true }
@@ -70,14 +73,32 @@ function EstAdresse([string]$h) {
     return $false
 }
 
+# met en commentaire une cle active de [mysqld] (refus de skip-name-resolve alors qu'il est deja dans my.ini)
+function Retirer([string[]]$lignes, [string]$cle, [string]$pourquoi) {
+    $section = ''
+    $motif = '^\s*' + ($cle -replace '[-_]', '[-_]') + '\s*(=|#|\s|$)'
+    $res = foreach ($l in $lignes) {
+        if ($l -match '^\s*\[(.+)\]') { $section = $Matches[1].Trim() }
+        if ($section -eq 'mysqld' -and $l -match $motif) { "#$($l.Trim())   # $pourquoi" } else { $l }
+    }
+    return ,([string[]]$res)
+}
+
 # comptes : lignes "utilisateur<TAB>hote". Renvoie la liste des raisons de refuser skip-name-resolve (vide = possible).
+# Retour de Codex du 16/12 : utilisateurs distingues par leur casse, ::1 ne remplace pas 127.0.0.1, une lecture vide
+# ou illisible est un refus.
 function JugerComptes([string[]]$comptes) {
     $raisons = New-Object System.Collections.Generic.List[string]
-    $parUtilisateur = @{}
+    $parUtilisateur = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $lues = 0
     foreach ($c in $comptes) {
         if (-not $c) { continue }
         $p = $c -split "`t", 2
-        if ($p.Count -lt 2) { continue }
+        if ($p.Count -lt 2 -or ($p[0] -eq '' -and $p[1].Trim() -eq '')) {
+            $raisons.Add("ligne de compte illisible : la liste des comptes n'a pas pu etre verifiee")
+            continue
+        }
+        $lues++
         $u = $p[0]; $h = $p[1].Trim()
         if (-not $parUtilisateur.ContainsKey($u)) { $parUtilisateur[$u] = New-Object System.Collections.Generic.List[string] }
         $parUtilisateur[$u].Add($h.ToLowerInvariant())
@@ -90,15 +111,21 @@ function JugerComptes([string[]]$comptes) {
             }
         }
         # Prestige et les outils se connectent en TCP sur 127.0.0.1 : sans resolution, ce n'est plus 'localhost'
-        if ($u -ne '' -and $hotes.Contains('localhost') -and -not ($hotes.Contains('127.0.0.1') -or $hotes.Contains('%') -or $hotes.Contains('::1'))) {
+        if ($u -ne '' -and $hotes.Contains('localhost') -and -not ($hotes.Contains('127.0.0.1') -or $hotes.Contains('%'))) {
             $raisons.Add("compte '$u'@'localhost' sans '$u'@'127.0.0.1' : il ne pourrait plus se connecter en TCP")
         }
     }
+    if ($lues -eq 0) { $raisons.Add("aucun compte lu : la liste des comptes n'a pas pu etre verifiee") }
     return ,$raisons.ToArray()
 }
 
+# lignes affichees de my.ini : sections et cles des mesures seulement, jamais une autre ligne (un mot de passe)
+function LignesLues([string[]]$lignes) {
+    return ,([string[]]($lignes | Where-Object { $_ -match '^\s*\[[^\]]+\]\s*$' -or $_ -match '^\s*#?\s*(slow[-_]query[-_]log([-_]file)?|long[-_]query[-_]time|skip[-_]name[-_]resolve)\s*(=|#|\s|$)' }))
+}
+
 function Lecture([string[]]$lignes) {
-    $lignes | Select-String -Pattern '^\s*\[|slow[-_]query|long[-_]query|skip[-_]name[-_]resolve' | ForEach-Object { Write-Host "  $_" }
+    LignesLues $lignes | ForEach-Object { Write-Host "  $_" }
 }
 
 if ($Essai) {
@@ -115,9 +142,21 @@ if ($Essai) {
     Verifier 'nom avec tiret' (EstAdresse 'pc-caisse-2') $false
     Verifier 'nom avec chiffres en tete' (EstAdresse '2caisse') $false
     Verifier 'installation de base' (JugerComptes @("root`tlocalhost", "root`t127.0.0.1", "root`t::1", "prestige`t%", "prestige`tlocalhost")).Count 0
+    Verifier 'IPv6 seul ne couvre pas IPv4' (JugerComptes @("outil`tlocalhost", "outil`t::1")).Count 1
+    Verifier 'comptes distincts par la casse' (JugerComptes @("Outil`tlocalhost", "outil`t127.0.0.1")).Count 1
+    Verifier 'lecture illisible refusee' ((JugerComptes @("root`tlocalhost", "root`t127.0.0.1", "illisible")).Count -gt 0) $true
+    Verifier 'aucun compte lu refuse' (JugerComptes @()).Count 1
+    $lu = (LignesLues @('[client]', 'password=secret # slow_query_log', 'user=root', '[mysqld]', 'slow_query_log=1', 'long_query_time = 1', 'skip-name-resolve', 'slow_query_log_file=prestige-lent.log')) -join '|'
+    Verifier 'lecture sans secret' $lu '[client]|[mysqld]|slow_query_log=1|long_query_time = 1|skip-name-resolve|slow_query_log_file=prestige-lent.log'
+    $r = Regler @('[mysqld]', 'skip-name-resolve # pose a la main') 'skip-name-resolve' '1'
+    Verifier 'cle commentee en fin de ligne remplacee' ($r -join '|') '[mysqld]|skip-name-resolve=1'
+    $r = Retirer @('[client]', 'skip-name-resolve=1', '[mysqld]', 'skip_name_resolve=1', 'x=1') 'skip-name-resolve' 'comptes'
+    Verifier 'refus : activation existante retiree de [mysqld] seulement' ($r -join '|') '[client]|skip-name-resolve=1|[mysqld]|#skip_name_resolve=1   # comptes|x=1'
+    $refus = $null
+    try { & $PSCommandPath -FichierLent "x'; DROP TABLE t;" -Lire -Ini 'Z:\absent\my.ini' 2>$null } catch { $refus = $_ }
+    Verifier 'nom de journal avec apostrophe refuse' ($refus -ne $null -and "$refus" -match 'FichierLent') $true
     Verifier 'compte par nom' (JugerComptes @("root`tlocalhost", "root`t127.0.0.1", "prestige`tCAISSE2")).Count 1
     Verifier 'localhost seul' (JugerComptes @("root`tlocalhost", "root`t127.0.0.1", "outil`tlocalhost")).Count 1
-    Verifier 'vide' (JugerComptes @()).Count 0
     $lignesEssai = @('[client]', 'port=3306', '[mysqld]', 'datadir=D:/data', '#slow_query_log=0', 'slow-query-log=0', '[mariadb]', 'x=1')
     $r = Regler $lignesEssai 'slow_query_log' '1'
     Verifier 'cle tiret remplacee une fois' (($r | Where-Object { $_ -match '^slow[-_]query[-_]log=' }).Count) 1
@@ -167,6 +206,12 @@ if ($SansResolution) {
     } else {
         Write-Host "skip-name-resolve NON pose :"
         $raisons | ForEach-Object { Write-Host "  - $_" }
+        # deja present dans my.ini : retire, sinon le prochain redemarrage couperait ces comptes (retour de Codex)
+        $sans = Retirer $apres 'skip-name-resolve' 'retire par 10-mesures-mariadb.ps1 : comptes incompatibles'
+        if (Compare-Object $apres $sans) {
+            $apres = $sans
+            Write-Host "skip-name-resolve etait dans my.ini : mis en commentaire"
+        }
     }
 }
 

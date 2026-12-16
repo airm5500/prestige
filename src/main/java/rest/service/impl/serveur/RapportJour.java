@@ -139,9 +139,48 @@ public final class RapportJour {
             "\\b(?:FROM|INTO|UPDATE|TABLE|JOIN)\\s+`?([A-Za-z_][A-Za-z0-9_]{0,63})`?(?:\\s*\\.\\s*`?([A-Za-z_][A-Za-z0-9_]{0,63})`?)?",
             Pattern.CASE_INSENSITIVE);
 
+    /**
+     * Texte SQL sans chaines (entre apostrophes ou guillemets) ni commentaires (en bloc, --, #) : retour de Codex du
+     * 16/12, une valeur placee avant le vrai FROM donnait sa table au lieu de la vraie.
+     */
+    static String sansValeurs(String sql) {
+        StringBuilder b = new StringBuilder(sql.length());
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (c == '\'' || c == '"') {
+                for (i++; i < n; i++) {
+                    char x = sql.charAt(i);
+                    if (x == '\\') {
+                        i++;
+                    } else if (x == c) {
+                        if (i + 1 < n && sql.charAt(i + 1) == c) {
+                            i++;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                b.append(" '' ");
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int f = sql.indexOf("*/", i + 2);
+                i = f < 0 ? n : f + 1;
+                b.append(' ');
+            } else if (c == '#' || (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-')) {
+                int f = sql.indexOf('\n', i);
+                i = f < 0 ? n : f;
+                b.append(' ');
+            } else {
+                b.append(c);
+            }
+        }
+        return b.toString();
+    }
+
     /** Nature d'une requete : verbe et premiere table, jamais une valeur. */
     public static String nature(String sql) {
-        Matcher v = NATURE.matcher(sql == null ? "" : sql);
+        sql = sansValeurs(sql == null ? "" : sql);
+        Matcher v = NATURE.matcher(sql);
         if (!v.find()) {
             return "autre";
         }
@@ -187,9 +226,14 @@ public final class RapportJour {
             if (ligne.startsWith("#")) {
                 Matcher t = TEMPS.matcher(ligne);
                 if (t.find()) {
-                    cours.dureeS = Double.parseDouble(t.group(1));
-                    cours.verrouS = Double.parseDouble(t.group(2));
-                    cours.lignesExaminees = Long.parseLong(t.group(3));
+                    try {
+                        cours.dureeS = Double.parseDouble(t.group(1));
+                        cours.verrouS = Double.parseDouble(t.group(2));
+                        cours.lignesExaminees = Long.parseLong(t.group(3));
+                    } catch (NumberFormatException e) {
+                        /* entree illisible (retour de Codex du 16/12) : ecartee, les autres restent */
+                        cours = null;
+                    }
                 }
                 continue;
             }
@@ -329,6 +373,10 @@ public final class RapportJour {
             if ("coupure".equals(o.optString("base"))) {
                 String mn = minute(t);
                 minutesCoupure.add(mn);
+                if (coupureCourante != null && coupureCourante.optString("finMinute").equals(mn)) {
+                    /* deuxieme mesure de la meme minute (redemarrage du gardien) : deja comptee */
+                    continue;
+                }
                 if (coupureCourante != null && coupureCourante.optString("finMinute").equals(precedente(mn))) {
                     coupureCourante.put("finMinute", mn).put("minutes", coupureCourante.getInt("minutes") + 1);
                 } else {
@@ -483,7 +531,9 @@ public final class RapportJour {
                 String origine = navigateur >= dansPayara && navigateur >= reseau ? "navigateur"
                         : reseau > dansPayara ? "reseau" : "serveur";
                 if ("serveur".equals(origine) && op != null) {
-                    LocalDateTime h = heure(jour, op.optString("heure"));
+                    /* l'operation est notee a sa fin : debut = heure - duree (retour de Codex du 16/12) */
+                    LocalDateTime fin = heure(jour, op.optString("heure"));
+                    LocalDateTime h = fin == null ? null : fin.minusNanos(total * 1_000_000L);
                     for (RequeteBase r : base) {
                         if (recouvre(h, total, r.debut, (long) (r.dureeS * 1000))) {
                             origine = "base";
@@ -496,10 +546,13 @@ public final class RapportJour {
         }
         /* origine de chaque gel detaille */
         gelsTries.sort(Comparator.comparing(g -> g[1] == null ? "" : g[1].toString()));
+        JSONArray tousGels = new JSONArray();
         for (Object[] g : gelsTries) {
             Poste p = (Poste) g[0];
             LocalDateTime h = (LocalDateTime) g[1];
             long d = (Long) g[2];
+            /* retour de Codex du 16/12 : la sonde note l'heure ou elle constate la FIN du gel */
+            LocalDateTime debutGel = h == null ? null : h.minusNanos(d * 1_000_000L);
             String origine = "navigateur";
             if (h == null) {
                 origine = "inconnue";
@@ -507,7 +560,7 @@ public final class RapportJour {
                 origine = "reseau";
             } else {
                 for (RequeteBase r : base) {
-                    if (recouvre(h, d, r.debut, (long) (r.dureeS * 1000))) {
+                    if (recouvre(debutGel, d, r.debut, (long) (r.dureeS * 1000))) {
                         origine = "base";
                         break;
                     }
@@ -515,7 +568,7 @@ public final class RapportJour {
                 if ("navigateur".equals(origine)) {
                     for (JSONObject e : lentes) {
                         if (p.nom.equalsIgnoreCase(e.optString("poste"))
-                                && recouvre(h, d, date(e.optString("date")), e.optLong("ms"))) {
+                                && recouvre(debutGel, d, date(e.optString("date")), e.optLong("ms"))) {
                             origine = "serveur";
                             break;
                         }
@@ -523,6 +576,9 @@ public final class RapportJour {
                 }
             }
             p.origines.merge(origine, 1L, Long::sum);
+            if (h != null) {
+                tousGels.put(new JSONObject().put("heure", h.toLocalTime().toString()).put("poste", p.nom));
+            }
             if (gelsListe.length() < MAX_LISTE) {
                 gelsListe.put(new JSONObject().put("heure", h == null ? "" : h.toLocalTime().toString())
                         .put("poste", p.nom).put("ms", d).put("cause", g[3]).put("origine", origine).put("ecran", g[4])
@@ -660,7 +716,8 @@ public final class RapportJour {
         r.put("coupures", coupures);
         r.put("minutesCoupure", minutesCoupure.size());
         r.put("redemarrages", redemarrages);
-        r.put("fenetres", fenetres(gelsListe, lentes, base, pauses, minutesCoupure));
+        /* toutes les minutes, pas seulement les 300 premiers gels de la liste (retour de Codex du 16/12) */
+        r.put("fenetres", fenetres(tousGels, lentes, base, pauses, minutesCoupure));
         r.put("plafondSonde", s.plafondSonde);
         return r;
     }
@@ -668,7 +725,8 @@ public final class RapportJour {
     private static long compterDemarrages(JSONArray r) {
         long n = 0;
         for (int i = 0; i < r.length(); i++) {
-            if (!"arrêt propre".equals(r.getJSONObject(i).optString("type"))) {
+            String type = r.getJSONObject(i).optString("type");
+            if (!"arrêt propre".equals(type) && !type.startsWith("redéploiement")) {
                 n++;
             }
         }
@@ -717,6 +775,9 @@ public final class RapportJour {
         for (RequeteBase b : base) {
             JSONObject x = f.apply(minute(b.debut));
             x.put("mariadb", x.getInt("mariadb") + 1);
+            if (b.client != null && !b.client.isEmpty()) {
+                postes.computeIfAbsent(minute(b.debut), k -> new java.util.TreeSet<>()).add(b.client);
+            }
         }
         for (Pause p : pauses) {
             if (p.ms >= PAUSE_NOTABLE_MS) {
