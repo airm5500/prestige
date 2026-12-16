@@ -1,7 +1,7 @@
 # Seconde relecture : corrections apres `RETOUR_CODEX.md` (16/12)
 
 Memes regles que `CONSIGNES_CODEX.md` (lecture seule, verrou de domain8, temporaires sous `D:/projet/p3/tmp-codex-1612`).
-WAR du commit `e76f22a66` deploye sur domain8. Diff : `git diff 7a67451c9 e76f22a66`. Retour dans `RETOUR_CODEX_2.md`.
+WAR du commit `e76f22a66` deploye sur domain8 (le code n'a pas change depuis). Diff : `git diff 7a67451c9 81ff0b445` (code et tests). Retour dans `RETOUR_CODEX_2.md`.
 
 ## Points reconfirmes, reproduits puis corriges
 Test `import-bl/test-association-defaire-cas-1612.js` : 8 echecs sur `7a67451c9`, chaque point joue par l'ecran.
@@ -25,3 +25,8 @@ Test `import-bl/test-association-defaire-cas-1612.js` : 8 echecs sur `7a67451c9`
 Tous les tests de `CONSIGNES_CODEX.md`, plus `test-association-defaire-cas-1612.js`. Verifier en particulier les
 dossiers sans `origine` (anciens) et l'import en masse (origine envoyee par la fenetre). Avis final favorable ou
 defavorable a la fusion.
+
+## Constat hors de ce travail (ne pas corriger)
+La liste des commandes en cours (`OrderServiceImpl.QUERY`, jointure sur `t_order_detail`) ne montre pas une commande
+sans ligne : une commande dont toutes les lignes etaient inconnues n'y apparait pas tant qu'aucune n'est associee, et
+y disparait si toutes ses associations sont defaites. Dis si cela bloque la fusion.
