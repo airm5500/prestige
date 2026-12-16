@@ -239,8 +239,11 @@ public class SuggestionRessource {
     @POST
     @Path("add")
     public Response create(SuggestionDTO suggestion) {
-
-        return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+        try {
+            return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
     }
 
     @GET

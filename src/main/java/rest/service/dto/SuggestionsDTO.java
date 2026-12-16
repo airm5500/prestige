@@ -11,8 +11,8 @@ import util.DateCommonUtils;
  */
 
 public class SuggestionsDTO {
-    private int montantAchat;
-    private int montantVente;
+    private long montantAchat;
+    private long montantVente;
     private int nbreLigne;
     private int totalQty;
     private Integer dateButoir;
@@ -38,17 +38,17 @@ public class SuggestionsDTO {
     }
 
     @JSONPropertyName("int_TOTAL_ACHAT")
-    public int getMontantAchat() {
+    public long getMontantAchat() {
         return montantAchat;
     }
 
-    public SuggestionsDTO setMontantAchat(int montantAchat) {
+    public SuggestionsDTO setMontantAchat(long montantAchat) {
         this.montantAchat = montantAchat;
         return this;
     }
 
     @JSONPropertyName("int_TOTAL_VENTE")
-    public int getMontantVente() {
+    public long getMontantVente() {
         return montantVente;
     }
 
@@ -63,7 +63,7 @@ public class SuggestionsDTO {
         return this;
     }
 
-    public SuggestionsDTO setMontantVente(int montantVente) {
+    public SuggestionsDTO setMontantVente(long montantVente) {
         this.montantVente = montantVente;
         return this;
     }

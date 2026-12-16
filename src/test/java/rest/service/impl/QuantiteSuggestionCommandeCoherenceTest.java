@@ -126,6 +126,9 @@ class QuantiteSuggestionCommandeCoherenceTest {
         assertNotNull(SuggestionImpl.refusMontant(40000, 60000));
         assertNull(SuggestionImpl.refusMontant(35791, 60000));
         assertNull(SuggestionImpl.refusMontant(5, null));
+        assertNotNull(SuggestionImpl.refusMontant(2147483648L, 0));
+        assertNotNull(SuggestionImpl.refusMontant(2147483648L, null));
+        assertNull(SuggestionImpl.refusMontant(Integer.MAX_VALUE, 0));
     }
 
     /**

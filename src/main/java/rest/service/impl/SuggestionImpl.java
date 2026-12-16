@@ -1661,7 +1661,7 @@ public class SuggestionImpl implements SuggestionService {
     /** Montant d'achat d'une ligne (quantite x prix d'achat) : refuse s'il depasse la capacite de la colonne. */
     public static String refusMontant(long qte, Integer prixAchat) {
         long p = prixAchat == null ? 0L : prixAchat;
-        if (qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
+        if (qte > Integer.MAX_VALUE || qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
             return "Montant trop élevé (quantité × prix d'achat) : vérifiez la quantité ou le prix.";
         }
         return null;
@@ -1731,9 +1731,14 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public SuggestionDTO create(SuggestionDTO suggestion) {
+        refuser(suggestion.getItem() == null ? "Saisissez une quantité."
+                : refusQuantiteAjout(suggestion.getItem().getQte()));
         TGrossiste grossiste = this.getEmg().find(TGrossiste.class, suggestion.getGrossisteId());
         TSuggestionOrder suggestionOrder = createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
         TSuggestionOrderDetails details = addItem(suggestion.getItem(), suggestionOrder);
+        if (details != null && details.getIntPAFDETAIL() != null) {
+            refuser(refusMontant(details.getIntNUMBER(), details.getIntPAFDETAIL()));
+        }
         return SuggestionDTO.builder().montantAchat(details.getIntPRICE())
                 .montantVente((long) details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
     }
@@ -1957,8 +1962,8 @@ public class SuggestionImpl implements SuggestionService {
     private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
         SuggestionsDTO suggestions = new SuggestionsDTO();
         suggestions.setDateButoir(t.get("dateButoir", Integer.class));
-        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).intValue());
-        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).intValue());
+        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).longValue());
+        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).longValue());
         suggestions.setLgGROSSISTEID(t.get("grossisteId", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));

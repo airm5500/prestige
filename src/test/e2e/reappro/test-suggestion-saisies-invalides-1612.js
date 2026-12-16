@@ -50,6 +50,13 @@ const ligneDe = (famille) => {
 };
 const seuilDe = (famille) => Number(q(`SELECT IFNULL(int_SEUIL_MIN, 0) FROM t_famille WHERE lg_FAMILLE_ID = '${famille}'`));
 const sommes = () => q(`SELECT CONCAT(IFNULL(SUM(int_PRICE), 0), '|', IFNULL(SUM(CAST(int_PRICE_DETAIL AS SIGNED) * int_NUMBER), 0)) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'`).split('|').map(Number);
+let idsAvantG = null;
+function retirerCreesG() {
+  if (idsAvantG === null) { return; }
+  const crees = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", o.lg_SUGGESTION_ORDER_ID, "'")), '') FROM t_suggestion_order o WHERE o.lg_GROSSISTE_ID = '${G}' AND o.dt_CREATED >= NOW() - INTERVAL 1 HOUR`
+    + ` AND FIND_IN_SET(o.lg_SUGGESTION_ORDER_ID, '${idsAvantG}') = 0 AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID AND d.lg_FAMILLE_ID <> '${P3.id}')`);
+  if (crees) { q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${crees}); DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${crees});`); }
+}
 function retirer() {
   q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${S}';`);
 }
@@ -205,6 +212,28 @@ function retirer() {
     const rT = await appel('update-prixvente', { itemId: M + 'L1', prixVente: 150 });
     ok('F. Témoin : une valeur correcte est acceptée', rT.statut === 200 && ligneDe(P1.id).pv === 150, JSON.stringify(rT));
 
+    /* G (4e contre-verification) : creation directe sans garde ; totaux de la liste tronques en entier */
+    const nbSugg = () => q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
+    idsAvantG = q(`SELECT IFNULL(GROUP_CONCAT(lg_SUGGESTION_ORDER_ID), '') FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
+    const avantG = nbSugg();
+    for (const qte of [null, 0, -1, 2000000000]) {
+      const rG = await p.evaluate(async (c) => { const x = await fetch('../api/v1/suggestion/add', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }); return { statut: x.status, texte: (await x.text()).slice(0, 200) }; },
+        { grossisteId: G, item: { qte, familleId: P3.id } });
+      ok(`G. Création directe (suggestion/add) quantité ${qte} : refus 400 avec message, aucune suggestion créée`,
+        rG.statut === 400 && /msg/.test(rG.texte) && nbSugg() === avantG, JSON.stringify({ rG, avant: avantG, apres: nbSugg() }));
+    }
+    const fixe = (route, corps) => appel(route, corps).then((r) => r.statut);
+    const etapes = [await fixe('update-prixachat', { itemId: M + 'L2', prixPaf: 10000 }), await fixe('update-qte-cmde', { itemId: M + 'L2', qte: 40000 })];
+    const liste = await p.evaluate(async (ref) => (await (await fetch('../api/v1/suggestion/list?start=0&limit=10&statut=&query=' + encodeURIComponent(ref))).json()), S);
+    const ma = (liste.data || []).find((x) => x.lg_SUGGESTION_ORDER_ID === S) || {};
+    const [aG, vG] = sommes();
+    ok('G. Liste des suggestions : montants d\'achat et de vente = base (40 000 x 10 000, vendu 70 000)',
+      etapes.every((x) => x === 200) && ma.int_TOTAL_ACHAT === aG && ma.int_TOTAL_VENTE === vG && vG === 2800000000 + 2 * 150 + 3 * ligneDe(P3.id).pv,
+      JSON.stringify({ etapes, liste: { a: ma.int_TOTAL_ACHAT, v: ma.int_TOTAL_VENTE }, base: [aG, vG], brut: JSON.stringify(liste).slice(0, 300) }));
+    const retour = [await fixe('update-qte-cmde', { itemId: M + 'L2', qte: 5 }), await fixe('update-prixachat', { itemId: M + 'L2', prixPaf: 60000 })];
+    ok('G. Ligne L2 remise (5 x 60 000)', retour.every((x) => x === 200) && ligneDe(P2.id).n === 5 && ligneDe(P2.id).prix === 300000, JSON.stringify({ retour, l2: ligneDe(P2.id) }));
+
     /* rapprochement et bilan */
     await p.evaluate(() => Me_Window.getSuggestionAmount && Me_Window.getSuggestionAmount(orderIdRef));
     await p.waitForTimeout(1500);
@@ -221,6 +250,7 @@ function retirer() {
   } finally {
     await b.close().catch(() => {});
     q(`UPDATE t_famille SET int_SEUIL_MIN = ${P1.seuil} WHERE lg_FAMILLE_ID = '${P1.id}' AND IFNULL(int_SEUIL_MIN, 0) <> ${P1.seuil}`);
+    retirerCreesG();
     retirer();
     ok('Nettoyage : aucune ligne d\'essai ne reste, seuil remis', q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'`) === '0' && seuilDe(P1.id) === P1.seuil);
     const nOk = res.filter((x) => x.c).length;
