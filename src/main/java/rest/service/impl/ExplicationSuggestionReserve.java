@@ -214,6 +214,32 @@ final class ExplicationSuggestionReserve {
         String traitant;
         Integer rayonActuel;
         Integer reserveActuel;
+        /** Toutes les tentatives de traitement, de la plus ancienne a la plus recente (vide pour une ligne d'avant). */
+        List<Tentative> tentatives = new ArrayList<>();
+        /** Mouvements plus anciens non affiches (volume borne). */
+        int masques;
+    }
+
+    /** Une tentative de traitement gardee en base (t_suggestion_reserve_tentative). */
+    static final class Tentative {
+        final Date date;
+        final String login;
+        final String etat;
+        final String code;
+        final String motif;
+        final int qteDeplacee;
+        final String mouvementId;
+
+        Tentative(Date date, String login, String etat, String code, String motif, int qteDeplacee,
+                String mouvementId) {
+            this.date = date;
+            this.login = login == null ? "" : login;
+            this.etat = etat == null ? "" : etat;
+            this.code = code;
+            this.motif = motif == null ? "" : motif;
+            this.qteDeplacee = qteDeplacee;
+            this.mouvementId = mouvementId;
+        }
     }
 
     private static final class Etape {
@@ -228,6 +254,9 @@ final class ExplicationSuggestionReserve {
         int qte;
         int nombre;
         MouvementReserve mvt;
+        /** Stocks avant l'etape, quand ils sont connus : servent a ordonner les etapes de la meme seconde. */
+        Integer rayonAvant;
+        Integer reserveAvant;
 
         Etape(Date date, int ordre, String sorte) {
             this.date = date;
@@ -243,13 +272,24 @@ final class ExplicationSuggestionReserve {
     static JSONObject historique(Ligne l, List<MouvementReserve> reserves, List<MouvementRayon> rayons) {
         List<Etape> etapes = new ArrayList<>();
         int ordre = 0;
+        Set<String> mouvementsTraitement = new LinkedHashSet<>();
+        if (l.mouvementTraitement != null) {
+            mouvementsTraitement.add(l.mouvementTraitement);
+        }
+        for (Tentative t : l.tentatives) {
+            if (t.mouvementId != null) {
+                mouvementsTraitement.add(t.mouvementId);
+            }
+        }
         for (MouvementReserve m : reserves) {
             Etape e = new Etape(m.date, ordre++, "RESERVE");
             e.mvt = m;
             e.rayon = m.rayonApres;
             e.reserve = m.reserveApres;
+            e.rayonAvant = m.rayonAvant;
+            e.reserveAvant = m.reserveAvant;
             e.logins.add(m.login);
-            if (m.id != null && m.id.equals(l.mouvementTraitement)) {
+            if (m.id != null && mouvementsTraitement.contains(m.id)) {
                 e.sorte = "TRAITEMENT";
                 e.quoi = "Traitement de la suggestion : " + boites(m.qte)
                         + (TMouvementReserve.TYPE_ASSORT.equals(m.type) ? " du rayon vers la réserve"
@@ -275,6 +315,7 @@ final class ExplicationSuggestionReserve {
         for (MouvementRayon m : rayons) {
             Etape e = new Etape(m.date, ordre++, m.vente() ? "VENTE" : "RAYON");
             e.rayon = m.apres;
+            e.rayonAvant = m.avant;
             e.logins.add(m.login);
             e.qte = m.vente() ? m.qte : m.apres - m.avant;
             e.nombre = 1;
@@ -288,11 +329,32 @@ final class ExplicationSuggestionReserve {
         Etape creation = new Etape(l.creation, ordre++, "CREATION");
         creation.rayon = l.rayon;
         creation.reserve = l.reserve;
+        creation.rayonAvant = l.rayon;
+        creation.reserveAvant = l.reserve;
         creation.logins.add(l.createur == null ? "" : l.createur);
         creation.quoi = "Création de la suggestion " + (l.reference == null ? "" : l.reference) + " : proposé "
                 + l.propose + " (rayon " + l.rayon + ", réserve " + l.reserve + ", objectif " + l.objectif + ")";
         etapes.add(creation);
-        boolean echoue = TRAITEMENT_ECHEC.equals(l.etat) && l.dateTraitement != null;
+        /*
+         * Tentatives de traitement : toutes celles gardees en base ; une reussite deja montree par son mouvement de
+         * reserve n'est pas repetee. Ligne d'avant la table des tentatives : seul l'echec courant est connu.
+         */
+        for (Tentative tt : l.tentatives) {
+            if (tt.mouvementId != null && reservesContient(reserves, tt.mouvementId)) {
+                continue;
+            }
+            Etape t = new Etape(tt.date, ordre++, "TRAITEMENT");
+            t.logins.add(tt.login);
+            if (TRAITEMENT_OK.equals(tt.etat)) {
+                t.quoi = "Traitement de la suggestion : " + boites(tt.qteDeplacee) + " déplacée(s)";
+            } else {
+                t.quoi = "Traitement de la suggestion : "
+                        + (CODE_RIEN_A_ENVOYER.equals(tt.code) ? "sans objet" : "échec")
+                        + (tt.motif.isEmpty() ? "" : " — " + tt.motif);
+            }
+            etapes.add(t);
+        }
+        boolean echoue = l.tentatives.isEmpty() && TRAITEMENT_ECHEC.equals(l.etat) && l.dateTraitement != null;
         if (echoue) {
             Etape t = new Etape(l.dateTraitement, ordre++, "TRAITEMENT");
             t.logins.add(l.traitant == null ? "" : l.traitant);
@@ -307,6 +369,7 @@ final class ExplicationSuggestionReserve {
             int c = compare(a.date, b.date);
             return c != 0 ? c : Integer.compare(a.ordre, b.ordre);
         });
+        etapes = ordonnerMemeSeconde(etapes);
 
         // reserve de depart : avant le premier mouvement de reserve, sinon celle de la creation
         Integer reserve = null;
@@ -363,7 +426,173 @@ final class ExplicationSuggestionReserve {
                     .put("rayon", e.rayon == null ? JSONObject.NULL : e.rayon)
                     .put("reserve", e.reserve == null ? JSONObject.NULL : e.reserve).put("sorte", e.sorte));
         }
-        return new JSONObject().put("lignes", tableau).put("conclusion", conclusion(l, lignes));
+        if (l.masques > 0) {
+            tableau = prefixer(
+                    new JSONObject().put("date", lignes.isEmpty() ? "" : date(lignes.get(0).date))
+                            .put("quoi", "… " + l.masques
+                                    + " mouvement(s) plus ancien(s) non affiché(s) : seuls les plus récents le sont")
+                            .put("operateur", "").put("rayon", JSONObject.NULL).put("reserve", JSONObject.NULL)
+                            .put("sorte", "MASQUES"),
+                    tableau);
+        }
+        return new JSONObject().put("lignes", tableau).put("conclusion", conclusion(l, lignes)).put("masques",
+                l.masques);
+    }
+
+    private static JSONArray prefixer(JSONObject premier, JSONArray reste) {
+        JSONArray a = new JSONArray().put(premier);
+        for (int i = 0; i < reste.length(); i++) {
+            a.put(reste.get(i));
+        }
+        return a;
+    }
+
+    private static boolean reservesContient(List<MouvementReserve> reserves, String id) {
+        for (MouvementReserve m : reserves) {
+            if (id.equals(m.id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Les dates sont a la seconde : plusieurs etapes peuvent tomber sur la meme. Dans ce cas, l'ordre suit la
+     * continuite des stocks (une etape vient apres celle qui a laisse le rayon et la reserve qu'elle trouve) ; a
+     * defaut, l'ordre de lecture. Les etapes de secondes differentes ne bougent jamais.
+     */
+    /**
+     * Ordre du groupe ou chaque etape part du stock laisse par la precedente (premiere solution dans l'ordre de
+     * lecture), ou null s'il n'y en a pas. Stock de depart inconnu : la premiere etape est libre.
+     */
+    private static List<Etape> chaine(List<Etape> groupe, Integer rayon, Integer reserve) {
+        List<Etape> chemin = new ArrayList<>();
+        return chercher(groupe, new boolean[groupe.size()], chemin, rayon, reserve) ? chemin : null;
+    }
+
+    private static boolean chercher(List<Etape> groupe, boolean[] pris, List<Etape> chemin, Integer rayon,
+            Integer reserve) {
+        if (chemin.size() == groupe.size()) {
+            return true;
+        }
+        for (int k = 0; k < groupe.size(); k++) {
+            if (pris[k]) {
+                continue;
+            }
+            Etape e = groupe.get(k);
+            boolean suit = (rayon == null || e.rayonAvant == null || e.rayonAvant.equals(rayon))
+                    && (reserve == null || e.reserveAvant == null || e.reserveAvant.equals(reserve));
+            if (!suit) {
+                continue;
+            }
+            pris[k] = true;
+            chemin.add(e);
+            if (chercher(groupe, pris, chemin, e.rayon != null ? e.rayon : rayon,
+                    e.reserve != null ? e.reserve : reserve)) {
+                return true;
+            }
+            chemin.remove(chemin.size() - 1);
+            pris[k] = false;
+        }
+        return false;
+    }
+
+    /**
+     * Volume borne : quand une des deux listes (chronologiques) est tronquee, les deux sont coupees a la meme date (la
+     * plus recente des deux premieres dates affichees), sinon les etapes plus anciennes montreraient une reserve ou un
+     * rayon faux. Retire aussi les etapes a la date de coupure ; rend le nombre d'etapes retirees.
+     */
+    static int coupureCommune(List<MouvementReserve> reserves, boolean reservesTronquees, List<MouvementRayon> rayons,
+            boolean rayonsTronques) {
+        Date coupure = null;
+        if (reservesTronquees && !reserves.isEmpty()) {
+            coupure = reserves.get(0).date;
+        }
+        if (rayonsTronques && !rayons.isEmpty() && (coupure == null || compare(rayons.get(0).date, coupure) > 0)) {
+            coupure = rayons.get(0).date;
+        }
+        if (coupure == null) {
+            return 0;
+        }
+        final Date c = coupure;
+        int avant = reserves.size() + rayons.size();
+        reserves.removeIf(m -> compare(m.date, c) <= 0);
+        rayons.removeIf(m -> compare(m.date, c) <= 0);
+        return avant - reserves.size() - rayons.size();
+    }
+
+    /** Le stock de depart de e est-il exactement celui que laisse une autre etape du groupe ? */
+    private static boolean laisseeParUneAutre(Etape e, List<Etape> groupe) {
+        for (Etape o : groupe) {
+            if (o != e && o.rayonAvant != null && e.rayonAvant != null && e.rayonAvant.equals(o.rayon)
+                    && !e.rayonAvant.equals(o.rayonAvant)
+                    && (e.reserveAvant == null || o.reserve == null || e.reserveAvant.equals(o.reserve))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<Etape> ordonnerMemeSeconde(List<Etape> triees) {
+        List<Etape> out = new ArrayList<>(triees.size());
+        Integer rayon = null;
+        Integer reserve = null;
+        int i = 0;
+        while (i < triees.size()) {
+            int j = i + 1;
+            while (j < triees.size() && compare(triees.get(j).date, triees.get(i).date) == 0) {
+                j++;
+            }
+            List<Etape> groupe = new ArrayList<>(triees.subList(i, j));
+            // d'abord une chaine entiere (recherche avec retour arriere, petits groupes) ; a defaut, pas a pas
+            List<Etape> chaine = groupe.size() > 1 && groupe.size() <= 8 ? chaine(groupe, rayon, reserve) : null;
+            if (chaine != null) {
+                groupe = chaine;
+                for (Etape e : chaine) {
+                    out.add(e);
+                    if (e.rayon != null) {
+                        rayon = e.rayon;
+                    }
+                    if (e.reserve != null) {
+                        reserve = e.reserve;
+                    }
+                }
+                groupe = new ArrayList<>();
+            }
+            while (!groupe.isEmpty()) {
+                Etape choisie = null;
+                if (groupe.size() > 1) {
+                    // 1) celle qui part du stock laisse par l'etape precedente ; 2) a defaut (stock encore inconnu),
+                    // celle dont le stock de depart n'est laisse par aucune autre etape de la meme seconde
+                    for (int passe = 0; passe < 2 && choisie == null; passe++) {
+                        for (Etape e : groupe) {
+                            boolean contrainte = e.rayonAvant != null || e.reserveAvant != null;
+                            boolean ok = passe == 0 ? (rayon != null || reserve != null)
+                                    && (rayon == null || e.rayonAvant == null || e.rayonAvant.equals(rayon))
+                                    && (reserve == null || e.reserveAvant == null || e.reserveAvant.equals(reserve))
+                                    : !laisseeParUneAutre(e, groupe);
+                            if (contrainte && ok) {
+                                choisie = e;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (choisie == null) {
+                    choisie = groupe.get(0);
+                }
+                groupe.remove(choisie);
+                out.add(choisie);
+                if (choisie.rayon != null) {
+                    rayon = choisie.rayon;
+                }
+                if (choisie.reserve != null) {
+                    reserve = choisie.reserve;
+                }
+            }
+            i = j;
+        }
+        return out;
     }
 
     private static final String TRAITEMENT_ECHEC = "ECHEC";

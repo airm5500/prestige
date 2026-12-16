@@ -1000,10 +1000,29 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         d.setDtUPDATED(new Date());
         em.merge(d);
+        enregistrerTentative(user, d, qte);
         return r;
     }
 
     // ------------------------------------------------- plan du 15/12, points 8 et 9 : historique d'une ligne
+
+    /**
+     * Garde la tentative de traitement (meme transaction que le mouvement et la ligne) : le detail de la ligne ne garde
+     * que la derniere, l'historique du bouton « i » les montre toutes. Relue par {@link #historiqueLigne}.
+     */
+    private void enregistrerTentative(TUser user, TSuggestionReserveDetail d, int qte) {
+        em.createNativeQuery(
+                "INSERT INTO t_suggestion_reserve_tentative (lg_TENTATIVE_ID, lg_SUGGESTION_RESERVE_DETAIL_ID,"
+                        + " dt_CREATED, lg_USER_ID, str_ETAT, str_CODE_ECHEC, str_MOTIF, int_QTE_DEMANDEE, int_QTE_DEPLACEE,"
+                        + " lg_MOUVEMENT_ID) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)")
+                .setParameter(1, IdGenerator.getComplexId()).setParameter(2, d.getLgSUGGESTIONRESERVEDETAILID())
+                .setParameter(3, d.getDtUPDATED()).setParameter(4, user != null ? user.getLgUSERID() : null)
+                .setParameter(5, texte(d.getStrETAT())).setParameter(6, d.getStrCODEECHEC())
+                .setParameter(7, d.getStrMOTIFLIGNE()).setParameter(8, qte).setParameter(9, nz(d.getIntQTEDEPLACEE()))
+                .setParameter(10,
+                        TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT()) ? d.getLgMOUVEMENTID() : null)
+                .executeUpdate();
+    }
 
     private static final String MOUVEMENT_RESERVE_SELECT = "SELECT m.lg_MOUVEMENT_ID, m.dt_CREATED, m.str_TYPE,"
             + " m.str_ORIGINE, m.int_QTE, m.int_STOCK_RAYON_AVANT, m.int_STOCK_RAYON_APRES, m.int_STOCK_RESERVE_AVANT,"
@@ -1015,6 +1034,17 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         return new ExplicationSuggestionReserve.MouvementReserve(r[0] == null ? null : String.valueOf(r[0]),
                 (Date) r[1], (String) r[2], (String) r[3], entier(r[4]), entier(r[5]), entier(r[6]), entier(r[7]),
                 entier(r[8]), (String) r[9], (String) r[10]);
+    }
+
+    /** Plan du 15/12 : volume borne de l'historique d'une ligne (bouton « i »). */
+    static final int MAX_MOUVEMENTS_RAYON = 2000;
+    static final int MAX_MOUVEMENTS_RESERVE = 500;
+    static final int MAX_TENTATIVES = 200;
+
+    private int compter(String sql, String familleId, String empl, Date debut) {
+        Object n = em.createNativeQuery(sql).setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut)
+                .getSingleResult();
+        return n instanceof Number ? ((Number) n).intValue() : 0;
     }
 
     private static int entier(Object o) {
@@ -1066,10 +1096,25 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (debut == null) {
             debut = creation;
         }
+        /*
+         * Volume borne : un produit tres vendu depuis longtemps ne charge que ses mouvements les plus recents (les plus
+         * anciens sont comptes et signales en tete du tableau). Lecture par l'index (famille, emplacement, date).
+         */
         List<ExplicationSuggestionReserve.MouvementReserve> reserves = new ArrayList<>();
         @SuppressWarnings("unchecked")
-        List<Object[]> lr = em.createNativeQuery(MOUVEMENT_RESERVE_SELECT + " ORDER BY m.dt_CREATED, m.lg_MOUVEMENT_ID")
+        List<Object[]> lr = em
+                .createNativeQuery(MOUVEMENT_RESERVE_SELECT
+                        + " ORDER BY m.dt_CREATED DESC, m.lg_MOUVEMENT_ID DESC LIMIT " + (MAX_MOUVEMENTS_RESERVE + 1))
                 .setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut).getResultList();
+        int masques = 0;
+        boolean reservesTronquees = lr.size() > MAX_MOUVEMENTS_RESERVE;
+        if (reservesTronquees) {
+            masques += compter("SELECT COUNT(*) FROM t_mouvement_reserve m WHERE m.lg_FAMILLE_ID = ?1"
+                    + " AND m.lg_EMPLACEMENT_ID = ?2 AND m.dt_CREATED >= ?3", familleId, empl, debut)
+                    - MAX_MOUVEMENTS_RESERVE;
+            lr = new ArrayList<>(lr.subList(0, MAX_MOUVEMENTS_RESERVE));
+        }
+        java.util.Collections.reverse(lr);
         for (Object[] r : lr) {
             reserves.add(mouvementReserve(r));
         }
@@ -1078,8 +1123,18 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         List<Object[]> lh = em.createNativeQuery("SELECT h.createdAt, h.typeMvt, t.description, h.qteMvt, h.qteDebut,"
                 + " h.qteFinale, h.pkey, u.str_LOGIN FROM HMvtProduit h LEFT JOIN typemvtproduit t ON t.ID = h.typeMvt"
                 + " LEFT JOIN t_user u ON u.lg_USER_ID = h.lg_USER_ID WHERE h.lg_FAMILLE_ID = ?1"
-                + " AND h.lg_EMPLACEMENT_ID = ?2 AND h.createdAt >= ?3 ORDER BY h.createdAt, h.uuid")
-                .setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut).getResultList();
+                + " AND h.lg_EMPLACEMENT_ID = ?2 AND h.createdAt >= ?3 ORDER BY h.createdAt DESC, h.uuid DESC LIMIT "
+                + (MAX_MOUVEMENTS_RAYON + 1)).setParameter(1, familleId).setParameter(2, empl).setParameter(3, debut)
+                .getResultList();
+        boolean rayonsTronques = lh.size() > MAX_MOUVEMENTS_RAYON;
+        if (rayonsTronques) {
+            masques += compter(
+                    "SELECT COUNT(*) FROM HMvtProduit h WHERE h.lg_FAMILLE_ID = ?1 AND h.lg_EMPLACEMENT_ID = ?2"
+                            + " AND h.createdAt >= ?3",
+                    familleId, empl, debut) - MAX_MOUVEMENTS_RAYON;
+            lh = new ArrayList<>(lh.subList(0, MAX_MOUVEMENTS_RAYON));
+        }
+        java.util.Collections.reverse(lh);
         java.util.Map<String, String> motifs = motifsAjustement(lh);
         List<ExplicationSuggestionReserve.MouvementRayon> rayons = new ArrayList<>();
         for (Object[] r : lh) {
@@ -1087,6 +1142,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             rayons.add(new ExplicationSuggestionReserve.MouvementRayon((Date) r[0], type, (String) r[2], entier(r[3]),
                     entier(r[4]), entier(r[5]), motifs.get(String.valueOf(r[6])), (String) r[7]));
         }
+        // une seule date de debut pour les deux listes quand l'une est tronquee (stocks justes sur chaque ligne)
+        masques += ExplicationSuggestionReserve.coupureCommune(reserves, reservesTronquees, rayons, rayonsTronques);
         ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
         l.categorie = s.getStrCATEGORIE();
         l.reference = s.getStrREF();
@@ -1105,6 +1162,29 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         l.dateTraitement = TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())
                 || TSuggestionReserveDetail.ETAT_ECHEC.equals(d.getStrETAT()) ? d.getDtUPDATED() : null;
         l.traitant = s.getLgUSERTRAITANTID() != null ? s.getLgUSERTRAITANTID().getStrLOGIN() : "";
+        l.masques = masques;
+        // toutes les tentatives de traitement de la ligne (ecrites par enregistrerTentative)
+        @SuppressWarnings("unchecked")
+        List<Object[]> lt = em
+                .createNativeQuery("SELECT t.dt_CREATED, u.str_LOGIN, t.str_ETAT, t.str_CODE_ECHEC, t.str_MOTIF,"
+                        + " t.int_QTE_DEPLACEE, t.lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative t"
+                        + " LEFT JOIN t_user u ON u.lg_USER_ID = t.lg_USER_ID WHERE t.lg_SUGGESTION_RESERVE_DETAIL_ID = ?1"
+                        + " ORDER BY t.dt_CREATED DESC, t.lg_TENTATIVE_ID DESC LIMIT " + (MAX_TENTATIVES + 1))
+                .setParameter(1, detailId).getResultList();
+        // les plus recentes ; les plus anciennes au-dela de la borne sont comptees et signalees
+        if (lt.size() > MAX_TENTATIVES) {
+            Object n = em
+                    .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_tentative"
+                            + " WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = ?1")
+                    .setParameter(1, detailId).getSingleResult();
+            l.masques += (n instanceof Number ? ((Number) n).intValue() : 0) - MAX_TENTATIVES;
+            lt = new ArrayList<>(lt.subList(0, MAX_TENTATIVES));
+        }
+        java.util.Collections.reverse(lt);
+        for (Object[] r : lt) {
+            l.tentatives.add(new ExplicationSuggestionReserve.Tentative((Date) r[0], (String) r[1], (String) r[2],
+                    (String) r[3], (String) r[4], entier(r[5]), (String) r[6]));
+        }
         JSONObject actuel = reserveService.proposition(user, familleId, s.getStrCATEGORIE());
         if (actuel != null) {
             l.rayonActuel = actuel.optInt("int_STOCK_RAYON", 0);
