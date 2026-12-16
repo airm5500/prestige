@@ -468,6 +468,15 @@ public class SalesServiceImpl implements SalesService {
         return o instanceof LocalDateTime ? (LocalDateTime) o : ((java.sql.Timestamp) o).toLocalDateTime();
     }
 
+    /** La vente a cree un ticket monnaie, ou en a utilise un en reglement. */
+    private boolean venteAvecTicketMonnaie(String venteId) {
+        Object n = getEm()
+                .createNativeQuery("SELECT (SELECT COUNT(*) FROM ticket_monnaie WHERE vente_origine_id = ?1)"
+                        + " + (SELECT COUNT(*) FROM ticket_monnaie_mouvement WHERE vente_id = ?1)")
+                .setParameter(1, venteId).getSingleResult();
+        return n instanceof Number && ((Number) n).intValue() > 0;
+    }
+
     /** Motif de refus propre a l'annulation datee, null si la date d'effet est admise. */
     static String refusAnnulationDatee(LocalDate jourVente, LocalDate aujourdhui, int reculMax) {
         if (jourVente == null) {
@@ -540,6 +549,11 @@ public class SalesServiceImpl implements SalesService {
                     : java.time.LocalDateTime.ofInstant(fin.toInstant(), java.time.ZoneId.systemDefault());
             refus = refusAnnulationDatee(finVente == null ? null : finVente.toLocalDate(), LocalDate.now(),
                     reculAnnulationDatee());
+            if (refus == null && venteAvecTicketMonnaie(preenregistrement.getLgPREENREGISTREMENTID())) {
+                // contre-passation du ticket au jour reel par regle (D10) : elle contredirait la date d'effet
+                refus = "Cette vente a un ticket monnaie : l'annulation à la date de la vente est impossible,"
+                        + " utilisez l'annulation habituelle.";
+            }
             if (refus == null) {
                 effet = instantEffetAnnulation(finVente);
             }
@@ -896,6 +910,14 @@ public class SalesServiceImpl implements SalesService {
 
     }
 
+    private MvtTransaction copyTransactionDatee(TUser ooTUser, MvtTransaction cashTransaction, TPreenregistrement newP,
+            TPreenregistrement old, LocalDateTime effet) {
+        cashTransaction.setChecked(Boolean.FALSE);
+        em.merge(cashTransaction);
+        return addTransactionCopy(ooTUser, old.getLgUSERCAISSIERID(), cashTransaction, newP, effet,
+                effet.toLocalDate());
+    }
+
     private void cloneVenteExclus(VenteExclus exclus, TPreenregistrement p, MvtTransaction newTransaction) {
         try {
             int i = -1;
@@ -992,7 +1014,9 @@ public class SalesServiceImpl implements SalesService {
 
             getTransaction(idVente).ifPresent(tr -> {
 
-                MvtTransaction cpyMvt = copyTransaction(ooTUser, tr, newItem, tp);
+                // annulation datee : contre-passation complete du jour de la vente (montantVerse compris, Codex 16/12)
+                MvtTransaction cpyMvt = effet != null ? copyTransactionDatee(ooTUser, tr, newItem, tp, effet)
+                        : copyTransaction(ooTUser, tr, newItem, tp);
                 findByVenteId(tp.getLgPREENREGISTREMENTID()).ifPresent(venteExclus -> {
                     venteExclus.setStatus(Statut.DELETE);
                     this.getEm().merge(venteExclus);

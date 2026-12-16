@@ -85,9 +85,12 @@ function traces(id, a) {
   try {
     ok('Précondition : droit dédié déclaré en base', !!droitId, droitId || 'absent');
     const VC = C.venteComptant(api);
-    const A = await VC.vendre(P1, 3), B = await VC.vendre(P2, 2), Cc = await VC.vendre(P2, 1);
-    venteIds.push(A, B, Cc);
-    versJour(A, J2); versJour(Cc, J10);
+    const A = await VC.vendre(P1, 3), B = await VC.vendre(P2, 2), Cc = await VC.vendre(P2, 1), D = await VC.vendre(P2, 4);
+    venteIds.push(A, B, Cc, D);
+    versJour(A, J2); versJour(Cc, J10); versJour(D, J2);
+    /* D a cree un ticket monnaie intact (pose en base) : sa contre-passation se ferait au jour reel (regle D10) */
+    exec(`INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du, montant_remis, montant_initial, solde, emplacement_id, createur_id, statut)`
+      + ` VALUES ('ZZAUDIT-TM-${Date.now()}', 'ZZTM${String(Date.now()).slice(-8)}', '${D}', 1000, 50, 0, 50, 50, '1', '${ADMIN}', 'EN_COURS')`);
     const prix = (id) => Number(q(`SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`));
     const netA = Number(q(`SELECT montantNet FROM mvttransaction WHERE pkey = '${A}'`));
     ok('Précondition : 3 ventes de montants différents, A à J-2, C à J-10', A && B && Cc && new Set([prix(A), prix(B), prix(Cc)]).size === 3
@@ -151,10 +154,13 @@ function traces(id, a) {
     const [cN, cM, cD, cCr, cChk] = t.caisse.split('|');
     ok('Bilan : un mouvement de caisse, montant -net de A, mvtdate et création à J-2, hors statistiques', cN === '1' && Number(cM) === -netA && cD === iso(J2) && cCr === iso(J2) && cChk === '0', t.caisse + ' / net ' + netA);
     ok('Bilan : mouvement de caisse de A neutralisé (checked 0), comme une annulation du jour', t.caisseVente === '1|0', t.caisseVente);
+    const sommes = q(`SELECT CONCAT(SUM(montant), '|', SUM(montantNet), '|', SUM(montantPaye), '|', SUM(montantRegle), '|', SUM(IFNULL(montantVerse, 0)), '|', SUM(montantRestant), '|', SUM(montantRemise)) FROM mvttransaction WHERE pkey IN ('${A}', '${AA}')`);
+    ok('Caisse : vente + annulation = 0 sur chaque montant (montant, net, payé, réglé, versé, restant, remise)', /^0\|0\|0\|0\|0\|0\|0$/.test(sommes), sommes + ' ; versé de A ' + q(`SELECT IFNULL(montantVerse, 0) FROM mvttransaction WHERE pkey = '${A}'`));
     const [rN, rM, rD] = t.recette.split('|');
     ok('Bilan : une recette, montant opposé à celle de A, datée de J-2', rN === '1' && Number(rM) === -Number(q(`SELECT int_AMOUNT FROM t_recettes WHERE str_REF_FACTURE = '${A}'`)) && rD === iso(J2), t.recette);
     const [gN, , gD] = t.reglement.split('|');
-    ok('Bilan : un règlement d\'annulation daté de J-2', gN === '1' && gD === iso(J2), t.reglement);
+    ok('Bilan : un règlement d\'annulation, montant opposé à celui de A, daté de J-2', gN === '1' && gD === iso(J2)
+      && Number(t.reglement.split('|')[1]) === -Number(q(`SELECT SUM(montant) FROM vente_reglement WHERE vente_id = '${A}'`)), t.reglement);
     ok('Bilan : un mouvement de stock, -3, daté de J-2, emplacement 1', t.stock === `1|-3|${iso(J2)}|1`, t.stock);
     ok('Bilan : aucun instantané d\'« annulation antérieure »', t.instantane === '0', t.instantane);
     ok('Bilan : vente A annulée, date d\'annulation = J-2, hors statistiques', t.venteA === `1|${iso(J2)}|0`, t.venteA);
@@ -180,7 +186,7 @@ function traces(id, a) {
     ok('Écran « Vente terminées » : A affichée annulée, plus d\'icône d\'annulation datée', ecran2 && ecran2.annulee === true && ecran2.icone === false, JSON.stringify(ecran2));
     const liste = await api('GET', `../api/v1/ventestats?query=${encodeURIComponent(refDe(AA))}&dtStart=${iso(J2)}&dtEnd=${iso(J2)}&start=0&limit=20&page=1`);
     const ligne = ((liste.data || liste.liste || [])).find((x) => x.lgPREENREGISTREMENTID === AA);
-    ok('Liste des ventes de J-2 : l\'annulation y figure au jour J-2, montant = base', !ligne || (ligne.dtUPDATED === fr(J2) && Number(ligne.intPRICE) === -prix(A)), ligne ? ligne.dtUPDATED + ' ' + ligne.intPRICE : 'route de liste non lue (' + liste.http + ')');
+    ok('Liste des ventes de J-2 : l\'annulation y figure au jour J-2, montant = base', !!ligne && (ligne.dtUPDATED === fr(J2) && Number(ligne.intPRICE) === -prix(A)), ligne ? ligne.dtUPDATED + ' ' + ligne.intPRICE : 'route de liste non lue (' + liste.http + ')');
     const image = await api('GET', '../api/v1/vente/ticket/vno/' + AA + '/image');
     ok('Ticket de l\'annulation rendu', image.success === true && image.tickets && image.tickets.length > 0, image.msg || image.http);
     const lus = await api('GET', `../api/v1/vente-motifs/annulation-datee/traces?dtStart=${iso(AUJ)}&dtEnd=${iso(AUJ)}`);
@@ -198,6 +204,12 @@ function traces(id, a) {
     ok('Refus : au-delà du recul (7 jours)', r.success === false && /7 jour/.test(r.msg), r.msg);
     r = await refus(Cc, { motifId: '', commentaire: '' });
     ok('Refus : motif absent', r.success === false && !!r.msg, r.msg);
+    const mvtCaisse0 = q(`SELECT COUNT(*) FROM t_mvt_caisse WHERE DATE(dt_CREATED) = CURDATE()`);
+    r = await refus(D);
+    ok('Refus : vente avec ticket monnaie (contre-passation impossible à la date de la vente)', r.success === false && /ticket monnaie/i.test(r.msg || ''), r.msg || JSON.stringify(r).slice(0, 200));
+    ok('Refus ticket monnaie : vente D intacte, ticket intact, aucun mouvement de caisse', annulationDe(D) === ''
+      && q(`SELECT CONCAT(statut, '|', solde) FROM ticket_monnaie WHERE vente_origine_id = '${D}'`) === 'EN_COURS|50'
+      && q(`SELECT COUNT(*) FROM t_mvt_caisse WHERE DATE(dt_CREATED) = CURDATE()`) === mvtCaisse0);
     exec("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = 'KEY_ANNULATION_DATEE_RECUL_J'");
     r = await refus(Cc);
     ok('Refus : recul paramétré à 0', r.success === false && /0 jour/.test(r.msg), r.msg);
@@ -209,6 +221,10 @@ function traces(id, a) {
     await sess.b.close().catch(() => {});
     if (venteIds.length && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_annulation_datee'") === '1') {
       exec(`DELETE FROM t_annulation_datee WHERE vente_id IN ('${venteIds.filter(Boolean).join("','")}')`);
+    }
+    if (venteIds.length) {
+      const ids = `'${venteIds.filter(Boolean).join("','")}'`;
+      exec(`DELETE m FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE t.vente_origine_id IN (${ids}); DELETE FROM ticket_monnaie WHERE vente_origine_id IN (${ids})`);
     }
     if (ajoutes.length) { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${ajoutes.join("','")}')`); }
     C.nettoyer();
