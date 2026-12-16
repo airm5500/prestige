@@ -166,7 +166,11 @@ public class SuggestionRessource {
     @Path("item/add")
     public Response addItem(SuggestionOrderDetailDTO suggestionOrderDetail) throws JSONException {
 
-        this.suggestionService.addItem(suggestionOrderDetail);
+        try {
+            this.suggestionService.addItem(suggestionOrderDetail);
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
         // plan du 08/11 (11.1) : rang du produit dans la liste triee, pour que l'ecran affiche la page qui le contient
         int rang = this.suggestionService.rangDansSuggestion(suggestionOrderDetail.getSuggestionId(),
                 suggestionOrderDetail.getFamilleId());
@@ -178,7 +182,11 @@ public class SuggestionRessource {
     @Path("item/update-seuil")
     public Response updateItemSeuil(SuggestionOrderDetailDTO suggestionOrderDetail) {
 
-        this.suggestionService.updateItemSeuil(suggestionOrderDetail);
+        try {
+            this.suggestionService.updateItemSeuil(suggestionOrderDetail);
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }
 
@@ -191,7 +199,11 @@ public class SuggestionRessource {
         if (refus != null) {
             return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(refus)).build();
         }
-        this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
+        try {
+            this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }
 
@@ -199,7 +211,11 @@ public class SuggestionRessource {
     @Path("item/update-prixachat")
     public Response updateItemQtePrixPaf(SuggestionOrderDetailDTO suggestionOrderDetail) {
 
-        this.suggestionService.updateItemQtePrixPaf(suggestionOrderDetail);
+        try {
+            this.suggestionService.updateItemQtePrixPaf(suggestionOrderDetail);
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }
 
@@ -207,15 +223,27 @@ public class SuggestionRessource {
     @Path("item/update-prixvente")
     public Response updateItemQtePrixVente(SuggestionOrderDetailDTO suggestionOrderDetail) {
 
-        this.suggestionService.updateItemQtePrixVente(suggestionOrderDetail);
+        try {
+            this.suggestionService.updateItemQtePrixVente(suggestionOrderDetail);
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
+    }
+
+    /** Saisie refusee (16/12) : 400 avec le message, rien n'est ecrit. */
+    private static Response refus(rest.service.impl.SaisieSuggestionRefusee e) {
+        return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(e.getMessage())).build();
     }
 
     @POST
     @Path("add")
     public Response create(SuggestionDTO suggestion) {
-
-        return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+        try {
+            return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            return refus(e);
+        }
     }
 
     @GET

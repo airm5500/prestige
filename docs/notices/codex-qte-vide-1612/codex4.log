@@ -1,0 +1,1684 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\qte-vide-1612
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a27fba-722c-7dc0-8bd9-dadeb3fef14c
+--------
+user
+# Quatrieme contre-verification : saisies invalides de la suggestion de commande (lecture seule)
+
+Depot : D:/projet/p3/qte-vide-1612. Relire `git diff HEAD~1..HEAD`. Ne rien modifier, ne lancer aucun test, aucune
+base, ne pas ouvrir D:\CONF.
+
+Defauts prouves par test-suggestion-saisies-invalides-1612.js (11/36 sur l'ancien code, 36/36 apres) :
+- ajout par le champ du haut : quantite vide (500), negative (ligne negative creee ou diminuee), decimale ;
+- PRIX A. FACT et PRIX.VENTE « 1,5 » enregistres 1 ; SEUIL « 1,5 » : fenetre « server-side failure » ;
+- quantite 40 000 x prix 60 000 : montant negatif en base et a l'ecran ;
+- routes item/add, update-seuil, update-prixachat, update-prixvente, update-qte-cmde : valeur vide (500), negative
+  ou montant trop grand acceptes.
+Corrections : SaisieSuggestionRefusee (@ApplicationException rollback), regles statiques dans SuggestionImpl
+(refusQuantiteAjout, refusMontant, refusValeur), 400 dans SuggestionRessource ; ecran : texte saisi lu sur 'input'
+(_brutCellule), refuserCellule (message dans la cellule), ajout refuse dans le champ.
+
+A verifier : justesse, cas oublies (autres appelants de ces methodes, creation de suggestion `create`, montant de vente,
+rollback reel apres persist dans addItem), regression sur la saisie normale, Entree, Tab, clic ailleurs, pagination.
+Pour chaque point : fichier, ligne, prouve ou suppose, test. Reponse en francais.
+codex
+Je vais relire le diff et suivre les appels côté serveur et écran. Je resterai en lecture seule, sans lancer de test ni de base, et sans ouvrir `D:\CONF`.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff HEAD~1..HEAD --stat; git diff HEAD~1..HEAD' in D:\projet\p3\qte-vide-1612
+ succeeded in 849ms:
+ docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_4.md | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+diff --git a/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_4.md b/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_4.md
+new file mode 100644
+index 000000000..35c5fce96
+--- /dev/null
++++ b/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_4.md
+@@ -0,0 +1,18 @@
++# Quatrieme contre-verification : saisies invalides de la suggestion de commande (lecture seule)
++
++Depot : D:/projet/p3/qte-vide-1612. Relire `git diff HEAD~1..HEAD`. Ne rien modifier, ne lancer aucun test, aucune
++base, ne pas ouvrir D:\CONF.
++
++Defauts prouves par test-suggestion-saisies-invalides-1612.js (11/36 sur l'ancien code, 36/36 apres) :
++- ajout par le champ du haut : quantite vide (500), negative (ligne negative creee ou diminuee), decimale ;
++- PRIX A. FACT et PRIX.VENTE « 1,5 » enregistres 1 ; SEUIL « 1,5 » : fenetre « server-side failure » ;
++- quantite 40 000 x prix 60 000 : montant negatif en base et a l'ecran ;
++- routes item/add, update-seuil, update-prixachat, update-prixvente, update-qte-cmde : valeur vide (500), negative
++  ou montant trop grand acceptes.
++Corrections : SaisieSuggestionRefusee (@ApplicationException rollback), regles statiques dans SuggestionImpl
++(refusQuantiteAjout, refusMontant, refusValeur), 400 dans SuggestionRessource ; ecran : texte saisi lu sur 'input'
++(_brutCellule), refuserCellule (message dans la cellule), ajout refuse dans le champ.
++
++A verifier : justesse, cas oublies (autres appelants de ces methodes, creation de suggestion `create`, montant de vente,
++rollback reel apres persist dans addItem), regression sur la saisie normale, Entree, Tab, clic ailleurs, pagination.
++Pour chaque point : fichier, ligne, prouve ou suppose, test. Reponse en francais.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git log -5 --oneline; git diff HEAD --stat; git ls-files '*SuggestionImpl.java' '*SuggestionRessource.java' '*SaisieSuggestion*' '*saisies-invalides*'; git grep -nl _brutCellule -- '*.js'" in D:\projet\p3\qte-vide-1612
+ succeeded in 2997ms:
+dc47bccdd Consignes de la quatrieme contre-verification Codex (saisies invalides)
+e23ce66a3 Suggestion de commande, saisies invalides (points releves par Codex) : ajout avec quantite vide (500), negative (ligne negative) ou decimale refuse dans le champ ; prix et seuil decimaux (1,5 enregistrait 1 ou ouvrait une fenetre) refuses dans la cellule ; montant au-dela de la capacite (40 000 x 60 000 donnait un montant negatif) refuse ; serveur : 400 avec message pour valeur vide, negative ou montant trop grand, rien d'ecrit
+e78e7e3a9 Suggestion de commande, troisieme relecture Codex : texte de la quantite suivi par l'evenement input (collage a la souris compris) au lieu de keyup ; 7,999 colle n'enregistre plus 8, 12 colle apres effacement n'est plus ignore
+4d9c06bf1 Suggestion de commande, seconde relecture Codex : drapeau d'Entree retire si la grille annule la saisie (refus puis Tab ignorait la quantite), decimale arrondie par le champ refusee aussi sur Tab (1,001 enregistrait 1) ; test : produits dans l'ordre de la grille
+dca36f3aa Suggestion de commande, retour Codex : quantite decimale (0,001 supprimait la ligne) refusee, Tab ou clic ailleurs enregistre la quantite au lieu de l'afficher sans l'enregistrer, reouverture de la saisie protegee ; prix d'achat absent : calcul d'origine garde
+src/main/java/rest/EquivalentsDciSuggestionRessource.java
+src/main/java/rest/SuggestionRessource.java
+src/main/java/rest/service/impl/SaisieSuggestionRefusee.java
+src/main/java/rest/service/impl/SuggestionImpl.java
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff HEAD~2..HEAD~1 -U1 -- src/main' in D:\projet\p3\qte-vide-1612
+ succeeded in 389ms:
+diff --git a/src/main/java/rest/SuggestionRessource.java b/src/main/java/rest/SuggestionRessource.java
+index c1e01987e..f55f3468b 100644
+--- a/src/main/java/rest/SuggestionRessource.java
++++ b/src/main/java/rest/SuggestionRessource.java
+@@ -168,3 +168,7 @@ public class SuggestionRessource {
+ 
+-        this.suggestionService.addItem(suggestionOrderDetail);
++        try {
++            this.suggestionService.addItem(suggestionOrderDetail);
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+         // plan du 08/11 (11.1) : rang du produit dans la liste triee, pour que l'ecran affiche la page qui le contient
+@@ -180,3 +184,7 @@ public class SuggestionRessource {
+ 
+-        this.suggestionService.updateItemSeuil(suggestionOrderDetail);
++        try {
++            this.suggestionService.updateItemSeuil(suggestionOrderDetail);
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
+@@ -193,3 +201,7 @@ public class SuggestionRessource {
+         }
+-        this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
++        try {
++            this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
+@@ -201,3 +213,7 @@ public class SuggestionRessource {
+ 
+-        this.suggestionService.updateItemQtePrixPaf(suggestionOrderDetail);
++        try {
++            this.suggestionService.updateItemQtePrixPaf(suggestionOrderDetail);
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
+@@ -209,3 +225,7 @@ public class SuggestionRessource {
+ 
+-        this.suggestionService.updateItemQtePrixVente(suggestionOrderDetail);
++        try {
++            this.suggestionService.updateItemQtePrixVente(suggestionOrderDetail);
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
+@@ -213,2 +233,7 @@ public class SuggestionRessource {
+ 
++    /** Saisie refusee (16/12) : 400 avec le message, rien n'est ecrit. */
++    private static Response refus(rest.service.impl.SaisieSuggestionRefusee e) {
++        return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(e.getMessage())).build();
++    }
++
+     @POST
+diff --git a/src/main/java/rest/service/impl/SaisieSuggestionRefusee.java b/src/main/java/rest/service/impl/SaisieSuggestionRefusee.java
+new file mode 100644
+index 000000000..25f3232d4
+--- /dev/null
++++ b/src/main/java/rest/service/impl/SaisieSuggestionRefusee.java
+@@ -0,0 +1,17 @@
++package rest.service.impl;
++
++import javax.ejb.ApplicationException;
++
++/**
++ * Suggestion de commande, 16/12 : saisie refusee avant toute ecriture (quantite, prix, seuil ou montant hors bornes).
++ * La transaction est annulee ; le message traverse l'EJB sans etre enveloppe et l'ecran le montre dans le champ.
++ */
++@ApplicationException(rollback = true)
++public class SaisieSuggestionRefusee extends RuntimeException {
++
++    private static final long serialVersionUID = 1L;
++
++    public SaisieSuggestionRefusee(String message) {
++        super(message);
++    }
++}
+diff --git a/src/main/java/rest/service/impl/SuggestionImpl.java b/src/main/java/rest/service/impl/SuggestionImpl.java
+index 6b296f0c2..2d85dfcb6 100644
+--- a/src/main/java/rest/service/impl/SuggestionImpl.java
++++ b/src/main/java/rest/service/impl/SuggestionImpl.java
+@@ -1558,3 +1558,4 @@ public class SuggestionImpl implements SuggestionService {
+ 
+-        Objects.requireNonNull(suggestionOrderDetail.getQte(), "La quantité ne doit pas être null");
++        /* 16/12 : une quantite vide donnait une erreur 500, une negative creait ou diminuait la ligne */
++        refuser(refusQuantiteAjout(suggestionOrderDetail.getQte()));
+         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionOrderDetail.getSuggestionId());
+@@ -1565,5 +1566,11 @@ public class SuggestionImpl implements SuggestionService {
+         if (Objects.isNull(suggestionOrderDetails)) {
+-            initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
++            TSuggestionOrderDetails cree = initTSuggestionOrderDetail(order, famille, grossiste,
++                    suggestionOrderDetail.getQte());
++            if (cree != null && cree.getIntPAFDETAIL() != null) {
++                refuser(refusMontant(suggestionOrderDetail.getQte(), cree.getIntPAFDETAIL()));
++            }
+ 
+         } else {
++            long total = (long) suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER();
++            refuser(refusMontant(total, suggestionOrderDetails.getIntPAFDETAIL()));
+             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER());
+@@ -1611,3 +1618,3 @@ public class SuggestionImpl implements SuggestionService {
+     public void updateItemSeuil(SuggestionOrderDetailDTO suggestionOrderDetail) {
+-        Objects.requireNonNull(suggestionOrderDetail.getSeuil(), "Le seuil ne doit pas être null");
++        refuser(refusValeur(suggestionOrderDetail.getSeuil(), "le seuil"));
+         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+@@ -1642,2 +1649,39 @@ public class SuggestionImpl implements SuggestionService {
+ 
++    /** Quantite ajoutee par le champ du haut : un entier d'au moins 1 (16/12). */
++    public static String refusQuantiteAjout(Integer qte) {
++        if (qte == null) {
++            return "Saisissez une quantité.";
++        }
++        if (qte < 1) {
++            return "La quantité doit être d'au moins 1.";
++        }
++        return null;
++    }
++
++    /** Montant d'achat d'une ligne (quantite x prix d'achat) : refuse s'il depasse la capacite de la colonne. */
++    public static String refusMontant(long qte, Integer prixAchat) {
++        long p = prixAchat == null ? 0L : prixAchat;
++        if (qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
++            return "Montant trop élevé (quantité × prix d'achat) : vérifiez la quantité ou le prix.";
++        }
++        return null;
++    }
++
++    /** Seuil ou prix saisi dans la grille : present et jamais negatif. */
++    public static String refusValeur(Integer valeur, String libelle) {
++        if (valeur == null) {
++            return "Saisissez " + libelle + ".";
++        }
++        if (valeur < 0) {
++            return Character.toUpperCase(libelle.charAt(0)) + libelle.substring(1) + " ne peut pas être négatif.";
++        }
++        return null;
++    }
++
++    private static void refuser(String refus) {
++        if (refus != null) {
++            throw new SaisieSuggestionRefusee(refus);
++        }
++    }
++
+     @Override
+@@ -1650,2 +1694,3 @@ public class SuggestionImpl implements SuggestionService {
+         if (Objects.nonNull(suggestionOrderDetails)) {
++            refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
+@@ -1661,5 +1706,8 @@ public class SuggestionImpl implements SuggestionService {
+     public void updateItemQtePrixPaf(SuggestionOrderDetailDTO suggestionOrderDetail) {
+-        Objects.requireNonNull(suggestionOrderDetail.getPrixPaf(), "Le prix achat ne doit pas être null");
++        refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
+         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+         if (Objects.nonNull(suggestionOrderDetails)) {
++            refuser(refusMontant(
++                    suggestionOrderDetails.getIntNUMBER() == null ? 0 : suggestionOrderDetails.getIntNUMBER(),
++                    suggestionOrderDetail.getPrixPaf()));
+             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
+@@ -1674,3 +1722,3 @@ public class SuggestionImpl implements SuggestionService {
+     public void updateItemQtePrixVente(SuggestionOrderDetailDTO suggestionOrderDetail) {
+-        Objects.requireNonNull(suggestionOrderDetail.getPrixVente(), "Le prix de vente ne doit pas être null");
++        refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
+         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+diff --git a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+index c7af9b2d4..65b08e4fe 100644
+--- a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
++++ b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+@@ -372,5 +372,5 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                                     }},
+-                                {text: 'PRIX.VENTE', flex: 1, sortable: true, dataIndex: 'lg_FAMILLE_PRIX_VENTE', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
++                                {text: 'PRIX.VENTE', flex: 1, sortable: true, dataIndex: 'lg_FAMILLE_PRIX_VENTE', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
+                                 {text: 'PRIX A. TARIF', flex: 1, sortable: true, hidden: true, align: 'right', renderer: Me_Window.numberColumnRenderer, dataIndex: 'lg_FAMILLE_PRIX_ACHAT', editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, selectOnFocus: true, regex: /[0-9.]/}},
+-                                {text: 'PRIX A. FACT', flex: 1, sortable: true, dataIndex: 'int_PAF_SUGG', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, regex: /[0-9.]/}},
++                                {text: 'PRIX A. FACT', flex: 1, sortable: true, dataIndex: 'int_PAF_SUGG', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
+                                 {text: 'PRIX TIPS', flex: 1, sortable: true, hidden: true, align: 'right', renderer: Me_Window.numberColumnRenderer, dataIndex: 'int_PRIX_REFERENCE'},
+@@ -395,3 +395,3 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                                     }},
+-                                {text: 'SEUIL', width: 62, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
++                                {text: 'SEUIL', width: 62, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
+                                 /* Colisage (plan d'octobre 1.6) : rappel, informatif ; rien n'est arrondi. */
+@@ -664,2 +664,4 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                 Me_Window._brutQte = undefined;
++            } else {
++                Me_Window._brutCellule = undefined;
+             }
+@@ -702,2 +704,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+ 
++            if (e.field === 'int_SEUIL' || e.field === 'lg_FAMILLE_PRIX_VENTE' || e.field === 'int_PAF_SUGG') {
++                /* 16/12 : « 1,5 » enregistrait 1 (prix) ou ouvrait « server-side failure » (seuil) ; seul un entier,
++                   lu sur le texte saisi, part au serveur ; sinon la cellule revient a sa valeur et dit pourquoi */
++                const brutCellule = Me_Window._brutCellule;
++                Me_Window._brutCellule = undefined;
++                if (brutCellule !== undefined && !/^\d+$/.test(String(brutCellule).trim())) {
++                    e.record.set(e.field, e.originalValue);
++                    e.record.commit();
++                    Me_Window.refuserCellule(e.record, e.field, 'Saisissez un nombre entier');
++                    return;
++                }
++            }
+             if (e.field === 'int_SEUIL') {
+@@ -729,3 +743,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                     failure: function (response, options) {
+-                        Ext.Msg.alert("Message", 'server-side failure with status code ' + response.status);
++                        /* refus du serveur (16/12) : la cellule revient a la base et le message est dans le champ */
++                        var r = Ext.JSON.decode(response.responseText, true);
++                        e.record.reject();
++                        if (response.status === 400 && r && r.msg) {
++                            Me_Window.refuserCellule(e.record, e.field, r.msg);
++                        } else {
++                            Ext.Msg.alert("Message", 'server-side failure with status code ' + response.status);
++                        }
+                     }
+@@ -830,2 +851,20 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+     // Utilise la mise à jour locale (sans reload) pour être rapide 
++    /** 16/12 : cellule refusee rouverte sur la meme ligne, avec le message dans le champ (aucune fenetre). */
++    refuserCellule: function (record, champ, message) {
++        var grid = Ext.getCmp('gridpanelSuggestionID');
++        var plugin = grid && grid.getPlugin('cellplugin');
++        var colonne = grid && grid.down('gridcolumn[dataIndex=' + champ + ']');
++        Ext.defer(function () {
++            if (!grid || grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0 || plugin.activeEditor) {
++                return;
++            }
++            plugin.startEdit(record, colonne);
++            var ed = plugin.getActiveEditor && plugin.getActiveEditor();
++            if (ed && ed.field && plugin.context && plugin.context.record === record) {
++                ed.field.markInvalid(message);
++                ed.field.focus(true);
++            }
++        }, 30);
++    },
++
+     updateQty: function(record, quantity, position, sansNavigation) {
+@@ -867,4 +906,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             },
+-            failure: function() {
++            failure: function(response) {
+                 record.reject();
++                /* 16/12 : montant trop eleve ou quantite refusee : message dans le champ, sans fenetre */
++                var r = response && Ext.JSON.decode(response.responseText, true);
++                if (response && response.status === 400 && r && r.msg) {
++                    Me_Window.refuserCellule(record, 'int_NUMBER', r.msg);
++                    return;
++                }
+                 Ext.MessageBox.alert('Erreur', 'La mise à jour de la quantité a échoué.');
+@@ -1086,5 +1131,15 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                « Veuillez patienter » ni de voile « Chargement » quand tout va bien */
++            /* 16/12 : quantite vide (erreur 500), negative (ligne negative) ou decimale : rien n'est envoye, le champ
++               dit pourquoi et garde le curseur */
++            const champQte = Ext.getCmp('int_QUANTITE');
++            const brutAjout = String(champQte.getRawValue() || '').trim();
++            if (!/^\d+$/.test(brutAjout) || parseInt(brutAjout, 10) < 1) {
++                champQte.markInvalid(brutAjout === '' ? 'Saisissez une quantité'
++                    : (/^-/.test(brutAjout) || brutAjout === '0' ? 'La quantité doit être d\'au moins 1' : 'Saisissez une quantité entière'));
++                champQte.focus(true);
++                return;
++            }
+             const attente = PrestigeAjoutDiscret.attendre([Ext.getCmp('str_NAME'), Ext.getCmp('int_QUANTITE'), Ext.getCmp('gridpanelSuggestionID')]);
+             const data = {
+-                "qte": Ext.getCmp('int_QUANTITE').getValue(),
++                "qte": parseInt(brutAjout, 10),
+                 "familleId": Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(),
+@@ -1146,4 +1201,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                 failure: function (response) {
+-                    Ext.MessageBox.alert('Error Message', response.responseText);
+                     attente.hide();
++                    var r = Ext.JSON.decode(response.responseText, true);
++                    if (response.status === 400 && r && r.msg) {
++                        champQte.markInvalid(r.msg);
++                        champQte.focus(true);
++                        return;
++                    }
++                    Ext.MessageBox.alert('Error Message', response.responseText);
+                 }
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/java/rest/service/impl/SuggestionImpl.java';"'$j='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js';"'$t='"'src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js';function Show-Lines("'$f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i $_"}}};git grep -nE '"'\\.(updateItemSeuil|updateItemQteCmde|updateItemQtePrixPaf|updateItemQtePrixVente|addItem)\\(' -- 'src/main/**/*.java' | Select-String -Pattern 'sugges|updateItem'; Select-String -Path "'$s -Pattern '"'create\\(|initTSuggestionOrderDetail|\\*|Stateless|Transaction|persist\\(' | Where-Object {"'$_.Line -notmatch '"'"'^'"\\s*[/ *]+\\*' }|ForEach-Object {\""'$($_.LineNumber) $($_.Line)"};Show-Lines $j 671 744;Show-Lines $j 870 906;Show-Lines $s 1687 1734' in D:\projet\p3\qte-vide-1612
+ succeeded in 1742ms:
+
+src/main/java/rest/SuggestionRessource.java:170:            this.suggestionService.addItem(suggestionOrderDetail);
+src/main/java/rest/SuggestionRessource.java:186:            
+this.suggestionService.updateItemSeuil(suggestionOrderDetail);
+src/main/java/rest/SuggestionRessource.java:203:            
+this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
+src/main/java/rest/SuggestionRessource.java:215:            
+this.suggestionService.updateItemQtePrixPaf(suggestionOrderDetail);
+src/main/java/rest/SuggestionRessource.java:227:            
+this.suggestionService.updateItemQtePrixVente(suggestionOrderDetail);
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:1341:                    
+suggestionService.updateItemQteCmde(dto);
+10 import dal.*;
+33 import javax.ejb.Stateless;
+34 import javax.ejb.TransactionAttribute;
+35 import javax.ejb.TransactionAttributeType;
+43 import javax.persistence.criteria.*;
+59 import static util.Constant.*;
+67 @Stateless
+71     private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+152                     qteVenteArticle = qteVenteArticle * 2;// a revoir
+178                     qteVenteArticle = qteVenteArticle * oCodeGestion.getIntCOEFFICIENTPONDERATION();// a revoir
+183             seuilMinCalcule = qteVenteJour * result;
+185                 seuilMinCalcule = qteVenteJour * famille.getLgGROSSISTEID().getIntDELAIREAPPROVISIONNEMENT();
+187                     qteReappro = qteVenteJour * result;
+191                             .ceil(qteReappro + ((famille.getLgGROSSISTEID().getIntCOEFSECURITY() * qteReappro) / 100));
+248         em.persist(suggestionOrder);
+291             oTSuggestionOrderDetails.setIntPRICE(qteSuggere * oTSuggestionOrderDetails.getIntPAFDETAIL());
+495     private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+497         return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber,
+501     private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+503         return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber, couples);
+540         em.persist(oTFamilleGrossiste);
+549     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+564         return initTSuggestionOrderDetail(em, suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+567     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+577                         ? familleGrossiste.getIntPAF() * intNumber : famille.getIntPAF() * intNumber);
+586         em.persist(orderDetails);
+608         initTSuggestionOrderDetail(suggestionOrder, oTFamille, oTGrossiste, intNUMBER);
+1155                         initTSuggestionOrderDetail(suggestionOrder, otfamille, grossiste,
+1209                     initTSuggestionOrderDetail(suggestionOrder, famille, grossiste,
+1322             initTSuggestionOrderDetail(reliquat, item.getLgFAMILLEID(), order.getLgGROSSISTEID(), reste);
+1454                 + " (SELECT COUNT(*) FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = s.lg_SUGGESTION_ORDER_ID) AS lignes,"
+1455                 + " (SELECT COALESCE(SUM(d.int_NUMBER * d.int_PAF_DETAIL), 0) FROM t_suggestion_order_details d"
+1518                 initTSuggestionOrderDetail(order, famille, order.getLgGROSSISTEID(), qte);
+1523                 existant.setIntPRICE(existant.getIntNUMBER() * existant.getIntPAFDETAIL());
+1545                 montantVente += ((long) item.getIntPRICEDETAIL() * item.getIntNUMBER());
+1567             TSuggestionOrderDetails cree = initTSuggestionOrderDetail(order, famille, grossiste,
+1578                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1592             Object n = em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d"
+1647         return qte * prixAchat;
+1664         if (qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
+1715                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1733     public SuggestionDTO create(SuggestionDTO suggestion) {
+1738                 .montantVente((long) details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
+1746         return initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
+1984                             .createNativeQuery("SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = ?1")
+2314                         intQTEREASSORT = -1 * intQTEREASSORT;
+2568                         .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d"
+2738                             ligneCible.setIntPRICE(ligneCible.getIntNUMBER() * ligneCible.getIntPAFDETAIL());
+2882         this.em.persist(cloned);
+2986     @TransactionAttribute(TransactionAttributeType.REQUIRED)
+2992     @TransactionAttribute(TransactionAttributeType.REQUIRED)
+671         grilleQte.on('canceledit', function (editor, e) {
+672             if (e.field === 'int_NUMBER' && e.record) {
+673                 delete e.record._qteParEntree;
+674             }
+675         });
+676 
+677         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
+678             const OGrid = Ext.getCmp('gridpanelSuggestionID');
+679             let datas;
+680             let url;
+681             const suggId = e.record.data.lg_SUGGESTION_ORDER_ID;
+682 
+683             if (e.field === 'int_NUMBER') {
+684                 /* Entree est traitee par son propre gestionnaire (envoi ou refus) ; Tab ou clic ailleurs fermaient la
+685                    cellule en affichant une quantite jamais enregistree (retour de Codex du 16/12) */
+686                 const parEntree = e.record._qteParEntree;
+687                 delete e.record._qteParEntree;
+688                 const v = e.value;
+689                 const entier = typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
+690                 const brut = Me_Window._brutQte;
+691                 Me_Window._brutQte = undefined;
+692                 const texteEntier = brut === undefined || /^\d+$/.test(String(brut).trim());
+693                 if (parEntree === 'refus' || !entier || !texteEntier || (!parEntree && v === 0)) {
+694                     /* refusee, ou 0 hors Entree (retrait de ligne reserve a Entree) : la grille revient a la base */
+695                     e.record.set('int_NUMBER', e.originalValue);
+696                     e.record.commit();
+697                     return;
+698                 }
+699                 if (!parEntree && v !== Number(e.originalValue)) {
+700                     Me_Window.updateQty(e.record, v, null, true);
+701                 }
+702                 return;
+703             }
+704 
+705             if (e.field === 'int_SEUIL' || e.field === 'lg_FAMILLE_PRIX_VENTE' || e.field === 'int_PAF_SUGG') {
+706                 /* 16/12 : �� 1,5 �� enregistrait 1 (prix) ou ouvrait �� server-side failure �� (seuil) ; seul un entier,
+707                    lu sur le texte saisi, part au serveur ; sinon la cellule revient a sa valeur et dit pourquoi */
+708                 const brutCellule = Me_Window._brutCellule;
+709                 Me_Window._brutCellule = undefined;
+710                 if (brutCellule !== undefined && !/^\d+$/.test(String(brutCellule).trim())) {
+711                     e.record.set(e.field, e.originalValue);
+712                     e.record.commit();
+713                     Me_Window.refuserCellule(e.record, e.field, 'Saisissez un nombre entier');
+714                     return;
+715                 }
+716             }
+717             if (e.field === 'int_SEUIL') {
+718                 url = '../api/v1/suggestion/item/update-seuil';
+719                 const qtySeuil = Number(e.record.data.int_SEUIL);
+720                 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, seuil: qtySeuil};
+721             } else if (e.field === 'lg_FAMILLE_PRIX_VENTE') {
+722                 url = '../api/v1/suggestion/item/update-prixvente';
+723                 const prixVente = Number(e.record.data.lg_FAMILLE_PRIX_VENTE);
+724                 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, prixVente: prixVente};
+725             } else if (e.field === 'int_PAF_SUGG') {
+726                 url = '../api/v1/suggestion/item/update-prixachat';
+727                 const prixPaf = Number(e.record.data.int_PAF_SUGG);
+728                 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, prixPaf: prixPaf};
+729             } else {
+730                 datas = null;
+731                 url = null;
+732             }
+733 
+734             if (datas !== null && url !== null) {
+735                 Ext.Ajax.request({
+736                     method: 'POST', url: url,
+737                     headers: {'Content-Type': 'application/json'},
+738                     params: Ext.JSON.encode(datas),
+739                     success: function (response, options) {
+740                         e.record.commit();
+741                         Me_Window.getSuggestionAmount(suggId);
+742                     },
+743                     failure: function (response, options) {
+744                         /* refus du serveur (16/12) : la cellule revient a la base et le message est dans le champ */
+870     updateQty: function(record, quantity, position, sansNavigation) {
+871         const grid = Ext.getCmp('gridpanelSuggestionID');
+872         
+873         Ext.Ajax.request({
+874             method: 'POST',
+875             url: '../api/v1/suggestion/item/update-qte-cmde',
+876             headers: {'Content-Type': 'application/json'},
+877             params: Ext.JSON.encode({
+878                 itemId: record.get('lg_SUGGESTION_ORDER_DETAILS_ID'),
+879                 qte: quantity
+880             }),
+881             success: function(response) {
+882                 record.set('int_NUMBER', quantity);
+883                 record.commit();
+884 
+885                 if (sansNavigation) {
+886                     /* Tab ou clic ailleurs : montants mis a jour, le curseur reste ou l'utilisateur l'a mis */
+887                     Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'));
+888                     return;
+889                 }
+890                 
+891                 Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'), function() {
+892                     const store = grid.getStore();
+893                     const pagingToolbar = grid.down('pagingtoolbar');
+894                     const pageData = pagingToolbar.getPageData();
+895                     const isLastOnPage = (position.row === store.getCount() - 1);
+896                     const isLastPage = (pageData.currentPage >= pageData.pageCount);
+897 
+898                     if (isLastOnPage && isLastPage) {
+899                         Me_Window.cloturerPuisProposerCsv();
+900                     } else if (isLastOnPage) {
+901                         pagingToolbar.moveNext();
+902                     } else {
+903                         Me_Window.focusCell(grid, position.row + 1);
+904                     }
+905                 });
+906             },
+1687     @Override
+1688     public void updateItemQteCmde(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1689         String refus = refusQuantiteCommande(suggestionOrderDetail.getQte());
+1690         if (refus != null) {
+1691             throw new IllegalArgumentException(refus);
+1692         }
+1693         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+1694         if (Objects.nonNull(suggestionOrderDetails)) {
+1695             refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+1696             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
+1697             suggestionOrderDetails.setIntPRICE(
+1698                     montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+1699             suggestionOrderDetails.setDtUPDATED(new Date());
+1700             getEmg().merge(suggestionOrderDetails);
+1701         }
+1702 
+1703     }
+1704 
+1705     @Override
+1706     public void updateItemQtePrixPaf(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1707         refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
+1708         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+1709         if (Objects.nonNull(suggestionOrderDetails)) {
+1710             refuser(refusMontant(
+1711                     suggestionOrderDetails.getIntNUMBER() == null ? 0 : suggestionOrderDetails.getIntNUMBER(),
+1712                     suggestionOrderDetail.getPrixPaf()));
+1713             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
+1714             suggestionOrderDetails
+1715                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1716             suggestionOrderDetails.setDtUPDATED(new Date());
+1717             getEmg().merge(suggestionOrderDetails);
+1718         }
+1719     }
+1720 
+1721     @Override
+1722     public void updateItemQtePrixVente(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1723         refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
+1724         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+1725         if (Objects.nonNull(suggestionOrderDetails)) {
+1726             suggestionOrderDetails.setIntPRICEDETAIL(suggestionOrderDetail.getPrixVente());
+1727             suggestionOrderDetails.setDtUPDATED(new Date());
+1728             getEmg().merge(suggestionOrderDetails);
+1729         }
+1730     }
+1731 
+1732     @Override
+1733     public SuggestionDTO create(SuggestionDTO suggestion) {
+1734         TGrossiste grossiste = this.getEmg().find(TGrossiste.class, suggestion.getGrossisteId());
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/java/rest/service/impl/SuggestionImpl.java';"'$j='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js';"'$t='"'src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js';function Show-Lines("'$f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i $_"}}};Show-Lines $s 549 589;Show-Lines $s 1536 1558;Show-Lines $s 1733 1747;Show-Lines src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java 1314 1360;function Scan-File($f,$p){Select-String -Path $f -Pattern $p|ForEach-Object {"$($_.LineNumber) $($_.Line)"}};Scan-File src/main/java/rest/SuggestionRessource.java '"'create|refus|@Stateless';Scan-File "'$j '"'int_QUANTITE|create|montantVente|_qteParEntree|loadPage';Scan-File "'$t '"'400|Tab|Enter|60000|40000|page|clic|base';git grep -n 'transaction-type' -- '*persistence.xml';git ls-files '*Suggestion*DTO.java' | Select-String 'OrderDetail|SuggestionDTO'" in D:\projet\p3\qte-vide-1612
+ succeeded in 1222ms:
+549     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+550             TFamille famille, TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
+551         TFamilleGrossiste familleGrossiste = null;
+552         if (couples != null) {
+553             List<TFamilleGrossiste> actifs = couples.getOrDefault(famille.getLgFAMILLEID(), Collections.emptyList())
+554                     .stream().filter(c -> STATUT_ENABLE.equals(c.getStrSTATUT())).collect(Collectors.toList());
+555             if (actifs.size() == 1) {
+556                 familleGrossiste = actifs.get(0);
+557             } else if (actifs.isEmpty()) {
+558                 familleGrossiste = creerFamilleGrossiste(em, famille, grossiste);
+559             }
+560         }
+561         if (familleGrossiste == null) {
+562             familleGrossiste = findOrCreateFamilleGrossiste(em, famille, grossiste);
+563         }
+564         return initTSuggestionOrderDetail(em, suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+565     }
+566 
+567     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+568             TFamille famille, TGrossiste grossiste, int intNumber, TFamilleGrossiste familleGrossiste) {
+569         TSuggestionOrderDetails orderDetails = new TSuggestionOrderDetails();
+570         orderDetails.setLgSUGGESTIONORDERDETAILSID(UUID.randomUUID().toString());
+571         orderDetails.setLgSUGGESTIONORDERID(suggestionOrder);
+572         orderDetails.setLgFAMILLEID(famille);
+573         orderDetails.setLgGROSSISTEID(grossiste);
+574         orderDetails.setIntNUMBER(intNumber);
+575         orderDetails.setIntPRICE(
+576                 (familleGrossiste != null && familleGrossiste.getIntPAF() != null && familleGrossiste.getIntPAF() != 0)
+577                         ? familleGrossiste.getIntPAF() * intNumber : famille.getIntPAF() * intNumber);
+578         orderDetails.setIntPAFDETAIL(
+579                 (familleGrossiste != null && familleGrossiste.getIntPAF() != null && familleGrossiste.getIntPAF() != 0)
+580                         ? familleGrossiste.getIntPAF() : famille.getIntPAF());
+581         orderDetails.setIntPRICEDETAIL((familleGrossiste != null && familleGrossiste.getIntPRICE() != null
+582                 && familleGrossiste.getIntPRICE() != 0) ? familleGrossiste.getIntPRICE() : famille.getIntPRICE());
+583         orderDetails.setStrSTATUT(STATUT_IS_PROGRESS);
+584         orderDetails.setDtCREATED(new Date());
+585         orderDetails.setDtUPDATED(orderDetails.getDtCREATED());
+586         em.persist(orderDetails);
+587         return orderDetails;
+588 
+589     }
+1536     @Override
+1537     public SuggestionDTO getSuggestionAmount(String suggestionId) {
+1538         long montantAchat = 0;
+1539         long montantVente = 0;
+1540         try {
+1541             TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
+1542 
+1543             for (TSuggestionOrderDetails item : order.getTSuggestionOrderDetailsCollection()) {
+1544                 montantAchat += item.getIntPRICE();
+1545                 montantVente += ((long) item.getIntPRICEDETAIL() * item.getIntNUMBER());
+1546             }
+1547 
+1548         } catch (Exception e) {
+1549             LOG.log(Level.SEVERE, null, e);
+1550 
+1551         }
+1552         return SuggestionDTO.builder().montantAchat(montantAchat).montantVente(montantVente).build();
+1553 
+1554     }
+1555 
+1556     @Override
+1557     public void addItem(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1558 
+1733     public SuggestionDTO create(SuggestionDTO suggestion) {
+1734         TGrossiste grossiste = this.getEmg().find(TGrossiste.class, suggestion.getGrossisteId());
+1735         TSuggestionOrder suggestionOrder = createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+1736         TSuggestionOrderDetails details = addItem(suggestion.getItem(), suggestionOrder);
+1737         return SuggestionDTO.builder().montantAchat(details.getIntPRICE())
+1738                 .montantVente((long) details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
+1739     }
+1740 
+1741     private TSuggestionOrderDetails addItem(SuggestionOrderDetailDTO suggestionOrderDetail, TSuggestionOrder order) {
+1742         Objects.requireNonNull(suggestionOrderDetail.getQte(), "La quantitǸ ne doit pas Ǧtre null");
+1743         TGrossiste grossiste = order.getLgGROSSISTEID();
+1744         TFamille famille = getEmg().find(TFamille.class, suggestionOrderDetail.getFamilleId());
+1745 
+1746         return initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
+1747 
+1314                 inchangees++;
+1315                 continue;
+1316             }
+1317             if (q == 0 || doublon) {
+1318                 /*
+1319                  * recommande a 0 : la ligne n'a pas lieu d'etre ; doublon du meme produit : une seule ligne garde la
+1320                  * quantite
+1321                  */
+1322                 if (commande) {
+1323                     em.remove(em.find(dal.TOrderDetail.class, itemId));
+1324                 } else {
+1325                     suggestionService.removeItem(itemId, user == null ? null : user.getLgUSERID());
+1326                 }
+1327                 supprimees++;
+1328             } else if (entier(it[2]) != q) {
+1329                 if (commande) {
+1330                     dal.TOrderDetail d = em.find(dal.TOrderDetail.class, itemId);
+1331                     d.setIntNUMBER(q);
+1332                     d.setIntQTEREPGROSSISTE(q);
+1333                     d.setIntQTEMANQUANT(q);
+1334                     d.setIntPRICE(q * (d.getIntPAFDETAIL() == null ? 0 : d.getIntPAFDETAIL()));
+1335                     d.setDtUPDATED(new java.util.Date());
+1336                     em.merge(d);
+1337                 } else {
+1338                     rest.service.dto.SuggestionOrderDetailDTO dto = new rest.service.dto.SuggestionOrderDetailDTO();
+1339                     dto.setItemId(itemId);
+1340                     dto.setQte(q);
+1341                     suggestionService.updateItemQteCmde(dto);
+1342                 }
+1343                 modifiees++;
+1344             } else {
+1345                 inchangees++;
+1346             }
+1347         }
+1348         if (commande) {
+1349             dal.TOrder o = em.find(dal.TOrder.class, id);
+1350             o.setDtUPDATED(new java.util.Date());
+1351             em.merge(o);
+1352         } else {
+1353             em.createNativeQuery("UPDATE t_suggestion_order SET dt_UPDATED = NOW() WHERE lg_SUGGESTION_ORDER_ID = ?1")
+1354                     .setParameter(1, id).executeUpdate();
+1355         }
+1356         return new JSONObject().put("success", true).put("modifiees", modifiees).put("supprimees", supprimees)
+1357                 .put("inchangees", inchangees);
+1358     }
+1359 }
+104                     .createQuery("SELECT o.lgGROSSISTEID.strLIBELLE FROM TSuggestionOrder o"
+171         } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+172             return refus(e);
+187         } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+188             return refus(e);
+196         /* plaque, 15/12 : une quantite vide donnait une erreur 500 ; refus explicite, rien n'est ecrit */
+197         String refus = rest.service.impl.SuggestionImpl
+198                 .refusQuantiteCommande(suggestionOrderDetail == null ? null : suggestionOrderDetail.getQte());
+199         if (refus != null) {
+200             return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(refus)).build();
+204         } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+205             return refus(e);
+216         } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+217             return refus(e);
+228         } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+229             return refus(e);
+234     /** Saisie refusee (16/12) : 400 avec le message, rien n'est ecrit. */
+235     private static Response refus(rest.service.impl.SaisieSuggestionRefusee e) {
+241     public Response create(SuggestionDTO suggestion) {
+243         return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+355     @Path("create-manuelle")
+356     public Response createManuelle(@QueryParam(value = "grossisteId") String grossisteId) {
+357         return Response.ok().entity(this.suggestionService.createSuggestionManuelle(grossisteId).toString()).build();
+376      * plutot qu'un refus muet.
+383      * @Consumes("application/json") au niveau du type, et un POST sans corps JSON se ferait refuser en 415 - l'appelant
+73         myAppController = Ext.create('testextjs.controller.App', {});
+74         LaborexWorkFlow = Ext.create('testextjs.controller.LaborexWorkFlow', {});
+80         const store = Ext.create('testextjs.store.SearchStore', {
+250                                         Ext.getCmp('int_QUANTITE').focus(true, 100, function () {
+251                                             Ext.getCmp('int_QUANTITE').selectText(0, 1);
+263                                 fieldLabel: 'Quantit&eacute;', emptyText: 'Quantite', name: 'int_QUANTITE',
+264                                 id: 'int_QUANTITE', xtype: 'numberfield', margin: '0 15 0 10',
+454                                                     record._qteParEntree = value === null ? 'refus' : 'envoi';
+673                 delete e.record._qteParEntree;
+686                 const parEntree = e.record._qteParEntree;
+687                 delete e.record._qteParEntree;
+996         Ext.create('testextjs.view.sm_user.suggerercde.EquivalentsDciFenetre', {
+1020         Ext.create('testextjs.view.sm_user.suggerercde.ProduitsRetiresFenetre', {
+1076                 url: url_services_transaction_suggerercde + 'create',
+1082                     int_NUMBER: Ext.getCmp('int_QUANTITE').getValue()
+1134             const champQte = Ext.getCmp('int_QUANTITE');
+1142             const attente = PrestigeAjoutDiscret.attendre([Ext.getCmp('str_NAME'), Ext.getCmp('int_QUANTITE'), Ext.getCmp('gridpanelSuggestionID')]);
+1187                     store.loadPage(page, {
+1197                     Ext.getCmp('int_QUANTITE').setValue(1);
+1218             int_montant_vente = Ext.util.Format.number(data.montantVente, '0,000.');
+1380                     var form = Ext.create('Ext.window.Window', {
+1490         s.loadPage(s.currentPage || 1);
+1542         const fenetre = Ext.create('Ext.window.Window', {
+13  *   B.  PRIX A. FACT de L1 : � 1,5 � puis Tab : rien n'est enregistr�, aucune fen�tre ;
+14  *   C.  PRIX.VENTE de L1 : � 1,5 � puis Tab : idem ;
+15  *   D.  SEUIL de L1 : � 1,5 � puis Tab : le seuil du produit ne change pas ;
+17  *       champ, jamais un montant n�gatif ou faux en base ni � l'�cran.
+18  * Rapprochement : montant de chaque ligne = quantit� x prix d'achat ; montants affich�s = sommes en base.
+28 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+29 const BASE = ENV_E2E.BASE;
+30 const URL = process.env.BASE || 'http://localhost:8080/prestige';
+31 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN'], { input: s, encoding: 'utf8' }).trim();
+63     + ` ('${M}L2', '${S}', '${G}', '${P2.id}', 5, 300000, 70000, 60000, NOW(), NOW(), 'is_Process', 0);`);
+69     const p = await ctx.newPage();
+71     p.on('pageerror', (e) => err.push(e.message));
+81       Ext.getCmp('rechecher').setValue(r); g.onRechClick(); }, S);
+83     await p.evaluate((r) => { const g = Ext.ComponentQuery.query('i_sugg_manager')[0]; g.onManageDetailsClick(g, g.getStore().findExact('str_REF', r)); }, S);
+84     await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && g.getStore().isLoading() === false && g.getStore().getCount() > 0; }, null, { timeout: 60000 });
+98       await p.mouse.click(bt[0], bt[1]);
+99       await p.waitForTimeout(400);
+101         await p.mouse.click(bt[0], bt[1]);
+107       await p.keyboard.press('Enter');
+113       await p.keyboard.press('Enter');
+120     /* cellule de la grille : ouverture de l'edition, texte tape, Tab */
+129       await p.keyboard.press('Tab');
+134       await p.waitForTimeout(400);
+154     /* B, C, D : prix et seuil decimaux, sortie par Tab */
+158     ok('B. PRIX A. FACT � 1,5 � puis Tab : prix d\'achat et montant inchang�s en base', l1.paf === 100 && l1.prix === 200, JSON.stringify({ avant: l1Avant, apres: l1, r }));
+162     ok('C. PRIX.VENTE � 1,5 � puis Tab : prix de vente inchang� en base', l1.pv === 150, JSON.stringify({ apres: l1, r }));
+165     ok('D. SEUIL � 1,5 � puis Tab : seuil du produit inchang�', seuilDe(P1.id) === P1.seuil, JSON.stringify({ avant: P1.seuil, apres: seuilDe(P1.id), r }));
+173     await p.keyboard.type('40000', { delay: 60 });
+175     await p.keyboard.press('Enter');
+180     ok('E. Quantit� 40 000 sur un produit � 60 000 : jamais de montant n�gatif ou faux en base',
+187     /* F : garde du serveur pour tout autre appelant (valeur vide, negative, montant trop grand) : 400, rien d'ecrit */
+198       ['update-qte-cmde', { itemId: M + 'L2', qte: 40000 }],
+202       ok(`F. ${route} ${JSON.stringify(corps).replace(/"itemId":"[^"]*",?|"familleId":"[^"]*",?|"suggestionId":"[^"]*",?/g, '')} : refus 400 avec message`, rF.statut === 400 && /msg/.test(rF.texte), JSON.stringify(rF));
+213     ok('Rapprochement : montants affich�s = sommes en base', montant(aE) === aB && montant(vE) === vB, JSON.stringify({ ecran: [aE, vE], base: [aB, vB] }));
+src/main/resources/META-INF/persistence.xml:3:    <persistence-unit name="DALPU" transaction-type="RESOURCE_LOCAL">
+src/main/resources/META-INF/persistence.xml:9:    <persistence-unit name="JTA_UNIT" transaction-type="JTA">
+src/test/resources/persistence.xml:3:  <persistence-unit name="DALPU" transaction-type="RESOURCE_LOCAL">
+
+src/main/java/commonTasks/dto/LignesSuggestionDTO.java
+src/main/java/rest/service/dto/SuggestionDTO.java
+src/main/java/rest/service/dto/SuggestionOrderDetailDTO.java
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/java/rest/service/impl/SuggestionImpl.java';"'$j='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js';"'$t='"'src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js';function Show-Lines("'$f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i $_"}}};Show-Lines $j 263 289;Show-Lines $j 1065 1084;Show-Lines $j 1120 1131;Show-Lines $s 1492 1527;Show-Lines $s 1628 1649;Show-Lines $t 187 205;git grep -nE '"'PersistenceContext|EntityManager getEmg|return (this\\.)?em;|montantVente|Integer (qte|prix|seuil)' -- "'$s '"'src/main/java/rest/service/dto/Suggestion*.java' | Select-String -NotMatch 'SELECT';git grep -n 'updateItemQteCmde|recalcu' -E -- src/main/java/rest/PrevisionCommandeRessource.java" in D:\projet\p3\qte-vide-1612
+ exited 1 in 1408ms:
+263                                 fieldLabel: 'Quantit&eacute;', emptyText: 'Quantite', name: 'int_QUANTITE',
+264                                 id: 'int_QUANTITE', xtype: 'numberfield', margin: '0 15 0 10',
+265                                 minValue: 1, width: 400, value: 1, allowBlank: false,
+266                                 enableKeyEvents: true, regex: /[0-9.]/,
+267                                 listeners: {
+268                                     specialKey: function (field, e) {
+269                                         if (e.getKey() === e.ENTER) {
+270                                             if (Ext.getCmp('str_NAME').getValue() !== "") {
+271                                                 Me_Window.onEdit();
+272                                             } else {
+273                                                 Ext.MessageBox.alert('Error Message', 'Verifiez votre selection svp');
+274                                             }
+275                                         }
+276                                     }
+277                                 }
+278                             },
+279                             {text: 'Ajouter', id: 'btn_add', margins: '0 0 0 6', hidden: true, xtype: 'button', handler: this.onbtnadd, disabled: true},
+280                             {text: 'Voir infos produit', id: 'btn_detail',cls: 'btn-primary', margins: '0 0 0 6', xtype: 'button', handler: this.onbtndetail, disabled: true}
+281                         ]
+282                     }
+283                 ]
+284             },
+285                 {
+286                     xtype: 'fieldset',
+287                     title: 'Liste des produits de la suggestion',
+288                     cls: 'dg-card',
+289                     // seul cadre a recevoir la place restante ; minHeight garde les 370 px
+1065         if (orderIdRef === "" || orderIdRef === undefined) {
+1066             orderIdRef = null;
+1067         }
+1068 
+1069         if (Ext.getCmp('lg_GROSSISTE_ID').getValue() === null) {
+1070             Ext.MessageBox.alert('Error Message', 'Renseignez le Grossiste ', function () {
+1071                 Ext.getCmp('lg_GROSSISTE_ID').focus();
+1072             });
+1073         } else {
+1074             testextjs.app.getController('App').ShowWaitingProcess();
+1075             Ext.Ajax.request({
+1076                 url: url_services_transaction_suggerercde + 'create',
+1077                 params: {
+1078                     lg_FAMILLE_ID: Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(),
+1079                     lg_SUGGESTION_ORDER_ID: orderIdRef,
+1080                     lg_SUGGESTION_ORDER_DETAILS_ID: null,
+1081                     lg_GROSSISTE_ID: Ext.getCmp('lg_GROSSISTE_ID').getValue(),
+1082                     int_NUMBER: Ext.getCmp('int_QUANTITE').getValue()
+1083                 },
+1084                 success: function (response) {
+1120     onEdit: function () {
+1121         const me = this;
+1122         // On s'assure de prendre l'ID le plus �� jour
+1123         const suggestionId = orderIdRef || me.getNameintern(); 
+1124 
+1125         if (Ext.getCmp('lg_GROSSISTE_ID').getValue() === null) {
+1126             Ext.MessageBox.alert('Error Message', 'Renseignez le Grossiste ', function () {
+1127                 Ext.getCmp('lg_GROSSISTE_ID').focus();
+1128             });
+1129         } else {
+1130             /* retour du 06/12 : meme effet qu'a la vente (VENTE_EFFET_CHARGEMENT) : hors �� actuel ��, pas de boite
+1131                �� Veuillez patienter �� ni de voile �� Chargement �� quand tout va bien */
+1492         if (order == null) {
+1493             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+1494         }
+1495         if (estCommandee(order)) {
+1496             return new JSONObject().put("success", false).put("msg", "La suggestion est dǸj�� commandǸe");
+1497         }
+1498         if (quantites == null || quantites.isEmpty()) {
+1499             return new JSONObject().put("success", false).put("msg", "Aucun produit choisi");
+1500         }
+1501         int ajoutes = 0, completes = 0;
+1502         for (Map.Entry<String, Integer> e : quantites.entrySet()) {
+1503             List<Object[]> r = getEmg()
+1504                     .createNativeQuery("SELECT lg_FAMILLE_ID, int_NUMBER FROM t_suggestion_ligne_retiree"
+1505                             + " WHERE lg_ID = :id AND lg_SUGGESTION_ORDER_ID = :s AND dt_RAMENE IS NULL")
+1506                     .setParameter("id", e.getKey()).setParameter("s", suggestionId).getResultList();
+1507             if (r.isEmpty()) {
+1508                 return new JSONObject().put("success", false).put("msg",
+1509                         "Un produit n'est plus dans la liste des produits retirǸs : rouvrez la liste");
+1510             }
+1511             int qte = e.getValue() != null && e.getValue() > 0 ? e.getValue() : nombre(r.get(0)[1]);
+1512             if (qte <= 0) {
+1513                 return new JSONObject().put("success", false).put("msg", "La quantitǸ doit Ǧtre positive");
+1514             }
+1515             TFamille famille = getEmg().find(TFamille.class, (String) r.get(0)[0]);
+1516             TSuggestionOrderDetails existant = isProductExist(famille.getLgFAMILLEID(), suggestionId);
+1517             if (existant == null) {
+1518                 initTSuggestionOrderDetail(order, famille, order.getLgGROSSISTEID(), qte);
+1519                 ajoutes++;
+1520             } else {
+1521                 /* Deja present : la quantite s'ajoute, pas de doublon. */
+1522                 existant.setIntNUMBER(existant.getIntNUMBER() + qte);
+1523                 existant.setIntPRICE(existant.getIntNUMBER() * existant.getIntPAFDETAIL());
+1524                 existant.setDtUPDATED(new Date());
+1525                 getEmg().merge(existant);
+1526                 completes++;
+1527             }
+1628     }
+1629 
+1630     /**
+1631      * Quantite commandee d'une ligne de suggestion : refusee si absente ou negative (0 reste permis).
+1632      *
+1633      * @return le message de refus, ou null si la quantite est acceptable
+1634      */
+1635     public static String refusQuantiteCommande(Integer qte) {
+1636         if (qte == null) {
+1637             return "Saisissez une quantitǸ (0 pour retirer la ligne).";
+1638         }
+1639         if (qte < 0) {
+1640             return "La quantitǸ ne peut pas Ǧtre nǸgative.";
+1641         }
+1642         return null;
+1643     }
+1644 
+1645     /** Montant d'achat d'une ligne : quantite x prix d'achat (calcul inchange). */
+1646     public static int montantAchatLigne(int qte, int prixAchat) {
+1647         return qte * prixAchat;
+1648     }
+1649 
+187     /* F : garde du serveur pour tout autre appelant (valeur vide, negative, montant trop grand) : 400, rien d'ecrit */
+188     const appel = (route, corps) => p.evaluate(async ([r, c]) => { const x = await fetch('../api/v1/suggestion/item/' + r, { method: 'POST',
+189       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }); return { statut: x.status, texte: (await x.text()).slice(0, 200) }; }, [route, corps]);
+190     const avantF = lignes(); const seuilAvantF = seuilDe(P1.id);
+191     const cas = [
+192       ['update-seuil', { itemId: M + 'L1', seuil: null }], ['update-seuil', { itemId: M + 'L1', seuil: -4 }],
+193       ['update-prixachat', { itemId: M + 'L1', prixPaf: null }], ['update-prixachat', { itemId: M + 'L1', prixPaf: -100 }],
+194       ['update-prixachat', { itemId: M + 'L2', prixPaf: 900000000 }],
+195       ['update-prixvente', { itemId: M + 'L1', prixVente: null }], ['update-prixvente', { itemId: M + 'L1', prixVente: -150 }],
+196       ['add', { qte: null, familleId: P1.id, suggestionId: S }], ['add', { qte: 0, familleId: P1.id, suggestionId: S }],
+197       ['add', { qte: -1, familleId: P1.id, suggestionId: S }], ['add', { qte: 2000000000, familleId: P1.id, suggestionId: S }],
+198       ['update-qte-cmde', { itemId: M + 'L2', qte: 40000 }],
+199     ];
+200     for (const [route, corps] of cas) {
+201       const rF = await appel(route, corps);
+202       ok(`F. ${route} ${JSON.stringify(corps).replace(/"itemId":"[^"]*",?|"familleId":"[^"]*",?|"suggestionId":"[^"]*",?/g, '')} : refus 400 avec message`, rF.statut === 400 && /msg/.test(rF.texte), JSON.stringify(rF));
+203     }
+204     ok('F. Rien n\'a ǸtǸ Ǹcrit (lignes et seuil identiques)', lignes() === avantF && seuilDe(P1.id) === seuilAvantF, JSON.stringify({ avant: avantF, apres: lignes() }));
+205     const rT = await appel('update-prixvente', { itemId: M + 'L1', prixVente: 150 });
+
+src/main/java/rest/service/dto/SuggestionDTO.java:22:    private long montantVente;
+src/main/java/rest/service/dto/SuggestionOrderDetailDTO.java:24:    private Integer qte;
+src/main/java/rest/service/dto/SuggestionOrderDetailDTO.java:26:    private Integer seuil;
+src/main/java/rest/service/dto/SuggestionOrderDetailDTO.java:27:    private Integer prixPaf;
+src/main/java/rest/service/dto/SuggestionOrderDetailDTO.java:28:    private Integer prixVente;
+src/main/java/rest/service/dto/SuggestionsDTO.java:15:    private int montantVente;
+src/main/java/rest/service/dto/SuggestionsDTO.java:52:        return montantVente;
+src/main/java/rest/service/dto/SuggestionsDTO.java:66:    public SuggestionsDTO setMontantVente(int montantVente) {
+src/main/java/rest/service/dto/SuggestionsDTO.java:67:        this.montantVente = montantVente;
+src/main/java/rest/service/dto/SuggestionsDTO.java:164:    public SuggestionsDTO(TSuggestionOrder suggestionOrder, 
+String items, int montantAchat, int montantVente,
+src/main/java/rest/service/dto/SuggestionsDTO.java:168:        this.montantVente = montantVente;
+src/main/java/rest/service/impl/SuggestionImpl.java:39:import javax.persistence.PersistenceContext;
+src/main/java/rest/service/impl/SuggestionImpl.java:73:    @PersistenceContext(unitName = "JTA_UNIT")
+src/main/java/rest/service/impl/SuggestionImpl.java:84:    public EntityManager getEmg() {
+src/main/java/rest/service/impl/SuggestionImpl.java:85:        return em;
+src/main/java/rest/service/impl/SuggestionImpl.java:94:        Integer qteReappro = 0;
+src/main/java/rest/service/impl/SuggestionImpl.java:1027:        Integer qteReappro = 
+oFamille.getIntQTEREAPPROVISIONNEMENT();
+src/main/java/rest/service/impl/SuggestionImpl.java:1539:        long montantVente = 0;
+src/main/java/rest/service/impl/SuggestionImpl.java:1545:                montantVente += ((long) 
+item.getIntPRICEDETAIL() * item.getIntNUMBER());
+src/main/java/rest/service/impl/SuggestionImpl.java:1552:        return 
+SuggestionDTO.builder().montantAchat(montantAchat).montantVente(montantVente).build();
+src/main/java/rest/service/impl/SuggestionImpl.java:1635:    public static String refusQuantiteCommande(Integer qte) {
+src/main/java/rest/service/impl/SuggestionImpl.java:1651:    public static String refusQuantiteAjout(Integer qte) {
+src/main/java/rest/service/impl/SuggestionImpl.java:1662:    public static String refusMontant(long qte, Integer 
+prixAchat) {
+src/main/java/rest/service/impl/SuggestionImpl.java:1738:                .montantVente((long) 
+details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
+src/main/java/rest/service/impl/SuggestionImpl.java:1961:        suggestions.setMontantVente(t.get("montantVente", 
+BigDecimal.class).intValue());
+fatal: unable to resolve revision: -E
+
+
+
+codex
+Le diff demandé contient uniquement la consigne. J’ai donc aussi relu le commit précédent, qui porte les corrections. J’ai trouvé un écart entre le détail et la liste sur le montant de vente, et je vérifie les chemins de création et de recalcul.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/java/rest/service/impl/SuggestionImpl.java';"'$j='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js';"'$t='"'src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js';function Show-Lines("'$f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i $_"}}};Show-Lines $s 1956 1966;Show-Lines $j 434 476;Show-Lines src/main/java/rest/SuggestionRessource.java 238 244;git grep -nEi '"'recalcul|appliquer|catch \\(' -- 'src/main/java/rest/*PrevisionCommande*java' | Select-Object -Last 24;git grep -nE 'intNUMBER|intPAFDETAIL' -- '*TSuggestionOrderDetails.java' | Select-Object -First 8;git grep -nE 'onbtnadd|onEdit\\(|url_services_transaction_suggerercde' -- "'$j;git ls-files '"'*CellEditing.js' |Select-Object -First 5" in D:\projet\p3\qte-vide-1612
+ succeeded in 1138ms:
+1956 
+1957     private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
+1958         SuggestionsDTO suggestions = new SuggestionsDTO();
+1959         suggestions.setDateButoir(t.get("dateButoir", Integer.class));
+1960         suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).intValue());
+1961         suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).intValue());
+1962         suggestions.setLgGROSSISTEID(t.get("grossisteId", String.class));
+1963         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+1964         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+1965         suggestions.setNbreLigne(t.get("itemCount", BigInteger.class).intValue());
+1966         suggestions.setTotalQty(t.get("productCount", BigDecimal.class).intValue());
+434                                                     e.stopEvent();
+435 
+436                                                     var grid = Ext.getCmp('gridpanelSuggestionID');
+437                                                     var sm = grid.getSelectionModel();
+438                                                     var record = sm.getSelection()[0];
+439                                                     var position = sm.getCurrentPosition();
+440 
+441                                                     if (!record) {
+442                                                         return;
+443                                                     }
+444 
+445                                                     /* plaque, 15/12 : quantite effacee puis Entree, le serveur recevait
+446                                                        une quantite vide (erreur 500 et fenetre �� Erreur ��). Une quantite
+447                                                        decimale (0,001 arrondi a 0) supprimait la ligne. Seul un entier
+448                                                        positif ou nul est accepte, lu sur le texte saisi ; sinon rien
+449                                                        n'est envoye, le champ dit pourquoi et reste en saisie. */
+450                                                     var brut = String(field.getRawValue() || '').trim();
+451                                                     var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
+452                                                     /* la grille enregistre aussi la cellule a sa fermeture (evenement
+453                                                        'edit', 10 ms apres Entree) : on lui dit que Entree s'en charge */
+454                                                     record._qteParEntree = value === null ? 'refus' : 'envoi';
+455                                                     if (value === null) {
+456                                                         var negative = /^-/.test(brut);
+457                                                         var decimale = /[.,]/.test(brut);
+458                                                         /* la grille ferme l'editeur sur Entree : on le rouvre sur la
+459                                                            meme ligne, vide, avec le message dans le champ */
+460                                                         var plugin = grid.getPlugin('cellplugin');
+461                                                         var colonne = grid.down('gridcolumn[dataIndex=int_NUMBER]');
+462                                                         Ext.defer(function () {
+463                                                             /* ligne retiree ou grille rechargee entre-temps, ou autre
+464                                                                cellule deja en saisie : on ne touche a rien */
+465                                                             if (grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0
+466                                                                     || plugin.activeEditor) {
+467                                                                 return;
+468                                                             }
+469                                                             plugin.startEdit(record, colonne);
+470                                                             var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+471                                                             if (ed && ed.field && plugin.context && plugin.context.record === record) {
+472                                                                 ed.field.setRawValue('');
+473                                                                 ed.field.markInvalid(negative ? 'La quantitǸ ne peut pas Ǧtre nǸgative'
+474                                                                     : (decimale ? 'Saisissez une quantitǸ enti��re' : Me_Window.MESSAGE_QUANTITE_VIDE));
+475                                                                 ed.field.focus(false);
+476                                                             }
+238 
+239     @POST
+240     @Path("add")
+241     public Response create(SuggestionDTO suggestion) {
+242 
+243         return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
+244     }
+src/main/java/rest/service/PrevisionCommandeService.java:84:    JSONObject appliquerRecommande(String emplacementId, String type, String id, dal.TUser user);
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:102:        } catch (NumberFormatException e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:147:    public JSONObject recalculer(String emplacementId, String origine) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:165:        } catch (Exception e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:312:    /** Au plus tant de produits recalcules d'un coup (une commande tres longue : les premiers, les autres la nuit). */
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:313:    static final int MAX_PRODUITS_RECALCULES = 400;
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:317:    public JSONObject recalculerProduits(String emplacementId, java.util.Collection<String> ids) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:321:            if (id != null && !id.isEmpty() && s.size() < MAX_PRODUITS_RECALCULES) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:352:    /** recalculerProduits dans sa propre transaction ; un echec (calcul complet en meme temps) ne bloque rien. */
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:353:    private boolean recalculerSansErreur(String emplacementId, java.util.Collection<String> ids) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:355:            contexte.getBusinessObject(PrevisionCommandeService.class).recalculerProduits(emplacementId, ids);
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:357:        } catch (Exception e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:358:            LOG.log(Level.FINE, "recalcul de produits", e);
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:377:                + " LIMIT " + MAX_PRODUITS_RECALCULES, emplacementId, id)) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:380:        boolean ok = ids.isEmpty() || recalculerSansErreur(emplacementId, ids);
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:484:     * quantite recommandee et la couverture sont recalculees avec la meme formule que le calcul complet, de sorte que
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:517:        } catch (java.security.NoSuchAlgorithmException e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:760:         * retour du 22/11 : plus de « disponible au prochain recalcul » : le produit est calcule tout de suite. Le
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:761:         * besoin est lu HORS de cette transaction et le recalcul se fait dans la sienne, AVANT toute lecture ici : en
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:762:         * lecture repetable (MariaDB), une lecture faite avant le recalcul figerait l'ancienne ligne pour la suite de
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:766:            recalculerSansErreur(emplacementId, java.util.Collections.singletonList(familleId));
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:947:        } catch (RuntimeException e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:1211:        } catch (RuntimeException e) {
+src/main/java/rest/service/impl/PrevisionCommandeServiceImpl.java:1272:    public JSONObject appliquerRecommande(String emplacementId, String type, String id, dal.TUser user) {
+src/main/java/dal/TSuggestionOrderDetails.java:37:        @NamedQuery(name = "TSuggestionOrderDetails.findByIntNUMBER", query = "SELECT t FROM TSuggestionOrderDetails t WHERE t.intNUMBER = :intNUMBER"),
+src/main/java/dal/TSuggestionOrderDetails.java:40:        @NamedQuery(name = "TSuggestionOrderDetails.findByIntPAFDETAIL", query = "SELECT t FROM TSuggestionOrderDetails t WHERE t.intPAFDETAIL = :intPAFDETAIL"),
+src/main/java/dal/TSuggestionOrderDetails.java:52:    private Integer intNUMBER;
+src/main/java/dal/TSuggestionOrderDetails.java:58:    private Integer intPAFDETAIL;
+src/main/java/dal/TSuggestionOrderDetails.java:95:        return intNUMBER;
+src/main/java/dal/TSuggestionOrderDetails.java:98:    public void setIntNUMBER(Integer intNUMBER) {
+src/main/java/dal/TSuggestionOrderDetails.java:99:        this.intNUMBER = intNUMBER;
+src/main/java/dal/TSuggestionOrderDetails.java:119:        return intPAFDETAIL;
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:3:var url_services_transaction_suggerercde = '../webservices/sm_user/suggerercde/ws_transaction.jsp?mode=';
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:271:                                                Me_Window.onEdit();
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:279:                            {text: 'Ajouter', id: 'btn_add', margins: '0 0 0 6', hidden: true, xtype: 'button', handler: this.onbtnadd, disabled: true},
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:1064:    onbtnadd: function () {
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:1076:                url: url_services_transaction_suggerercde + 'create',
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -nE 'showTask|delay\\(|activeEditor|startEdit:|fireEvent\\(.edit' -- '*grid/plugin/CellEditing.js';git grep -n -C 3 'service.appliquerRecommande\\|\\.appliquerRecommande(' -- 'src/main/java/rest/*java';git grep -n 'buildSuggestionsFromTuple' -- '*SuggestionImpl.java';git grep -nE 'onEditComplete|onEditorTab|completeEdit' -- '*grid/plugin/CellEditing.js'" in D:\projet\p3\qte-vide-1612
+ succeeded in 441ms:
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:287:    startEdit: function(record, columnHeader, /* private */ context) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:389:        this.activeEditor = ed;
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:391:            this.lockingPartner.activeEditor = ed;
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:396:        return this.activeEditor;
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:541:            me.fireEvent('edit', me, context);
+src/main/java/rest/PrevisionCommandeRessource.java-541-        if (id.isEmpty()) {
+src/main/java/rest/PrevisionCommandeRessource.java-542-            return refus("Choisissez une suggestion ou une commande.");
+src/main/java/rest/PrevisionCommandeRessource.java-543-        }
+src/main/java/rest/PrevisionCommandeRessource.java:544:        return reponse(service.appliquerRecommande(emplacement(), in.optString("type", "").trim().toUpperCase(), id,
+src/main/java/rest/PrevisionCommandeRessource.java-545-                utilisateur()));
+src/main/java/rest/PrevisionCommandeRessource.java-546-    }
+src/main/java/rest/PrevisionCommandeRessource.java-547-
+src/main/java/rest/service/impl/SuggestionImpl.java:1762:                .map(this::buildSuggestionsFromTuple).collect(Collectors.toList()), count);
+src/main/java/rest/service/impl/SuggestionImpl.java:1957:    private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:310:            me.completeEdit();
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:372:    completeEdit: function() {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:375:            activeEd.completeEdit();
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:452:                complete: me.onEditComplete,
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:502:                // Allow the field to act on tabs before onEditorTab, which ends
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:503:                // up calling completeEdit. This is useful for picker type fields.
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:504:                ed.onEditorTab(e);
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:508:            if (sm.onEditorTab) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:509:                return sm.onEditorTab(ed.editingPlugin, e);
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:514:    onEditComplete : function(ed, value, startValue) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/java/rest/service/impl/SuggestionImpl.java';"'$j='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js';"'$t='"'src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js';function Show-Lines("'$f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i $_"}}};Show-Lines src/main/webapp/general/ext/src/grid/plugin/CellEditing.js 514 551;Show-Lines $j 1164 1199;Show-Lines $t 120 137;Show-Lines $s 1560 1581' in D:\projet\p3\qte-vide-1612
+ succeeded in 928ms:
+514     onEditComplete : function(ed, value, startValue) {
+515         var me = this,
+516             activeColumn = me.getActiveColumn(),
+517             context = me.context,
+518             record;
+519 
+520         if (activeColumn) {
+521             record = context.record;
+522 
+523             me.setActiveEditor(null);
+524             me.setActiveColumn(null);
+525             me.setActiveRecord(null);
+526     
+527             context.value = value;
+528             if (!me.validateEdit()) {
+529                 return;
+530             }
+531 
+532             // Only update the record if the new value is different than the
+533             // startValue. When the view refreshes its el will gain focus
+534             if (!record.isEqual(value, startValue)) {
+535                 record.set(activeColumn.dataIndex, value);
+536             }
+537 
+538             // Restore focus back to the view.
+539             // Use delay so that if we are completing due to tabbing, we can cancel the focus task
+540             context.view.focus(false, true);
+541             me.fireEvent('edit', me, context);
+542             me.editing = false;
+543         }
+544     },
+545 
+546     /**
+547      * Cancels any active editing.
+548      */
+549     cancelEdit: function() {
+550         var me = this,
+551             activeEd = me.getActiveEditor();
+1164                     var store = Ext.getCmp('gridpanelSuggestionID').getStore();
+1165                     
+1166                     // On s'assure que l'ID est bien dans les param��tres du proxy avant de recharger
+1167                     store.getProxy().setExtraParam('orderId', orderIdRef);
+1168 
+1169                     // Plan du 08/11 (11.1) : la liste est triee par nom et paginee ; recharger la page 1 laissait le
+1170                     // produit ajoute sur une autre page, et une recherche en cours pouvait le masquer. On efface la
+1171                     // recherche, on ouvre la page qui le contient et on le selectionne.
+1172                     var familleAjoutee = data.familleId;
+1173                     var rang = JsorResponse && typeof JsorResponse.rang === 'number' ? JsorResponse.rang : -1;
+1174                     var recherche = Ext.getCmp('rechercherDetail');
+1175                     if (rang >= 0 && recherche && recherche.getValue()) {
+1176                         recherche.setValue('');
+1177                     }
+1178                     if (rang >= 0) {
+1179                         store.getProxy().setExtraParam('query', '');
+1180                     }
+1181                     var parPage = store.pageSize || 10;
+1182                     var page = rang >= 0 ? Math.floor(rang / parPage) + 1 : 1;
+1183                     // apres le chargement, la saisie de QTE s'ouvre sur la ligne du produit ajoute (et non plus sur la
+1184                     // premiere ligne de la page 1), avec ses infos d'aide a la decision
+1185                     Me_Window.focusContext = {row: rang >= 0 ? rang % parPage : 0};
+1186                     var remettreVoile = PrestigeAjoutDiscret.sansVoile(Ext.getCmp('gridpanelSuggestionID'));
+1187                     store.loadPage(page, {
+1188                         callback: function () {
+1189                             remettreVoile();
+1190                             /* retour du 06/12 : meme effet que la vente et la commande (ligne marquee et surlignee) */
+1191                             PrestigeAjoutDiscret.clignoter(Ext.getCmp('gridpanelSuggestionID'), 'lg_FAMILLE_ID', familleAjoutee);
+1192                         }
+1193                     });
+1194 
+1195                     // La rǸinitialisation se fait apr��s, pour une meilleure expǸrience
+1196                     Ext.getCmp('str_NAME').setValue("");
+1197                     Ext.getCmp('int_QUANTITE').setValue(1);
+1198                     Ext.getCmp('btn_detail').disable();
+1199                     Ext.getCmp('str_NAME').focus();
+120     /* cellule de la grille : ouverture de l'edition, texte tape, Tab */
+121     const cellule = async (idLigne, champ, texte) => {
+122       await p.evaluate(([id, c]) => { const g = Ext.getCmp('gridpanelSuggestionID'); const st = g.getStore();
+123         const r = st.getAt(st.findExact('lg_SUGGESTION_ORDER_DETAILS_ID', id)); const col = g.down('gridcolumn[dataIndex=' + c + ']');
+124         g.getPlugin('cellplugin').startEdit(r, col); }, [idLigne, champ]);
+125       await p.waitForTimeout(700);
+126       await p.keyboard.press('Control+A');
+127       await p.keyboard.type(texte, { delay: 60 });
+128       const n = appels.length;
+129       await p.keyboard.press('Tab');
+130       await p.waitForTimeout(2500);
+131       const f = await fenetres();
+132       await fermerFenetres();
+133       await p.keyboard.press('Escape');
+134       await p.waitForTimeout(400);
+135       return { envois: appels.slice(n), fenetres: f };
+136     };
+137 
+1560         refuser(refusQuantiteAjout(suggestionOrderDetail.getQte()));
+1561         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionOrderDetail.getSuggestionId());
+1562         TGrossiste grossiste = order.getLgGROSSISTEID();
+1563         TFamille famille = getEmg().find(TFamille.class, suggestionOrderDetail.getFamilleId());
+1564         TSuggestionOrderDetails suggestionOrderDetails = isProductExist(famille.getLgFAMILLEID(),
+1565                 order.getLgSUGGESTIONORDERID());
+1566         if (Objects.isNull(suggestionOrderDetails)) {
+1567             TSuggestionOrderDetails cree = initTSuggestionOrderDetail(order, famille, grossiste,
+1568                     suggestionOrderDetail.getQte());
+1569             if (cree != null && cree.getIntPAFDETAIL() != null) {
+1570                 refuser(refusMontant(suggestionOrderDetail.getQte(), cree.getIntPAFDETAIL()));
+1571             }
+1572 
+1573         } else {
+1574             long total = (long) suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER();
+1575             refuser(refusMontant(total, suggestionOrderDetails.getIntPAFDETAIL()));
+1576             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER());
+1577             suggestionOrderDetails
+1578                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1579             getEmg().merge(suggestionOrderDetails);
+1580         }
+1581 
+
+codex
+## Verdict de la quatrième contre-vérification
+
+**Correction partiellement validée.** Les protections ajoutées sont pertinentes, mais trois défauts de calcul ou de validation subsistent, dont deux permettent encore d'obtenir des montants négatifs.
+
+Le diff `HEAD~1..HEAD` contient uniquement `CONSIGNES_CODEX_4.md`. J'ai donc également relu `HEAD~2..HEAD~1`, correspondant au correctif `e23ce66a3`, ainsi que ses appelants.
+
+Analyse exclusivement statique, sans modification, sans exécution de test, sans accès à une base ni à `D:\CONF`. Les résultats 11/36 et 36/36 sont ceux que vous avez communiqués.
+
+## 1. Défauts encore présents
+
+### 🔴 1. Création de suggestion sans les nouvelles protections — Prouvé
+
+**Fichiers**
+- `SuggestionRessource.java:239-243`
+- `SuggestionImpl.java:1733-1746` et `575-586`
+
+La route `POST suggestion/add` appelle `create()`, qui utilise une surcharge privée de `addItem()`.
+
+Cette surcharge conserve `Objects.requireNonNull()` et contourne les nouvelles règles `refusQuantiteAjout()` et `refusMontant()`.
+
+| Saisie | Conséquence dans le code |
+|---|---|
+| Quantité absente | Exception non traitée par la ressource |
+| Quantité négative | Création possible d'une ligne négative |
+| Quantité zéro | Création possible d'une ligne à zéro |
+| 40 000 × 60 000 | Calcul de −1 894 967 296 |
+
+**Test proposé** — Appeler `POST suggestion/add` avec chacun de ces quatre cas. Exiger un 400 avec message et vérifier l'absence de suggestion et de ligne créées.
+
+### 🔴 2. Montants de vente et d'achat tronqués dans la liste — Prouvé
+
+**Fichiers**
+- `SuggestionImpl.java:71, 1543-1545, 1762, 1957-1966`
+- `SuggestionDTO.java:22`
+- `SuggestionsDTO.java:15, 66`
+
+Le détail calcule correctement le montant de vente en `long`. En revanche, la liste des suggestions reconvertit les sommes SQL en `int` :
+
+```java
+suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).intValue());
+suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).intValue());
+```
+
+Une ligne parfaitement admissible suffit à reproduire le problème.
+
+| Donnée | Valeur |
+|---|---:|
+| Quantité | 40 000 |
+| Prix d'achat | 10 000 |
+| Prix de vente | 60 000 |
+| Montant d'achat | 400 000 000 |
+| Montant de vente dans le détail | 2 400 000 000 |
+| **Montant de vente retourné par la liste** | **−1 894 967 296** |
+
+Le cumul de plusieurs lignes d'achat individuellement valides présente le même défaut. Le cumul des quantités est également converti en `int` à la ligne 1966.
+
+**Test proposé** — Vérifier cette ligne dans le détail puis dans la liste. Refaire avec deux lignes d'achat de 1 200 000 000 chacune.
+
+**Correction recommandée** — Conserver les totaux en `long` jusque dans `SuggestionsDTO` et supprimer les conversions réductrices.
+
+### 🔴 3. Débordement de quantité lors d'un ajout cumulé — Prouvé
+
+**Fichier** — `SuggestionImpl.java:1574-1578, 1662-1668`
+
+Le cumul est correctement préparé en `long`, mais seule la multiplication par le prix d'achat est contrôlée. L'addition est ensuite refaite en `int`.
+
+Avec un prix d'achat nul au sens numérique :
+
+```text
+Quantité existante    2 147 483 647
+Quantité ajoutée                  1
+Prix d'achat                      0
+Montant contrôlé                  0
+Quantité enregistrée −2 147 483 648
+```
+
+Le serveur autorise un prix d'achat de zéro via `refusValeur()`.
+
+**Test proposé** — Positionner le prix d'achat à zéro, la quantité à `2147483647`, puis ajouter une unité. Exiger un 400 et une quantité inchangée.
+
+**Correction recommandée** — Contrôler également `total > Integer.MAX_VALUE` avant toute affectation.
+
+### 🟠 4. Autres chemins de création et de cumul non protégés — Prouvé
+
+**Fichier** — `SuggestionImpl.java`
+
+| Lignes | Chemin concerné |
+|---|---|
+| 291 | Calcul direct du montant suggéré |
+| 575-586 | Initialisation commune avec multiplication en `int` |
+| 1155, 1209, 1322 | Autres appels de l'initialisation |
+| 1518-1523 | Réintégration d'un produit retiré |
+| 2738 | Recalcul du montant d'une ligne cible |
+
+Ces chemins ne bénéficient pas automatiquement du contrôle ajouté dans `addItem()`.
+
+**Test proposé** — Retirer puis ramener un produit à 60 000 avec une quantité de 40 000. Tester également sa réintégration sur une ligne déjà présente.
+
+Le risque arithmétique est démontré. Son accessibilité depuis chaque écran reste à vérifier.
+
+### 🟠 5. Prix d'achat absent — Prouvé sous condition
+
+**Fichier** — `SuggestionImpl.java:577, 1578, 1663, 1697-1698, 1710-1715`
+
+`refusMontant()` assimile un prix d'achat `null` à zéro. Les calculs suivants peuvent néanmoins provoquer une `NullPointerException` par déballage automatique d'un `Integer` nul.
+
+Même incohérence pour une quantité existante absente lors de la modification du prix d'achat.
+
+**Test proposé** — Modifier la quantité d'une ligne dont le PAF est `NULL`, puis ajouter le même produit. Contrôler la réponse et l'intégrité de la ligne.
+
+## 2. Autres appelants et transactions
+
+### 🟠 6. Application des quantités recommandées — Risque identifié
+
+**Fichiers**
+- `PrevisionCommandeServiceImpl.java:1272, 1325-1343`
+- `PrevisionCommandeRessource.java:544-545`
+- `SuggestionImpl.java:1695`
+
+J'ai retrouvé un autre appelant direct de `updateItemQteCmde()` dans `appliquerRecommande()`.
+
+Le nouveau refus de montant peut interrompre le traitement collectif. La ressource correspondante ne traite pas explicitement `SaisieSuggestionRefusee`.
+
+**Prouvé** — L'exception peut remonter hors du traitement.
+
+**Supposé** — Une erreur HTTP 500 peut remplacer le message métier attendu, selon le traitement global des exceptions.
+
+**Test proposé** — Appliquer les recommandations sur trois produits, avec un dépassement sur le deuxième. Vérifier le message, le statut HTTP et l'annulation des modifications précédentes.
+
+Je n'ai pas identifié d'autre appelant Java direct des quatre autres méthodes publiques modifiées.
+
+### 🟢 7. Rollback après `persist()` dans `addItem()` — Correct par construction, non démontré en exécution
+
+**Fichiers**
+- `SuggestionImpl.java:67, 73, 84-85, 540, 586, 1567-1570`
+- `SaisieSuggestionRefusee.java:9-10`
+- `persistence.xml:9`
+- `SuggestionRessource.java:169-173`
+
+La configuration est cohérente :
+
+- EJB `@Stateless` ;
+- contexte de persistance `JTA_UNIT` ;
+- transaction gérée par le conteneur ;
+- `@ApplicationException(rollback = true)` ;
+- exception interceptée après la sortie de l'EJB.
+
+Le `persist()` précédant le contrôle ne signifie donc pas que la ligne sera conservée. Le rollback est attendu, y compris pour une éventuelle association famille-grossiste créée dans cette transaction.
+
+**Réserve importante** — `test-suggestion-saisies-invalides-1612.js:196-198` teste le dépassement d'ajout sur `P1`, déjà présent. Il ne démontre pas le rollback de la branche de création.
+
+**Test proposé** — Ajouter un produit absent de la suggestion, PAF 60 000, quantité 40 000. Vérifier après le 400, depuis une connexion indépendante, l'absence de nouvelle ligne et de nouvelle association famille-grossiste.
+
+Je recommande néanmoins de contrôler le montant avant `persist()`.
+
+## 3. Saisie écran et régressions possibles
+
+Fichier principal — `SuggerercdeManager.js`.
+
+| Point | Lignes | Conclusion | Test proposé |
+|---|---|---|---|
+| Ajout entier valide | 1134-1145 | Correct à la lecture | Ajouter `12`, vérifier quantité et montant |
+| Ajout vide, négatif, décimal | 1134-1140 | Correct sur Entrée | Essayer vide, `-1`, `1,5`, `1.001` |
+| Prix et seuil décimaux | 373-396, 705-716 | Contrôle du texte brut pertinent | Taper puis coller `1,5` et `1.001` |
+| Quantité par Entrée | 450-475, 683-702 | Mécanisme précédent conservé | Vérifier un seul POST et le passage à la ligne suivante |
+| Quantité par Tab | 683-702, 885-889 | Enregistrement sans navigation conservé | Saisir `12`, Tab, puis recharger |
+| Quantité par clic ailleurs | 683-702 | Correct si Ext déclenche `edit` | Cliquer une autre cellule puis hors grille |
+| Pagination après ajout | 1169-1192 | Calcul du rang conservé | Ajouter un produit situé en page 2 |
+| Dernière ligne par Entrée | 891-904 | Navigation conditionnée au succès | Tester fin de page et fin de suggestion |
+| Refus de montant | 907-917 | Pas de navigation dans le callback d'échec | Dépasser le montant sur la dernière ligne |
+
+### 🟠 8. Message de refus potentiellement perdu après Tab ou clic ailleurs — Supposé
+
+**Fichiers**
+- `SuggerercdeManager.js:711-714, 744-750, 852-868`
+- `general/ext/src/grid/plugin/CellEditing.js:502-509, 523-542`
+- `test-suggestion-saisies-invalides-1612.js:120-135`
+
+`refuserCellule()` abandonne la réouverture si un autre éditeur est déjà actif ou si la ligne a quitté la page.
+
+Cette protection évite de perturber une autre saisie. Elle peut aussi rendre le refus silencieux.
+
+Le test actuel contrôle notamment l'absence de fenêtre et la conservation des données. Son scénario Tab ne vérifie pas explicitement que le message reste visible dans la cellule.
+
+**Test proposé** — Saisir `1,5`, puis Tab, clic sur une autre cellule et changement de page. Vérifier séparément l'absence d'écriture, le message visible et la position finale du curseur.
+
+### 🟠 9. Modifications rapides de plusieurs cellules — Risque de régression
+
+**Fichier** — `SuggerercdeManager.js:695-696, 711-712, 739-750, 882-883, 908`
+
+Les appels `record.commit()` et `record.reject()` concernent l'ensemble de l'enregistrement.
+
+Si une deuxième cellule de la même ligne est modifiée avant la réponse de la première requête, une réponse tardive peut valider ou annuler localement une autre modification.
+
+**Test proposé** — Retarder la réponse du prix d'achat, saisir rapidement un prix de vente valide, puis provoquer un 400 sur le premier appel. Comparer les deux cellules avec les données après rechargement.
+
+### 🟡 10. Décimales envoyées directement à l'API — Non démontré
+
+**Fichiers**
+- `SuggestionOrderDetailDTO.java:24-28`
+- `SuggestionImpl.java:1651-1685`
+- `test-suggestion-saisies-invalides-1612.js:191-199`
+
+Les règles Java reçoivent des `Integer`. Elles ne peuvent détecter une fraction qui aurait déjà été tronquée pendant la désérialisation JSON.
+
+Le comportement dépend du fournisseur JSON configuré. Les cas directs du test F ne couvrent pas les nombres décimaux.
+
+**Test proposé** — Envoyer sur chacune des cinq routes les valeurs JSON `1.5`, `"1,5"`, `1.001`, `2147483648` et un corps `null`. Vérifier un refus explicite et aucune écriture.
+
+## 4. Priorités avant validation définitive
+
+| Priorité | Action |
+|---|---|
+| **P1** | Protéger `create()` et sa surcharge privée |
+| **P1** | Corriger les conversions `intValue()` des totaux |
+| **P1** | Contrôler le dépassement de la quantité cumulée |
+| **P2** | Sécuriser les autres chemins de calcul et les valeurs nulles |
+| **P2** | Démontrer le rollback sur un produit réellement absent |
+| **P2** | Vérifier l'application collective des recommandations |
+| **P2** | Vérifier les refus pendant Tab, clic ailleurs et saisies rapides |
+| **P3** | Compléter les tests de désérialisation et de pagination |
+
+**Conclusion** — Les 36/36 annoncés constituent une bonne couverture des scénarios corrigés. Ils ne suffisent pas à garantir que toutes les suggestions restent cohérentes. Je garderais la correction actuelle et demanderais un complément sur les trois défauts P1 avant validation définitive.
+tokens used
+28 962
+## Verdict de la quatrième contre-vérification
+
+**Correction partiellement validée.** Les protections ajoutées sont pertinentes, mais trois défauts de calcul ou de validation subsistent, dont deux permettent encore d'obtenir des montants négatifs.
+
+Le diff `HEAD~1..HEAD` contient uniquement `CONSIGNES_CODEX_4.md`. J'ai donc également relu `HEAD~2..HEAD~1`, correspondant au correctif `e23ce66a3`, ainsi que ses appelants.
+
+Analyse exclusivement statique, sans modification, sans exécution de test, sans accès à une base ni à `D:\CONF`. Les résultats 11/36 et 36/36 sont ceux que vous avez communiqués.
+
+## 1. Défauts encore présents
+
+### 🔴 1. Création de suggestion sans les nouvelles protections — Prouvé
+
+**Fichiers**
+- `SuggestionRessource.java:239-243`
+- `SuggestionImpl.java:1733-1746` et `575-586`
+
+La route `POST suggestion/add` appelle `create()`, qui utilise une surcharge privée de `addItem()`.
+
+Cette surcharge conserve `Objects.requireNonNull()` et contourne les nouvelles règles `refusQuantiteAjout()` et `refusMontant()`.
+
+| Saisie | Conséquence dans le code |
+|---|---|
+| Quantité absente | Exception non traitée par la ressource |
+| Quantité négative | Création possible d'une ligne négative |
+| Quantité zéro | Création possible d'une ligne à zéro |
+| 40 000 × 60 000 | Calcul de −1 894 967 296 |
+
+**Test proposé** — Appeler `POST suggestion/add` avec chacun de ces quatre cas. Exiger un 400 avec message et vérifier l'absence de suggestion et de ligne créées.
+
+### 🔴 2. Montants de vente et d'achat tronqués dans la liste — Prouvé
+
+**Fichiers**
+- `SuggestionImpl.java:71, 1543-1545, 1762, 1957-1966`
+- `SuggestionDTO.java:22`
+- `SuggestionsDTO.java:15, 66`
+
+Le détail calcule correctement le montant de vente en `long`. En revanche, la liste des suggestions reconvertit les sommes SQL en `int` :
+
+```java
+suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).intValue());
+suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).intValue());
+```
+
+Une ligne parfaitement admissible suffit à reproduire le problème.
+
+| Donnée | Valeur |
+|---|---:|
+| Quantité | 40 000 |
+| Prix d'achat | 10 000 |
+| Prix de vente | 60 000 |
+| Montant d'achat | 400 000 000 |
+| Montant de vente dans le détail | 2 400 000 000 |
+| **Montant de vente retourné par la liste** | **−1 894 967 296** |
+
+Le cumul de plusieurs lignes d'achat individuellement valides présente le même défaut. Le cumul des quantités est également converti en `int` à la ligne 1966.
+
+**Test proposé** — Vérifier cette ligne dans le détail puis dans la liste. Refaire avec deux lignes d'achat de 1 200 000 000 chacune.
+
+**Correction recommandée** — Conserver les totaux en `long` jusque dans `SuggestionsDTO` et supprimer les conversions réductrices.
+
+### 🔴 3. Débordement de quantité lors d'un ajout cumulé — Prouvé
+
+**Fichier** — `SuggestionImpl.java:1574-1578, 1662-1668`
+
+Le cumul est correctement préparé en `long`, mais seule la multiplication par le prix d'achat est contrôlée. L'addition est ensuite refaite en `int`.
+
+Avec un prix d'achat nul au sens numérique :
+
+```text
+Quantité existante    2 147 483 647
+Quantité ajoutée                  1
+Prix d'achat                      0
+Montant contrôlé                  0
+Quantité enregistrée −2 147 483 648
+```
+
+Le serveur autorise un prix d'achat de zéro via `refusValeur()`.
+
+**Test proposé** — Positionner le prix d'achat à zéro, la quantité à `2147483647`, puis ajouter une unité. Exiger un 400 et une quantité inchangée.
+
+**Correction recommandée** — Contrôler également `total > Integer.MAX_VALUE` avant toute affectation.
+
+### 🟠 4. Autres chemins de création et de cumul non protégés — Prouvé
+
+**Fichier** — `SuggestionImpl.java`
+
+| Lignes | Chemin concerné |
+|---|---|
+| 291 | Calcul direct du montant suggéré |
+| 575-586 | Initialisation commune avec multiplication en `int` |
+| 1155, 1209, 1322 | Autres appels de l'initialisation |
+| 1518-1523 | Réintégration d'un produit retiré |
+| 2738 | Recalcul du montant d'une ligne cible |
+
+Ces chemins ne bénéficient pas automatiquement du contrôle ajouté dans `addItem()`.
+
+**Test proposé** — Retirer puis ramener un produit à 60 000 avec une quantité de 40 000. Tester également sa réintégration sur une ligne déjà présente.
+
+Le risque arithmétique est démontré. Son accessibilité depuis chaque écran reste à vérifier.
+
+### 🟠 5. Prix d'achat absent — Prouvé sous condition
+
+**Fichier** — `SuggestionImpl.java:577, 1578, 1663, 1697-1698, 1710-1715`
+
+`refusMontant()` assimile un prix d'achat `null` à zéro. Les calculs suivants peuvent néanmoins provoquer une `NullPointerException` par déballage automatique d'un `Integer` nul.
+
+Même incohérence pour une quantité existante absente lors de la modification du prix d'achat.
+
+**Test proposé** — Modifier la quantité d'une ligne dont le PAF est `NULL`, puis ajouter le même produit. Contrôler la réponse et l'intégrité de la ligne.
+
+## 2. Autres appelants et transactions
+
+### 🟠 6. Application des quantités recommandées — Risque identifié
+
+**Fichiers**
+- `PrevisionCommandeServiceImpl.java:1272, 1325-1343`
+- `PrevisionCommandeRessource.java:544-545`
+- `SuggestionImpl.java:1695`
+
+J'ai retrouvé un autre appelant direct de `updateItemQteCmde()` dans `appliquerRecommande()`.
+
+Le nouveau refus de montant peut interrompre le traitement collectif. La ressource correspondante ne traite pas explicitement `SaisieSuggestionRefusee`.
+
+**Prouvé** — L'exception peut remonter hors du traitement.
+
+**Supposé** — Une erreur HTTP 500 peut remplacer le message métier attendu, selon le traitement global des exceptions.
+
+**Test proposé** — Appliquer les recommandations sur trois produits, avec un dépassement sur le deuxième. Vérifier le message, le statut HTTP et l'annulation des modifications précédentes.
+
+Je n'ai pas identifié d'autre appelant Java direct des quatre autres méthodes publiques modifiées.
+
+### 🟢 7. Rollback après `persist()` dans `addItem()` — Correct par construction, non démontré en exécution
+
+**Fichiers**
+- `SuggestionImpl.java:67, 73, 84-85, 540, 586, 1567-1570`
+- `SaisieSuggestionRefusee.java:9-10`
+- `persistence.xml:9`
+- `SuggestionRessource.java:169-173`
+
+La configuration est cohérente :
+
+- EJB `@Stateless` ;
+- contexte de persistance `JTA_UNIT` ;
+- transaction gérée par le conteneur ;
+- `@ApplicationException(rollback = true)` ;
+- exception interceptée après la sortie de l'EJB.
+
+Le `persist()` précédant le contrôle ne signifie donc pas que la ligne sera conservée. Le rollback est attendu, y compris pour une éventuelle association famille-grossiste créée dans cette transaction.
+
+**Réserve importante** — `test-suggestion-saisies-invalides-1612.js:196-198` teste le dépassement d'ajout sur `P1`, déjà présent. Il ne démontre pas le rollback de la branche de création.
+
+**Test proposé** — Ajouter un produit absent de la suggestion, PAF 60 000, quantité 40 000. Vérifier après le 400, depuis une connexion indépendante, l'absence de nouvelle ligne et de nouvelle association famille-grossiste.
+
+Je recommande néanmoins de contrôler le montant avant `persist()`.
+
+## 3. Saisie écran et régressions possibles
+
+Fichier principal — `SuggerercdeManager.js`.
+
+| Point | Lignes | Conclusion | Test proposé |
+|---|---|---|---|
+| Ajout entier valide | 1134-1145 | Correct à la lecture | Ajouter `12`, vérifier quantité et montant |
+| Ajout vide, négatif, décimal | 1134-1140 | Correct sur Entrée | Essayer vide, `-1`, `1,5`, `1.001` |
+| Prix et seuil décimaux | 373-396, 705-716 | Contrôle du texte brut pertinent | Taper puis coller `1,5` et `1.001` |
+| Quantité par Entrée | 450-475, 683-702 | Mécanisme précédent conservé | Vérifier un seul POST et le passage à la ligne suivante |
+| Quantité par Tab | 683-702, 885-889 | Enregistrement sans navigation conservé | Saisir `12`, Tab, puis recharger |
+| Quantité par clic ailleurs | 683-702 | Correct si Ext déclenche `edit` | Cliquer une autre cellule puis hors grille |
+| Pagination après ajout | 1169-1192 | Calcul du rang conservé | Ajouter un produit situé en page 2 |
+| Dernière ligne par Entrée | 891-904 | Navigation conditionnée au succès | Tester fin de page et fin de suggestion |
+| Refus de montant | 907-917 | Pas de navigation dans le callback d'échec | Dépasser le montant sur la dernière ligne |
+
+### 🟠 8. Message de refus potentiellement perdu après Tab ou clic ailleurs — Supposé
+
+**Fichiers**
+- `SuggerercdeManager.js:711-714, 744-750, 852-868`
+- `general/ext/src/grid/plugin/CellEditing.js:502-509, 523-542`
+- `test-suggestion-saisies-invalides-1612.js:120-135`
+
+`refuserCellule()` abandonne la réouverture si un autre éditeur est déjà actif ou si la ligne a quitté la page.
+
+Cette protection évite de perturber une autre saisie. Elle peut aussi rendre le refus silencieux.
+
+Le test actuel contrôle notamment l'absence de fenêtre et la conservation des données. Son scénario Tab ne vérifie pas explicitement que le message reste visible dans la cellule.
+
+**Test proposé** — Saisir `1,5`, puis Tab, clic sur une autre cellule et changement de page. Vérifier séparément l'absence d'écriture, le message visible et la position finale du curseur.
+
+### 🟠 9. Modifications rapides de plusieurs cellules — Risque de régression
+
+**Fichier** — `SuggerercdeManager.js:695-696, 711-712, 739-750, 882-883, 908`
+
+Les appels `record.commit()` et `record.reject()` concernent l'ensemble de l'enregistrement.
+
+Si une deuxième cellule de la même ligne est modifiée avant la réponse de la première requête, une réponse tardive peut valider ou annuler localement une autre modification.
+
+**Test proposé** — Retarder la réponse du prix d'achat, saisir rapidement un prix de vente valide, puis provoquer un 400 sur le premier appel. Comparer les deux cellules avec les données après rechargement.
+
+### 🟡 10. Décimales envoyées directement à l'API — Non démontré
+
+**Fichiers**
+- `SuggestionOrderDetailDTO.java:24-28`
+- `SuggestionImpl.java:1651-1685`
+- `test-suggestion-saisies-invalides-1612.js:191-199`
+
+Les règles Java reçoivent des `Integer`. Elles ne peuvent détecter une fraction qui aurait déjà été tronquée pendant la désérialisation JSON.
+
+Le comportement dépend du fournisseur JSON configuré. Les cas directs du test F ne couvrent pas les nombres décimaux.
+
+**Test proposé** — Envoyer sur chacune des cinq routes les valeurs JSON `1.5`, `"1,5"`, `1.001`, `2147483648` et un corps `null`. Vérifier un refus explicite et aucune écriture.
+
+## 4. Priorités avant validation définitive
+
+| Priorité | Action |
+|---|---|
+| **P1** | Protéger `create()` et sa surcharge privée |
+| **P1** | Corriger les conversions `intValue()` des totaux |
+| **P1** | Contrôler le dépassement de la quantité cumulée |
+| **P2** | Sécuriser les autres chemins de calcul et les valeurs nulles |
+| **P2** | Démontrer le rollback sur un produit réellement absent |
+| **P2** | Vérifier l'application collective des recommandations |
+| **P2** | Vérifier les refus pendant Tab, clic ailleurs et saisies rapides |
+| **P3** | Compléter les tests de désérialisation et de pagination |
+
+**Conclusion** — Les 36/36 annoncés constituent une bonne couverture des scénarios corrigés. Ils ne suffisent pas à garantir que toutes les suggestions restent cohérentes. Je garderais la correction actuelle et demanderais un complément sur les trois défauts P1 avant validation définitive.

@@ -1,0 +1,1076 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\qte-vide-1612
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a27fe2-dacc-7f11-a32d-b2efc14f472c
+--------
+user
+# Cinquieme contre-verification : complement apres la quatrieme (lecture seule)
+
+Depot : D:/projet/p3/qte-vide-1612. Relire le dernier commit de code (git log -3, diff du commit « 4e contre-verification Codex »).
+Ne rien modifier, ne lancer aucun test, aucune base, ne pas ouvrir D:\CONF.
+
+Points P1 de RETOUR 4 corriges, prouves par test-suggestion-saisies-invalides-1612.js section G (12/42 sur l'ancien code
+domain7, 42/42 apres sur domain6) :
+1. create() / suggestion/add : quantite controlee avant toute ecriture, montant controle apres (rollback), 400 dans la ressource.
+2. SuggestionsDTO : montants long, longValue() dans buildSuggestionsFromTuple (liste a -2 031 509 958 avant).
+3. refusMontant refuse qte > Integer.MAX_VALUE (test unitaire).
+Points P2/P3 non corriges faute de preuve (regle : seul un defaut prouve par un test qui echoue est corrige).
+
+A verifier : justesse, regression (consommateurs du JSON de la liste, autres usages de SuggestionsDTO), rollback de create().
+Pour chaque point : fichier, ligne, prouve ou suppose, test. Reponse en francais.
+codex
+Je vais relire le commit, puis suivre les montants jusqu’aux consommateurs JSON et vérifier le chemin de rollback de `create()`. Je resterai en lecture seule, sans lancer de test ni accéder à la base ou à `D:\CONF`.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git log -3 --oneline; git log -1 --grep='4e contre' --stat; git grep -l SuggestionsDTO | Select-Object -First 40" in D:\projet\p3\qte-vide-1612
+ succeeded in 4149ms:
+580ecd2c5 Consignes de la cinquieme contre-verification Codex
+bc7429026 Suggestion de commande, 4e contre-verification Codex : creation directe (suggestion/add) avec quantite vide, nulle, negative ou montant trop grand refusee (400, rien de cree) ; totaux de la liste des suggestions en entier long (montants negatifs au-dela de 2,1 milliards) ; quantite cumulee au-dela de la capacite refusee
+dc47bccdd Consignes de la quatrieme contre-verification Codex (saisies invalides)
+commit bc7429026b885eb1c8db2ca6c48a9c0de6a1cac3
+Author: Airman <hermannzi@outlook.fr>
+Date:   Wed Dec 16 17:24:34 2026 +0000
+
+    Suggestion de commande, 4e contre-verification Codex : creation directe (suggestion/add) avec quantite vide, nulle, negative ou montant trop grand refusee (400, rien de cree) ; totaux de la liste des suggestions en entier long (montants negatifs au-dela de 2,1 milliards) ; quantite cumulee au-dela de la capacite refusee
+
+ src/main/java/rest/SuggestionRessource.java        |  7 +++--
+ src/main/java/rest/service/dto/SuggestionsDTO.java | 12 ++++-----
+ .../java/rest/service/impl/SuggestionImpl.java     | 11 +++++---
+ .../test-suggestion-saisies-invalides-1612.js      | 30 ++++++++++++++++++++++
+ .../QuantiteSuggestionCommandeCoherenceTest.java   |  3 +++
+ 5 files changed, 52 insertions(+), 11 deletions(-)
+docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_5.md
+src/main/java/rest/service/dto/SuggestionsDTO.java
+src/main/java/rest/service/impl/SuggestionImpl.java
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show bc7429026 --format=; Get-Content docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX_5.md' in D:\projet\p3\qte-vide-1612
+ succeeded in 819ms:
+diff --git a/src/main/java/rest/SuggestionRessource.java b/src/main/java/rest/SuggestionRessource.java
+index f55f3468b..3a3cadb36 100644
+--- a/src/main/java/rest/SuggestionRessource.java
++++ b/src/main/java/rest/SuggestionRessource.java
+@@ -239,8 +239,11 @@ public class SuggestionRessource {
+     @POST
+     @Path("add")
+     public Response create(SuggestionDTO suggestion) {
+-
+-        return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
++        try {
++            return Response.ok().entity(new JSONObject(this.suggestionService.create(suggestion)).toString()).build();
++        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
++            return refus(e);
++        }
+     }
+ 
+     @GET
+diff --git a/src/main/java/rest/service/dto/SuggestionsDTO.java b/src/main/java/rest/service/dto/SuggestionsDTO.java
+index 95603c0ea..c83fac769 100644
+--- a/src/main/java/rest/service/dto/SuggestionsDTO.java
++++ b/src/main/java/rest/service/dto/SuggestionsDTO.java
+@@ -11,8 +11,8 @@ import util.DateCommonUtils;
+  */
+ 
+ public class SuggestionsDTO {
+-    private int montantAchat;
+-    private int montantVente;
++    private long montantAchat;
++    private long montantVente;
+     private int nbreLigne;
+     private int totalQty;
+     private Integer dateButoir;
+@@ -38,17 +38,17 @@ public class SuggestionsDTO {
+     }
+ 
+     @JSONPropertyName("int_TOTAL_ACHAT")
+-    public int getMontantAchat() {
++    public long getMontantAchat() {
+         return montantAchat;
+     }
+ 
+-    public SuggestionsDTO setMontantAchat(int montantAchat) {
++    public SuggestionsDTO setMontantAchat(long montantAchat) {
+         this.montantAchat = montantAchat;
+         return this;
+     }
+ 
+     @JSONPropertyName("int_TOTAL_VENTE")
+-    public int getMontantVente() {
++    public long getMontantVente() {
+         return montantVente;
+     }
+ 
+@@ -63,7 +63,7 @@ public class SuggestionsDTO {
+         return this;
+     }
+ 
+-    public SuggestionsDTO setMontantVente(int montantVente) {
++    public SuggestionsDTO setMontantVente(long montantVente) {
+         this.montantVente = montantVente;
+         return this;
+     }
+diff --git a/src/main/java/rest/service/impl/SuggestionImpl.java b/src/main/java/rest/service/impl/SuggestionImpl.java
+index 2d85dfcb6..6400e75a3 100644
+--- a/src/main/java/rest/service/impl/SuggestionImpl.java
++++ b/src/main/java/rest/service/impl/SuggestionImpl.java
+@@ -1661,7 +1661,7 @@ public class SuggestionImpl implements SuggestionService {
+     /** Montant d'achat d'une ligne (quantite x prix d'achat) : refuse s'il depasse la capacite de la colonne. */
+     public static String refusMontant(long qte, Integer prixAchat) {
+         long p = prixAchat == null ? 0L : prixAchat;
+-        if (qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
++        if (qte > Integer.MAX_VALUE || qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
+             return "Montant trop élevé (quantité × prix d'achat) : vérifiez la quantité ou le prix.";
+         }
+         return null;
+@@ -1731,9 +1731,14 @@ public class SuggestionImpl implements SuggestionService {
+ 
+     @Override
+     public SuggestionDTO create(SuggestionDTO suggestion) {
++        refuser(suggestion.getItem() == null ? "Saisissez une quantité."
++                : refusQuantiteAjout(suggestion.getItem().getQte()));
+         TGrossiste grossiste = this.getEmg().find(TGrossiste.class, suggestion.getGrossisteId());
+         TSuggestionOrder suggestionOrder = createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+         TSuggestionOrderDetails details = addItem(suggestion.getItem(), suggestionOrder);
++        if (details != null && details.getIntPAFDETAIL() != null) {
++            refuser(refusMontant(details.getIntNUMBER(), details.getIntPAFDETAIL()));
++        }
+         return SuggestionDTO.builder().montantAchat(details.getIntPRICE())
+                 .montantVente((long) details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
+     }
+@@ -1957,8 +1962,8 @@ public class SuggestionImpl implements SuggestionService {
+     private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
+         SuggestionsDTO suggestions = new SuggestionsDTO();
+         suggestions.setDateButoir(t.get("dateButoir", Integer.class));
+-        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).intValue());
+-        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).intValue());
++        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).longValue());
++        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).longValue());
+         suggestions.setLgGROSSISTEID(t.get("grossisteId", String.class));
+         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+diff --git a/src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js b/src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js
+index ec69e8ed1..b6262e35a 100644
+--- a/src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js
++++ b/src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js
+@@ -50,6 +50,13 @@ const ligneDe = (famille) => {
+ };
+ const seuilDe = (famille) => Number(q(`SELECT IFNULL(int_SEUIL_MIN, 0) FROM t_famille WHERE lg_FAMILLE_ID = '${famille}'`));
+ const sommes = () => q(`SELECT CONCAT(IFNULL(SUM(int_PRICE), 0), '|', IFNULL(SUM(CAST(int_PRICE_DETAIL AS SIGNED) * int_NUMBER), 0)) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'`).split('|').map(Number);
++let idsAvantG = null;
++function retirerCreesG() {
++  if (idsAvantG === null) { return; }
++  const crees = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", o.lg_SUGGESTION_ORDER_ID, "'")), '') FROM t_suggestion_order o WHERE o.lg_GROSSISTE_ID = '${G}' AND o.dt_CREATED >= NOW() - INTERVAL 1 HOUR`
++    + ` AND FIND_IN_SET(o.lg_SUGGESTION_ORDER_ID, '${idsAvantG}') = 0 AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID AND d.lg_FAMILLE_ID <> '${P3.id}')`);
++  if (crees) { q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${crees}); DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${crees});`); }
++}
+ function retirer() {
+   q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${S}';`);
+ }
+@@ -205,6 +212,28 @@ function retirer() {
+     const rT = await appel('update-prixvente', { itemId: M + 'L1', prixVente: 150 });
+     ok('F. Témoin : une valeur correcte est acceptée', rT.statut === 200 && ligneDe(P1.id).pv === 150, JSON.stringify(rT));
+ 
++    /* G (4e contre-verification) : creation directe sans garde ; totaux de la liste tronques en entier */
++    const nbSugg = () => q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
++    idsAvantG = q(`SELECT IFNULL(GROUP_CONCAT(lg_SUGGESTION_ORDER_ID), '') FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G}'`);
++    const avantG = nbSugg();
++    for (const qte of [null, 0, -1, 2000000000]) {
++      const rG = await p.evaluate(async (c) => { const x = await fetch('../api/v1/suggestion/add', { method: 'POST',
++        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }); return { statut: x.status, texte: (await x.text()).slice(0, 200) }; },
++        { grossisteId: G, item: { qte, familleId: P3.id } });
++      ok(`G. Création directe (suggestion/add) quantité ${qte} : refus 400 avec message, aucune suggestion créée`,
++        rG.statut === 400 && /msg/.test(rG.texte) && nbSugg() === avantG, JSON.stringify({ rG, avant: avantG, apres: nbSugg() }));
++    }
++    const fixe = (route, corps) => appel(route, corps).then((r) => r.statut);
++    const etapes = [await fixe('update-prixachat', { itemId: M + 'L2', prixPaf: 10000 }), await fixe('update-qte-cmde', { itemId: M + 'L2', qte: 40000 })];
++    const liste = await p.evaluate(async (ref) => (await (await fetch('../api/v1/suggestion/list?start=0&limit=10&statut=&query=' + encodeURIComponent(ref))).json()), S);
++    const ma = (liste.data || []).find((x) => x.lg_SUGGESTION_ORDER_ID === S) || {};
++    const [aG, vG] = sommes();
++    ok('G. Liste des suggestions : montants d\'achat et de vente = base (40 000 x 10 000, vendu 70 000)',
++      etapes.every((x) => x === 200) && ma.int_TOTAL_ACHAT === aG && ma.int_TOTAL_VENTE === vG && vG === 2800000000 + 2 * 150 + 3 * ligneDe(P3.id).pv,
++      JSON.stringify({ etapes, liste: { a: ma.int_TOTAL_ACHAT, v: ma.int_TOTAL_VENTE }, base: [aG, vG], brut: JSON.stringify(liste).slice(0, 300) }));
++    const retour = [await fixe('update-qte-cmde', { itemId: M + 'L2', qte: 5 }), await fixe('update-prixachat', { itemId: M + 'L2', prixPaf: 60000 })];
++    ok('G. Ligne L2 remise (5 x 60 000)', retour.every((x) => x === 200) && ligneDe(P2.id).n === 5 && ligneDe(P2.id).prix === 300000, JSON.stringify({ retour, l2: ligneDe(P2.id) }));
++
+     /* rapprochement et bilan */
+     await p.evaluate(() => Me_Window.getSuggestionAmount && Me_Window.getSuggestionAmount(orderIdRef));
+     await p.waitForTimeout(1500);
+@@ -221,6 +250,7 @@ function retirer() {
+   } finally {
+     await b.close().catch(() => {});
+     q(`UPDATE t_famille SET int_SEUIL_MIN = ${P1.seuil} WHERE lg_FAMILLE_ID = '${P1.id}' AND IFNULL(int_SEUIL_MIN, 0) <> ${P1.seuil}`);
++    retirerCreesG();
+     retirer();
+     ok('Nettoyage : aucune ligne d\'essai ne reste, seuil remis', q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}'`) === '0' && seuilDe(P1.id) === P1.seuil);
+     const nOk = res.filter((x) => x.c).length;
+diff --git a/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java b/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
+index 466194370..4b8c23a70 100644
+--- a/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
++++ b/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
+@@ -126,6 +126,9 @@ class QuantiteSuggestionCommandeCoherenceTest {
+         assertNotNull(SuggestionImpl.refusMontant(40000, 60000));
+         assertNull(SuggestionImpl.refusMontant(35791, 60000));
+         assertNull(SuggestionImpl.refusMontant(5, null));
++        assertNotNull(SuggestionImpl.refusMontant(2147483648L, 0));
++        assertNotNull(SuggestionImpl.refusMontant(2147483648L, null));
++        assertNull(SuggestionImpl.refusMontant(Integer.MAX_VALUE, 0));
+     }
+ 
+     /**
+# Cinquieme contre-verification : complement apres la quatrieme (lecture seule)
+
+Depot : D:/projet/p3/qte-vide-1612. Relire le dernier commit de code (git log -3, diff du commit �� 4e contre-verification Codex ��).
+Ne rien modifier, ne lancer aucun test, aucune base, ne pas ouvrir D:\CONF.
+
+Points P1 de RETOUR 4 corriges, prouves par test-suggestion-saisies-invalides-1612.js section G (12/42 sur l'ancien code
+domain7, 42/42 apres sur domain6) :
+1. create() / suggestion/add : quantite controlee avant toute ecriture, montant controle apres (rollback), 400 dans la ressource.
+2. SuggestionsDTO : montants long, longValue() dans buildSuggestionsFromTuple (liste a -2 031 509 958 avant).
+3. refusMontant refuse qte > Integer.MAX_VALUE (test unitaire).
+Points P2/P3 non corriges faute de preuve (regle : seul un defaut prouve par un test qui echoue est corrige).
+
+A verifier : justesse, regression (consommateurs du JSON de la liste, autres usages de SuggestionsDTO), rollback de create().
+Pour chaque point : fichier, ligne, prouve ou suppose, test. Reponse en francais.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$f='"'src/main/java/rest/service/impl/SuggestionImpl.java'; Select-String -Path "'$f -Pattern '"'Stateless|Transaction|SuggestionsDTO|addItem\\(|createSuggestionOrder\\(|refuser\\(|refusMontant|montantAchat\"|montantVente\"|\\.flush\\('; Get-Content src/main/java/rest/service/impl/SaisieSuggestionRefusee.java; git grep -n -E 'suggestion/list|int_TOTAL_(ACHAT|VENTE)' -- 'src/main/webapp/*js' | Select-String 'suggest|Suggestion' | ForEach-Object {"'$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}' in D:\projet\p3\qte-vide-1612
+ succeeded in 1128ms:
+
+src\main\java\rest\service\impl\SuggestionImpl.java:33:import javax.ejb.Stateless;
+src\main\java\rest\service\impl\SuggestionImpl.java:34:import javax.ejb.TransactionAttribute;
+src\main\java\rest\service\impl\SuggestionImpl.java:35:import javax.ejb.TransactionAttributeType;
+src\main\java\rest\service\impl\SuggestionImpl.java:57:import rest.service.dto.SuggestionsDTO;
+src\main\java\rest\service\impl\SuggestionImpl.java:67:@Stateless
+src\main\java\rest\service\impl\SuggestionImpl.java:230:    public TSuggestionOrder createSuggestionOrder(TGrossiste 
+grossiste, String strSTATUT) {
+src\main\java\rest\service\impl\SuggestionImpl.java:471:                            oSuggestionOrder = 
+createSuggestionOrder(grossiste, STATUT_AUTO);
+src\main\java\rest\service\impl\SuggestionImpl.java:508:     * EcritureSuggestionLots (une transaction par produit) 
+ecrive exactement les memes lignes que le reste du service.
+src\main\java\rest\service\impl\SuggestionImpl.java:807:         * ecriture en fin de transaction ; chaque produit n'y 
+figure qu'une fois par grossiste (eligibles)
+src\main\java\rest\service\impl\SuggestionImpl.java:864:             * en-tete cree avec la premiere ligne validee, 
+dans sa transaction (EcritureSuggestionLots) : jamais
+src\main\java\rest\service\impl\SuggestionImpl.java:872:         * Interblocages du 10/12 (essai de charge a 15 
+postes) : les lignes sont ecrites a la fin de la transaction, et
+src\main\java\rest\service\impl\SuggestionImpl.java:881:         * Puis (10/12, essai de charge rejoue apres V8.4.8) : 
+la suggestion, une transaction de 15 a 20 s, gardait les
+src\main\java\rest\service\impl\SuggestionImpl.java:884:         * poste est sautee et repassee ; la suggestion 
+n'attend jamais une fiche en en tenant d'autres. Une transaction
+src\main\java\rest\service\impl\SuggestionImpl.java:886:         * lot en erreur, ou serveur sans SKIP LOCKED : un 
+produit par transaction, attente normale (une seule fiche
+src\main\java\rest\service\impl\SuggestionImpl.java:960:     * Lignes deja triees (ordreEcriture), regroupees par 
+produit consecutif : un groupe = une transaction.
+src\main\java\rest\service\impl\SuggestionImpl.java:1138:         * fait a la fin de la transaction.
+src\main\java\rest\service\impl\SuggestionImpl.java:1148:                TSuggestionOrder suggestionOrder = 
+createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:1201:                TSuggestionOrder suggestionOrder = 
+createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:1253:            /* Copie dans les produits retires 
+(recuperables), dans la meme transaction que la suppression. */
+src\main\java\rest\service\impl\SuggestionImpl.java:1262:     * Appele dans la transaction de la suppression : si 
+l'une echoue, l'autre est annulee.
+src\main\java\rest\service\impl\SuggestionImpl.java:1318:                reliquat = 
+createSuggestionOrder(order.getLgGROSSISTEID(), STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:1557:    public void addItem(SuggestionOrderDetailDTO 
+suggestionOrderDetail) {
+src\main\java\rest\service\impl\SuggestionImpl.java:1560:        
+refuser(refusQuantiteAjout(suggestionOrderDetail.getQte()));
+src\main\java\rest\service\impl\SuggestionImpl.java:1570:                
+refuser(refusMontant(suggestionOrderDetail.getQte(), cree.getIntPAFDETAIL()));
+src\main\java\rest\service\impl\SuggestionImpl.java:1575:            refuser(refusMontant(total, 
+suggestionOrderDetails.getIntPAFDETAIL()));
+src\main\java\rest\service\impl\SuggestionImpl.java:1619:        refuser(refusValeur(suggestionOrderDetail.getSeuil(), 
+"le seuil"));
+src\main\java\rest\service\impl\SuggestionImpl.java:1662:    public static String refusMontant(long qte, Integer 
+prixAchat) {
+src\main\java\rest\service\impl\SuggestionImpl.java:1681:    private static void refuser(String refus) {
+src\main\java\rest\service\impl\SuggestionImpl.java:1695:            
+refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+src\main\java\rest\service\impl\SuggestionImpl.java:1707:        
+refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
+src\main\java\rest\service\impl\SuggestionImpl.java:1710:            refuser(refusMontant(
+src\main\java\rest\service\impl\SuggestionImpl.java:1723:        
+refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
+src\main\java\rest\service\impl\SuggestionImpl.java:1734:        refuser(suggestion.getItem() == null ? "Saisissez une 
+quantit�."
+src\main\java\rest\service\impl\SuggestionImpl.java:1737:        TSuggestionOrder suggestionOrder = 
+createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:1738:        TSuggestionOrderDetails details = 
+addItem(suggestion.getItem(), suggestionOrder);
+src\main\java\rest\service\impl\SuggestionImpl.java:1740:            refuser(refusMontant(details.getIntNUMBER(), 
+details.getIntPAFDETAIL()));
+src\main\java\rest\service\impl\SuggestionImpl.java:1746:    private TSuggestionOrderDetails 
+addItem(SuggestionOrderDetailDTO suggestionOrderDetail, TSuggestionOrder order) {
+src\main\java\rest\service\impl\SuggestionImpl.java:1962:    private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) 
+{
+src\main\java\rest\service\impl\SuggestionImpl.java:1963:        SuggestionsDTO suggestions = new SuggestionsDTO();
+src\main\java\rest\service\impl\SuggestionImpl.java:1965:        suggestions.setMontantAchat(t.get("montantAchat", 
+BigDecimal.class).longValue());
+src\main\java\rest\service\impl\SuggestionImpl.java:1966:        suggestions.setMontantVente(t.get("montantVente", 
+BigDecimal.class).longValue());
+src\main\java\rest\service\impl\SuggestionImpl.java:2420:             * dans la meme transaction. Sans cela, ses 
+produits sous seuil disparaissaient sans laisser de raison
+src\main\java\rest\service\impl\SuggestionImpl.java:2670:            TSuggestionOrder suggestionOrder = 
+createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:2856:                TSuggestionOrder cible = 
+createSuggestionOrder(source.getLgGROSSISTEID(), STATUT_IS_PROGRESS);
+src\main\java\rest\service\impl\SuggestionImpl.java:2991:    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+src\main\java\rest\service\impl\SuggestionImpl.java:2997:    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+package rest.service.impl;
+
+import javax.ejb.ApplicationException;
+
+/**
+ * Suggestion de commande, 16/12 : saisie refusee avant toute ecriture (quantite, prix, seuil ou montant hors bornes).
+ * La transaction est annulee ; le message traverse l'EJB sans etre enveloppe et l'ecran le montre dans le champ.
+ */
+@ApplicationException(rollback = true)
+public class SaisieSuggestionRefusee extends RuntimeException {
+
+    private static final long serialVersionUID = 1L;
+
+    public SaisieSuggestionRefusee(String message) {
+        super(message);
+    }
+}
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 437
++ ... ForEach-Object {$_.Line.Substring(0,[Math]::Min(200,$_.Line.Length))}
++                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$f='"'src/main/java/rest/service/impl/SuggestionImpl.java'; "'$a=Get-Content $f; $a[229..252]; $a[1745..1770]; git grep -n -E '"'suggestion/list|int_TOTAL_(ACHAT|VENTE)' -- 'src/main/webapp/*js' | Select-String 'suggest|Suggestion'; git grep -nE 'buildSuggestionsFromTuple|createSuggestionOrderDetails|montantVente|montantAchat' -- "'$f | Select-Object -First 25; git grep -nE '"'refus\\(|@EJB|@Stateless|@Inject' -- src/main/java/rest/SuggestionRessource.java" in D:\projet\p3\qte-vide-1612
+ succeeded in 1352ms:
+    public TSuggestionOrder createSuggestionOrder(TGrossiste grossiste, String strSTATUT) {
+        return nouvelleEntete(getEmg(), grossiste, strSTATUT);
+    }
+
+    /** En-tete de suggestion, dans le contexte de persistance donne (aussi celui d'EcritureSuggestionLots). */
+    static TSuggestionOrder nouvelleEntete(EntityManager em, TGrossiste grossiste, String strSTATUT) {
+        return nouvelleEntete(em, UUID.randomUUID().toString(), grossiste, strSTATUT);
+    }
+
+    /** Meme en-tete, identifiant choisi par l'appelant (EcritureSuggestionLots : cree avec sa premiere ligne). */
+    static TSuggestionOrder nouvelleEntete(EntityManager em, String id, TGrossiste grossiste, String strSTATUT) {
+        TSuggestionOrder suggestionOrder = new TSuggestionOrder();
+        suggestionOrder.setLgSUGGESTIONORDERID(id);
+        suggestionOrder.setStrREF("REF_" + DateConverter.getShortId(7));
+        suggestionOrder.setLgGROSSISTEID(grossiste);
+        suggestionOrder.setStrSTATUT(strSTATUT);
+        suggestionOrder.setDtCREATED(new Date());
+        suggestionOrder.setDtUPDATED(suggestionOrder.getDtCREATED());
+        em.persist(suggestionOrder);
+        return suggestionOrder;
+    }
+
+    private TSuggestionOrder checkSuggestionGrossiteExiste(String lgGROSSISTEID) {
+
+    private TSuggestionOrderDetails addItem(SuggestionOrderDetailDTO suggestionOrderDetail, TSuggestionOrder order) {
+        Objects.requireNonNull(suggestionOrderDetail.getQte(), "La quantitǸ ne doit pas Ǧtre null");
+        TGrossiste grossiste = order.getLgGROSSISTEID();
+        TFamille famille = getEmg().find(TFamille.class, suggestionOrderDetail.getFamilleId());
+
+        return initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
+
+    }
+
+    @Override
+    public JSONObject fetch(String search, int start, int limit) {
+        return fetch(search, null, start, limit);
+    }
+
+    @Override
+    public JSONObject fetch(String search, String statut, int start, int limit) {
+        search = StringUtils.isNotEmpty(search) ? search + "%" : "%%";
+        statut = StringUtils.trimToEmpty(statut);
+        int count = getSuggestionCount(search, statut);
+
+        return FunctionUtils.returnData(getListSuggestion(search, statut, start, limit).stream()
+                .map(this::buildSuggestionsFromTuple).collect(Collectors.toList()), count);
+
+    }
+
+    private TSuggestionOrderDetails getItem(String id) {
+
+src/main/webapp/general/app/model/SuggestionOrder.js:53:            name: 'int_TOTAL_VENTE',
+src/main/webapp/general/app/model/SuggestionOrder.js:57:            name: 'int_TOTAL_ACHAT',
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:97:                    name: 
+'int_TOTAL_VENTE',
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:101:                    name: 
+'int_TOTAL_ACHAT',
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:126:                url: 
+'../api/v1/suggestion/list',
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:671:            url: 
+'../api/v1/suggestion/list',
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:834:                              
+          {lg_GROSSISTE_ID: libelle, int_TOTAL_ACHAT: 0, int_TOTAL_VENTE: 0,
+src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js:1163:                url: 
+'../api/v1/suggestion/list/items',
+src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js:111:                url: 
+'../api/v1/suggestion/list/items',
+src/main/java/rest/service/impl/SuggestionImpl.java:71:    private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+src/main/java/rest/service/impl/SuggestionImpl.java:1538:        long montantAchat = 0;
+src/main/java/rest/service/impl/SuggestionImpl.java:1539:        long montantVente = 0;
+src/main/java/rest/service/impl/SuggestionImpl.java:1544:                montantAchat += item.getIntPRICE();
+src/main/java/rest/service/impl/SuggestionImpl.java:1545:                montantVente += ((long) item.getIntPRICEDETAIL() * item.getIntNUMBER());
+src/main/java/rest/service/impl/SuggestionImpl.java:1552:        return SuggestionDTO.builder().montantAchat(montantAchat).montantVente(montantVente).build();
+src/main/java/rest/service/impl/SuggestionImpl.java:1646:    public static int montantAchatLigne(int qte, int prixAchat) {
+src/main/java/rest/service/impl/SuggestionImpl.java:1698:                    montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+src/main/java/rest/service/impl/SuggestionImpl.java:1742:        return SuggestionDTO.builder().montantAchat(details.getIntPRICE())
+src/main/java/rest/service/impl/SuggestionImpl.java:1743:                .montantVente((long) details.getIntPRICEDETAIL() * details.getIntNUMBER()).build();
+src/main/java/rest/service/impl/SuggestionImpl.java:1767:                .map(this::buildSuggestionsFromTuple).collect(Collectors.toList()), count);
+src/main/java/rest/service/impl/SuggestionImpl.java:1962:    private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
+src/main/java/rest/service/impl/SuggestionImpl.java:1965:        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).longValue());
+src/main/java/rest/service/impl/SuggestionImpl.java:1966:        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).longValue());
+src/main/java/rest/SuggestionRessource.java:58:    @Inject
+src/main/java/rest/SuggestionRessource.java:60:    @EJB
+src/main/java/rest/SuggestionRessource.java:172:            return refus(e);
+src/main/java/rest/SuggestionRessource.java:188:            return refus(e);
+src/main/java/rest/SuggestionRessource.java:205:            return refus(e);
+src/main/java/rest/SuggestionRessource.java:217:            return refus(e);
+src/main/java/rest/SuggestionRessource.java:229:            return refus(e);
+src/main/java/rest/SuggestionRessource.java:235:    private static Response refus(rest.service.impl.SaisieSuggestionRefusee e) {
+src/main/java/rest/SuggestionRessource.java:245:            return refus(e);
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$f='"'src/main/java/rest/service/impl/SuggestionImpl.java'; Select-String "'$f -Pattern '"'initTSuggestionOrderDetail\\(|setIntPRICE\\(|persist\\(.*[dD]etail|setIntPAFDETAIL' | ForEach-Object {\""'$($_.LineNumber) $($_.Line)"}; $a=Get-Content src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js; $a[94..105];$a[663..691]; (Get-Content src/main/webapp/general/app/model/SuggestionOrder.js)[51..60]; (Get-Content src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js)[18..40]; (Get-Content src/main/java/rest/SuggestionRessource.java)[234..237]' in D:\projet\p3\qte-vide-1612
+ succeeded in 1104ms:
+291             oTSuggestionOrderDetails.setIntPRICE(qteSuggere * oTSuggestionOrderDetails.getIntPAFDETAIL());
+495     private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+497         return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber,
+501     private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+503         return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber, couples);
+539         oTFamilleGrossiste.setIntPRICE(lgFAMILLEID.getIntPRICE());
+549     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+564         return initTSuggestionOrderDetail(em, suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+567     static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+575         orderDetails.setIntPRICE(
+578         orderDetails.setIntPAFDETAIL(
+586         em.persist(orderDetails);
+608         initTSuggestionOrderDetail(suggestionOrder, oTFamille, oTGrossiste, intNUMBER);
+1155                         initTSuggestionOrderDetail(suggestionOrder, otfamille, grossiste,
+1209                     initTSuggestionOrderDetail(suggestionOrder, famille, grossiste,
+1322             initTSuggestionOrderDetail(reliquat, item.getLgFAMILLEID(), order.getLgGROSSISTEID(), reste);
+1518                 initTSuggestionOrderDetail(order, famille, order.getLgGROSSISTEID(), qte);
+1523                 existant.setIntPRICE(existant.getIntNUMBER() * existant.getIntPAFDETAIL());
+1567             TSuggestionOrderDetails cree = initTSuggestionOrderDetail(order, famille, grossiste,
+1578                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1697             suggestionOrderDetails.setIntPRICE(
+1713             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
+1715                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
+1751         return initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
+2743                             ligneCible.setIntPRICE(ligneCible.getIntNUMBER() * ligneCible.getIntPAFDETAIL());
+
+                {
+                    name: 'int_TOTAL_VENTE',
+                    type: 'number'
+                },
+                {
+                    name: 'int_TOTAL_ACHAT',
+                    type: 'number'
+                },
+                {
+                    name: 'int_DATE_BUTOIR_ARTICLE',
+                    type: 'int'
+        var st = Me.getStore();
+        var params = Ext.apply({}, st.getProxy().extraParams || {}, (st.lastOptions || {}).params || {});
+        params.start = 0;
+        params.limit = 100000;
+        params.page = 1;
+        Me.setLoading('Lecture de toutes les pages...');
+        Ext.Ajax.request({
+            url: '../api/v1/suggestion/list',
+            method: 'GET',
+            params: params,
+            timeout: 600000,
+            callback: function () {
+                Me.setLoading(false);
+            },
+            success: function (reponse) {
+                var objet = Ext.JSON.decode(reponse.responseText, true) || {};
+                Ext.each(objet.data || [], function (ligne) {
+                    var id = ligne.lg_SUGGESTION_ORDER_ID;
+                    if (id && suggCheckedIds.indexOf(id) === -1) {
+                        suggCheckedIds.push(id);
+                    }
+                });
+                st.each(function (rec) {
+                    rec.set('isChecked', true);
+                });
+                st.commitChanges();
+                suggHeaderChecked = true;
+                Me.majCompteurCoches();
+            },
+        {
+            name: 'int_TOTAL_VENTE',
+            type: 'String'
+        },
+        {
+            name: 'int_TOTAL_ACHAT',
+            type: 'string'
+        },
+        {
+            name: 'int_DATE_BUTOIR_ARTICLE',
+ * Bilan : �� la fin, la suggestion compte exactement L1 (2), L2 (5) et la ligne ajoutǸe (3) ; le seuil du produit de
+ * L1 est celui d'avant le test (remis en place en fin de test dans tous les cas).
+ * Lancement seul : node src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js
+ */
+const ENV_E2E = require('../outils/poste');
+const vues = require('../outils/vues');
+const { execFileSync } = require('child_process');
+const { chromium } = require('playwright-core');
+const res = [];
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+const BASE = ENV_E2E.BASE;
+const URL = process.env.BASE || 'http://localhost:8080/prestige';
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN'], { input: s, encoding: 'utf8' }).trim();
+const M = 'E2E-SQI-';
+const S = M + 'S';
+
+const G = q("SELECT g.lg_GROSSISTE_ID FROM t_grossiste g WHERE g.str_STATUT = 'enable' ORDER BY g.lg_GROSSISTE_ID LIMIT 1");
+const choisis = q("SELECT CONCAT(f.lg_FAMILLE_ID, '|', f.int_CIP, '|', IFNULL(f.int_SEUIL_MIN, 0)) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
+  + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND IFNULL(f.bool_DECONDITIONNE, 0) = 0"
+  + " AND (SELECT COUNT(*) FROM t_famille f2 WHERE f2.int_CIP = f.int_CIP) = 1"
+  + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
+  + " AND f.str_NAME REGEXP '^[A-Z]' ORDER BY f.str_NAME, f.lg_FAMILLE_ID LIMIT 3 OFFSET 90").split(/\r?\n/).filter(Boolean)
+  .map((l) => { const [id, cip, seuil] = l.split('|'); return { id, cip, seuil: Number(seuil) }; });
+    private static Response refus(rest.service.impl.SaisieSuggestionRefusee e) {
+        return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(e.getMessage())).build();
+    }
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/java/rest/service/impl/SuggestionImpl.java; $a[549..587]; $a[1650..1660];$a[1967..1978]; git grep -n '"'P3.id' -- src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js | Select-Object -First 7" in D:\projet\p3\qte-vide-1612
+ succeeded in 779ms:
+            TFamille famille, TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
+        TFamilleGrossiste familleGrossiste = null;
+        if (couples != null) {
+            List<TFamilleGrossiste> actifs = couples.getOrDefault(famille.getLgFAMILLEID(), Collections.emptyList())
+                    .stream().filter(c -> STATUT_ENABLE.equals(c.getStrSTATUT())).collect(Collectors.toList());
+            if (actifs.size() == 1) {
+                familleGrossiste = actifs.get(0);
+            } else if (actifs.isEmpty()) {
+                familleGrossiste = creerFamilleGrossiste(em, famille, grossiste);
+            }
+        }
+        if (familleGrossiste == null) {
+            familleGrossiste = findOrCreateFamilleGrossiste(em, famille, grossiste);
+        }
+        return initTSuggestionOrderDetail(em, suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+    }
+
+    static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+            TFamille famille, TGrossiste grossiste, int intNumber, TFamilleGrossiste familleGrossiste) {
+        TSuggestionOrderDetails orderDetails = new TSuggestionOrderDetails();
+        orderDetails.setLgSUGGESTIONORDERDETAILSID(UUID.randomUUID().toString());
+        orderDetails.setLgSUGGESTIONORDERID(suggestionOrder);
+        orderDetails.setLgFAMILLEID(famille);
+        orderDetails.setLgGROSSISTEID(grossiste);
+        orderDetails.setIntNUMBER(intNumber);
+        orderDetails.setIntPRICE(
+                (familleGrossiste != null && familleGrossiste.getIntPAF() != null && familleGrossiste.getIntPAF() != 0)
+                        ? familleGrossiste.getIntPAF() * intNumber : famille.getIntPAF() * intNumber);
+        orderDetails.setIntPAFDETAIL(
+                (familleGrossiste != null && familleGrossiste.getIntPAF() != null && familleGrossiste.getIntPAF() != 0)
+                        ? familleGrossiste.getIntPAF() : famille.getIntPAF());
+        orderDetails.setIntPRICEDETAIL((familleGrossiste != null && familleGrossiste.getIntPRICE() != null
+                && familleGrossiste.getIntPRICE() != 0) ? familleGrossiste.getIntPRICE() : famille.getIntPRICE());
+        orderDetails.setStrSTATUT(STATUT_IS_PROGRESS);
+        orderDetails.setDtCREATED(new Date());
+        orderDetails.setDtUPDATED(orderDetails.getDtCREATED());
+        em.persist(orderDetails);
+        return orderDetails;
+
+    public static String refusQuantiteAjout(Integer qte) {
+        if (qte == null) {
+            return "Saisissez une quantitǸ.";
+        }
+        if (qte < 1) {
+            return "La quantitǸ doit Ǧtre d'au moins 1.";
+        }
+        return null;
+    }
+
+    /** Montant d'achat d'une ligne (quantite x prix d'achat) : refuse s'il depasse la capacite de la colonne. */
+        suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+        suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
+        suggestions.setNbreLigne(t.get("itemCount", BigInteger.class).intValue());
+        suggestions.setTotalQty(t.get("productCount", BigDecimal.class).intValue());
+        suggestions.setDtCREATED(t.get("dateSuggession", String.class));
+        suggestions.setDtUPDATED(t.get("heureSuggession", String.class));
+        suggestions.setStrREF(t.get("reference", String.class));
+        suggestions.setStrSTATUT(t.get("statut", String.class));
+        suggestions.setLgSUGGESTIONORDERID(t.get("id", String.class));
+        suggestions.setCommentaire(t.get("commentaire", String.class));
+        suggestions.setDateCommande(t.get("dateCommande", String.class));
+        suggestions.setModeCommande(t.get("modeCommande", String.class));
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:57:    + ` AND FIND_IN_SET(o.lg_SUGGESTION_ORDER_ID, '${idsAvantG}') = 0 AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID AND d.lg_FAMILLE_ID <> '${P3.id}')`);
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:147:    ok('A1. Ajout, quantité effacée, Entrée : aucune ligne créée', ligneDe(P3.id) === null, JSON.stringify(ligneDe(P3.id)));
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:150:    ok('A2. Ajout, quantité -3, Entrée : aucune ligne négative', !(ligneDe(P3.id) && ligneDe(P3.id).n < 0) && ligneDe(P3.id) === null, JSON.stringify({ ligne: ligneDe(P3.id), r }));
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:153:    ok('A3. Ajout, quantité « 1,5 », Entrée : refusée, aucune ligne créée', ligneDe(P3.id) === null, JSON.stringify({ ligne: ligneDe(P3.id), r }));
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:155:    let l3 = ligneDe(P3.id);
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:158:    l3 = ligneDe(P3.id);
+src/test/e2e/reappro/test-suggestion-saisies-invalides-1612.js:222:        { grossisteId: G, item: { qte, familleId: P3.id } });
+
+codex
+# Cinquième contre-vérification Codex
+
+**Verdict : les trois corrections P1 sont cohérentes.** Je n’ai identifié aucune régression avérée dans le code applicatif modifié. Le rollback de `create()` est correctement prévu. Un risque particulier concerne toutefois le nettoyage du nouveau test E2E.
+
+## 1. Périmètre vérifié
+
+Les trois derniers commits sont bien les suivants.
+
+| Commit | Objet |
+|---|---|
+| `580ecd2c5` | Consignes de la cinquième contre-vérification |
+| `bc7429026` | Corrections de la quatrième contre-vérification |
+| `dc47bccdd` | Consignes de la quatrième contre-vérification |
+
+Diff de `bc7429026` relu intégralement, soit 5 fichiers modifiés, 52 insertions et 11 suppressions.
+
+Les résultats 12/42 puis 42/42 sont ceux que vous avez communiqués. Je ne les ai pas reproduits, conformément aux consignes.
+
+## 2. Vérification des trois corrections P1
+
+### P1.1 — Création directe `suggestion/add`
+
+**Verdict : correction valide.**
+
+| Fichier | Lignes | Vérification |
+|---|---:|---|
+| `SuggestionImpl.java` | 1733-1738 | Contrôle de la quantité avant toute écriture |
+| `SuggestionImpl.java` | 1651-1659 | Refus des quantités nulles, nulles au sens numérique ou négatives |
+| `SuggestionImpl.java` | 1739-1740 | Contrôle du montant après résolution du prix d’achat |
+| `SuggestionRessource.java` | 239-247 | Interception de `SaisieSuggestionRefusee` |
+| `SuggestionRessource.java` | 235-237 | Réponse HTTP 400 avec message |
+
+Le contrôle couvre également une propriété `item` absente ou nulle.
+
+Le montant est vérifié avec le prix effectivement retenu pour la ligne, ce qui tient compte du prix grossiste et du prix de remplacement de la famille.
+
+**Preuve :** confirmée par lecture du code et par les résultats E2E communiqués.
+
+**Test existant :** `test-suggestion-saisies-invalides-1612.js`, lignes 215-225, section G.
+
+**Complément suggéré :** tester `item: null`, une création valide et une création à la limite exacte du montant autorisé.
+
+### P1.2 — Montants de la liste en `long`
+
+**Verdict : correction valide, sans incompatibilité identifiée dans le dépôt.**
+
+| Fichier | Lignes | Vérification |
+|---|---:|---|
+| `SuggestionsDTO.java` | 14-15 | Deux champs en `long` |
+| `SuggestionsDTO.java` | 40-51, 66-69 | Accesseurs et mutateurs cohérents |
+| `SuggestionImpl.java` | 71 | Agrégats SQL des montants |
+| `SuggestionImpl.java` | 1965-1966 | Conversion des deux `BigDecimal` par `longValue()` |
+
+Les noms JSON `int_TOTAL_ACHAT` et `int_TOTAL_VENTE` sont conservés. Les valeurs restent numériques.
+
+La valeur de vente de 2,8 milliards est représentable exactement par un `long` Java et par un `Number` JavaScript.
+
+**Preuve :** confirmée par lecture et par le résultat communiqué de la section G pour le dépassement en vente.
+
+**Test existant :** `test-suggestion-saisies-invalides-1612.js`, lignes 226-235.
+
+**Limite de couverture :** le scénario utilise un achat de 400 millions. Il vérifie sa justesse, mais ne démontre pas directement le franchissement de `Integer.MAX_VALUE` pour le total d’achat.
+
+**Test complémentaire suggéré :** deux lignes d’achat de 1,2 milliard chacune, individuellement valides, avec un total attendu de `2400000000`.
+
+### P1.3 — Quantité cumulée supérieure à `Integer.MAX_VALUE`
+
+**Verdict : correction valide.**
+
+- `SuggestionImpl.java`, lignes 1662-1668.
+- `SuggestionImpl.java`, lignes 1573-1578 pour son utilisation lors du cumul.
+- `QuantiteSuggestionCommandeCoherenceTest.java`, lignes 129-131.
+
+Le nouveau contrôle est effectué avant la multiplication grâce au court-circuit de `||`. Il couvre notamment le cas d’un prix nul ou égal à zéro, qui permettait auparavant à une quantité excessive de passer le contrôle du montant.
+
+| Quantité | Prix | Résultat attendu |
+|---:|---:|---|
+| 2 147 483 648 | 0 | Refus |
+| 2 147 483 648 | `null` | Refus |
+| 2 147 483 647 | 0 | Acceptation |
+
+**Preuve :** logique démontrable par lecture, assertions unitaires présentes. Exécution du test unitaire non vérifiée pendant cette revue.
+
+**Test complémentaire suggéré :** provoquer ce dépassement par deux ajouts successifs sur la même ligne à prix nul et vérifier que la quantité initiale reste intacte.
+
+## 3. Vérification approfondie du rollback de `create()`
+
+**Verdict : rollback correctement configuré.**
+
+| Étape | Fichier et ligne | Constat |
+|---|---|---|
+| Service transactionnel | `SuggestionImpl.java:67` | EJB `@Stateless` |
+| Création de l’en-tête | `SuggestionImpl.java:230-249` | `em.persist(suggestionOrder)` |
+| Création éventuelle du couple famille-grossiste | `SuggestionImpl.java:549-564` | Même contexte de persistance transmis |
+| Calcul et persistance du détail | `SuggestionImpl.java:574-586` | `em.persist(orderDetails)` |
+| Détection du dépassement | `SuggestionImpl.java:1739-1740` | Refus après création du détail |
+| Exception | `SaisieSuggestionRefusee.java:9-10` | `@ApplicationException(rollback = true)` |
+| Réponse HTTP | `SuggestionRessource.java:242-246` | Exception interceptée côté ressource |
+
+Le calcul intermédiaire de `int_PRICE` peut effectivement déborder aux lignes 575-577. Cependant, le contrôle suivant recalcule le montant en `long` à partir des deux opérandes d’origine. L’exception transactionnelle entraîne alors l’annulation des écritures.
+
+Je n’ai relevé aucune transaction indépendante sur ce chemin susceptible de conserver l’en-tête malgré le refus.
+
+**Prouvé par le test communiqué :** le nombre d’en-têtes du grossiste reste inchangé après chaque refus.
+
+**Non démontré directement par la section G :**
+
+- absence de détail résiduel ;
+- absence de création résiduelle d’un couple famille-grossiste ;
+- conservation exacte des identifiants existants, puisque le test compare uniquement les nombres d’en-têtes.
+
+**Test complémentaire suggéré :** comparer avant et après le refus les ensembles d’identifiants des trois tables concernées, avec un produit initialement dépourvu de couple actif pour ce grossiste.
+
+## 4. Régression des consommateurs JSON
+
+### Consommateurs identifiés
+
+| Fichier | Lignes | Conclusion |
+|---|---:|---|
+| `Suggestion_Manager.js` | 97-103 | Champs Ext JS de type `number`, compatibles |
+| `Suggestion_Manager.js` | 126 | Chargement de `suggestion/list` |
+| `Suggestion_Manager.js` | 671-685 | Sélection multipage utilisant uniquement les identifiants |
+| `SuggestionOrder.js` | 53-59 | Champs déclarés en chaînes, aucune réduction explicite à 32 bits |
+
+Aucune conversion explicite vers un entier signé 32 bits identifiée dans ces consommateurs.
+
+### Autres usages Java de `SuggestionsDTO`
+
+La recherche dans le dépôt ne fait ressortir que les deux fichiers Java suivants.
+
+- `rest/service/dto/SuggestionsDTO.java`
+- `rest/service/impl/SuggestionImpl.java`, lignes 57, 1766-1767 et 1962-1966.
+
+Aucun autre appelant Java trouvé qui affecterait les nouveaux résultats `long` à des variables `int`.
+
+**Conclusion :** aucune régression identifiée par analyse statique. La section G vérifie le JSON reçu, sans vérifier directement le rendu des montants dans la grille Ext JS.
+
+**Test complémentaire suggéré :** charger la grille avec les deux totaux supérieurs à 2 147 483 647 et vérifier les valeurs du store ainsi que leur affichage.
+
+## 5. Points de vigilance supplémentaires
+
+### P2 — Nettoyage E2E susceptible de supprimer une suggestion étrangère au test
+
+**Fichier :** `test-suggestion-saisies-invalides-1612.js`, lignes 53-59, 217 et 253.
+
+La fonction `retirerCreesG()` recherche les suggestions récentes du grossiste absentes de la photographie initiale et ne contenant aucun produit différent de `P3`.
+
+Cette condition peut également sélectionner :
+
+- une suggestion vide créée simultanément par un autre utilisateur ;
+- une suggestion concurrente contenant uniquement `P3`.
+
+La requête de suppression ne dispose pas d'un identifiant garantissant l’appartenance de ces suggestions au test.
+
+**Statut :** risque démontrable par lecture du prédicat SQL. Suppression indésirable effective non prouvée par un test exécuté.
+
+**Test de preuve proposé :** sur une base d’essai isolée, créer après `idsAvantG` deux suggestions témoins étrangères au scénario, une vide et une contenant uniquement `P3`. Vérifier qu’elles survivent au nettoyage.
+
+Ce point mérite une attention particulière avant une exécution sur une base partagée.
+
+### P2 — Quantité totale de la liste toujours en `int`
+
+**Fichiers :**
+
+- `SuggestionsDTO.java:17`
+- `SuggestionImpl.java:1971`
+
+La quantité totale reste alimentée par `BigDecimal.intValue()`. Plusieurs lignes individuellement admissibles pourraient produire une somme supérieure à la capacité d’un entier signé.
+
+**Statut :** hypothèse de défaut préexistant, sans régression introduite par ce commit.
+
+**Test de preuve proposé :** deux lignes de 1,2 milliard d’unités à prix nul, avec une quantité totale attendue de `2400000000`.
+
+## 6. Synthèse
+
+| Point | Verdict |
+|---|---|
+| Création directe avec quantité invalide | ✅ Corrigé |
+| Création directe avec montant excessif | ✅ Corrigé |
+| Rollback transactionnel | ✅ Cohérent, preuve E2E partielle |
+| Montants de liste en `long` | ✅ Corrigé |
+| Compatibilité JSON et Ext JS | ✅ Aucune régression identifiée |
+| Autres usages de `SuggestionsDTO` | ✅ Aucun appelant incompatible trouvé |
+| Dépassement de quantité cumulée | ✅ Corrigé |
+| Nettoyage concurrent de la section G | ⚠️ Test de preuve nécessaire |
+| Quantité totale de la liste | ⚠️ Hypothèse préexistante |
+
+**Avis final : je valide les trois corrections P1 au niveau de la revue de code.** Aucun nouveau défaut applicatif bloquant n’est prouvé. Je conserverais la règle actuelle de correction uniquement après obtention d’un test en échec.
+
+Aucun fichier modifié, aucun test lancé, aucune base ouverte, aucun accès à `D:\CONF`.
+tokens used
+19 690
+# Cinquième contre-vérification Codex
+
+**Verdict : les trois corrections P1 sont cohérentes.** Je n’ai identifié aucune régression avérée dans le code applicatif modifié. Le rollback de `create()` est correctement prévu. Un risque particulier concerne toutefois le nettoyage du nouveau test E2E.
+
+## 1. Périmètre vérifié
+
+Les trois derniers commits sont bien les suivants.
+
+| Commit | Objet |
+|---|---|
+| `580ecd2c5` | Consignes de la cinquième contre-vérification |
+| `bc7429026` | Corrections de la quatrième contre-vérification |
+| `dc47bccdd` | Consignes de la quatrième contre-vérification |
+
+Diff de `bc7429026` relu intégralement, soit 5 fichiers modifiés, 52 insertions et 11 suppressions.
+
+Les résultats 12/42 puis 42/42 sont ceux que vous avez communiqués. Je ne les ai pas reproduits, conformément aux consignes.
+
+## 2. Vérification des trois corrections P1
+
+### P1.1 — Création directe `suggestion/add`
+
+**Verdict : correction valide.**
+
+| Fichier | Lignes | Vérification |
+|---|---:|---|
+| `SuggestionImpl.java` | 1733-1738 | Contrôle de la quantité avant toute écriture |
+| `SuggestionImpl.java` | 1651-1659 | Refus des quantités nulles, nulles au sens numérique ou négatives |
+| `SuggestionImpl.java` | 1739-1740 | Contrôle du montant après résolution du prix d’achat |
+| `SuggestionRessource.java` | 239-247 | Interception de `SaisieSuggestionRefusee` |
+| `SuggestionRessource.java` | 235-237 | Réponse HTTP 400 avec message |
+
+Le contrôle couvre également une propriété `item` absente ou nulle.
+
+Le montant est vérifié avec le prix effectivement retenu pour la ligne, ce qui tient compte du prix grossiste et du prix de remplacement de la famille.
+
+**Preuve :** confirmée par lecture du code et par les résultats E2E communiqués.
+
+**Test existant :** `test-suggestion-saisies-invalides-1612.js`, lignes 215-225, section G.
+
+**Complément suggéré :** tester `item: null`, une création valide et une création à la limite exacte du montant autorisé.
+
+### P1.2 — Montants de la liste en `long`
+
+**Verdict : correction valide, sans incompatibilité identifiée dans le dépôt.**
+
+| Fichier | Lignes | Vérification |
+|---|---:|---|
+| `SuggestionsDTO.java` | 14-15 | Deux champs en `long` |
+| `SuggestionsDTO.java` | 40-51, 66-69 | Accesseurs et mutateurs cohérents |
+| `SuggestionImpl.java` | 71 | Agrégats SQL des montants |
+| `SuggestionImpl.java` | 1965-1966 | Conversion des deux `BigDecimal` par `longValue()` |
+
+Les noms JSON `int_TOTAL_ACHAT` et `int_TOTAL_VENTE` sont conservés. Les valeurs restent numériques.
+
+La valeur de vente de 2,8 milliards est représentable exactement par un `long` Java et par un `Number` JavaScript.
+
+**Preuve :** confirmée par lecture et par le résultat communiqué de la section G pour le dépassement en vente.
+
+**Test existant :** `test-suggestion-saisies-invalides-1612.js`, lignes 226-235.
+
+**Limite de couverture :** le scénario utilise un achat de 400 millions. Il vérifie sa justesse, mais ne démontre pas directement le franchissement de `Integer.MAX_VALUE` pour le total d’achat.
+
+**Test complémentaire suggéré :** deux lignes d’achat de 1,2 milliard chacune, individuellement valides, avec un total attendu de `2400000000`.
+
+### P1.3 — Quantité cumulée supérieure à `Integer.MAX_VALUE`
+
+**Verdict : correction valide.**
+
+- `SuggestionImpl.java`, lignes 1662-1668.
+- `SuggestionImpl.java`, lignes 1573-1578 pour son utilisation lors du cumul.
+- `QuantiteSuggestionCommandeCoherenceTest.java`, lignes 129-131.
+
+Le nouveau contrôle est effectué avant la multiplication grâce au court-circuit de `||`. Il couvre notamment le cas d’un prix nul ou égal à zéro, qui permettait auparavant à une quantité excessive de passer le contrôle du montant.
+
+| Quantité | Prix | Résultat attendu |
+|---:|---:|---|
+| 2 147 483 648 | 0 | Refus |
+| 2 147 483 648 | `null` | Refus |
+| 2 147 483 647 | 0 | Acceptation |
+
+**Preuve :** logique démontrable par lecture, assertions unitaires présentes. Exécution du test unitaire non vérifiée pendant cette revue.
+
+**Test complémentaire suggéré :** provoquer ce dépassement par deux ajouts successifs sur la même ligne à prix nul et vérifier que la quantité initiale reste intacte.
+
+## 3. Vérification approfondie du rollback de `create()`
+
+**Verdict : rollback correctement configuré.**
+
+| Étape | Fichier et ligne | Constat |
+|---|---|---|
+| Service transactionnel | `SuggestionImpl.java:67` | EJB `@Stateless` |
+| Création de l’en-tête | `SuggestionImpl.java:230-249` | `em.persist(suggestionOrder)` |
+| Création éventuelle du couple famille-grossiste | `SuggestionImpl.java:549-564` | Même contexte de persistance transmis |
+| Calcul et persistance du détail | `SuggestionImpl.java:574-586` | `em.persist(orderDetails)` |
+| Détection du dépassement | `SuggestionImpl.java:1739-1740` | Refus après création du détail |
+| Exception | `SaisieSuggestionRefusee.java:9-10` | `@ApplicationException(rollback = true)` |
+| Réponse HTTP | `SuggestionRessource.java:242-246` | Exception interceptée côté ressource |
+
+Le calcul intermédiaire de `int_PRICE` peut effectivement déborder aux lignes 575-577. Cependant, le contrôle suivant recalcule le montant en `long` à partir des deux opérandes d’origine. L’exception transactionnelle entraîne alors l’annulation des écritures.
+
+Je n’ai relevé aucune transaction indépendante sur ce chemin susceptible de conserver l’en-tête malgré le refus.
+
+**Prouvé par le test communiqué :** le nombre d’en-têtes du grossiste reste inchangé après chaque refus.
+
+**Non démontré directement par la section G :**
+
+- absence de détail résiduel ;
+- absence de création résiduelle d’un couple famille-grossiste ;
+- conservation exacte des identifiants existants, puisque le test compare uniquement les nombres d’en-têtes.
+
+**Test complémentaire suggéré :** comparer avant et après le refus les ensembles d’identifiants des trois tables concernées, avec un produit initialement dépourvu de couple actif pour ce grossiste.
+
+## 4. Régression des consommateurs JSON
+
+### Consommateurs identifiés
+
+| Fichier | Lignes | Conclusion |
+|---|---:|---|
+| `Suggestion_Manager.js` | 97-103 | Champs Ext JS de type `number`, compatibles |
+| `Suggestion_Manager.js` | 126 | Chargement de `suggestion/list` |
+| `Suggestion_Manager.js` | 671-685 | Sélection multipage utilisant uniquement les identifiants |
+| `SuggestionOrder.js` | 53-59 | Champs déclarés en chaînes, aucune réduction explicite à 32 bits |
+
+Aucune conversion explicite vers un entier signé 32 bits identifiée dans ces consommateurs.
+
+### Autres usages Java de `SuggestionsDTO`
+
+La recherche dans le dépôt ne fait ressortir que les deux fichiers Java suivants.
+
+- `rest/service/dto/SuggestionsDTO.java`
+- `rest/service/impl/SuggestionImpl.java`, lignes 57, 1766-1767 et 1962-1966.
+
+Aucun autre appelant Java trouvé qui affecterait les nouveaux résultats `long` à des variables `int`.
+
+**Conclusion :** aucune régression identifiée par analyse statique. La section G vérifie le JSON reçu, sans vérifier directement le rendu des montants dans la grille Ext JS.
+
+**Test complémentaire suggéré :** charger la grille avec les deux totaux supérieurs à 2 147 483 647 et vérifier les valeurs du store ainsi que leur affichage.
+
+## 5. Points de vigilance supplémentaires
+
+### P2 — Nettoyage E2E susceptible de supprimer une suggestion étrangère au test
+
+**Fichier :** `test-suggestion-saisies-invalides-1612.js`, lignes 53-59, 217 et 253.
+
+La fonction `retirerCreesG()` recherche les suggestions récentes du grossiste absentes de la photographie initiale et ne contenant aucun produit différent de `P3`.
+
+Cette condition peut également sélectionner :
+
+- une suggestion vide créée simultanément par un autre utilisateur ;
+- une suggestion concurrente contenant uniquement `P3`.
+
+La requête de suppression ne dispose pas d'un identifiant garantissant l’appartenance de ces suggestions au test.
+
+**Statut :** risque démontrable par lecture du prédicat SQL. Suppression indésirable effective non prouvée par un test exécuté.
+
+**Test de preuve proposé :** sur une base d’essai isolée, créer après `idsAvantG` deux suggestions témoins étrangères au scénario, une vide et une contenant uniquement `P3`. Vérifier qu’elles survivent au nettoyage.
+
+Ce point mérite une attention particulière avant une exécution sur une base partagée.
+
+### P2 — Quantité totale de la liste toujours en `int`
+
+**Fichiers :**
+
+- `SuggestionsDTO.java:17`
+- `SuggestionImpl.java:1971`
+
+La quantité totale reste alimentée par `BigDecimal.intValue()`. Plusieurs lignes individuellement admissibles pourraient produire une somme supérieure à la capacité d’un entier signé.
+
+**Statut :** hypothèse de défaut préexistant, sans régression introduite par ce commit.
+
+**Test de preuve proposé :** deux lignes de 1,2 milliard d’unités à prix nul, avec une quantité totale attendue de `2400000000`.
+
+## 6. Synthèse
+
+| Point | Verdict |
+|---|---|
+| Création directe avec quantité invalide | ✅ Corrigé |
+| Création directe avec montant excessif | ✅ Corrigé |
+| Rollback transactionnel | ✅ Cohérent, preuve E2E partielle |
+| Montants de liste en `long` | ✅ Corrigé |
+| Compatibilité JSON et Ext JS | ✅ Aucune régression identifiée |
+| Autres usages de `SuggestionsDTO` | ✅ Aucun appelant incompatible trouvé |
+| Dépassement de quantité cumulée | ✅ Corrigé |
+| Nettoyage concurrent de la section G | ⚠️ Test de preuve nécessaire |
+| Quantité totale de la liste | ⚠️ Hypothèse préexistante |
+
+**Avis final : je valide les trois corrections P1 au niveau de la revue de code.** Aucun nouveau défaut applicatif bloquant n’est prouvé. Je conserverais la règle actuelle de correction uniquement après obtention d’un test en échec.
+
+Aucun fichier modifié, aucun test lancé, aucune base ouverte, aucun accès à `D:\CONF`.
