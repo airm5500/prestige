@@ -447,12 +447,13 @@ public class SalesServiceImpl implements SalesService {
         java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
         @SuppressWarnings("unchecked")
         List<Object[]> l = getEm()
-                .createNativeQuery("SELECT t.vente_id, v.str_REF, a.str_REF, u.str_LOGIN,"
-                        + " t.dt_saisie, t.date_effet, t.motif, t.annulation_id FROM t_annulation_datee t"
-                        + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
-                        + " LEFT JOIN t_preenregistrement a ON a.lg_PREENREGISTREMENT_ID = t.annulation_id"
-                        + " LEFT JOIN t_user u ON u.lg_USER_ID = t.user_id"
-                        + " WHERE t.dt_saisie >= ?1 AND t.dt_saisie < ?2 ORDER BY t.dt_saisie DESC")
+                .createNativeQuery(
+                        "SELECT t.vente_id, v.str_REF AS ref_vente, a.str_REF AS ref_annulation, u.str_LOGIN,"
+                                + " t.dt_saisie, t.date_effet, t.motif, t.annulation_id FROM t_annulation_datee t"
+                                + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
+                                + " LEFT JOIN t_preenregistrement a ON a.lg_PREENREGISTREMENT_ID = t.annulation_id"
+                                + " LEFT JOIN t_user u ON u.lg_USER_ID = t.user_id"
+                                + " WHERE t.dt_saisie >= ?1 AND t.dt_saisie < ?2 ORDER BY t.dt_saisie DESC")
                 .setParameter(1, java.sql.Timestamp.valueOf(debut.atStartOfDay()))
                 .setParameter(2, java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay())).getResultList();
         for (Object[] x : l) {

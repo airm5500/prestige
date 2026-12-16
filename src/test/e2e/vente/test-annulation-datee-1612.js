@@ -97,7 +97,8 @@ function traces(id, a) {
     const ticketZ = async () => {
       const r = await api('POST', '../api/v1/caisse/fetch-tickez', { dtStart: iso(J2), dtEnd: iso(J2), hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL' });
       const t = (r.data && r.data.totaux) || [];
-      return { brut: JSON.stringify(t).slice(0, 300), total: t.reduce((s, x) => s + Number(x.montant || x.amount || 0), 0) };
+      const lu = (lib) => { const x = t.find((y) => y.modeLibelle === lib); return x ? Number(String(x.montant).replace(/[^0-9-]/g, '')) : NaN; };
+      return { brut: JSON.stringify(t).slice(0, 300), total: lu('CHIFFRE D\'AFFAIRES TOTAL GLOBAL'), esp: lu('TOTAL ESP') };
     };
     const z0 = await ticketZ();
     const stock0 = C.stock(P1);
@@ -168,7 +169,8 @@ function traces(id, a) {
 
     /* rapprochement */
     const z1 = await ticketZ();
-    ok('Ticket Z de J-2 : total = avant - montant de A', z1.total === z0.total - netA, `avant ${z0.total}, après ${z1.total}, A ${netA} ; ${z1.brut}`);
+    ok('Ticket Z de J-2 : chiffre d\'affaires total = avant - montant de A', z1.total === z0.total - netA, `avant ${z0.total}, après ${z1.total}, A ${netA}`);
+    ok('Ticket Z de J-2 : total espèces = avant - montant de A', z1.esp === z0.esp - netA, `avant ${z0.esp}, après ${z1.esp}, A ${netA}`);
     const ecran = await p.evaluate(([a, aa]) => { const s = Ext.ComponentQuery.query('ventemanager gridpanel')[0].getStore();
       const r = s.findRecord('lgPREENREGISTREMENTID', a, 0, false, true, true), x = s.findRecord('lgPREENREGISTREMENTID', aa, 0, false, true, true);
       return { annulee: r ? r.get('cancel') : null, dateAnnulation: x ? x.get('mvdate') : null, prixAnnulation: x ? x.get('intPRICE') : null }; }, [A, AA]);
@@ -184,7 +186,7 @@ function traces(id, a) {
     const lus = await api('GET', `../api/v1/vente-motifs/annulation-datee/traces?dtStart=${iso(AUJ)}&dtEnd=${iso(AUJ)}`);
     const tr = (lus.data || []).find((x) => x.venteId === A);
     ok('Traces relues par l\'API = base (vente, annulation, utilisateur, effet, motif)', tr && tr.annulationId === AA && tr.effet.startsWith(fr(J2)) && tr.motif === 'Erreur de saisie'
-      && tr.utilisateur === q(`SELECT str_LOGIN FROM t_user WHERE lg_USER_ID = '${ADMIN}'`), JSON.stringify(tr));
+      && tr.utilisateur === q(`SELECT str_LOGIN FROM t_user WHERE lg_USER_ID = '${ADMIN}'`), JSON.stringify(tr || lus).slice(0, 400));
 
     /* refus */
     const refus = async (id, corps) => api('POST', '../api/v1/vente-motifs/annulation-datee/' + id, corps || { motifId: 'MVA_SAISIE', commentaire: '' });
