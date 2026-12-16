@@ -441,6 +441,16 @@ public class ParametreRessource {
                 }
                 value = value.trim();
             }
+            /* 15/12 : duree des toasts (messages entre collegues, taches), entier de 0 a 600 secondes */
+            if (rest.service.impl.messages.MessagesInternes.CLE_DUREE.equalsIgnoreCase(StringUtils.trim(key))) {
+                String refusDuree = rest.service.impl.messages.MessagesInternes.refusDuree(value);
+                if (refusDuree != null) {
+                    return Response.ok()
+                            .entity(new JSONObject().put("success", false).put("errors", refusDuree).toString())
+                            .build();
+                }
+                value = value.trim();
+            }
             String ancienneValeur = avant == null ? null : avant.getStrVALUE();
             if (util.ParametresSecrets.estSecret(key) && util.ParametresSecrets.MASQUE.equals(value)) {
                 value = ancienneValeur; // valeur masquee renvoyee par l'ecran : le secret ne change pas

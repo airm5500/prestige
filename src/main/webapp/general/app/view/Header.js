@@ -198,6 +198,19 @@ Ext.define('testextjs.view.Header', {
                                 + '<span id="vr-badge" style="display:none;">0</span>'
                                 + '</span>'
                     },
+                    /* 15/12 : messages entre collegues (onglet « Messages » de « Tâches en attente »), pour tout
+                     * utilisateur connecte ; pastille = messages recus non lus (resources/js/toasts-internes.js). */
+                    {
+                        xtype: 'component',
+                        id: 'msg-btn',
+                        width: 38,
+                        margin: '0 6 0 6',
+                        html: '<span class="hdr-bell hdr-messages" onclick="prestigeOuvrirMessages()"'
+                                + ' title="Messages entre collègues">'
+                                + '<i class="fa fa-envelope"></i>'
+                                + '<span id="msg-badge" style="display:none;">0</span>'
+                                + '</span>'
+                    },
                     /* Plan du 14/12, point 9 : taches en attente des charges de commande (boites ouvertes, prix
                      * modifies, ventes a stock nul). Cachee sans le droit du menu ; pastille rouge en retard. */
                     {
@@ -1137,9 +1150,34 @@ function prestigeTachesBadge() {
     });
 }
 
-/** Clic sur l'icone : ecran « Tâches en attente ». */
-function prestigeOuvrirTaches() {
-    testextjs.app.getController('App').onRedirectTo('tachesinternes', {});
+/**
+ * Clic sur l'icone (ou sur un toast) : ecran « Tâches en attente ». cible (facultative) : {onglet: 'messages', avec:
+ * collegue} ou {tacheId}. Ecran deja ouvert : il va a la cible sans etre recree.
+ */
+function prestigeOuvrirTaches(cible) {
+    var ouvert = Ext.ComponentQuery.query('tachesinternes')[0];
+    if (ouvert && ouvert.isVisible(true) && typeof ouvert.allerA === 'function') {
+        ouvert.allerA(cible || {});
+        return;
+    }
+    testextjs.app.getController('App').onRedirectTo('tachesinternes', cible || {});
+}
+
+/** 15/12 : icone des messages : onglet « Messages » de « Tâches en attente ». */
+function prestigeOuvrirMessages(avec) {
+    prestigeOuvrirTaches({onglet: 'messages', avec: avec || null});
+}
+
+/** 15/12 : pastille des messages recus non lus. */
+function prestigeMessagesBadge(nombre) {
+    var badge = Ext.get('msg-badge');
+    if (!badge) {
+        return;
+    }
+    var n = Number(nombre) || 0;
+    badge.dom.innerHTML = n > 99 ? '99+' : n;
+    badge.setStyle('display', n > 0 ? 'inline-block' : 'none');
+    badge.dom.title = n > 0 ? n + ' message' + (n > 1 ? 's' : '') + ' non lu' + (n > 1 ? 's' : '') : '';
 }
 
 // Alias retro-compatible (appele depuis add.js / ReserveManager.js)

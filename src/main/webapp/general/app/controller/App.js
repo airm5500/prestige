@@ -1073,6 +1073,7 @@ Ext.define('testextjs.controller.App', {
         if (this.venteRetient(ComponentXtype, this.onRedirectTo, arguments)) {
             return;
         }
+        var demande = ComponentXtype;
         ComponentXtype = this.ecranReel(ComponentXtype);
         // Experience utilisateur (RUM) : debut de l'ouverture de l'ecran.
         if (window.PrestigeRum) {
@@ -1144,6 +1145,14 @@ Ext.define('testextjs.controller.App', {
             cmp.show();
         } else {
             this.centerContent();
+        }
+        /* defaut du 15/12 : ce chemin (icones de l'en-tete, pastilles, retours de vente) ne posait pas le titre du
+           panneau central, qui gardait celui de l'ecran precedent (« Gestion des réserves » a l'ouverture de « Tâches
+           en attente »). Titre : libelle du menu, sinon titre de la vue ; sans l'un ni l'autre, rien ne change. */
+        var titre = this.titreEcran([demande, xtype], '') || (typeof clsProto.title === 'string' ? clsProto.title : '');
+        if (titre && String(titre).replace(/&nbsp;/g, '').trim()) {
+            contentPanel.setTitle(titre);
+            document.title = document.title.split(' - ')[0] + ' - ' + titre;
         }
 
 

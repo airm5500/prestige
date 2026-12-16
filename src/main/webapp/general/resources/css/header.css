@@ -985,3 +985,61 @@
 #app-header .hdr-taches #tache-badge.tache-badge-retard {
     background: #e74c3c;
 }
+
+/* ---- 15/12 : messages entre collegues (icone dans Header.js, toasts dans resources/js/toasts-internes.js) ---- */
+#app-header .hdr-messages i.fa {
+    font-size: 16px;
+    color: #ffffff;
+}
+
+#app-header .hdr-messages #msg-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    background: #e74c3c;
+    color: #ffffff;
+    border-radius: 10px;
+    border: 2px solid var(--nav-header-bg, #152d4e);
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 1.4;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+/* ---- 15/12 : onglet « Messages » de « Tâches en attente » (MessagesInternes.js) ---- */
+.msg-fil-titre {
+    padding: 6px 10px;
+    font-weight: 600;
+    color: #1e3a5f;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.msg-vide {
+    color: #64748b;
+}
+
+.msg-groupe {
+    color: #64748b;
+    font-size: 11px;
+}
+
+.msg-non-lus {
+    display: inline-block;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #e74c3c;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 16px;
+}
+
+.x-grid-row.msg-envoye .x-grid-cell {
+    background-color: #eef4fb;
+}
+
+.x-grid-row.msg-non-lu .x-grid-cell {
+    font-weight: bold;
+}
