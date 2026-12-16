@@ -36,6 +36,10 @@ const MARQUE = 'ZZE2E-D85-';
 const EMPREINTE = () => q('CHECKSUM TABLE t_famille_stock, t_famille, t_role_privelege, t_inventaire, t_inventaire_famille')
   .split('\n').map((l) => l.split('\t')[1]).join(',');
 const INV_DROITS = ['P_INVENTAIRE_VOIR_STOCK_THEORIQUE', 'P_INVENTAIRE_VOIR_DEJA_COMPTE'];
+/* cles des lignes avant la demande 85 (DetailInventaireDTO, demandes 50 et 75) ; les valeurs nulles sont omises */
+const CLES_CONNUES = ['id', 'produitName', 'produitCip', 'produitPrixAchat', 'produitPrixUni', 'quantiteInitiale', 'quantiteSaisie',
+  'dtUpdated', 'boolInventaire', 'auteurId', 'auteurLogin', 'auteurNom'];
+const clesVues = new Set();
 
 /* commentaire en base, octets exacts (HEX), "" si NULL */
 const commentairesBase = (inv) => {
@@ -226,6 +230,17 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
         const court = u.replace('v1/ws/inventaires/', '').split('?')[0];
         if (entier.http !== 200 || !Array.isArray(entier.j)) { ecarts.push(court + ' : ' + entier.http); continue; }
         if (!pagesOk || JSON.stringify(pages) !== JSON.stringify(entier.j)) { ecarts.push(court + ' : pages de 3 recollées ≠ liste entière'); }
+        /* JSON brut : une seule cle str_COMMENTAIRE par ligne (un decodage ecraserait un doublon), cles connues seules */
+        const nCles = (entier.brut.match(/"str_COMMENTAIRE"\s*:/g) || []).length;
+        if (nCles !== entier.j.length) { ecarts.push(court + ' : ' + nCles + ' clés str_COMMENTAIRE pour ' + entier.j.length + ' lignes'); }
+        for (const l of entier.j) {
+          const inconnues = Object.keys(l).filter((k) => !CLES_CONNUES.includes(k) && k !== 'str_COMMENTAIRE');
+          if (inconnues.length) { ecarts.push(court + ' ' + l.id + ' clés inattendues ' + inconnues.join(',')); }
+          for (const k of ['id', 'produitName', 'produitCip', 'produitPrixAchat', 'produitPrixUni', 'boolInventaire']) {
+            if (!(k in l)) { ecarts.push(court + ' ' + l.id + ' sans ' + k); }
+          }
+        }
+        clesVues.add(Object.keys(entier.j[0] || {}).sort().join(','));
         const ids = entier.j.map((l) => String(l.id)).sort();
         if (JSON.stringify(ids) !== JSON.stringify(attenduesRoute(u, lignesBase))) { ecarts.push(court + ' : lignes ' + ids.join(',') + ' ≠ attendues ' + attenduesRoute(u, lignesBase).join(',')); }
         for (const l of entier.j.concat(pages)) {
@@ -319,6 +334,7 @@ const PILE255_GARDE = 'é '.repeat(126) + 'éz';
     }
     const apres = EMPREINTE();
     ok('Bilan : inventaires d\'essai retirés, droits remis ; stock, articles, droits et inventaires identiques (CHECKSUM)', apres === avant, avant + ' / ' + apres);
+    console.log('  clés des lignes lues : ' + [...clesVues].join(' | '));
     const ko = res.filter((r) => !r.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' contrôles réussis');
     process.exit(ko ? 1 : 0);
