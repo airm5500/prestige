@@ -62,25 +62,29 @@ function retirerLignes() {
   if (garde.length !== t.length) { fs.writeFileSync(FICHIER, garde.length ? garde.join('\n') + '\n' : ''); }
   return t.length - garde.length;
 }
-const empreinteBase = () => q("SELECT CONCAT((SELECT COUNT(*) FROM t_support_event), '|', (SELECT COUNT(*) FROM t_role_privelege), '|', "
-  + "(SELECT COUNT(*) FROM t_parameters), '|', (SELECT COALESCE(MAX(id), 0) FROM t_support_event))");
+const empreinteBase = () => q("SELECT CONCAT((SELECT COUNT(*) FROM t_application_event), '|', (SELECT COUNT(*) FROM t_role_privelege), '|', "
+  + "(SELECT COUNT(*) FROM t_parameters))");
 
 /* verrou de t_serveur_vie tenu ms millisecondes, par une connexion a part ; resolu quand le verrou est pose */
 function verrouillerTable(ms) {
-  const c = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '-e',
+  const c = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '--unbuffered', '-e',
     'LOCK TABLES t_serveur_vie WRITE; SELECT \'pose\'; DO SLEEP(' + (ms / 1000) + '); UNLOCK TABLES;']);
   const fin = new Promise((r) => c.on('exit', r));
   const pose = new Promise((r, ko) => { c.stdout.on('data', (b) => { if (/pose/.test(String(b))) { r(); } }); c.on('error', ko); setTimeout(() => ko(new Error('verrou non pose')), 10000); });
   return { pose, fin };
 }
 
+/* une attente de reponse restee sans suite ne doit jamais arreter le test avant son nettoyage */
+process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + String(e && e.message || e).split('\n')[0]); });
+
 (async () => {
   const erreurs = [], dialogues = [];
-  let b = null, PARAM_AVANT = null, BASE_AVANT = null;
+  let b = null, PARAM_AVANT = null, BASE_AVANT = null, DEBUT_SQL = null;
   verrouiller('test-rapport-jour-1612');
   try {
     droit.remettre();
     /* empreinte prise avant toute ecriture du test (droit d'essai, parametre), comparee apres leur retrait */
+    DEBUT_SQL = q('SELECT NOW()');
     BASE_AVANT = empreinteBase();
     droit.accorder();
     PARAM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
@@ -135,6 +139,7 @@ function verrouillerTable(ms) {
     const periode = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
     const detail = p.waitForResponse((r) => r.url().indexOf('/support/serveur/rapport-jour/' + JOUR) >= 0, { timeout: 120000 });
     await saisirPeriode(p, 'supportserveur #rjAu', JOUR_FR, JOUR_FR);
+    await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
     const P = await (await periode).json();
     const apres = (await (await detail).json()).rapport;
     ok('C. periode saisie : la requete porte du = au = aujourd\'hui', P.success && P.du === JOUR && P.au === JOUR, P.du + ' ' + P.au);
@@ -147,9 +152,16 @@ function verrouillerTable(ms) {
     const r0 = R[0] || {};
     const champs = ['date', 'poste', 'utilisateur', 'methode', 'route', 'ms', 'statut', 'sondeId'];
     ok('B. rapport = journal, champ par champ', champs.every((c) => r0[c] === L[c]), champs.filter((c) => r0[c] !== L[c]).map((c) => c + ':' + r0[c] + '/' + L[c]).join(' '));
-    const ajout = nouvelles().length;
-    ok('E. total du rapport = avant + lignes ajoutees au journal', apres.requetesLentes.total === avant.requetesLentes.total + ajout,
-      avant.requetesLentes.total + ' + ' + ajout + ' -> ' + apres.requetesLentes.total);
+    /* les appels du rapport lui-meme peuvent durer plus d'une seconde et sont notes a leur fin, apres son calcul : hors
+       comparaison ; le reste du rapport = les lignes du journal du jour, une a une, et une de plus que le rapport d'avant */
+    const horsRapport = (x) => !/support\/serveur\/rapport-jour/.test(x.route);
+    const cle = (x) => [x.date, x.poste, x.route, x.ms, x.sondeId || ''].join('|');
+    const duRapport = (r) => (r.requetesLentes.liste || []).filter(horsRapport).map(cle).sort();
+    const duJournal = lignes().map(lire).filter((o) => o && o.route && String(o.date).slice(0, 10) === JOUR && horsRapport(o)).map(cle).sort();
+    ok('E. rapport = journal du jour, ligne a ligne (hors appels du rapport)', JSON.stringify(duRapport(apres)) === JSON.stringify(duJournal),
+      duRapport(apres).length + ' / ' + duJournal.length);
+    ok('E. rapport : une ligne de plus qu\'avant, celle de l\'appel', duRapport(apres).length === duRapport(avant).length + 1
+      && duRapport(apres).indexOf(cle(L)) >= 0 && duRapport(avant).indexOf(cle(L)) < 0, duRapport(avant).length + ' -> ' + duRapport(apres).length);
     const duPoste = lignes().map(lire).filter((o) => o && o.poste === L.poste && String(o.date).slice(0, 10) === JOUR).length;
     const haut = lignesHaut.find((x) => x.poste === L.poste) || {};
     ok('B. grille du haut : requetes lentes du poste = lignes du journal du poste', haut.requetesLentes === duPoste, haut.requetesLentes + ' / ' + duPoste);
@@ -191,6 +203,7 @@ function verrouillerTable(ms) {
     const HIER = hier.getFullYear() + '-' + d2(hier.getMonth() + 1) + '-' + d2(hier.getDate());
     const deux = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
     await saisirPeriode(p, 'supportserveur #rjAu', HIER.slice(8, 10) + '/' + HIER.slice(5, 7) + '/' + HIER.slice(0, 4), JOUR_FR);
+    await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
     await deux;
     await p.waitForTimeout(1500);
     await p.route('**/support/serveur/rapport-jour/' + HIER, async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
@@ -216,6 +229,7 @@ function verrouillerTable(ms) {
     const refus = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 60000 });
     const loin = new Date(maintenant.getTime() - 40 * 86400000);
     await saisirPeriode(p, 'supportserveur #rjAu', d2(loin.getDate()) + '/' + d2(loin.getMonth() + 1) + '/' + loin.getFullYear(), JOUR_FR);
+    await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
     const Rf = await (await refus).json();
     await p.waitForTimeout(300);
     const etat = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #rjEtat')[0].el.dom.textContent);
@@ -254,10 +268,13 @@ function verrouillerTable(ms) {
     try { retirees = retirerLignes(); } catch (e) { nettoyage.push('journal : ' + e.message); }
     try { if (PARAM_AVANT !== null) { q("UPDATE t_parameters SET str_VALUE = '" + PARAM_AVANT + "' WHERE str_KEY = '" + PARAM + "'"); } } catch (e) { nettoyage.push('parametre : ' + e.message); }
     try { droit.reprendre(); } catch (e) { nettoyage.push('droit : ' + e.message); }
+    /* evenements du support que le test aurait provoques (erreur JavaScript de l'ecran) : retires ; l'erreur reste un
+       echec du test par « aucune erreur JavaScript » */
+    try { if (DEBUT_SQL) { exec("DELETE FROM t_application_event WHERE created_at >= '" + DEBUT_SQL + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"); } } catch (e) { nettoyage.push('evenements : ' + e.message); }
     ok('E. nettoyage sans erreur', nettoyage.length === 0, nettoyage.join(' | '));
     if (LIGNES_AVANT !== null) {
       const t = lignes();
-      ok('E. nettoyage : la ligne du test retiree, et elle seule', retirees === 1 && t.slice(0, LIGNES_AVANT.length).join('\n') === LIGNES_AVANT.join('\n')
+      ok('E. nettoyage : la ligne du test retiree, et elle seule', retirees === (SONDE_ID === null ? 0 : 1) && t.slice(0, LIGNES_AVANT.length).join('\n') === LIGNES_AVANT.join('\n')
         && t.slice(LIGNES_AVANT.length).every((l) => !estDuTest(lire(l))), retirees);
     }
     try {

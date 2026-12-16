@@ -1,0 +1,28 @@
+PASS  rapport du jour affiche a l'ouverture de l'onglet  [2026-12-16]
+PASS  aucun rapport garde pour aujourd'hui (seuls les jours passes)
+PASS  A. appel de l'ecran de plus d'une seconde  [1828 ms]
+PASS  A. la sonde marque l'appel (X-Sonde-Id)  [mxq3sr0otby3-31]
+PASS  E. exactement une ligne au journal pour l'appel provoque  [[{"date":"2026-12-16T12:25:32","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1761,"posteSource":"machine","domaine":"domain8","poste":"RM","sondeId":"mxq3sr0otby3-31","statut":200,"serveur":"RM"}]]
+PASS  B. journal : route avec la forme des routes, duree, statut, compte  [{"date":"2026-12-16T12:25:32","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1761,"posteSource":"machine","domaine":"domain8","poste":"RM","sondeId":"mxq3sr0otby3-31","statut":200,"serveur":"RM"}]
+PASS  B. journal : identifiant de la sonde = en-tete envoye par le navigateur  [mxq3sr0otby3-31 / mxq3sr0otby3-31]
+PASS  B. journal : poste renseigne, jamais une adresse  [RM]
+PASS  C. periode saisie : la requete porte du = au = aujourd'hui  [2026-12-16 2026-12-16]
+PASS  C. grille du haut : ce jour seulement  [2026-12-16 RM]
+PASS  B. rapport : une ligne pour l'appel  [[{"date":"2026-12-16T12:25:32","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1761,"coupure":false,"poste":"RM","sondeId":"mxq3sr0otby3-31","statut":200}]]
+PASS  B. rapport = journal, champ par champ
+PASS  E. total du rapport = avant + lignes ajoutees au journal  [0 + 1 -> 1]
+PASS  B. grille du haut : requetes lentes du poste = lignes du journal du poste  [1 / 1]
+PASS  B. grille : une ligne pour l'appel  [{"date":"2026-12-16T12:25:32","poste":"RM","utilisateur":"e2e-sa","methode":"GET","route":"api/v1/support/serveur/historique","ms":1761,"statut":200,"sondeId":"mxq3sr0otby3-31","coupure":false}]
+PASS  B. grille (donnees) = journal
+PASS  B. grille (texte affiche) = journal : heure, poste, compte, route, duree, identifiant  [12:25:32 | RM | e2e-sa | GET api/v1/support/serveur/historique | 1 761 ms | 200 |  | mxq3sr0otby3-31]
+FAIL  deroulement  [page.waitForEvent: Timeout 60000ms exceeded while waiting for event "download"
+=========================== logs ===========================
+waiting for event "download"
+============================================================
+    at D:\projet\p3\sondes-cd\src\test\e2e\sondes\test-rapport-jour-1612.js:175:30]
+PASS  E. nettoyage sans erreur
+PASS  E. nettoyage : la ligne du test retiree, et elle seule  [1]
+FAIL  E. bilan : rien en base (evenements du support, droits, parametres)  [38|1895|265 / 39|1895|265]
+PASS  E. bilan : parametre SONDE_GELS_ACTIF remis
+
+20/22 verifications

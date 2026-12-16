@@ -1027,19 +1027,19 @@ Ext.define('testextjs.view.support.SupportServeur', {
                     {text: 'Jour', dataIndex: 'jour', width: 90, renderer: function (v) {
                             return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) : '';
                         }},
-                    {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 140, renderer: function (v, m, r) {
+                    {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 120, renderer: function (v, m, r) {
                             return me.esc(v) + (r.get('payara') ? ' <span class="srv-lex-ici">ce serveur</span>' : '');
                         }},
-                    {text: 'Relevés sonde', dataIndex: 'releves', width: 95, align: 'right', renderer: zero},
-                    {text: 'Gels', dataIndex: 'gels', width: 60, align: 'right', renderer: zero},
+                    {text: 'Relevés', tooltip: 'Relevés envoyés par la sonde des gels', dataIndex: 'releves', width: 75, align: 'right', renderer: zero},
+                    {text: 'Gels', dataIndex: 'gels', width: 55, align: 'right', renderer: zero},
                     {text: 'Pire gel', dataIndex: 'pireGelMs', width: 85, align: 'right', renderer: ms},
-                    {text: 'Requêtes > 1 s', dataIndex: 'requetesLentes', width: 100, align: 'right', renderer: zero},
+                    {text: 'Requêtes > 1 s', dataIndex: 'requetesLentes', width: 110, align: 'right', renderer: zero},
                     {text: 'Pire requête', dataIndex: 'requetesLentesPireMs', width: 95, align: 'right', renderer: ms},
-                    {text: 'Opérations lentes', dataIndex: 'operationsLentes', width: 115, align: 'right', renderer: zero},
-                    {text: 'MariaDB lentes', dataIndex: 'mariadbLentes', width: 100, align: 'right', renderer: zero},
-                    {text: 'Pauses ramasse-miettes', dataIndex: 'pausesNotables', width: 150, align: 'right', renderer: zero},
-                    {text: 'Coupures (min)', dataIndex: 'minutesCoupure', width: 100, align: 'right', renderer: zero},
-                    {text: 'Redémarrages', dataIndex: 'redemarrages', width: 95, align: 'right', renderer: zero}
+                    {text: 'Op. lentes', tooltip: 'Opérations lentes vues par la sonde (vente, recherche...)', dataIndex: 'operationsLentes', width: 90, align: 'right', renderer: zero},
+                    {text: 'MariaDB', tooltip: 'Requêtes lentes de MariaDB (plus d\'une seconde)', dataIndex: 'mariadbLentes', width: 80, align: 'right', renderer: zero},
+                    {text: 'Pauses', tooltip: 'Pauses du ramasse-miettes de 100 ms ou plus', dataIndex: 'pausesNotables', width: 75, align: 'right', renderer: zero},
+                    {text: 'Coupures', tooltip: 'Minutes sans réponse de la base', dataIndex: 'minutesCoupure', width: 85, align: 'right', renderer: zero},
+                    {text: 'Redémarrages', dataIndex: 'redemarrages', width: 110, align: 'right', renderer: zero}
                 ], 'Aucun relevé sur la période.'), {height: 170}),
                 {xtype: 'component', itemId: 'rjResume', html: ''},
                 {xtype: 'tabpanel', itemId: 'rjDetail', flex: 1, minHeight: 200, plain: true, items: [
@@ -1254,7 +1254,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
             this.down('#rjEtat').setText('<span class="srv-critique">Choisir la période.</span>');
             return;
         }
-        if (Ext.Date.diff(du, au, Ext.Date.DAY) >= 31 || du > au) {
+        /* Ext.Date.diff n'existe pas dans ExtJS 4 : ecart en jours calcule (heure d'ete comprise) */
+        if (du > au || Math.round((Ext.Date.clearTime(au, true) - Ext.Date.clearTime(du, true)) / 86400000) >= 31) {
             this.down('#rjEtat').setText('<span class="srv-critique">Période refusée : 31 jours au plus.</span>');
             return;
         }
