@@ -601,6 +601,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
      * @return {@code null} si l'operation peut se poursuivre, sinon le refus a retourner tel quel
      */
     static final String CODE_SUPPRIMEE = "SUGGESTION_SUPPRIMEE";
+    /** Plan du 15/12 (suite) : ligne deja traitee par un traitement simultane, laissee telle quelle. */
+    static final String CODE_DEJA_TRAITEE = "DEJA_TRAITEE";
     static final String MESSAGE_SUPPRIMEE_AILLEURS = "Cette suggestion a ete supprimee : vos modifications ne sont pas"
             + " enregistrees.";
 
@@ -948,6 +950,19 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (parent != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(parent.getStrSTATUT())) {
             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
+        /*
+         * Plan du 15/12 (suite, 16/12) : deux traitements de la meme suggestion lances en meme temps (deux onglets). La
+         * ligne a ete lue avant le verrou de la suggestion, et en REPEATABLE READ cette lecture reste celle d'avant
+         * l'attente : le second traitement, debloque apres le premier, voyait la ligne encore « proposee » et
+         * inscrivait un echec (reserve deja vide) par-dessus la reussite. Une lecture verrouillee voit l'etat valide :
+         * on la fait sur les tentatives de la ligne (ecrites par les seuls traitements, deja en file derriere la
+         * suggestion), et non sur la ligne elle-meme, pour garder l'ordre des verrous suggestion -> stock -> ligne que
+         * suit aussi le retrait de la liste de reserve. Une tentative deja reussie : la ligne n'est pas touchee.
+         */
+        if (!estTraitable(d) || aUneTentativeReussie(detailId)) {
+            return new JSONObject().put("success", true).put("code", CODE_DEJA_TRAITEE).put("message",
+                    "Ligne deja traitee par un autre traitement : elle n'est pas rejouee.");
+        }
         int qte = quantiteARetenir(d);
         String familleId = d.getLgFAMILLEID() != null ? d.getLgFAMILLEID().getLgFAMILLEID() : null;
         String categorie = d.getLgSUGGESTIONRESERVEID().getStrCATEGORIE();
@@ -1002,6 +1017,19 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         em.merge(d);
         enregistrerTentative(user, d, qte);
         return r;
+    }
+
+    /**
+     * Lecture verrouillee (donc a jour) : la ligne a-t-elle deja une tentative reussie ? Une ligne reussie n'est jamais
+     * a retraiter (son annulation la passe a ANNULEE).
+     */
+    private boolean aUneTentativeReussie(String detailId) {
+        @SuppressWarnings("unchecked")
+        List<Object> l = em
+                .createNativeQuery("SELECT 1 FROM t_suggestion_reserve_tentative"
+                        + " WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = ?1 AND str_ETAT = ?2 LIMIT 1 LOCK IN SHARE MODE")
+                .setParameter(1, detailId).setParameter(2, TSuggestionReserveDetail.ETAT_TRAITEE).getResultList();
+        return !l.isEmpty();
     }
 
     // ------------------------------------------------- plan du 15/12, points 8 et 9 : historique d'une ligne
