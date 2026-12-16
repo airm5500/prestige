@@ -416,6 +416,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         minValue: 0,
                                         selectOnFocus: true,
                                         allowBlank: false,
+                                        blankText: 'Saisissez une quantité (0 pour retirer la ligne)',
+                                        minText: 'La quantité ne peut pas être négative',
                                         enableKeyEvents: true,
                                         listeners: {
                                             specialkey: function (field, e) {
@@ -432,6 +434,29 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                                     }
 
                                                     var value = field.getValue();
+
+                                                    /* plaque, 15/12 : quantite effacee puis Entree, le serveur recevait
+                                                       une quantite vide (erreur 500 et fenetre « Erreur »). On n'envoie
+                                                       rien, le champ dit pourquoi et reste en saisie. */
+                                                    if (value === null || value === undefined || isNaN(value) || value < 0) {
+                                                        /* la grille ferme l'editeur sur Entree : on le rouvre sur la
+                                                           meme ligne, vide, avec le message dans le champ */
+                                                        var plugin = grid.getPlugin('cellplugin');
+                                                        var colonne = grid.down('gridcolumn[dataIndex=int_NUMBER]');
+                                                        Ext.defer(function () {
+                                                            if (grid.isDestroyed || !colonne) {
+                                                                return;
+                                                            }
+                                                            plugin.startEdit(record, colonne);
+                                                            var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+                                                            if (ed && ed.field) {
+                                                                ed.field.setRawValue('');
+                                                                ed.field.markInvalid(value < 0 ? 'La quantité ne peut pas être négative' : Me_Window.MESSAGE_QUANTITE_VIDE);
+                                                                ed.field.focus(false);
+                                                            }
+                                                        }, 30);
+                                                        return;
+                                                    }
 
                                                     if (value === 0) {
                                                         Me_Window.onRemoveClick(grid, position.row);
@@ -747,6 +772,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             me.lastEditContext = null;
         }
     },
+
+    MESSAGE_QUANTITE_VIDE: 'Saisissez une quantité (0 pour retirer la ligne)',
 
     // Utilise la mise à jour locale (sans reload) pour être rapide 
     updateQty: function(record, quantity, position) {

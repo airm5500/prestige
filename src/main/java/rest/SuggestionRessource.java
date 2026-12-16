@@ -185,7 +185,12 @@ public class SuggestionRessource {
     @POST
     @Path("item/update-qte-cmde")
     public Response updateItemQteCmde(SuggestionOrderDetailDTO suggestionOrderDetail) {
-
+        /* plaque, 15/12 : une quantite vide donnait une erreur 500 ; refus explicite, rien n'est ecrit */
+        String refus = rest.service.impl.SuggestionImpl
+                .refusQuantiteCommande(suggestionOrderDetail == null ? null : suggestionOrderDetail.getQte());
+        if (refus != null) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(ResultFactory.getFailResult(refus)).build();
+        }
         this.suggestionService.updateItemQteCmde(suggestionOrderDetail);
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }
