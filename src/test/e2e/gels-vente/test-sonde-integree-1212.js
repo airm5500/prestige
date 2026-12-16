@@ -22,9 +22,8 @@
  *      neuf ; deux releves distincts sur le poste ; le fichier du bouton de la pastille reprend les deux ; a la
  *      fermeture de l'onglet duplique, son dernier resume arrive au serveur avec son onglet et le nom du poste.
  *   G. Mot de passe : aucun caractere garde, meme dans le releve local.
- *   H. Meme scenario mesure par la sonde integree et par la Tampermonkey 1.5 (outils/diagnostic/sonde-gels.user.js)
- *      : touches, touches lentes, gels de travail un a un (duree a 150 ms pres), avec un passage cache de 20 s et un
- *      blocage pendant ce passage : memes chiffres.
+ *   H. Une seule sonde (16/12) : la Tampermonkey 1.5 (outils/diagnostic/sonde-gels.user.js) arrive apres, la sonde
+ *      integree s'arrete et le signale une fois.
  * Bilan : parametre SONDE_GELS_ACTIF remis, lignes du test retirees du fichier du serveur (et elles seules), profil du
  *         navigateur supprime. Le test n'ouvre pas l'ecran de vente : il n'ecrit rien d'autre en base (la base est
  *         partagee avec d'autres domaines : un compte des ventes du compte d'essai n'y serait pas fiable).
@@ -267,7 +266,8 @@ const SONDE_TM = (() => {
   const cle = await P.ev('Object.keys(localStorage).filter((k) => k.indexOf("prestige.sondeGels.touches") === 0).join("|")');
   const releves = await P.ev('JSON.stringify(Object.keys(localStorage).filter((k) => k.indexOf("prestige.sondeGels.touches") === 0).map((k) => localStorage.getItem(k)))');
   const mdp = JSON.parse(releves).map((s) => { const o = JSON.parse(s); return Array.isArray(o) ? o : o.touches || []; }).flat().filter((t) => t.champ === 'mdpEssai1212');
-  ok('G. mot de passe : touches gardees sans aucun caractere', mdp.length === 4 && mdp.every((t) => t.touche === '*'), cle + ' ' + JSON.stringify(mdp.map((t) => t.touche)));
+  /* sonde 2.0 (16/12) : plus aucun caractere garde, dans aucun champ ; « caractere » a la place */
+  ok('G. mot de passe : touches gardees sans aucun caractere', mdp.length === 4 && mdp.every((t) => t.touche === 'caractere'), cle + ' ' + JSON.stringify(mdp.map((t) => t.touche)));
 
   /* ---------- E. page cachee 2 minutes ---------- */
   const cE0 = await P.ev('PrestigeSondeGels.cumul()');
@@ -350,44 +350,6 @@ const SONDE_TM = (() => {
     && lF.reduce((n, l) => n + ((l.touches && l.touches.total) || 0), 0) === 3
     && new Set(lF.map((l) => l.sequence)).size === lF.length, JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
 
-  /* ---------- H. meme scenario, sonde integree et Tampermonkey ---------- */
-  await P.ev(SONDE_TM + '\n;1');
-  await P.attendre('window.sondeGels ? 1 : 0', 5000, 'Tampermonkey');
-  await pause(31000); /* demarrage de la Tampermonkey passe */
-  await P.ev('PrestigeSondeGels.envoyer(), 1');
-  const tm0 = await P.ev('(() => { const r = JSON.parse(sondeGels.releve()).onglets[0]; return { touches: r.touches.total, lentes: r.touchesLentes.length, gels: r.gels.length }; })()');
-  const in0 = await P.ev('PrestigeSondeGels.cumul()');
-  const tH0 = await P.ev('performance.now()');
-  await P.ev('(() => { document.addEventListener("keydown", function f(e) { if (e.key === "7") { const t = performance.now(); while (performance.now() - t < 450) { } document.removeEventListener("keydown", f, true); } }, true); return 1; })()');
-  await P.cliquer('[data-e2e=poste]'); await P.touche('a', 2);
-  await P.taper('1234567890123456', 80);
-  await P.touche('a', 2); await P.taper(POSTE, 30);
-  await pause(500);
-  await P.ev('(() => { const t = performance.now(); while (performance.now() - t < 1200) { } return 1; })()');
-  await pause(1000);
-  await P.ev('(() => { const t = performance.now(); while (performance.now() - t < 1700) { } return 1; })()');
-  await pause(1000);
-  const { targetId: t4 } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  await cdp.send('Target.activateTarget', { targetId: t4 });
-  await pause(8000);
-  await P.ev('(() => { const t = performance.now(); while (performance.now() - t < 1500) { } return 1; })()');
-  await pause(12000);
-  await cdp.send('Target.activateTarget', { targetId: P.targetId });
-  await pause(3000);
-  await cdp.send('Target.closeTarget', { targetId: t4 });
-  const tm1 = await P.ev('(() => { const r = JSON.parse(sondeGels.releve()).onglets[0]; return { touches: r.touches.total, lentes: r.touchesLentes.length, gels: r.gels.length, travail: r.gels.slice(' + tm0.gels + ').filter((g) => g.moment !== "demarrage").map((g) => g.dureeMs) }; })()');
-  const in1 = await P.ev('PrestigeSondeGels.cumul()');
-  const resH = await P.ev('PrestigeSondeGels.envoyer()');
-  /* gels du scenario : ceux des resumes partis pendant le scenario (dont celui du moment ou la page se cache) et du dernier */
-  const corpsH = JSON.parse(await P.ev('JSON.stringify(__envois.filter((e) => e.t > ' + tH0 + ' && e.corps).map((e) => e.corps))'));
-  const gelsH = corpsH.map((c) => { try { return JSON.parse(c).gels || []; } catch (e) { return []; } }).flat();
-  const inTravail = gelsH.filter((g) => g.moment !== 'demarrage').map((g) => g.dureeMs);
-  const dTouchesTm = tm1.touches - tm0.touches, dTouchesIn = in1.total - in0.total;
-  ok('H. touches : integree = Tampermonkey', dTouchesIn === dTouchesTm && dTouchesIn >= 30, dTouchesIn + ' / ' + dTouchesTm);
-  ok('H. touches lentes : integree = Tampermonkey', (in1.lentes - in0.lentes) === (tm1.lentes - tm0.lentes) && (in1.lentes - in0.lentes) >= 1, (in1.lentes - in0.lentes) + ' / ' + (tm1.lentes - tm0.lentes));
-  ok('H. gels de travail : integree = Tampermonkey (2, le blocage de la page cachee ignore)', (in1.gels - in0.gels) === tm1.travail.length && tm1.travail.length === 2, (in1.gels - in0.gels) + ' / ' + JSON.stringify(tm1.travail));
-  ok('H. durees des gels a 150 ms pres', inTravail.length === tm1.travail.length && inTravail.every((d, i) => Math.abs(d - tm1.travail[i]) <= 150), JSON.stringify(inTravail) + ' / ' + JSON.stringify(tm1.travail));
-
   const exc = await P.ev('JSON.stringify(__exceptions)');
   ok('aucune erreur JavaScript dans la page', exc === '[]', exc);
 
@@ -427,6 +389,15 @@ const SONDE_TM = (() => {
   const lR = lignesDuTest(); const derR = lR[lR.length - 1] || {};
   ok('I. ligne du serveur apres la relance : chargement reload numero 2', envR && derR.chargement && derR.chargement.type === 'reload' && derR.chargement.numero === 2
     && derR.chargement.sessionNeuve === false, JSON.stringify(derR.chargement));
+
+  /* ---------- H. une seule sonde (sonde 2.0, 16/12) : la Tampermonkey arrive apres, la sonde integree s'arrete et le
+     signale une fois ; plus de comparaison des deux (elles s'enrobaient l'une l'autre a ferke). Detail : test-sonde-fiable-1612.js */
+  const nH = lignesDuTest().length;
+  await P.ev(SONDE_TM + '\n;1');
+  await P.attendre('window.PrestigeSondeGels && PrestigeSondeGels.refus === "autre-sonde" ? 1 : 0', 8000, 'arret pour autre sonde');
+  await pause(1500);
+  const lH = lignesDuTest().slice(nH);
+  ok('H. Tampermonkey arrivee apres : sonde integree arretee, un releve « autreSonde »', lH.filter((l) => l.autreSonde).length === 1 && await P.ev('PrestigeSondeGels.actif') === false, lH.length);
 })().catch((e) => { ok('deroulement', false, e.stack || e.message); }).finally(async () => {
   const err = await nettoyer();
   ok('bilan : nettoyage sans erreur', err.length === 0, err.join(' ; '));

@@ -28,8 +28,10 @@ import toolkits.parameters.commonparameter;
  * <li>GET v1/support/sonde-gels/etat : la sonde est-elle active sur ce poste (parametre SONDE_GELS_ACTIF = 1) ;</li>
  * <li>POST v1/support/sonde-gels : resume des mesures du navigateur, ecrit (champs connus seulement, voir
  * {@link SondeGelsJournal#nettoyer}) dans logs/sonde-gels-AAAA-MM-JJ.log du domaine. Utilisateur : la session ; poste :
- * le nom saisi sur la caisse (en-tete X-Poste) ou son nom reseau ; serveur : l'identifiant du serveur. Parametre a 0 :
- * rien n'est ecrit et la reponse dit au navigateur de s'arreter.</li>
+ * obligatoire et stable ({@link SondeGelsJournal#poste}), jamais une adresse ; serveur et domaine : le Payara qui a
+ * recu. Chaque Payara garde son fichier : il survit aux coupures du reseau entre caisse et serveur (16/12, capitale) ;
+ * les fichiers des postes se reunissent ensuite par outils/diagnostic/ramasser-sonde-gels.py. Parametre a 0 : rien
+ * n'est ecrit et la reponse dit au navigateur de s'arreter.</li>
  * </ul>
  * Session requise. Le corps n'est jamais journalise ailleurs.
  */
@@ -54,12 +56,27 @@ public class SondeGelsRessource {
         return u instanceof TUser ? (TUser) u : null;
     }
 
-    boolean actif() {
+    /** Valeur du parametre SONDE_GELS_ACTIF, null si elle n'a pas pu etre lue (base injoignable). */
+    String parametre() {
         try {
-            return "1".equals(StringUtils.trimToEmpty(supportEventService.getParameter("SONDE_GELS_ACTIF")));
+            return supportEventService.getParameter("SONDE_GELS_ACTIF");
         } catch (Exception e) {
-            return false;
+            return null;
         }
+    }
+
+    boolean actif() {
+        return "1".equals(StringUtils.trimToEmpty(parametre()));
+    }
+
+    /**
+     * Reception d'un releve : seul un « non » lu en base arrete la sonde. Parametre illisible (coupure du reseau entre
+     * la caisse et la base : getParameter rend null) : la sonde deja installee continue et le releve est ecrit dans le
+     * fichier local de la caisse (retour de Codex du 16/12 : avant, la coupure arretait la sonde jusqu'au rechargement,
+     * au moment meme ou l'on veut mesurer).
+     */
+    public static boolean recevoirActif(String valeur) {
+        return valeur == null || "1".equals(valeur.trim());
     }
 
     @GET
@@ -78,7 +95,7 @@ public class SondeGelsRessource {
         if (u == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        if (!actif()) {
+        if (!recevoirActif(parametre())) {
             return Response.ok(new JSONObject().put("actif", false).put("ecrit", false).toString()).build();
         }
         boolean ecrit = false;
@@ -86,13 +103,25 @@ public class SondeGelsRessource {
             if (corps != null && corps.length() <= TAILLE_MAX_CORPS) {
                 LocalDateTime maintenant = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
                 /*
-                 * poste de la caisse (12/12) : nom saisi sur le poste (« Ce poste », en-tete X-Poste), sinon nom reseau
-                 * ; avant, l'identifiant du serveur, le meme pour toutes les caisses
+                 * poste de la caisse (sonde 2.0, 16/12) : obligatoire et stable, jamais l'adresse reseau (voir
+                 * SondeGelsJournal.poste) ; le Payara qui recoit ajoute son nom (serveur, domaine)
                  */
-                String poste = StringUtils.defaultIfBlank(util.ContexteRequete.poste(servletRequest), "");
-                JSONObject ligne = SondeGelsJournal.nettoyer(new JSONObject(corps), maintenant.toString(), poste,
-                        StringUtils.defaultString(u.getStrLOGIN()),
+                JSONObject recu = new JSONObject(corps);
+                String enTete = servletRequest.getHeader("X-Poste");
+                try {
+                    enTete = enTete == null ? null : java.net.URLDecoder.decode(enTete, "UTF-8");
+                } catch (Exception e) {
+                    /* en-tete mal encode : pris tel quel, puis nettoye */
+                }
+                String[] poste = SondeGelsJournal.poste(enTete, recu,
+                        SondeGelsJournal.requeteLocale(servletRequest.getRemoteAddr(), servletRequest.getLocalAddr()),
+                        job.PosteLocal.nomMachine());
+                /* date avec ses secondes, meme a :00 (LocalDateTime.toString les omet : retour sanwi du 16/12) */
+                JSONObject ligne = SondeGelsJournal.nettoyer(recu,
+                        maintenant.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")),
+                        poste[0], StringUtils.defaultString(u.getStrLOGIN()),
                         SondeGelsJournal.navigateur(servletRequest.getHeader("User-Agent")));
+                ligne.put("posteSource", poste[1]);
                 java.nio.file.Path dossier = SondeGelsJournal.dossier();
                 LocalDate jour = maintenant.toLocalDate();
                 if (!jour.equals(dernierePurge)) {
@@ -102,6 +131,7 @@ public class SondeGelsRessource {
                 /* plusieurs caisses peuvent partager ce serveur : leur adresse les distingue */
                 ligne.put("adresse", SondeGelsJournal.adresse(servletRequest.getRemoteAddr()));
                 ligne.put("serveur", job.PosteLocal.identifiant(appConfig == null || appConfig.isServerMode()));
+                ligne.put("domaine", SondeGelsJournal.domaine());
                 ecrit = SondeGelsJournal.ecrire(dossier, jour, ligne.toString());
             }
         } catch (Exception e) {

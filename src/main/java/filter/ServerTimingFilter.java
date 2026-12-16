@@ -1,6 +1,7 @@
 package filter;
 
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import javax.annotation.Priority;
 import javax.ws.rs.Priorities;
@@ -15,6 +16,10 @@ import javax.ws.rs.ext.Provider;
  * Reprise apres inactivite (demande du 10/12) : chaque reponse de l'API porte son temps de traitement dans le serveur
  * ({@code Server-Timing: app;dur=12.3}, en millisecondes). Le navigateur (mesures-rum.js) separe ainsi le temps du
  * serveur du transport et de l'affichage. Aucune donnee, seulement une duree.
+ * <p>
+ * Sonde des gels 2.0 (16/12) : l'identifiant d'appel pose par la sonde (en-tete {@code X-Sonde-Id}, forme «
+ * chargement-numero ») est renvoye tel quel avec la duree ; la sonde ne lit la duree que si l'identifiant revenu est le
+ * sien. Un identifiant d'une autre forme n'est pas renvoye.
  */
 @Provider
 @PreMatching
@@ -22,6 +27,8 @@ import javax.ws.rs.ext.Provider;
 public class ServerTimingFilter implements ContainerRequestFilter, ContainerResponseFilter {
 
     static final String PROPRIETE = "prestige.serverTiming.debut";
+    public static final String ENTETE_SONDE = "X-Sonde-Id";
+    private static final Pattern ID_SONDE = Pattern.compile("[a-z0-9]{4,20}-\\d{1,9}");
 
     @Override
     public void filter(ContainerRequestContext requete) {
@@ -34,6 +41,15 @@ public class ServerTimingFilter implements ContainerRequestFilter, ContainerResp
         if (d instanceof Long) {
             reponse.getHeaders().putSingle("Server-Timing", valeur(System.nanoTime() - (Long) d));
         }
+        String id = identifiantSonde(requete.getHeaderString(ENTETE_SONDE));
+        if (id != null) {
+            reponse.getHeaders().putSingle(ENTETE_SONDE, id);
+        }
+    }
+
+    /** Identifiant d'appel de la sonde s'il a la forme attendue, sinon null (rien n'est renvoye). */
+    public static String identifiantSonde(String v) {
+        return v != null && v.length() <= 32 && ID_SONDE.matcher(v).matches() ? v : null;
     }
 
     public static String valeur(long nanos) {

@@ -51,16 +51,35 @@ public final class SondeGelsJournal {
     private static final Pattern HEURE = Pattern.compile("\\d{2}:\\d{2}:\\d{2}");
     /* onglet (12/12) : identifiant tire au hasard par le navigateur, lettres minuscules et chiffres */
     private static final Pattern ONGLET = Pattern.compile("[a-z0-9]{4,20}");
-    /* fonction chronometree : « Controleur.methode » ou « mise en page », jamais un texte libre */
-    private static final Pattern FONCTION = Pattern
-            .compile("mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60}");
+    /*
+     * fonction chronometree : « Controleur.methode », « mise en page », « retour Ajax » ou « grille » (sonde 2.0),
+     * jamais un texte libre
+     */
+    private static final String NOM_FONCTION = "mise en page|retour Ajax|grille|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60}";
+    private static final Pattern FONCTION = Pattern.compile(NOM_FONCTION);
     /* « 1 200 ms VenteCtr.onQtySpecialKey > mise en page » : duree puis une chaine de trois fonctions au plus */
     private static final Pattern PLUS_LONGUE = Pattern
-            .compile("\\d{1,6} ms (mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60})"
-                    + "( > (mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60})){0,2}");
+            .compile("\\d{1,6} ms (" + NOM_FONCTION + ")( > (" + NOM_FONCTION + ")){0,2}");
+    /* sonde 2.0 (16/12) : version, identifiant de chargement de page, identifiant de requete, poste sans nom saisi */
+    private static final Pattern VERSION = Pattern.compile("\\d{1,2}\\.\\d{1,2}");
+    private static final Pattern REQUETE = Pattern.compile("[a-z0-9]{4,20}-\\d{1,9}");
+    private static final Pattern POSTE_AUTO = Pattern.compile("auto-[a-z0-9]{8}");
+    private static final Pattern UUID = Pattern
+            .compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+    /** Cause d'un gel (sonde 2.0) : famille de la fonction qui en a occupe la plus grande part. */
+    static final java.util.List<String> CAUSES = java.util.List.of("retour Ajax", "grille", "mise en page",
+            "controleur", "hors ExtJS");
+    /** Au-dela, un ecart n'est pas un gel mais une mise en veille ou un verrouillage du poste. */
+    public static final long SEUIL_VEILLE_MS = 30_000L;
+    static final long MAX_VEILLE_MS = 86_400_000L;
+    static final int MAX_VEILLES = 20, MAX_BLOQUEES = 20;
     private static final Pattern METHODE = Pattern.compile("GET|POST|PUT|DELETE|PATCH|HEAD");
     private static final Pattern NOM_FICHIER = Pattern.compile("sonde-gels-(\\d{4}-\\d{2}-\\d{2})\\.log");
-    private static final String[] TRANCHES = { "total", "moins100", "de100a300", "de300a1000", "plus1000", "pireMs" };
+    private static final String[] TRANCHES = { "total", "moins100", "de100a300", "de300a1000", "plus1000", "pireMs",
+            "bloquees" };
+    /* cumul depuis le chargement de la page (sonde 2.0) : pour verifier qu'aucun releve n'est perdu */
+    private static final String[] CUMULS = { "gels", "gelsDemarrage", "ecartsCaches", "veilles", "touchesBloquees",
+            "repetitionsBloquees", "touches", "envois" };
     private static final Object VERROU = new Object();
 
     private SondeGelsJournal() {
@@ -109,8 +128,8 @@ public final class SondeGelsJournal {
     }
 
     /**
-     * Chemin d'appel : sans hote ni parametres, nombres de 3 chiffres ou plus remplaces ; refuse s'il reste autre
-     * chose.
+     * Chemin d'appel : sans hote ni parametres, point d'entree puis deux segments en minuscules (sinon « :x »), UUID
+     * remplaces par {id}.
      */
     static String chemin(Object o) {
         String s = o instanceof JSONObject ? ((JSONObject) o).optString("u", "") : "";
@@ -147,8 +166,20 @@ public final class SondeGelsJournal {
             }
             max = 2;
         }
-        for (int i = debut, n = 0; i < p.length && n < max; i++, n++) {
+        /*
+         * sonde 2.0 (16/12, moaye) : un UUID devient {id} et ne compte pas dans les deux segments (avant, un UUID qui
+         * commence par une lettre passait tel quel et faussait les regroupements par chemin)
+         */
+        for (int i = debut, n = 0, ids = 0; i < p.length && n < max; i++) {
+            /* {id} deja pose par la sonde 2.0 : garde tel quel (avant, devenu « :x », retour de Codex du 16/12) */
+            if (UUID.matcher(p[i]).matches() || "{id}".equals(p[i])) {
+                if (ids++ < 2) {
+                    garde.add("{id}");
+                }
+                continue;
+            }
             garde.add(p[i].matches("[a-z][a-z0-9_-]{0,40}") ? p[i] : ":x");
+            n++;
         }
         return String.join("/", garde);
     }
@@ -169,6 +200,21 @@ public final class SondeGelsJournal {
         return r.put("plusLongues", pl);
     }
 
+    /** Identifiant de requete de la sonde 2.0 (« chargement-numero »), vide s'il n'a pas cette forme. */
+    static String requete(Object o) {
+        String s = o instanceof JSONObject ? ((JSONObject) o).optString("id", "") : "";
+        return s.length() <= 32 && REQUETE.matcher(s).matches() ? s : "";
+    }
+
+    /** Duree cote serveur d'un appel, jamais plus que l'appel entier vu du navigateur ; -1 si absente. */
+    static long dureeServeur(Object o, long plafond) {
+        Object v = o instanceof JSONObject ? ((JSONObject) o).opt("dureeServeurMs") : null;
+        if (!(v instanceof Number) || Double.isNaN(((Number) v).doubleValue()) || ((Number) v).doubleValue() < 0) {
+            return -1;
+        }
+        return Math.min(plafond, Math.min(MAX_MS, Math.round(((Number) v).doubleValue())));
+    }
+
     private static JSONArray appels(Object liste, boolean enCours) {
         JSONArray r = new JSONArray();
         if (!(liste instanceof JSONArray)) {
@@ -183,6 +229,15 @@ public final class SondeGelsJournal {
                 y.put("depuisMs", nombre(x, "depuisMs"));
             } else {
                 y.put("ms", nombre(x, "ms")).put("statut", Math.min(999, nombre(x, "statut")));
+                /* duree dans Payara renvoyee avec l'identifiant de l'appel (API seulement ; absente pour une JSP) */
+                long ds = dureeServeur(x, y.getLong("ms"));
+                if (ds >= 0) {
+                    y.put("dureeServeurMs", ds);
+                }
+            }
+            String id = requete(x);
+            if (!id.isEmpty()) {
+                y.put("id", id);
             }
             r.put(y);
         }
@@ -200,6 +255,12 @@ public final class SondeGelsJournal {
             String navigateur) {
         JSONObject r = new JSONObject().put("date", date).put("poste", poste).put("utilisateur", utilisateur)
                 .put("navigateur", navigateur);
+        String version = recu == null ? "" : recu.optString("version", "");
+        r.put("version", VERSION.matcher(version).matches() ? version : "");
+        if (recu != null && recu.optBoolean("autreSonde", false)) {
+            /* sonde 2.0 : une autre sonde (ancien script Tampermonkey) est sur le poste, celle-ci ne mesure pas */
+            r.put("autreSonde", true);
+        }
         r.put("ecran", identifiant(recu, "ecran"));
         String onglet = recu == null ? "" : recu.optString("onglet", "");
         r.put("onglet", ONGLET.matcher(onglet).matches() ? onglet : "");
@@ -235,20 +296,67 @@ public final class SondeGelsJournal {
                     .put("ouLeTemps", ouLeTemps(x)));
         }
         r.put("lentes", lentes);
+        /*
+         * veilles (sonde 2.0, 16/12) : un ecart de plus de 30 s est une mise en veille ou un verrouillage du poste,
+         * jamais un gel. Celles que la sonde a classees, puis les « gels » de plus de 30 s envoyes par une sonde plus
+         * ancienne, reclasses ici : les fichiers restent comparables d'une version a l'autre.
+         */
+        JSONArray veilles = new JSONArray(), vr = recu == null ? null : recu.optJSONArray("veilles");
+        for (int i = 0; vr != null && i < vr.length() && veilles.length() < MAX_VEILLES; i++) {
+            Object x = vr.opt(i);
+            veilles.put(new JSONObject().put("heure", heure(x)).put("dureeMs", Math.min(MAX_VEILLE_MS,
+                    Math.max(0, x instanceof JSONObject ? ((JSONObject) x).optLong("dureeMs", 0) : 0))));
+        }
+        long reclassees = 0;
         JSONArray gels = new JSONArray(), gr = recu == null ? null : recu.optJSONArray("gels");
         for (int i = 0; gr != null && i < gr.length() && gels.length() < MAX_GELS; i++) {
             Object x = gr.opt(i);
             JSONObject g = x instanceof JSONObject ? (JSONObject) x : null;
+            long duree = nombre(x, "dureeMs");
+            if (duree > SEUIL_VEILLE_MS) {
+                reclassees++;
+                if (veilles.length() < MAX_VEILLES) {
+                    veilles.put(new JSONObject().put("heure", heure(x)).put("dureeMs", duree).put("reclassee", true));
+                }
+                continue;
+            }
             String moment = g == null ? "" : g.optString("moment", "");
-            gels.put(new JSONObject().put("heure", heure(x)).put("dureeMs", nombre(x, "dureeMs"))
+            String cause = g == null ? "" : g.optString("cause", "");
+            cause = CAUSES.contains(cause) ? cause : "";
+            JSONObject gl = new JSONObject().put("heure", heure(x)).put("dureeMs", duree)
                     .put("moment", "demarrage".equals(moment) || "travail".equals(moment) ? moment : "")
+                    .put("cause", cause)
+                    .put("causeChemin",
+                            "retour Ajax".equals(cause) && g.optString("causeChemin", "").length() > 0
+                                    ? chemin(new JSONObject().put("u", g.optString("causeChemin", ""))) : "")
                     .put("ouLeTemps", ouLeTemps(x)).put("ecran", identifiant(x, "ecran"))
                     .put("champActif", champ(x, "champActif"))
                     .put("noeudsDom", Math.min(10_000_000L, Math.max(0, g == null ? 0 : g.optLong("noeudsDom"))))
                     .put("appelsAvant", appels(g == null ? null : g.opt("appelsAvant"), false))
-                    .put("appelsEnCours", appels(g == null ? null : g.opt("appelsEnCours"), true)));
+                    .put("appelsEnCours", appels(g == null ? null : g.opt("appelsEnCours"), true));
+            gels.put(gl);
         }
         r.put("gels", gels);
+        r.put("veilles", veilles);
+        /* ecarts du minuteur ecartes (sonde 2.0) : page cachee, veille ; plus les veilles reclassees ici */
+        JSONObject ec = recu == null ? null : recu.optJSONObject("ecartes");
+        r.put("ecartes", new JSONObject().put("caches", compteur(ec, "caches")).put("veilles",
+                Math.min(MAX_COMPTEUR, compteur(ec, "veilles") + reclassees)));
+        /* touches bloquees (sonde 2.0) : episodes, sans la touche */
+        JSONArray bl = new JSONArray(), blr = recu == null ? null : recu.optJSONArray("bloquees");
+        for (int i = 0; blr != null && i < blr.length() && bl.length() < MAX_BLOQUEES; i++) {
+            Object x = blr.opt(i);
+            /* repetitions = frappes ecartees des delais ; frappes = toute la rafale (retour de Codex du 16/12) */
+            bl.put(new JSONObject().put("heure", heure(x)).put("repetitions", compteur(x, "repetitions"))
+                    .put("frappes", compteur(x, "frappes")).put("dureeMs", nombre(x, "dureeMs"))
+                    .put("champ", champ(x, "champ")).put("ecran", identifiant(x, "ecran")));
+        }
+        r.put("bloquees", bl);
+        JSONObject cu = recu == null ? null : recu.optJSONObject("cumul"), cul = new JSONObject();
+        for (String c : CUMULS) {
+            cul.put(c, compteur(cu, c));
+        }
+        r.put("cumul", cul);
         /* operations de la vente (11/12) : actions connues seulement, nombres bornes */
         JSONObject ops = new JSONObject(), or = recu == null ? null : recu.optJSONObject("operations");
         for (String a : ACTIONS) {
@@ -270,9 +378,19 @@ public final class SondeGelsJournal {
                 continue;
             }
             long total = nombre(x, "totalMs"), serveur = Math.min(total, nombre(x, "serveurMs"));
-            opl.put(new JSONObject().put("heure", heure(x)).put("action", a).put("totalMs", total)
+            JSONObject ol = new JSONObject().put("heure", heure(x)).put("action", a).put("totalMs", total)
                     .put("serveurMs", serveur).put("navigateurMs", total - serveur)
-                    .put("statut", Math.min(999, nombre(x, "statut"))).put("ecran", identifiant(x, "ecran")));
+                    .put("statut", Math.min(999, nombre(x, "statut"))).put("ecran", identifiant(x, "ecran"));
+            /* sonde 2.0 : identifiant de l'appel et duree dans Payara ; reseau = appel vu du navigateur - Payara */
+            String id = requete(x);
+            if (!id.isEmpty()) {
+                ol.put("id", id);
+            }
+            long ds = dureeServeur(x, serveur);
+            if (ds >= 0) {
+                ol.put("dureeServeurMs", ds).put("reseauMs", serveur - ds);
+            }
+            opl.put(ol);
         }
         r.put("operationsLentes", opl);
         /* temps par fonction chronometree (12/12) : noms reconnus seulement, nombres bornes */
@@ -300,15 +418,19 @@ public final class SondeGelsJournal {
             Object x = csr.opt(i);
             JSONObject c = new JSONObject().put("heure", heure(x)).put("ecran", identifiant(x, "ecran"));
             for (String k : COMPTEURS) {
-                c.put(k, compteur(x, k));
+                /* memoireKo : absente quand le navigateur ne la donne pas (Firefox), plutot qu'un 0 trompeur */
+                if (!"memoireKo".equals(k) || (x instanceof JSONObject && ((JSONObject) x).has(k))) {
+                    c.put(k, compteur(x, k));
+                }
             }
             cs.put(c);
         }
         r.put("compteurs", cs);
         JSONObject ch = recu == null ? null : recu.optJSONObject("chargement");
         String type = ch == null ? "" : ch.optString("type", "");
-        r.put("chargement", new JSONObject().put("type", CHARGEMENT.matcher(type).matches() ? type : "")
-                .put("numero", compteur(ch, "numero"))
+        String idCh = ch == null ? "" : ch.optString("id", "");
+        r.put("chargement", new JSONObject().put("id", ONGLET.matcher(idCh).matches() ? idCh : "")
+                .put("type", CHARGEMENT.matcher(type).matches() ? type : "").put("numero", compteur(ch, "numero"))
                 .put("sessionNeuve", ch != null && ch.optBoolean("sessionNeuve", false)).put("heure", heure(ch)));
         return r;
     }
@@ -327,6 +449,70 @@ public final class SondeGelsJournal {
             }
         }
         return r;
+    }
+
+    /**
+     * Nom saisi « Ce poste » : lettres, chiffres, espace, point, tiret, soulignement ; 60 caracteres ; vide sinon.
+     * Jamais une adresse reseau : une adresse IPv4 ou IPv6 saisie comme nom est refusee (retour de Codex du 16/12).
+     */
+    static String nomSaisi(String v) {
+        if (v == null || ADRESSE_SAISIE.matcher(v.trim()).matches()) {
+            return "";
+        }
+        String s = v.replaceAll("[^\\p{L}\\p{N} ._\\-]", "").trim();
+        return s.length() > 60 ? s.substring(0, 60).trim() : s;
+    }
+
+    /** Adresse IPv4 (quatre nombres separes par des points) ou IPv6 (au moins deux « : »), zone %n comprise. */
+    private static final Pattern ADRESSE_SAISIE = Pattern
+            .compile("(\\d{1,3}\\.){3}\\d{1,3}(:\\d+)?|\\[?[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\\]?(%\\w+)?");
+
+    /** Requete venue du poste qui fait tourner ce Payara (caisse avec son propre Payara). */
+    public static boolean requeteLocale(String distante, String locale) {
+        if (distante == null || distante.isEmpty()) {
+            return false;
+        }
+        return distante.equals(locale) || distante.startsWith("127.") || "::1".equals(distante)
+                || "0:0:0:0:0:0:0:1".equals(distante);
+    }
+
+    /**
+     * Nom du poste d'une ligne (sonde 2.0, 16/12) : obligatoire et stable, jamais une adresse reseau. Par ordre : le
+     * nom saisi « Ce poste » (en-tete X-Poste, ou corps quand sendBeacon perd l'en-tete), le nom de la machine quand la
+     * requete vient du poste meme du Payara, l'identifiant tire une fois par le navigateur (posteAuto), sinon « inconnu
+     * ». Avant, un poste sans nom saisi apparaissait sous son adresse IPv4, IPv6 de lien local ou son nom DNS selon la
+     * requete.
+     *
+     * @return { poste, source } avec source parmi saisi, machine, auto, inconnu
+     */
+    public static String[] poste(String enTete, JSONObject recu, boolean locale, String nomMachine) {
+        String saisi = nomSaisi(enTete);
+        if (saisi.isEmpty() && recu != null) {
+            saisi = nomSaisi(recu.optString("posteSaisi", ""));
+        }
+        if (!saisi.isEmpty()) {
+            return new String[] { saisi, "saisi" };
+        }
+        String machine = nomSaisi(nomMachine);
+        if (locale && !machine.isEmpty()) {
+            return new String[] { machine, "machine" };
+        }
+        String auto = recu == null ? "" : recu.optString("posteAuto", "");
+        if (POSTE_AUTO.matcher(auto).matches()) {
+            return new String[] { auto, "auto" };
+        }
+        return new String[] { "inconnu", "inconnu" };
+    }
+
+    /** Nom du domaine Payara qui ecrit (dernier dossier de com.sun.aas.instanceRoot), vide hors Payara. */
+    public static String domaine() {
+        String racine = System.getProperty("com.sun.aas.instanceRoot");
+        if (racine == null) {
+            return "";
+        }
+        Path p = Paths.get(racine).getFileName();
+        String d = p == null ? "" : p.toString();
+        return IDENTIFIANT.matcher(d).matches() ? d : "";
     }
 
     /** Adresse de la caisse (plusieurs caisses peuvent partager un meme serveur Payara) : forme IP seulement. */

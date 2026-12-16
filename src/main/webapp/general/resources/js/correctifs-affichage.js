@@ -2341,7 +2341,8 @@ window.PrestigePoste = {
        propose) ; tout le reste du stockage (donnees de la session) est vide comme avant */
     /* J28-8 (journal support du 28/11) : les notes de deconnexion lente survivent a la deconnexion, envoyees a la
        connexion suivante */
-    GARDES: ['prestige.poste', 'prestige.poste.demande', 'prestige.deconnexion.notes'],
+    /* sonde des gels 2.0 (16/12) : identifiant du poste sans nom saisi, stable d'une connexion a l'autre */
+    GARDES: ['prestige.poste', 'prestige.poste.demande', 'prestige.deconnexion.notes', 'prestige.sondeGels.poste'],
     viderSession: function () {
         'use strict';
         var gardes = {};
