@@ -370,9 +370,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(l.substituts.length + ' équivalent(s) en stock, ' + l.couverte + ' couvert(s) sur ' + l.qteSuggeree) + '"';
                                         return '<span class="eq-marque" data-eq="1">≡ ' + l.couverte + '</span>';
                                     }},
-                                {text: 'PRIX.VENTE', flex: 1, sortable: true, dataIndex: 'lg_FAMILLE_PRIX_VENTE', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
+                                {text: 'PRIX.VENTE', flex: 1, sortable: true, dataIndex: 'lg_FAMILLE_PRIX_VENTE', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
                                 {text: 'PRIX A. TARIF', flex: 1, sortable: true, hidden: true, align: 'right', renderer: Me_Window.numberColumnRenderer, dataIndex: 'lg_FAMILLE_PRIX_ACHAT', editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, selectOnFocus: true, regex: /[0-9.]/}},
-                                {text: 'PRIX A. FACT', flex: 1, sortable: true, dataIndex: 'int_PAF_SUGG', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, regex: /[0-9.]/}},
+                                {text: 'PRIX A. FACT', flex: 1, sortable: true, dataIndex: 'int_PAF_SUGG', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
                                 {text: 'PRIX TIPS', flex: 1, sortable: true, hidden: true, align: 'right', renderer: Me_Window.numberColumnRenderer, dataIndex: 'int_PRIX_REFERENCE'},
                                 {
                                     text: 'STOCK',
@@ -393,7 +393,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         metadata.tdCls = 'vp-res';
                                         return amountformat(Number(value) || 0);
                                     }},
-                                {text: 'SEUIL', width: 62, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
+                                {text: 'SEUIL', width: 62, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/, listeners: {afterrender: function (f) { f.inputEl.on('input', function () { Me_Window._brutCellule = f.getRawValue(); }); }}}},
                                 /* Colisage (plan d'octobre 1.6) : rappel, informatif ; rien n'est arrondi. */
                                 {text: 'COLIS.', width: 58, sortable: false, menuDisabled: true, dataIndex: 'int_COLISAGE', align: 'right',
                                     renderer: function (v, meta, record) {
@@ -662,6 +662,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         grilleQte.on('beforeedit', function (editor, e) {
             if (e.field === 'int_NUMBER') {
                 Me_Window._brutQte = undefined;
+            } else {
+                Me_Window._brutCellule = undefined;
             }
         });
         /* saisie refusee et annulee par la grille (champ vide) : l'evenement 'edit' ne vient pas, le drapeau d'Entree
@@ -700,6 +702,18 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 return;
             }
 
+            if (e.field === 'int_SEUIL' || e.field === 'lg_FAMILLE_PRIX_VENTE' || e.field === 'int_PAF_SUGG') {
+                /* 16/12 : « 1,5 » enregistrait 1 (prix) ou ouvrait « server-side failure » (seuil) ; seul un entier,
+                   lu sur le texte saisi, part au serveur ; sinon la cellule revient a sa valeur et dit pourquoi */
+                const brutCellule = Me_Window._brutCellule;
+                Me_Window._brutCellule = undefined;
+                if (brutCellule !== undefined && !/^\d+$/.test(String(brutCellule).trim())) {
+                    e.record.set(e.field, e.originalValue);
+                    e.record.commit();
+                    Me_Window.refuserCellule(e.record, e.field, 'Saisissez un nombre entier');
+                    return;
+                }
+            }
             if (e.field === 'int_SEUIL') {
                 url = '../api/v1/suggestion/item/update-seuil';
                 const qtySeuil = Number(e.record.data.int_SEUIL);
@@ -727,7 +741,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                         Me_Window.getSuggestionAmount(suggId);
                     },
                     failure: function (response, options) {
-                        Ext.Msg.alert("Message", 'server-side failure with status code ' + response.status);
+                        /* refus du serveur (16/12) : la cellule revient a la base et le message est dans le champ */
+                        var r = Ext.JSON.decode(response.responseText, true);
+                        e.record.reject();
+                        if (response.status === 400 && r && r.msg) {
+                            Me_Window.refuserCellule(e.record, e.field, r.msg);
+                        } else {
+                            Ext.Msg.alert("Message", 'server-side failure with status code ' + response.status);
+                        }
                     }
                 });
             }
@@ -828,6 +849,24 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
     MESSAGE_QUANTITE_VIDE: 'Saisissez une quantité (0 pour retirer la ligne)',
 
     // Utilise la mise à jour locale (sans reload) pour être rapide 
+    /** 16/12 : cellule refusee rouverte sur la meme ligne, avec le message dans le champ (aucune fenetre). */
+    refuserCellule: function (record, champ, message) {
+        var grid = Ext.getCmp('gridpanelSuggestionID');
+        var plugin = grid && grid.getPlugin('cellplugin');
+        var colonne = grid && grid.down('gridcolumn[dataIndex=' + champ + ']');
+        Ext.defer(function () {
+            if (!grid || grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0 || plugin.activeEditor) {
+                return;
+            }
+            plugin.startEdit(record, colonne);
+            var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+            if (ed && ed.field && plugin.context && plugin.context.record === record) {
+                ed.field.markInvalid(message);
+                ed.field.focus(true);
+            }
+        }, 30);
+    },
+
     updateQty: function(record, quantity, position, sansNavigation) {
         const grid = Ext.getCmp('gridpanelSuggestionID');
         
@@ -865,8 +904,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     }
                 });
             },
-            failure: function() {
+            failure: function(response) {
                 record.reject();
+                /* 16/12 : montant trop eleve ou quantite refusee : message dans le champ, sans fenetre */
+                var r = response && Ext.JSON.decode(response.responseText, true);
+                if (response && response.status === 400 && r && r.msg) {
+                    Me_Window.refuserCellule(record, 'int_NUMBER', r.msg);
+                    return;
+                }
                 Ext.MessageBox.alert('Erreur', 'La mise à jour de la quantité a échoué.');
             }
         });
@@ -1084,9 +1129,19 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         } else {
             /* retour du 06/12 : meme effet qu'a la vente (VENTE_EFFET_CHARGEMENT) : hors « actuel », pas de boite
                « Veuillez patienter » ni de voile « Chargement » quand tout va bien */
+            /* 16/12 : quantite vide (erreur 500), negative (ligne negative) ou decimale : rien n'est envoye, le champ
+               dit pourquoi et garde le curseur */
+            const champQte = Ext.getCmp('int_QUANTITE');
+            const brutAjout = String(champQte.getRawValue() || '').trim();
+            if (!/^\d+$/.test(brutAjout) || parseInt(brutAjout, 10) < 1) {
+                champQte.markInvalid(brutAjout === '' ? 'Saisissez une quantité'
+                    : (/^-/.test(brutAjout) || brutAjout === '0' ? 'La quantité doit être d\'au moins 1' : 'Saisissez une quantité entière'));
+                champQte.focus(true);
+                return;
+            }
             const attente = PrestigeAjoutDiscret.attendre([Ext.getCmp('str_NAME'), Ext.getCmp('int_QUANTITE'), Ext.getCmp('gridpanelSuggestionID')]);
             const data = {
-                "qte": Ext.getCmp('int_QUANTITE').getValue(),
+                "qte": parseInt(brutAjout, 10),
                 "familleId": Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(),
                 suggestionId
             };
@@ -1144,8 +1199,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     Ext.getCmp('str_NAME').focus();
                 },
                 failure: function (response) {
-                    Ext.MessageBox.alert('Error Message', response.responseText);
                     attente.hide();
+                    var r = Ext.JSON.decode(response.responseText, true);
+                    if (response.status === 400 && r && r.msg) {
+                        champQte.markInvalid(r.msg);
+                        champQte.focus(true);
+                        return;
+                    }
+                    Ext.MessageBox.alert('Error Message', response.responseText);
                 }
             });
         }

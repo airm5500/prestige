@@ -110,4 +110,49 @@ class QuantiteSuggestionCommandeCoherenceTest {
         assertTrue(refusees > 1000 && acceptees > 1000 && zeros > 100,
                 "jeu trop pauvre : " + refusees + " / " + acceptees + " / " + zeros);
     }
+
+    /** 16/12 : ajout par le haut, seuil, prix et montant ; bornes exactes. */
+    @Test
+    void refus_ajout_seuil_prix_et_montant_aux_limites() {
+        assertEquals("Saisissez une quantité.", SuggestionImpl.refusQuantiteAjout(null));
+        assertNotNull(SuggestionImpl.refusQuantiteAjout(0));
+        assertNotNull(SuggestionImpl.refusQuantiteAjout(-1));
+        assertNull(SuggestionImpl.refusQuantiteAjout(1));
+        assertNotNull(SuggestionImpl.refusValeur(null, "le seuil"));
+        assertNotNull(SuggestionImpl.refusValeur(-1, "le prix d'achat"));
+        assertNull(SuggestionImpl.refusValeur(0, "le seuil"));
+        assertNull(SuggestionImpl.refusMontant(1, Integer.MAX_VALUE));
+        assertNotNull(SuggestionImpl.refusMontant(2, Integer.MAX_VALUE));
+        assertNotNull(SuggestionImpl.refusMontant(40000, 60000));
+        assertNull(SuggestionImpl.refusMontant(35791, 60000));
+        assertNull(SuggestionImpl.refusMontant(5, null));
+    }
+
+    /**
+     * Regle du montant sur des milliers de couples tires au hasard (graine fixe) : refuse exactement quand quantite x
+     * prix d'achat depasse la capacite d'un entier ; accepte, le montant calcule est exact et jamais negatif.
+     */
+    @Test
+    void montant_refuse_exactement_au_dela_de_la_capacite() {
+        java.util.Random h = new java.util.Random(20261216L);
+        int refuses = 0;
+        int acceptes = 0;
+        for (int i = 0; i < 20000; i++) {
+            int qte = h.nextInt(4) == 0 ? h.nextInt(200000) : h.nextInt(500);
+            int paf = h.nextInt(4) == 0 ? h.nextInt(100000) : h.nextInt(20000);
+            long exact = (long) qte * paf;
+            String refus = SuggestionImpl.refusMontant(qte, paf);
+            if (exact > Integer.MAX_VALUE) {
+                assertNotNull(refus, qte + " x " + paf);
+                refuses++;
+            } else {
+                assertNull(refus, qte + " x " + paf);
+                int m = SuggestionImpl.montantAchatLigne(qte, paf);
+                assertEquals(exact, m, qte + " x " + paf);
+                assertTrue(m >= 0);
+                acceptes++;
+            }
+        }
+        assertTrue(refuses > 200 && acceptes > 10000, "jeu trop pauvre : " + refuses + " / " + acceptes);
+    }
 }

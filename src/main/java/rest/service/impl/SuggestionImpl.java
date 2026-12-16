@@ -1556,16 +1556,23 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     public void addItem(SuggestionOrderDetailDTO suggestionOrderDetail) {
 
-        Objects.requireNonNull(suggestionOrderDetail.getQte(), "La quantité ne doit pas être null");
+        /* 16/12 : une quantite vide donnait une erreur 500, une negative creait ou diminuait la ligne */
+        refuser(refusQuantiteAjout(suggestionOrderDetail.getQte()));
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionOrderDetail.getSuggestionId());
         TGrossiste grossiste = order.getLgGROSSISTEID();
         TFamille famille = getEmg().find(TFamille.class, suggestionOrderDetail.getFamilleId());
         TSuggestionOrderDetails suggestionOrderDetails = isProductExist(famille.getLgFAMILLEID(),
                 order.getLgSUGGESTIONORDERID());
         if (Objects.isNull(suggestionOrderDetails)) {
-            initTSuggestionOrderDetail(order, famille, grossiste, suggestionOrderDetail.getQte());
+            TSuggestionOrderDetails cree = initTSuggestionOrderDetail(order, famille, grossiste,
+                    suggestionOrderDetail.getQte());
+            if (cree != null && cree.getIntPAFDETAIL() != null) {
+                refuser(refusMontant(suggestionOrderDetail.getQte(), cree.getIntPAFDETAIL()));
+            }
 
         } else {
+            long total = (long) suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER();
+            refuser(refusMontant(total, suggestionOrderDetails.getIntPAFDETAIL()));
             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte() + suggestionOrderDetails.getIntNUMBER());
             suggestionOrderDetails
                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
@@ -1609,7 +1616,7 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public void updateItemSeuil(SuggestionOrderDetailDTO suggestionOrderDetail) {
-        Objects.requireNonNull(suggestionOrderDetail.getSeuil(), "Le seuil ne doit pas être null");
+        refuser(refusValeur(suggestionOrderDetail.getSeuil(), "le seuil"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
             TFamille famille = suggestionOrderDetails.getLgFAMILLEID();
@@ -1640,6 +1647,43 @@ public class SuggestionImpl implements SuggestionService {
         return qte * prixAchat;
     }
 
+    /** Quantite ajoutee par le champ du haut : un entier d'au moins 1 (16/12). */
+    public static String refusQuantiteAjout(Integer qte) {
+        if (qte == null) {
+            return "Saisissez une quantité.";
+        }
+        if (qte < 1) {
+            return "La quantité doit être d'au moins 1.";
+        }
+        return null;
+    }
+
+    /** Montant d'achat d'une ligne (quantite x prix d'achat) : refuse s'il depasse la capacite de la colonne. */
+    public static String refusMontant(long qte, Integer prixAchat) {
+        long p = prixAchat == null ? 0L : prixAchat;
+        if (qte * p > Integer.MAX_VALUE || qte * p < Integer.MIN_VALUE) {
+            return "Montant trop élevé (quantité × prix d'achat) : vérifiez la quantité ou le prix.";
+        }
+        return null;
+    }
+
+    /** Seuil ou prix saisi dans la grille : present et jamais negatif. */
+    public static String refusValeur(Integer valeur, String libelle) {
+        if (valeur == null) {
+            return "Saisissez " + libelle + ".";
+        }
+        if (valeur < 0) {
+            return Character.toUpperCase(libelle.charAt(0)) + libelle.substring(1) + " ne peut pas être négatif.";
+        }
+        return null;
+    }
+
+    private static void refuser(String refus) {
+        if (refus != null) {
+            throw new SaisieSuggestionRefusee(refus);
+        }
+    }
+
     @Override
     public void updateItemQteCmde(SuggestionOrderDetailDTO suggestionOrderDetail) {
         String refus = refusQuantiteCommande(suggestionOrderDetail.getQte());
@@ -1648,6 +1692,7 @@ public class SuggestionImpl implements SuggestionService {
         }
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
+            refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
             suggestionOrderDetails.setIntPRICE(
                     montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
@@ -1659,9 +1704,12 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public void updateItemQtePrixPaf(SuggestionOrderDetailDTO suggestionOrderDetail) {
-        Objects.requireNonNull(suggestionOrderDetail.getPrixPaf(), "Le prix achat ne doit pas être null");
+        refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
+            refuser(refusMontant(
+                    suggestionOrderDetails.getIntNUMBER() == null ? 0 : suggestionOrderDetails.getIntNUMBER(),
+                    suggestionOrderDetail.getPrixPaf()));
             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
             suggestionOrderDetails
                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
@@ -1672,7 +1720,7 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public void updateItemQtePrixVente(SuggestionOrderDetailDTO suggestionOrderDetail) {
-        Objects.requireNonNull(suggestionOrderDetail.getPrixVente(), "Le prix de vente ne doit pas être null");
+        refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
             suggestionOrderDetails.setIntPRICEDETAIL(suggestionOrderDetail.getPrixVente());
