@@ -995,53 +995,7 @@ public class FileFormaManager extends HttpServlet {
      * comme avant.
      */
     JSONArray depuisOrigine(String orderId, JSONArray origine, JSONArray fichier) {
-        java.util.Map<Long, Object[]> etats = new java.util.HashMap<>();
-        @SuppressWarnings("unchecked")
-        List<Object[]> r = em.createNativeQuery("SELECT t.id, t.lg_FAMILLE_ID, t.association, f.str_NAME FROM"
-                + " ligne_import_grossiste t LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID"
-                + " WHERE t.lg_ORDER_ID = ?1").setParameter(1, orderId).getResultList();
-        for (Object[] x : r) {
-            etats.put(((Number) x[0]).longValue(), x);
-        }
-        java.util.Map<Long, JSONObject> laissees = new java.util.HashMap<>();
-        JSONArray sortie = new JSONArray();
-        if (fichier != null) {
-            for (int i = 0; i < fichier.length(); i++) {
-                JSONObject x = fichier.optJSONObject(i);
-                if (x != null && x.has("traceId")) {
-                    laissees.put(x.optLong("traceId"), x);
-                }
-            }
-        }
-        for (int i = 0; i < origine.length(); i++) {
-            JSONObject o = origine.optJSONObject(i);
-            if (o == null || !o.has("traceId")) {
-                continue;
-            }
-            long id = o.optLong("traceId");
-            Object[] e = etats.get(id);
-            if (e == null) {
-                continue;
-            }
-            if (e[2] != null) {
-                JSONObject a = new JSONObject(String.valueOf(e[2]));
-                sortie.put(new JSONObject(o.toString()).put("statut", "associe").put("associeParTrace", true)
-                        .put("familleId", String.valueOf(e[1])).put("familleName", e[3] == null ? "" : e[3])
-                        .put("version", a.optString("version", "")));
-            } else if (e[1] == null) {
-                JSONObject l = laissees.get(id);
-                sortie.put(l != null ? l : new JSONObject(o.toString()).put("statut", "pending"));
-            }
-        }
-        if (fichier != null) {
-            for (int i = 0; i < fichier.length(); i++) {
-                JSONObject x = fichier.optJSONObject(i);
-                if (x != null && !x.has("traceId")) {
-                    sortie.put(x);
-                }
-            }
-        }
-        return sortie;
+        return ReconciliationRestante.lignes(origine, fichier, ReconciliationRestante.etats(em, orderId));
     }
 
     JSONArray sansLignesTraitees(String orderId, JSONArray lignes) {

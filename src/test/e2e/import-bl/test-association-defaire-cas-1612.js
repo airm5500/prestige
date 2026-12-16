@@ -9,7 +9,9 @@
  *  (1) toutes les lignes associees : la reconciliation se rouvre et « Defaire » reste accessible ;
  *  (6) « Defaire » refuse s'il rendait a P un code repris depuis par un autre produit (R, commande 2) ;
  *  (5) association refusee apres la creation du BL (onglet reste ouvert) ;
- *  (7) ajout avec la trace d'une autre commande (requete forgee, pas de chemin d'ecran) : refuse.
+ *  (7) ajout avec la trace d'une autre commande (requete forgee, pas de chemin d'ecran) : refuse ;
+ *  (8) fenetre perimee qui vide le fichier : « Creer les BL importes » voit encore la ligne defaite a traiter ;
+ *  (9) meme code retenu pour P par deux commandes : « Defaire » de la plus ancienne refuse.
  * Tout est retire a la fin. Lancement seul : node src/test/e2e/import-bl/test-association-defaire-cas-1612.js
  */
 const C = require('../audits/commun');
@@ -95,7 +97,7 @@ const tenir = (sql) => new Promise((resolve, reject) => {
   const P = { des: MARQUE + ' CONC DOLIPRANE 500MG CPR B16', x: codeLibre(7), pa: 615, pv: 820 };
   const Q = { des: MARQUE + ' CONC IBUPROFENE 400MG CPR B30', x: codeLibre(7), pa: 1150, pv: 1500 };
   const R = { des: MARQUE + ' CONC SPASFON LYOC 80MG B10', x: codeLibre(7), pa: 1680, pv: 2100 };
-  const A1 = codeLibre(7), A2 = codeLibre(7), A3 = codeLibre(7), A4 = codeLibre(7);
+  const A1 = codeLibre(7), A2 = codeLibre(7), A3 = codeLibre(7), A4 = codeLibre(7), A5 = codeLibre(7), A6 = codeLibre(7);
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-cas-'));
   const ecrire = (nom, texte) => { const f = path.join(dossier, NOM + '-' + nom + '.csv'); fs.writeFileSync(f, texte); return f; };
   const { b, p, erreurs } = await C.connecter();
@@ -352,6 +354,53 @@ const tenir = (sql) => new Promise((resolve, reject) => {
     const r7 = await p.evaluate(async ([o, f, t]) => (await fetch('../api/v1/commande/reconcilier-ligne', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId: o, familleId: f, qty: 3, prixAchat: 500, ug: 0, traceId: Number(t) }) })).text(), [c2, Q.id, tr1]);
     ok('(7) Ajout avec une trace d\'une autre commande : refusé, rien n\'est ajouté', /"success":false/.test(r7) && q(`SELECT IFNULL(SUM(int_NUMBER), 0) FROM t_order_detail WHERE lg_ORDER_ID = '${c2}'`) === avant7, r7);
+
+    /* ---------- commandes 3 et 4, importees avant toute association : R reconnu + inconnues ---------- */
+    const c3 = (await importer(ecrire('c3', csvUbi([{ code: R.x, des: R.des, qte: 1, pa: R.pa, pv: R.pv }, { code: A5, des: 'LIGNE GOLF', qte: 3, pa: 700, pv: 900 },
+      { code: A6, des: 'LIGNE HOTEL', qte: 5, pa: 710, pv: 900 }])), 'UBIPHARM', 'LABOREX-CI YOP')).orderId;
+    await fermer(p);
+    const c4 = (await importer(ecrire('c4', csvUbi([{ code: R.x, des: R.des, qte: 1, pa: R.pa, pv: R.pv }, { code: A6, des: 'LIGNE INDIA', qte: 2, pa: 720, pv: 900 }])), 'UBIPHARM', 'LABOREX-CI YOP')).orderId;
+    await fermer(p);
+    /* (8) A associe GOLF ; B ouvre (GOLF associee, HOTEL en attente) ; A defait GOLF ; B associe HOTEL sans rouvrir
+       (sa sauvegarde ne contient plus aucune ligne) ; la creation des BL en lot doit voir GOLF a traiter */
+    let f3 = await ouvrirReconciliation(p, c3);
+    await associer(p, f3, 'LIGNE GOLF', P.x);
+    const p3 = await nouvelOnglet();
+    const fb3 = await ouvrirReconciliation(p3, c3);
+    await defaire(p, f3, 'LIGNE GOLF');
+    await associer(p3, fb3, 'LIGNE HOTEL', P.x);
+    await p3.waitForTimeout(1500);
+    await fermer(p3).catch(() => {});
+    await fermer(p).catch(() => {});
+    ok('(8) Précondition : GOLF défaite (trace libre), HOTEL associée', trace(c3, A5) === '-|-|sans' && trace(c3, A6).endsWith('|avec'), trace(c3, A5) + ' / ' + trace(c3, A6));
+    /* sans rouvrir la reconciliation (la relecture remettrait GOLF dans le fichier) */
+    /* « Créer les BL importés » : droit de l'import en masse, porte par le compte support */
+    const sa = await C.connecter(ENV.LOGIN_SUPPORT);
+    const ps = sa.p;
+    await ps.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
+    await ps.waitForFunction(() => Ext.getCmp('OderGrid') && Ext.getCmp('OderGrid').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading(), null, { timeout: 60000 });
+    await ps.waitForTimeout(1500); /* reponse de import-bl/autorisation, qui montre le bouton */
+    await ps.locator('#OderGrid').getByText('CRÉER LES BL IMPORTÉS', { exact: true }).click({ timeout: 30000 });
+    await ps.waitForFunction(() => { const w = Ext.getCmp('fenetreCreationBlImportes'); return w && w.isVisible(true) && !w.down('#grilleBlImportes').getStore().isLoading(); }, null, { timeout: 30000 });
+    await ps.waitForTimeout(800);
+    const etat3 = await ps.evaluate((o) => { const s = Ext.getCmp('fenetreCreationBlImportes').down('#grilleBlImportes').getStore(); const r = s.getAt(s.findExact('orderId', o)); return r ? r.get('etat') + '|' + r.get('coche') : '(absente)'; }, c3);
+    ok('(8) « Créer les BL importés » : la commande 3 reste « à réconcilier » (GOLF défaite ailleurs), non cochée', /^A_RECONCILIER\|false$/.test(etat3), etat3);
+    await sa.b.close();
+    await p3.close();
+
+    /* (9) la commande 4 retient aussi A6 comme code de P (INDIA) ; « Defaire » HOTEL (commande 3) ne doit pas rendre a P
+       son code d'avant tant que la commande 4 s'appuie sur A6 */
+    const f4 = await ouvrirReconciliation(p, c4);
+    await associer(p, f4, 'LIGNE INDIA', P.x);
+    await fermer(p);
+    ok('(9) INDIA (commande 4) associée à P, qui porte A6 chez Ubipharm', ubiDe(P.id) === A6 && trace(c4, A6).endsWith('|avec'), ubiDe(P.id));
+    f3 = await ouvrirReconciliation(p, c3);
+    const avant9 = ligneDe(c3, P.id);
+    await defaire(p, f3, 'LIGNE HOTEL');
+    ok('(9) « Défaire » HOTEL refusé : une association plus récente d\'une autre commande (INDIA) s\'appuie sur le même code de P',
+      ubiDe(P.id) === A6 && ligneDe(c3, P.id) === avant9 && trace(c3, A6).endsWith('|avec'),
+      JSON.stringify({ ubi: ubiDe(P.id), ligne: ligneDe(c3, P.id), avant9, rapport: await rapport(p, f3) }));
+    await fermer(p);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);

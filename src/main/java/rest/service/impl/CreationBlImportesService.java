@@ -77,7 +77,7 @@ public class CreationBlImportesService {
         int rang = 0;
         for (JSONObject c : lues) {
             String doublonDe = doublons.get(rang++);
-            boolean aReconcilier = aReconcilier(c.getString("orderId"));
+            boolean aReconcilier = aReconcilier(c.getString("orderId"), em);
             Long ht = c.isNull("ht") ? null : c.getLong("ht");
             Long tva = c.isNull("tva") ? null : c.getLong("tva");
             String etat = BlImportes.etat(c.getInt("lignes"), aReconcilier, ht, tva, c.getBoolean("dejaSaisi"),
@@ -269,14 +269,27 @@ public class CreationBlImportesService {
 
     /** Commande importee dont des produits restent a reconcilier (fichier recon_ non vide, comme l'import). */
     static boolean aReconcilier(String orderId) {
+        return aReconcilier(orderId, null);
+    }
+
+    static boolean aReconcilier(String orderId, EntityManager em) {
         try {
             jdom.InitRessource();
             Path p = Paths.get(jdom.path_commande + "recon_" + orderId + ".json");
             if (!Files.exists(p)) {
                 return false;
             }
-            JSONArray nr = new JSONObject(new String(Files.readAllBytes(p), StandardCharsets.UTF_8))
-                    .optJSONArray("nonReconnus");
+            JSONObject fichier = new JSONObject(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+            JSONArray nr = fichier.optJSONArray("nonReconnus");
+            JSONArray origine = fichier.optJSONArray("origine");
+            if (origine != null && em != null) {
+                /*
+                 * contre-verification Codex du 16/12 : meme calcul que la relecture de la reconciliation (la trace fait
+                 * foi) ; une fenetre perimee qui a vide le fichier ne rend pas le BL creable
+                 */
+                return fileupload.ReconciliationRestante.aTraiter(fileupload.ReconciliationRestante.lignes(origine, nr,
+                        fileupload.ReconciliationRestante.etats(em, orderId))) > 0;
+            }
             return nr != null && nr.length() > 0;
         } catch (Exception e) {
             // fichier illisible : prudence, la commande reste a reconcilier

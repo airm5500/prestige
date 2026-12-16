@@ -41,7 +41,7 @@ class DefaireAssociationCoherenceTest {
 
     /** Ce que la trace garde (CommandeServiceImpl.associerLigne). */
     private static final class Trace {
-        final int quantite, ug, montant, quantiteApres, pafAvant;
+        final int quantite, ug, montant, quantiteApres, ugApres, montantApres, pafAvant;
         final boolean creee;
 
         Trace(int[] avant, int[] apres) {
@@ -50,13 +50,19 @@ class DefaireAssociationCoherenceTest {
             ug = apres[1] - (avant == null ? 0 : avant[1]);
             montant = apres[2] - (avant == null ? 0 : avant[2]);
             quantiteApres = apres[0];
+            ugApres = apres[1];
+            montantApres = apres[2];
             pafAvant = avant == null ? 0 : avant[3];
         }
     }
 
+    private static DefaireAssociation calculer(int[] ligne, Trace t) {
+        return DefaireAssociation.calculer(ligne[0], ligne[1], ligne[2], ligne[3], t.quantite, t.ug, t.montant, t.creee,
+                t.quantiteApres, t.ugApres, t.montantApres, t.pafAvant);
+    }
+
     private static int[] defaire(int[] ligne, Trace t) {
-        DefaireAssociation r = DefaireAssociation.calculer(ligne[0], ligne[1], ligne[2], ligne[3], t.quantite, t.ug,
-                t.montant, t.creee, t.quantiteApres, t.pafAvant);
+        DefaireAssociation r = calculer(ligne, t);
         assertNotNull(r, "retrait refuse a tort");
         return r.isSupprimer() ? null : new int[] { r.getQuantite(), r.getUg(), r.getMontant(), r.getPrixAchat() };
     }
@@ -102,8 +108,8 @@ class DefaireAssociationCoherenceTest {
     }
 
     @Test
-    @DisplayName("Defaire dans un ordre quelconque : quantite, UG et montant = somme de ce qui reste")
-    void ordreQuelconque() {
+    @DisplayName("Contre-verification Codex : seule la plus recente se defait ; les autres sont refusees, rien ne bouge")
+    void seuleLaPlusRecente() {
         Random rnd = new Random(GRAINE + 1);
         for (int n = 0; n < 20000; n++) {
             int pafFiche = 100 + rnd.nextInt(3000);
@@ -121,20 +127,19 @@ class DefaireAssociationCoherenceTest {
             }
             List<Trace> restantes = new ArrayList<>(traces);
             Collections.shuffle(restantes, rnd);
-            while (!restantes.isEmpty()) {
-                ligne = defaire(ligne, restantes.remove(0));
-                int q = depart[0], u = depart[1], m = depart[2];
-                for (Trace t : restantes) {
-                    q += t.quantite;
-                    u += t.ug;
-                    m += t.montant;
+            for (Trace t : restantes) {
+                if (t != traces.get(traces.size() - 1)) {
+                    assertNull(calculer(ligne, t), "association plus ancienne defaite, cas " + n);
                 }
-                assertNotNull(ligne, "ligne reconnue a l'import supprimee, cas " + n);
-                assertEquals(q, ligne[0], "quantite, cas " + n);
-                assertEquals(u, ligne[1], "UG, cas " + n);
-                assertEquals(m, ligne[2], "montant, cas " + n);
-                assertEquals(depart[3], ligne[3], "prix d'achat (premiere ligne payee = reconnue), cas " + n);
             }
+            for (int i = traces.size() - 1; i >= 0; i--) {
+                ligne = defaire(ligne, traces.get(i));
+            }
+            assertNotNull(ligne, "ligne reconnue a l'import supprimee, cas " + n);
+            assertEquals(depart[0], ligne[0], "quantite, cas " + n);
+            assertEquals(depart[1], ligne[1], "UG, cas " + n);
+            assertEquals(depart[2], ligne[2], "montant, cas " + n);
+            assertEquals(depart[3], ligne[3], "prix d'achat, cas " + n);
         }
     }
 
@@ -147,9 +152,21 @@ class DefaireAssociationCoherenceTest {
             int[] apres = associer(null, qty, 0, pa, 500);
             Trace t = new Trace(null, apres);
             int moins = 1 + rnd.nextInt(qty);
-            assertNull(DefaireAssociation.calculer(apres[0] - moins, apres[1], apres[2] - moins * pa, apres[3],
-                    t.quantite, t.ug, t.montant, t.creee, t.quantiteApres, t.pafAvant), "cas " + n);
+            assertNull(calculer(new int[] { apres[0] - moins, apres[1], apres[2] - moins * pa, apres[3] }, t),
+                    "cas " + n);
         }
+    }
+
+    @Test
+    @DisplayName("Contre-verification Codex : association X (5 a 610) puis choix « a verifier » Y (2 a 625) : Defaire X refuse")
+    void choixAVerifierApresAssociation() {
+        int[] x = associer(null, 5, 0, 610, 615);
+        Trace tx = new Trace(null, x);
+        int[] y = associer(x, 2, 0, 625, 615);
+        /* avant : 2 boites, 1 250 F, prix d'achat 610 au lieu de 625, repris par le BL */
+        assertNull(calculer(y, tx));
+        /* UG seules ajoutees depuis : refus aussi */
+        assertNull(calculer(new int[] { x[0], x[1] + 3, x[2], x[3] }, tx));
     }
 
     @Test

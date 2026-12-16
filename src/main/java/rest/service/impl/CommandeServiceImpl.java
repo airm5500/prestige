@@ -2198,7 +2198,8 @@ public class CommandeServiceImpl implements CommandeService {
                     .put("quantite", detail.getIntNUMBER() - qAvant).put("ug", detail.getUg() - ugAvant)
                     .put("montant", detail.getIntPRICE() - mAvant).put("pafAvant", pafAvant)
                     .put("pafApres", detail.getIntPAFDETAIL()).put("quantiteApres", detail.getIntNUMBER())
-                    .put("codesAvant", avant).put("codesApres", apres)
+                    .put("ugApres", detail.getUg()).put("montantApres", detail.getIntPRICE())
+                    .put("t", System.currentTimeMillis()).put("codesAvant", avant).put("codesApres", apres)
                     .put("field", field == null ? JSONObject.NULL : field).put("par", utilisateur)
                     .put("le", java.time.LocalDateTime.now().toString());
             e.createNativeQuery("UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = ?1, lg_ORDERDETAIL_ID = ?2,"
@@ -2321,6 +2322,21 @@ public class CommandeServiceImpl implements CommandeService {
                 return json.put("msg", "Une association plus récente du même produit existe dans cette commande :"
                         + " défaites-la d'abord.");
             }
+            /*
+             * contre-verification Codex du 16/12 : une association plus recente du meme produit dans une AUTRE commande
+             * s'appuie sur les codes que celle-ci a laisses ; les rendre la casserait
+             */
+            Number autre = (Number) e
+                    .createNativeQuery("SELECT COUNT(*) FROM ligne_import_grossiste WHERE"
+                            + " lg_FAMILLE_ID = ?1 AND association IS NOT NULL AND lg_ORDER_ID <> ?2"
+                            + " AND CAST(JSON_VALUE(association, '$.t') AS UNSIGNED) >= ?3")
+                    .setParameter(1, familleId).setParameter(2, orderId).setParameter(3, a.optLong("t", 0))
+                    .getSingleResult();
+            if (autre.intValue() > 0) {
+                userTransaction.rollback();
+                return json.put("msg", "Une association plus récente du même produit, dans une autre commande, s'appuie"
+                        + " sur ses codes : défaites-la d'abord.");
+            }
             /* codes de la fiche : remis seulement s'ils sont encore ceux laisses par l'association */
             JSONObject actuel = etatCodes(familleId, grossisteId);
             JSONObject codesApres = a.getJSONObject("codesApres");
@@ -2377,11 +2393,16 @@ public class CommandeServiceImpl implements CommandeService {
                     d.get(0)[1] == null ? 0 : ((Number) d.get(0)[1]).intValue(),
                     d.get(0)[2] == null ? 0 : ((Number) d.get(0)[2]).intValue(),
                     d.get(0)[3] == null ? 0 : ((Number) d.get(0)[3]).intValue(), a.getInt("quantite"), a.getInt("ug"),
-                    a.getInt("montant"), a.getBoolean("detailCree"), a.getInt("quantiteApres"), a.getInt("pafAvant"));
+                    a.getInt("montant"), a.getBoolean("detailCree"), a.getInt("quantiteApres"), a.optInt("ugApres", -1),
+                    a.optInt("montantApres", -1), a.getInt("pafAvant"));
             if (r == null) {
+                /*
+                 * contre-verification Codex du 16/12 : la ligne a recu autre chose depuis (choix d'une ligne « a
+                 * verifier », creation, autre association) ; le retrait laisserait un prix d'achat faux
+                 */
                 userTransaction.rollback();
-                return json.put("msg",
-                        "La quantité de la ligne de commande a été modifiée depuis : rien n'est défait.");
+                return json.put("msg", "La ligne de commande de ce produit a changé depuis cette association (autre"
+                        + " ajout) : rien n'est défait ; corrigez au contrôle du BL si besoin.");
             }
             if (r.isSupprimer()) {
                 e.createNativeQuery("DELETE FROM t_order_detail WHERE lg_ORDERDETAIL_ID = ?1").setParameter(1, detailId)
