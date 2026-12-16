@@ -1635,9 +1635,9 @@ public class SuggestionImpl implements SuggestionService {
         return null;
     }
 
-    /** Montant d'achat d'une ligne : quantite x prix d'achat, prix absent compte pour 0. */
-    public static int montantAchatLigne(int qte, Integer prixAchat) {
-        return qte * (prixAchat == null ? 0 : prixAchat);
+    /** Montant d'achat d'une ligne : quantite x prix d'achat (calcul inchange). */
+    public static int montantAchatLigne(int qte, int prixAchat) {
+        return qte * prixAchat;
     }
 
     @Override

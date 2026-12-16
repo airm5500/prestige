@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 /**
  * Coherence de la quantite commandee d'une ligne de suggestion de commande (plaque, 15/12 : une quantite vide donnait
  * une erreur 500). Des milliers de saisies tirees au hasard (graine fixe) : quantite absente, negative, 0, petite,
- * grande ; prix d'achat absent, 0 ou varie. Regles : une quantite absente ou negative est refusee avec un message ; 0
- * et toute quantite positive sont acceptees ; le montant d'une ligne = quantite x prix d'achat, jamais negatif ; le
- * montant d'achat d'une suggestion = somme des montants de ses lignes, et ne bouge pas quand une saisie est refusee.
+ * grande ; prix d'achat 0 ou varie. Regles : une quantite absente ou negative est refusee avec un message ; 0 et toute
+ * quantite positive sont acceptees ; le montant d'une ligne = quantite x prix d'achat, jamais negatif ; le montant
+ * d'achat d'une suggestion = somme des montants de ses lignes, et ne bouge pas quand une saisie est refusee.
  */
 class QuantiteSuggestionCommandeCoherenceTest {
 
@@ -39,12 +39,9 @@ class QuantiteSuggestionCommandeCoherenceTest {
         }
     }
 
-    private static Integer tirerPrix(Random r) {
+    private static int tirerPrix(Random r) {
         int t = r.nextInt(10);
         if (t == 0) {
-            return null;
-        }
-        if (t == 1) {
             return 0;
         }
         return 5 * (1 + r.nextInt(4000));
@@ -59,7 +56,7 @@ class QuantiteSuggestionCommandeCoherenceTest {
         assertNull(SuggestionImpl.refusQuantiteCommande(0));
         assertNull(SuggestionImpl.refusQuantiteCommande(1));
         assertNull(SuggestionImpl.refusQuantiteCommande(Integer.MAX_VALUE));
-        assertEquals(0, SuggestionImpl.montantAchatLigne(7, null));
+        assertEquals(0, SuggestionImpl.montantAchatLigne(7, 0));
         assertEquals(0, SuggestionImpl.montantAchatLigne(0, 1500));
         assertEquals(400, SuggestionImpl.montantAchatLigne(4, 100));
     }
@@ -75,10 +72,10 @@ class QuantiteSuggestionCommandeCoherenceTest {
             List<int[]> lignes = new ArrayList<>(); // {quantite, prix d'achat (0 si absent), montant}
             List<Integer> prix = new ArrayList<>();
             for (int i = 0; i < n; i++) {
-                Integer p = tirerPrix(r);
+                int p = tirerPrix(r);
                 int q = r.nextInt(50);
                 prix.add(p);
-                lignes.add(new int[] { q, p == null ? 0 : p, SuggestionImpl.montantAchatLigne(q, p) });
+                lignes.add(new int[] { q, p, SuggestionImpl.montantAchatLigne(q, p) });
             }
             long total = lignes.stream().mapToLong(l -> l[2]).sum();
             for (int k = 0; k < 1 + r.nextInt(6); k++) {

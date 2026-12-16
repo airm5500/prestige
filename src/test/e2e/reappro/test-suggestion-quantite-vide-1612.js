@@ -64,12 +64,14 @@ function retirer() {
   const b = await ENV_E2E.lancer(chromium);
   const err = [];
   const envois = [];
+  const suppressions = [];
   try {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     await require('../support/question-nettoyage-suggestion').garder(p);
     p.on('pageerror', (e) => err.push(e.message));
-    p.on('response', (r) => { if (/update-qte-cmde/.test(r.url())) { envois.push({ statut: r.status(), corps: r.request().postData() }); } });
+    p.on('response', (r) => { if (/update-qte-cmde/.test(r.url())) { envois.push({ statut: r.status(), corps: r.request().postData() }); }
+      if (r.request().method() === 'DELETE' && /suggestion\/item\//.test(r.url())) { suppressions.push(r.url()); } });
     await p.goto(URL + '/security/index.html', { waitUntil: 'domcontentloaded' });
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
@@ -108,8 +110,9 @@ function retirer() {
     const refus = async (nom, l, ligneAttendue, base) => {
       const e = await ecran(); const apres = ligne(l);
       ok(`${nom} : aucune quantité envoyée au serveur`, envois.length === base.envois, JSON.stringify(envois));
+      ok(`${nom} : aucune ligne supprimée`, suppressions.length === 0, JSON.stringify(suppressions));
       ok(`${nom} : aucune fenêtre ouverte`, e.fenetres.length === 0, JSON.stringify(e.fenetres));
-      ok(`${nom} : le champ dit pourquoi (message dans le champ)`, e.erreurs.length > 0 && /quantit/i.test(e.erreurs.join(' ')), JSON.stringify(e.erreurs));
+      ok(`${nom} : le champ dit pourquoi (message dans le champ)`, e.erreurs.length > 0 && /quantit|entier/i.test(e.erreurs.join(' ')), JSON.stringify(e.erreurs));
       ok(`${nom} : la même ligne reste en édition, curseur dans le champ`, e.edition && e.ligne === ligneAttendue && e.champ === 'int_NUMBER' && e.curseurDansGrille, JSON.stringify(e));
       ok(`${nom} : base inchangée (quantité, montant, date)`, apres.n === base.ligne.n && apres.prix === base.ligne.prix && apres.dt === base.ligne.dt, JSON.stringify({ avant: base.ligne, apres }));
       ok(`${nom} : montants affichés inchangés`, e.achat === base.ecran.achat && e.vente === base.ecran.vente, JSON.stringify({ avant: [base.ecran.achat, base.ecran.vente], apres: [e.achat, e.vente] }));
@@ -146,13 +149,37 @@ function retirer() {
     await vider(); await entree(false);
     await refus('E. 3e ligne effacée, Entrée', 'L3', 2, base);
 
+    /* F (retour de Codex, E3) : quantite decimale sur la 3e ligne. 0.001 etait arrondi a 0 : la ligne etait
+       supprimee ; 1.5 partait au serveur. Attendu : refus comme une quantite vide. */
+    base = await photo('L3');
+    await taper('0,001'); await entree(false);
+    await refus('F1. Quantité 0,001, Entrée', 'L3', 2, base);
+    await taper('1,5'); await entree(false);
+    await refus('F2. Quantité 1,5, Entrée', 'L3', 2, base);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(800);
+
+    /* G (retour de Codex, E2) : quantite changee puis Tab (au lieu d'Entree) sur la 1re ligne. Attendu : la quantite
+       affichee est celle de la base (enregistree, comme avec Entree). */
+    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+    await p.waitForTimeout(1000);
+    const nEnvois = envois.length;
+    await taper(8);
+    const attTab = p.waitForResponse((x) => /update-qte-cmde/.test(x.url()), { timeout: 8000 }).catch(() => null);
+    await p.keyboard.press('Tab');
+    await attTab;
+    await p.waitForTimeout(1800);
+    e = await ecran(); l1 = ligne('L1');
+    ok('G. Quantité 8 puis Tab : enregistrée (8 x 100 = 800), grille = base', l1.n === 8 && l1.prix === 800 && e.grille[M + 'L1'] === 8,
+      JSON.stringify({ base: l1, grille: e.grille, envois: envois.slice(nEnvois) }));
+    ok('G. Un seul envoi pour ce Tab', envois.length === nEnvois + 1, JSON.stringify(envois.slice(nEnvois)));
+
     /* rapprochement final : grille, base, montants */
     e = await ecran();
     const [a1, v1] = sommes();
     const l3 = ligne('L3');
     ok('Rapprochement : grille = base, ligne par ligne', e.grille[M + 'L1'] === ligne('L1').n && e.grille[M + 'L2'] === l2.n && e.grille[M + 'L3'] === l3.n, JSON.stringify({ grille: e.grille }));
-    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 4 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
-    ok('Rapprochement : montants affichés = sommes en base (achat 2 250, vente 3 010)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 400 + 1400 + 450 && v1 === 4 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
+    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 8 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
+    ok('Rapprochement : montants affichés = sommes en base (achat 2 650, vente 3 610)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 800 + 1400 + 450 && v1 === 8 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
 
     /* serveur : garde pour tout autre appelant (l'ecran n'envoie plus de quantite vide) */
     const appel = async (corps) => {
@@ -173,7 +200,7 @@ function retirer() {
     /* bilan : seules les lignes touchees ont change */
     const attendu = avant.split(';').map((x) => {
       const c = x.split(':');
-      if (c[0] === M + 'L1') { c[2] = '4'; c[3] = '400'; }
+      if (c[0] === M + 'L1') { c[2] = '8'; c[3] = '800'; }
       if (c[0] === M + 'L2') { c[2] = '7'; c[3] = '1400'; }
       if (c[0] === M + 'L3') { c[2] = '0'; c[3] = '0'; }
       return c.join(':');
