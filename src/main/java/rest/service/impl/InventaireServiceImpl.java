@@ -347,7 +347,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon");
@@ -392,7 +392,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon " + "AND o.dtUPDATED IS NULL ");
@@ -437,7 +437,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + " AND o.boolINVENTAIRE=true "
                             + "AND o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID = :idRayon " + "AND o.dtUPDATED IS NOT NULL ");
@@ -482,7 +482,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire" + " AND o.boolINVENTAIRE=true ");
 
@@ -525,7 +525,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.dtUPDATED IS NULL" // ✅
                             + " AND o.boolINVENTAIRE=true " // filtre
@@ -572,7 +572,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.dtUPDATED IS NOT NULL" // ✅
                             + " AND o.boolINVENTAIRE=true "
@@ -620,7 +620,7 @@ public class InventaireServiceImpl implements InventaireService {
                     "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
                             + " o.lgFAMILLEID.strNAME," + " o.lgFAMILLEID.intCIP," + " o.lgFAMILLEID.intPAF,"
                             + " o.lgFAMILLEID.intPRICE," + " o.intNUMBERINIT," + " o.intNUMBER," + "o.boolINVENTAIRE,"
-                            + " o.dtUPDATED" + ") " + "FROM TInventaireFamille o "
+                            + " o.dtUPDATED," + " o.strCOMMENTAIRE" + ") " + "FROM TInventaireFamille o "
                             + "LEFT JOIN o.lgFAMILLEID.tFamilleGrossisteCollection st "
                             + "WHERE o.lgINVENTAIREID.lgINVENTAIREID = :idInventaire " + "AND o.boolINVENTAIRE=true "
                             + "AND COALESCE(o.intNUMBERINIT, 0) <> COALESCE(o.intNUMBER, 0)");

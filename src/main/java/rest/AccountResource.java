@@ -65,6 +65,17 @@ public class AccountResource {
                 .put("cumulQuantite", cumulQuantite);
     }
 
+    /**
+     * Demande 85 (Prestige Inventaire V3 5.3.0) : capacites.commentaireLigne = true, les lignes des routes
+     * ws/inventaires/details* portent str_COMMENTAIRE. S'ajoute a l'objet « capacites » s'il existe deja (cumulServeur,
+     * demande 82) sans le remplacer.
+     */
+    static JSONObject capaciteCommentaireLigne(JSONObject json) {
+        JSONObject capacites = json.optJSONObject("capacites");
+        json.put("capacites", (capacites == null ? new JSONObject() : capacites).put("commentaireLigne", true));
+        return json;
+    }
+
     @EJB
     private rest.service.impl.RhBadgeService rhBadgeService;
     @Inject
@@ -367,6 +378,7 @@ public class AccountResource {
         json.put("privileges", new JSONArray(
                 List.of(new Privilege("canUpdatePrice", asAuthority), new Privilege("showStock", afficherStockVente))));
 
+        capaciteCommentaireLigne(json);
         return Response.ok().entity(json.toString()).build();
     }
 
