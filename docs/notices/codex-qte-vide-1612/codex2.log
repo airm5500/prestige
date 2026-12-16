@@ -1,0 +1,1782 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\qte-vide-1612
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a27d3f-bf6e-7290-bd8e-bdae2b4a17c3
+--------
+user
+# Seconde contre-verification : quantite dans la suggestion de commande (lecture seule)
+
+Depot : D:/projet/p3/qte-vide-1612. Relire `git diff fe5496516..HEAD` (le premier retour est dans codex.log du meme
+dossier). Ne rien modifier, ne lancer aucun test, aucune base, ne pas ouvrir D:\CONF.
+
+Corrections faites apres le premier retour (prouvees par le test e2e, 56/56 ; avant : 37/56) :
+- E3 : Entree lit le texte saisi ; seul un entier >= 0 (/^\d+$/) est accepte ; « 0,001 » ne supprime plus la ligne,
+  « 1,5 » n'est plus envoye ;
+- E2 : l'evenement 'edit' de la colonne QTE (Tab, clic ailleurs) enregistre une quantite entiere > 0 changee
+  (updateQty sans navigation) ; refus, decimale ou 0 hors Entree : la grille revient a la valeur d'origine ;
+  Entree pose record._qteParEntree avant la fermeture de la cellule (Editor.onSpecialKey differe completeEdit de 10 ms) ;
+- E4 : la reouverture differee verifie que la ligne est encore dans le store, qu'aucune autre cellule n'est en saisie,
+  et que l'editeur ouvert est bien celui de la ligne ;
+- S4 : montantAchatLigne(int, int) : calcul d'origine (prix absent : comme avant).
+Non traites ici (a proposer a part) : E5, E6, S3, S5, routes voisines.
+
+A verifier : ces corrections sont-elles justes, sans regression (Entree valide, Entree 0 = retrait, navigation,
+cloture en fin de liste, autres colonnes editables) ? Le drapeau _qteParEntree peut-il rester pose et fausser un Tab
+suivant ? Double envoi possible (Entree puis 'edit') ? Pour chaque point : fichier, ligne, prouve ou suppose, test.
+Reponse en francais.
+codex
+Je vais relire le diff et le premier retour, puis suivre l’ordre des événements dans Ext JS. Je resterai en lecture seule, sans lancer de test ni accéder à une base ou à `D:\CONF`.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat fe5496516..HEAD; Get-Content codex.log -Tail 24' in D:\projet\p3\qte-vide-1612
+ exited 1 in 361ms:
+ .../notices/codex-qte-vide-1612/CONSIGNES_CODEX.md | 35 +++++++++++++++
+ .../java/rest/service/impl/SuggestionImpl.java     |  6 +--
+ .../view/sm_user/suggerercde/SuggerercdeManager.js | 50 ++++++++++++++++++----
+ .../reappro/test-suggestion-quantite-vide-1612.js  | 37 +++++++++++++---
+ .../QuantiteSuggestionCommandeCoherenceTest.java   | 17 +++-----
+ 5 files changed, 118 insertions(+), 27 deletions(-)
+Get-Content : Impossible de trouver le chemin d'acc�s ��D:\projet\p3\qte-vide-1612\codex.log��, car il n'existe pas.
+Au caract�re Ligne:2 : 34
++ git diff --stat fe5496516..HEAD; Get-Content codex.log -Tail 24
++                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (D:\projet\p3\qte-vide-1612\codex.log:String) [Get-Content], ItemNotFoun 
+   dException
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand
+ 
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff fe5496516..HEAD; git ls-files | Select-String "(/CellEditing.js|/CellEditor.js|/Editor.js|codex.log|ext-all-debug.js)$"; Get-ChildItem -Recurse -Filter codex.log -Name' in D:\projet\p3\qte-vide-1612
+ succeeded in 969ms:
+diff --git a/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX.md b/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX.md
+new file mode 100644
+index 000000000..ed635a985
+--- /dev/null
++++ b/docs/notices/codex-qte-vide-1612/CONSIGNES_CODEX.md
+@@ -0,0 +1,35 @@
++# Contre-verification : quantite vide dans la suggestion de commande (lecture seule)
++
++Depot : D:/projet/p3/qte-vide-1612, commit fe5496516 (`git show fe5496516`). Ne rien modifier, ne lancer aucun test,
++aucune ecriture en base, ne pas ouvrir D:\CONF. Lecture du code uniquement.
++
++Constat (officine plaque, 15/12 13:11) : dans la saisie d'une suggestion de commande, quantite effacee puis Entree :
++l'ecran envoie qte = null a POST api/v1/suggestion/item/update-qte-cmde, le serveur repond 500
++(Objects.requireNonNull dans SuggestionImpl.updateItemQteCmde) et une fenetre « Erreur » s'ouvre. Le test e2e a aussi
++montre qu'une quantite negative etait acceptee et ecrite (int_NUMBER -2, int_PRICE -300).
++
++Correctif :
++- SuggerercdeManager.js (editeur de la colonne QTE, specialkey Entree) : quantite vide, non numerique ou negative :
++  rien n'est envoye, l'editeur est rouvert sur la meme ligne avec le message dans le champ ; blankText et minText ;
++- SuggestionRessource.updateItemQteCmde : 400 avec message si qte absente ou negative ;
++- SuggestionImpl : refusQuantiteCommande, montantAchatLigne (prix d'achat absent = 0), utilises par updateItemQteCmde.
++Tests : src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js (37/37, echouait 15/37 avant),
++src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java.
++
++A verifier :
++1. L'ecran : le chemin Entree sur champ vide/negatif est-il le seul par lequel une quantite invalide part ? Autres
++   chemins (Tab, clic ailleurs, completeEdit, evenement 'edit' qui ignore int_NUMBER, saisie rapide, ajout de produit
++   par int_QUANTITE l.~952) ? Le Ext.defer + startEdit peut-il rouvrir la mauvaise ligne (grille rechargee, page
++   changee, ligne supprimee entre-temps) ou boucler ?
++2. Le serveur : d'autres appelants de updateItemQteCmde (PrevisionCommandeServiceImpl l.~1341) changent-ils de
++   comportement ? IllegalArgumentException dans un EJB : effet sur la transaction et la reponse ? Le passage du prix
++   d'achat absent de NPE a 0 est-il sans risque ?
++3. Les autres routes voisines (update-seuil, update-prixachat, update-prixvente, item/add) ont-elles le meme defaut
++   (null -> 500, negatif ecrit) ? Les citer, sans les corriger.
++4. Les tests : prouvent-ils le defaut (echec sur l'ancien code) et le correctif ? Rapprochement grille / base /
++   montants affiches correct ? Nettoyage limite aux lignes E2E-SQV- ? Le test de coherence verifie-t-il de vraies
++   regles ?
++
++Pour chaque point : fichier et ligne, defaut prouve ou suppose, gravite, et le test qui le montrerait.
++Ecrire la reponse dans docs/notices/codex-qte-vide-1612/RETOUR_CODEX.md n'est pas possible en lecture seule :
++repondre sur la sortie standard. Reponse en francais.
+diff --git a/src/main/java/rest/service/impl/SuggestionImpl.java b/src/main/java/rest/service/impl/SuggestionImpl.java
+index 2a59a0938..6b296f0c2 100644
+--- a/src/main/java/rest/service/impl/SuggestionImpl.java
++++ b/src/main/java/rest/service/impl/SuggestionImpl.java
+@@ -1635,9 +1635,9 @@ public class SuggestionImpl implements SuggestionService {
+         return null;
+     }
+ 
+-    /** Montant d'achat d'une ligne : quantite x prix d'achat, prix absent compte pour 0. */
+-    public static int montantAchatLigne(int qte, Integer prixAchat) {
+-        return qte * (prixAchat == null ? 0 : prixAchat);
++    /** Montant d'achat d'une ligne : quantite x prix d'achat (calcul inchange). */
++    public static int montantAchatLigne(int qte, int prixAchat) {
++        return qte * prixAchat;
+     }
+ 
+     @Override
+diff --git a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+index 8673b4180..8c1d553cd 100644
+--- a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
++++ b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+@@ -433,25 +433,36 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                                                         return;
+                                                     }
+ 
+-                                                    var value = field.getValue();
+-
+                                                     /* plaque, 15/12 : quantite effacee puis Entree, le serveur recevait
+-                                                       une quantite vide (erreur 500 et fenetre « Erreur »). On n'envoie
+-                                                       rien, le champ dit pourquoi et reste en saisie. */
+-                                                    if (value === null || value === undefined || isNaN(value) || value < 0) {
++                                                       une quantite vide (erreur 500 et fenetre « Erreur »). Une quantite
++                                                       decimale (0,001 arrondi a 0) supprimait la ligne. Seul un entier
++                                                       positif ou nul est accepte, lu sur le texte saisi ; sinon rien
++                                                       n'est envoye, le champ dit pourquoi et reste en saisie. */
++                                                    var brut = String(field.getRawValue() || '').trim();
++                                                    var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
++                                                    /* la grille enregistre aussi la cellule a sa fermeture (evenement
++                                                       'edit', 10 ms apres Entree) : on lui dit que Entree s'en charge */
++                                                    record._qteParEntree = value === null ? 'refus' : 'envoi';
++                                                    if (value === null) {
++                                                        var negative = /^-/.test(brut);
++                                                        var decimale = /[.,]/.test(brut);
+                                                         /* la grille ferme l'editeur sur Entree : on le rouvre sur la
+                                                            meme ligne, vide, avec le message dans le champ */
+                                                         var plugin = grid.getPlugin('cellplugin');
+                                                         var colonne = grid.down('gridcolumn[dataIndex=int_NUMBER]');
+                                                         Ext.defer(function () {
+-                                                            if (grid.isDestroyed || !colonne) {
++                                                            /* ligne retiree ou grille rechargee entre-temps, ou autre
++                                                               cellule deja en saisie : on ne touche a rien */
++                                                            if (grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0
++                                                                    || plugin.activeEditor) {
+                                                                 return;
+                                                             }
+                                                             plugin.startEdit(record, colonne);
+                                                             var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+-                                                            if (ed && ed.field) {
++                                                            if (ed && ed.field && plugin.context && plugin.context.record === record) {
+                                                                 ed.field.setRawValue('');
+-                                                                ed.field.markInvalid(value < 0 ? 'La quantité ne peut pas être négative' : Me_Window.MESSAGE_QUANTITE_VIDE);
++                                                                ed.field.markInvalid(negative ? 'La quantité ne peut pas être négative'
++                                                                    : (decimale ? 'Saisissez une quantité entière' : Me_Window.MESSAGE_QUANTITE_VIDE));
+                                                                 ed.field.focus(false);
+                                                             }
+                                                         }, 30);
+@@ -645,6 +656,21 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             const suggId = e.record.data.lg_SUGGESTION_ORDER_ID;
+ 
+             if (e.field === 'int_NUMBER') {
++                /* Entree est traitee par son propre gestionnaire (envoi ou refus) ; Tab ou clic ailleurs fermaient la
++                   cellule en affichant une quantite jamais enregistree (retour de Codex du 16/12) */
++                const parEntree = e.record._qteParEntree;
++                delete e.record._qteParEntree;
++                const v = e.value;
++                const entier = typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
++                if (parEntree === 'refus' || !entier || (!parEntree && v === 0)) {
++                    /* refusee, ou 0 hors Entree (retrait de ligne reserve a Entree) : la grille revient a la base */
++                    e.record.set('int_NUMBER', e.originalValue);
++                    e.record.commit();
++                    return;
++                }
++                if (!parEntree && v !== Number(e.originalValue)) {
++                    Me_Window.updateQty(e.record, v, null, true);
++                }
+                 return;
+             }
+ 
+@@ -776,7 +802,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+     MESSAGE_QUANTITE_VIDE: 'Saisissez une quantité (0 pour retirer la ligne)',
+ 
+     // Utilise la mise à jour locale (sans reload) pour être rapide 
+-    updateQty: function(record, quantity, position) {
++    updateQty: function(record, quantity, position, sansNavigation) {
+         const grid = Ext.getCmp('gridpanelSuggestionID');
+         
+         Ext.Ajax.request({
+@@ -790,6 +816,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             success: function(response) {
+                 record.set('int_NUMBER', quantity);
+                 record.commit();
++
++                if (sansNavigation) {
++                    /* Tab ou clic ailleurs : montants mis a jour, le curseur reste ou l'utilisateur l'a mis */
++                    Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'));
++                    return;
++                }
+                 
+                 Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'), function() {
+                     const store = grid.getStore();
+diff --git a/src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js b/src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js
+index 2caef94c5..2cbc38d40 100644
+--- a/src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js
++++ b/src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js
+@@ -64,12 +64,14 @@ function retirer() {
+   const b = await ENV_E2E.lancer(chromium);
+   const err = [];
+   const envois = [];
++  const suppressions = [];
+   try {
+     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
+     const p = await ctx.newPage();
+     await require('../support/question-nettoyage-suggestion').garder(p);
+     p.on('pageerror', (e) => err.push(e.message));
+-    p.on('response', (r) => { if (/update-qte-cmde/.test(r.url())) { envois.push({ statut: r.status(), corps: r.request().postData() }); } });
++    p.on('response', (r) => { if (/update-qte-cmde/.test(r.url())) { envois.push({ statut: r.status(), corps: r.request().postData() }); }
++      if (r.request().method() === 'DELETE' && /suggestion\/item\//.test(r.url())) { suppressions.push(r.url()); } });
+     await p.goto(URL + '/security/index.html', { waitUntil: 'domcontentloaded' });
+     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+@@ -108,8 +110,9 @@ function retirer() {
+     const refus = async (nom, l, ligneAttendue, base) => {
+       const e = await ecran(); const apres = ligne(l);
+       ok(`${nom} : aucune quantité envoyée au serveur`, envois.length === base.envois, JSON.stringify(envois));
++      ok(`${nom} : aucune ligne supprimée`, suppressions.length === 0, JSON.stringify(suppressions));
+       ok(`${nom} : aucune fenêtre ouverte`, e.fenetres.length === 0, JSON.stringify(e.fenetres));
+-      ok(`${nom} : le champ dit pourquoi (message dans le champ)`, e.erreurs.length > 0 && /quantit/i.test(e.erreurs.join(' ')), JSON.stringify(e.erreurs));
++      ok(`${nom} : le champ dit pourquoi (message dans le champ)`, e.erreurs.length > 0 && /quantit|entier/i.test(e.erreurs.join(' ')), JSON.stringify(e.erreurs));
+       ok(`${nom} : la même ligne reste en édition, curseur dans le champ`, e.edition && e.ligne === ligneAttendue && e.champ === 'int_NUMBER' && e.curseurDansGrille, JSON.stringify(e));
+       ok(`${nom} : base inchangée (quantité, montant, date)`, apres.n === base.ligne.n && apres.prix === base.ligne.prix && apres.dt === base.ligne.dt, JSON.stringify({ avant: base.ligne, apres }));
+       ok(`${nom} : montants affichés inchangés`, e.achat === base.ecran.achat && e.vente === base.ecran.vente, JSON.stringify({ avant: [base.ecran.achat, base.ecran.vente], apres: [e.achat, e.vente] }));
+@@ -146,13 +149,37 @@ function retirer() {
+     await vider(); await entree(false);
+     await refus('E. 3e ligne effacée, Entrée', 'L3', 2, base);
+ 
++    /* F (retour de Codex, E3) : quantite decimale sur la 3e ligne. 0.001 etait arrondi a 0 : la ligne etait
++       supprimee ; 1.5 partait au serveur. Attendu : refus comme une quantite vide. */
++    base = await photo('L3');
++    await taper('0,001'); await entree(false);
++    await refus('F1. Quantité 0,001, Entrée', 'L3', 2, base);
++    await taper('1,5'); await entree(false);
++    await refus('F2. Quantité 1,5, Entrée', 'L3', 2, base);
++    await p.keyboard.press('Escape'); await p.waitForTimeout(800);
++
++    /* G (retour de Codex, E2) : quantite changee puis Tab (au lieu d'Entree) sur la 1re ligne. Attendu : la quantite
++       affichee est celle de la base (enregistree, comme avec Entree). */
++    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
++    await p.waitForTimeout(1000);
++    const nEnvois = envois.length;
++    await taper(8);
++    const attTab = p.waitForResponse((x) => /update-qte-cmde/.test(x.url()), { timeout: 8000 }).catch(() => null);
++    await p.keyboard.press('Tab');
++    await attTab;
++    await p.waitForTimeout(1800);
++    e = await ecran(); l1 = ligne('L1');
++    ok('G. Quantité 8 puis Tab : enregistrée (8 x 100 = 800), grille = base', l1.n === 8 && l1.prix === 800 && e.grille[M + 'L1'] === 8,
++      JSON.stringify({ base: l1, grille: e.grille, envois: envois.slice(nEnvois) }));
++    ok('G. Un seul envoi pour ce Tab', envois.length === nEnvois + 1, JSON.stringify(envois.slice(nEnvois)));
++
+     /* rapprochement final : grille, base, montants */
+     e = await ecran();
+     const [a1, v1] = sommes();
+     const l3 = ligne('L3');
+     ok('Rapprochement : grille = base, ligne par ligne', e.grille[M + 'L1'] === ligne('L1').n && e.grille[M + 'L2'] === l2.n && e.grille[M + 'L3'] === l3.n, JSON.stringify({ grille: e.grille }));
+-    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 4 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
+-    ok('Rapprochement : montants affichés = sommes en base (achat 2 250, vente 3 010)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 400 + 1400 + 450 && v1 === 4 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
++    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 8 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
++    ok('Rapprochement : montants affichés = sommes en base (achat 2 650, vente 3 610)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 800 + 1400 + 450 && v1 === 8 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
+ 
+     /* serveur : garde pour tout autre appelant (l'ecran n'envoie plus de quantite vide) */
+     const appel = async (corps) => {
+@@ -173,7 +200,7 @@ function retirer() {
+     /* bilan : seules les lignes touchees ont change */
+     const attendu = avant.split(';').map((x) => {
+       const c = x.split(':');
+-      if (c[0] === M + 'L1') { c[2] = '4'; c[3] = '400'; }
++      if (c[0] === M + 'L1') { c[2] = '8'; c[3] = '800'; }
+       if (c[0] === M + 'L2') { c[2] = '7'; c[3] = '1400'; }
+       if (c[0] === M + 'L3') { c[2] = '0'; c[3] = '0'; }
+       return c.join(':');
+diff --git a/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java b/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
+index 5a5130898..b1ed35d24 100644
+--- a/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
++++ b/src/test/java/rest/service/impl/QuantiteSuggestionCommandeCoherenceTest.java
+@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
+ /**
+  * Coherence de la quantite commandee d'une ligne de suggestion de commande (plaque, 15/12 : une quantite vide donnait
+  * une erreur 500). Des milliers de saisies tirees au hasard (graine fixe) : quantite absente, negative, 0, petite,
+- * grande ; prix d'achat absent, 0 ou varie. Regles : une quantite absente ou negative est refusee avec un message ; 0
+- * et toute quantite positive sont acceptees ; le montant d'une ligne = quantite x prix d'achat, jamais negatif ; le
+- * montant d'achat d'une suggestion = somme des montants de ses lignes, et ne bouge pas quand une saisie est refusee.
++ * grande ; prix d'achat 0 ou varie. Regles : une quantite absente ou negative est refusee avec un message ; 0 et toute
++ * quantite positive sont acceptees ; le montant d'une ligne = quantite x prix d'achat, jamais negatif ; le montant
++ * d'achat d'une suggestion = somme des montants de ses lignes, et ne bouge pas quand une saisie est refusee.
+  */
+ class QuantiteSuggestionCommandeCoherenceTest {
+ 
+@@ -39,12 +39,9 @@ class QuantiteSuggestionCommandeCoherenceTest {
+         }
+     }
+ 
+-    private static Integer tirerPrix(Random r) {
++    private static int tirerPrix(Random r) {
+         int t = r.nextInt(10);
+         if (t == 0) {
+-            return null;
+-        }
+-        if (t == 1) {
+             return 0;
+         }
+         return 5 * (1 + r.nextInt(4000));
+@@ -59,7 +56,7 @@ class QuantiteSuggestionCommandeCoherenceTest {
+         assertNull(SuggestionImpl.refusQuantiteCommande(0));
+         assertNull(SuggestionImpl.refusQuantiteCommande(1));
+         assertNull(SuggestionImpl.refusQuantiteCommande(Integer.MAX_VALUE));
+-        assertEquals(0, SuggestionImpl.montantAchatLigne(7, null));
++        assertEquals(0, SuggestionImpl.montantAchatLigne(7, 0));
+         assertEquals(0, SuggestionImpl.montantAchatLigne(0, 1500));
+         assertEquals(400, SuggestionImpl.montantAchatLigne(4, 100));
+     }
+@@ -75,10 +72,10 @@ class QuantiteSuggestionCommandeCoherenceTest {
+             List<int[]> lignes = new ArrayList<>(); // {quantite, prix d'achat (0 si absent), montant}
+             List<Integer> prix = new ArrayList<>();
+             for (int i = 0; i < n; i++) {
+-                Integer p = tirerPrix(r);
++                int p = tirerPrix(r);
+                 int q = r.nextInt(50);
+                 prix.add(p);
+-                lignes.add(new int[] { q, p == null ? 0 : p, SuggestionImpl.montantAchatLigne(q, p) });
++                lignes.add(new int[] { q, p, SuggestionImpl.montantAchatLigne(q, p) });
+             }
+             long total = lignes.stream().mapToLong(l -> l[2]).sum();
+             for (int k = 0; k < 1 + r.nextInt(6); k++) {
+
+docs/notices/codex-gels-vente-1212/codex.log
+docs/notices/codex-reprise-inactivite-1112/codex.log
+docs/notices/codex-semois-demarrage-1112/codex.log
+src/main/webapp/general/ext/ext-all-debug.js
+src/main/webapp/general/ext/src/Editor.js
+src/main/webapp/general/ext/src/grid/CellEditor.js
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js
+src/main/webapp/general/ext/src/layout/container/Editor.js
+src/main/webapp/general/ext/src/rtl/grid/CellEditor.js
+docs\notices\codex-gels-vente-1212\codex.log
+docs\notices\codex-qte-vide-1612\codex.log
+docs\notices\codex-reprise-inactivite-1112\codex.log
+docs\notices\codex-semois-demarrage-1112\codex.log
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function linesOf($f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i "+$_.Trim()}}};$m=git ls-files '"'*SuggerercdeManager.js' | Select-String '/suggerercde/';"'$x='"'src/main/webapp/general/ext/src';Get-Content docs/notices/codex-qte-vide-1612/codex.log -Tail 12; linesOf \""'$m" 412 499;linesOf "$m" 646 706;linesOf "$m" 805 872; rg -n '"'completeEdit|cancelEdit|revertInvalid|remainVisible|onEditComplete|fireEvent\\(.edit|startEdit:|showEditor|onSpecialKey|assertValue|isValid' "'$x/Editor.js $x/grid/plugin/CellEditing.js $x/grid/CellEditor.js' in D:\projet\p3\qte-vide-1612
+ succeeded in 518ms:
+
+Je consid��re **le dǸfaut prǸcis �� quantitǸ effacǸe puis EntrǸe provoquant une erreur 500 �� comme corrigǸ par lecture du code**.
+
+Je ne consid��re pas pour autant la saisie des quantitǸs de suggestion comme enti��rement sǸcurisǸe. Trois points justifient une attention prioritaire avant de conclure �� une cohǸrence gǸnǸrale :
+
+1. **L�?Tajout de produit conserve le dǸfaut de validation initial.**
+2. **Tab et clic ailleurs peuvent laisser une quantitǸ affichǸe diffǸrente de la quantitǸ enregistrǸe.**
+3. **La valorisation d�?Tun prix absent �� zǸro et les dǸbordements entiers peuvent fausser les montants.**
+
+Le test E2E constitue une bonne preuve ciblǸe de non-rǸgression de l�?Tincident. Le test Java compl��te utilement les contr��les ǸlǸmentaires, mais ne dǸmontre ni la cohǸrence transactionnelle ni celle du vǸritable calcul des totaux.
+
+**Aucune modification effectuǸe. Aucun test lancǸ. Aucune Ǹcriture en base.**
+412 return amountformat(value);
+413 },
+414 editor: {
+415 xtype: 'numberfield',
+416 minValue: 0,
+417 selectOnFocus: true,
+418 allowBlank: false,
+419 blankText: 'Saisissez une quantitǸ (0 pour retirer la ligne)',
+420 minText: 'La quantitǸ ne peut pas Ǧtre nǸgative',
+421 enableKeyEvents: true,
+422 listeners: {
+423 specialkey: function (field, e) {
+424 if (e.getKey() === e.ENTER) {
+425 e.stopEvent();
+426 
+427 var grid = Ext.getCmp('gridpanelSuggestionID');
+428 var sm = grid.getSelectionModel();
+429 var record = sm.getSelection()[0];
+430 var position = sm.getCurrentPosition();
+431 
+432 if (!record) {
+433 return;
+434 }
+435 
+436 /* plaque, 15/12 : quantite effacee puis Entree, le serveur recevait
+437 une quantite vide (erreur 500 et fenetre �� Erreur ��). Une quantite
+438 decimale (0,001 arrondi a 0) supprimait la ligne. Seul un entier
+439 positif ou nul est accepte, lu sur le texte saisi ; sinon rien
+440 n'est envoye, le champ dit pourquoi et reste en saisie. */
+441 var brut = String(field.getRawValue() || '').trim();
+442 var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
+443 /* la grille enregistre aussi la cellule a sa fermeture (evenement
+444 'edit', 10 ms apres Entree) : on lui dit que Entree s'en charge */
+445 record._qteParEntree = value === null ? 'refus' : 'envoi';
+446 if (value === null) {
+447 var negative = /^-/.test(brut);
+448 var decimale = /[.,]/.test(brut);
+449 /* la grille ferme l'editeur sur Entree : on le rouvre sur la
+450 meme ligne, vide, avec le message dans le champ */
+451 var plugin = grid.getPlugin('cellplugin');
+452 var colonne = grid.down('gridcolumn[dataIndex=int_NUMBER]');
+453 Ext.defer(function () {
+454 /* ligne retiree ou grille rechargee entre-temps, ou autre
+455 cellule deja en saisie : on ne touche a rien */
+456 if (grid.isDestroyed || !colonne || grid.getStore().indexOf(record) < 0
+457 || plugin.activeEditor) {
+458 return;
+459 }
+460 plugin.startEdit(record, colonne);
+461 var ed = plugin.getActiveEditor && plugin.getActiveEditor();
+462 if (ed && ed.field && plugin.context && plugin.context.record === record) {
+463 ed.field.setRawValue('');
+464 ed.field.markInvalid(negative ? 'La quantitǸ ne peut pas Ǧtre nǸgative'
+465 : (decimale ? 'Saisissez une quantitǸ enti��re' : Me_Window.MESSAGE_QUANTITE_VIDE));
+466 ed.field.focus(false);
+467 }
+468 }, 30);
+469 return;
+470 }
+471 
+472 if (value === 0) {
+473 Me_Window.onRemoveClick(grid, position.row);
+474 return;
+475 }
+476 
+477 Me_Window.updateQty(record, value, position);
+478 }
+479 }
+480 }
+481 }
+482 },
+483 {
+484 header: 'MOY',
+485 align: 'right',
+486 width: 56,
+487 renderer: function (value, metadata, record) {
+488 var v1 = Number(record.get('int_VALUE1')) || 0;
+489 var v2 = Number(record.get('int_VALUE2')) || 0;
+490 var v3 = Number(record.get('int_VALUE3')) || 0;
+491 
+492 var moyenne = Math.round((v1 + v2 + v3) / 3);
+493 
+494 var bgStyle = Me_Window.manageColor(record);
+495 metadata.style = bgStyle + 'color: red; font-weight: bold; font-size: 16px;';
+496 
+497 return amountformat(moyenne);
+498 }
+499 },
+646 /* retour du 22/11 : previsions des produits de la suggestion calculees a l'ouverture */
+647 testextjs.view.commandemanagement.analyse.FenetrePrevision.actualiser('SUGGESTION', orderIdRef);
+648 }
+649 
+650 Me_Window.garderCurseurHorsGrille(Ext.getCmp('gridpanelSuggestionID'));
+651 
+652 Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
+653 const OGrid = Ext.getCmp('gridpanelSuggestionID');
+654 let datas;
+655 let url;
+656 const suggId = e.record.data.lg_SUGGESTION_ORDER_ID;
+657 
+658 if (e.field === 'int_NUMBER') {
+659 /* Entree est traitee par son propre gestionnaire (envoi ou refus) ; Tab ou clic ailleurs fermaient la
+660 cellule en affichant une quantite jamais enregistree (retour de Codex du 16/12) */
+661 const parEntree = e.record._qteParEntree;
+662 delete e.record._qteParEntree;
+663 const v = e.value;
+664 const entier = typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
+665 if (parEntree === 'refus' || !entier || (!parEntree && v === 0)) {
+666 /* refusee, ou 0 hors Entree (retrait de ligne reserve a Entree) : la grille revient a la base */
+667 e.record.set('int_NUMBER', e.originalValue);
+668 e.record.commit();
+669 return;
+670 }
+671 if (!parEntree && v !== Number(e.originalValue)) {
+672 Me_Window.updateQty(e.record, v, null, true);
+673 }
+674 return;
+675 }
+676 
+677 if (e.field === 'int_SEUIL') {
+678 url = '../api/v1/suggestion/item/update-seuil';
+679 const qtySeuil = Number(e.record.data.int_SEUIL);
+680 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, seuil: qtySeuil};
+681 } else if (e.field === 'lg_FAMILLE_PRIX_VENTE') {
+682 url = '../api/v1/suggestion/item/update-prixvente';
+683 const prixVente = Number(e.record.data.lg_FAMILLE_PRIX_VENTE);
+684 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, prixVente: prixVente};
+685 } else if (e.field === 'int_PAF_SUGG') {
+686 url = '../api/v1/suggestion/item/update-prixachat';
+687 const prixPaf = Number(e.record.data.int_PAF_SUGG);
+688 datas = {itemId: e.record.data.lg_SUGGESTION_ORDER_DETAILS_ID, prixPaf: prixPaf};
+689 } else {
+690 datas = null;
+691 url = null;
+692 }
+693 
+694 if (datas !== null && url !== null) {
+695 Ext.Ajax.request({
+696 method: 'POST', url: url,
+697 headers: {'Content-Type': 'application/json'},
+698 params: Ext.JSON.encode(datas),
+699 success: function (response, options) {
+700 e.record.commit();
+701 Me_Window.getSuggestionAmount(suggId);
+702 },
+703 failure: function (response, options) {
+704 Ext.Msg.alert("Message", 'server-side failure with status code ' + response.status);
+705 }
+706 });
+805 updateQty: function(record, quantity, position, sansNavigation) {
+806 const grid = Ext.getCmp('gridpanelSuggestionID');
+807 
+808 Ext.Ajax.request({
+809 method: 'POST',
+810 url: '../api/v1/suggestion/item/update-qte-cmde',
+811 headers: {'Content-Type': 'application/json'},
+812 params: Ext.JSON.encode({
+813 itemId: record.get('lg_SUGGESTION_ORDER_DETAILS_ID'),
+814 qte: quantity
+815 }),
+816 success: function(response) {
+817 record.set('int_NUMBER', quantity);
+818 record.commit();
+819 
+820 if (sansNavigation) {
+821 /* Tab ou clic ailleurs : montants mis a jour, le curseur reste ou l'utilisateur l'a mis */
+822 Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'));
+823 return;
+824 }
+825 
+826 Me_Window.getSuggestionAmount(record.get('lg_SUGGESTION_ORDER_ID'), function() {
+827 const store = grid.getStore();
+828 const pagingToolbar = grid.down('pagingtoolbar');
+829 const pageData = pagingToolbar.getPageData();
+830 const isLastOnPage = (position.row === store.getCount() - 1);
+831 const isLastPage = (pageData.currentPage >= pageData.pageCount);
+832 
+833 if (isLastOnPage && isLastPage) {
+834 Me_Window.cloturerPuisProposerCsv();
+835 } else if (isLastOnPage) {
+836 pagingToolbar.moveNext();
+837 } else {
+838 Me_Window.focusCell(grid, position.row + 1);
+839 }
+840 });
+841 },
+842 failure: function() {
+843 record.reject();
+844 Ext.MessageBox.alert('Erreur', 'La mise �� jour de la quantitǸ a ǸchouǸ.');
+845 }
+846 });
+847 },
+848 
+849 loadStore: function () {},
+850 
+851 /* Plan d'octobre 1.2 : disponibilite PharmaML (information seulement). */
+852 verifierDispo: function (indisponibles) {
+853 testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.verifier({
+854 source: 'SUGGESTION', id: orderIdRef, indisponibles: indisponibles,
+855 apres: function (etat) {
+856 Me_Window.etatDispo = etat;
+857 Ext.getCmp('gridpanelSuggestionID').getView().refresh();
+858 }
+859 });
+860 },
+861 
+862 /* Retours du 06/10 : verification d'un seul produit, depuis sa ligne. */
+863 verifierDispoProduit: function (familleId) {
+864 testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.verifierProduit({
+865 source: 'SUGGESTION', id: orderIdRef,
+866 apres: function (etat) {
+867 Me_Window.etatDispo = etat;
+868 Ext.getCmp('gridpanelSuggestionID').getView().refresh();
+869 }
+870 }, familleId);
+871 },
+872 
+src/main/webapp/general/ext/src/grid/CellEditor.js:92:     * Because when checkbox is clicked it loses focus  completeEdit is bypassed.
+src/main/webapp/general/ext/src/grid/CellEditor.js:95:        this.completeEdit = Ext.emptyFn;
+src/main/webapp/general/ext/src/grid/CellEditor.js:100:     * Restore checkbox focus and completeEdit method.
+src/main/webapp/general/ext/src/grid/CellEditor.js:103:        delete this.completeEdit;
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:262:            columnresize: me.cancelEdit,
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:263:            columnmove: me.cancelEdit,
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:287:    startEdit: function(record, columnHeader, /* private */ context) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:310:            me.completeEdit();
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:332:                me.showEditor(ed, context, context.value);
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:339:    showEditor: function(ed, context, value) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:350:            return me.lockingPartner.showEditor(ed, me.lockingPartner.getEditingContext(selection.record, selection.columnHeader), value);
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:372:    completeEdit: function() {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:375:            activeEd.completeEdit();
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:451:                specialkey: me.onSpecialKey,
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:452:                complete: me.onEditComplete,
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:453:                canceledit: me.cancelEdit
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:473:            this.cancelEdit();
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:495:    onSpecialKey: function(ed, field, e) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:503:                // up calling completeEdit. This is useful for picker type fields.
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:514:    onEditComplete : function(ed, value, startValue) {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:541:            me.fireEvent('edit', me, context);
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:549:    cancelEdit: function() {
+src/main/webapp/general/ext/src/grid/plugin/CellEditing.js:557:            activeEd.cancelEdit();
+src/main/webapp/general/ext/src/Editor.js:34: * - {@link #revertInvalid}
+src/main/webapp/general/ext/src/Editor.js:73:     * True to {@link #completeEdit complete the editing process} if in edit mode when the
+src/main/webapp/general/ext/src/Editor.js:100:     * @cfg {Boolean} revertInvalid
+src/main/webapp/general/ext/src/Editor.js:104:    revertInvalid: true,
+src/main/webapp/general/ext/src/Editor.js:197:            specialkey: me.onSpecialKey
+src/main/webapp/general/ext/src/Editor.js:295:    onSpecialKey : function(field, event) {
+src/main/webapp/general/ext/src/Editor.js:307:                    me.completeEdit();
+src/main/webapp/general/ext/src/Editor.js:309:                    me.cancelEdit();
+src/main/webapp/general/ext/src/Editor.js:330:        me.completeEdit();
+src/main/webapp/general/ext/src/Editor.js:377:     * @param {Boolean} [remainVisible=false] Override the default behavior and keep the editor visible after edit
+src/main/webapp/general/ext/src/Editor.js:379:    completeEdit : function(remainVisible) {
+src/main/webapp/general/ext/src/Editor.js:389:        if (field.assertValue) {
+src/main/webapp/general/ext/src/Editor.js:390:            field.assertValue();
+src/main/webapp/general/ext/src/Editor.js:394:        if (!field.isValid()) {
+src/main/webapp/general/ext/src/Editor.js:395:            if (me.revertInvalid !== false) {
+src/main/webapp/general/ext/src/Editor.js:396:                me.cancelEdit(remainVisible);
+src/main/webapp/general/ext/src/Editor.js:402:            me.hideEdit(remainVisible);
+src/main/webapp/general/ext/src/Editor.js:412:            me.hideEdit(remainVisible);
+src/main/webapp/general/ext/src/Editor.js:431:     * @param {Boolean} [remainVisible=false] Override the default behavior and keep the editor visible after cancel
+src/main/webapp/general/ext/src/Editor.js:433:    cancelEdit : function(remainVisible) {
+src/main/webapp/general/ext/src/Editor.js:445:            me.hideEdit(remainVisible);
+src/main/webapp/general/ext/src/Editor.js:451:    hideEdit: function(remainVisible) {
+src/main/webapp/general/ext/src/Editor.js:452:        if (remainVisible !== true) {
+src/main/webapp/general/ext/src/Editor.js:465:            me.completeEdit();
+src/main/webapp/general/ext/src/Editor.js:480:            me.completeEdit();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function linesOf($f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i "+$_.Trim()}}};$m=git ls-files '"'*SuggerercdeManager.js' | Select-String '/suggerercde/';"'$x='"'src/main/webapp/general/ext/src';linesOf \""'$x/Editor.js" 391 416;linesOf "$x/grid/plugin/CellEditing.js" 514 565;rg -n '"'decimalPrecision|fixPrecision|rawToValue|parseFloat|beforeBlur' \""'$x/form/field/Number.js";rg -n '"'onRemoveClick|cloturerPuis|focusCell|canceledit|beforeedit|cellplugin' \""'$m";linesOf src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js 120 147; linesOf src/main/java/rest/service/impl/SuggestionImpl.java 1640 1665;rg -n '"'ignoreNoChange|specialKeyDelay' "'$x/Editor.js $x/grid/CellEditor.js;rg -n '"'cloture|suggestion.*quantite' src/test/e2e/reappro -g '*suggestion*js' | Select-Object -First 12" in D:\projet\p3\qte-vide-1612
+ exited 1 in 513ms:
+391 }
+392 
+393 value = me.getValue();
+394 if (!field.isValid()) {
+395 if (me.revertInvalid !== false) {
+396 me.cancelEdit(remainVisible);
+397 }
+398 return;
+399 }
+400 
+401 if (String(value) === String(me.startValue) && me.ignoreNoChange) {
+402 me.hideEdit(remainVisible);
+403 return;
+404 }
+405 
+406 if (me.fireEvent('beforecomplete', me, value, me.startValue) !== false) {
+407 // Grab the value again, may have changed in beforecomplete
+408 value = me.getValue();
+409 if (me.updateEl && me.boundEl) {
+410 me.boundEl.update(value);
+411 }
+412 me.hideEdit(remainVisible);
+413 me.fireEvent('complete', me, value, me.startValue);
+414 }
+415 },
+416 
+514 onEditComplete : function(ed, value, startValue) {
+515 var me = this,
+516 activeColumn = me.getActiveColumn(),
+517 context = me.context,
+518 record;
+519 
+520 if (activeColumn) {
+521 record = context.record;
+522 
+523 me.setActiveEditor(null);
+524 me.setActiveColumn(null);
+525 me.setActiveRecord(null);
+526 
+527 context.value = value;
+528 if (!me.validateEdit()) {
+529 return;
+530 }
+531 
+532 // Only update the record if the new value is different than the
+533 // startValue. When the view refreshes its el will gain focus
+534 if (!record.isEqual(value, startValue)) {
+535 record.set(activeColumn.dataIndex, value);
+536 }
+537 
+538 // Restore focus back to the view.
+539 // Use delay so that if we are completing due to tabbing, we can cancel the focus task
+540 context.view.focus(false, true);
+541 me.fireEvent('edit', me, context);
+542 me.editing = false;
+543 }
+544 },
+545 
+546 /**
+547 * Cancels any active editing.
+548 */
+549 cancelEdit: function() {
+550 var me = this,
+551 activeEd = me.getActiveEditor();
+552 
+553 me.setActiveEditor(null);
+554 me.setActiveColumn(null);
+555 me.setActiveRecord(null);
+556 if (activeEd) {
+557 activeEd.cancelEdit();
+558 me.context.view.focus();
+559 me.callParent(arguments);
+560 return;
+561 }
+562 // If we aren't editing, return true to allow the event to bubble
+563 return true;
+564 },
+565 
+156:     * @cfg {Number} decimalPrecision
+159:    decimalPrecision : 2,
+283:    rawToValue: function(rawValue) {
+284:        var value = this.fixPrecision(this.parseValue(rawValue));
+295:        value = me.fixPrecision(value);
+296:        value = Ext.isNumber(value) ? value : parseFloat(String(value).replace(decimalSeparator, '.'));
+382:        value = parseFloat(String(value).replace(this.decimalSeparator, '.'));
+389:    fixPrecision : function(value) {
+392:            precision = me.decimalPrecision;
+400:        return parseFloat(Ext.Number.toFixed(parseFloat(value), precision));
+403:    beforeBlur : function() {
+453:            if (me.fixPrecision(value).toString().length > me.maxLength) {
+145:                        Me_Window.focusCell(grid, focusIndex);
+171:            pluginId: 'cellplugin'
+451:                                                        var plugin = grid.getPlugin('cellplugin');
+473:                                                        Me_Window.onRemoveClick(grid, position.row);
+515:                                {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{/*icon: 'resources/images/icons/fam/delete.png',*/ tooltip: 'Supprimer', scope: this/*, handler: this.onRemoveClick*/}]}
+724:        const plugin = grid && grid.getPlugin('cellplugin');
+773:    focusCell: function(grid, rowIndex) {
+775:        if (store.getCount() > 0 && rowIndex < store.getCount() && !grid.getPlugin('cellplugin').activeEditor) {
+780:                    grid.getPlugin('cellplugin').startEdit(recordToFocus, qteColumn);
+795:                grid.getPlugin('cellplugin').startEdit(context.record, context.column);
+834:                        Me_Window.cloturerPuisProposerCsv();
+838:                        Me_Window.focusCell(grid, position.row + 1);
+894:    cloturerPuisProposerCsv: function () {
+1201:        if (gridPanel.getPlugin('cellplugin').editing) {
+1202:            Me_Window.lastEditContext = gridPanel.getPlugin('cellplugin').context;
+1275:        if (gridPanel.getPlugin('cellplugin').editing) {
+1276:            Me_Window.lastEditContext = gridPanel.getPlugin('cellplugin').context;
+1325:onRemoveClick: function (grid, rowIndex) {
+1491:        const plugin = grid.getPlugin('cellplugin');
+1495:        Me_Window.focusCell(grid, 0);
+120 const photo = async (l) => ({ envois: envois.length, ligne: ligne(l), ecran: await ecran() });
+121 
+122 const e0 = await ecran();
+123 ok('Ouverture : la quantitǸ de la 1re ligne est en Ǹdition', e0.edition && e0.ligne === 0 && e0.champ === 'int_NUMBER', JSON.stringify(e0));
+124 const [a0, v0] = sommes();
+125 ok('Ouverture : montants affichǸs = base (achat 1 650, vente 2 210)', montant(e0.achat) === a0 && montant(e0.vente) === v0 && a0 === 2 * 100 + 5 * 200 + 3 * 150 && v0 === 2 * 150 + 5 * 250 + 3 * 220, JSON.stringify({ e0: [e0.achat, e0.vente], base: [a0, v0] }));
+126 
+127 /* A et B : quantite effacee, Entree, deux fois */
+128 let base = await photo('L1');
+129 await vider(); await entree(false);
+130 await refus('A. QuantitǸ effacǸe, EntrǸe', 'L1', 0, base);
+131 await vider(); await entree(false);
+132 await refus('B. Seconde EntrǸe sur le champ vide', 'L1', 0, base);
+133 
+134 /* C : quantite 4 sur la 1re ligne */
+135 await taper(4); await entree(true);
+136 let e = await ecran(); let l1 = ligne('L1');
+137 ok('C. 4 enregistrǸ sur la 1re ligne (4 x 100 = 400)', l1.n === 4 && l1.prix === 400, JSON.stringify(l1));
+138 ok('C. Envoi unique, acceptǸ', envois.length === 1 && envois[0].statut === 200 && JSON.parse(envois[0].corps).qte === 4, JSON.stringify(envois));
+139 ok('C. La 2e ligne passe en Ǹdition, la grille montre 4', e.edition && e.ligne === 1 && e.grille[M + 'L1'] === 4, JSON.stringify(e));
+140 
+141 /* D : quantite 7 sur la 2e ligne */
+142 await taper(7); await entree(true);
+143 e = await ecran(); const l2 = ligne('L2');
+144 ok('D. 7 enregistrǸ sur la 2e ligne (7 x 200 = 1 400)', l2.n === 7 && l2.prix === 1400, JSON.stringify(l2));
+145 ok('D. La 3e ligne passe en Ǹdition, la grille montre 7', e.edition && e.ligne === 2 && e.grille[M + 'L2'] === 7, JSON.stringify(e));
+146 
+147 /* E : 3e ligne effacee, Entree */
+1640 return qte * prixAchat;
+1641 }
+1642 
+1643 @Override
+1644 public void updateItemQteCmde(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1645 String refus = refusQuantiteCommande(suggestionOrderDetail.getQte());
+1646 if (refus != null) {
+1647 throw new IllegalArgumentException(refus);
+1648 }
+1649 TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+1650 if (Objects.nonNull(suggestionOrderDetails)) {
+1651 suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
+1652 suggestionOrderDetails.setIntPRICE(
+1653 montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+1654 suggestionOrderDetails.setDtUPDATED(new Date());
+1655 getEmg().merge(suggestionOrderDetails);
+1656 }
+1657 
+1658 }
+1659 
+1660 @Override
+1661 public void updateItemQtePrixPaf(SuggestionOrderDetailDTO suggestionOrderDetail) {
+1662 Objects.requireNonNull(suggestionOrderDetail.getPrixPaf(), "Le prix achat ne doit pas Ǧtre null");
+1663 TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
+1664 if (Objects.nonNull(suggestionOrderDetails)) {
+1665 suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
+src/main/webapp/general/ext/src/Editor.js:35: * - {@link #ignoreNoChange}
+src/main/webapp/general/ext/src/Editor.js:107:     * @cfg {Boolean} [ignoreNoChange=false]
+src/main/webapp/general/ext/src/Editor.js:234:             * Note that if the value has not changed and ignoreNoChange = true, the editing will still end but this
+src/main/webapp/general/ext/src/Editor.js:401:        if (String(value) === String(me.startValue) && me.ignoreNoChange) {
+src/test/e2e/reappro\test-suppression-suggestion-trace-0912.js:13: * Jeu d'essai (retire a la fin) : suggestion S (3 produits, quantites 2, 5, 7) et suggestion T (2 produits, 1 et 4),
+src/test/e2e/reappro\test-suggestion-recherche-article-0912.js:3: * A l'ouverture d'une suggestion, le curseur est mis dans la quantite de la premiere ligne (plan du 03/12, points 8 et
+src/test/e2e/reappro\test-suggestion-recherche-article-0912.js:7: * Jeu d'essai (retire a la fin) : une suggestion de deux lignes (quantites 2 et 5).
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:28: * suggestion vide ; ecran « Suggestions » : nombre de lignes, quantite et total d'achat de chaque suggestion = base.
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:37: *   BASE=http://localhost:15090/prestige DB_TEST=laborex_audit E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suggestion-quantites-vendues-1012.js
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:145:  /* fiche tenue par un autre poste pendant la generation (comme une caisse qui cloture une vente) */
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:147:  if (opts.cloture) {
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:148:    /* cloture par un autre poste, des que la ligne du produit du milieu est validee (jamais dans la transaction de la
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:162:      WHERE d.lg_FAMILLE_ID = '${opts.cloture}' AND s.lg_GROSSISTE_ID = '${opts.grossisteClos}' AND s.str_STATUT = 'is_Process' AND s.dt_CREATED >= '${debut}';
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:166:    SET s.str_STATUT = 'cloturee'
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:167:    WHERE d.lg_FAMILLE_ID = '${opts.cloture}' AND s.lg_GROSSISTE_ID = '${opts.grossisteClos}' AND s.str_STATUT = 'is_Process' AND s.dt_CREATED >= '${debut}';
+src/test/e2e/reappro\test-suggestion-quantites-vendues-1012.js:189:  if (opts.cloture) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function linesOf($f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i "+$_.Trim()}}};$m=git ls-files '"'*SuggerercdeManager.js' | Select-String '/suggerercde/';"'$x='"'src/main/webapp/general/ext/src';linesOf \""'$m" 1325 1369;linesOf "$m" 718 741;linesOf "$m" 894 910;linesOf "$x/Editor.js" 295 315;rg -n '"'decimalPrecision\\s*[:=]|Number.prototype.decimalPrecision' src/main/webapp/general -g '*fr*.js' --max-columns 140 | Select-Object -First 5;rg -n 'getIntPAFDETAIL' (git ls-files '*TSuggestionOrderDetails.java');linesOf src/test/e2e/reappro/test-suggestion-quantite-vide-1612.js 186 199;rg -n 'getSuggestionAmount:|callback\\(' \""'$m"' in D:\projet\p3\qte-vide-1612
+ succeeded in 537ms:
+1325 onRemoveClick: function (grid, rowIndex) {
+1326 grid = grid.xtype === 'gridpanel' ? grid : Ext.getCmp('gridpanelSuggestionID');
+1327 const store = grid.getStore();
+1328 const rec = store.getAt(rowIndex);
+1329 if (!rec) return;
+1330 
+1331 const pagingToolbar = grid.down('pagingtoolbar');
+1332 const pageData = pagingToolbar.getPageData();
+1333 
+1334 // On vǸrifie si c'est le dernier produit de la toute derni��re page
+1335 const isLastItemOverall = (store.getCount() === 1 && pageData.currentPage === pageData.pageCount);
+1336 
+1337 if (isLastItemOverall) {
+1338 // Cas spǸcial : on supprime le tout dernier produit.
+1339 PrestigeConfirmation.ligne('Confirmation', 'Voulez-vous upprimer le dernier article. Voulez-vous continuer ?', function () {
+1340 testextjs.app.getController('App').ShowWaitingProcess();
+1341 Ext.Ajax.request({
+1342 method: 'DELETE',
+1343 url: '../api/v1/suggestion/item/' + rec.get('lg_SUGGESTION_ORDER_DETAILS_ID'),
+1344 success: function (response) {
+1345 testextjs.app.getController('App').StopWaitingProcess();
+1346 
+1347 // On rafraǩchit la liste parente pour qu'elle soit �� jour...
+1348 var parentView = Me_Window.getParentview();
+1349 if (parentView && parentView.getStore) {
+1350 parentView.getStore().load({
+1351 callback: function() {
+1352 // ...et seulement APRES on ferme cette fenǦtre.
+1353 Me_Window.onbtncancel();
+1354 }
+1355 });
+1356 } else {
+1357 // Fallback si on ne trouve pas la vue parente
+1358 Me_Window.onbtncancel();
+1359 }
+1360 },
+1361 failure: function (response) {
+1362 testextjs.app.getController('App').StopWaitingProcess();
+1363 Ext.MessageBox.alert('Produit non retirǸ', PrestigeErreur.texte(response, 'Le produit n\'a pas pu Ǧtre retirǸ'));
+1364 }
+1365 });
+1366 });
+1367 } else {
+1368 // Cas normal : il reste d'autres produits.
+1369 // On prǸpare le contexte pour que le focus se mette sur l'item qui va remplacer celui-ci.
+718 * (CellEditing.onEditComplete : view.focus differe). Quand l'utilisateur quitte la quantite en cliquant dans
+719 * �� Article �� (ou tout autre champ hors de la grille), sa frappe partait donc dans la grille et etait perdue.
+720 * Le curseur ne revient a la grille que s'il n'est pas deja dans un champ de saisie hors d'elle : Entree, Tab et
+721 * Echap dans la quantite gardent leur comportement.
+722 */
+723 garderCurseurHorsGrille: function (grid) {
+724 const plugin = grid && grid.getPlugin('cellplugin');
+725 if (!plugin || plugin.prestigeCurseur) {
+726 return;
+727 }
+728 plugin.prestigeCurseur = true;
+729 const fin = plugin.onEditComplete;
+730 let attente = null;
+731 const vueGrille = grid.getView();
+732 /* retour de Codex (point 13) : ExtJS annule son propre retour differe (cancelFocus) quand une autre cellule
+733 passe en edition (Tab, Maj+Tab, clic de cellule a cellule) ; le notre doit l'etre aussi */
+734 const annulerVue = vueGrille.cancelFocus;
+735 vueGrille.cancelFocus = function () {
+736 if (attente) {
+737 clearTimeout(attente);
+738 attente = null;
+739 }
+740 return annulerVue ? annulerVue.apply(this, arguments) : undefined;
+741 };
+894 cloturerPuisProposerCsv: function () {
+895 var id = orderIdRef;
+896 var retour = function () {
+897 Me_Window.onbtncancel();
+898 };
+899 Ext.Ajax.request({
+900 method: 'POST',
+901 url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/cloturer',
+902 callback: function () {
+903 Ext.MessageBox.confirm('Fin de la saisie', 'Dernier produit de la suggestion traitǸ : la suggestion est <b>cl��turǸe</b>.'
+904 + '<br><br>Voulez-vous gǸnǸrer le fichier CSV ?', function (btn) {
+905 if (btn !== 'yes') {
+906 retour();
+907 return;
+908 }
+909 Ext.Ajax.request({
+910 method: 'POST',
+295 onSpecialKey : function(field, event) {
+296 var me = this,
+297 key = event.getKey(),
+298 complete = me.completeOnEnter && key == event.ENTER,
+299 cancel = me.cancelOnEsc && key == event.ESC;
+300 
+301 if (complete || cancel) {
+302 event.stopEvent();
+303 // Must defer this slightly to prevent exiting edit mode before the field's own
+304 // key nav can handle the enter key, e.g. selecting an item in a combobox list
+305 Ext.defer(function() {
+306 if (complete) {
+307 me.completeEdit();
+308 } else {
+309 me.cancelEdit();
+310 }
+311 if (field.triggerBlur) {
+312 field.triggerBlur(event);
+313 }
+314 }, 10);
+315 }
+src/main/webapp/general\ext\locale\ext-lang-fr.js:167:    decimalPrecision: 2,
+src/main/webapp/general\ext\packages\ext-locale\overrides\fr\ext-locale-fr.js:167:    decimalPrecision: 2,
+src/main/webapp/general\ext\packages\ext-locale\build\ext-locale-fr-debug.js:167:    decimalPrecision: 2,
+src/main/webapp/general\ext\packages\ext-locale\build\ext-locale-fr-dev.js:167:    decimalPrecision: 2,
+src/main/webapp/general\ext\packages\ext-locale\build\ext-locale-fr.js:21:[Omitted long matching line]
+118:    public Integer getIntPAFDETAIL() {
+186 const r = await p.request.post(URL + '/api/v1/suggestion/item/update-qte-cmde', { data: corps, headers: { 'Content-Type': 'application/json' } });
+187 return { statut: r.status(), texte: await r.text() };
+188 };
+189 const figee = empreinte();
+190 const r1 = await appel({ itemId: M + 'L3' });
+191 ok('Serveur : quantitǸ absente refusǸe (400, message)', r1.statut === 400 && /quantit/i.test(r1.texte), JSON.stringify(r1));
+192 const r2 = await appel({ itemId: M + 'L3', qte: -2 });
+193 ok('Serveur : quantitǸ nǸgative refusǸe (400, message)', r2.statut === 400 && /quantit/i.test(r2.texte), JSON.stringify(r2));
+194 const r3 = await appel({ itemId: M + 'L3', qte: null });
+195 ok('Serveur : quantitǸ null refusǸe (400)', r3.statut === 400, JSON.stringify(r3));
+196 ok('Serveur : rien Ǹcrit par les appels refusǸs', empreinte() === figee, empreinte());
+197 const r4 = await appel({ itemId: M + 'L3', qte: 0 });
+198 ok('Serveur : quantitǸ 0 acceptǸe (comme avant), montant 0', r4.statut === 200 && ligne('L3').n === 0 && ligne('L3').prix === 0, JSON.stringify({ r4, l3: ligne('L3') }));
+199 
+1548:    getSuggestionAmount: function (id, callback) {
+1550:            if (callback) callback();
+1562:                if (callback) callback();
+1566:                if (callback) callback();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function linesOf($f,$a,$b){$i=0;Get-Content $f | ForEach-Object {$i++;if($i -ge $a -and $i -le $b){"$i "+$_.Trim()}}};$m=git ls-files '"'*SuggerercdeManager.js' | Select-String '/suggerercde/';"'$x='"'src/main/webapp/general/ext/src';linesOf \""'$m" 742 772;linesOf "$m" 1370 1397;linesOf "$x/form/field/Number.js" 403 416;rg -n '"'originalValue' "'$x/grid/plugin/CellEditing.js;rg -n '"'E[234] |S4 ' docs/notices/codex-qte-vide-1612/codex.log | Select-Object -Last 6" in D:\projet\p3\qte-vide-1612
+ succeeded in 483ms:
+742 plugin.onEditComplete = function () {
+743 const vue = grid.getView();
+744 const focusVue = vue.focus;
+745 vue.focus = function (selectText) {
+746 vue.focus = focusVue;
+747 if (attente) {
+748 clearTimeout(attente);
+749 }
+750 attente = setTimeout(function () {
+751 attente = null;
+752 if (vue.isDestroyed) {
+753 return;
+754 }
+755 /* une cellule est de nouveau en edition, ou le curseur est deja dans un champ de saisie (de la
+756 grille ou d'ailleurs) : on ne le deplace pas */
+757 const actif = document.activeElement;
+758 const champ = actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName);
+759 if (!champ && !plugin.activeEditor) {
+760 focusVue.call(vue, selectText, false);
+761 }
+762 }, 10);
+763 return vue;
+764 };
+765 try {
+766 return fin.apply(this, arguments);
+767 } finally {
+768 vue.focus = focusVue;
+769 }
+770 };
+771 },
+772 
+1370 Me_Window.focusContext = { row: rowIndex };
+1371 
+1372 Ext.Ajax.request({
+1373 method: 'DELETE',
+1374 url: '../api/v1/suggestion/item/' + rec.get('lg_SUGGESTION_ORDER_DETAILS_ID'),
+1375 success: function (response) {
+1376 // On recharge juste et Le listener 'load' du store s'occupe de tout.
+1377 store.reload();
+1378 },
+1379 failure: function (response) {
+1380 // En cas d'Ǹchec, on annule l'intention de focus.
+1381 Me_Window.focusContext = null;
+1382 /* plan du 15/12, point 3 : le pourquoi, lisible ; la grille reprend l'etat de la base */
+1383 Ext.MessageBox.alert('Produit non retirǸ', PrestigeErreur.texte(response, 'Le produit n\'a pas pu Ǧtre retirǸ'));
+1384 store.reload();
+1385 }
+1386 });
+1387 }
+1388 },
+1389 
+1390 onSelectionChange: function (model, records) {
+1391 const rec = records[0];
+1392 if (rec) {
+1393 this.getForm().loadRecord(rec);
+1394 }
+1395 },
+1396 
+1397 /** Plan du 08/11, point 11.4 : la page en cours, recherche gardee ; les couleurs viennent avec les lignes. */
+403 beforeBlur : function() {
+404 var me = this,
+405 v = me.parseValue(me.getRawValue());
+406 
+407 if (!Ext.isEmpty(v)) {
+408 me.setValue(v);
+409 }
+410 },
+411 
+412 setSpinUpEnabled: function(enabled, /* private */ internal){
+413 this.callParent(arguments);
+414 if (!internal) {
+415 delete this.spinUpDisabledByToggle;
+416 } else {
+130:     * - originalValue - The original value for the field, before the edit.
+161:     * - originalValue - The original value for the field, before the edit.
+320:            context.originalValue = context.value = record.get(columnHeader.dataIndex);
+2562:| E4 | Réouverture différée pouvant perturber une autre édition | Risque identifié | Moyenne |
+2568:| S4 | Prix d’achat absent assimilé à zéro | Changement métier établi | Élevée |
+2607:## E2 — Tab, clic ailleurs et `completeEdit`
+2654:## E3 — Valeur non numérique, décimale et conversion en zéro
+2694:## E4 — `Ext.defer` et réouverture de l’éditeur
+2921:## S4 — Prix d’achat absent remplacé par zéro
+
+codex
+# Seconde contre-vérification — quantité dans la suggestion de commande
+
+**Verdict : E3 et S4 sont corrigés pour les cas visés. E4 est nettement amélioré. E2 présente encore deux défauts, dont un directement lié au drapeau `_qteParEntree`.**
+
+J’ai relu `git diff fe5496516..HEAD`, le premier retour dans `docs/notices/codex-qte-vide-1612/codex.log` et les sources Ext JS embarquées dans le dépôt.
+
+Aucune modification, aucun test lancé, aucun accès à une base ni à `D:\CONF`. Le résultat **56/56** est celui que vous communiquez.
+
+## 1. Synthèse
+
+| Point | Conclusion | Niveau de preuve | Gravité résiduelle |
+|---|---|---|---|
+| E2 — Tab avec entier positif | Correct dans le parcours nominal | Code + E2E G | Faible |
+| E2 — Drapeau persistant après refus | Défaut confirmé | Prouvé par le code | Élevée |
+| E2 — Décimale arrondie sur Tab | Défaut confirmé | Prouvé par le code | Élevée |
+| E3 — Entrée avec décimale | Corrigé | Code + E2E F1/F2 | Faible |
+| E4 — Réouverture différée | Protections pertinentes, risque résiduel de focus | Code + hypothèse | Faible |
+| S4 — Prix d’achat absent | Comportement d’origine rétabli | Prouvé par le code | Inchangée |
+| Entrée puis `edit` | Pas de double envoi dans le parcours nominal | Code + E2E C | Faible |
+| Entrée 0 | Retrait conservé, réserve sur l’annulation | Code | Moyenne |
+| Navigation et clôture | Logique conservée | Code, couverture E2E partielle | Faible |
+| Autres colonnes éditables | Traitement direct conservé | Code, réserve sur les requêtes concurrentes | Moyenne |
+
+Dans la suite, **Manager.js** désigne `src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js`.
+
+## 2. E2 — Le drapeau peut effectivement rester posé
+
+**Défaut prouvé par lecture du code — gravité élevée.**
+
+### Origine
+
+- `Manager.js:441-445` — pose du drapeau.
+- `Manager.js:661-662` — lecture et suppression du drapeau uniquement dans `edit`.
+- `ext/src/Editor.js:295-314` — fermeture différée de 10 ms.
+- `ext/src/Editor.js:393-398` — annulation lorsque le champ est invalide.
+- `ext/src/grid/plugin/CellEditing.js:514-564` — distinction entre validation et annulation.
+
+Le point déterminant est dans Ext JS :
+
+```javascript
+if (!field.isValid()) {
+    if (me.revertInvalid !== false) {
+        me.cancelEdit(remainVisible);
+    }
+    return;
+}
+```
+
+Une quantité vide, avec `allowBlank: false`, provoque une annulation. Dans ce chemin, l’événement `edit` n’est pas émis.
+
+Le drapeau reste donc sur le record.
+
+### Scénario reproductible
+
+Quantité initiale en base et dans la grille : **2**.
+
+| Étape | État |
+|---|---|
+| Effacer la quantité puis Entrée | `_qteParEntree = 'refus'` |
+| Ext JS annule la saisie invalide | Aucun `edit`, drapeau conservé |
+| Réouverture après 30 ms | Même record, drapeau toujours présent |
+| Saisir 8 puis Tab | `edit` récupère `'refus'` |
+| `Manager.js:665-669` | Retour à 2, aucun POST |
+
+**Une saisie valide est donc ignorée après un refus.**
+
+Cela explique aussi pourquoi le test actuel peut réussir malgré ce défaut :
+
+- A et B refusent une quantité vide sur L1.
+- C utilise de nouveau Entrée sur L1, ce qui écrase le drapeau précédent.
+- G teste Tab sur L1 après les refus effectués sur L3.
+
+Le cas décisif, refus puis Tab sur **le même record**, manque.
+
+### Test à ajouter — H1
+
+```text
+L1 = 2
+Effacer → Entrée
+Attendre la réouverture
+Saisir 8 → Tab
+
+Attendu :
+- exactement un POST avec qte = 8
+- grille = 8
+- base = 8
+- montant = 800
+- aucun drapeau résiduel
+```
+
+Ajouter H2 avec une quantité négative suivie d’une correction par clic ailleurs.
+
+### Correction proposée
+
+Nettoyer également `_qteParEntree` dans le chemin `canceledit`, en vérifiant la colonne et le record concernés.
+
+Pour une solution plus robuste, rattacher cet état à la session d’édition de la cellule, avec nettoyage à chaque fin d’édition, y compris l’annulation.
+
+## 3. E2 — Une décimale peut encore être enregistrée avec Tab
+
+**Défaut prouvé par lecture du code — gravité élevée.**
+
+### Origine
+
+- `Manager.js:414-422` — `numberfield` sans précision particulière.
+- `Manager.js:663-673` — validation de `e.value`.
+- `ext/src/form/field/Number.js:159` — précision par défaut de deux décimales.
+- `ext/src/form/field/Number.js:283-284,389-400` — conversion et arrondi.
+- `ext/locale/ext-lang-fr.js:167` — précision également fixée à deux décimales.
+
+Le nouveau contrôle est correct pour une valeur numérique qui conserve sa fraction :
+
+```javascript
+Math.floor(v) === v
+```
+
+Cependant, `e.value` est déjà passé par la conversion du `numberfield`.
+
+| Texte saisi | Valeur après conversion | Résultat avec Tab |
+|---|---:|---|
+| `1,5` | 1,5 | Refus |
+| `0,001` | 0 | Refus, aucune suppression |
+| `1,001` | 1 | **Acceptation possible** |
+| `7,999` | 8 | **Acceptation possible** |
+| `8,001` | 8 | **Acceptation possible** |
+
+L’envoi intervient si l’entier obtenu diffère de la valeur d’origine.
+
+La règle « toute décimale hors Entrée est refusée » reste donc incomplète.
+
+### Test à ajouter — H3
+
+Sur une ligne initialement à 2, tester successivement `1,001`, `7,999`, `8,001`, avec Tab puis avec clic ailleurs.
+
+Attendre systématiquement :
+
+- aucun POST ;
+- aucun DELETE ;
+- grille revenue à 2 ;
+- quantité, montant et date en base inchangés.
+
+### Correction proposée
+
+Appliquer la même validation du texte brut à tous les modes de sortie de la cellule, avant que le `numberfield` ne normalise la valeur.
+
+Attention également à `Number.js:403-409`, où `beforeBlur` peut reformater la saisie. Lire simplement le texte dans `edit` risque d’être trop tardif.
+
+## 4. E3 — Entrée valide, vide, négative ou décimale
+
+**Correction juste pour les cas examinés.**
+
+`Manager.js:441-477` :
+
+```javascript
+var brut = String(field.getRawValue() || '').trim();
+var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
+```
+
+La validation intervient avant la décision de retirer la ligne.
+
+| Saisie | Comportement |
+|---|---|
+| Vide | Refus |
+| `-2` | Refus |
+| `0,001` | Refus |
+| `1,5` | Refus |
+| `1.5` | Refus |
+| `0` | Retrait |
+| `000` | Retrait |
+| `004` | Envoi de 4 |
+
+Les scénarios F1 et F2 de `test-suggestion-quantite-vide-1612.js:152-159` vérifient utilement les deux anciennes régressions.
+
+**Réserve hors périmètre** : la représentation numérique des très grandes quantités et le débordement des montants restent à traiter séparément, conformément à votre exclusion de S5.
+
+## 5. Double envoi Entrée puis `edit`
+
+**Pas de double envoi démontré dans le parcours nominal.**
+
+L’ordre observé dans les sources est cohérent :
+
+1. `Manager.js:445` pose `'envoi'`.
+2. `Manager.js:477` appelle `updateQty`.
+3. `Editor.js:305-314` diffère `completeEdit` de 10 ms.
+4. `CellEditing.js:527-541` prépare la valeur puis émet `edit`.
+5. `Manager.js:661-672` consomme le drapeau et évite le second appel.
+
+Le scénario C, `test-suggestion-quantite-vide-1612.js:134-139`, contrôle explicitement l’envoi unique.
+
+### Risque distinct — deux pressions rapides sur Entrée
+
+**Supposé — gravité moyenne.**
+
+`Manager.js:423-477` ne comporte aucun verrou empêchant un deuxième événement Entrée de rappeler `updateQty` avant la fermeture effective de l’éditeur.
+
+Le drapeau protège contre `edit`, mais ne bloque pas une nouvelle Entrée.
+
+**Test H4** : provoquer deux événements Entrée rapprochés, avec réponse HTTP artificiellement retardée. Vérifier un seul POST, une seule progression et, en dernière ligne, une seule clôture.
+
+## 6. Entrée 0 — Retrait de la ligne
+
+**Chemin de retrait conservé.**
+
+- `Manager.js:472-474` appelle `onRemoveClick`.
+- `Manager.js:1325-1366` traite le dernier article avec confirmation.
+- `Manager.js:1367-1387` traite le retrait ordinaire avec rechargement.
+
+Avec le drapeau `'envoi'`, l’événement `edit` ne déclenche pas de POST de quantité à zéro.
+
+### Réserve — annulation du retrait du dernier article
+
+**Risque établi dans le code, manifestation à confirmer — gravité moyenne, préexistant.**
+
+`CellEditing.js:534-535` peut inscrire 0 dans le record avant que l’utilisateur n’ait confirmé le retrait.
+
+`Manager.js:665` accepte ce zéro lorsque le drapeau vaut `'envoi'`.
+
+Or, dans `Manager.js:1337-1366`, aucun rétablissement explicite de la quantité initiale n’apparaît en cas de refus de confirmation.
+
+La grille pourrait donc conserver 0 alors que la ligne existe toujours en base avec son ancienne quantité.
+
+### Tests à ajouter
+
+| Test | Action | Attendu |
+|---|---|---|
+| H5 | 0 + Entrée sur ligne ordinaire | Un DELETE, aucun POST de quantité, ligne retirée |
+| H6 | 0 + Entrée sur dernier article, confirmer | Un DELETE, fermeture normale |
+| H7 | 0 + Entrée sur dernier article, annuler | Aucun DELETE, quantité initiale restaurée |
+| H8 | 0 + Tab | Aucun DELETE ni POST, quantité initiale restaurée |
+
+**Attention à la couverture actuelle** : `test-suggestion-quantite-vide-1612.js:197-198` teste directement le POST serveur avec `qte: 0`. Ce test ne traverse pas le mécanisme de retrait de l’interface.
+
+## 7. Navigation et clôture en fin de liste
+
+**Logique nominale conservée par le diff.**
+
+`Manager.js:805-846` :
+
+| Action | Comportement après succès |
+|---|---|
+| Entrée sur ligne intermédiaire | `focusCell` sur la suivante |
+| Entrée sur dernière ligne de page intermédiaire | `pagingToolbar.moveNext()` |
+| Entrée sur dernière ligne de dernière page | `cloturerPuisProposerCsv()` |
+| Tab ou clic ailleurs | Actualisation des montants, sans navigation explicite |
+
+Le quatrième paramètre `sansNavigation` reste indéfini pour les appels historiques. Le chemin Entrée continue donc à emprunter la logique précédente.
+
+Les scénarios C et D couvrent la progression entre lignes. Ils ne couvrent pas le changement de page ni la clôture.
+
+### Tests à ajouter
+
+- **H9** — Entrée sur dernière ligne d’une page intermédiaire : une mise à jour, changement de page, aucune clôture.
+- **H10** — Entrée sur dernière ligne de dernière page : une mise à jour puis une seule requête `/cloturer`, proposition CSV.
+- **H11** — Tab sur dernière ligne : quantité enregistrée, aucune clôture.
+- **H12** — Entrée invalide sur dernière ligne : aucun changement de page, aucune clôture.
+
+## 8. E4 — Réouverture différée
+
+**Correction pertinente.**
+
+`Manager.js:453-468` vérifie désormais :
+
+- la grille non détruite ;
+- la présence de la colonne ;
+- la présence du record dans le store ;
+- l’absence d’un autre éditeur actif ;
+- l’identité du record après `startEdit`.
+
+`CellEditing.js:287-372` confirme que le démarrage de l’éditeur passe par `showEditor` dans ce chemin.
+
+La suppression ou le rechargement du record pendant les 30 ms est donc convenablement pris en compte.
+
+### Risque résiduel
+
+**Supposé — gravité faible.**
+
+Si l’utilisateur clique dans le champ Article ou un autre champ extérieur pendant l’attente, `plugin.activeEditor` peut être vide. La réouverture peut reprendre le focus.
+
+De plus, la vérification finale porte sur `context.record`, sans vérifier explicitement `context.column`.
+
+**Tests H13 à H15** : après une Entrée refusée, provoquer avant la réouverture :
+
+- un rechargement du store ;
+- l’édition d’une autre cellule ;
+- un clic dans le champ Article.
+
+Vérifier que la nouvelle cible conserve sa valeur et son focus.
+
+## 9. Autres colonnes éditables
+
+**Aucune régression directe identifiée dans leurs branchements.**
+
+`Manager.js:677-706` conserve les traitements de :
+
+- `int_SEUIL` ;
+- `lg_FAMILLE_PRIX_VENTE` ;
+- `int_PAF_SUGG`.
+
+Le nouveau traitement retourne uniquement pour `int_NUMBER`.
+
+### Réserve — modifications simultanées d’un même record
+
+**Risque supposé — gravité moyenne.**
+
+Les appels suivants concernent le record entier :
+
+- `Manager.js:668` — `commit()` après refus ;
+- `Manager.js:700` — `commit()` après modification d’une autre colonne ;
+- `Manager.js:818` — `commit()` après succès de la quantité ;
+- `Manager.js:843` — `reject()` après échec de la quantité.
+
+Avec Tab, l’utilisateur peut désormais modifier rapidement une autre colonne pendant que la requête de quantité reste en attente.
+
+Une réponse tardive pourrait valider ou annuler localement des modifications appartenant à une autre requête.
+
+**Test H16** : ralentir la mise à jour de quantité, modifier immédiatement le prix d’achat du même record, puis inverser l’ordre des réponses et simuler un échec de l’une des deux requêtes. Comparer chaque champ de la grille avec la base.
+
+## 10. S4 — Calcul du montant d’achat
+
+**Correction confirmée.**
+
+`SuggestionImpl.java:1638-1640` :
+
+```java
+public static int montantAchatLigne(int qte, int prixAchat) {
+    return qte * prixAchat;
+}
+```
+
+L’appel `SuggestionImpl.java:1652-1653` utilise `getIntPAFDETAIL()`, dont le type de retour est `Integer` dans `TSuggestionOrderDetails.java:118`.
+
+Un prix absent entraîne donc de nouveau une erreur de déballage automatique, conformément au comportement d’origine.
+
+La valorisation silencieuse d’un prix absent à zéro a disparu.
+
+`QuantiteSuggestionCommandeCoherenceTest.java:42-49,59,75-80` a été adapté en conséquence. Il vérifie désormais des prix primitifs, dont zéro.
+
+Le traitement métier d’un prix absent pourra faire l’objet d’un sujet séparé.
+
+## 11. Appréciation du 56/56
+
+Le passage annoncé de 37/56 à 56/56 apporte une preuve de régression intéressante, notamment pour :
+
+- le refus des décimales sur Entrée ;
+- l’absence de suppression accidentelle ;
+- l’enregistrement par Tab d’un entier positif ;
+- l’unicité de cet envoi ;
+- le rapprochement grille, base et montants.
+
+Les résultats attendus du rapprochement final sont arithmétiquement corrects :
+
+- Achat : `800 + 1 400 + 450 = 2 650`.
+- Vente : `1 200 + 1 750 + 660 = 3 610`.
+
+Les deux défauts E2 identifiés restent compatibles avec un résultat de 56/56, leurs scénarios étant absents du test.
+
+## Conclusion
+
+Je retiendrais **deux corrections prioritaires avant de considérer E2 comme terminé** :
+
+1. **Garantir le nettoyage de `_qteParEntree` en cas d’annulation de l’édition.**
+2. **Valider le texte brut également pour Tab et clic ailleurs, avant arrondi par Ext JS.**
+
+Je compléterais ensuite la couverture par le retrait à zéro avec annulation, la clôture de dernière ligne et les modifications rapides de plusieurs colonnes.
+
+E3, E4 et S4 peuvent être conservés dans leur principe. Je n’ai identifié aucune régression directe de la navigation nominale ni de double envoi provoqué par la succession normale Entrée puis `edit`.
+
+**Lecture seule respectée. Aucun fichier modifié. Aucun test exécuté.**
+tokens used
+25 036
+# Seconde contre-vérification — quantité dans la suggestion de commande
+
+**Verdict : E3 et S4 sont corrigés pour les cas visés. E4 est nettement amélioré. E2 présente encore deux défauts, dont un directement lié au drapeau `_qteParEntree`.**
+
+J’ai relu `git diff fe5496516..HEAD`, le premier retour dans `docs/notices/codex-qte-vide-1612/codex.log` et les sources Ext JS embarquées dans le dépôt.
+
+Aucune modification, aucun test lancé, aucun accès à une base ni à `D:\CONF`. Le résultat **56/56** est celui que vous communiquez.
+
+## 1. Synthèse
+
+| Point | Conclusion | Niveau de preuve | Gravité résiduelle |
+|---|---|---|---|
+| E2 — Tab avec entier positif | Correct dans le parcours nominal | Code + E2E G | Faible |
+| E2 — Drapeau persistant après refus | Défaut confirmé | Prouvé par le code | Élevée |
+| E2 — Décimale arrondie sur Tab | Défaut confirmé | Prouvé par le code | Élevée |
+| E3 — Entrée avec décimale | Corrigé | Code + E2E F1/F2 | Faible |
+| E4 — Réouverture différée | Protections pertinentes, risque résiduel de focus | Code + hypothèse | Faible |
+| S4 — Prix d’achat absent | Comportement d’origine rétabli | Prouvé par le code | Inchangée |
+| Entrée puis `edit` | Pas de double envoi dans le parcours nominal | Code + E2E C | Faible |
+| Entrée 0 | Retrait conservé, réserve sur l’annulation | Code | Moyenne |
+| Navigation et clôture | Logique conservée | Code, couverture E2E partielle | Faible |
+| Autres colonnes éditables | Traitement direct conservé | Code, réserve sur les requêtes concurrentes | Moyenne |
+
+Dans la suite, **Manager.js** désigne `src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js`.
+
+## 2. E2 — Le drapeau peut effectivement rester posé
+
+**Défaut prouvé par lecture du code — gravité élevée.**
+
+### Origine
+
+- `Manager.js:441-445` — pose du drapeau.
+- `Manager.js:661-662` — lecture et suppression du drapeau uniquement dans `edit`.
+- `ext/src/Editor.js:295-314` — fermeture différée de 10 ms.
+- `ext/src/Editor.js:393-398` — annulation lorsque le champ est invalide.
+- `ext/src/grid/plugin/CellEditing.js:514-564` — distinction entre validation et annulation.
+
+Le point déterminant est dans Ext JS :
+
+```javascript
+if (!field.isValid()) {
+    if (me.revertInvalid !== false) {
+        me.cancelEdit(remainVisible);
+    }
+    return;
+}
+```
+
+Une quantité vide, avec `allowBlank: false`, provoque une annulation. Dans ce chemin, l’événement `edit` n’est pas émis.
+
+Le drapeau reste donc sur le record.
+
+### Scénario reproductible
+
+Quantité initiale en base et dans la grille : **2**.
+
+| Étape | État |
+|---|---|
+| Effacer la quantité puis Entrée | `_qteParEntree = 'refus'` |
+| Ext JS annule la saisie invalide | Aucun `edit`, drapeau conservé |
+| Réouverture après 30 ms | Même record, drapeau toujours présent |
+| Saisir 8 puis Tab | `edit` récupère `'refus'` |
+| `Manager.js:665-669` | Retour à 2, aucun POST |
+
+**Une saisie valide est donc ignorée après un refus.**
+
+Cela explique aussi pourquoi le test actuel peut réussir malgré ce défaut :
+
+- A et B refusent une quantité vide sur L1.
+- C utilise de nouveau Entrée sur L1, ce qui écrase le drapeau précédent.
+- G teste Tab sur L1 après les refus effectués sur L3.
+
+Le cas décisif, refus puis Tab sur **le même record**, manque.
+
+### Test à ajouter — H1
+
+```text
+L1 = 2
+Effacer → Entrée
+Attendre la réouverture
+Saisir 8 → Tab
+
+Attendu :
+- exactement un POST avec qte = 8
+- grille = 8
+- base = 8
+- montant = 800
+- aucun drapeau résiduel
+```
+
+Ajouter H2 avec une quantité négative suivie d’une correction par clic ailleurs.
+
+### Correction proposée
+
+Nettoyer également `_qteParEntree` dans le chemin `canceledit`, en vérifiant la colonne et le record concernés.
+
+Pour une solution plus robuste, rattacher cet état à la session d’édition de la cellule, avec nettoyage à chaque fin d’édition, y compris l’annulation.
+
+## 3. E2 — Une décimale peut encore être enregistrée avec Tab
+
+**Défaut prouvé par lecture du code — gravité élevée.**
+
+### Origine
+
+- `Manager.js:414-422` — `numberfield` sans précision particulière.
+- `Manager.js:663-673` — validation de `e.value`.
+- `ext/src/form/field/Number.js:159` — précision par défaut de deux décimales.
+- `ext/src/form/field/Number.js:283-284,389-400` — conversion et arrondi.
+- `ext/locale/ext-lang-fr.js:167` — précision également fixée à deux décimales.
+
+Le nouveau contrôle est correct pour une valeur numérique qui conserve sa fraction :
+
+```javascript
+Math.floor(v) === v
+```
+
+Cependant, `e.value` est déjà passé par la conversion du `numberfield`.
+
+| Texte saisi | Valeur après conversion | Résultat avec Tab |
+|---|---:|---|
+| `1,5` | 1,5 | Refus |
+| `0,001` | 0 | Refus, aucune suppression |
+| `1,001` | 1 | **Acceptation possible** |
+| `7,999` | 8 | **Acceptation possible** |
+| `8,001` | 8 | **Acceptation possible** |
+
+L’envoi intervient si l’entier obtenu diffère de la valeur d’origine.
+
+La règle « toute décimale hors Entrée est refusée » reste donc incomplète.
+
+### Test à ajouter — H3
+
+Sur une ligne initialement à 2, tester successivement `1,001`, `7,999`, `8,001`, avec Tab puis avec clic ailleurs.
+
+Attendre systématiquement :
+
+- aucun POST ;
+- aucun DELETE ;
+- grille revenue à 2 ;
+- quantité, montant et date en base inchangés.
+
+### Correction proposée
+
+Appliquer la même validation du texte brut à tous les modes de sortie de la cellule, avant que le `numberfield` ne normalise la valeur.
+
+Attention également à `Number.js:403-409`, où `beforeBlur` peut reformater la saisie. Lire simplement le texte dans `edit` risque d’être trop tardif.
+
+## 4. E3 — Entrée valide, vide, négative ou décimale
+
+**Correction juste pour les cas examinés.**
+
+`Manager.js:441-477` :
+
+```javascript
+var brut = String(field.getRawValue() || '').trim();
+var value = /^\d+$/.test(brut) ? parseInt(brut, 10) : null;
+```
+
+La validation intervient avant la décision de retirer la ligne.
+
+| Saisie | Comportement |
+|---|---|
+| Vide | Refus |
+| `-2` | Refus |
+| `0,001` | Refus |
+| `1,5` | Refus |
+| `1.5` | Refus |
+| `0` | Retrait |
+| `000` | Retrait |
+| `004` | Envoi de 4 |
+
+Les scénarios F1 et F2 de `test-suggestion-quantite-vide-1612.js:152-159` vérifient utilement les deux anciennes régressions.
+
+**Réserve hors périmètre** : la représentation numérique des très grandes quantités et le débordement des montants restent à traiter séparément, conformément à votre exclusion de S5.
+
+## 5. Double envoi Entrée puis `edit`
+
+**Pas de double envoi démontré dans le parcours nominal.**
+
+L’ordre observé dans les sources est cohérent :
+
+1. `Manager.js:445` pose `'envoi'`.
+2. `Manager.js:477` appelle `updateQty`.
+3. `Editor.js:305-314` diffère `completeEdit` de 10 ms.
+4. `CellEditing.js:527-541` prépare la valeur puis émet `edit`.
+5. `Manager.js:661-672` consomme le drapeau et évite le second appel.
+
+Le scénario C, `test-suggestion-quantite-vide-1612.js:134-139`, contrôle explicitement l’envoi unique.
+
+### Risque distinct — deux pressions rapides sur Entrée
+
+**Supposé — gravité moyenne.**
+
+`Manager.js:423-477` ne comporte aucun verrou empêchant un deuxième événement Entrée de rappeler `updateQty` avant la fermeture effective de l’éditeur.
+
+Le drapeau protège contre `edit`, mais ne bloque pas une nouvelle Entrée.
+
+**Test H4** : provoquer deux événements Entrée rapprochés, avec réponse HTTP artificiellement retardée. Vérifier un seul POST, une seule progression et, en dernière ligne, une seule clôture.
+
+## 6. Entrée 0 — Retrait de la ligne
+
+**Chemin de retrait conservé.**
+
+- `Manager.js:472-474` appelle `onRemoveClick`.
+- `Manager.js:1325-1366` traite le dernier article avec confirmation.
+- `Manager.js:1367-1387` traite le retrait ordinaire avec rechargement.
+
+Avec le drapeau `'envoi'`, l’événement `edit` ne déclenche pas de POST de quantité à zéro.
+
+### Réserve — annulation du retrait du dernier article
+
+**Risque établi dans le code, manifestation à confirmer — gravité moyenne, préexistant.**
+
+`CellEditing.js:534-535` peut inscrire 0 dans le record avant que l’utilisateur n’ait confirmé le retrait.
+
+`Manager.js:665` accepte ce zéro lorsque le drapeau vaut `'envoi'`.
+
+Or, dans `Manager.js:1337-1366`, aucun rétablissement explicite de la quantité initiale n’apparaît en cas de refus de confirmation.
+
+La grille pourrait donc conserver 0 alors que la ligne existe toujours en base avec son ancienne quantité.
+
+### Tests à ajouter
+
+| Test | Action | Attendu |
+|---|---|---|
+| H5 | 0 + Entrée sur ligne ordinaire | Un DELETE, aucun POST de quantité, ligne retirée |
+| H6 | 0 + Entrée sur dernier article, confirmer | Un DELETE, fermeture normale |
+| H7 | 0 + Entrée sur dernier article, annuler | Aucun DELETE, quantité initiale restaurée |
+| H8 | 0 + Tab | Aucun DELETE ni POST, quantité initiale restaurée |
+
+**Attention à la couverture actuelle** : `test-suggestion-quantite-vide-1612.js:197-198` teste directement le POST serveur avec `qte: 0`. Ce test ne traverse pas le mécanisme de retrait de l’interface.
+
+## 7. Navigation et clôture en fin de liste
+
+**Logique nominale conservée par le diff.**
+
+`Manager.js:805-846` :
+
+| Action | Comportement après succès |
+|---|---|
+| Entrée sur ligne intermédiaire | `focusCell` sur la suivante |
+| Entrée sur dernière ligne de page intermédiaire | `pagingToolbar.moveNext()` |
+| Entrée sur dernière ligne de dernière page | `cloturerPuisProposerCsv()` |
+| Tab ou clic ailleurs | Actualisation des montants, sans navigation explicite |
+
+Le quatrième paramètre `sansNavigation` reste indéfini pour les appels historiques. Le chemin Entrée continue donc à emprunter la logique précédente.
+
+Les scénarios C et D couvrent la progression entre lignes. Ils ne couvrent pas le changement de page ni la clôture.
+
+### Tests à ajouter
+
+- **H9** — Entrée sur dernière ligne d’une page intermédiaire : une mise à jour, changement de page, aucune clôture.
+- **H10** — Entrée sur dernière ligne de dernière page : une mise à jour puis une seule requête `/cloturer`, proposition CSV.
+- **H11** — Tab sur dernière ligne : quantité enregistrée, aucune clôture.
+- **H12** — Entrée invalide sur dernière ligne : aucun changement de page, aucune clôture.
+
+## 8. E4 — Réouverture différée
+
+**Correction pertinente.**
+
+`Manager.js:453-468` vérifie désormais :
+
+- la grille non détruite ;
+- la présence de la colonne ;
+- la présence du record dans le store ;
+- l’absence d’un autre éditeur actif ;
+- l’identité du record après `startEdit`.
+
+`CellEditing.js:287-372` confirme que le démarrage de l’éditeur passe par `showEditor` dans ce chemin.
+
+La suppression ou le rechargement du record pendant les 30 ms est donc convenablement pris en compte.
+
+### Risque résiduel
+
+**Supposé — gravité faible.**
+
+Si l’utilisateur clique dans le champ Article ou un autre champ extérieur pendant l’attente, `plugin.activeEditor` peut être vide. La réouverture peut reprendre le focus.
+
+De plus, la vérification finale porte sur `context.record`, sans vérifier explicitement `context.column`.
+
+**Tests H13 à H15** : après une Entrée refusée, provoquer avant la réouverture :
+
+- un rechargement du store ;
+- l’édition d’une autre cellule ;
+- un clic dans le champ Article.
+
+Vérifier que la nouvelle cible conserve sa valeur et son focus.
+
+## 9. Autres colonnes éditables
+
+**Aucune régression directe identifiée dans leurs branchements.**
+
+`Manager.js:677-706` conserve les traitements de :
+
+- `int_SEUIL` ;
+- `lg_FAMILLE_PRIX_VENTE` ;
+- `int_PAF_SUGG`.
+
+Le nouveau traitement retourne uniquement pour `int_NUMBER`.
+
+### Réserve — modifications simultanées d’un même record
+
+**Risque supposé — gravité moyenne.**
+
+Les appels suivants concernent le record entier :
+
+- `Manager.js:668` — `commit()` après refus ;
+- `Manager.js:700` — `commit()` après modification d’une autre colonne ;
+- `Manager.js:818` — `commit()` après succès de la quantité ;
+- `Manager.js:843` — `reject()` après échec de la quantité.
+
+Avec Tab, l’utilisateur peut désormais modifier rapidement une autre colonne pendant que la requête de quantité reste en attente.
+
+Une réponse tardive pourrait valider ou annuler localement des modifications appartenant à une autre requête.
+
+**Test H16** : ralentir la mise à jour de quantité, modifier immédiatement le prix d’achat du même record, puis inverser l’ordre des réponses et simuler un échec de l’une des deux requêtes. Comparer chaque champ de la grille avec la base.
+
+## 10. S4 — Calcul du montant d’achat
+
+**Correction confirmée.**
+
+`SuggestionImpl.java:1638-1640` :
+
+```java
+public static int montantAchatLigne(int qte, int prixAchat) {
+    return qte * prixAchat;
+}
+```
+
+L’appel `SuggestionImpl.java:1652-1653` utilise `getIntPAFDETAIL()`, dont le type de retour est `Integer` dans `TSuggestionOrderDetails.java:118`.
+
+Un prix absent entraîne donc de nouveau une erreur de déballage automatique, conformément au comportement d’origine.
+
+La valorisation silencieuse d’un prix absent à zéro a disparu.
+
+`QuantiteSuggestionCommandeCoherenceTest.java:42-49,59,75-80` a été adapté en conséquence. Il vérifie désormais des prix primitifs, dont zéro.
+
+Le traitement métier d’un prix absent pourra faire l’objet d’un sujet séparé.
+
+## 11. Appréciation du 56/56
+
+Le passage annoncé de 37/56 à 56/56 apporte une preuve de régression intéressante, notamment pour :
+
+- le refus des décimales sur Entrée ;
+- l’absence de suppression accidentelle ;
+- l’enregistrement par Tab d’un entier positif ;
+- l’unicité de cet envoi ;
+- le rapprochement grille, base et montants.
+
+Les résultats attendus du rapprochement final sont arithmétiquement corrects :
+
+- Achat : `800 + 1 400 + 450 = 2 650`.
+- Vente : `1 200 + 1 750 + 660 = 3 610`.
+
+Les deux défauts E2 identifiés restent compatibles avec un résultat de 56/56, leurs scénarios étant absents du test.
+
+## Conclusion
+
+Je retiendrais **deux corrections prioritaires avant de considérer E2 comme terminé** :
+
+1. **Garantir le nettoyage de `_qteParEntree` en cas d’annulation de l’édition.**
+2. **Valider le texte brut également pour Tab et clic ailleurs, avant arrondi par Ext JS.**
+
+Je compléterais ensuite la couverture par le retrait à zéro avec annulation, la clôture de dernière ligne et les modifications rapides de plusieurs colonnes.
+
+E3, E4 et S4 peuvent être conservés dans leur principe. Je n’ai identifié aucune régression directe de la navigation nominale ni de double envoi provoqué par la succession normale Entrée puis `edit`.
+
+**Lecture seule respectée. Aucun fichier modifié. Aucun test exécuté.**

@@ -420,6 +420,11 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         minText: 'La quantité ne peut pas être négative',
                                         enableKeyEvents: true,
                                         listeners: {
+                                            /* texte tape, lu avant que le champ ne l'arrondisse (1,001 -> 1) a sa
+                                               fermeture par Tab ou clic ailleurs */
+                                            keyup: function (field) {
+                                                Me_Window._brutQte = field.getRawValue();
+                                            },
                                             specialkey: function (field, e) {
                                                 if (e.getKey() === e.ENTER) {
                                                     e.stopEvent();
@@ -649,6 +654,20 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
 
         Me_Window.garderCurseurHorsGrille(Ext.getCmp('gridpanelSuggestionID'));
 
+        const grilleQte = Ext.getCmp('gridpanelSuggestionID');
+        grilleQte.on('beforeedit', function (editor, e) {
+            if (e.field === 'int_NUMBER') {
+                Me_Window._brutQte = undefined;
+            }
+        });
+        /* saisie refusee et annulee par la grille (champ vide) : l'evenement 'edit' ne vient pas, le drapeau d'Entree
+           ne doit pas rester sur la ligne (seconde relecture de Codex, 16/12) */
+        grilleQte.on('canceledit', function (editor, e) {
+            if (e.field === 'int_NUMBER' && e.record) {
+                delete e.record._qteParEntree;
+            }
+        });
+
         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
             const OGrid = Ext.getCmp('gridpanelSuggestionID');
             let datas;
@@ -662,7 +681,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 delete e.record._qteParEntree;
                 const v = e.value;
                 const entier = typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
-                if (parEntree === 'refus' || !entier || (!parEntree && v === 0)) {
+                const brut = Me_Window._brutQte;
+                Me_Window._brutQte = undefined;
+                const texteEntier = brut === undefined || /^\d+$/.test(String(brut).trim());
+                if (parEntree === 'refus' || !entier || !texteEntier || (!parEntree && v === 0)) {
                     /* refusee, ou 0 hors Entree (retrait de ligne reserve a Entree) : la grille revient a la base */
                     e.record.set('int_NUMBER', e.originalValue);
                     e.record.commit();

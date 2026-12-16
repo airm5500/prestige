@@ -38,7 +38,7 @@ const G = q("SELECT g.lg_GROSSISTE_ID FROM t_grossiste g WHERE g.str_STATUT = 'e
 const [P1, P2, P3] = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
   + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND IFNULL(f.bool_DECONDITIONNE, 0) = 0"
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
-  + " ORDER BY f.lg_FAMILLE_ID LIMIT 3 OFFSET 70").split(/\r?\n/).filter(Boolean);
+  + " AND f.str_NAME REGEXP '^[A-Z]' ORDER BY f.str_NAME, f.lg_FAMILLE_ID LIMIT 3 OFFSET 70").split(/\r?\n/).filter(Boolean);
 
 /* etat d'une ligne en base : quantite, montant, date de mise a jour */
 const ligne = (l) => {
@@ -119,6 +119,8 @@ function retirer() {
     };
     const photo = async (l) => ({ envois: envois.length, ligne: ligne(l), ecran: await ecran() });
 
+    const ordre = await p.evaluate(() => { const o = []; Ext.getCmp('gridpanelSuggestionID').getStore().each((r) => { o.push(r.get('lg_SUGGESTION_ORDER_DETAILS_ID')); }); return o.join(','); });
+    ok('Précondition : la grille montre les lignes dans l\'ordre L1, L2, L3 (tri par nom)', ordre === [M + 'L1', M + 'L2', M + 'L3'].join(','), ordre);
     const e0 = await ecran();
     ok('Ouverture : la quantité de la 1re ligne est en édition', e0.edition && e0.ligne === 0 && e0.champ === 'int_NUMBER', JSON.stringify(e0));
     const [a0, v0] = sommes();
@@ -173,13 +175,43 @@ function retirer() {
       JSON.stringify({ base: l1, grille: e.grille, envois: envois.slice(nEnvois) }));
     ok('G. Un seul envoi pour ce Tab', envois.length === nEnvois + 1, JSON.stringify(envois.slice(nEnvois)));
 
+    /* H1 (seconde relecture de Codex) : refus sur la 1re ligne (quantite effacee, Entree), puis 9 et Tab sur la meme
+       ligne. Le refus ne doit pas faire ignorer la saisie suivante. */
+    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+    await p.waitForTimeout(1000);
+    await vider(); await entree(false);
+    const nH1 = envois.length;
+    await taper(9);
+    const attH1 = p.waitForResponse((x) => /update-qte-cmde/.test(x.url()), { timeout: 8000 }).catch(() => null);
+    await p.keyboard.press('Tab');
+    await attH1;
+    await p.waitForTimeout(1800);
+    e = await ecran(); l1 = ligne('L1');
+    ok('H1. Refus puis 9 et Tab sur la même ligne : 9 enregistré (900), grille = base, un seul envoi',
+      l1.n === 9 && l1.prix === 900 && e.grille[M + 'L1'] === 9 && envois.length === nH1 + 1, JSON.stringify({ base: l1, grille: e.grille, envois: envois.slice(nH1) }));
+
+    /* H3 (seconde relecture de Codex) : decimale arrondie a un entier par le champ (7,999 -> 8), puis Tab : refusee */
+    for (const d of ['7,999', '1,001']) {
+      await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+      await p.waitForTimeout(1000);
+      const nH3 = envois.length; const avantH3 = ligne('L1');
+      await taper(d);
+      await p.keyboard.press('Tab');
+      await p.waitForTimeout(2000);
+      e = await ecran(); const apresH3 = ligne('L1');
+      ok(`H3. « ${d} » puis Tab : rien envoyé ni supprimé, grille et base gardent 9`,
+        envois.length === nH3 && suppressions.length === 0 && e.grille[M + 'L1'] === 9 && apresH3.n === 9 && apresH3.dt === avantH3.dt,
+        JSON.stringify({ envois: envois.slice(nH3), grille: e.grille, base: apresH3 }));
+      await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+    }
+
     /* rapprochement final : grille, base, montants */
     e = await ecran();
     const [a1, v1] = sommes();
     const l3 = ligne('L3');
     ok('Rapprochement : grille = base, ligne par ligne', e.grille[M + 'L1'] === ligne('L1').n && e.grille[M + 'L2'] === l2.n && e.grille[M + 'L3'] === l3.n, JSON.stringify({ grille: e.grille }));
-    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 8 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
-    ok('Rapprochement : montants affichés = sommes en base (achat 2 650, vente 3 610)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 800 + 1400 + 450 && v1 === 8 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
+    ok('Rapprochement : montant = quantité x prix d\'achat, ligne par ligne', ligne('L1').prix === 9 * PAF.L1 && l2.prix === 7 * PAF.L2 && l3.prix === 3 * PAF.L3, JSON.stringify([ligne('L1'), l2, l3]));
+    ok('Rapprochement : montants affichés = sommes en base (achat 2 750, vente 3 760)', montant(e.achat) === a1 && montant(e.vente) === v1 && a1 === 900 + 1400 + 450 && v1 === 9 * 150 + 7 * 250 + 3 * 220, JSON.stringify({ ecran: [e.achat, e.vente], base: [a1, v1] }));
 
     /* serveur : garde pour tout autre appelant (l'ecran n'envoie plus de quantite vide) */
     const appel = async (corps) => {
@@ -200,7 +232,7 @@ function retirer() {
     /* bilan : seules les lignes touchees ont change */
     const attendu = avant.split(';').map((x) => {
       const c = x.split(':');
-      if (c[0] === M + 'L1') { c[2] = '8'; c[3] = '800'; }
+      if (c[0] === M + 'L1') { c[2] = '9'; c[3] = '900'; }
       if (c[0] === M + 'L2') { c[2] = '7'; c[3] = '1400'; }
       if (c[0] === M + 'L3') { c[2] = '0'; c[3] = '0'; }
       return c.join(':');
