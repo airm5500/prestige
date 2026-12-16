@@ -85,7 +85,8 @@ public class GardeMachine {
 
     @Schedule(hour = "*", minute = "*", persistent = false)
     public void minute() {
-        if (!enCours.compareAndSet(false, true)) {
+        /* hors de Payara (tests), le journal irait dans le dossier courant : aucune mesure */
+        if (System.getProperty("com.sun.aas.instanceRoot") == null || !enCours.compareAndSet(false, true)) {
             return;
         }
         try {

@@ -70,7 +70,7 @@ class MinuteursApresCoupureTest {
             SupportPurgeScheduler.class, SupportResourceMonitor.class, SupportWatchdog.class,
             ValorisationPdfScheduler.class, VenteAttenteExpiration.class, MinuteurVeilleHorloge.class,
             MinuteurVeilleVentesSaisie.class, MinuteurExpirationPaiementsMobile.class, MinuteurCalendrier.class,
-            MinuteurSurveillanceJobs.class);
+            MinuteurSurveillanceJobs.class, GardeMachine.class);
 
     /**
      * Services qui ecrivent par leur EntityManager pendant le battement : plus de @Schedule chez eux (le conteneur leur
