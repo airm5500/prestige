@@ -1,9 +1,7 @@
 -- Avancement d'un inventaire (lecture seule : aucune donnée n'est modifiée).
--- Changer l'identifiant ci-dessous pour un autre inventaire, puis exécuter tout le script.
+-- Pour un autre inventaire : changer l'identifiant aux deux lignes marquées « <<< ».
 -- Produit compté = quantité enregistrée au moins une fois (dt_UPDATED renseignée).
 -- Valable tant que l'inventaire est en cours : la clôture ou la suppression date toutes les lignes.
-
-SET @inventaire = '16121520351837811647';
 
 -- 1. Résumé
 SELECT i.lg_INVENTAIRE_ID                                        AS `Inventaire`,
@@ -22,7 +20,7 @@ FROM t_inventaire i
 LEFT JOIN t_inventaire_famille f
        ON f.lg_INVENTAIRE_ID = i.lg_INVENTAIRE_ID
       AND f.bool_INVENTAIRE = 1
-WHERE i.lg_INVENTAIRE_ID = @inventaire
+WHERE i.lg_INVENTAIRE_ID = '16121520351837811647'   -- <<< identifiant de l'inventaire
 GROUP BY i.lg_INVENTAIRE_ID, i.str_NAME, i.str_STATUT;
 
 -- 2. Liste des produits restant à compter
@@ -33,7 +31,7 @@ SELECT p.int_CIP         AS `CIP`,
 FROM t_inventaire_famille f
 JOIN t_famille p ON p.lg_FAMILLE_ID = f.lg_FAMILLE_ID
 LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = p.lg_ZONE_GEO_ID
-WHERE f.lg_INVENTAIRE_ID = @inventaire
+WHERE f.lg_INVENTAIRE_ID = '16121520351837811647'   -- <<< identifiant de l'inventaire
   AND f.bool_INVENTAIRE = 1
   AND f.dt_UPDATED IS NULL
 ORDER BY z.str_LIBELLEE, p.str_NAME;
