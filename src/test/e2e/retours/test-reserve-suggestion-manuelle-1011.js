@@ -156,6 +156,8 @@ const SUPPRIMEE = `SUPPRIMEE|${MOTIF_FIXE}|${MOI}|cloture`;
     await p.click('#' + bouton);
     await p.waitForTimeout(700);
     const conf = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#btnSupprimerSelection').getText());
+    /* le bilan de la suppression precedente (E2E-SM-2) ne doit pas etre pris pour celui-ci : on attend le nouveau */
+    await p.evaluate(() => { Ext.getCmp('reservemanagerID').down('#ongletSuggestions').dernierBilanSuppression = null; });
     await p.click('#' + bouton);
     await p.waitForFunction(() => Ext.getCmp('reservemanagerID').down('#ongletSuggestions').dernierBilanSuppression, null, { timeout: 20000 });
     await p.waitForFunction(() => !Ext.getCmp('reservemanagerID').down('#ongletSuggestions').getStore().isLoading(), null, { timeout: 20000 });

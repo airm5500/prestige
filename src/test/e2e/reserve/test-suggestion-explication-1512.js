@@ -322,17 +322,14 @@ function attendu(c) {
           coupeH: corps.scrollWidth > corps.clientWidth + 1, defile: corps.scrollHeight > corps.clientHeight + 1, peutDefiler: /auto|scroll/.test(getComputedStyle(corps).overflowY) }; });
       ok(`[${w}x${h}] 9. Bulle du détail : entière dans l'écran, rien de coupé en largeur, défilement vertical s'il le faut`, !!m && m.g >= 0 && m.d <= m.vw && m.h >= 0 && m.b <= m.vh && !m.coupeH && (!m.defile || m.peutDefiler), JSON.stringify(m));
       await fermerBulle();
-      const col = await p.evaluate((g) => { const gr = Ext.getCmp(g), v = gr.getView().getEl().dom; return { hScroll: v.scrollWidth > v.clientWidth + 1 }; }, grilleT);
+      const col = await p.evaluate((g) => { const gr = Ext.getCmp(g), v = gr.getView().getEl().dom; return { hScroll: v.scrollWidth > v.clientWidth + 1, contenu: v.scrollWidth, visible: v.clientWidth, fenetre: gr.up('window').getWidth(),
+        colonnes: gr.headerCt.getGridColumns().filter((c) => !c.isHidden()).map((c) => (c.text || '').slice(0, 8) + ':' + c.getWidth()).join(' ') }; }, grilleT);
       ok(`[${w}x${h}] 8-9. Fenêtre de traitement : pas de défilement horizontal ajouté par le bouton « i »`, !col.hScroll, JSON.stringify(col));
     }
     await p.setViewportSize({ width: 1366, height: 768 });
     /* ergonomie de l'ecran complet : fenetre de traitement avec le bouton « i » et le declencheur, aux trois tailles */
     const fenT = await p.evaluate((g) => Ext.getCmp(g).up('window').getId(), grilleT);
-    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: '#' + fenT, grille: '#' + grilleT, libelle: '8-9. Fenêtre de traitement de la suggestion', boutonsRequis: true,
-      /* defauts preexistants (integration be0de489d), hors des colonnes touchees ici (Designation, Declencheur, Etat,
-         Motif) : listes a part, sans echec ; les boutons du bas restent atteints */
-      connus: [{ re: 'titre de colonne coupe « (Stock rayon / réserve|Proposee|Qte retenue|Deplacee) »', pourquoi: 'préexistant : largeur fixe des colonnes, non modifiée' },
-        { re: '^(window « Traitement de la suggestion »|grid) : coupee', tailles: ['1280x600'], pourquoi: 'préexistant : fenêtre de 620 px de haut, boutons du bas atteints par défilement' }] });
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: '#' + fenT, grille: '#' + grilleT, libelle: '8-9. Fenêtre de traitement de la suggestion', boutonsRequis: true });
 
     /* contre-verification : historique d'une suggestion d'un autre emplacement refuse (comme son detail) */
     /* emplacement d'essai (marque ZZE2E, inactif), copie de la structure du principal, retire a la fin */
@@ -365,6 +362,58 @@ function attendu(c) {
     ok('8. Réserve réalimentée puis « Réessayer » : P2 traitée, plus de « Rien à envoyer » en base ni à l\'écran', p2 === 'TRAITEE|-|4|' && !/Rien à envoyer/.test(vueP2), p2 + ' / ' + vueP2);
     ok('8. Après « Réessayer » : stock P2 rayon 10 / réserve 0, P1 et P3 toujours sans objet', stock(1) === '10/0'
       && q(`SELECT GROUP_CONCAT(IFNULL(str_CODE_ECHEC, '-') ORDER BY lg_SUGGESTION_RESERVE_DETAIL_ID) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN ('${SID}-D0', '${SID}-D2')`) === 'RIEN_A_ENVOYER,RIEN_A_ENVOYER', stock(1));
+    /* toutes les tentatives de traitement : gardees en base, montrees dans l'historique, ligne par ligne */
+    const tentatives = (i) => q(`SELECT CONCAT_WS('|', t.str_ETAT, IFNULL(t.str_CODE_ECHEC, '-'), u.str_LOGIN, t.int_QTE_DEPLACEE) FROM t_suggestion_reserve_tentative t LEFT JOIN t_user u ON u.lg_USER_ID = t.lg_USER_ID`
+      + ` WHERE t.lg_SUGGESTION_RESERVE_DETAIL_ID = '${SID}-D${i}' ORDER BY t.dt_CREATED, t.lg_TENTATIVE_ID`).split('\n').filter(Boolean);
+    const tP2 = tentatives(1), tP4 = tentatives(3);
+    ok('9. Tentatives gardées en base : P2 sans objet puis traitée, P4 deux échecs, par l\'opérateur', tP2.join(' ; ') === `ECHEC|RIEN_A_ENVOYER|${U1[1]}|0 ; TRAITEE|-|${U1[1]}|4`
+      && tP4.join(' ; ') === `ECHEC|STOCK_RESERVE_INSUFFISANT|${U1[1]}|0 ; ECHEC|STOCK_RESERVE_INSUFFISANT|${U1[1]}|0`, tP2.join(' ; ') + ' // ' + tP4.join(' ; '));
+    const hP2 = await lireHisto(1), hP4 = await lireHisto(3);
+    const trait = (h) => (h ? h.lignes : []).filter((l) => /^Traitement de la suggestion/.test(l[1]));
+    ok('9. Historique P2 : la tentative sans objet ET le traitement réussi, chacun avec son opérateur', trait(hP2).length === 2 && /sans objet/.test(trait(hP2)[0][1]) && trait(hP2)[0][2] === U1[1]
+      && /4 boîtes de la réserve vers le rayon/.test(trait(hP2)[1][1]), JSON.stringify(trait(hP2)));
+    ok('9. Historique P4 : les deux échecs, autant de lignes que de tentatives en base', trait(hP4).length === tP4.length && trait(hP4).every((l) => /échec/.test(l[1]) && l[2] === U1[1]), JSON.stringify(trait(hP4)));
+
+    /* volume borne : 2 100 ventes d'essai sur P5 : l'historique ne charge que les plus recentes et le dit */
+    exec(`INSERT INTO HMvtProduit (uuid, checked, createdAt, mvtdate, pkey, prixAchat, prixUn, qteDebut, qteFinale, qteMvt, valeurTva, lg_EMPLACEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, typeMvt, ug)`
+      + ` SELECT CONCAT('ZZE2E-P8-V', n, '-${SUF}'), 1, ${t(31)} + INTERVAL n SECOND, DATE(${t(31)}), CONCAT('ZZE2E-P8-V', n, '-${SUF}'), 100, 200, 3, 3, 0, 0, '1', '${P[4]}', '${U1[0]}', '02', 0`
+      + ` FROM (SELECT a.d + 10 * b.d + 100 * c.d + 1000 * e.d AS n FROM (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,`
+      + ` (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,`
+      + ` (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) c,`
+      + ` (SELECT 0 d UNION SELECT 1 UNION SELECT 2) e) x WHERE n < 2100`);
+    const debutP5 = q(`SELECT MAX(dt_CREATED) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND dt_CREATED < ${t(60)}`);
+    const nbRayon = +q(`SELECT COUNT(*) FROM HMvtProduit WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND createdAt >= '${debutP5}'`);
+    const nbRes = +q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND dt_CREATED >= '${debutP5}'`);
+    /* regle : les 2000 plus recents du rayon ; coupure commune a la date du plus ancien affiche (tout ce qui est a
+       cette date ou avant, rayon et reserve, est compte comme non affiche) */
+    const coupure = q(`SELECT createdAt FROM HMvtProduit WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND createdAt >= '${debutP5}' ORDER BY createdAt DESC, uuid DESC LIMIT 1 OFFSET 1999`);
+    const attenduMasques = nbRayon <= 2000 ? 0 : +q(`SELECT (SELECT COUNT(*) FROM HMvtProduit WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND createdAt >= '${debutP5}' AND createdAt <= '${coupure}')`
+      + ` + (SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = '${P[4]}' AND lg_EMPLACEMENT_ID = '1' AND dt_CREATED >= '${debutP5}' AND dt_CREATED <= '${coupure}')`);
+    const vol = await p.evaluate(async (id) => { const t0 = performance.now(); const r = await fetch('../api/v1/suggestion-reserve/ligne/' + encodeURIComponent(id) + '/historique', { credentials: 'same-origin' });
+      const txt = await r.text(); return { ms: Math.round(performance.now() - t0), taille: txt.length, js: JSON.parse(txt) }; }, SID + '-D4');
+    const prem = vol.js.lignes && vol.js.lignes[0];
+    ok(`9. Volume borné : ${nbRayon} mouvements du rayon, ${attenduMasques} plus anciens (coupure commune rayon et réserve) non affichés et signalés en tête`, attenduMasques > 0 && vol.js.masques === attenduMasques && prem && prem.sorte === 'MASQUES'
+      && prem.quoi.includes(attenduMasques + ' mouvement(s) plus ancien(s) non affiché(s)'), JSON.stringify({ masques: vol.js.masques, prem, nbRayon, nbRes }));
+    ok('9. Volume borné : réponse en moins de 3 s et de taille raisonnable', vol.ms < 3000 && vol.taille < 200000, JSON.stringify({ ms: vol.ms, taille: vol.taille }));
+    const hP5 = await lireHisto(4);
+    ok('9. Volume borné, à l\'écran : la première ligne dit que des mouvements plus anciens ne sont pas affichés, la dernière reste le traitement', !!hP5 && /non affiché/.test(hP5.lignes[0][1])
+      && /^Traitement de la suggestion/.test(hP5.lignes[hP5.lignes.length - 1][1]), hP5 && JSON.stringify([hP5.lignes[0], hP5.lignes[hP5.lignes.length - 1]]));
+    exec(`DELETE FROM HMvtProduit WHERE uuid LIKE 'ZZE2E-P8-V%-${SUF}'`);
+
+    /* plus de 200 tentatives : les plus recentes sont montrees (les 2 vraies de P4 en dernier), les plus anciennes
+       comptees en tete */
+    exec(`INSERT INTO t_suggestion_reserve_tentative (lg_TENTATIVE_ID, lg_SUGGESTION_RESERVE_DETAIL_ID, dt_CREATED, lg_USER_ID, str_ETAT, str_CODE_ECHEC, str_MOTIF, int_QTE_DEMANDEE, int_QTE_DEPLACEE)`
+      + ` SELECT CONCAT('ZZE2E-P8-T', n, '-${SUF}'), '${SID}-D3', ${t(70)} + INTERVAL n SECOND, '${U2[0]}', 'ECHEC', 'STOCK_RESERVE_INSUFFISANT', CONCAT('ZZE2E ancienne ', n), 6, 0`
+      + ` FROM (SELECT a.d + 10 * b.d + 100 * c.d AS n FROM (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a,`
+      + ` (SELECT 0 d UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) b,`
+      + ` (SELECT 0 d UNION SELECT 1 UNION SELECT 2) c) x WHERE n < 205`);
+    const nbT = +q(`SELECT COUNT(*) FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = '${SID}-D3'`);
+    const tv = await p.evaluate(async (id) => (await fetch('../api/v1/suggestion-reserve/ligne/' + encodeURIComponent(id) + '/historique', { credentials: 'same-origin' })).json(), SID + '-D3');
+    const tl = (tv.lignes || []).filter((x) => /^Traitement de la suggestion/.test(x.quoi));
+    ok(`9. Plus de 200 tentatives (${nbT}) : les 200 plus récentes montrées, les 2 vraies en dernier, ${nbT - 200} plus anciennes signalées`, nbT === 207 && tl.length === 200 && tv.masques === nbT - 200
+      && tl.slice(-2).every((x) => !/ZZE2E ancienne/.test(x.quoi) && x.operateur === U1[1]) && /ZZE2E ancienne 7\b/.test(tl[0].quoi) && (tv.lignes[0] || {}).sorte === 'MASQUES',
+      JSON.stringify({ nbT, montrees: tl.length, masques: tv.masques, premiere: tl[0] && tl[0].quoi, derniere: tl.length && tl[tl.length - 1].quoi }));
+    exec(`DELETE FROM t_suggestion_reserve_tentative WHERE lg_TENTATIVE_ID LIKE 'ZZE2E-P8-T%-${SUF}'`);
     ok('Aucune erreur JavaScript', erreurs.length === 0, JSON.stringify(erreurs.slice(0, 3)));
   } catch (e) {
     ok('Le test va jusqu\'au bout', false, String(e && e.stack).slice(0, 700));

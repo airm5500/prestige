@@ -337,6 +337,148 @@ class ExplicationSuggestionReserveCoherenceTest {
         assertFalse(c.contains("aucun réappro"), c);
     }
 
+    private static ExplicationSuggestionReserve.Ligne ligneRayon() {
+        ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
+        l.categorie = TSuggestionReserve.CATEGORIE_RAYON;
+        l.reference = "SR-RAY-T";
+        l.creation = new Date(T0);
+        l.createur = "C";
+        l.rayon = 0;
+        l.reserve = 4;
+        l.objectif = 6;
+        l.propose = 4;
+        l.retenue = 4;
+        l.etat = "PROPOSEE";
+        return l;
+    }
+
+    private static List<String> quoi(JSONObject h) {
+        List<String> q = new ArrayList<>();
+        JSONArray a = h.getJSONArray("lignes");
+        for (int i = 0; i < a.length(); i++) {
+            q.add(a.getJSONObject(i).getString("quoi") + " | " + a.getJSONObject(i).getString("operateur"));
+        }
+        return q;
+    }
+
+    @Test
+    void toutesLesTentativesDeTraitementApparaissent() {
+        ExplicationSuggestionReserve.Ligne l = ligneRayon();
+        l.etat = "TRAITEE";
+        l.deplacee = 4;
+        l.mouvementTraitement = "MT";
+        l.dateTraitement = new Date(T0 + 7_200_000L);
+        l.tentatives.add(new ExplicationSuggestionReserve.Tentative(new Date(T0 + 3_600_000L), "A", "ECHEC",
+                ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER, "Rien à envoyer : la réserve est à 0", 0, null));
+        l.tentatives.add(new ExplicationSuggestionReserve.Tentative(new Date(T0 + 5_400_000L), "B", "ECHEC",
+                "STOCK_RESERVE_INSUFFISANT", "Stock reserve insuffisant (2 disponible).", 0, null));
+        l.tentatives.add(new ExplicationSuggestionReserve.Tentative(new Date(T0 + 7_200_000L), "C", "TRAITEE", null,
+                null, 4, "MT"));
+        List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+        res.add(new ExplicationSuggestionReserve.MouvementReserve("MT", new Date(T0 + 7_200_000L),
+                TMouvementReserve.TYPE_REASSORT, "", 4, 0, 4, 4, 0, "", "C"));
+        List<String> q = quoi(ExplicationSuggestionReserve.historique(l, res, new ArrayList<>()));
+        assertEquals(4, q.size(), q.toString());
+        assertTrue(q.get(1).startsWith("Traitement de la suggestion : sans objet") && q.get(1).endsWith("| A"),
+                q.toString());
+        assertTrue(q.get(2).startsWith("Traitement de la suggestion : échec") && q.get(2).endsWith("| B"),
+                q.toString());
+        assertTrue(q.get(3).startsWith("Traitement de la suggestion : 4 boîtes de la réserve vers le rayon")
+                && q.get(3).endsWith("| C"), q.toString());
+    }
+
+    @Test
+    void memeSecondeOrdonneeParLaContinuiteDesStocks() {
+        // a la meme seconde : une vente (rayon 1 -> 0) puis un reappro rayon (0 -> 4) ; lus dans l'autre ordre
+        Random r = new Random(7);
+        for (int i = 0; i < 2_000; i++) {
+            ExplicationSuggestionReserve.Ligne l = ligneRayon();
+            l.creation = new Date(T0 + 600_000L);
+            l.rayon = 4;
+            l.reserve = 0;
+            Date t = new Date(T0 + 60_000L);
+            int v = 1 + r.nextInt(5), q = v + 1 + r.nextInt(8); // v = q : les deux ordres laissent les memes stocks
+                                                                // (ambigu)
+            List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+            res.add(new ExplicationSuggestionReserve.MouvementReserve("R", t, TMouvementReserve.TYPE_REASSORT, "", q, 0,
+                    q, q, 0, "", "u"));
+            List<ExplicationSuggestionReserve.MouvementRayon> ray = new ArrayList<>();
+            ray.add(new ExplicationSuggestionReserve.MouvementRayon(t, "02", "VENTE", v, v, 0, "", "u"));
+            l.rayon = q;
+            JSONArray a = ExplicationSuggestionReserve.historique(l, res, ray).getJSONArray("lignes");
+            assertEquals("VENTE", a.getJSONObject(0).getString("sorte"), a.toString());
+            assertEquals(0, a.getJSONObject(0).getInt("rayon"), a.toString());
+            assertEquals(q, a.getJSONObject(1).getInt("rayon"), a.toString());
+            assertEquals("CREATION", a.getJSONObject(2).getString("sorte"), a.toString());
+        }
+    }
+
+    @Test
+    void memeSecondeRetrouveLaChaineEntiere() {
+        // rayon 5 a la creation precedente ; a la meme seconde, lus : 5 -> 3 (vente), 5 -> 7 (reappro), 7 -> 5 (vente)
+        // seul ordre continu : 5 -> 7 -> 5 -> 3
+        ExplicationSuggestionReserve.Ligne l = ligneRayon();
+        l.creation = new Date(T0 + 600_000L);
+        l.rayon = 3;
+        l.reserve = 0;
+        Date t = new Date(T0 + 60_000L);
+        List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+        res.add(new ExplicationSuggestionReserve.MouvementReserve("A", new Date(T0), TMouvementReserve.TYPE_ASSORT, "",
+                1, 6, 5, 1, 2, "", "u"));
+        List<ExplicationSuggestionReserve.MouvementRayon> ray = new ArrayList<>();
+        ray.add(new ExplicationSuggestionReserve.MouvementRayon(t, "02", "VENTE", 2, 5, 3, "", "u"));
+        ray.add(new ExplicationSuggestionReserve.MouvementRayon(t, "08", "AJUSTEMENT", 2, 5, 7, "", "w"));
+        ray.add(new ExplicationSuggestionReserve.MouvementRayon(t, "02", "VENTE", 2, 7, 5, "", "v"));
+        l.reserve = 2;
+        JSONArray a = ExplicationSuggestionReserve.historique(l, res, ray).getJSONArray("lignes");
+        // A (5), ajustement (7), ventes regroupees (7 -> 5 -> 3 : rayon final 3), creation
+        assertEquals("RAYON", a.getJSONObject(1).getString("sorte"), a.toString());
+        assertEquals(7, a.getJSONObject(1).getInt("rayon"), a.toString());
+        assertEquals("VENTE", a.getJSONObject(2).getString("sorte"), a.toString());
+        assertEquals(3, a.getJSONObject(2).getInt("rayon"), a.toString());
+        assertEquals("CREATION", a.getJSONObject(3).getString("sorte"), a.toString());
+    }
+
+    @Test
+    void coupureCommuneQuandUnVolumeEstBorne() {
+        // reserve tronquee : ses mouvements affiches commencent a T0+100 min ; les ventes plus anciennes ne sont pas
+        // affichees (leur reserve serait inconnue) et sont comptees comme masquees
+        List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+        for (int i = 100; i < 110; i++) {
+            res.add(new ExplicationSuggestionReserve.MouvementReserve("M" + i, new Date(T0 + i * 60_000L),
+                    TMouvementReserve.TYPE_AJUSTEMENT, "", 1, 0, 0, i, i + 1, "", "u"));
+        }
+        List<ExplicationSuggestionReserve.MouvementRayon> ray = new ArrayList<>();
+        for (int i = 90; i < 120; i++) {
+            ray.add(new ExplicationSuggestionReserve.MouvementRayon(new Date(T0 + i * 60_000L), "02", "VENTE", 1, 0, -1,
+                    "", "u"));
+        }
+        int retires = ExplicationSuggestionReserve.coupureCommune(res, true, ray, false);
+        assertEquals(12, retires, "ventes de 90 a 100 comprise, et la reserve a la date de coupure");
+        assertEquals(19, ray.size());
+        assertEquals(9, res.size(), "le mouvement de reserve a la date de coupure part aussi");
+        for (ExplicationSuggestionReserve.MouvementRayon m : ray) {
+            assertTrue(m.date.getTime() > T0 + 100 * 60_000L);
+        }
+        // rien de tronque : rien ne bouge
+        List<ExplicationSuggestionReserve.MouvementRayon> ray2 = new ArrayList<>(ray);
+        assertEquals(0, ExplicationSuggestionReserve.coupureCommune(res, false, ray2, false));
+        assertEquals(ray.size(), ray2.size());
+    }
+
+    @Test
+    void volumeBorneSignaleLesMouvementsNonAffiches() {
+        ExplicationSuggestionReserve.Ligne l = ligneRayon();
+        l.masques = 1234;
+        JSONObject h = ExplicationSuggestionReserve.historique(l, new ArrayList<>(), new ArrayList<>());
+        JSONObject premiere = h.getJSONArray("lignes").getJSONObject(0);
+        assertEquals("MASQUES", premiere.getString("sorte"));
+        assertTrue(premiere.getString("quoi").contains("1234 mouvement(s) plus ancien(s) non affiché(s)"),
+                premiere.toString());
+        assertEquals(1234, h.getInt("masques"));
+        assertEquals("CREATION", h.getJSONArray("lignes").getJSONObject(1).getString("sorte"));
+    }
+
     @Test
     void motifRienAEnvoyerTronqueA255() {
         String longMotif = new String(new char[400]).replace('\0', 'x');

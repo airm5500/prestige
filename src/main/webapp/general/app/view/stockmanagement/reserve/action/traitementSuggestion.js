@@ -281,12 +281,15 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             flex: 1,
             border: false,
             selModel: {selType: 'cellmodel'},
+            /* plan du 15/12 : place de la barre verticale toujours reservee (ecran de 600 px de haut : les colonnes
+               flexibles ne debordent plus en largeur) */
+            reserveScrollbar: true,
             plugins: [cellEditing],
             columns: [
                 {header: 'CIP', dataIndex: 'int_CIP', width: 85},
                 /* Plan du 08/11, point 9c : largeurs minimales revues pour tenir dans la fenetre sans defilement
                    horizontal (somme des minimums : 1 250 px avant, 1 080 px apres) */
-                {header: 'Designation', dataIndex: 'str_NAME', flex: 2, minWidth: 160,
+                {header: 'Designation', dataIndex: 'str_NAME', flex: 2, minWidth: 140,
                     /* plan du 15/12, point 9 : bouton « i » devant le nom (toujours visible, meme quand un nom long
                        est coupe) : ce qui est arrive au produit */
                     renderer: function (v, m) {
@@ -297,7 +300,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     }
                 },
                 {
-                    header: 'Declencheur', dataIndex: 'str_FORMULE', flex: 2, minWidth: 150,
+                    header: 'Declencheur', dataIndex: 'str_FORMULE', flex: 2, minWidth: 130,
                     renderer: function (v, m, rec) {
                         /* plan du 15/12, point 8 : texte court dans la cellule, phrase entiere (a la creation, puis
                            maintenant) en infobulle ; ancienne formule figee si le serveur ne donne pas le texte */
@@ -309,7 +312,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                 {
                     /* Plan du 08/11, point 9c : « Stock a la creation » et « Stock actuel » en une seule colonne,
                        « rayon / reserve » ; la fleche n'apparait que si le stock a change depuis la creation. */
-                    header: 'Stock rayon / réserve', itemId: 'colStock', dataIndex: 'int_STOCK_RAYON', width: 140, align: 'center',
+                    header: 'Stock rayon / réserve', itemId: 'colStock', dataIndex: 'int_STOCK_RAYON', width: 165, align: 'center',
                     tooltip: 'Stock rayon / stock réserve à la création de la suggestion, puis (→) le stock actuel s\'il a changé.',
                     renderer: function (v, m, rec) {
                         var avant = v + ' / ' + rec.get('int_STOCK_RESERVE'),
@@ -331,7 +334,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                 {header: 'Cible', dataIndex: 'int_CIBLE', width: 55, align: 'center'},
                 {header: 'Dispo', dataIndex: 'int_DISPONIBLE', width: 55, align: 'center'},
                 {
-                    header: 'Proposee', dataIndex: 'int_QTE_PROPOSEE', width: 70, align: 'center',
+                    header: 'Proposee', dataIndex: 'int_QTE_PROPOSEE', width: 80, align: 'center',
                     renderer: function (v, m) {
                         // Immuable : c'est la trace de ce que le systeme avait propose.
                         m.style = 'color:#0b57d0;font-weight:bold;';
@@ -339,7 +342,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     }
                 },
                 {
-                    header: 'Qte retenue', dataIndex: 'int_QTE_RETENUE', width: 85, align: 'center',
+                    header: 'Qte retenue', dataIndex: 'int_QTE_RETENUE', width: 95, align: 'center',
                     editor: {
                         xtype: 'numberfield', minValue: 0, allowBlank: false, selectOnFocus: true,
                         enableKeyEvents: true, hideTrigger: true,
@@ -394,10 +397,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                         return v;
                     }
                 },
-                {header: 'Deplacee', dataIndex: 'int_QTE_DEPLACEE', width: 70, align: 'center'},
+                {header: 'Deplacee', dataIndex: 'int_QTE_DEPLACEE', width: 80, align: 'center'},
                 colEtat,
                 {
-                    header: 'Motif / echec', dataIndex: 'str_MOTIF_LIGNE', flex: 1, minWidth: 120,
+                    header: 'Motif / echec', dataIndex: 'str_MOTIF_LIGNE', flex: 1.3, minWidth: 90,
                     renderer: function (v, m, rec) {
                         var code = rec.get('str_CODE_ECHEC');
                         if (me.sansObjet(rec)) {
@@ -926,13 +929,34 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             }
         });
 
+        /* Plan du 15/12 : la fenetre tient dans l'ecran en largeur ET en hauteur (620 px au plus ; 580 px sur un
+           ecran de 1280 x 600, barre des taches deduite), et suit un changement de taille de l'ecran */
+        var largeurFenetre = function () {
+            return Math.min(Ext.Element.getViewportWidth() - 20, Math.max(1150, Math.min(Ext.Element.getViewportWidth() - 80, 1400)));
+        };
+        var hauteurFenetre = function () {
+            return Math.max(400, Math.min(620, Ext.Element.getViewportHeight() - 20));
+        };
+        var suivreEcran = function () {
+            if (win && !win.isDestroyed && !win.maximized) {
+                win.setSize(largeurFenetre(), hauteurFenetre());
+                win.center();
+                /* les colonnes flexibles se recalculent sur la nouvelle largeur (sinon barre horizontale) */
+                Ext.defer(function () {
+                    if (!win.isDestroyed && grid && !grid.isDestroyed) {
+                        grid.headerCt.updateLayout();
+                        grid.updateLayout();
+                    }
+                }, 50);
+            }
+        };
         var win = new Ext.window.Window({
             autoShow: true,
             title: 'Traitement de la suggestion',
             /* Plan du 08/11, point 9c : la fenetre suit la largeur de l'ecran (1 150 px au moins quand l'ecran le
                permet, 1 400 px au plus) : toutes les colonnes tiennent, sans barre horizontale */
-            width: Math.min(Ext.Element.getViewportWidth() - 20, Math.max(1150, Math.min(Ext.Element.getViewportWidth() - 80, 1400))),
-            height: 620,
+            width: largeurFenetre(),
+            height: hauteurFenetre(),
             minWidth: 800,
             minHeight: 400,
             modal: true,
@@ -970,9 +994,15 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                             }
                         }
                     });
+                },
+                /* la bulle de l'historique et le suivi de la taille de l'ecran partent avec la fenetre affichee */
+                destroy: function () {
+                    Ext.EventManager.removeResizeListener(suivreEcran);
+                    me.fermerHistorique();
                 }
             }
         });
+        Ext.EventManager.onWindowResize(suivreEcran);
         me.win = win;
 
         charger();
