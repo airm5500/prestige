@@ -487,7 +487,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                 }, '->',
                 {
                     text: 'Imprimer',
-                    iconCls: 'printable',
+                    iconCls: 'ic7 ic7-imprimer' /* plan du 17/12, point 4 */,
                     tooltip: 'Imprimer la liste des retours affichés (PDF)',
                     scope: this,
                     handler: this.printLitToPDF

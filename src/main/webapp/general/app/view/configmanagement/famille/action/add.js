@@ -640,6 +640,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                le referentiel, le champ reste vide comme avant. */
             preselectionnerParLibelle(g('lg_ZONE_GEO_ID'), EMPLACEMENT_PAR_DEFAUT, 'str_LIBELLEE');
             preselectionnerParLibelle(g('lg_FAMILLEARTICLE_ID'), FAMILLE_PAR_DEFAUT, 'str_LIBELLE');
+            /* Plan du 17/12, point 3 : seuil et qte de reappro a 1 par defaut a la creation (modifiables). */
+            ['int_STOCK_REAPROVISONEMENT', 'int_QTE_REAPPROVISIONNEMENT'].forEach(function (id) {
+                var champ = g(id);
+                if (champ && (champ.getValue() === null || champ.getValue() === '')) { champ.setValue(1); }
+            });
 
             var lg_CODE_ACTE_IDcom = g('lg_CODE_ACTE_ID');
             if (lg_CODE_ACTE_IDcom) {

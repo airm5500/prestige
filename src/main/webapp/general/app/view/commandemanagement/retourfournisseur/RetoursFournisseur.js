@@ -119,7 +119,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetoursFournisse
                                 me.chargerTableau();
                             }},
                         '->',
-                        {text: 'Imprimer', itemId: 'tbImprimer', iconCls: 'printable', tooltip: 'Imprimer le tableau affiché', handler: function () {
+                        {text: 'Imprimer', itemId: 'tbImprimer', iconCls: 'ic7 ic7-imprimer' /* plan du 17/12, point 4 */, tooltip: 'Imprimer le tableau affiché', handler: function () {
                                 me.imprimerTableau();
                             }},
                         {text: 'Export Excel', itemId: 'tbExcel', iconCls: 'export_excel_icon', tooltip: 'Exporter le tableau affiché (une feuille par rubrique)', handler: function () {
