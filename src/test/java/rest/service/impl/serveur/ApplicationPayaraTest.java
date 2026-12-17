@@ -10,6 +10,9 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import rest.service.impl.serveur.ApplicationPayara.Commande;
 import rest.service.impl.serveur.ReglagesServeur.Niveau;
@@ -150,5 +153,129 @@ class ApplicationPayaraTest {
         assertFalse(ApplicationPayara.lance(1, ApplicationPayara.MARQUE_LANCEMENT + "0\r\n"));
         assertFalse(ApplicationPayara.lance(0, "0\r\n"), "sans la marque : rien de sur");
         assertFalse(ApplicationPayara.lance(0, null));
+    }
+
+    /* Tenena, 17/12 : poste de caisse, base sur le serveur (nom d'ordinateur), pool sans delais */
+    private static List<Reglage> reglagesCaisse(String domaine) {
+        return ConfigPayara.lire(domaine).comparer(Arrays.asList("-Xmx512m"), 3 * ReglagesServeur.GO, false, false,
+                VIDAGES, LOGS);
+    }
+
+    private static String avecDelais(String connexion, String lecture, String maintien) {
+        return ConfigPayaraTest.DOMAIN.replace("</jdbc-connection-pool>",
+                "<property name=\"connectTimeout\" value=\"" + connexion + "\"></property>"
+                        + "<property name=\"socketTimeout\" value=\"" + lecture + "\"></property>"
+                        + "<property name=\"tcpKeepAlive\" value=\"" + maintien
+                        + "\"></property></jdbc-connection-pool>");
+    }
+
+    @Test
+    void delaisDuPoolAppliquesParPrestige() {
+        List<Reglage> l = reglagesCaisse(ConfigPayaraTest.DOMAIN);
+        Reglage d = r(l, "pool-delais");
+        assertEquals(Niveau.A_AJUSTER, d.niveau, d.actuel);
+        assertTrue(ApplicationPayara.applicable(d), "conseille et applicable : " + d.ligne);
+        List<Commande> c = ApplicationPayara.commandes(l, Collections.singleton("pool-delais"));
+        assertEquals(Arrays.asList(
+                Arrays.asList("set", "resources.jdbc-connection-pool.laborex_pool.property.connectTimeout=5000"),
+                Arrays.asList("set", "resources.jdbc-connection-pool.laborex_pool.property.socketTimeout=600000"),
+                Arrays.asList("set", "resources.jdbc-connection-pool.laborex_pool.property.tcpKeepAlive=true")),
+                c.stream().map(x -> x.arguments).collect(Collectors.toList()));
+        assertTrue(ApplicationPayara.commandes(l, null).stream().anyMatch(x -> x.cle.equals("pool-delais")),
+                "« Appliquer et redémarrer Payara » (tous les réglages) le comprend aussi");
+        Map<String, String> attendu = ApplicationPayara.attendu(c, l);
+        assertEquals("connexion 5000 ms, lecture 600000 ms, tcpKeepAlive oui", attendu.get("pool-delais"));
+        /* au retour : domain.xml relu avec les proprietes posees par asadmin */
+        ApplicationPayara.Verification v = ApplicationPayara
+                .verifier(attendu, reglagesCaisse(avecDelais("5000", "600000", "true"))).get(0);
+        assertTrue(v.pris, v.actuel);
+        assertFalse(ApplicationPayara.verifier(attendu, reglagesCaisse(avecDelais("5000", "0", "true"))).get(0).pris,
+                "lecture absente : non pris");
+        assertFalse(
+                ApplicationPayara.verifier(attendu, reglagesCaisse(avecDelais("5000", "600000", "false"))).get(0).pris,
+                "tcpKeepAlive non : non pris");
+    }
+
+    @Test
+    void delaisDuPoolListeFermee() {
+        String pool = "resources.jdbc-connection-pool.laborex_pool.property.";
+        assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "connectTimeout=5000")));
+        assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "socketTimeout=600000")));
+        assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "tcpKeepAlive=true")));
+        /* contre-verification du 17/12 : seules les valeurs conseillees ; 0 retirerait le delai */
+        for (String refuse : Arrays.asList("tcpKeepAlive=false", "connectTimeout=0", "socketTimeout=0",
+                "socketTimeout=59999", "socketTimeout=60000", "connectTimeout=999999", "socketTimeout=99999999",
+                "connectTimeout=05000", "socketTimeout=600000\n", "connectTimeout=5000 ", "connectTimeout=\"5000\"",
+                "connectTimeout=5000^&calc", "connectTimeout=-1", "connectTimeout=abc", "connectTimeout=",
+                "socketTimeout=600000 & del x", "socketTimeout=123456789", "connectTimeout=1234567", "tcpKeepAlive=oui",
+                "tcpKeepAlive=true&x", "password=x", "user=root", "serverName=autre", "url=jdbc:mariadb://10.0.0.9/x",
+                "TCPKEEPALIVE=true")) {
+            assertFalse(ApplicationPayara.autorisee(Arrays.asList("set", pool + refuse)), refuse);
+        }
+        for (String nomPool : Arrays.asList("laborex pool", "laborex_pool&del", "laborex.pool", "")) {
+            assertFalse(ApplicationPayara.autorisee(Arrays.asList("set",
+                    "resources.jdbc-connection-pool." + nomPool + ".property.connectTimeout=5000")), nomPool);
+        }
+    }
+
+    @Test
+    void reglageInapplicableNommeJamaisEcarteEnSilence() {
+        /* base sur un nom d'ordinateur : l'adresse demande l'IP du serveur, que Prestige ne connait pas */
+        List<Reglage> l = reglagesCaisse(ConfigPayaraTest.DOMAIN);
+        Reglage adresse = r(l, "pool-adresse");
+        assertEquals(Niveau.A_AJUSTER, adresse.niveau);
+        assertFalse(ApplicationPayara.applicable(adresse), adresse.ligne);
+        assertEquals(Collections.singletonList(adresse.libelle), ApplicationPayara.ecartes(l, null));
+        assertTrue(ApplicationPayara.ecartes(l, Collections.singleton("pool-delais")).isEmpty());
+        assertTrue(ApplicationPayara.commandes(l, null).stream().noneMatch(x -> x.cle.equals("pool-adresse")));
+    }
+
+    /**
+     * Coherence : sur 5 000 tirages (graine fixe) de niveaux, de choix et de lignes alterees, chaque reglage de Payara
+     * choisi et a ajuster est soit lance (toutes ses lignes, autorisees), soit nomme a la main, jamais les deux ni
+     * aucun ; « applicable » (bouton et nombre de l'ecran) = lance ; les valeurs attendues = les reglages lances.
+     */
+    @Test
+    void chaqueReglageLanceOuNommeJamaisPerdu() {
+        Random alea = new Random(1712);
+        String[] domaines = { ConfigPayaraTest.DOMAIN, avecDelais("5000", "0", "false"),
+                avecDelais("0", "600000", "true"), avecDelais("5000", "600000", "true") };
+        Niveau[] niveaux = Niveau.values();
+        for (int cas = 0; cas < 5000; cas++) {
+            List<Reglage> l = alea.nextBoolean() ? reglagesCaisse(domaines[alea.nextInt(domaines.length)]) : reglages();
+            for (Reglage x : l) {
+                if (alea.nextInt(4) == 0) {
+                    x.niveau = niveaux[alea.nextInt(niveaux.length)];
+                }
+                if (x.ligne != null && !x.ligne.isEmpty() && alea.nextInt(10) == 0) {
+                    x.ligne = x.ligne + "\nasadmin " + (alea.nextBoolean() ? "stop-domain domain1" : "set x=1");
+                }
+            }
+            Set<String> choix = null;
+            if (alea.nextBoolean()) {
+                choix = l.stream().filter(x -> alea.nextBoolean()).map(x -> x.cle).collect(Collectors.toSet());
+            }
+            final Set<String> ch = choix;
+            List<Commande> c = ApplicationPayara.commandes(l, ch);
+            Set<String> lances = c.stream().map(x -> x.cle).collect(Collectors.toSet());
+            Set<String> nommes = new java.util.HashSet<>(ApplicationPayara.ecartes(l, ch));
+            for (Reglage x : l) {
+                boolean concerne = "PAYARA".equals(x.domaine) && x.niveau != Niveau.OK
+                        && (ch == null || ch.contains(x.cle));
+                boolean lance = lances.contains(x.cle), nomme = nommes.contains(x.libelle);
+                String ctx = "cas " + cas + " " + x.cle;
+                assertEquals(concerne, lance || nomme, ctx + " : choisi et a ajuster = lance ou nomme");
+                assertFalse(lance && nomme, ctx + " : jamais les deux");
+                if (concerne) {
+                    assertEquals(ApplicationPayara.applicable(x), lance, ctx + " : applicable = lance");
+                }
+                if (lance) {
+                    assertEquals(x.ligne.split("\n").length, c.stream().filter(k -> k.cle.equals(x.cle)).count(),
+                            ctx + " : toutes ses lignes");
+                }
+            }
+            c.forEach(k -> assertTrue(ApplicationPayara.autorisee(k.arguments), k.arguments.toString()));
+            assertEquals(lances, ApplicationPayara.attendu(c, l).keySet(), "cas " + cas + " : attendu = lances");
+        }
     }
 }

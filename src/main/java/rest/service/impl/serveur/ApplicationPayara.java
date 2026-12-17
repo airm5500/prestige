@@ -42,6 +42,14 @@ public final class ApplicationPayara {
                 + "|connection-leak-timeout-in-seconds=\\d{1,5}|fail-all-connections=(?:true|false)"
                 + "|connection-creation-retry-attempts=\\d{1,3}|connection-creation-retry-interval-in-seconds=\\d{1,4}"
                 + "|max-pool-size=\\d{1,4})"));
+        /*
+         * Tenena, 17/12 : « Delais et maintien des connexions » etait conseille, compte par l'ecran, mais ecarte en
+         * silence (proprietes absentes de la liste fermee) ; une connexion morte figeait la caisse 19 s. Seules les
+         * valeurs conseillees (celles de 1-configurer-payara.ps1 -PoolSeulement) : ni 0, qui retirerait le delai, ni
+         * une autre valeur (contre-verification du 17/12).
+         */
+        SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.property\\.(?:"
+                + "connectTimeout=5000|socketTimeout=600000|tcpKeepAlive=true)"));
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.property\\.url="
                 + "jdbc:(?:mariadb|mysql)://127\\.0\\.0\\.1(?:[:/?][A-Za-z0-9_:/?&=.\\-]*)?"));
         SET.add(Pattern.compile(
@@ -125,22 +133,51 @@ public final class ApplicationPayara {
     public static List<Commande> commandes(List<Reglage> reglages, Collection<String> choix) {
         List<Commande> l = new ArrayList<>();
         for (Reglage r : reglages) {
-            if (!"PAYARA".equals(r.domaine) || r.niveau == Niveau.OK || r.ligne == null || r.ligne.trim().isEmpty()
-                    || (choix != null && !choix.contains(r.cle))) {
+            if (r.niveau == Niveau.OK || (choix != null && !choix.contains(r.cle))) {
                 continue;
             }
-            List<Commande> du = new ArrayList<>();
-            boolean sur = true;
-            for (String ligne : r.ligne.split("\n")) {
-                List<String> a = decouper(ligne);
-                if (!autorisee(a)) {
-                    sur = false;
-                    break;
-                }
-                du.add(new Commande(r.cle, a));
-            }
-            if (sur) {
+            List<Commande> du = lignes(r);
+            if (du != null) {
                 l.addAll(du);
+            }
+        }
+        return l;
+    }
+
+    /** Commandes d'un reglage de Payara, ou null s'il n'en a pas ou si l'une de ses lignes sort de la liste fermee. */
+    private static List<Commande> lignes(Reglage r) {
+        if (!"PAYARA".equals(r.domaine) || r.ligne == null || r.ligne.trim().isEmpty()) {
+            return null;
+        }
+        List<Commande> du = new ArrayList<>();
+        for (String ligne : r.ligne.split("\n")) {
+            List<String> a = decouper(ligne);
+            if (!autorisee(a)) {
+                return null;
+            }
+            du.add(new Commande(r.cle, a));
+        }
+        return du;
+    }
+
+    /**
+     * Prestige peut-il appliquer ce reglage lui-meme (toutes ses lignes dans la liste fermee) ? Sert a l'ecran : bouton
+     * de la ligne et nombre de reglages annonces, identiques a ce que le serveur lancera.
+     */
+    public static boolean applicable(Reglage r) {
+        return lignes(r) != null;
+    }
+
+    /**
+     * Reglages de Payara a ajuster, choisis (tous si null), que Prestige ne peut pas appliquer : leurs libelles, pour
+     * les nommer au lieu de les ecarter en silence (commande a passer a la main).
+     */
+    public static List<String> ecartes(List<Reglage> reglages, Collection<String> choix) {
+        List<String> l = new ArrayList<>();
+        for (Reglage r : reglages) {
+            if ("PAYARA".equals(r.domaine) && r.niveau != Niveau.OK && (choix == null || choix.contains(r.cle))
+                    && lignes(r) == null) {
+                l.add(r.libelle);
             }
         }
         return l;
