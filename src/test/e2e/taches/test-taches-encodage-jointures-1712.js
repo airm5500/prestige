@@ -23,13 +23,13 @@ const MARQUE = 'ZZE2E-ENC-';
 const PLAFOND_MS = 300;
 const COLONNES = [
   ['produit_id', 't_famille', 'lg_FAMILLE_ID'],
+  ['produit_id', 't_famille_stock', 'lg_FAMILLE_ID'],
   ['vente_id', 't_preenregistrement', 'lg_PREENREGISTREMENT_ID'],
   ['auteur_id', 't_user', 'lg_USER_ID'],
   ['traitee_par', 't_user', 'lg_USER_ID'],
 ];
 const collation = (t, c) => q(`SELECT IFNULL(COLLATION_NAME, '') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND COLUMN_NAME = '${c}'`);
 const nettoyer = () => exec(`DELETE FROM t_tache_interne_signal WHERE tache_id LIKE '${MARQUE}%'; DELETE FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`);
-/* compte de reference, ecrit autrement que le serveur (BINARY : independant de l'encodage des colonnes) */
 const lignes = (sql) => q(sql).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 /* ventes clôturées non annulées parmi des identifiants donnés, lues par leur identifiant (aucune jointure) */
 const ventesValides = (ids) => new Set(ids.length ? lignes("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('"
@@ -48,14 +48,17 @@ function plan(sql) {
   lignes.forEach((c) => { r[c[2]] = [c[3], c[5]]; });
   return r;
 }
-const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timing'] || '')); return m ? Number(m[1]) : NaN; };
+/* metrique « app » de ServerTimingFilter ; NaN si absente (le controle de delai echoue alors, retour Codex) */
+const dur = (rep) => { const m = /(?:^|,)\s*app;dur=([\d.]+)/.exec((rep.headers()['server-timing'] || '')); return m ? Number(m[1]) : NaN; };
+/* pire delai, ou null si une reponse n'a pas de mesure ou n'est pas un 200 */
+const pire = (l) => (l.length && l.every((x) => x.http === 200 && Number.isFinite(x.dur)) ? Math.max(...l.map((x) => x.dur)) : null);
 
 (async () => {
   const droit = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_SM_TACHES_INTERNES');
-  const T0 = q('SELECT COUNT(*) FROM t_tache_interne');
-  let sess;
+  let sess, T0, moi, DEBUT;
   try {
     nettoyer();
+    T0 = q('SELECT COUNT(*) FROM t_tache_interne');
     droit.remettre();
     droit.accorder();
     /* 1. structure */
@@ -68,7 +71,7 @@ const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timi
     const ventes = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND IFNULL(b_IS_CANCEL, 0) = 0 ORDER BY dt_UPDATED DESC LIMIT 3").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
     const annulee = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 1 ORDER BY dt_UPDATED DESC LIMIT 1").trim();
     const produits = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'enable' ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'encodage-1712')) LIMIT 5").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-    const moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).trim();
+    moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).trim();
     /* les taches d'un collegue sont signalees a l'utilisateur connecte (les siennes jamais) : c'est le cas de Tenena */
     const autre = q(`SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' AND lg_USER_ID NOT IN ('00', '${moi}') ORDER BY lg_USER_ID LIMIT 1`).trim();
     ok('Précondition : 3 ventes clôturées, une annulée, 5 articles, l\'utilisateur d\'essai et un collègue', ventes.length === 3 && !!annulee && produits.length === 5 && !!moi && !!autre);
@@ -91,19 +94,24 @@ const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timi
     const DEPUIS = " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id ";
     const pc = plan("SELECT COUNT(*)" + DEPUIS + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0");
     ok('Plan du compteur : la vente est lue par sa clé primaire (plus de parcours des ventes)', pc.v && pc.v[1] === 'PRIMARY' && pc.v[0] === 'eq_ref', JSON.stringify(pc));
-    const pl = plan("SELECT t.id, f.int_PRICE, a.str_FIRST_NAME, tr.str_FIRST_NAME, s.int_NUMBER_AVAILABLE" + DEPUIS + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.produit_id LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id"
-      + " LEFT JOIN t_user tr ON tr.lg_USER_ID = t.traitee_par LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_ID = t.produit_id AND s.lg_EMPLACEMENT_ID = '1' WHERE 1 = 1");
+    /* meme forme que TacheInterneService.liste : stock en sous-requete correlee (retour Codex) */
+    const pl = plan("SELECT t.id, a.str_FIRST_NAME, tr.str_FIRST_NAME, f.int_PRICE, (SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = t.produit_id"
+      + " AND s.lg_EMPLACEMENT_ID = '1' LIMIT 1)" + DEPUIS + " LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id LEFT JOIN t_user tr ON tr.lg_USER_ID = t.traitee_par"
+      + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.produit_id WHERE 1 = 1");
     ok('Plan de la liste : article, auteur, traité par et stock lus par clé (jamais de parcours complet)',
       ['f', 'a', 'tr'].every((x) => pl[x] && pl[x][1] === 'PRIMARY') && pl.s && pl.s[0] !== 'ALL' && pl.v && pl.v[1] === 'PRIMARY', JSON.stringify(pl));
 
     /* 4. ecran : le bandeau appelle lui-meme le compteur et les messages a signaler */
+    /* l'appel reel « a signaler » marque aussi les messages et taches preexistants du compte d'essai : ce que le test
+       marque est remis en etat a la fin (retour Codex) */
+    DEBUT = q('SELECT NOW(3)');
     sess = await A.connecter();
     const { p } = sess;
     const appels = { compteur: [], signaler: [] };
     p.on('response', async (r) => {
       const u = r.url();
       const k = /taches-internes\/compteur/.test(u) ? 'compteur' : /messages-internes\/a-signaler/.test(u) ? 'signaler' : null;
-      if (k) { appels[k].push({ dur: dur(r), corps: await r.json().catch(() => null) }); }
+      if (k) { appels[k].push({ dur: dur(r), http: r.status(), corps: await r.json().catch(() => null) }); }
     });
     await p.evaluate(() => (typeof prestigeTachesBadge === 'function' ? prestigeTachesBadge() : null));
     const fin = Date.now() + 40000;
@@ -113,14 +121,15 @@ const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timi
     }
     ok('Écran : le bandeau a interrogé le compteur et les messages à signaler', appels.compteur.length >= 2 && appels.signaler.length >= 2,
       appels.compteur.length + ' / ' + appels.signaler.length);
-    const pire = (l) => Math.max(...l.map((x) => x.dur).filter((x) => !isNaN(x)), 0);
-    ok(`Délai : compteur sous ${PLAFOND_MS} ms côté serveur (pire des appels)`, pire(appels.compteur) < PLAFOND_MS, appels.compteur.map((x) => x.dur).join(' '));
+    ok(`Délai : compteur sous ${PLAFOND_MS} ms côté serveur (pire des appels, chacun mesuré et en 200)`, pire(appels.compteur) !== null && pire(appels.compteur) < PLAFOND_MS,
+      appels.compteur.map((x) => x.http + ':' + x.dur).join(' '));
     const signalees = appels.signaler.flatMap((x) => ((x.corps || {}).taches || []).map((t) => t.id)).filter((id) => String(id).indexOf(MARQUE) === 0).sort();
     ok('Rapprochement : sont signalées une seule fois les tâches d\'un collègue de moins de 24 h sur vente clôturée (1 et 2), jamais la sienne ni les autres',
       JSON.stringify(signalees) === JSON.stringify([MARQUE + '1', MARQUE + '2']), JSON.stringify(signalees));
     ok('Bilan : le signalement est noté en base pour ces deux tâches seulement',
       q(`SELECT GROUP_CONCAT(tache_id ORDER BY tache_id) FROM t_tache_interne_signal WHERE tache_id LIKE '${MARQUE}%' AND user_id = '${moi}'`) === MARQUE + '1,' + MARQUE + '2');
-    ok(`Délai : messages à signaler sous ${PLAFOND_MS} ms côté serveur (pire des appels)`, pire(appels.signaler) < PLAFOND_MS, appels.signaler.map((x) => x.dur).join(' '));
+    ok(`Délai : messages à signaler sous ${PLAFOND_MS} ms côté serveur (pire des appels, chacun mesuré et en 200)`, pire(appels.signaler) !== null && pire(appels.signaler) < PLAFOND_MS,
+      appels.signaler.map((x) => x.http + ':' + x.dur).join(' '));
     const dernier = appels.compteur[appels.compteur.length - 1].corps || {};
     const base = enAttenteBase();
     ok('Rapprochement : compteur de l\'écran = tâches en attente sur vente clôturée en base', Number(dernier.enAttente) === base,
@@ -140,10 +149,21 @@ const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timi
     ok('Parcours sans exception', false, String(e && e.message).slice(0, 300));
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
-    nettoyer();
-    droit.reprendre();
+    try {
+      nettoyer();
+      if (DEBUT && moi) {
+        exec(`DELETE FROM t_tache_interne_signal WHERE user_id = '${moi}' AND signale_le >= '${DEBUT}';`
+          + ` UPDATE t_message_interne_dest SET signale_le = NULL WHERE destinataire_id = '${moi}' AND signale_le >= '${DEBUT}'`);
+      }
+    } finally {
+      droit.reprendre();
+    }
     ok('Bilan : tâches d\'essai retirées, aucune autre tâche touchée', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '0'
-      && q('SELECT COUNT(*) FROM t_tache_interne') === T0, T0);
+      && (T0 === undefined || q('SELECT COUNT(*) FROM t_tache_interne') === T0), T0);
+    ok('Bilan : aucun signalement laissé par le test (tâches et messages du compte d\'essai remis comme avant)', !DEBUT || !moi
+      || (q(`SELECT COUNT(*) FROM t_tache_interne_signal WHERE user_id = '${moi}' AND signale_le >= '${DEBUT}'`) === '0'
+        && q(`SELECT COUNT(*) FROM t_message_interne_dest WHERE destinataire_id = '${moi}' AND signale_le >= '${DEBUT}'`) === '0'));
+    ok('Bilan : droit d\'essai repris', q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = 'E2E-ACCORD-P_SM_TACHES_INTERNES'") === '0');
     process.exit(A.bilan() ? 1 : 0);
   }
 })();
