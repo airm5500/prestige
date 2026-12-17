@@ -22,7 +22,9 @@ Payara et la même base. Dans ces conditions, l'ancienne version et la nouvelle 
     suivant. Le lien entre les deux est probable, mais pas prouvé : **ce gel reste compté dans le résultat de la
     nouvelle version.**
 - **Variante sur 2 cœurs, rejouée poste calme :** 0 gel pour les deux versions (§ 3).
-- **Version exacte de Sanwi** (`e2b0105df`, livrée le 14/12) : <!-- SERIE4-RESUME -->
+- **Version exacte de Sanwi** (`e2b0105df`, livrée le 14/12) : **0 gel en 3 passages**, contre 0 pour l'ancienne jouée en
+  alternance le même après-midi (série 4, § 3). Elle n'a aucun arrêt de 250 ms ou plus, contre 86 par heure pour
+  l'ancienne avec le comptable.
 - **Frappes de plus de 1 s :** aucune, dans aucun passage.
 - **Exceptions de la vendeuse :** aucune dans les passages de référence. La seule a eu lieu dans le passage dérangé
   par d'autres sessions (série 2, passage 4).
@@ -155,6 +157,28 @@ qui prenaient plusieurs cœurs à une machine déjà limitée. Rejoué au calme,
 
 Ce sont deux pistes à vérifier en premier sur le poste SERVEUR de Sanwi.
 
+### Série 4 : version exacte de Sanwi contre l'ancienne (17/12, 15:06 à 17:36)
+
+Le WAR de la version livrée à Sanwi (`e2b0105df`) est joué contre l'ancienne (`d1c9f22f4`), sans limite de cœurs.
+L'ordre des passages est croisé (ancienne, Sanwi, Sanwi, ancienne, ancienne, Sanwi), et chaque passage attend que la
+machine soit calme (moins de 15 %). Les passages durent 4 minutes de témoin et 10 minutes de comptable, et chacun se
+termine sur 10 contrôles réussis sur 10, paramètres rendus compris.
+
+| Version | Phase | Passages | Minutes | Ventes | Gels >= 1,05 s | Arrêts >= 250 ms par heure | Frappes > 1 s | Frappe d9 (ms) | Ajout d9 (ms) | Net d9 (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ancienne | témoin | 3 | 12,0 | 57 | **0** (0, 0, 0) | 45,0 | 0 | 22 | 382 | 147 |
+| ancienne | comptable | 3 | 30,1 | 140 | **0** (0, 0, 0) | 85,7 | 0 | 22 | 382 | 150 |
+| Sanwi | témoin | 3 | 12,0 | 60 | **0** (0, 0, 0) | 0,0 | 0 | 5 | 377 | 139 |
+| Sanwi | comptable | 3 | 30,2 | 150 | **0** (0, 0, 0) | 0,0 | 0 | 5 | 381 | 138 |
+
+- **Avec le comptable**, le 9e décile de l'ajout va de 361 à 606 ms pour l'ancienne et de 362 à 389 ms pour la
+  version de Sanwi.
+- **Le comptable fait le même travail avec les deux versions** : 7 balances de l'année par passage (médiane de 13,9 à
+  14,0 s pour Sanwi, de 14,3 à 14,4 s pour l'ancienne) et 71 ou 72 recherches dans la réserve (213 à 216 appels).
+- **Les arrêts de 250 ms ou plus** n'existent qu'avec l'ancienne, surtout au passage 1. Dans ce passage, le Firefox de
+  la vendeuse prenait plus de processeur (95 % d'un cœur en moyenne, contre 42 à 56 % ailleurs).
+- **Autres programmes :** l'antivirus (`avp`) a pris jusqu'à 2,25 cœurs pendant le passage 4 (ancienne), sans gel.
+
 ## 4. Ce que cela veut dire pour Sanwi
 
 - Aucun défaut du code de la vente n'a été mis en évidence : il n'y a rien à corriger dans Prestige pour ces gels,
@@ -181,6 +205,28 @@ Ce sont deux pistes à vérifier en premier sur le poste SERVEUR de Sanwi.
   Pour arrêter le relevé, il suffit de créer le fichier `C:\releve-sanwi.arret`. Le script ne lit ni la base ni les
   pages : il ne relève que des compteurs Windows.
 
+### Relevés du 17/12 sur un poste de caisse relié au serveur
+
+L'utilisateur a récupéré les journaux d'un poste de caisse (sonde 2.0, de 12:05 à 14:54) et le journal d'erreurs de
+MariaDB du serveur. Aucune adresse n'est reprise ici.
+
+- **Sonde :** 0 gel et 0 frappe de plus de 1 s sur 1 862 frappes. Le badge affichait « gels 0 · lentes 0 · op. 14 ».
+- **Les 14 opérations lentes** du dernier chargement de la page sont :
+  - 10 « Net » de 1,00 à 1,26 s, dont environ 800 ms dans le navigateur, juste au-dessus du seuil de 1 s ;
+  - 4 « Net » de 17 à 19,5 s à 14:21, côté serveur.
+- **Ces 19 s ne viennent ni d'une charge ni de Prestige.** Aux trois blocages de la journée (08:58, 12:27, 14:21), la
+  garde voit le poste au repos : processeur entre 2 et 14 %, plus de 4,5 Go de mémoire libre, disque normal.
+  - Payara jette une connexion coupée (« RAR9000 invalid connection ») et en ouvre une neuve.
+  - MariaDB cherche alors le nom du poste qui se connecte (résolution inverse de l'adresse) avant de l'accepter. Sur
+    ce serveur réinstallé, cette recherche prend environ 19 s.
+  - Le journal MariaDB contient 3 017 de ces recherches dans la journée. À 14:21:19, il accepte 5 nouvelles connexions
+    du poste, à la seconde où les « Net » partis entre 14:20:55 et 14:21:01 se terminent. Le même enchaînement se
+    retrouve à 12:27 et à 08:58.
+- **Remède proposé, non appliqué (base de production) :**
+  - ajouter `skip-name-resolve` dans la section `[mysqld]` du `my.ini` de MariaDB et redémarrer MariaDB hors
+    ouverture ;
+  - avant cela, vérifier que les comptes de `mysql.user` sont déclarés avec `%`, `localhost` ou des adresses IP,
+    sinon ils ne pourront plus se connecter.
 
 ## 5. Méthode
 
@@ -190,6 +236,7 @@ Ce sont deux pistes à vérifier en premier sur le poste SERVEUR de Sanwi.
 |---|---|---|
 | ancien | `d1c9f22f4` | intégration du 11/12, 05:40:05 : la version « 2026-12-11 05:40 UTC » de Sanwi avant le 14/12 |
 | nouveau | `e4620e54c` | intégration du 16/12 : la version du 14/12 de Sanwi (`1627b170a`, champ Produit modifié, appels après ajout et net), plus le champ Produit du 15/12 et la sonde 2.0 |
+| sanwi | `e2b0105df` | version exacte livrée à Sanwi le 14/12, jouée en série 4 (17/12) |
 
 Entre les deux, côté vente : `VenteCtr.js` (+599 lignes), `correctifs-affichage.js`, `sonde-gels.js` (sonde 2.0),
 `toasts-internes.js` (nouveau), et les appels de contre-indications, quantités vendues et péremption proche.
