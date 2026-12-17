@@ -9,12 +9,16 @@
  *  - avant : la ligne est « à ajuster », ses valeurs = domain.xml ; bouton « Appliquer (redémarre) » sur la ligne ;
  *    rapprochement : le nombre annonce par « Appliquer et redémarrer Payara » = lignes Payara a bouton = reglages que le
  *    serveur declare applicables (reponse de GET reglages) ;
- *  - 1er clic sur la ligne : confirmation dans le bouton lui-meme ; 2e clic : « Payara applique 1 réglage(s) » ;
+ *  - bouton de la ligne : 1er clic = confirmation dans le bouton lui-meme, sans 2e clic il retombe sans rien lancer ;
+ *  - « Appliquer et redémarrer Payara » (chemin de Tenena) : cles envoyees = lignes a bouton (memoire decochee),
+ *    comprennent pool-delais ; nombre annonce = cles envoyees = reglages lances par le serveur ;
  *  - le domaine redemarre ; asadmin get et domain.xml : 5000, 600000, true ; la base repond (connexion) ;
- *  - au retour : ligne OK avec les memes valeurs, « Vérifié le ... : 1 / 1 réglage(s) pris », journal des evenements
+ *  - au retour : ligne OK avec les memes valeurs, « Vérifié le ... : N / N réglage(s) pris », journal des evenements
  *    (lancement puis verification, avant -> apres) ;
  *  - aucune fenetre surgissante, aucune erreur JavaScript ;
- *  - bilan : domain.xml d'origine (empreinte), copies de sauvegarde, scripts et lignes de journal du test retires.
+ *  - bilan : domain.xml d'origine (empreinte ; ecrit seulement domaine arrete, copie de secours gardee sinon), seuls les
+ *    fichiers et lignes de journal de CE lancement retires (horodatage appliquer-<horo>), resultat precedent rendu ;
+ *    refus de demarrer si une application est en attente.
  *
  * Domaine d'essai seulement (PAYARA_DOMAINE) : le test refuse domain1. Proprietes du pool changees domaine arrete
  * (une propriete changee a chaud fait recreer le pool sans son mot de passe, essai du 19/11).
@@ -85,7 +89,13 @@ async function attendreServeur(maxMs) {
 }
 /* domaine arrete, domain.xml ecrit, domaine relance (sans tube : le serveur ne doit pas garder la sortie) */
 async function relancerAvec(texte) {
-  try { asadmin('stop-domain', '--domaindir', DOSSIERS, NOM); } catch (e) { /* deja arrete */ }
+  /* contre-verification du 17/12 : domain.xml n'est ecrit qu'une fois l'arret constate (page muette) */
+  try { asadmin('stop-domain', '--domaindir', DOSSIERS, NOM); } catch (e) { /* deja arrete ? constate ci-dessous */ }
+  const t0 = Date.now();
+  while (await sonde() !== 0) {
+    if (Date.now() - t0 > 120000) { throw new Error('arrêt de ' + NOM + ' non constaté : domain.xml non écrit'); }
+    await attendre(3000);
+  }
   fs.writeFileSync(XML, texte);
   execFileSync(ASADMIN, ['start-domain', '--domaindir', DOSSIERS, NOM], { stdio: 'ignore', shell: ENV_E2E.WINDOWS, env: ENV_ASADMIN, timeout: 300000 });
   return attendreServeur(240000);
@@ -120,7 +130,7 @@ const ligneDelais = (p) => p.evaluate(() => {
 });
 
 (async () => {
-  if (NOM === 'domain1') { console.log('FAIL  domain1 refusé : ce test redémarre le domaine (voir l\'en-tête)'); process.exit(1); }
+  if (/^domain1$/i.test(NOM)) { console.log('FAIL  domain1 refusé : ce test redémarre le domaine (voir l\'en-tête)'); process.exit(1); }
   if (!POOL) { console.log('FAIL  pool jdbc/__laborex_pool introuvable dans ' + XML); process.exit(1); }
   const b = await ENV_E2E.lancer(chromium);
   const xmlAvant = fs.readFileSync(XML);
@@ -130,7 +140,18 @@ const ligneDelais = (p) => p.evaluate(() => {
   const scripts = path.join(ENV_E2E.STOCKAGE, 'support', 'reglages-payara', NOM);
   const scriptsAvant = new Set(fs.existsSync(scripts) ? fs.readdirSync(scripts) : []);
   const dernierAvant = fs.existsSync(path.join(scripts, 'dernier-resultat.json')) ? fs.readFileSync(path.join(scripts, 'dernier-resultat.json')) : null;
-  let debut = null;
+  /* une application en attente serait verifiee (et effacee) par ce test : refus */
+  if (fs.existsSync(path.join(scripts, 'en-attente.json'))) {
+    await b.close(); fs.unlinkSync(copieTest);
+    console.log('FAIL  une application de réglages est en attente sur ' + NOM + ' : test non lancé'); process.exit(1);
+  }
+  let debut = null, horo = null;
+  /* horodatage du lancement du test (appliquer-<horo>.bat) : seuls ses fichiers et ses lignes de journal sont retires */
+  const lancementDuTest = () => { const l = fs.existsSync(scripts) ? fs.readdirSync(scripts).filter((f) => /^appliquer-\d{8}-\d{6}\.bat$/.test(f) && !scriptsAvant.has(f)) : [];
+    return l.length === 1 ? l[0].slice('appliquer-'.length, -4) : null; };
+  const lanceLe = (h) => h.slice(0, 4) + '-' + h.slice(4, 6) + '-' + h.slice(6, 8) + ' ' + h.slice(9, 11) + ':' + h.slice(11, 13) + ':' + h.slice(13, 15);
+  const filtreJournal = (h) => "str_TABLE_CONCERN = 'payara' AND str_CREATED_BY = '" + ENV_E2E.LOGIN_SUPPORT + "' AND dt_CREATED >= '" + debut
+    + "' AND (str_DETAIL LIKE '%appliquer-" + h + ".bat%' OR str_DETAIL LIKE 'Lancé le " + lanceLe(h) + " par %')";
   try {
     /* pool sans aucun des trois delais, comme la caisse 2 de Tenena */
     const pret = await relancerAvec(sansDelais(xmlAvant.toString('utf8')));
@@ -148,6 +169,8 @@ const ligneDelais = (p) => p.evaluate(() => {
 
     /* rapprochement : nombre annonce = lignes Payara a bouton = reglages applicables selon le serveur */
     const lecture = p.lectures[p.lectures.length - 1] || {};
+    ok('L\'écran est bien celui du domaine préparé', lecture.payara && lecture.payara.domaine === NOM, lecture.payara && lecture.payara.domaine);
+    if (!(lecture.payara && lecture.payara.domaine === NOM)) { throw new Error('écran d\'un autre domaine : rien n\'est appliqué'); }
     const applicablesServeur = (lecture.data || []).filter((x) => x.domaine === 'PAYARA' && x.niveau !== 'OK' && x.applicable === true).map((x) => x.cle).sort();
     const aBouton = await p.evaluate(() => { const g = Ext.ComponentQuery.query('supportserveur #reglages')[0], l = [];
       g.getStore().each((rec) => { const tr = g.getView().getNode(rec); if (rec.get('domaine') === 'PAYARA' && tr && tr.querySelector('.srv-ligne-btn')) { l.push(rec.get('cle')); } });
@@ -163,10 +186,10 @@ const ligneDelais = (p) => p.evaluate(() => {
       && JSON.stringify(applicablesServeur) === JSON.stringify(aBouton) && n === attendus.length,
       annonce + ' | lignes ' + aBouton.join(',') + ' | serveur ' + applicablesServeur.join(','));
     ok('Rapprochement : la ligne des délais figure parmi les réglages applicables', applicablesServeur.includes('pool-delais'), applicablesServeur.join(','));
-    /* bouton global laisse retomber sans confirmer (6 s) : seule la ligne est appliquee */
+    /* bouton global laisse retomber sans confirmer (6 s) */
     await p.waitForFunction(() => !/^Confirmer/.test(Ext.ComponentQuery.query('supportserveur #appliquerPayara')[0].getText()), null, { timeout: 15000 }).catch(() => {});
 
-    /* clic reel sur le bouton de la ligne (Playwright fait defiler la grille jusqu'a lui) */
+    /* bouton de la ligne : armement dans le bouton lui-meme, puis il retombe sans rien lancer (6 s) */
     const cliquerLigne = async () => {
       const id = await p.evaluate(() => { const g = Ext.ComponentQuery.query('supportserveur #reglages')[0],
         rec = g.getStore().findRecord('cle', 'pool-delais', 0, false, true, true); return g.getView().getNode(rec).id; });
@@ -174,12 +197,29 @@ const ligneDelais = (p) => p.evaluate(() => {
     };
     await cliquerLigne();
     const arme = await ligneDelais(p);
-    ok('1er clic : confirmation dans le bouton de la ligne', arme.bouton === 'Confirmer : Payara redémarre', arme.bouton);
-    await p.waitForTimeout(400); await cliquerLigne();
-    await p.waitForFunction(() => { const t = Ext.ComponentQuery.query('supportserveur #etatReglages')[0].getEl().dom.textContent;
-      return /redémarre \(environ une minute\)/.test(t) || /Aucun réglage|script à copier|impossible|introuvable/i.test(t); }, null, { timeout: 180000 });
+    ok('Bouton de la ligne : 1er clic = confirmation dans le bouton lui-même', arme.bouton === 'Confirmer : Payara redémarre', arme.bouton);
+    await p.waitForTimeout(7000);
+    ok('Bouton de la ligne : sans 2e clic, il retombe et rien n\'est lancé', (await ligneDelais(p)).bouton === 'Appliquer (redémarre)' && !lancementDuTest(), (await ligneDelais(p)).bouton);
+
+    /* chemin de Tenena : « Appliquer et redémarrer Payara », memoire Java decochee (machine d'essai) */
+    const caseMemoire = await p.evaluate(() => { const c = Ext.ComponentQuery.query('supportserveur #avecMemoireJava')[0]; return { visible: c.isVisible(), coche: c.getValue(), id: c.inputEl && c.inputEl.id }; });
+    if (caseMemoire.visible && caseMemoire.coche) { await p.click('#' + caseMemoire.id); }
+    const envoi = p.waitForRequest((r) => /\/support\/serveur\/reglages\/payara$/.test(r.url()) && r.method() === 'POST', { timeout: 60000 });
+    const reponse = p.waitForResponse((r) => /\/support\/serveur\/reglages\/payara$/.test(r.url()) && r.request().method() === 'POST', { timeout: 180000 });
+    await p.click('#' + global.id);
+    const annonce2 = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #appliquerPayara')[0].getText());
+    const n2 = +((annonce2.match(/^Confirmer : (\d+) réglage\(s\)/) || [])[1]);
+    await p.waitForTimeout(400); await p.click('#' + global.id);
+    const cles = (JSON.parse((await envoi).postData() || '{}').cles || []).slice().sort();
+    const rep = await (await reponse).json().catch(() => ({}));
     const lance = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #etatReglages')[0].getEl().dom.textContent);
-    ok('2e clic : « Payara applique 1 réglage(s) puis redémarre »', /Payara applique 1 réglage\(s\) puis redémarre/.test(lance), lance);
+    ok('Rapprochement : clés envoyées = lignes à bouton (sans la mémoire Java) et comprennent pool-delais', JSON.stringify(cles) === JSON.stringify(aBouton.filter((k) => k !== 'Xms'))
+      && cles.includes('pool-delais'), cles.join(','));
+    ok('Rapprochement : nombre annoncé = clés envoyées = réglages lancés par le serveur', n2 === cles.length && rep.lance === true && rep.reglages === cles.length,
+      annonce2 + ' | envoyées ' + cles.length + ' | serveur ' + JSON.stringify(rep).slice(0, 200));
+    ok('Message : « Payara applique N réglage(s) puis redémarre », N = clés envoyées', new RegExp('Payara applique ' + cles.length + ' réglage\\(s\\) puis redémarre').test(lance), lance);
+    if (rep.lance !== true) { throw new Error('lancement refusé par le serveur : ' + (rep.message || JSON.stringify(rep))); }
+    horo = lancementDuTest();
     ok('Aucune fenêtre surgissante, aucune erreur JavaScript', p.dialogues.length === 0 && p.erreurs.length === 0, p.dialogues.concat(p.erreurs).join(' | '));
 
     /* le serveur cesse de repondre puis revient */
@@ -194,7 +234,7 @@ const ligneDelais = (p) => p.evaluate(() => {
     const voulu = { connectTimeout: '5000', socketTimeout: '600000', tcpKeepAlive: 'true' };
     ok('Rapprochement domain.xml / asadmin : 5000, 600000, true', JSON.stringify(apresXml) === JSON.stringify(voulu)
       && JSON.stringify(apresAsadmin) === JSON.stringify(voulu), JSON.stringify(apresXml) + ' | ' + JSON.stringify(apresAsadmin));
-    const journal = fs.readdirSync(scripts).filter((f) => /^appliquer-.*\.log$/.test(f) && !scriptsAvant.has(f));
+    const journal = horo ? ['appliquer-' + horo + '.log'].filter((f) => fs.existsSync(path.join(scripts, f))) : [];
     const contenu = journal.length ? fs.readFileSync(path.join(scripts, journal[0]), 'latin1') : '';
     ok('Journal du script : les 3 propriétés posées, « FIN 0 »', journal.length === 1 && /FIN 0/.test(contenu)
       && DELAIS.every((k) => contenu.includes('property.' + k + '=')), contenu.slice(-300));
@@ -205,9 +245,9 @@ const ligneDelais = (p) => p.evaluate(() => {
     ok('Au retour : ligne OK, valeurs = domain.xml', apres && apres.niveau === 'OK'
       && /connexion 5000 ms, lecture 600000 ms, tcpKeepAlive oui/.test(apres.actuel) && apres.bouton === null, JSON.stringify(apres));
     const verif = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #etatPayara')[0].getEl().dom.textContent);
-    ok('Au retour : « Vérifié le ... : 1 / 1 réglage(s) pris »', /Vérifié le .* : 1 \/ 1 réglage\(s\) pris/.test(verif), verif);
-    const lignes = q("SELECT REPLACE(str_DETAIL, '\\n', ' ; ') FROM t_event_log WHERE str_TABLE_CONCERN = 'payara' AND str_CREATED_BY = '" + ENV_E2E.LOGIN_SUPPORT + "'"
-      + " AND dt_CREATED >= '" + debut + "' ORDER BY dt_CREATED").split('\n').filter(Boolean);
+    const pris = verif.match(/Vérifié le .* : (\d+) \/ (\d+) réglage\(s\) pris/);
+    ok('Au retour : « Vérifié le ... : N / N réglage(s) pris », N = clés envoyées', pris && +pris[1] === +pris[2] && +pris[2] === cles.length, verif);
+    const lignes = q("SELECT REPLACE(str_DETAIL, '\\n', ' ; ') FROM t_event_log WHERE " + filtreJournal(horo) + " ORDER BY dt_CREATED").split('\n').filter(Boolean);
     ok('Journal des événements : lancement puis vérification de pool-delais (avant -> après)', lignes.length === 2
       && /pool-delais : connexion absent, lecture absent, tcpKeepAlive non -> connexion 5000 ms, lecture 600000 ms, tcpKeepAlive oui/.test(lignes[0])
       && /pool-delais : connexion absent, lecture absent, tcpKeepAlive non -> connexion 5000 ms, lecture 600000 ms, tcpKeepAlive oui/.test(lignes[1]), lignes.join(' || '));
@@ -215,19 +255,32 @@ const ligneDelais = (p) => p.evaluate(() => {
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack);
   } finally {
-    await b.close();
+    try { await b.close(); } catch (e) { /* navigateur deja ferme : la remise en etat continue */ }
+    horo = horo || lancementDuTest();
+    /* script detache du test encore en cours : attendre sa fin (« FIN ») avant de remettre domain.xml */
+    if (horo) {
+      const lg = path.join(scripts, 'appliquer-' + horo + '.log'); const t0 = Date.now();
+      while (Date.now() - t0 < 300000 && !(fs.existsSync(lg) && /FIN /.test(fs.readFileSync(lg, 'latin1')))) { await attendre(3000); }
+    }
     let remis = false;
     try { remis = await relancerAvec(fs.readFileSync(copieTest)); } catch (e) { ok('Remise en état du domaine', false, e.message); }
-    fs.unlinkSync(copieTest);
-    fs.readdirSync(DOMAINE + '/config').filter((f) => /^domain\.xml\.avant-prestige-/.test(f) && !sauvegardesAvant.has(f)).forEach((f) => fs.unlinkSync(DOMAINE + '/config/' + f));
-    if (fs.existsSync(scripts)) {
-      fs.readdirSync(scripts).filter((f) => !scriptsAvant.has(f)).forEach((f) => fs.unlinkSync(path.join(scripts, f)));
-      if (dernierAvant) { fs.writeFileSync(path.join(scripts, 'dernier-resultat.json'), dernierAvant); }
+    const identique = empreinte(fs.readFileSync(XML)) === empreinte(xmlAvant);
+    /* la copie de secours n'est retiree qu'une fois domain.xml remis a l'identique et le domaine reparti */
+    if (remis && identique) { fs.unlinkSync(copieTest); } else { console.log('      copie de secours de domain.xml gardée : ' + copieTest); }
+    if (horo) {
+      const sauvegarde = DOMAINE + '/config/domain.xml.avant-prestige-' + horo;
+      if (fs.existsSync(sauvegarde) && !sauvegardesAvant.has(path.basename(sauvegarde))) { fs.unlinkSync(sauvegarde); }
+      for (const f of ['appliquer-' + horo + '.bat', 'appliquer-' + horo + '.log']) { if (fs.existsSync(path.join(scripts, f))) { fs.unlinkSync(path.join(scripts, f)); } }
     }
-    if (debut) { q("DELETE FROM t_event_log WHERE str_TABLE_CONCERN = 'payara' AND str_CREATED_BY = '" + ENV_E2E.LOGIN_SUPPORT + "' AND dt_CREATED >= '" + debut + "'"); }
-    const restants = debut ? q("SELECT COUNT(*) FROM t_event_log WHERE str_TABLE_CONCERN = 'payara' AND str_CREATED_BY = '" + ENV_E2E.LOGIN_SUPPORT + "' AND dt_CREATED >= '" + debut + "'") : '0';
-    ok('Bilan : domain.xml d\'origine, sauvegardes, scripts et journal du test retirés', remis && empreinte(fs.readFileSync(XML)) === empreinte(xmlAvant)
-      && restants === '0' && (fs.existsSync(scripts) ? fs.readdirSync(scripts).filter((f) => !scriptsAvant.has(f)).length === 0 : true), NOM + ' journal restant ' + restants);
+    for (const f of ['en-attente.json']) { if (!scriptsAvant.has(f) && fs.existsSync(path.join(scripts, f))) { fs.unlinkSync(path.join(scripts, f)); } }
+    const resultat = path.join(scripts, 'dernier-resultat.json');
+    if (dernierAvant) { fs.writeFileSync(resultat, dernierAvant); } else if (fs.existsSync(resultat)) { fs.unlinkSync(resultat); }
+    if (debut && horo) { q('DELETE FROM t_event_log WHERE ' + filtreJournal(horo)); }
+    const restants = debut && horo ? q('SELECT COUNT(*) FROM t_event_log WHERE ' + filtreJournal(horo)) : '0';
+    const etrangers = fs.existsSync(scripts) ? fs.readdirSync(scripts).filter((f) => !scriptsAvant.has(f)) : [];
+    ok('Bilan : domain.xml d\'origine, sauvegarde, scripts, résultat et journal du test retirés', remis && identique && restants === '0'
+      && (!dernierAvant || empreinte(fs.readFileSync(resultat)) === empreinte(dernierAvant)) && etrangers.length === 0,
+      NOM + ' journal restant ' + restants + (etrangers.length ? ' ; autres fichiers nouveaux (laissés) : ' + etrangers.join(',') : ''));
     const n = res.filter((x) => x.c).length;
     console.log(`\n${n}/${res.length} PASS`);
     process.exit(n === res.length ? 0 : 1);

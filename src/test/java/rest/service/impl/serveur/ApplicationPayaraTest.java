@@ -202,12 +202,19 @@ class ApplicationPayaraTest {
         assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "connectTimeout=5000")));
         assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "socketTimeout=600000")));
         assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "tcpKeepAlive=true")));
-        assertTrue(ApplicationPayara.autorisee(Arrays.asList("set", pool + "tcpKeepAlive=false")));
-        for (String refuse : Arrays.asList("connectTimeout=-1", "connectTimeout=abc", "connectTimeout=",
+        /* contre-verification du 17/12 : seules les valeurs conseillees ; 0 retirerait le delai */
+        for (String refuse : Arrays.asList("tcpKeepAlive=false", "connectTimeout=0", "socketTimeout=0",
+                "socketTimeout=59999", "socketTimeout=60000", "connectTimeout=999999", "socketTimeout=99999999",
+                "connectTimeout=05000", "socketTimeout=600000\n", "connectTimeout=5000 ", "connectTimeout=\"5000\"",
+                "connectTimeout=5000^&calc", "connectTimeout=-1", "connectTimeout=abc", "connectTimeout=",
                 "socketTimeout=600000 & del x", "socketTimeout=123456789", "connectTimeout=1234567", "tcpKeepAlive=oui",
                 "tcpKeepAlive=true&x", "password=x", "user=root", "serverName=autre", "url=jdbc:mariadb://10.0.0.9/x",
                 "TCPKEEPALIVE=true")) {
             assertFalse(ApplicationPayara.autorisee(Arrays.asList("set", pool + refuse)), refuse);
+        }
+        for (String nomPool : Arrays.asList("laborex pool", "laborex_pool&del", "laborex.pool", "")) {
+            assertFalse(ApplicationPayara.autorisee(Arrays.asList("set",
+                    "resources.jdbc-connection-pool." + nomPool + ".property.connectTimeout=5000")), nomPool);
         }
     }
 

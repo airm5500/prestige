@@ -44,11 +44,12 @@ public final class ApplicationPayara {
                 + "|max-pool-size=\\d{1,4})"));
         /*
          * Tenena, 17/12 : « Delais et maintien des connexions » etait conseille, compte par l'ecran, mais ecarte en
-         * silence (proprietes absentes de la liste fermee) ; une connexion morte figeait la caisse 19 s. Valeurs
-         * numeriques ou booleennes seulement, comme 1-configurer-payara.ps1 -PoolSeulement.
+         * silence (proprietes absentes de la liste fermee) ; une connexion morte figeait la caisse 19 s. Seules les
+         * valeurs conseillees (celles de 1-configurer-payara.ps1 -PoolSeulement) : ni 0, qui retirerait le delai, ni
+         * une autre valeur (contre-verification du 17/12).
          */
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.property\\.(?:"
-                + "connectTimeout=\\d{1,6}|socketTimeout=\\d{1,8}|tcpKeepAlive=(?:true|false))"));
+                + "connectTimeout=5000|socketTimeout=600000|tcpKeepAlive=true)"));
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.property\\.url="
                 + "jdbc:(?:mariadb|mysql)://127\\.0\\.0\\.1(?:[:/?][A-Za-z0-9_:/?&=.\\-]*)?"));
         SET.add(Pattern.compile(

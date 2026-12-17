@@ -767,10 +767,14 @@ public class SupportServeurRessource {
             List<ApplicationPayara.Commande> commandes = ApplicationPayara.commandes(c.payaraReglages,
                     choix(new JSONObject(StringUtils.defaultIfBlank(corps, "{}"))));
             String script = ConfigPayara.script(c.payaraReglages, c.domaine.nom);
-            /* Tenena, 17/12 : ce que Prestige ne sait pas appliquer est nomme, jamais ecarte en silence */
+            /*
+             * Tenena, 17/12 : ce que Prestige ne sait pas appliquer est nomme, jamais ecarte en silence ; rappel de
+             * tout le poste (l'ecran n'envoie que des reglages applicables), certains sans commande a copier.
+             */
             List<String> aLaMain = ApplicationPayara.ecartes(c.payaraReglages, null);
             String resteAFaire = aLaMain.isEmpty() ? ""
-                    : " À passer à la main (commandes du cadre Payara) : " + String.join(", ", aLaMain) + ".";
+                    : " Réglages de ce poste que Prestige ne peut pas appliquer lui-même (à faire à la main) : "
+                            + String.join(", ", aLaMain) + ".";
             if (commandes.isEmpty()) {
                 return echec("Aucun réglage de Payara à appliquer par Prestige." + resteAFaire);
             }
