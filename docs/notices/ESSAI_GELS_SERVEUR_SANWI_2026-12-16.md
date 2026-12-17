@@ -128,7 +128,10 @@ le Payara ont été limités aux cœurs 0 et 1 (affinité `0x3`), avec le même 
 | 3 | 1 | nouvelle | calme au départ | 0 / 0 | 5 | 480 | 186 |
 | 3 | 2 | ancienne | calme au départ | 0 / 0 | 26 | 510 | 170 |
 | 3 | 3 | ancienne | calme au départ | 0 / 0 | 26 | 524 | 182 |
-<!-- SERIE3-P4 -->
+
+Le 4e passage prévu dans la série 3 (nouvelle version) n'a pas été joué : une campagne du validateur a occupé le poste
+de 02:27 au matin, puis le poste a redémarré. Sur 2 cœurs, la nouvelle version compte donc un passage au calme et un
+passage modéré, tous deux sans gel.
 
 **Le passage 4 de la série 2 n'a pas tourné seul.**
 - Pendant ce passage, d'autres sessions du poste faisaient tourner des constructions Maven, des tests et leurs

@@ -9,12 +9,18 @@
 #     (bibliotheque native du port serie tenue par l'ancien chargeur sinon), attente de la fin du prechauffage du Pilotage ;
 #  2. attente qu'aucune campagne ne tourne (verrou global et verrou de domain7 absents) : un passage mesure fausse les
 #     mesures de temps des autres, et l'inverse ;
-#  3. releve systeme (releve-systeme.ps1) pendant tout le passage, essai-gels-serveur-1612.js, fin du releve.
+#  3. releve systeme (releve-systeme.ps1) pendant tout le passage, essai-gels-serveur-1612.js, fin du releve ;
+#  4. passage reussi (essai sans erreur, au moins un PASS, aucun FAIL) : marque pN-nom.fini ; sinon il est dit
+#     incomplet, son json est mis de cote (incomplet-pN-nom-heure.json, hors analyse) et il sera rejoue.
 # Variables : DOMAINE (domain10), PORT_ADMIN (17048), PORT_HTTP (17090), TEMOIN_MIN, COMPTABLE_MIN.
+# Pour le test du lanceur (test-lanceur.sh) : AVEC_VERROU, ESSAI_JS, RELEVE=0, ATTENTE_CAMPAGNE=0.
 set -u
 DOSSIER="$1"; shift
 DOMAINE="${DOMAINE:-domain10}"; PORT_ADMIN="${PORT_ADMIN:-17048}"; PORT_HTTP="${PORT_HTTP:-17090}"
 ICI="$(cd "$(dirname "$0")" && pwd)"
+AVEC_VERROU="${AVEC_VERROU:-/d/projet/p3/avec-verrou.sh}"; ESSAI_JS="${ESSAI_JS:-gels-serveur/essai-gels-serveur-1612.js}"
+RELEVE="${RELEVE:-1}"; ATTENTE_CAMPAGNE="${ATTENTE_CAMPAGNE:-1}"
+AUTRES_VERROUS="${AUTRES_VERROUS:-domain7}"   # domaines dont le verrou fait attendre (meme base : ajouter leur nom)
 export AS_JAVA="C:/Program Files/Eclipse Adoptium/jdk-17.0.20.101-hotspot"; export JAVA_HOME="$AS_JAVA"
 ASADMIN="/d/payara5/payara5/bin/asadmin"; A="$ASADMIN --port $PORT_ADMIN"
 RACINE_DOM="/d/payara5/payara5/glassfish/domains/$DOMAINE"
@@ -44,10 +50,19 @@ deployer() {
   sleep 60
 }
 
+# json d'un passage non fini : mis de cote, hors analyse (le nom ne commence plus par pN-)
+mettre_de_cote() {
+  local b="$DOSSIER/p$1-$2"; [ -f "$b.json" ] && mv "$b.json" "$DOSSIER/incomplet-p$1-$2-$(date +%H%M%S).json"
+  return 0
+}
+
 attendre_calme() {
   local dit_une_fois=0
-  while [ -d /d/projet/p3/verrou-tests-ecran ] || [ -d /d/projet/p3/verrou-tests-ecran-domain7 ]; do
-    [ $dit_une_fois = 0 ] && dit "campagne en cours ($(cat /d/projet/p3/verrou-tests-ecran*/qui 2>/dev/null | tr '\n' ' ' | cut -c1-200)), attente"
+  [ "$ATTENTE_CAMPAGNE" = 1 ] || return 0
+  # verrou global, et verrous des domaines a attendre : domain7 (campagnes) et ceux qui partagent la base de l'essai
+  occupe() { [ -d /d/projet/p3/verrou-tests-ecran ] && return 0; local d; for d in $AUTRES_VERROUS; do [ -d "/d/projet/p3/verrou-tests-ecran-$d" ] && return 0; done; return 1; }
+  while occupe; do
+    [ $dit_une_fois = 0 ] && dit "campagne ou test en cours ($(cat /d/projet/p3/verrou-tests-ecran*/qui 2>/dev/null | tr '\n' ' ' | cut -c1-200)), attente"
     dit_une_fois=1; sleep 60
   done
 }
@@ -74,16 +89,27 @@ if [ "${1:-}" = "un" ]; then
     done
     if [ $calmes -ge 3 ]; then dit "poste calme (${m} %)"; else dit "poste jamais calme en 90 min (${m} %), passage lance quand meme"; fi
   fi
-  powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ICI/releve-systeme.ps1")" -Sortie "$(cygpath -w "$base-systeme.csv")" -Arret "$(cygpath -w "$arret")" -Pas 2 &
-  rel=$!
+  rel=""
+  if [ "$RELEVE" = 1 ]; then
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ICI/releve-systeme.ps1")" -Sortie "$(cygpath -w "$base-systeme.csv")" -Arret "$(cygpath -w "$arret")" -Pas 2 &
+    rel=$!
+  fi
   pidjava=$(netstat -ano | grep LISTENING | grep ":$PORT_HTTP " | head -1 | awk '{print $NF}')
   echo "$pidjava" > "$base-pid-java.txt"
   dit "passage $n ($nom) : debut ; java du domaine pid $pidjava"
   ( cd "$ICI/.." && BASE="http://localhost:$PORT_HTTP/prestige" E2E_DOMAINE="$DOMAINE" VERSION="$nom" SORTIE="$(cygpath -w "$base.json")" \
-      node gels-serveur/essai-gels-serveur-1612.js ) > "$base.log" 2>&1
-  touch "$arret"; wait $rel; rm -f "$arret"
-  dit "passage $n ($nom) : fin ; $(grep -c '^PASS' "$base.log") PASS, $(grep -c '^FAIL' "$base.log") FAIL"
-  exit 0
+      node "$ESSAI_JS" ) > "$base.log" 2>&1
+  code=$?
+  touch "$arret"; [ -n "$rel" ] && wait $rel; rm -f "$arret"
+  np=$(grep -c '^PASS' "$base.log"); nf=$(grep -c '^FAIL' "$base.log")
+  if [ "$code" = 0 ] && [ "$np" -gt 0 ] && [ "$nf" = 0 ]; then
+    touch "$base.fini"
+    dit "passage $n ($nom) : fin ; $np PASS, 0 FAIL"
+    exit 0
+  fi
+  mettre_de_cote "$n" "$nom"
+  dit "passage $n ($nom) : incomplet (code $code ; $np PASS, $nf FAIL), a rejouer"
+  exit 1
 fi
 
 # serie : chaque passage sous son propre verrou ; l'attente d'une campagne se fait hors verrou (sinon une mesure de
@@ -91,8 +117,9 @@ fi
 n=0
 for passage in "$@"; do
   n=$((n + 1)); nom="${passage%%=*}"; war="${passage#*=}"
-  [ -f "$DOSSIER/p$n-$nom.json" ] && { dit "passage $n ($nom) deja fait, saute"; continue; }
+  [ -f "$DOSSIER/p$n-$nom.fini" ] && { dit "passage $n ($nom) deja fait, saute"; continue; }
+  [ -f "$DOSSIER/p$n-$nom.json" ] && { mettre_de_cote "$n" "$nom"; dit "passage $n ($nom) commence mais pas fini : rejoue"; }
   attendre_calme
-  /d/projet/p3/avec-verrou.sh "$DOMAINE" "gels-serveur-sanwi, passage $n ($nom)" bash "$0" "$DOSSIER" un "$n" "$nom" "$war"
+  "$AVEC_VERROU" "$DOMAINE" "gels-serveur-sanwi, passage $n ($nom)" bash "$0" "$DOSSIER" un "$n" "$nom" "$war"
 done
 dit "tous les passages faits"
