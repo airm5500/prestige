@@ -104,8 +104,10 @@ import javax.persistence.criteria.CriteriaQuery;
 import javax.persistence.criteria.CriteriaUpdate;
 import javax.persistence.criteria.Join;
 import javax.persistence.criteria.JoinType;
+import javax.persistence.criteria.Order;
 import javax.persistence.criteria.Predicate;
 import javax.persistence.criteria.Root;
+import javax.persistence.criteria.Subquery;
 import org.apache.commons.collections4.CollectionUtils;
 
 import org.apache.commons.collections4.ListUtils;
@@ -5140,7 +5142,7 @@ public class SalesServiceImpl implements SalesService {
                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
-                    .orderBy(cb.asc(root.get(TFamille_.strNAME))).distinct(true);
+                    .orderBy(ordreRechercheProduits(cb, cq, root, params.getQuery())).distinct(true);
             List<Predicate> predicates = buildSearchProduitPredicats(cb, root, st, fa, params);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             Query q = emg.createQuery(cq);
@@ -5157,6 +5159,33 @@ public class SalesServiceImpl implements SalesService {
             LOG.log(Level.SEVERE, null, e);
         }
         return json;
+    }
+
+    /*
+     * 17/12/2026 : le produit dont le code (CIP, EAN) est exactement le texte tape passe en tete, puis l'ordre
+     * alphabetique habituel (liste, et douchette « findone » qui ne garde que le premier ; aussi PSCODE). Sans code
+     * exact, rien ne change. Sans cela, taper ou scanner le code d'une boite proposait d'abord son detail quand le nom
+     * du detail se triait avant (double espace, nom raccourci), et Entree vendait le detail.
+     */
+    private List<Order> ordreRechercheProduits(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TFamille> root,
+            String query) {
+        List<Order> ordre = new ArrayList<>();
+        if (StringUtils.isNotEmpty(query)) {
+            /* code article d'un grossiste egal au texte tape : exact lui aussi (jamais ecarte au profit d'un autre) */
+            Subquery<String> codeGrossiste = cq.subquery(String.class);
+            Root<TFamilleGrossiste> fg = codeGrossiste.from(TFamilleGrossiste.class);
+            codeGrossiste.select(fg.get("lgFAMILLEGROSSISTEID")).where(cb.equal(fg.get("lgFAMILLEID"), root),
+                    cb.equal(fg.get("strCODEARTICLE"), query));
+            ordre.add(cb.asc(cb.selectCase()
+                    .when(cb.or(cb.equal(root.get(TFamille_.intCIP), query),
+                            cb.equal(root.get(TFamille_.intEAN13), query),
+                            cb.equal(root.get(TFamille_.codeEanFabriquant), query),
+                            cb.equal(root.<String> get("strPSCODE"), query.toUpperCase(java.util.Locale.ROOT)),
+                            cb.exists(codeGrossiste)), 0)
+                    .otherwise(1)));
+        }
+        ordre.add(cb.asc(root.get(TFamille_.strNAME)));
+        return ordre;
     }
 
     private List<Predicate> buildSearchProduitPredicats(CriteriaBuilder cb, Root<TFamille> root,
@@ -5751,6 +5780,7 @@ public class SalesServiceImpl implements SalesService {
             Join<TFamille, TFamilleGrossiste> st = root.join("tFamilleGrossisteCollection", JoinType.INNER);
             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
             Predicate predicate = cb.conjunction();
+            String codeTape = query;
             query = query + "%";
             predicate = cb.and(predicate,
                     cb.or(cb.like(root.get(TFamille_.intCIP), query), cb.like(st.get("strCODEARTICLE"), query),
@@ -5765,7 +5795,7 @@ public class SalesServiceImpl implements SalesService {
                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
-                    .orderBy(cb.asc(root.get(TFamille_.strNAME))).distinct(true);
+                    .orderBy(ordreRechercheProduits(cb, cq, root, codeTape)).distinct(true);
             cq.where(predicate);
             Query q = emg.createQuery(cq);
             q.setMaxResults(1);
