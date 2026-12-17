@@ -65,9 +65,37 @@ public class HorlogeRessource {
         return u == null ? null : u.getLgUSERID();
     }
 
-    /** Libellé du profil actif (tracé avec la régularisation) ; « super administrateur » pour l'utilisateur système. */
-    private static String libelleProfil(dal.TUser u) {
-        dal.TRole r = bll.userManagement.user.roleActif(u);
+    /**
+     * Profil qui autorise la régularisation : parmi TOUS les profils actifs de l'utilisateur (relecture Codex : un
+     * utilisateur « Vendeur » puis « Pharmacien » était refusé, et « Vendeur » puis « Super Administrateur » tracé «
+     * Vendeur »), le super administrateur d'abord, puis l'administrateur, puis le pharmacien. null : refusé.
+     */
+    static dal.TRole profilAutorisantRegularisation(dal.TUser u) {
+        if (u == null || u.getTRoleUserCollection() == null) {
+            return null;
+        }
+        dal.TRole admin = null, pharmacien = null;
+        for (dal.TRoleUser lien : u.getTRoleUserCollection()) {
+            dal.TRole r = lien.getLgROLEID();
+            if (r == null || !commonparameter.statut_enable.equalsIgnoreCase(r.getStrSTATUT())) {
+                continue;
+            }
+            if (bll.userManagement.user.estRoleSuperAdmin(r)) {
+                return r;
+            }
+            if (admin == null && bll.userManagement.user.estRoleAdmin(r)) {
+                admin = r;
+            }
+            if (pharmacien == null && bll.userManagement.user.estRolePharmacien(r)) {
+                pharmacien = r;
+            }
+        }
+        return admin != null ? admin : pharmacien;
+    }
+
+    /** Libellé tracé : le profil qui autorise, sinon le premier profil actif ; l'utilisateur système « 00 ». */
+    private static String libelleProfil(dal.TUser u, dal.TRole autorisant) {
+        dal.TRole r = autorisant != null ? autorisant : bll.userManagement.user.roleActif(u);
         if (r != null && r.getStrNAME() != null) {
             return r.getStrNAME();
         }
@@ -102,8 +130,10 @@ public class HorlogeRessource {
         String poste = ContexteRequete.poste(servletRequest), qui = utilisateur();
         boolean o = "1".equals(ouvrir);
         dal.TUser u = Droits.utilisateur(servletRequest);
-        String profil = libelleProfil(u);
-        if (!bll.userManagement.user.estAdminOuPharmacien(u)) {
+        dal.TRole autorisant = profilAutorisantRegularisation(u);
+        boolean systeme = u != null && "00".equals(u.getLgUSERID());
+        String profil = libelleProfil(u, autorisant);
+        if (autorisant == null && !systeme) {
             veille.tracer("REGULARISATION_REFUSEE", null, null, poste, qui,
                     (o ? "ouverture" : "fermeture") + " demandée par le profil " + profil + " (non autorisé)");
             return Droits.interdit("Régularisation à date passée (super administrateur, administrateur ou pharmacien)");

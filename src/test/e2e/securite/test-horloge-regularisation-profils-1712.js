@@ -27,7 +27,11 @@ const COMPTES = [
   ['E2E-RP-PH', 'e2e-rp-pharma', 'Pharmacien', true],
   ['E2E-RP-CA', 'e2e-rp-caisse', 'Caisse/Commande/Stock', false],
   ['E2E-RP-PA', 'e2e-rp-assist', 'Pharmacien Assistant', false],
+  /* relecture Codex : plusieurs profils, le profil qui donne le droit n'est pas le premier ; c'est lui qui est trace */
+  ['E2E-RP-M1', 'e2e-rp-multi1', 'Vendeur+Pharmacien', true],
+  ['E2E-RP-M2', 'e2e-rp-multi2', 'Vendeur+Super Administrateur', true],
 ];
+const PROFIL_TRACE = (role) => role.split('+').pop();
 const T0 = Number(q('SELECT IFNULL(MAX(id), 0) FROM horloge_trace'));
 const nosTraces = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', evenement, utilisateur_id, IF(IFNULL(poste, '') = '', 'sans-poste', 'poste'), IFNULL(detail, '-')) ORDER BY id SEPARATOR ' ; '), '')"
   + ' FROM horloge_trace WHERE id > ' + T0 + " AND utilisateur_id LIKE 'E2E-RP-%' AND evenement LIKE 'REGULARISATION%'");
@@ -59,19 +63,19 @@ async function poste(login) {
   for (const [id, login, role] of COMPTES) {
     q("INSERT INTO t_user (lg_USER_ID, str_LOGIN, str_PASSWORD, str_FIRST_NAME, str_LAST_NAME, str_FUNCTION, str_STATUT, lg_EMPLACEMENT_ID, dt_CREATED, int_CONNEXION)"
       + " VALUES ('" + id + "', '" + login + "', MD5('" + MDP + "'), 'E2E', '" + id + "', 'Essai', 'enable', '1', NOW(), 0)");
-    q("INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED) SELECT '" + id + "', lg_ROLE_ID, '" + id + "', NOW() FROM t_role WHERE str_NAME = '" + role + "' AND str_STATUT = 'enable' LIMIT 1");
+    role.split('+').forEach((r, k) => q("INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED) SELECT '" + id + '-' + k + "', lg_ROLE_ID, '" + id + "', NOW() - INTERVAL " + (10 - k) + " MINUTE FROM t_role WHERE str_NAME = '" + r + "' AND str_STATUT = 'enable' LIMIT 1"));
   }
   const postes = {};
   const attendu = [];
   try {
-    ok('Préparation : cinq comptes d\'essai, chacun avec son profil réel', q("SELECT COUNT(*) FROM t_role_user WHERE lg_USER_ID LIKE 'E2E-RP-%'") === '5');
+    ok('Préparation : sept comptes d\'essai (dont deux à deux profils), avec leurs profils réels', q("SELECT COUNT(*) FROM t_role_user WHERE lg_USER_ID LIKE 'E2E-RP-%'") === '9');
     for (const [id, login] of COMPTES) { postes[id] = await poste(login); }
 
     for (const [id, , role, accepte] of COMPTES.filter((c) => c[3])) {
       const r1 = await postes[id].post('../api/v1/horloge/regularisation/1');
       const e1 = regul();
       ok(role + ' : ouverture acceptée, à son nom', r1.http === 200 && r1.success === true && e1[0] === '1' && e1[1] === id, JSON.stringify(r1) + ' ' + e1.join('|'));
-      attendu.push('REGULARISATION_OUVERTE/' + id + '/poste/profil : ' + role);
+      attendu.push('REGULARISATION_OUVERTE/' + id + '/poste/profil : ' + PROFIL_TRACE(role));
       /* pendant qu'elle est ouverte, les profils refuses ne peuvent pas la refermer */
       for (const [rid, , rrole] of COMPTES.filter((c) => !c[3])) {
         const rr = await postes[rid].post('../api/v1/horloge/regularisation/0');
@@ -81,7 +85,7 @@ async function poste(login) {
       const r2 = await postes[id].post('../api/v1/horloge/regularisation/0');
       const e2 = regul();
       ok(role + ' : fermeture acceptée', r2.http === 200 && r2.success === true && e2[0] === '0' && e2[1] === '-', JSON.stringify(r2) + ' ' + e2.join('|'));
-      attendu.push('REGULARISATION_FERMEE_MANUELLEMENT/' + id + '/poste/profil : ' + role);
+      attendu.push('REGULARISATION_FERMEE_MANUELLEMENT/' + id + '/poste/profil : ' + PROFIL_TRACE(role));
       void accepte;
     }
     for (const [id, , role] of COMPTES.filter((c) => !c[3])) {

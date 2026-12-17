@@ -23,8 +23,10 @@ const traces = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', evenement, IFN
 const regul = () => q("SELECT CONCAT_WS('|', regularisation, IFNULL(regularisation_ouverture_ms, '-'), IFNULL(regularisation_par, '-')) FROM horloge_repere WHERE id = 1").split('|');
 
 function nettoyer() {
-  q("UPDATE horloge_repere SET regularisation = 0, regularisation_ouverture_ms = NULL, regularisation_par = NULL WHERE id = 1;"
-    + ' DELETE FROM horloge_trace WHERE id > ' + T0 + ';'
+  /* relecture Codex du 17/12 : ne referme que la regularisation ouverte par un compte d'essai, et ne retire que les
+     traces des comptes d'essai (plus toutes les traces posterieures au debut du test) */
+  q("UPDATE horloge_repere SET regularisation = 0, regularisation_ouverture_ms = NULL, regularisation_par = NULL WHERE id = 1 AND regularisation_par LIKE 'E2E-RG-%';"
+    + ' DELETE FROM horloge_trace WHERE id > ' + T0 + " AND utilisateur_id LIKE 'E2E-RG-%';"
     + " DELETE FROM t_role_user WHERE lg_USER_ID LIKE 'E2E-RG-%'; DELETE FROM t_event_log WHERE lg_USER_ID LIKE 'E2E-RG-%'; DELETE FROM t_user WHERE lg_USER_ID LIKE 'E2E-RG-%'");
 }
 
@@ -40,6 +42,10 @@ async function poste(login, mdp) {
 
 (async () => {
   const etat0 = regul();
+  if (etat0[0] !== '0') {
+    ok('Précondition : régularisation fermée avant le test (ouverte par quelqu\'un d\'autre : le test ne la touche pas)', false, etat0.join('|'));
+    process.exit(1);
+  }
   nettoyer();
   for (const [id, login, role] of COMPTES) {
     q("INSERT INTO t_user (lg_USER_ID, str_LOGIN, str_PASSWORD, str_FIRST_NAME, str_LAST_NAME, str_FUNCTION, str_STATUT, lg_EMPLACEMENT_ID, dt_CREATED, int_CONNEXION)"
@@ -102,7 +108,7 @@ async function poste(login, mdp) {
   } finally {
     for (const s of postes) { await s.b.close().catch(() => {}); }
     nettoyer();
-    ok('Nettoyage : régularisation refermée, traces et comptes d\'essai retirés', regul()[0] === '0' && q('SELECT COUNT(*) FROM horloge_trace WHERE id > ' + T0) === '0'
+    ok('Nettoyage : régularisation refermée, traces et comptes d\'essai retirés', regul()[0] === '0' && q('SELECT COUNT(*) FROM horloge_trace WHERE id > ' + T0 + " AND utilisateur_id LIKE 'E2E-RG-%'") === '0'
       && q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID LIKE 'E2E-RG-%'") === '0');
     const ko = res.filter((r) => !r.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
