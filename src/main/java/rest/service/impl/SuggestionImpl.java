@@ -1341,6 +1341,53 @@ public class SuggestionImpl implements SuggestionService {
         return r;
     }
 
+    /** Lignes de la suggestion dont le produit figure dans une autre suggestion, quel que soit son statut. */
+    static final String LIGNES_DEJA_EN_SUGGESTION = "SELECT d.lg_SUGGESTION_ORDER_DETAILS_ID FROM t_suggestion_order_details d"
+            + " WHERE d.lg_SUGGESTION_ORDER_ID = ?1 AND EXISTS (SELECT 1 FROM t_suggestion_order_details o"
+            + " WHERE o.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND o.lg_SUGGESTION_ORDER_ID <> d.lg_SUGGESTION_ORDER_ID)";
+
+    @SuppressWarnings("unchecked")
+    private List<String> lignesDejaEnSuggestion(String suggestionId) {
+        List<Object> r = getEmg().createNativeQuery(LIGNES_DEJA_EN_SUGGESTION).setParameter(1, suggestionId)
+                .getResultList();
+        return r.stream().map(String::valueOf).collect(Collectors.toList());
+    }
+
+    @Override
+    public JSONObject dejaEnSuggestion(String suggestionId) {
+        if (getEmg().find(TSuggestionOrder.class, suggestionId) == null) {
+            return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+        }
+        return new JSONObject().put("success", true).put("nombre", lignesDejaEnSuggestion(suggestionId).size());
+    }
+
+    @Override
+    public JSONObject retirerDejaEnSuggestion(String suggestionId, int attendu, TUser user) {
+        TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
+        if (order == null) {
+            return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+        }
+        if (estCommandee(order)) {
+            return new JSONObject().put("success", false).put("msg", "La suggestion est déjà commandée");
+        }
+        List<String> ids = lignesDejaEnSuggestion(suggestionId);
+        if (ids.isEmpty()) {
+            return new JSONObject().put("success", false).put("msg",
+                    "Aucun produit de cette suggestion n'est dans une autre suggestion");
+        }
+        if (ids.size() != attendu) {
+            return new JSONObject().put("success", false).put("nombre", ids.size()).put("msg",
+                    "Les suggestions ont changé : " + ids.size() + " produit(s) à retirer à présent, recliquez");
+        }
+        journaliserRetrait(ids, MOTIF_DEJA_EN_SUGGESTION, user == null ? null : user.getLgUSERID(), null);
+        getEmg().createNativeQuery(
+                "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID IN (:ids)")
+                .setParameter("ids", ids).executeUpdate();
+        order.setDtUPDATED(new Date());
+        getEmg().merge(order);
+        return new JSONObject().put("success", true).put("retirees", ids.size());
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject lignesRetirees(String suggestionId) {
@@ -2550,6 +2597,9 @@ public class SuggestionImpl implements SuggestionService {
         }
         if (MOTIF_SUPPRESSION_EQUIVALENCE_DCI.equals(motif)) {
             return "equivalence DCI";
+        }
+        if (MOTIF_DEJA_EN_SUGGESTION.equals(motif)) {
+            return "deja dans une autre suggestion";
         }
         return StringUtils.defaultString(motif);
     }

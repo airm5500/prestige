@@ -63,6 +63,9 @@ public interface SuggestionService {
 
     String MOTIF_SUPPRESSION_EQUIVALENCE_DCI = "SUPPRESSION_EQUIVALENCE_DCI";
 
+    /** Plan du 17/12, point 11 : produit deja present dans une autre suggestion (commandees comprises). */
+    String MOTIF_DEJA_EN_SUGGESTION = "DEJA_EN_SUGGESTION";
+
     /** Statuts du plan d'octobre (1.3) : dernier produit traite, puis commande passee. */
     String STATUT_CLOTUREE = "cloturee";
 
@@ -102,6 +105,15 @@ public interface SuggestionService {
      * simple). Les reliquats vont dans UNE nouvelle suggestion du meme grossiste, commentee « Reliquat substitution ».
      */
     JSONObject retirerLignesCouvertes(String suggestionId, java.util.Map<String, Integer> reliquats, TUser user);
+
+    /** Plan du 17/12, point 11 : lignes de la suggestion dont le produit est dans une autre suggestion. */
+    JSONObject dejaEnSuggestion(String suggestionId);
+
+    /**
+     * Plan du 17/12, point 11 : retire ces lignes (motif DEJA_EN_SUGGESTION, recuperables par « Produits retires »).
+     * Refuse si la suggestion est commandee, ou si le nombre a change depuis l'affichage ({@code attendu}).
+     */
+    JSONObject retirerDejaEnSuggestion(String suggestionId, int attendu, TUser user);
 
     /** Produits retires de la suggestion et pas encore ramenes. */
     JSONObject lignesRetirees(String suggestionId);

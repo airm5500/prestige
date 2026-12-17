@@ -607,6 +607,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                         {text: 'Produits retirés', id: 'btn_produits_retires', cls: 'btn-primary', scope: this,
                             tooltip: 'Produits supprimés de cette suggestion : les ramener',
                             handler: this.onProduitsRetires},
+                        /* plan du 17/12, point 11 : retire les produits deja presents dans une autre suggestion (fond vert) */
+                        {text: 'Déjà en suggestion', id: 'btn_deja_en_suggestion', cls: 'btn-primary', scope: this,
+                            tooltip: 'Retirer de cette suggestion les produits déjà présents dans une autre suggestion (commandées comprises) ; ils restent dans « Produits retirés »',
+                            handler: this.onDejaEnSuggestion},
                         {xtype: 'tbseparator', cls: 'sugg-separateur'},
                         {
                             text: 'Nettoyer la suggestion',
@@ -1011,6 +1015,63 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 grid.getStore().reload();
             }
         }).show();
+    },
+
+    /* Plan du 17/12, point 11 : premier clic = compte (le bouton devient « Retirer N produit(s) ? ») ; second clic =
+       retrait, refuse cote serveur si le nombre a change entre-temps ou si la suggestion est commandee. */
+    onDejaEnSuggestion: function (btn) {
+        var grid = Ext.getCmp('gridpanelSuggestionID');
+        if (btn.prestigeConfirmation) {
+            PrestigeConfirmation.bouton(btn, null, Me_Window.actionDejaEnSuggestion || Ext.emptyFn);
+            return;
+        }
+        if (btn.enCours) {
+            return;
+        }
+        btn.enCours = true;
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/deja-en-suggestion',
+            callback: function () {
+                btn.enCours = false;
+            },
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!r.success) {
+                    PrestigeToast.afficher(r.msg || 'Lecture impossible', {niveau: 'erreur'});
+                    return;
+                }
+                if (!r.nombre) {
+                    PrestigeToast.afficher('Aucun produit de cette suggestion n\'est dans une autre suggestion.', {niveau: 'info'});
+                    return;
+                }
+                var n = r.nombre;
+                Me_Window.actionDejaEnSuggestion = function () {
+                    Ext.Ajax.request({
+                        method: 'POST',
+                        url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/retirer-deja-en-suggestion?attendu=' + n,
+                        jsonData: {},
+                        success: function (rep) {
+                            var o = Ext.JSON.decode(rep.responseText, true) || {};
+                            if (o.success) {
+                                PrestigeToast.afficher(o.retirees + (o.retirees > 1 ? ' produits retirés' : ' produit retiré')
+                                        + ' (voir « Produits retirés »).', {niveau: 'ok'});
+                                grid.getStore().reload();
+                            } else {
+                                PrestigeToast.afficher(o.msg || 'Retrait impossible', {niveau: 'erreur'});
+                            }
+                        },
+                        failure: function (rep) {
+                            PrestigeToast.afficher('Retrait impossible (' + rep.status + ')', {niveau: 'erreur'});
+                        }
+                    });
+                };
+                PrestigeConfirmation.bouton(btn, 'Retirer ' + n + (n > 1 ? ' produits ?' : ' produit ?'), Me_Window.actionDejaEnSuggestion);
+            },
+            failure: function (response) {
+                PrestigeToast.afficher('Lecture impossible (' + response.status + ')', {niveau: 'erreur'});
+            }
+        });
     },
 
     /* Plan d'octobre 1.4 : produits supprimes de la suggestion, recuperables. */
