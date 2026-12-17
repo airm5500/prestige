@@ -1,0 +1,184 @@
+# Gels du poste SERVEUR de Sanwi : essai comparatif des versions (16/12/2026)
+
+## 1. Question
+
+Le 15/12, à Sanwi, seul le navigateur du poste SERVEUR gèle (425 gels de 1 à 3 s), quand la vendeuse est sur l'écran
+de vente (`doventemanager`). Les gels arrivent seulement pendant que le comptable travaille sur un autre poste : liste
+des ventes, recherche dans la réserve, balance de l'année. La part serveur des appels reste à 70 ms, et aucun code
+JavaScript mesuré ne tourne pendant les gels (rapport d'analyse du 16/12, sections 2, 3 et 5).
+
+L'utilisateur affirme que vendre sur le serveur a toujours marché, et soupçonne une régression de nos versions récentes.
+L'essai compare donc, dans la même situation, la version que Sanwi avait avant le 14/12 et la version actuelle.
+
+## 2. Réponse
+
+**Ce n'est pas une régression de Prestige.** Les deux versions ont été passées dans la même situation que Sanwi : une
+vendeuse au clavier, et un comptable qui charge le même Payara et la même base. Ni l'ancienne ni la nouvelle ne gèle.
+
+- **Gels réels :** 0 pour l'ancienne et 0 pour la nouvelle, sur 3 passages chacune et 30 minutes de comptable par
+  version. Il y a une seule exception : 1 gel de 1,29 s dans la nouvelle version (passage 3). Il tombe à la seconde où
+  un autre Payara du poste s'arrête et libère 2,1 Go de mémoire (sans doute domain7, redémarré par le validateur avant
+  sa campagne de 20:52). C'est un événement de la machine, pas de Prestige.
+- **Frappes de plus de 1 s :** 0 dans les deux versions.
+- **Opérations :** l'ajout, le net et la clôture ont des durées du même ordre dans les deux versions, et la part
+  serveur est identique.
+- **Frappe :** la nouvelle version est même plus rapide (6 ms au 9e décile, contre 24 ms pour l'ancienne).
+
+Pour la même raison, ce poste ne reproduit pas non plus les gels de Sanwi. Le comptable y a pourtant chargé le serveur
+autant qu'à Sanwi, et davantage :
+
+- 7 balances de l'année par passage, de 14 à 17 s chacune ;
+- 70 recherches dans la réserve, soit 210 appels `reserve/articles` ;
+- la liste des ventes de l'année, avec 198 167 ventes.
+
+La vendeuse est restée fluide. **La cause des gels de Sanwi est donc à chercher du côté de la machine SERVEUR de
+Sanwi, et pas dans le code de la version du 14/12.**
+
+## 3. Chiffres
+
+### Synthèse par version (3 passages chacune, première minute du témoin écartée)
+
+| Version | Phase | Minutes | Ventes | Gels ≥ 1,05 s | Frappes > 1 s | Frappe d9 | Ajout d9 | Net d9 | Opérations ≥ 1 s |
+|---|---|---|---|---|---|---|---|---|---|
+| ancienne `d1c9f22f4` | témoin | 12,0 | 55 | **0** (0, 0, 0) | 0 | 24 ms | 431 ms | 215 ms | 0 |
+| ancienne `d1c9f22f4` | comptable | 30,1 | 137 | **0** (0, 0, 0) | 0 | 24 ms | 465 ms | 193 ms | 0 |
+| nouvelle `e4620e54c` | témoin | 12,0 | 55 | **0** (0, 0, 0) | 0 | 6 ms | 553 ms | 219 ms | 1 |
+| nouvelle `e4620e54c` | comptable | 30,4 | 140 | **1** (0, 1, 0) | 0 | 6 ms | 552 ms | 196 ms | 2 |
+
+Le 9e décile (d9) de l'ajout est la médiane des trois passages. D'un passage à l'autre, il varie de 362 à 616 ms dans
+l'ancienne et de 431 à 574 ms dans la nouvelle. Cet écart suit l'état du poste (voir le tableau système), pas la
+version.
+
+### Par passage (ordre chronologique)
+
+| Passage | Phase | Ventes | Gels | Pire arrêt | Arrêts ≥ 250 ms | Frappe d9 | Ajout méd. / d9 | Part serveur de l'ajout (méd.) | Net méd. / d9 | Clôture méd. |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 ancienne | témoin | 18 | 0 | 187 ms | 0 | 24 | 325 / 431 | 71 | 169 / 266 | 557 |
+| 1 ancienne | comptable | 46 | 0 | 226 ms | 0 | 24 | 323 / 465 | 75 | 162 / 194 | 514 |
+| 2 nouvelle | témoin | 19 | 0 | 153 ms | 0 | 5 | 317 / 434 | 79 | 162 / 233 | 533 |
+| 2 nouvelle | comptable | 48 | 0 | 186 ms | 0 | 4 | 259 / 431 | 59 | 144 / 174 | 475 |
+| 3 nouvelle | témoin | 18 | 0 | 328 ms | 24 | 6 | 401 / 574 | 48 | 182 / 219 | 590 |
+| 3 nouvelle | comptable | 46 | **1** | 1 285 ms | 51 | 6 | 396 / 572 | 47 | 179 / 196 | 638 |
+| 4 ancienne | témoin | 17 | 0 | 349 ms | 9 | 41 | 407 / 616 | 63 | 183 / 215 | 707 |
+| 4 ancienne | comptable | 43 | 0 | 410 ms | 40 | 39 | 437 / 612 | 48 | 176 / 193 | 660 |
+| 5 ancienne | témoin | 20 | 0 | 167 ms | 0 | 20 | 220 / 362 | 41 | 128 / 132 | 419 |
+| 5 ancienne | comptable | 48 | 0 | 173 ms | 0 | 21 | 250 / 362 | 47 | 133 / 139 | 415 |
+| 6 nouvelle | témoin | 18 | 0 | 282 ms | 6 | 7 | 390 / 553 | 51 | 183 / 216 | 623 |
+| 6 nouvelle | comptable | 46 | 0 | 319 ms | 20 | 7 | 375 / 552 | 44 | 183 / 200 | 590 |
+
+Les durées sont en millisecondes. Les arrêts de 250 à 400 ms tombent presque tous pendant l'affichage d'un ajout. On
+en voit dans les deux versions (passages 3, 4 et 6), et ils manquent dans les deux (passages 1, 2 et 5). Ils
+apparaissent dès le témoin et ne grandissent presque pas avec le comptable. Ils viennent donc de l'état du poste à ce
+moment-là, pas de la version ni du comptable.
+
+### Ce que montre la mesure système (moyenne / pire ; processeur en % d'un cœur)
+
+| Passage | Phase | Payara de domain10 | mysqld | Firefox de la vendeuse | Autres Payara du poste | Machine (16 fils) | Mémoire libre min. | Pages lues sur disque /s (pire) |
+|---|---|---|---|---|---|---|---|---|
+| 1 ancienne | témoin | 12 / 99 | 9 / 102 | 71 / 126 | 267 / 365 | 31 % / 39 % | 350 Mo | 57 122 |
+| 1 ancienne | comptable | 8 / 80 | 22 / 153 | 65 / 145 | 221 / 360 | 31 % / 46 % | **72 Mo** | 122 358 |
+| 2 nouvelle | témoin | 10 / 70 | 15 / 102 | 45 / 140 | 143 / 359 | 27 % / 42 % | 1 472 Mo | 16 007 |
+| 2 nouvelle | comptable | 11 / 90 | 24 / 115 | 45 / 133 | 77 / 355 | 20 % / 36 % | 1 070 Mo | 125 461 |
+| 3 nouvelle | témoin | 5 / 89 | 9 / 195 | 57 / 125 | 214 / 708 | 23 % / 63 % | 381 Mo | 5 372 |
+| 3 nouvelle | comptable | 5 / 41 | 32 / 204 | 54 / 150 | 153 / 889 | 24 % / 73 % | **51 Mo** | 62 315 |
+| 4 ancienne | témoin | 9 / 57 | 5 / 99 | 93 / 133 | 20 / 106 | 11 % / 23 % | 4 001 Mo | 7 627 |
+| 4 ancienne | comptable | 5 / 35 | 24 / 197 | 90 / 141 | 20 / 132 | 14 % / 38 % | 3 209 Mo | 5 852 |
+| 5 ancienne | témoin | 6 / 97 | 7 / 141 | 66 / 137 | 19 / 80 | 10 % / 32 % | 2 026 Mo | 5 845 |
+| 5 ancienne | comptable | 5 / 45 | 23 / 143 | 56 / 134 (*) | 19 / 85 | 12 % / 31 % | 1 587 Mo | 6 600 |
+| 6 nouvelle | témoin | 12 / 89 | 8 / 100 | 80 / 161 | 24 / 376 | 12 % / 39 % | 1 809 Mo | 163 691 |
+| 6 nouvelle | comptable | 6 / 93 | 23 / 201 | 72 / 137 | 20 / 140 | 12 % / 32 % | 1 271 Mo | 32 175 |
+
+(*) Un relevé aberrant du compteur WMI (62 142 %, au moment où un processus de Firefox se ferme) est écarté.
+
+- **Le travail du comptable se voit surtout dans mysqld.** Sa moyenne passe de 5–15 % à 22–32 % d'un cœur, avec des
+  pointes à 2 cœurs pendant la balance. Le Payara du domaine ne monte qu'à 5–12 % en moyenne. **Sur une machine qui a
+  de la marge, cette charge ne touche jamais le navigateur.**
+- **La pression mémoire ne suffit pas non plus à geler la vendeuse.** Aux passages 1 et 3, le poste est descendu à
+  72 Mo puis 51 Mo de mémoire libre (les autres sessions étaient chargées), avec jusqu'à 125 000 pages lues par
+  seconde sur disque. Il n'y a eu aucun gel, sauf celui de 20:48:48 : à ce moment, un Payara de 2 Go s'arrêtait.
+- Le Firefox de la vendeuse utilise 45 à 93 % d’un cœur en moyenne. Ce poste a 16 fils et n'est jamais saturé
+  (73 % au pire).
+
+<!-- VARIANTE -->
+
+## 4. Ce que cela veut dire pour Sanwi
+
+- La version du 14/12 n'est pas en cause. Il n'y a rien à corriger dans le code pour ces gels, et la fusion comme la
+  version ne sont pas touchées.
+- À Sanwi, le gel vient d'une ressource que le poste SERVEUR ne fournit plus au Firefox de la vendeuse pendant que
+  Payara et MariaDB servent le comptable. Les candidats sont : un cœur, le disque, la mémoire, ou Firefox lui-même
+  (autres onglets, version, accélération matérielle). Ce laboratoire ne peut pas départager : sa machine a de la marge
+  partout.
+- Pour le prouver sur place, il faut lancer le relevé de cet essai (`src/test/e2e/gels-serveur/releve-systeme.ps1`)
+  sur le poste SERVEUR de Sanwi, de 10:30 à 13:00 et de 17:00 à 20:00 (point 5 du rapport). C'est un script
+  PowerShell autonome, sans installation : processeur, mémoire, défauts de page et disque de Firefox, java et mysqld,
+  toutes les 2 s. Il suffit ensuite de rapprocher ses relevés des gels horodatés par la sonde 2.0.
+
+
+## 5. Méthode
+
+### Versions
+
+| Nom | Commit | Contenu |
+|---|---|---|
+| ancien | `d1c9f22f4` | intégration du 11/12, 05:40:05 : la version « 2026-12-11 05:40 UTC » de Sanwi avant le 14/12 |
+| nouveau | `e4620e54c` | intégration du 16/12 : la version du 14/12 de Sanwi (`1627b170a`, champ Produit modifié, appels après ajout et net), plus le champ Produit du 15/12 et la sonde 2.0 |
+
+Entre les deux, côté vente : `VenteCtr.js` (+599 lignes), `correctifs-affichage.js`, `sonde-gels.js` (sonde 2.0),
+`toasts-internes.js` (nouveau), et les appels de contre-indications, quantités vendues et péremption proche.
+
+### Montage (poste local)
+
+- **Payara « serveur » :** domain10 (JDK 17), base `laborex_v1_db`. C'est une copie de bonne taille : 199 440 ventes
+  en 2026 et 918 226 lignes. Chaque version est déployée, puis le domaine redémarre. On attend ensuite la fin du
+  préchauffage du Pilotage avant de mesurer.
+- **Vendeuse :** Firefox avec fenêtre, comme à Sanwi (instance à part, page toujours visible). Elle enchaîne des
+  ventes au comptant au clavier :
+  - CIP tapé dans « Produit » (110 ms entre deux touches), puis Entrée ;
+  - quantité, puis Entrée, pour 1 à 4 lignes ;
+  - Entrée sur « Produit » vide (net), montant reçu tapé, puis Entrée (clôture) ;
+  - « Imprimer le ticket ? » : Non ;
+  - 3 s de pause client entre deux ventes.
+
+  La sonde des gels de Prestige est active dans les deux versions (`SONDE_GELS_ACTIF = 1`).
+- **Comptable :** un second navigateur (Chromium sans fenêtre), sur le même Payara. Il fait en boucle :
+  - la liste des ventes terminées du 01/01 à ce jour, puis 3 pages suivantes ;
+  - l'écran de la réserve, avec 10 recherches tapées lettre à lettre (un appel `reserve/articles` à chaque pause) ;
+  - la balance des ventes du 01/01 à ce jour.
+- **Un passage :** 5 min de **témoin** (la vendeuse seule, la première minute de mise en route écartée), puis 10 min
+  avec le **comptable**.
+- **Ordre :** ancien, nouveau, nouveau, ancien, ancien, nouveau. Chaque passage n'a démarré qu'en l'absence de
+  campagne du validateur (verrou global et verrou de domain7 absents). Chacun a été lancé par `avec-verrou.sh domain10`.
+
+### Mesures
+
+- **Dans la page de la vendeuse**, une sonde d'essai est posée avant les scripts de Prestige, la même pour les deux
+  versions :
+  - battement de 10 ms : un arrêt du fil principal de plus de 60 ms est relevé ;
+  - un **gel réel** est un arrêt d'au moins 1 050 ms, page visible, comme dans le rapport ;
+  - délai de frappe : de la touche à l'image dessinée.
+- **Durées des opérations :**
+  - ajout : de l'Entrée de la quantité à la ligne dans la grille ;
+  - net : de l'Entrée sur « Produit » vide au curseur dans le montant reçu ;
+  - clôture.
+
+  Pour chacune, la part serveur est la durée de la requête vue par le navigateur.
+- **Système, toutes les 2 s, par processus :**
+  - processeur, entrées-sorties, mémoire privée et défauts de page : Payara du domaine, mysqld, Firefox de la vendeuse,
+    Chromium du comptable, autres Payara ;
+  - pour la machine : processeur, mémoire disponible, pages lues sur disque, disque (inactivité, file d'attente).
+
+### Outils (dans `src/test/e2e/gels-serveur/`)
+
+- `essai-gels-serveur-1612.js` : la vendeuse et le comptable pour un passage. Il nettoie ensuite le jeu d'essai
+  (marque ZZAUDIT, ventes de l'essai, paramètres remis).
+- `releve-systeme.ps1` : le relevé système, par les classes WMI (noms indépendants de la langue de Windows).
+- `lancer-passages.sh` : la série. Chaque passage a son propre verrou ; l'attente d'une campagne se fait hors verrou.
+- `analyse-gels-serveur.js` : les tableaux ci-dessous.
+
+### Précautions
+
+- **Aucun envoi réel pendant l'essai :** les SMS, mails, campagnes et rappels sont mis à 0, puis remis à leur valeur.
+  `KEY_SMS_AVOIR_IMMEDIAT` valait 1 dans la base.
+- **Aucune impression :** l'imprimante par défaut du poste est une vraie imprimante de tickets, et
+  `KEY_IMPRIMER_TICKET_CAISSE` valait 0 dans la base (ticket imprimé sans question). L'essai le met à 1 et répond Non.

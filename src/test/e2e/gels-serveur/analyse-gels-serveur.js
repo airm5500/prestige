@@ -43,7 +43,9 @@ function systeme(fichier, pids, w) {
   });
   const v = Object.values(par);
   if (!v.length) { return null; }
-  const col = (k) => v.map((x) => x[k]).filter((y) => y !== null && !Number.isNaN(y));
+  /* processeur : un releve au-dela de 16 coeurs (1 600 %) est un artefact du compteur WMI quand un processus se ferme */
+  const CPU = ['java', 'javaAutres', 'mysqld', 'ff', 'cr'];
+  const col = (k) => v.map((x) => x[k]).filter((y) => y !== null && !Number.isNaN(y) && !(CPU.includes(k) && y > 1600));
   const machine = v.map((x) => Math.max(0, x.total - x.idle) / 16); // % de la machine (16 fils)
   return {
     n: v.length,
