@@ -13,7 +13,7 @@
  *    mode CSV, date, utilisateur ; le fichier CSV est bien demande ;
  *  - rouvrir une suggestion commandée ne lui retire pas son statut ;
  *  - « Marquer comme commandée » sur une seconde suggestion -> commandee, mode MANUEL ; l'icone disparait ;
- *  - une suggestion commandée ne se fusionne pas ;
+ *  - plan du 17/12, point 2 : une suggestion commandée se fusionne ; la source est supprimée et tracée au journal ;
  *  - aucune erreur JavaScript.
  */
 const { chromium } = require('playwright-core');
@@ -32,7 +32,8 @@ let p1, p2, colisAvant;
 function nettoyer() {
   exec("DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
     + "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
-    + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');");
+    + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
+    + "DELETE FROM t_event_log WHERE str_TYPE_LOG = '" + R2 + "' AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans " + R1 + "%';");
   if (p1) { exec("UPDATE t_famille SET int_COLISAGE = " + (colisAvant === 'NULL' || colisAvant === '' ? 'NULL' : colisAvant) + " WHERE lg_FAMILLE_ID = '" + p1 + "'"); }
 }
 
@@ -151,9 +152,15 @@ function poser() {
     const l3 = await liste(R2, '');
     ok('Liste : « COMMANDÉE · MANUEL », icône masquée', l3 && l3.statut === 'COMMANDÉE · MANUEL' && !l3.icone, JSON.stringify(l3));
 
-    /* Une commandee ne se fusionne pas */
+    /* Plan du 17/12, point 2 (reponse Q2) : une commandee se fusionne ; la source est supprimee et tracee */
     const fus = await p.evaluate(async (ids) => (await fetch('../api/v1/suggestion/merge-selection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suggestionId: ids }) })).json(), [S1, S2]);
-    ok('Fusion d\'une suggestion commandée : refusée', fus.success === false && /commandée/.test(fus.msg), JSON.stringify(fus));
+    ok('Fusion de deux suggestions commandées : acceptée, portée par la première', fus.success === true && fus.suggestionId === S1, JSON.stringify(fus));
+    ok('Fusion : la source est supprimée, ses lignes passent dans la cible',
+      q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + S2 + "'") === '0'
+      && q("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + S2 + "'") === '0'
+      && Number(q("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + S1 + "'")) >= 2);
+    ok('Fusion : la source commandée est tracée au journal (une trace)',
+      q("SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '" + R2 + "' AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans " + R1 + "%'") === '1');
     ok('Aucune erreur JavaScript', err.length === 0, JSON.stringify(err));
   } catch (e) {
     ok('Parcours sans exception', false, e.message);

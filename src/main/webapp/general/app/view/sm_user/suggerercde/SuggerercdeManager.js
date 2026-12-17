@@ -512,13 +512,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 {header: Me_Window.moisCourt(1), tooltip: AppController.getMonthToDisplay(1, currentMonth), dataIndex: 'int_VALUE1', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 {header: Me_Window.moisCourt(2), tooltip: AppController.getMonthToDisplay(2, currentMonth), dataIndex: 'int_VALUE2', align: 'right', format: '0,000.', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 {header: Me_Window.moisCourt(3), tooltip: AppController.getMonthToDisplay(3, currentMonth), dataIndex: 'int_VALUE3', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
-                                {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{icon: 'resources/images/icons/fam/cog.png', tooltip: 'Qté détail', scope: this, handler: this.onQtyDetail, getClass: function (value, metadata, record) {
-                                                if (record.get('bool_DECONDITIONNE_EXIST') === 1) {
-                                                    return '';
-                                                } else {
-                                                    return 'x-hide-display';
-                                                }
-                                            }}]},
+                                /* plan du 17/12, point 2 : le stock detail s'affiche dans une bulle au survol de l'icone « i » (plus de fenetre) */
+                                {itemId: 'colStockDetail', width: 30, sortable: false, menuDisabled: true, align: 'center', dataIndex: 'int_STOCK_DETAIL',
+                                    tooltip: 'Stock détail (boîtes ouvertes) : passer la souris sur le « i »',
+                                    renderer: function (v, meta, record) {
+                                        return Me_Window.iconeStockDetail(record);
+                                    }},
                                 /* retours du 10/10 : meme icone, ouvre la fenetre de prevision du produit (detail habituel sans le droit) */
                                 {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{icon: 'resources/images/icons/fam/application_view_list.png', tooltip: 'Prévision du produit : ventes, calcul de la quantité à commander', scope: this, handler: this.onPrevisionClick}]},
                                 {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{/*icon: 'resources/images/icons/fam/delete.png',*/ tooltip: 'Supprimer', scope: this/*, handler: this.onRemoveClick*/}]}
@@ -1366,6 +1365,36 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 bar.setText('Infos produit indisponibles.');
             }
         });
+    },
+
+    /** Plan du 17/12, point 2 : contenu de la bulle du stock detail (un detail par ligne, puis le total). */
+    texteStockDetail: function (rec) {
+        var e = Ext.String.htmlEncode, details = rec.get('detailStock') || [], nb = function (v) {
+            return String(Math.round(Number(v) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+        };
+        var lignes = Ext.Array.map(details, function (d) {
+            return '<tr><td>' + e(d.nom || '') + '</td><td class="v">' + nb(d.stock) + '</td></tr>';
+        });
+        if (details.length > 1) {
+            lignes.push('<tr><td>Total</td><td class="v">' + nb(rec.get('int_STOCK_DETAIL')) + '</td></tr>');
+        }
+        return '<b>Stock détail</b><table class="sugg-bl-table">' + lignes.join('') + '</table>';
+    },
+
+    /** Icone « i » de la colonne stock detail, seulement pour un produit qui a un article detail actif. */
+    iconeStockDetail: function (rec) {
+        if (rec.get('bool_DECONDITIONNE_EXIST') !== 1 || !(rec.get('detailStock') || []).length) {
+            return '';
+        }
+        if (!Ext.get('sugg-bl-info-style')) {
+            Ext.util.CSS.createStyleSheet('.sugg-bl-info{display:inline-block;width:15px;height:15px;margin-left:3px;'
+                    + 'border-radius:50%;background:#1E5FA8;color:#fff;font:bold 11px/15px Georgia,serif;text-align:center;'
+                    + 'cursor:pointer;vertical-align:1px;font-style:italic}.sugg-bl-info:hover{background:#c26500}'
+                    + '.sugg-bl-table td{padding:1px 10px 1px 0;white-space:nowrap}.sugg-bl-table td.v{font-weight:bold}',
+                    'sugg-bl-info-style');
+        }
+        return '<span class="sugg-bl-info sugg-stock-detail" role="img" aria-label="Stock détail" data-qtip="'
+                + Ext.String.htmlEncode(Me_Window.texteStockDetail(rec)) + '">i</span>';
     },
 
     onQtyDetail: function (grid, rowIndex) {

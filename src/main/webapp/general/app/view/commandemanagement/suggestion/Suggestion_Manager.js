@@ -493,7 +493,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                      * fusion des commandes en cours (au moins deux, meme grossiste). */
                     text: 'FUSIONNER',
                     iconCls: 'fusionicon',
-                    tooltip: 'Fusionner les suggestions cochées (au moins deux, du même grossiste)',
+                    tooltip: 'Fusionner les suggestions cochées (au moins deux, quel que soit leur statut, commandées comprises)',
                     scope: this,
                     handler: this.onFusionnerSuggestions
                 }, '-',

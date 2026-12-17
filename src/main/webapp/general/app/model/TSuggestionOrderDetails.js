@@ -232,6 +232,15 @@ Ext.define('testextjs.model.TSuggestionOrderDetails', {
         {
             name: 'produitState',
             type: 'auto'
+        },
+        /* plan du 17/12, point 2 : stock des articles detail, pour la bulle « i » */
+        {
+            name: 'int_STOCK_DETAIL',
+            type: 'auto'
+        },
+        {
+            name: 'detailStock',
+            type: 'auto'
         }
     ]
 });
