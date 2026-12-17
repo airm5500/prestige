@@ -1,0 +1,3064 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\taches-encodage-1712
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a283a3-9e69-7550-918e-b9805ed08395
+--------
+user
+Lis docs/notices/codex-taches-encodage-1712/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes du projet et vérifier les fichiers nécessaires avant de rédiger la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -Encoding UTF8 docs/notices/codex-taches-encodage-1712/CONSIGNES_CODEX.md' in D:\projet\p3\taches-encodage-1712
+ succeeded in 1079ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -En ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification Codex : encodage des jointures des t�ches internes (17/12)
+
+Lecture seule : aucune modification de fichier, aucun commit, aucune �criture en base. Ne pas ouvrir D:\CONF\LABOREX\CONF.
+
+## Constat (production, Tenena, CAISSE1, 17/12)
+`GET api/v1/taches-internes/compteur` 1 � 2,4 s et `GET api/v1/messages-internes/a-signaler` 1 � 1,6 s, serveur au repos.
+Cause : `t_tache_interne` (V8.6.6) est en utf8mb4 ; `t_preenregistrement`, `t_famille`, `t_famille_stock`, `t_user` en
+utf8mb3_general_ci. La jointure `v.lg_PREENREGISTREMENT_ID = t.vente_id` devient `convert(v.lg_PREENREGISTREMENT_ID using
+utf8mb4) = t.vente_id` : parcours de toutes les ventes cl�tur�es (1 014 101 lignes sur ferke pour 1 t�che, 1,39 s).
+
+## Changement (diff `origin/integration/recette-2026-10-29..HEAD`)
+- `src/main/resources/db/migration/V8.8.1__taches_internes_encodage_jointures.sql` : produit_id, vente_id, auteur_id,
+  traitee_par en utf8mb3_general_ci (NULL / NOT NULL et commentaire conserv�s).
+- `src/test/e2e/taches/test-taches-encodage-jointures-1712.js` : structure, plan (EXPLAIN), d�lai Server-Timing des appels
+  du bandeau, rapprochement compteur / signalement / grille avec la base, bilan.
+- Hors d�p�t, � relire aussi : `D:\Nouveau dossier (5)\correctif-tenena-taches-encodage.sql` (m�me ALTER, lanc� � la main
+  en production par l'utilisateur, avant/apr�s : encodage, nombre, empreinte MD5, EXPLAIN).
+
+## Points � v�rifier
+1. La migration est-elle s�re sur toute base d'officine : d�finitions de colonnes identiques � V8.6.6 hormis l'encodage,
+   index et cl�s uniques conserv�s, aucune perte ou modification de valeur, dur�e/verrou, rejouable apr�s l'application
+   manuelle (Flyway la rejouera) ?
+2. Reste-t-il une jointure utf8mb4  utf8mb3 sur t_tache_interne ou t_tache_interne_signal (user_id compar� � t_user ?)
+   dans le code (`TacheInterneService`, `MessageInterneService`, autres) ?
+3. Le script manuel : correct, sans risque pour les ventes, l'empreinte est-elle fiable (group_concat_max_len) ?
+4. Le test : �choue-t-il bien sur l'ancien sch�ma (r�sultat obtenu : structure, plans, d�lai compteur 1,2 s et signalement
+   850 ms en �chec), passe-t-il sur le nouveau (16/16, 3 fois) ? Nettoyage limit� � ZZE2E-ENC-%, droit d'essai repris,
+   r�f�rences calcul�es sans la jointure test�e ? Jeu vari� suffisant ?
+5. Autres tables r�centes en utf8mb4 jointes � des tables utf8mb3 sur un chemin fr�quent (vente, caisse, bandeau) :
+   lister celles qui provoquent un parcours complet (EXPLAIN), sans les corriger.
+
+Classer chaque point : d�faut prouv� / suspicion / conforme, avec fichier et ligne. R�ponse compl�te en sortie.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; git diff --stat origin/integration/recette-2026-10-29..HEAD; Show-Lines "$m/V8.8.1__taches_internes_encodage_jointures.sql"; Get-Content "$m/V8.6.6*"; Show-Lines '"'D:\\Nouveau dossier (5)\\correctif-tenena-taches-encodage.sql'; Show-Lines src/test/e2e/taches/test-taches-encodage-jointures-1712.js; Get-Command mysql,rg -ErrorAction SilentlyContinue" in D:\projet\p3\taches-encodage-1712
+ succeeded in 863ms:
+ .../codex-taches-encodage-1712/CONSIGNES_CODEX.md  |  32 +++++
+ .../V8.8.1__taches_internes_encodage_jointures.sql |  12 ++
+ .../taches/test-taches-encodage-jointures-1712.js  | 149 +++++++++++++++++++++
+ 3 files changed, 193 insertions(+)
+ -- Constat du 17/12 (Tenena, poste CAISSE1) : � compteur de taches � 1 a 2,4 s et � messages a signaler � 1 a 1,6 s,
+ -- serveur au repos. t_tache_interne a ete creee en utf8mb4 (V8.6.6) alors que les tables jointes sont en utf8mb3 :
+ -- MariaDB convertit chaque identifiant de la table jointe et ne peut plus utiliser sa cle primaire ; pour une seule
+ -- tache, toutes les ventes cloturees sont parcourues (1 014 101 lignes sur ferke, 1,39 s).
+ -- Les quatre colonnes de jointure prennent l'encodage de la colonne visee (utf8mb3_general_ci dans toutes les bases
+ -- d'officine). Les identifiants sont en ASCII : aucune valeur ne change. Le reste de la table est inchange.
+ -- Rejouable : si la colonne a deja cet encodage (correctif applique a la main en officine), MariaDB ne change rien.
+ ALTER TABLE t_tache_interne
+     MODIFY produit_id  VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL,
+     MODIFY vente_id    VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NULL,
+     MODIFY auteur_id   VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL COMMENT 'caissiere',
+     MODIFY traitee_par VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NULL;
+-- Plan du 14/12, point 9 (dǸcisions du 15/12) : tǽches internes crǸǸes par le syst��me �� la vente, pour les chargǸs de
+-- commande. Types : DECONDITIONNEMENT (boǩte ouverte �� la validation), PRIX_MODIFIE (prix changǸ �� la vente),
+-- VENTE_STOCK_NUL (vente forcǸe sans stock). Une tǽche par (type, rǸfǸrence) : la vente et le produit.
+-- Une tǽche dont la vente n'est pas close (vente abandonnǸe) n'est jamais montrǸe ; vente annulǸe : �� annulǸe ��.
+-- Menu �� Tǽches en attente �� (GESTION DES COMMANDES), droit P_SM_TACHES_INTERNES : r��les qui passent les commandes
+-- (P_SM_COMMANDE_PROCESS, P_CEC_TDB_COMMANDE) et r��le du compte admin. DǸlai avant retard : KEY_DELAI_TACHE_INTERNE_MIN
+-- (minutes, 120 par dǸfaut). Rejouable.
+
+CREATE TABLE IF NOT EXISTS t_tache_interne (
+    id                    VARCHAR(40)  NOT NULL,
+    type                  VARCHAR(20)  NOT NULL COMMENT 'DECONDITIONNEMENT, PRIX_MODIFIE, VENTE_STOCK_NUL',
+    reference             VARCHAR(100) NOT NULL COMMENT 'unicite : vente:produit',
+    produit_id            VARCHAR(40)  NOT NULL,
+    cip                   VARCHAR(50)  NULL,
+    libelle               VARCHAR(250) NULL,
+    quantite              INT          NOT NULL DEFAULT 0,
+    detail                VARCHAR(250) NULL COMMENT 'complement redige par le systeme',
+    ancien_prix           INT          NULL,
+    nouveau_prix          INT          NULL,
+    stock_avant           INT          NULL,
+    vente_id              VARCHAR(40)  NULL,
+    vente_ref             VARCHAR(40)  NULL,
+    auteur_id             VARCHAR(40)  NOT NULL COMMENT 'caissiere',
+    cree_le               DATETIME     NOT NULL,
+    statut                VARCHAR(12)  NOT NULL DEFAULT 'EN_ATTENTE' COMMENT 'EN_ATTENTE ou FAITE',
+    traitee_par           VARCHAR(40)  NULL,
+    traitee_le            DATETIME     NULL,
+    report_prix           TINYINT(1)   NULL COMMENT 'PRIX_MODIFIE : 1 prix garde et reporte sur la fiche, 0 non',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_tache_interne_ref (type, reference),
+    KEY ix_tache_interne_statut (statut, cree_le),
+    KEY ix_tache_interne_vente (vente_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED)
+SELECT 'KEY_DELAI_TACHE_INTERNE_MIN', '120',
+       'Tǽches internes (dǸconditionnement, prix modifiǸ, vente �� stock nul) : dǸlai en minutes avant qu''une tǽche en attente passe en retard (pastille rouge)',
+       'SYSTEME', 'enable', NOW(), NOW()
+  FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM t_parameters WHERE str_KEY = 'KEY_DELAI_TACHE_INTERNE_MIN');
+
+INSERT INTO t_privilege (`lg_PRIVELEGE_ID`, `str_NAME`, `str_TYPE`, `str_DESCRIPTION`, `lg_PRIVELEGE_ID_DEP`, `dt_CREATED`,
+                         `lg_CREATED_BY`, `dt_UPDATED`, `lg_UPDATED_BY`, `str_STATUT`)
+SELECT LEFT(UUID(), 40), 'P_SM_TACHES_INTERNES', 'CUSTOMER',
+       'GESTION DES COMMANDES - Tǽches en attente (dǸconditionnements, prix modifiǸs, ventes �� stock nul)', NULL, NOW(),
+       NULL, NOW(), NULL, 'enable'
+  FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM t_privilege p WHERE p.str_NAME = 'P_SM_TACHES_INTERNES');
+
+INSERT INTO t_role_privelege (`lg_ROLE_PRIVILEGE`, `lg_ROLE_ID`, `lg_PRIVILEGE_ID`, `dt_CREATED`, `dt_UPDATED`)
+SELECT LEFT(UUID(), 40), r.lg_ROLE_ID, cible.lg_PRIVELEGE_ID, NOW(), NOW()
+  FROM (SELECT DISTINCT src.lg_ROLE_ID
+          FROM t_role_privelege src
+          JOIN t_privilege modele ON modele.lg_PRIVELEGE_ID = src.lg_PRIVILEGE_ID
+         WHERE modele.str_NAME IN ('P_SM_COMMANDE_PROCESS', 'P_CEC_TDB_COMMANDE')
+        UNION
+        SELECT ru.lg_ROLE_ID
+          FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID
+         WHERE u.str_LOGIN = 'admin') r
+  JOIN t_privilege cible ON cible.str_NAME = 'P_SM_TACHES_INTERNES'
+ WHERE NOT EXISTS (SELECT 1 FROM t_role_privelege deja WHERE deja.lg_ROLE_ID = r.lg_ROLE_ID
+                      AND deja.lg_PRIVILEGE_ID = cible.lg_PRIVELEGE_ID);
+
+INSERT INTO t_sous_menu (`lg_SOUS_MENU_ID`, `str_VALUE`, `str_IMAGE_CSS`, `str_DESCRIPTION`,
+                         `str_COMPOSANT`, `lg_MENU_ID`, `int_PRIORITY`, `str_URL`, `str_Status`,
+                         `P_KEY`, `dt_CREATED`, `dt_UPDATED`, `icon_CLASS`)
+SELECT LEFT(UUID(), 40),
+       'Tǽches crǸǸes �� la vente : boǩtes ouvertes, prix modifiǸs, ventes �� stock nul',
+       NULL, 'Tǽches en attente', 'tachesinternes', '6', 2, NULL, 'enable', 'P_SM_TACHES_INTERNES', NOW(), NOW(), ''
+  FROM DUAL
+ WHERE EXISTS (SELECT 1 FROM t_menu m WHERE m.lg_MENU_ID = '6')
+   AND NOT EXISTS (SELECT 1 FROM t_sous_menu s WHERE s.str_COMPOSANT = 'tachesinternes');
+ -- Correctif des lenteurs � compteur de t�ches � et � messages � signaler � (constat du 17/12 sur CAISSE1).
+ -- M�me contenu que la migration V8.8.1__taches_internes_encodage_jointures.sql de Prestige :
+ -- appliqu� � la main maintenant, il sera simplement rejou� sans effet par la prochaine mise � jour.
+ --
+ -- � lancer sur le serveur de Tenena, base laborex_v1_db :
+ --   mysql -u root -p laborex_v1_db < correctif-tenena-taches-encodage.sql > correctif-tenena.txt
+ -- Dur�e : quelques secondes (la table des t�ches est petite). Ne touche � aucune vente, aucun stock, aucun montant.
+ -- Seule la table t_tache_interne est r��crite ; ses valeurs restent identiques (identifiants en caract�res simples).
+ 
+ SET SESSION group_concat_max_len = 100000000;
+ SELECT 'AVANT : encodage des colonnes' AS etape;
+ SELECT COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_tache_interne'
+    AND COLUMN_NAME IN ('produit_id', 'vente_id', 'auteur_id', 'traitee_par');
+ SELECT 'AVANT : nombre de taches et empreinte des valeurs' AS etape;
+ SELECT COUNT(*) AS taches, MD5(GROUP_CONCAT(CONCAT_WS('|', id, produit_id, IFNULL(vente_id, ''), auteur_id, IFNULL(traitee_par, '')) ORDER BY id)) AS empreinte
+   FROM t_tache_interne;
+ 
+ ALTER TABLE t_tache_interne
+     MODIFY produit_id  VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL,
+     MODIFY vente_id    VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NULL,
+     MODIFY auteur_id   VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL COMMENT 'caissiere',
+     MODIFY traitee_par VARCHAR(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NULL;
+ 
+ SELECT 'APRES : encodage (attendu utf8mb3_general_ci partout)' AS etape;
+ SELECT COLUMN_NAME, COLLATION_NAME FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_tache_interne'
+    AND COLUMN_NAME IN ('produit_id', 'vente_id', 'auteur_id', 'traitee_par');
+ SELECT 'APRES : meme nombre et meme empreinte qu''avant' AS etape;
+ SELECT COUNT(*) AS taches, MD5(GROUP_CONCAT(CONCAT_WS('|', id, produit_id, IFNULL(vente_id, ''), auteur_id, IFNULL(traitee_par, '')) ORDER BY id)) AS empreinte
+   FROM t_tache_interne;
+ SELECT 'APRES : plan du compteur (la ligne v doit montrer eq_ref et PRIMARY)' AS etape;
+ EXPLAIN SELECT COUNT(*) FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id
+  WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0;
+ /*
+  * Constat du 17/12 (Tenena, poste CAISSE1) : � compteur de t�ches � 1 � 2,4 s et � messages � signaler � 1 � 1,6 s,
+  * serveur au repos. Cause : t_tache_interne (utf8mb4) jointe aux ventes, articles et utilisateurs (utf8mb3) : MariaDB
+  * convertit chaque identifiant de vente et parcourt TOUTES les ventes cl�tur�es (1 014 101 lignes sur ferke pour une
+  * seule t�che : 1,39 s).
+  *
+  * Le test passe par le vrai chemin de l'�cran : connexion, le bandeau interroge lui-m�me le compteur et les messages �
+  * signaler (toutes les 10 s) ; puis le menu � T�ches en attente �. Il v�rifie :
+  *  - structure : les 4 colonnes de jointure ont l'encodage de la colonne vis�e ;
+  *  - plan : chaque jointure passe par la cl� primaire de la table vis�e (plus de parcours des ventes) ;
+  *  - d�lai : temps serveur (Server-Timing) des appels de l'�cran sous un plafond ;
+  *  - rapprochement : compteur de l'�cran = compte en base ; grille = lignes en base (article, stock, statut) ;
+  *  - bilan : seules les t�ches d'essai (ZZE2E-ENC-) sont cr��es puis retir�es.
+  * Jeu vari� : t�ches en attente anciennes et r�centes, faite, vente annul�e, sans vente, quantit�s diff�rentes.
+  */
+ const A = require('../audits/commun');
+ const vues = require('../outils/vues');
+ const privilegeEssai = require('../support/privilege-essai');
+ const ENV_E2E = require('../outils/poste');
+ const { ok, q, exec } = A;
+ 
+ const MARQUE = 'ZZE2E-ENC-';
+ const PLAFOND_MS = 300;
+ const COLONNES = [
+   ['produit_id', 't_famille', 'lg_FAMILLE_ID'],
+   ['vente_id', 't_preenregistrement', 'lg_PREENREGISTREMENT_ID'],
+   ['auteur_id', 't_user', 'lg_USER_ID'],
+   ['traitee_par', 't_user', 'lg_USER_ID'],
+ ];
+ const collation = (t, c) => q(`SELECT IFNULL(COLLATION_NAME, '') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND COLUMN_NAME = '${c}'`);
+ const nettoyer = () => exec(`DELETE FROM t_tache_interne_signal WHERE tache_id LIKE '${MARQUE}%'; DELETE FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`);
+ /* compte de reference, ecrit autrement que le serveur (BINARY : independant de l'encodage des colonnes) */
+ const lignes = (sql) => q(sql).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+ /* ventes cl�tur�es non annul�es parmi des identifiants donn�s, lues par leur identifiant (aucune jointure) */
+ const ventesValides = (ids) => new Set(ids.length ? lignes("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('"
+   + ids.join("','") + "') AND str_STATUT = 'is_Closed' AND IFNULL(b_IS_CANCEL, 0) = 0") : []);
+ /* t�ches en attente visibles, calcul�es sans la jointure du serveur : [id, produit, quantite] */
+ function enAttenteVisibles() {
+   const t = lignes("SELECT CONCAT_WS('|', id, produit_id, quantite, vente_id) FROM t_tache_interne WHERE statut = 'EN_ATTENTE' AND vente_id IS NOT NULL").map((x) => x.split('|'));
+   const ok = ventesValides([...new Set(t.map((x) => x[3]))]);
+   return t.filter((x) => ok.has(x[3]));
+ }
+ const enAttenteBase = () => enAttenteVisibles().length;
+ /* plan de la requete : table -> [type d'acces, cle] */
+ function plan(sql) {
+   const lignes = q('EXPLAIN ' + sql).split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
+   const r = {};
+   lignes.forEach((c) => { r[c[2]] = [c[3], c[5]]; });
+   return r;
+ }
+ const dur = (rep) => { const m = /dur=([\d.]+)/.exec((rep.headers()['server-timing'] || '')); return m ? Number(m[1]) : NaN; };
+ 
+ (async () => {
+   const droit = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_SM_TACHES_INTERNES');
+   const T0 = q('SELECT COUNT(*) FROM t_tache_interne');
+   let sess;
+   try {
+     nettoyer();
+     droit.remettre();
+     droit.accorder();
+     /* 1. structure */
+     COLONNES.forEach(([col, t, c]) => {
+       const a = collation('t_tache_interne', col), b = collation(t, c);
+       ok(`Structure : t_tache_interne.${col} a l'encodage de ${t}.${c}`, a !== '' && a === b, a + ' / ' + b);
+     });
+ 
+     /* 2. jeu d'essai varie : ventes cloturees reelles, une annulee, des articles et utilisateurs reels */
+     const ventes = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND IFNULL(b_IS_CANCEL, 0) = 0 ORDER BY dt_UPDATED DESC LIMIT 3").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+     const annulee = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 1 ORDER BY dt_UPDATED DESC LIMIT 1").trim();
+     const produits = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'enable' ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'encodage-1712')) LIMIT 5").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+     const moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).trim();
+     /* les taches d'un collegue sont signalees a l'utilisateur connecte (les siennes jamais) : c'est le cas de Tenena */
+     const autre = q(`SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' AND lg_USER_ID NOT IN ('00', '${moi}') ORDER BY lg_USER_ID LIMIT 1`).trim();
+     ok('Pr�condition : 3 ventes cl�tur�es, une annul�e, 5 articles, l\'utilisateur d\'essai et un coll�gue', ventes.length === 3 && !!annulee && produits.length === 5 && !!moi && !!autre);
+     const jeu = [
+       // [n, produit, vente, quantite, statut, age en minutes, traitee_par, auteur]
+       [1, produits[0], ventes[0], 1, 'EN_ATTENTE', 5, null, autre],
+       [2, produits[1], ventes[1], 3, 'EN_ATTENTE', 600, null, autre],
+       [3, produits[2], ventes[2], 12, 'EN_ATTENTE', 2000, null, autre],
+       [4, produits[3], ventes[0], 2, 'FAITE', 30, moi, autre],
+       [5, produits[4], annulee, 4, 'EN_ATTENTE', 15, null, autre],
+       [6, produits[0], null, 1, 'EN_ATTENTE', 15, null, autre],
+       [7, produits[3], ventes[1], 5, 'EN_ATTENTE', 10, null, moi],
+     ];
+     jeu.forEach(([n, prod, vente, qte, statut, age, par, auteur]) => exec("INSERT INTO t_tache_interne (id, type, reference, produit_id, cip, libelle, quantite, vente_id, vente_ref, auteur_id, cree_le, statut, traitee_par, traitee_le)"
+       + ` SELECT '${MARQUE}${n}', 'VENTE_STOCK_NUL', '${MARQUE}${n}', '${prod}', f.int_CIP, f.str_NAME, ${qte}, ${vente ? "'" + vente + "'" : 'NULL'}, '${MARQUE}${n}', '${auteur}',`
+       + ` NOW() - INTERVAL ${age} MINUTE, '${statut}', ${par ? "'" + par + "'" : 'NULL'}, ${par ? 'NOW()' : 'NULL'} FROM t_famille f WHERE f.lg_FAMILLE_ID = '${prod}'`));
+     ok('Jeu d\'essai : 7 t�ches pos�es (4 en attente visibles dont 1 � soi, 1 faite, 1 sur vente annul�e, 1 sans vente)', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '7');
+ 
+     /* 3. plan : jointures par la cle primaire */
+     const DEPUIS = " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id ";
+     const pc = plan("SELECT COUNT(*)" + DEPUIS + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0");
+     ok('Plan du compteur : la vente est lue par sa cl� primaire (plus de parcours des ventes)', pc.v && pc.v[1] === 'PRIMARY' && pc.v[0] === 'eq_ref', JSON.stringify(pc));
+     const pl = plan("SELECT t.id, f.int_PRICE, a.str_FIRST_NAME, tr.str_FIRST_NAME, s.int_NUMBER_AVAILABLE" + DEPUIS + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.produit_id LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id"
+       + " LEFT JOIN t_user tr ON tr.lg_USER_ID = t.traitee_par LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_ID = t.produit_id AND s.lg_EMPLACEMENT_ID = '1' WHERE 1 = 1");
+     ok('Plan de la liste : article, auteur, trait� par et stock lus par cl� (jamais de parcours complet)',
+       ['f', 'a', 'tr'].every((x) => pl[x] && pl[x][1] === 'PRIMARY') && pl.s && pl.s[0] !== 'ALL' && pl.v && pl.v[1] === 'PRIMARY', JSON.stringify(pl));
+ 
+     /* 4. ecran : le bandeau appelle lui-meme le compteur et les messages a signaler */
+     sess = await A.connecter();
+     const { p } = sess;
+     const appels = { compteur: [], signaler: [] };
+     p.on('response', async (r) => {
+       const u = r.url();
+       const k = /taches-internes\/compteur/.test(u) ? 'compteur' : /messages-internes\/a-signaler/.test(u) ? 'signaler' : null;
+       if (k) { appels[k].push({ dur: dur(r), corps: await r.json().catch(() => null) }); }
+     });
+     await p.evaluate(() => (typeof prestigeTachesBadge === 'function' ? prestigeTachesBadge() : null));
+     const fin = Date.now() + 40000;
+     while ((appels.compteur.length < 2 || appels.signaler.length < 2) && Date.now() < fin) {
+       await p.waitForTimeout(1000);
+       if (appels.compteur.length < 2) { await p.evaluate(() => (typeof prestigeTachesBadge === 'function' ? prestigeTachesBadge() : null)); }
+     }
+     ok('�cran : le bandeau a interrog� le compteur et les messages � signaler', appels.compteur.length >= 2 && appels.signaler.length >= 2,
+       appels.compteur.length + ' / ' + appels.signaler.length);
+     const pire = (l) => Math.max(...l.map((x) => x.dur).filter((x) => !isNaN(x)), 0);
+     ok(`D�lai : compteur sous ${PLAFOND_MS} ms c�t� serveur (pire des appels)`, pire(appels.compteur) < PLAFOND_MS, appels.compteur.map((x) => x.dur).join(' '));
+     const signalees = appels.signaler.flatMap((x) => ((x.corps || {}).taches || []).map((t) => t.id)).filter((id) => String(id).indexOf(MARQUE) === 0).sort();
+     ok('Rapprochement : sont signal�es une seule fois les t�ches d\'un coll�gue de moins de 24 h sur vente cl�tur�e (1 et 2), jamais la sienne ni les autres',
+       JSON.stringify(signalees) === JSON.stringify([MARQUE + '1', MARQUE + '2']), JSON.stringify(signalees));
+     ok('Bilan : le signalement est not� en base pour ces deux t�ches seulement',
+       q(`SELECT GROUP_CONCAT(tache_id ORDER BY tache_id) FROM t_tache_interne_signal WHERE tache_id LIKE '${MARQUE}%' AND user_id = '${moi}'`) === MARQUE + '1,' + MARQUE + '2');
+     ok(`D�lai : messages � signaler sous ${PLAFOND_MS} ms c�t� serveur (pire des appels)`, pire(appels.signaler) < PLAFOND_MS, appels.signaler.map((x) => x.dur).join(' '));
+     const dernier = appels.compteur[appels.compteur.length - 1].corps || {};
+     const base = enAttenteBase();
+     ok('Rapprochement : compteur de l\'�cran = t�ches en attente sur vente cl�tur�e en base', Number(dernier.enAttente) === base,
+       JSON.stringify(dernier).slice(0, 160) + ' / base ' + base + ' (' + typeof dernier.enAttente + ')');
+ 
+     /* 5. menu � T�ches en attente � : chaque tache d'essai visible a son article et son stock reels */
+     await vues.ouvrirMenu(p, 'GESTION DES COMMANDES', 'T�ches en attente');
+     await p.waitForFunction(() => { const e = Ext.ComponentQuery.query('tachesinternes')[0]; return e && e.isVisible(true) && !e.down('#grille').getStore().isLoading(); }, null, { timeout: 30000 });
+     const grille = await p.evaluate((m) => Ext.ComponentQuery.query('tachesinternes')[0].down('#grille').getStore().getRange()
+       .map((r) => r.raw || r.data).filter((d) => String(d.id || '').indexOf(m) === 0)
+       .map((d) => [d.id, d.produitId, d.quantite, d.stockRayon].join('|')).sort(), MARQUE);
+     const attendu = enAttenteVisibles().filter((x) => x[0].indexOf(MARQUE) === 0)
+       .map((x) => [x[0], x[1], x[2], q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${x[1]}' AND lg_EMPLACEMENT_ID = '1' LIMIT 1`)].join('|')).sort();
+     ok('Rapprochement : la grille montre exactement les 4 t�ches d\'essai en attente, avec article, quantit� et stock de la base',
+       attendu.length === 4 && JSON.stringify(grille) === JSON.stringify(attendu), JSON.stringify(grille) + ' / ' + JSON.stringify(attendu));
+   } catch (e) {
+     ok('Parcours sans exception', false, String(e && e.message).slice(0, 300));
+   } finally {
+     if (sess) { await sess.b.close().catch(() => {}); }
+     nettoyer();
+     droit.reprendre();
+     ok('Bilan : t�ches d\'essai retir�es, aucune autre t�che touch�e', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '0'
+       && q('SELECT COUNT(*) FROM t_tache_interne') === T0, T0);
+     process.exit(A.bilan() ? 1 : 0);
+   }
+ })();
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     mysql.exe                                          10.6.18.0  D:\Program Files\MariaDB 10.6\bin\mysq...
+Application     rg.exe                                             0.0.0.0    C:\Users\AIRMAN\AppData\Roaming\npm\no...
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; rg -in '"'t_tache_interne|TacheInterneService' src/main/java; rg -in 'utf8mb4|t_tache_interne_signal' "'$m -g '"'V8*' | Select-Object -Last 65; rg -n '.*' src/test/e2e/support/privilege-essai.js; mysql --no-defaults -u root -e \"SELECT VERSION(); SHOW DATABASES\"" in D:\projet\p3\taches-encodage-1712
+ exited 1 in 602ms:
+src/main/java\rest\TachesInternesRessource.java:21:import rest.service.impl.TacheInterneService;
+src/main/java\rest\TachesInternesRessource.java:39:    private TacheInterneService service;
+src/main/java\rest\service\impl\messages\MessageInterneService.java:278:                + " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
+src/main/java\rest\service\impl\messages\MessageInterneService.java:282:                + " AND NOT EXISTS (SELECT 1 FROM t_tache_interne_signal s WHERE s.tache_id = t.id AND s.user_id = ?1)"
+src/main/java\rest\service\impl\messages\MessageInterneService.java:288:                    .createNativeQuery("INSERT IGNORE INTO t_tache_interne_signal (tache_id, user_id, signale_le)"
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:85:    private TacheInterneService tacheInterneService;
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:354:        final List<TacheInterneService.Signal> signaux = new ArrayList<>();
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:364:                signaux.add(new TacheInterneService.Signal(TachesInternes.PRIX_MODIFIE, tFamille, it.getIntQUANTITY(),
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:397:                    signaux.add(new TacheInterneService.Signal(TachesInternes.DECONDITIONNEMENT, otFamilleParent,
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:407:                signaux.add(new TacheInterneService.Signal(TachesInternes.VENTE_STOCK_NUL, tFamille,
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:460:            List<TacheInterneService.Signal> signaux) {
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:476:                            tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+src/main/java\rest\service\impl\MvtProduitServiceImpl.java:483:                tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+src/main/java\rest\service\impl\TacheInterneService.java:33:public class TacheInterneService {
+src/main/java\rest\service\impl\TacheInterneService.java:35:    private static final Logger LOG = Logger.getLogger(TacheInterneService.class.getName());
+src/main/java\rest\service\impl\TacheInterneService.java:45:    private TacheInterneService moi;
+src/main/java\rest\service\impl\TacheInterneService.java:49:        moi = contexte.getBusinessObject(TacheInterneService.class);
+src/main/java\rest\service\impl\TacheInterneService.java:105:                        "INSERT IGNORE INTO t_tache_interne (id, type, reference, produit_id, cip, libelle,"
+src/main/java\rest\service\impl\TacheInterneService.java:134:    private static final String DEPUIS = " FROM t_tache_interne t JOIN t_preenregistrement v"
+src/main/java\rest\service\impl\TacheInterneService.java:236:                .createNativeQuery("UPDATE t_tache_interne SET statut = 'FAITE', traitee_par = ?1, traitee_le = NOW(),"
+src/main/resources/db/migration\V8.0.8__ticket_monnaie_accord.sql:31:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.2.0__edition_ticket.sql:18:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:63:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:92:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:106:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:119:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.7__ticket_monnaie_blocage.sql:17:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.2.2__detail_creation_serie.sql:43:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.2.2__detail_creation_serie.sql:68:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.6__ticket_monnaie_inventaire.sql:29:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.0.6__ticket_monnaie_inventaire.sql:46:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.2.5__deconditionnement_operation.sql:33:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.6.5__reprise_historique.sql:19:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.6.6__taches_internes.sql:33:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:6:--  - t_tache_interne_signal : tache deja signalee par un toast a un utilisateur (une seule fois par tache et par personne) ;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:20:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:30:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:39:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:46:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:48:CREATE TABLE IF NOT EXISTS t_tache_interne_signal (
+src/main/resources/db/migration\V8.7.1__messages_internes_toasts.sql:53:) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+src/main/resources/db/migration\V8.8.1__taches_internes_encodage_jointures.sql:2:-- serveur au repos. t_tache_interne a ete creee en utf8mb4 (V8.6.6) alors que les tables jointes sont en utf8mb3 :
+1:/* Retrait temporaire d'un privilege au role du compte de test (tests « sans le privilege » joues avec admin, qui les
+2: * a tous). Les lignes retirees sont sauvegardees dans une table du test, puis remises a l'identique ; un test
+3: * interrompu est repare au lancement suivant (remettre() d'abord). */
+4:module.exports = function privilegeEssai(q, exec, login, privilege) {
+5:  const role = () => q("SELECT ru.lg_ROLE_ID FROM t_role_user ru JOIN t_user u ON u.lg_USER_ID=ru.lg_USER_ID WHERE u.str_LOGIN='" + login + "' LIMIT 1");
+6:  const priv = () => q("SELECT lg_PRIVELEGE_ID FROM t_privilege WHERE str_NAME='" + privilege + "'");
+7:  const table = 'e2e_priv_' + privilege.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
+8:  return {
+9:    retirer() {
+10:      exec("CREATE TABLE IF NOT EXISTS " + table + " AS SELECT * FROM t_role_privelege WHERE 1 = 0;"
+11:        + " INSERT INTO " + table + " SELECT * FROM t_role_privelege WHERE lg_ROLE_ID='" + role() + "' AND lg_PRIVILEGE_ID='" + priv() + "';"
+12:        + " DELETE FROM t_role_privelege WHERE lg_ROLE_ID='" + role() + "' AND lg_PRIVILEGE_ID='" + priv() + "';");
+13:    },
+14:    /* inverse : donne le privilege au role le temps du test (s'il ne l'a pas), et seulement ce qui a ete ajoute est
+15:       retire par reprendre() */
+16:    accorder() {
+17:      exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = 'E2E-ACCORD-" + privilege + "';"
+18:        + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED)"
+19:        + " SELECT 'E2E-ACCORD-" + privilege + "', '" + role() + "', '" + priv() + "', NOW(), NOW() FROM DUAL"
+20:        + " WHERE NOT EXISTS (SELECT 1 FROM t_role_privelege WHERE lg_ROLE_ID = '" + role() + "' AND lg_PRIVILEGE_ID = '" + priv() + "');");
+21:    },
+22:    reprendre() {
+23:      exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = 'E2E-ACCORD-" + privilege + "';");
+24:    },
+25:    remettre() {
+26:      exec("CREATE TABLE IF NOT EXISTS " + table + " AS SELECT * FROM t_role_privelege WHERE 1 = 0;"
+27:        + " INSERT IGNORE INTO t_role_privelege SELECT * FROM " + table + "; DROP TABLE " + table + ";");
+28:    }
+29:  };
+30:};
+ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: NO)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; rg -n '"'mysql|function q|function ok|poste|require' src/test/e2e/audits/commun.js; rg -n 'mysql|DB_|CONF|BASE' src/test/e2e/outils/poste.js | ForEach-Object {"'$_ -replace '"'(?i)(pass|pwd|secret|mdp).*','***'}; rg -n 'JOIN|FROM|WHERE|INSERT|UPDATE|LIMIT' src/main/java/rest/service/impl/{TacheInterneService.java,messages/MessageInterneService.java} ; mysql -N -e \"SELECT VERSION(); SHOW DATABASES\"" in D:\projet\p3\taches-encodage-1712
+ exited 1 in 56ms:
+Au caract�re Ligne:2 : 453
++ ... T' src/main/java/rest/service/impl/{TacheInterneService.java,messages ...
++                                                                 ~
+Argument manquant dans la liste de param�tres.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingArgument
+ 
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; rg -n '"'mysql|function q|function ok|poste|require' src/test/e2e/audits/commun.js; rg -n 'mysql|DB_|CONF|BASE' src/test/e2e/outils/poste.js | ForEach-Object {"'$_ -replace '"'(?i)(pass|pwd|secret|mdp).*','***'}; rg -n 'JOIN|FROM|WHERE|INSERT|UPDATE|LIMIT' src/main/java/rest/service/impl/TacheInterneService.java src/main/java/rest/service/impl/messages/MessageInterneService.java --no-heading --no-filename; mysql -N -e \"SELECT VERSION(); SHOW DATABASES\"" in D:\projet\p3\taches-encodage-1712
+ exited 1 in 132ms:
+7: * fin, y compris en cas d'erreur. Base : copie de travail uniquement (voir outils/poste.js).
+15:const { chromium } = require('playwright-core');
+16:const ENV_E2E = require('../outils/poste');
+17:const ventesCreees = require('../outils/ventes-creees');
+18:const { execFileSync } = require('child_process');
+25:   Connexion refusee (ERROR 2002, ports du poste epuises par les appels en rafale, 10048) : rien n'a ete execute, la
+49:function ok(n, c, d) {
+247:  const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', BASE],
+330:   La creation par l'ecran (client/add/assurance) n'est pas utilisee : sur le poste, le 25/10, elle repond « succes »
+391:  /* opts : mode ('1' especes, '4' differe), recu, sansBon, falsifier(data) pour modifier ce que le poste renvoie */
+8: *   DB_TEST          base des tests (defaut : laborex_v1_db sous Windows, capitale sous Linux) ;
+11: *   E2E_BASE_LIBRE   1 pour autoriser, sous Windows, une autre base que laborex_v1_db ;
+13: *   MARIADB_OPTIONS  fichier d'options du client mariadb : utilisateur et mot de ***
+83:const BASE = process.env.DB_TEST || (WINDOWS ? COPIE_DE_TRAVAIL : 'capitale');
+84:if (WINDOWS && BASE !== COPIE_DE_TRAVAIL && process.env.E2E_BASE_LIBRE !== '1') {
+85:  throw new Error('Sur le poste local, les tests ne travaillent que sur ' + COPIE_DE_TRAVAIL + ' (DB_TEST=' + BASE
+86:    + '). Pour une autre copie de travail, poser E2E_BASE_LIBRE=1.');
+99:const OPTIONS = process.env.MARIADB_OPTIONS || (WINDOWS ? path.join(os.homedir(), '.prestige-e2e.cnf') : '');
+111: *   CONFIG_POSTE  dossier de dicisms.properties s'il est a sa place historique (Documents), sinon STOCKAGE\config ;
+113: * E2E_STOCKAGE, E2E_CONFIG et E2E_PHARMAML les imposent. Sur le banc Linux : /root/prestige, comme avant. */
+118:const CONFIG_POSTE = process.env.E2E_CONFIG || (WINDOWS && fs.existsSync(DICISMS) ? path.dirname(DICISMS)
+123:  const f = path.join(CONFIG_POSTE, 'dicisms.properties');
+130:const REPORTS = process.env.REPORTS_FILE || (WINDOWS ? 'D:/CONF/LABOREX/REPORTS' : '/opt/CONF/LABOREX/REPORTS');
+204:       E2E_SOURCES_BASE, par defaut la branche d'integration) en sont retires, Ext.Loader les demande alors un par un */
+206:    const base = process.env.E2E_SOURCES_BASE || 'integration/recette-2026-10-29';
+252:  WINDOWS, BASE, LOGIN, LOGIN_SUPPORT, CHROMIUM, TMP, PAYARA_DOMAINE, JOURNAL_SERVEUR, VISIBLE, CAPTURES, lancer, capture,
+253:  STOCKAGE, CONFIG_POSTE, PHARMAML, REPORTS,
+105:                        "INSERT IGNORE INTO t_tache_interne (id, type, reference, produit_id, cip, libelle,"
+126:        List<?> r = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1")
+134:    private static final String DEPUIS = " FROM t_tache_interne t JOIN t_preenregistrement v"
+142:        StringBuilder sql = new StringBuilder("SELECT * FROM (SELECT t.id, t.type, t.produit_id, t.cip, t.libelle,"
+147:                + " (SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = t.produit_id"
+148:                + " AND s.lg_EMPLACEMENT_ID = '1' LIMIT 1)" + DEPUIS
+149:                + " LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id LEFT JOIN t_user tr ON tr.lg_USER_ID = t.traitee_par"
+150:                + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.produit_id WHERE 1 = 1");
+164:        sql.append(") x WHERE x.montre IS NOT NULL");
+169:        sql.append(" ORDER BY x.cree_le DESC LIMIT 2000");
+209:                + " MINUTE), 0)" + DEPUIS + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed'"
+221:                "SELECT t.type, t.produit_id, t.nouveau_prix, t.vente_ref, " + STATUT_SQL + DEPUIS + " WHERE t.id = ?1")
+236:                .createNativeQuery("UPDATE t_tache_interne SET statut = 'FAITE', traitee_par = ?1, traitee_le = NOW(),"
+237:                        + " report_prix = ?2 WHERE id = ?3 AND statut = 'EN_ATTENTE'")
+256:                f.setDtUPDATED(new Date());
+262:                mp.setDtUPDATED(d);
+284:                + " SUM(x.montre = 'EN_ATTENTE'), SUM(x.montre = 'ANNULEE') FROM (SELECT t.auteur_id, t.type, "
+287:                + DEPUIS + " LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id WHERE 1 = 1");
+297:        sql.append(") x WHERE x.montre IS NOT NULL GROUP BY x.auteur_id, x.nom, x.type ORDER BY x.nom, x.type");
+39:        List<?> r = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1")
+50:        List<?> groupes = em.createNativeQuery("SELECT g.id, g.nom, (SELECT COUNT(*) FROM t_groupe_utilisateur_membre m"
+51:                + " JOIN t_user u ON u.lg_USER_ID = m.user_id AND u.str_STATUT = 'enable' WHERE m.groupe_id = g.id)"
+52:                + " FROM t_groupe_utilisateur g WHERE g.nom LIKE ?1 ORDER BY g.nom LIMIT 50").setParameter(1, filtre)
+60:                .createNativeQuery("SELECT u.lg_USER_ID, " + nom("u") + " AS n FROM t_user u"
+61:                        + " WHERE u.str_STATUT = 'enable' AND u.lg_USER_ID <> ?1 AND u.lg_USER_ID <> '00'" + " AND ("
+62:                        + nom("u") + " LIKE ?2 OR u.str_LOGIN LIKE ?2) ORDER BY n LIMIT 100")
+74:        List<?> gens = em.createNativeQuery("SELECT u.lg_USER_ID, " + nom("u") + " AS n FROM t_user u"
+75:                + " WHERE u.str_STATUT = 'enable' AND u.lg_USER_ID <> '00' AND (" + nom("u") + " LIKE ?1"
+76:                + " OR u.str_LOGIN LIKE ?1) ORDER BY n LIMIT 300").setParameter(1, filtre).getResultList();
+105:            List<?> g = em.createNativeQuery("SELECT nom FROM t_groupe_utilisateur WHERE id = ?1").setParameter(1, c[1])
+113:                    .createNativeQuery("SELECT m.user_id, u.str_STATUT FROM t_groupe_utilisateur_membre m"
+114:                            + " JOIN t_user u ON u.lg_USER_ID = m.user_id WHERE m.groupe_id = ?1 ORDER BY m.user_id")
+123:            List<?> u = em.createNativeQuery("SELECT str_STATUT FROM t_user WHERE lg_USER_ID = ?1")
+137:        em.createNativeQuery("INSERT INTO t_message_interne (id, expediteur_id, groupe_id, groupe_nom, texte, cree_le)"
+142:            em.createNativeQuery("INSERT INTO t_message_interne_dest (message_id, destinataire_id) VALUES (?1, ?2)")
+153:                + " FROM (SELECT d.destinataire_id AS autre, m.cree_le, 0 AS non_lu FROM t_message_interne m"
+154:                + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE m.expediteur_id = ?1"
+155:                + " UNION ALL SELECT m.expediteur_id, m.cree_le, d.lu_le IS NULL FROM t_message_interne m"
+156:                + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE d.destinataire_id = ?1) x"
+157:                + " LEFT JOIN t_user u ON u.lg_USER_ID = x.autre GROUP BY x.autre, " + nom("u")
+158:                + " ORDER BY MAX(x.cree_le) DESC LIMIT 500").setParameter(1, de).getResultList();
+170:        List<?> l = em.createNativeQuery("SELECT * FROM (SELECT m.id, m.expediteur_id, d.destinataire_id, " + nom("e")
+171:                + ", " + nom("r") + ", m.groupe_nom, m.texte, m.cree_le, d.lu_le FROM t_message_interne m"
+172:                + " JOIN t_message_interne_dest d ON d.message_id = m.id LEFT JOIN t_user e ON e.lg_USER_ID = m.expediteur_id"
+173:                + " LEFT JOIN t_user r ON r.lg_USER_ID = d.destinataire_id"
+174:                + " WHERE (m.expediteur_id = ?1 AND d.destinataire_id = ?2) OR (m.expediteur_id = ?2 AND d.destinataire_id = ?1)"
+175:                + " ORDER BY m.cree_le DESC, m.id DESC LIMIT 500) x ORDER BY x.cree_le, x.id").setParameter(1, de)
+198:                "UPDATE t_message_interne_dest d JOIN t_message_interne m ON m.id = d.message_id"
+200:                        + " WHERE d.destinataire_id = ?1 AND m.expediteur_id = ?2 AND d.lu_le IS NULL");
+222:                        "UPDATE t_message_interne_dest SET lu_le = NOW(3), signale_le = IFNULL(signale_le, NOW(3))"
+223:                                + " WHERE message_id = ?1 AND destinataire_id = ?2 AND lu_le IS NULL")
+226:                .createNativeQuery("SELECT m.expediteur_id FROM t_message_interne m JOIN t_message_interne_dest d"
+227:                        + " ON d.message_id = m.id WHERE m.id = ?1 AND d.destinataire_id = ?2")
+238:                        "SELECT COUNT(*) FROM t_message_interne_dest WHERE destinataire_id = ?1" + " AND lu_le IS NULL")
+251:                        + " FROM t_message_interne_dest d JOIN t_message_interne m ON m.id = d.message_id"
+252:                        + " LEFT JOIN t_user e ON e.lg_USER_ID = m.expediteur_id WHERE d.destinataire_id = ?1"
+253:                        + " AND d.signale_le IS NULL AND d.lu_le IS NULL ORDER BY m.cree_le, m.id LIMIT 20")
+259:                    .createNativeQuery("UPDATE t_message_interne_dest SET signale_le = NOW(3) WHERE message_id = ?1"
+278:                + " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
+279:                + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0"
+282:                + " AND NOT EXISTS (SELECT 1 FROM t_tache_interne_signal s WHERE s.tache_id = t.id AND s.user_id = ?1)"
+283:                + " ORDER BY t.cree_le, t.id LIMIT 50").setParameter(1, moi).getResultList();
+288:                    .createNativeQuery("INSERT IGNORE INTO t_tache_interne_signal (tache_id, user_id, signale_le)"
+303:                + " (SELECT GROUP_CONCAT(m.user_id ORDER BY m.user_id SEPARATOR ',') FROM t_groupe_utilisateur_membre m"
+304:                + " WHERE m.groupe_id = g.id), (SELECT GROUP_CONCAT(" + nom("u") + " ORDER BY " + nom("u")
+305:                + " SEPARATOR ', ') FROM t_groupe_utilisateur_membre m JOIN t_user u ON u.lg_USER_ID = m.user_id"
+306:                + " WHERE m.groupe_id = g.id) FROM t_groupe_utilisateur g LEFT JOIN t_user c ON c.lg_USER_ID = g.cree_par"
+331:        for (Object o : em.createNativeQuery("SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable'")
+339:        List<?> meme = em.createNativeQuery("SELECT id FROM t_groupe_utilisateur WHERE nom = ?1 AND id <> ?2")
+347:                    "INSERT INTO t_groupe_utilisateur (id, nom, cree_par, cree_le) VALUES (?1, ?2, ?3, NOW())")
+354:            em.createNativeQuery("UPDATE t_groupe_utilisateur SET nom = ?1 WHERE id = ?2").setParameter(1, nomGroupe)
+356:            em.createNativeQuery("DELETE FROM t_groupe_utilisateur_membre WHERE groupe_id = ?1").setParameter(1, id)
+360:            em.createNativeQuery("INSERT INTO t_groupe_utilisateur_membre (groupe_id, user_id) VALUES (?1, ?2)")
+371:        em.createNativeQuery("DELETE FROM t_groupe_utilisateur_membre WHERE groupe_id = ?1").setParameter(1, id)
+373:        em.createNativeQuery("DELETE FROM t_groupe_utilisateur WHERE id = ?1").setParameter(1, id).executeUpdate();
+378:        List<?> g = em.createNativeQuery("SELECT cree_par FROM t_groupe_utilisateur WHERE id = ?1").setParameter(1, id)
+392:        List<?> l = em.createNativeQuery("SELECT " + nom("u") + " FROM t_user u WHERE u.lg_USER_ID = ?1")
+ERROR 1045 (28000): Access denied for user 'AIRMAN'@'localhost' (using password: NO)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; mariadb --defaults-extra-file="$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"SELECT VERSION(),@@sql_mode; SELECT table_name,table_rows FROM information_schema.tables WHERE table_schema=database() AND table_collation LIKE 'utf8mb4%'; SHOW CREATE TABLE t_tache_interne;\"; rg -n 'CREATE TABLE' "'$m -g '"'V8*' | Select-String 'ticket|serie|decondition|reprise'; rg -n 'ok\\(|pire|nettoyer|droit\\.|T0|signaler.flat' src/test/e2e/taches/test-taches-encodage-jointures-1712.js" in D:\projet\p3\taches-encodage-1712
+ succeeded in 1211ms:
+10.6.18-MariaDB	STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION
+correspondance_calcul	0
+correspondance_grossiste	4
+ligne_import_grossiste	12
+parametre_explication	39
+prix_grossiste	104
+prix_reference_journal	0
+reglement_fournisseur	1
+reglement_fournisseur_bl	1
+ticket_edition	1509
+ticket_modele	22
+ticket_monnaie	0
+ticket_monnaie_accord	0
+ticket_monnaie_blocage	0
+ticket_monnaie_impression	0
+ticket_monnaie_inventaire	0
+ticket_monnaie_inventaire_ligne	0
+ticket_monnaie_mouvement	0
+ticket_monnaie_rattachement	0
+t_anomalie_employe	1859
+t_appareil_nom	0
+t_audit_rapport	0
+t_audit_regularisation	0
+t_avis_client	0
+t_cachet_facture	0
+t_campagne	1
+t_campagne_ligne	0
+t_campagne_liste	2
+t_campagne_liste_client	0
+t_charge_mensuelle	0
+t_deconditionnement_operation	11
+t_detail_creation_ligne	0
+t_detail_creation_lot	0
+t_entete_facture	1
+t_etiquette_code	18
+t_etiquette_disposition	0
+t_etiquette_type_journal	0
+t_fete	16
+t_fete_date	0
+t_groupe_utilisateur	0
+t_groupe_utilisateur_membre	0
+t_historique_externe	0
+t_message_interne	0
+t_message_interne_dest	0
+t_monographie	0
+t_monographie_produit	0
+t_presaisie_bl	0
+t_rum	42286
+t_sauvegarde	2
+t_serveur_mesure	14788
+t_serveur_poste	10
+t_serveur_vie	1346
+t_set_valorisation_journal	0
+t_support_controle_cas	747
+t_tache_interne	0
+t_tache_interne_signal	0
+vente_journal_controle	1
+whatsapp_discussion	8
+yves	59
+t_tache_interne	CREATE TABLE `t_tache_interne` (\n  `id` varchar(40) NOT NULL,\n  `type` varchar(20) NOT NULL COMMENT 'DECONDITIONNEMENT, PRIX_MODIFIE, VENTE_STOCK_NUL',\n  `reference` varchar(100) NOT NULL COMMENT 'unicite : vente:produit',\n  `produit_id` varchar(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL,\n  `cip` varchar(50) DEFAULT NULL,\n  `libelle` varchar(250) DEFAULT NULL,\n  `quantite` int(11) NOT NULL DEFAULT 0,\n  `detail` varchar(250) DEFAULT NULL COMMENT 'complement redige par le systeme',\n  `ancien_prix` int(11) DEFAULT NULL,\n  `nouveau_prix` int(11) DEFAULT NULL,\n  `stock_avant` int(11) DEFAULT NULL,\n  `vente_id` varchar(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,\n  `vente_ref` varchar(40) DEFAULT NULL,\n  `auteur_id` varchar(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci NOT NULL COMMENT 'caissiere',\n  `cree_le` datetime NOT NULL,\n  `statut` varchar(12) NOT NULL DEFAULT 'EN_ATTENTE' COMMENT 'EN_ATTENTE ou FAITE',\n  `traitee_par` varchar(40) CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci DEFAULT NULL,\n  `traitee_le` datetime DEFAULT NULL,\n  `report_prix` tinyint(1) DEFAULT NULL COMMENT 'PRIX_MODIFIE : 1 prix garde et reporte sur la fiche, 0 non',\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uk_tache_interne_ref` (`type`,`reference`),\n  KEY `ix_tache_interne_statut` (`statut`,`cree_le`),\n  KEY `ix_tache_interne_vente` (`vente_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
+
+src/main/resources/db/migration\V8.2.5__deconditionnement_operation.sql:11:CREATE TABLE IF NOT EXISTS 
+t_deconditionnement_operation (
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:36:CREATE TABLE IF NOT EXISTS ticket_monnaie (
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:65:CREATE TABLE IF NOT EXISTS 
+ticket_monnaie_mouvement (
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:94:CREATE TABLE IF NOT EXISTS 
+ticket_monnaie_rattachement (
+src/main/resources/db/migration\V8.0.4__ticket_monnaie_modele.sql:108:CREATE TABLE IF NOT EXISTS 
+ticket_monnaie_impression (
+src/main/resources/db/migration\V8.2.0__edition_ticket.sql:8:CREATE TABLE IF NOT EXISTS ticket_edition (
+src/main/resources/db/migration\V8.0.8__ticket_monnaie_accord.sql:9:CREATE TABLE IF NOT EXISTS ticket_monnaie_accord (
+src/main/resources/db/migration\V8.2.2__detail_creation_serie.sql:29:CREATE TABLE IF NOT EXISTS t_detail_creation_lot (
+src/main/resources/db/migration\V8.2.2__detail_creation_serie.sql:45:CREATE TABLE IF NOT EXISTS 
+t_detail_creation_ligne (
+src/main/resources/db/migration\V8.0.6__ticket_monnaie_inventaire.sql:5:CREATE TABLE IF NOT EXISTS 
+ticket_monnaie_inventaire (
+src/main/resources/db/migration\V8.0.6__ticket_monnaie_inventaire.sql:31:CREATE TABLE IF NOT EXISTS 
+ticket_monnaie_inventaire_ligne (
+src/main/resources/db/migration\V8.0.7__ticket_monnaie_blocage.sql:4:CREATE TABLE IF NOT EXISTS ticket_monnaie_blocage 
+(
+src/main/resources/db/migration\V8.6.5__reprise_historique.sql:7:CREATE TABLE IF NOT EXISTS t_historique_externe (
+31:const nettoyer = () => exec(`DELETE FROM t_tache_interne_signal WHERE tache_id LIKE '${MARQUE}%'; DELETE FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`);
+55:  const T0 = q('SELECT COUNT(*) FROM t_tache_interne');
+58:    nettoyer();
+59:    droit.remettre();
+60:    droit.accorder();
+64:      ok(`Structure : t_tache_interne.${col} a l'encodage de ${t}.${c}`, a !== '' && a === b, a + ' / ' + b);
+74:    ok('Précondition : 3 ventes clôturées, une annulée, 5 articles, l\'utilisateur d\'essai et un collègue', ventes.length === 3 && !!annulee && produits.length === 5 && !!moi && !!autre);
+88:    ok('Jeu d\'essai : 7 tâches posées (4 en attente visibles dont 1 à soi, 1 faite, 1 sur vente annulée, 1 sans vente)', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '7');
+93:    ok('Plan du compteur : la vente est lue par sa clé primaire (plus de parcours des ventes)', pc.v && pc.v[1] === 'PRIMARY' && pc.v[0] === 'eq_ref', JSON.stringify(pc));
+96:    ok('Plan de la liste : article, auteur, traité par et stock lus par clé (jamais de parcours complet)',
+114:    ok('Écran : le bandeau a interrogé le compteur et les messages à signaler', appels.compteur.length >= 2 && appels.signaler.length >= 2,
+116:    const pire = (l) => Math.max(...l.map((x) => x.dur).filter((x) => !isNaN(x)), 0);
+117:    ok(`Délai : compteur sous ${PLAFOND_MS} ms côté serveur (pire des appels)`, pire(appels.compteur) < PLAFOND_MS, appels.compteur.map((x) => x.dur).join(' '));
+118:    const signalees = appels.signaler.flatMap((x) => ((x.corps || {}).taches || []).map((t) => t.id)).filter((id) => String(id).indexOf(MARQUE) === 0).sort();
+119:    ok('Rapprochement : sont signalées une seule fois les tâches d\'un collègue de moins de 24 h sur vente clôturée (1 et 2), jamais la sienne ni les autres',
+121:    ok('Bilan : le signalement est noté en base pour ces deux tâches seulement',
+123:    ok(`Délai : messages à signaler sous ${PLAFOND_MS} ms côté serveur (pire des appels)`, pire(appels.signaler) < PLAFOND_MS, appels.signaler.map((x) => x.dur).join(' '));
+126:    ok('Rapprochement : compteur de l\'écran = tâches en attente sur vente clôturée en base', Number(dernier.enAttente) === base,
+137:    ok('Rapprochement : la grille montre exactement les 4 tâches d\'essai en attente, avec article, quantité et stock de la base',
+140:    ok('Parcours sans exception', false, String(e && e.message).slice(0, 300));
+143:    nettoyer();
+144:    droit.reprendre();
+145:    ok('Bilan : tâches d\'essai retirées, aucune autre tâche touchée', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '0'
+146:      && q('SELECT COUNT(*) FROM t_tache_interne') === T0, T0);
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; rg -in '"'(from|join) (ticket_edition|ticket_monnaie\\b|t_deconditionnement_operation|vente_journal_controle|t_rum\\b|t_anomalie_employe|t_historique_externe)' src/main/java | Select-Object -First 50; (Get-Content src/main/java/rest/service/impl/messages/MessageInterneService.java)[248..282]; mariadb --defaults-extra-file=\""'$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"SELECT COUNT(*) FROM t_tache_interne; SELECT table_name,column_name,collation_name FROM information_schema.columns WHERE table_schema=database() AND (table_name,column_name) IN (('t_user','lg_USER_ID'),('t_famille','lg_FAMILLE_ID'),('t_famille_stock','lg_FAMILLE_ID'),('t_preenregistrement','lg_PREENREGISTREMENT_ID'),('t_tache_interne_signal','tache_id'),('t_message_interne','expediteur_id')); EXPLAIN EXTENDED SELECT d.message_id,m.texte,e.str_FIRST_NAME FROM t_message_interne_dest d JOIN t_message_interne m ON m.id=d.message_id LEFT JOIN t_user e ON e.lg_USER_ID=m.expediteur_id WHERE d.destinataire_id='1' AND d.signale_le IS NULL AND d.lu_le IS NULL ORDER BY m.cree_le,m.id LIMIT 20; SHOW WARNINGS; EXPLAIN SELECT COUNT(*) FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID=t.vente_id WHERE t.statut='EN_ATTENTE' AND v.str_STATUT='is_Closed' AND IFNULL(v.b_IS_CANCEL,0)=0;\"" in D:\projet\p3\taches-encodage-1712
+ succeeded in 451ms:
+src/main/java\rest\service\impl\ActiviteEquipesServiceImpl.java:726:                "SELECT a.lg_USER_ID, a.famille, COUNT(*) FROM t_anomalie_employe a"
+src/main/java\rest\service\impl\ActiviteEquipesServiceImpl.java:763:                        + " a.poste FROM t_anomalie_employe a WHERE a.created_at >= ?1 AND a.created_at < ?2");
+src/main/java\rest\service\impl\ActiviteEquipesServiceImpl.java:787:                        + " a.fil FROM t_anomalie_employe a WHERE a.id = ?1",
+src/main/java\rest\service\impl\AnomalieServiceImpl.java:64:        em.createNativeQuery("DELETE FROM t_anomalie_employe WHERE created_at < ?1")
+src/main/java\rest\service\impl\DeconditionServiceImpl.java:308:                        + " FROM t_deconditionnement_operation o WHERE o.cle = ?1 AND o.lg_USER_ID = ?2"
+src/main/java\rest\service\impl\DeconditionServiceImpl.java:346:            if (!em.createNativeQuery("SELECT 1 FROM t_deconditionnement_operation WHERE cle = ?1").setParameter(1, cle)
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:253:                .createNativeQuery("SELECT id, numero, solde, statut, client_id FROM ticket_monnaie"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:327:                    .createNativeQuery("SELECT numero, solde FROM ticket_monnaie WHERE client_id = ?1"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:458:                    .createNativeQuery("SELECT solde, montant_initial FROM ticket_monnaie WHERE id = ?1 FOR UPDATE")
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:480:        List<Object[]> l = em.createNativeQuery("SELECT id, numero, statut, solde, montant_initial FROM ticket_monnaie"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:579:                "SELECT controle_sel, controle_empreinte, controle_echecs FROM ticket_monnaie WHERE id = ?1"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:764:                + " t.vente_origine_id, t.client_id AS client_ref FROM ticket_monnaie t WHERE" + condTickets
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:767:                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE" + condTickets
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:882:                        + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:971:                        + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:997:                        + " t.montant_remis, t.client_id FROM ticket_monnaie t"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:1020:        Object max = em.createNativeQuery("SELECT MAX(numero) FROM ticket_monnaie WHERE numero LIKE ?1 FOR UPDATE")
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieService.java:1028:                .createNativeQuery("SELECT COALESCE(SUM(montant_initial), 0) FROM ticket_monnaie"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieInventaireService.java:272:                + " t.approbateur_id, t.vente_origine_id, t.createur_id, t.created_at FROM ticket_monnaie t WHERE"
+src/main/java\rest\service\ticketmonnaie\TicketMonnaieInventaireService.java:286:                        + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE" + cond)
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:142:                            + " JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE m.vente_id = ?1"
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:160:                            + " montant_initial, montant_du FROM ticket_monnaie WHERE vente_origine_id = ?1")
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:177:                        .createNativeQuery("SELECT created_at FROM ticket_edition WHERE id = 'DEBUT'").getResultList()
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:196:                    .createNativeQuery("SELECT COUNT(*) FROM ticket_edition WHERE document = ?1 AND document_id = ?2")
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:277:                .createNativeQuery("SELECT controle_empreinte FROM ticket_monnaie WHERE id = ?1").setParameter(1, t[0])
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:399:                    .createNativeQuery("SELECT vente_origine_id FROM ticket_monnaie WHERE numero = ?1")
+src/main/java\rest\service\impl\GenerateTicketServiceImpl.java:554:                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+src/main/java\rest\service\impl\PilotageHistoriqueExterne.java:164:                "SELECT mois, ca_ttc, achats_ttc, ca_ht, nb_ventes FROM t_historique_externe" + " WHERE mois IN ?1")
+src/main/java\rest\service\impl\PilotageHistoriqueExterne.java:184:                        + " FROM t_historique_externe h LEFT JOIN t_user a ON a.lg_USER_ID = h.lg_USER_ID"
+src/main/java\rest\service\impl\PilotageHistoriqueExterne.java:219:        return em.createNativeQuery("DELETE FROM t_historique_externe WHERE mois = ?1").setParameter(1, mois)
+src/main/java\rest\service\impl\serveur\RumService.java:155:            em.createNativeQuery("DELETE FROM t_rum WHERE minute < ?1 LIMIT 5000")
+src/main/java\rest\service\impl\serveur\RumService.java:179:                        + " FROM t_rum WHERE type = ?1 AND minute >= ?2 AND (?3 = '' OR poste = ?3) GROUP BY cle ORDER BY "
+src/main/java\rest\service\impl\serveur\RumService.java:202:                + " FROM t_rum WHERE type = 'REPRISE' AND minute >= ?1 AND (?2 = '' OR poste = ?2)"
+src/main/java\rest\service\impl\serveur\RumService.java:216:                        + " FROM t_rum WHERE minute >= ?1 GROUP BY poste ORDER BY poste",
+src/main/java\rest\service\impl\serveur\RumService.java:231:                + " FROM t_rum WHERE minute >= ?1 AND (?2 = '' OR poste = ?2) GROUP BY t ORDER BY t", depuis, p)) {
+src/main/java\rest\service\impl\SalesServiceImpl.java:476:                .createNativeQuery("SELECT (SELECT COUNT(*) FROM ticket_monnaie WHERE vente_origine_id = ?1)"
+src/main/java\rest\service\impl\VenteSaisieService.java:683:                            + " FROM vente_journal_controle WHERE cle = ?1")
+src/main/java\rest\service\impl\VenteSaisieService.java:714:            em.createNativeQuery("DELETE FROM vente_journal_controle WHERE cle = ?1")
+src/main/java\rest\service\impl\VenteSaisieService.java:722:                    .createNativeQuery("SELECT dernier_id, empreinte FROM vente_journal_controle" + " WHERE cle = ?1")
+src/main/java\rest\service\impl\VenteSaisieService.java:738:            em.createNativeQuery("DELETE FROM vente_journal_controle WHERE cle = ?1").setParameter(1, CLE_ANCRE)
+src/main/java\rest\service\impl\VenteSaisieService.java:842:        List<Object> repere = em.createNativeQuery("SELECT complet_le FROM vente_journal_controle WHERE cle = ?1")
+        List<?> l = em
+                .createNativeQuery("SELECT m.id, m.expediteur_id, " + nom("e") + ", m.groupe_nom, m.texte, m.cree_le"
+                        + " FROM t_message_interne_dest d JOIN t_message_interne m ON m.id = d.message_id"
+                        + " LEFT JOIN t_user e ON e.lg_USER_ID = m.expediteur_id WHERE d.destinataire_id = ?1"
+                        + " AND d.signale_le IS NULL AND d.lu_le IS NULL ORDER BY m.cree_le, m.id LIMIT 20")
+                .setParameter(1, moi).getResultList();
+        JSONArray data = new JSONArray();
+        for (Object o : l) {
+            Object[] r = (Object[]) o;
+            int n = em
+                    .createNativeQuery("UPDATE t_message_interne_dest SET signale_le = NOW(3) WHERE message_id = ?1"
+                            + " AND destinataire_id = ?2 AND signale_le IS NULL")
+                    .setParameter(1, str(r[0])).setParameter(2, moi).executeUpdate();
+            if (n == 1) {
+                data.put(new JSONObject().put("id", str(r[0])).put("de", str(r[1])).put("deNom", str(r[2]))
+                        .put("groupe", str(r[3])).put("texte", MessagesInternes.extrait(str(r[4])))
+                        .put("creeLe", date(r[5])));
+            }
+        }
+        return data;
+    }
+
+    /**
+     * Taches en attente (vente close, non annulee) creees depuis FENETRE_TACHES_HEURES et jamais signalees a cet
+     * utilisateur, hors de celles qu'il a lui-meme creees (il le sait deja) : chacune est notee une seule fois, puis
+     * renvoyee pour son toast. L'appelant verifie le droit.
+     */
+    public JSONArray tachesASignaler(String moi) {
+        List<?> l = em.createNativeQuery("SELECT t.id, t.type, t.cip, t.libelle, t.quantite, t.cree_le"
+                + " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
+                + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0"
+                + " AND t.cree_le >= NOW() - INTERVAL " + MessagesInternes.FENETRE_TACHES_HEURES + " HOUR"
+                + " AND t.auteur_id <> ?1"
+                + " AND NOT EXISTS (SELECT 1 FROM t_tache_interne_signal s WHERE s.tache_id = t.id AND s.user_id = ?1)"
+                + " ORDER BY t.cree_le, t.id LIMIT 50").setParameter(1, moi).getResultList();
+0
+t_famille	lg_FAMILLE_ID	utf8mb3_general_ci
+t_famille_stock	lg_FAMILLE_ID	utf8mb3_general_ci
+t_message_interne	expediteur_id	utf8mb4_general_ci
+t_preenregistrement	lg_PREENREGISTREMENT_ID	utf8mb3_general_ci
+t_tache_interne_signal	tache_id	utf8mb4_general_ci
+t_user	lg_USER_ID	utf8mb3_general_ci
+1	SIMPLE	m	ALL	PRIMARY	NULL	NULL	NULL	1	100.00	Using temporary; Using filesort
+1	SIMPLE	d	eq_ref	PRIMARY,ix_message_dest_signal,ix_message_dest_lu	PRIMARY	324	laborex_v1_db.m.id,const	1	100.00	Using where
+1	SIMPLE	e	ALL	NULL	NULL	NULL	NULL	47	100.00	Using where; Using join buffer (flat, BNL join)
+Note	1003	select `laborex_v1_db`.`d`.`message_id` AS `message_id`,`laborex_v1_db`.`m`.`texte` AS `texte`,`laborex_v1_db`.`e`.`str_FIRST_NAME` AS `str_FIRST_NAME` from `laborex_v1_db`.`t_message_interne_dest` `d` join `laborex_v1_db`.`t_message_interne` `m` left join `laborex_v1_db`.`t_user` `e` on(convert(`laborex_v1_db`.`e`.`lg_USER_ID` using utf8mb4) = `laborex_v1_db`.`m`.`expediteur_id`) where `laborex_v1_db`.`d`.`message_id` = `laborex_v1_db`.`m`.`id` and `laborex_v1_db`.`d`.`destinataire_id` = '1' and `laborex_v1_db`.`d`.`signale_le` is null and `laborex_v1_db`.`d`.`lu_le` is null order by `laborex_v1_db`.`m`.`cree_le`,`laborex_v1_db`.`m`.`id` limit 20
+1	SIMPLE	t	ref	ix_tache_interne_statut,ix_tache_interne_vente	ix_tache_interne_statut	50	const	1	Using index condition; Using where
+1	SIMPLE	v	eq_ref	PRIMARY,t_preenregistrement_str_STATUT,idx_preenregistrement_articles_vendus,idx_tp_ca_statut_cancel_price,idx_preenregistrement_stat_operateur,idx_preenregistrement_eval_vente,idx_preenr_statut_date	PRIMARY	122	laborex_v1_db.t.vente_id	1	Using where
+
+codex
+La copie locale est déjà migrée et ne contient aucune tâche. Le compteur y utilise la clé primaire des ventes. J’ai aussi trouvé un parcours complet de la table des utilisateurs dans le bandeau. Je vais comparer les plans avec et sans conversion, sans modifier les données.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; rg -n '"'nom\\(|FIRST_NAME|LAST_NAME' src/main/java/rest/service/impl/messages/MessageInterneService.java | Select-Object -Last 5; rg -n 'Server-Timing|;dur=' src/main/java | Select-Object -First 10; rg -n 'JOIN t_(user|preenregistrement|client|famille)' src/main/java/rest/service/ticketmonnaie src/main/java/rest/service/impl/GenerateTicketServiceImpl.java; node --check src/test/e2e/taches/test-taches-encodage-jointures-1712.js; mariadb --defaults-extra-file=\""'$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"EXPLAIN SELECT COUNT(*) FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID=CONVERT(t.vente_id USING utf8mb4) WHERE t.statut='EN_ATTENTE' AND v.str_STATUT='is_Closed' AND IFNULL(v.b_IS_CANCEL,0)=0; EXPLAIN SELECT t.id,f.int_PRICE,a.str_FIRST_NAME,tr.str_FIRST_NAME,(SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID=t.produit_id AND s.lg_EMPLACEMENT_ID='1' LIMIT 1) FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID=t.vente_id LEFT JOIN t_famille f ON f.lg_FAMILLE_ID=t.produit_id LEFT JOIN t_user a ON a.lg_USER_ID=t.auteur_id LEFT JOIN t_user tr ON tr.lg_USER_ID=t.traitee_par; EXPLAIN SELECT t.id,t.type,t.cip,t.libelle,t.quantite,t.cree_le FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID=t.vente_id WHERE t.statut='EN_ATTENTE' AND v.str_STATUT='is_Closed' AND IFNULL(v.b_IS_CANCEL,0)=0 AND t.cree_le>=NOW()-INTERVAL 24 HOUR AND t.auteur_id<>'1' AND NOT EXISTS (SELECT 1 FROM t_tache_interne_signal s WHERE s.tache_id=t.id AND s.user_id='1') ORDER BY t.cree_le,t.id LIMIT 50; SELECT COUNT(*) FROM t_message_interne; SELECT COUNT(*) FROM t_user;\"" in D:\projet\p3\taches-encodage-1712
+ succeeded in 455ms:
+171:                + ", " + nom("r") + ", m.groupe_nom, m.texte, m.cree_le, d.lu_le FROM t_message_interne m"
+250:                .createNativeQuery("SELECT m.id, m.expediteur_id, " + nom("e") + ", m.groupe_nom, m.texte, m.cree_le"
+302:        List<?> l = em.createNativeQuery("SELECT g.id, g.nom, g.cree_par, " + nom("c") + ", g.cree_le,"
+304:                + " WHERE m.groupe_id = g.id), (SELECT GROUP_CONCAT(" + nom("u") + " ORDER BY " + nom("u")
+392:        List<?> l = em.createNativeQuery("SELECT " + nom("u") + " FROM t_user u WHERE u.lg_USER_ID = ?1")
+src/main/java\filter\ServerTimingFilter.java:17: * ({@code Server-Timing: app;dur=12.3}, en millisecondes). Le navigateur (mesures-rum.js) separe ainsi le temps du
+src/main/java\filter\ServerTimingFilter.java:42:            reponse.getHeaders().putSingle("Server-Timing", valeur(System.nanoTime() - (Long) d));
+src/main/java\filter\ServerTimingFilter.java:91:        return String.format(Locale.ROOT, "app;dur=%.1f", Math.max(0, nanos) / 1_000_000.0);
+src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:465:                + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:555:                + " LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:556:                + " LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id LEFT JOIN t_user a ON a.lg_USER_ID = m.approbateur_id"
+src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:3741:                    + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey"
+src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4197:                            + " JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = m.pkey"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieService.java:554:                + " FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieService.java:614:                + " x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri").setParameter(1, ticketId)
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieInventaireService.java:167:                        + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieInventaireService.java:187:                + " LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieAccordService.java:223:                + " FROM ticket_monnaie_accord a JOIN t_user o ON o.lg_USER_ID = a.operateur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieAccordService.java:224:                + " LEFT JOIN t_user r ON r.lg_USER_ID = a.approbateur_id"
+1	SIMPLE	t	ref	ix_tache_interne_statut	ix_tache_interne_statut	50	const	1	Using index condition
+1	SIMPLE	v	ref	t_preenregistrement_str_STATUT,idx_preenregistrement_articles_vendus,idx_tp_ca_statut_cancel_price,idx_preenregistrement_stat_operateur,idx_preenregistrement_eval_vente,idx_preenr_statut_date	idx_preenregistrement_stat_operateur	63	const	236498	Using where; Using index
+1	PRIMARY	t	ALL	ix_tache_interne_vente	NULL	NULL	NULL	1	Using where
+1	PRIMARY	f	eq_ref	PRIMARY,lg_FAMILLE_ID	PRIMARY	122	laborex_v1_db.t.produit_id	1	
+1	PRIMARY	a	eq_ref	PRIMARY	PRIMARY	122	laborex_v1_db.t.auteur_id	1	
+1	PRIMARY	tr	eq_ref	PRIMARY	PRIMARY	122	laborex_v1_db.t.traitee_par	1	Using where
+1	PRIMARY	v	eq_ref	PRIMARY	PRIMARY	122	laborex_v1_db.t.vente_id	1	Using index
+2	DEPENDENT SUBQUERY	s	eq_ref	un_stock_emp,lg_FAMILLE_ID,FK_t_famille_stock_t_emplacement,idx_famille_stock_famille_emplacement,idx_famille_stock_eval_vente	un_stock_emp	245	laborex_v1_db.t.produit_id,const	1	Using index condition
+1	PRIMARY	t	range	ix_tache_interne_statut,ix_tache_interne_vente	ix_tache_interne_statut	55	NULL	1	Using index condition; Using where
+1	PRIMARY	v	eq_ref	PRIMARY,t_preenregistrement_str_STATUT,idx_preenregistrement_articles_vendus,idx_tp_ca_statut_cancel_price,idx_preenregistrement_stat_operateur,idx_preenregistrement_eval_vente,idx_preenr_statut_date	PRIMARY	122	laborex_v1_db.t.vente_id	1	Using where
+2	DEPENDENT SUBQUERY	s	unique_subquery	PRIMARY	PRIMARY	324	func,const	1	Using index; Using where
+0
+47
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; $j='"'src/main/java/rest/service'; (Get-Content \""'$j/impl/GenerateTicketServiceImpl.java")[548..562]; (Get-Content "$j/ticketmonnaie/TicketMonnaieService.java")[550..559]; (Get-Content "$j/ticketmonnaie/TicketMonnaieAccordService.java")[218..230]; (Get-Content "$j/impl/GenerateTicketServiceImpl.java")[461..469]; rg -n -i '"'join t_(preenregistrement|famille|user|client)' "'$j/ticketmonnaie; rg -n '"'.*' \""'$j/impl/messages/MessageInterneService.java" | Select-Object -Skip 28 -First 11; mariadb --defaults-extra-file="$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"SELECT table_name,column_name,collation_name FROM information_schema.columns WHERE table_schema=database() AND table_name LIKE 'ticket_monnaie%' AND column_name IN ('vente_origine_id','operateur_id','approbateur_id','controleur_id','user_id');\"" in D:\projet\p3\taches-encodage-1712
+ succeeded in 427ms:
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEntityManager().createNativeQuery("SELECT t.id, t.numero, t.montant_initial,"
+                + " m.solde_avant, m.montant, m.solde_apres, p.str_REF, m.created_at,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME),"
+                + " CONCAT(LEFT(a.str_FIRST_NAME, 1), '.', a.str_LAST_NAME)"
+                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+                + " LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id LEFT JOIN t_user a ON a.lg_USER_ID = m.approbateur_id"
+                + " WHERE m.id = ?1 AND m.type = 'REMBOURSEMENT'").setParameter(1, mouvementId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+        String numero = String.valueOf(r[1]);
+        boolean apercu = APERCU.get() != null;
+        List<Object[]> l = em.createNativeQuery("SELECT m.type, m.montant, m.sens, m.solde_avant, m.solde_apres,"
+                + " DATE_FORMAT(m.created_at, '%d/%m/%Y %H:%i'), CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), m.id,"
+                + " m.motif, m.mouvement_origine_id"
+                + " FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id"
+                + " WHERE m.ticket_id = ?1 ORDER BY m.created_at, m.id").setParameter(1, t[0]).getResultList();
+        for (Object[] m : l) {
+            mvts.put(new JSONObject().put("type", m[0]).put("montant", ((Number) m[1]).intValue())
+                    .put("sens", ((Number) m[2]).intValue()).put("soldeAvant", ((Number) m[3]).intValue())
+                    .put("soldeApres", ((Number) m[4]).intValue()).put("le", m[5]).put("par", m[6]).put("id", m[7])
+                    .put("motif", m[8] == null ? "" : m[8]).put("origine", m[9] == null ? "" : m[9]));
+    public JSONObject lister(String emplacementId, LocalDate du, LocalDate au) {
+        List<Object[]> l = em.createNativeQuery("SELECT DATE_FORMAT(a.created_at, '%d/%m/%Y %H:%i:%s'), a.operation,"
+                + " a.ticket_numero, a.vente_id, a.montant, CONCAT_WS(' ', o.str_FIRST_NAME, o.str_LAST_NAME),"
+                + " CONCAT_WS(' ', r.str_FIRST_NAME, r.str_LAST_NAME), a.moyen, a.resultat, a.motif, a.poste, a.id"
+                + " FROM ticket_monnaie_accord a JOIN t_user o ON o.lg_USER_ID = a.operateur_id"
+                + " LEFT JOIN t_user r ON r.lg_USER_ID = a.approbateur_id"
+                + " WHERE o.lg_EMPLACEMENT_ID = ?1 AND a.created_at >= ?2 AND a.created_at < ?3"
+                + " ORDER BY a.created_at DESC, a.id").setParameter(1, emplacementId)
+                .setParameter(2, java.sql.Date.valueOf(du)).setParameter(3, java.sql.Date.valueOf(au.plusDays(1)))
+                .setMaxResults(2000).getResultList();
+        JSONArray a = new JSONArray();
+        int acceptes = 0;
+        for (Object[] x : l) {
+                + " DATE_FORMAT(i.arrete_le, '%d/%m/%Y %H:%i'), i.nombre, i.encours, i.encours_precedent, i.creations,"
+                + " i.utilisations, i.remboursements, i.corrections, i.annulations, i.alertes,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME), i.created_at"
+                + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+                + " WHERE i.id = ?1").setParameter(1, inventaireId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieService.java:554:                + " FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieService.java:614:                + " x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri").setParameter(1, ticketId)
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieInventaireService.java:167:                        + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieInventaireService.java:187:                + " LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieAccordService.java:223:                + " FROM ticket_monnaie_accord a JOIN t_user o ON o.lg_USER_ID = a.operateur_id"
+src/main/java/rest/service/ticketmonnaie\TicketMonnaieAccordService.java:224:                + " LEFT JOIN t_user r ON r.lg_USER_ID = a.approbateur_id"
+29:    private static final String NOM = "TRIM(CONCAT(IFNULL(%1$s.str_FIRST_NAME, ''), ' ', IFNULL(%1$s.str_LAST_NAME, '')))";
+30:
+31:    private static String nom(String alias) {
+32:        return String.format(NOM, alias);
+33:    }
+34:
+35:    /* ------------------------------------------------------------ parametre */
+36:
+37:    /** Duree des toasts en secondes (KEY_NOTIFICATION_DUREE_TOAST), 45 si absente ou hors bornes. */
+38:    public int duree() {
+39:        List<?> r = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1")
+ticket_monnaie	vente_origine_id	utf8mb4_general_ci
+ticket_monnaie	approbateur_id	utf8mb4_general_ci
+ticket_monnaie_accord	operateur_id	utf8mb4_general_ci
+ticket_monnaie_accord	approbateur_id	utf8mb4_general_ci
+ticket_monnaie_blocage	user_id	utf8mb4_general_ci
+ticket_monnaie_impression	user_id	utf8mb4_general_ci
+ticket_monnaie_inventaire	controleur_id	utf8mb4_general_ci
+ticket_monnaie_mouvement	user_id	utf8mb4_general_ci
+ticket_monnaie_mouvement	approbateur_id	utf8mb4_general_ci
+ticket_monnaie_rattachement	user_id	utf8mb4_general_ci
+ticket_monnaie_rattachement	approbateur_id	utf8mb4_general_ci
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; (Get-Content src/main/java/rest/service/ticketmonnaie/TicketMonnaieInventaireService.java)[182..191]; (Get-Content src/main/java/rest/service/ticketmonnaie/TicketMonnaieService.java)[601..614]; mariadb --defaults-extra-file="$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"EXPLAIN SELECT m.id,m.expediteur_id,TRIM(CONCAT(IFNULL(e.str_FIRST_NAME,''),' ',IFNULL(e.str_LAST_NAME,''))),m.groupe_nom,m.texte,m.cree_le FROM t_message_interne_dest d JOIN t_message_interne m ON m.id=d.message_id LEFT JOIN t_user e ON e.lg_USER_ID=m.expediteur_id WHERE d.destinataire_id='1' AND d.signale_le IS NULL AND d.lu_le IS NULL ORDER BY m.cree_le,m.id LIMIT 20; EXPLAIN SELECT m.id,u.str_FIRST_NAME FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID=m.user_id WHERE m.ticket_id='1' ORDER BY m.created_at,m.id; EXPLAIN SELECT a.id,o.str_FIRST_NAME,r.str_FIRST_NAME FROM ticket_monnaie_accord a JOIN t_user o ON o.lg_USER_ID=a.operateur_id LEFT JOIN t_user r ON r.lg_USER_ID=a.approbateur_id WHERE o.lg_EMPLACEMENT_ID='1' AND a.created_at>='2026-12-17' AND a.created_at<'2026-12-18' ORDER BY a.created_at DESC,a.id LIMIT 2000; EXPLAIN SELECT p.str_REF,u.str_FIRST_NAME,a.str_FIRST_NAME FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id=m.ticket_id LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID=t.vente_origine_id LEFT JOIN t_user u ON u.lg_USER_ID=m.user_id LEFT JOIN t_user a ON a.lg_USER_ID=m.approbateur_id WHERE m.id='1' AND m.type='REMBOURSEMENT'; EXPLAIN SELECT e.str_FIRST_NAME FROM t_message_interne_dest d JOIN t_message_interne m ON m.id=d.message_id LEFT JOIN t_user e ON e.lg_USER_ID=CONVERT(m.expediteur_id USING utf8mb3) WHERE d.destinataire_id='1' AND d.signale_le IS NULL AND d.lu_le IS NULL ORDER BY m.cree_le,m.id LIMIT 20;\"" in D:\projet\p3\taches-encodage-1712
+ succeeded in 273ms:
+        List<Object[]> l = em.createNativeQuery("SELECT i.id, i.jour, i.arrete_le, i.nombre, i.encours,"
+                + " i.encours_precedent, i.creations, i.utilisations, i.remboursements, i.corrections, i.annulations,"
+                + " i.plafond, i.alertes, CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME), i.created_at,"
+                + " p.jour AS jour_precedent, p.encours AS encours_precedent_valide FROM ticket_monnaie_inventaire i"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+                + " LEFT JOIN ticket_monnaie_inventaire p ON p.id = i.precedent_id"
+                + " WHERE i.id = ?1 AND i.emplacement_id = ?2").setParameter(1, id)
+                .setParameter(2, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
+        if (l.isEmpty()) {
+            return null;
+                + " UNION ALL SELECT DATE_FORMAT(r.created_at, '%d/%m/%Y %H:%i'), 'Rattachement',"
+                + " r.client_apres, r.motif, r.user_id, r.created_at"
+                + " FROM ticket_monnaie_rattachement r WHERE r.ticket_id = ?1"
+                /* retour du 03/12 : accords du responsable (acceptes et refuses) ; detail decode ci-dessous */
+                + " UNION ALL SELECT DATE_FORMAT(a.created_at, '%d/%m/%Y %H:%i'), IF(a.resultat = 'ACCEPTE',"
+                + " 'Accord acceptǸ', 'Accord refusǸ'), CONCAT_WS('|', a.operation, a.montant, a.moyen), a.motif,"
+                + " a.approbateur_id, a.created_at FROM ticket_monnaie_accord a WHERE a.ticket_id = ?1"
+                /* plan du 04/12, point 2 : impressions du ticket (original, duplicata, avec ou sans nouveau code) */
+                + " UNION ALL SELECT DATE_FORMAT(i.created_at, '%d/%m/%Y %H:%i'), IF(i.type = 'ORIGINAL',"
+                + " 'Impression', 'RǸimpression (DUPLICATA)'), CASE i.avec_code WHEN 1 THEN 'nouveau code de contr��le'"
+                + " WHEN 0 THEN 'sans code' ELSE '' END, NULL, i.user_id, i.created_at"
+                + " FROM ticket_monnaie_impression i WHERE i.ticket_id = ?1 AND i.mouvement_id IS NULL)"
+                + " x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri").setParameter(1, ticketId)
+                .getResultList();
+1	SIMPLE	m	ALL	PRIMARY	NULL	NULL	NULL	1	Using temporary; Using filesort
+1	SIMPLE	d	eq_ref	PRIMARY,ix_message_dest_signal,ix_message_dest_lu	PRIMARY	324	laborex_v1_db.m.id,const	1	Using where
+1	SIMPLE	e	ALL	NULL	NULL	NULL	NULL	47	Using where; Using join buffer (flat, BNL join)
+1	SIMPLE	m	ref	idx_ticket_monnaie_mvt_ticket	idx_ticket_monnaie_mvt_ticket	162	const	1	Using index condition; Using temporary; Using filesort
+1	SIMPLE	u	ALL	NULL	NULL	NULL	NULL	47	Using where; Using join buffer (flat, BNL join)
+1	SIMPLE	a	range	idx_ticket_monnaie_accord_date	idx_ticket_monnaie_accord_date	7	NULL	1	Using index condition; Using temporary; Using filesort
+1	SIMPLE	o	ALL	lg_EMPLACEMENT_ID	NULL	NULL	NULL	47	Using where; Using join buffer (flat, BNL join)
+1	SIMPLE	r	ALL	NULL	NULL	NULL	NULL	47	Using where; Using join buffer (incremental, BNL join)
+1	SIMPLE	NULL	NULL	NULL	NULL	NULL	NULL	NULL	Impossible WHERE noticed after reading const tables
+1	SIMPLE	d	ref	PRIMARY,ix_message_dest_signal,ix_message_dest_lu	ix_message_dest_signal	170	const,const	1	Using index condition; Using where; Using temporary; Using filesort
+1	SIMPLE	m	eq_ref	PRIMARY	PRIMARY	162	laborex_v1_db.d.message_id	1	
+1	SIMPLE	e	eq_ref	PRIMARY	PRIMARY	122	func	1	Using where
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; (Get-Content src/main/java/rest/service/ticketmonnaie/TicketMonnaieInventaireService.java)[164..171]; (Get-Content src/main/java/rest/service/ticketmonnaie/TicketMonnaieService.java)[594..601]; rg -n '"'t_tache_interne' src/main -g '"'!*.java'"' -g '"'!*.sql'"' | Select-Object -First 4; rg -n 'FENETRE_TACHES_HEURES =' src/main/java; (Get-Content src/test/e2e/audits/commun.js)[48..56]; rg -n '.*' 'D:\\Nouveau dossier (5)\\correctif-tenena-taches-encodage.sql' | Select-String 'MD5|ALTER|EXPLAIN|group_concat_max'" in D:\projet\p3\taches-encodage-1712
+ succeeded in 426ms:
+                .createNativeQuery("SELECT i.id, i.jour, i.arrete_le, i.nombre, i.encours,"
+                        + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME), i.created_at"
+                        + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+                        + " WHERE i.emplacement_id = ?1 ORDER BY i.jour DESC LIMIT 200")
+                .setParameter(1, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
+        JSONArray data = new JSONArray();
+        for (Object[] r : l) {
+            data.put(new JSONObject().put("id", r[0]).put("jour", r[1].toString())
+    private org.json.JSONArray historique(String ticketId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em.createNativeQuery("SELECT x.le, x.action, x.detail, x.motif,"
+                + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), x.tri FROM ("
+                + " SELECT DATE_FORMAT(b.created_at, '%d/%m/%Y %H:%i') le, IF(b.bloque = 1, 'Blocage', 'DǸblocage') action,"
+                + " CONCAT(b.statut_avant, ' ��' ', b.statut_apres) detail, b.motif, b.user_id, b.created_at tri"
+                + " FROM ticket_monnaie_blocage b WHERE b.ticket_id = ?1"
+                + " UNION ALL SELECT DATE_FORMAT(r.created_at, '%d/%m/%Y %H:%i'), 'Rattachement',"
+src/main/java\rest\service\impl\messages\MessagesInternes.java:31:    public static final int FENETRE_TACHES_HEURES = 24;
+function ok(n, c, d) {
+  res.push({ n, c: !!c });
+  console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 500) + ']' : ''));
+}
+function bilan() {
+  const ko = res.filter((x) => !x.c).length;
+  console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' �?" ' + ko + ' constat(s) reproduit(s) ou precondition(s) en echec' : ' OK'));
+  return ko;
+}
+
+10:SET SESSION group_concat_max_len = 100000000;
+16:SELECT COUNT(*) AS taches, MD5(GROUP_CONCAT(CONCAT_WS('|', id, produit_id, IFNULL(vente_id, ''), auteur_id, 
+IFNULL(traitee_par, '')) ORDER BY id)) AS empreinte
+19:ALTER TABLE t_tache_interne
+30:SELECT COUNT(*) AS taches, MD5(GROUP_CONCAT(CONCAT_WS('|', id, produit_id, IFNULL(vente_id, ''), auteur_id, 
+IFNULL(traitee_par, '')) ORDER BY id)) AS empreinte
+33:EXPLAIN SELECT COUNT(*) FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Show-Lines($p){$i=0;Get-Content -Encoding UTF8 -LiteralPath $p | ForEach-Object {"$(++$i) $_"}}; $m="src/main/resources/db/migration"; mariadb --defaults-extra-file="$HOME'"\\.prestige-e2e.cnf\" -N laborex_v1_db -e \"EXPLAIN SELECT i.id,i.jour,i.arrete_le,i.nombre,i.encours,CONCAT(LEFT(u.str_FIRST_NAME,1),'.',u.str_LAST_NAME),i.created_at FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID=i.controleur_id WHERE i.emplacement_id='1' ORDER BY i.jour DESC LIMIT 200; EXPLAIN SELECT x.*,u.str_FIRST_NAME FROM (SELECT b.user_id,b.created_at tri FROM ticket_monnaie_blocage b WHERE b.ticket_id='1' UNION ALL SELECT r.user_id,r.created_at FROM ticket_monnaie_rattachement r WHERE r.ticket_id='1' UNION ALL SELECT a.approbateur_id,a.created_at FROM ticket_monnaie_accord a WHERE a.ticket_id='1' UNION ALL SELECT i.user_id,i.created_at FROM ticket_monnaie_impression i WHERE i.ticket_id='1' AND i.mouvement_id IS NULL) x LEFT JOIN t_user u ON u.lg_USER_ID=x.user_id ORDER BY x.tri; SELECT COUNT(*) FROM ticket_monnaie_mouvement;\"" in D:\projet\p3\taches-encodage-1712
+ succeeded in 51ms:
+1	SIMPLE	i	ref	uk_ticket_monnaie_inv_jour	uk_ticket_monnaie_inv_jour	162	const	1	Using index condition; Using temporary; Using filesort
+1	SIMPLE	u	ALL	NULL	NULL	NULL	NULL	47	Using where; Using join buffer (flat, BNL join)
+1	PRIMARY	<derived2>	ALL	NULL	NULL	NULL	NULL	4	Using temporary; Using filesort
+1	PRIMARY	u	ALL	NULL	NULL	NULL	NULL	47	Using where; Using join buffer (flat, BNL join)
+2	DERIVED	b	ref	idx_ticket_monnaie_blocage_ticket	idx_ticket_monnaie_blocage_ticket	162	const	1	Using index condition
+3	UNION	r	ref	idx_ticket_monnaie_ratt_ticket	idx_ticket_monnaie_ratt_ticket	162	const	1	Using index condition
+4	UNION	a	ref	idx_ticket_monnaie_accord_ticket	idx_ticket_monnaie_accord_ticket	163	const	1	Using index condition
+5	UNION	i	ref	idx_ticket_monnaie_imp_ticket	idx_ticket_monnaie_imp_ticket	162	const	1	Using index condition; Using where
+0
+
+codex
+# Contre-vérification Codex — Encodage des jointures des tâches internes du 17/12
+
+**Avis global favorable à la migration V8.8.1, avec des réserves sur la fiabilité des contrôles du test et du script manuel.**
+
+Le diagnostic de la lenteur est confirmé. Le changement d'encodage rétablit l'utilisation de la clé primaire des ventes. J'ai également identifié d'autres jointures présentant le même problème, notamment dans le bandeau des messages internes et dans les tickets monnaie.
+
+## 1. Périmètre de la vérification
+
+J'ai examiné le diff `origin/integration/recette-2026-10-29..HEAD`, les migrations d'origine, les services Java, le test E2E, ses utilitaires et le script manuel extérieur au dépôt.
+
+J'ai également exécuté des consultations SQL et des `EXPLAIN` sur la base locale `laborex_v1_db`.
+
+| Élément | Constat |
+|---|---|
+| MariaDB | 10.6.18 |
+| Mode SQL | `STRICT_TRANS_TABLES` actif |
+| Schéma des tâches | V8.8.1 déjà appliquée |
+| Nombre de tâches | 0 |
+| Nombre de messages internes | 0 |
+| Nombre d'utilisateurs | 47 |
+| Nombre de mouvements de tickets monnaie | 0 |
+
+La base locale étant déjà migrée et sans tâches, les résultats chronométrés avant/après communiqués dans les consignes ne peuvent pas être reproduits intégralement en lecture seule.
+
+**Aucun fichier modifié, aucun commit, aucune écriture en base.** Le répertoire interdit `D:\CONF\LABOREX\CONF` n'a pas été ouvert.
+
+## 2. Synthèse des conclusions
+
+| Point vérifié | Classement | Conclusion |
+|---|---|---|
+| Conservation des définitions des colonnes | Conforme | Seuls l'encodage et la collation changent |
+| Conservation des index | Conforme | Les quatre index sont présents après migration |
+| Conservation des valeurs ASCII | Conforme | Conversion sans perte pour ces valeurs |
+| Conservation de toutes les valeurs possibles | Suspicion | Les caractères Unicode sur quatre octets nécessitent une vérification préalable |
+| Durée et verrouillage de l'ALTER | Suspicion | Reconstruction et attente de verrou possibles |
+| Rejeu après correctif manuel | Conforme | Même définition finale |
+| Jointures restantes sur les tâches | Conforme | Aucune incompatibilité résiduelle identifiée |
+| Jointure du signalement des tâches | Conforme | `tache_id` et `id` restent compatibles |
+| Script manuel et sécurité des ventes | Conforme | Aucune écriture sur les ventes ou les stocks |
+| Garantie apportée par l'empreinte MD5 | Défaut prouvé | Sérialisation ambiguë et troncature non contrôlée |
+| Détection de l'ancien schéma | Conforme | Contrôles structurels discriminants |
+| Mesure des délais E2E | Défaut prouvé | Une mesure absente peut être considérée comme réussie |
+| Fidélité du plan de la grille | Défaut prouvé | Requête différente de celle du service |
+| Nettoyage et restitution du droit | Conforme sous conditions | Correct en exécution normale |
+| Absence d'effets sur les signalements existants | Défaut prouvé | Le véritable appel du bandeau peut modifier des données hors essai |
+| Autres jointures incompatibles | Défaut prouvé | Plusieurs parcours complets confirmés par `EXPLAIN` |
+
+---
+
+## 3. Sécurité de la migration V8.8.1
+
+### 3.1. Définitions des colonnes — CONFORME
+
+Fichiers examinés dans `src/main/resources/db/migration/` :
+
+- `V8.6.6__taches_internes.sql`, lignes 9 à 33.
+- `V8.8.1__taches_internes_encodage_jointures.sql`, lignes 8 à 12.
+
+| Colonne | V8.6.6 | V8.8.1 | Résultat |
+|---|---|---|---|
+| `produit_id` | `VARCHAR(40) NOT NULL` | `VARCHAR(40) NOT NULL` | Identique |
+| `vente_id` | `VARCHAR(40) NULL` | `VARCHAR(40) NULL` | Identique |
+| `auteur_id` | `VARCHAR(40) NOT NULL COMMENT 'caissiere'` | Même définition | Identique |
+| `traitee_par` | `VARCHAR(40) NULL` | `VARCHAR(40) NULL` | Identique |
+
+Les quatre colonnes reçoivent explicitement :
+
+```sql
+CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci
+```
+
+Les longueurs, la nullabilité et le commentaire sont conservés.
+
+Les autres colonnes restent en `utf8mb4`, notamment les libellés, les détails, les références et les identifiants internes des tâches.
+
+Le `SHOW CREATE TABLE` de la copie locale confirme exactement cette structure.
+
+### 3.2. Correspondance avec les colonnes jointes — CONFORME
+
+Vérification effectuée directement dans `information_schema.COLUMNS`.
+
+| Colonne de tâche | Colonne cible | Collation cible observée |
+|---|---|---|
+| `produit_id` | `t_famille.lg_FAMILLE_ID` | `utf8mb3_general_ci` |
+| `produit_id` | `t_famille_stock.lg_FAMILLE_ID` | `utf8mb3_general_ci` |
+| `vente_id` | `t_preenregistrement.lg_PREENREGISTREMENT_ID` | `utf8mb3_general_ci` |
+| `auteur_id` | `t_user.lg_USER_ID` | `utf8mb3_general_ci` |
+| `traitee_par` | `t_user.lg_USER_ID` | `utf8mb3_general_ci` |
+
+Les cinq correspondances sont correctes sur la base contrôlée.
+
+La généralisation à toutes les bases d'officine reste conditionnée à l'homogénéité de leurs schémas.
+
+### 3.3. Conservation des index et des clés uniques — CONFORME
+
+Référence : `V8.6.6__taches_internes.sql`, lignes 29 à 33.
+
+Les quatre index déclarés initialement sont toujours présents dans le `SHOW CREATE TABLE` après migration.
+
+| Index | Colonnes | Après migration |
+|---|---|---|
+| `PRIMARY` | `id` | Conservé |
+| `uk_tache_interne_ref` | `type, reference` | Conservé |
+| `ix_tache_interne_statut` | `statut, cree_le` | Conservé |
+| `ix_tache_interne_vente` | `vente_id` | Conservé |
+
+La clé unique fonctionnelle `(type, reference)` ne porte sur aucune des quatre colonnes modifiées.
+
+Aucune contrainte de clé étrangère n'est déclarée sur ces colonnes dans la migration initiale.
+
+Je ne relève aucun risque de suppression d'index ni de collision nouvelle sur la clé unique du modèle prévu.
+
+### 3.4. Conservation des valeurs — SUSPICION
+
+Références :
+
+- `V8.8.1__taches_internes_encodage_jointures.sql`, lignes 5 à 7.
+- `TacheInterneService.java`, lignes 105 à 118 et 236 à 238.
+
+Le commentaire de migration assure que les identifiants sont ASCII.
+
+Cette hypothèse est cohérente avec le fonctionnement de l'application. Les valeurs proviennent normalement de ventes, d'articles et d'utilisateurs dont les identifiants sont déjà en `utf8mb3`.
+
+La conversion conserve les identifiants ASCII et, plus généralement, les caractères représentables en `utf8mb3`.
+
+Cependant, le schéma initial accepte techniquement des caractères Unicode nécessitant quatre octets. Aucune contrainte SQL n'impose que les quatre colonnes contiennent exclusivement des valeurs ASCII.
+
+Sur une base contenant des données atypiques, importées ou modifiées manuellement, la conversion pourrait échouer ou produire une substitution selon le mode SQL.
+
+**Aucune perte de valeur constatée. La garantie universelle reste non démontrée.**
+
+Une vérification préalable possible, strictement en lecture seule, serait :
+
+```sql
+SELECT
+    COUNT(*) AS nombre_taches,
+    COALESCE(SUM(
+        OCTET_LENGTH(produit_id) <> CHAR_LENGTH(produit_id)
+    ), 0) AS produits_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(vente_id) <> CHAR_LENGTH(vente_id)
+    ), 0) AS ventes_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(auteur_id) <> CHAR_LENGTH(auteur_id)
+    ), 0) AS auteurs_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(traitee_par) <> CHAR_LENGTH(traitee_par)
+    ), 0) AS traitements_non_ascii
+FROM t_tache_interne;
+```
+
+Quatre résultats à zéro confirment l'hypothèse ASCII. Une valeur positive nécessite une inspection complémentaire, puisqu'un caractère accentué compatible avec `utf8mb3` serait également comptabilisé.
+
+### 3.5. Durée et verrouillage — SUSPICION
+
+Références :
+
+- Migration V8.8.1, lignes 8 à 12.
+- Script manuel, lignes 7 à 8 et 19 à 23.
+
+L'`ALTER TABLE` peut nécessiter une reconstruction de la table et de ses index. Il doit également acquérir un verrou de métadonnées.
+
+La durée dépend notamment :
+
+- Du nombre de tâches accumulées.
+- De la taille de la table.
+- Des transactions déjà ouvertes.
+- Des accès concurrents aux tâches.
+- Des ressources disponibles sur le serveur.
+
+Le commentaire annonçant quelques secondes est vraisemblable sur une petite table, mais aucune limite de durée n'est garantie.
+
+Une transaction ancienne utilisant `t_tache_interne` peut retarder l'opération. Les accès concurrents au compteur, aux signalements ou à la création de tâches peuvent ensuite attendre.
+
+L'opération ne reconstruit pas `t_preenregistrement`, `t_famille` ou `t_famille_stock`.
+
+**Recommandation :** privilégier une période de faible activité et contrôler les transactions longues avant intervention.
+
+### 3.6. Rejeu par Flyway — CONFORME
+
+Le script manuel et la migration définissent exactement les mêmes quatre colonnes.
+
+Après application manuelle, Flyway pourra exécuter la migration sur une structure déjà conforme.
+
+Il n'y a :
+
+- Aucune création d'index susceptible de provoquer un doublon.
+- Aucune insertion de données.
+- Aucune suppression de colonne.
+- Aucun renommage.
+- Aucune transformation cumulative.
+
+Le résultat structurel est idempotent sur le schéma attendu.
+
+Je nuance uniquement le commentaire « MariaDB ne change rien ». Le rejeu peut encore nécessiter l'acquisition d'un verrou de métadonnées, même lorsque la définition finale est identique.
+
+---
+
+## 4. Vérification des jointures des tâches
+
+### 4.1. Compteur des tâches — CONFORME
+
+Référence : `src/main/java/rest/service/impl/TacheInterneService.java`, lignes 134 à 135 et 207 à 210.
+
+La jointure utilisée est :
+
+```sql
+JOIN t_preenregistrement v
+    ON v.lg_PREENREGISTREMENT_ID = t.vente_id
+```
+
+J'ai comparé le plan actuel avec une simulation de l'ancienne incompatibilité, en convertissant explicitement `t.vente_id` en `utf8mb4` dans une requête de lecture.
+
+| Plan local | Accès à `v` | Index | Lignes estimées |
+|---|---|---|---:|
+| Incompatibilité simulée | `ref` | `idx_preenregistrement_stat_operateur` | 236 498 |
+| Après migration | `eq_ref` | `PRIMARY` | 1 |
+
+Le plan actuel est bien celui recherché :
+
+```text
+t   ref      ix_tache_interne_statut    1
+v   eq_ref   PRIMARY                    1
+```
+
+Dans la simulation, MariaDB utilise l'index du statut pour examiner une grande population de ventes. La recherche directe par identifiant disparaît.
+
+Il s'agit d'un parcours étendu des ventes correspondant au statut, même si le type affiché par `EXPLAIN` est `ref` et non `ALL`.
+
+Ce résultat confirme le mécanisme décrit dans les consignes concernant les 1 014 101 ventes de Ferke. Le chiffre local de 236 498 est une estimation de l'optimiseur sur une autre base.
+
+### 4.2. Grille des tâches — CONFORME
+
+Référence : `TacheInterneService.java`, lignes 142 à 150.
+
+Le service utilise cinq accès importants :
+
+- La vente.
+- La fiche article.
+- L'auteur.
+- L'utilisateur ayant traité la tâche.
+- Le stock de l'article à l'emplacement 1.
+
+J'ai contrôlé le plan avec la sous-requête de stock correspondant à celle du service.
+
+| Alias | Table | Type | Index | Lignes estimées |
+|---|---|---|---|---:|
+| `v` | `t_preenregistrement` | `eq_ref` | `PRIMARY` | 1 |
+| `f` | `t_famille` | `eq_ref` | `PRIMARY` | 1 |
+| `a` | `t_user` | `eq_ref` | `PRIMARY` | 1 |
+| `tr` | `t_user` | `eq_ref` | `PRIMARY` | 1 |
+| `s` | `t_famille_stock` | `eq_ref` | `un_stock_emp` | 1 |
+
+Le stock bénéficie bien de la clé unique associant l'article et l'emplacement.
+
+Aucun parcours complet des cinq tables jointes n'apparaît dans ce plan.
+
+### 4.3. Traitement et statistiques — CONFORME
+
+Référence : `TacheInterneService.java`, lignes 221 à 237 et 284 à 297.
+
+Les autres requêtes réutilisent la jointure commune avec les ventes et, pour les statistiques, la jointure de l'auteur avec `t_user`.
+
+Les quatre modifications de V8.8.1 couvrent également ces chemins.
+
+Aucune conversion résiduelle entre colonnes de tâches et colonnes historiques n'a été identifiée dans ces requêtes.
+
+### 4.4. Signalement des tâches — CONFORME
+
+Références :
+
+- `V8.7.1__messages_internes_toasts.sql`, lignes 48 à 53.
+- `MessageInterneService.java`, lignes 276 à 290.
+
+La condition est :
+
+```sql
+AND NOT EXISTS (
+    SELECT 1
+    FROM t_tache_interne_signal s
+    WHERE s.tache_id = t.id
+      AND s.user_id = ?1
+)
+```
+
+Les encodages sont cohérents.
+
+| Comparaison | Encodage |
+|---|---|
+| `s.tache_id = t.id` | `utf8mb4` avec `utf8mb4` |
+| `s.user_id = ?1` | Colonne comparée à un paramètre |
+| `t.auteur_id <> ?1` | Colonne comparée à un paramètre |
+| `v.lg_PREENREGISTREMENT_ID = t.vente_id` | `utf8mb3` avec `utf8mb3` |
+
+**`t_tache_interne_signal.user_id` n'est pas joint à `t_user.lg_USER_ID` dans le code examiné.**
+
+Le plan observé confirme l'exploitation des index :
+
+```text
+t   range             ix_tache_interne_statut
+v   eq_ref            PRIMARY
+s   unique_subquery   PRIMARY
+```
+
+La sous-requête utilise les deux composantes de la clé primaire de `t_tache_interne_signal`.
+
+Je ne recommande pas de modifier préventivement cette table dans V8.8.1.
+
+---
+
+## 5. Vérification du script manuel de Tenena
+
+Fichier examiné :
+
+`D:\Nouveau dossier (5)\correctif-tenena-taches-encodage.sql`
+
+### 5.1. Correspondance avec la migration — CONFORME
+
+Lignes 19 à 23.
+
+L'`ALTER TABLE` est identique à celui de V8.8.1.
+
+Les quatre colonnes, types, longueurs, collations, nullabilités et commentaire correspondent.
+
+### 5.2. Sécurité des ventes — CONFORME
+
+Le script contient :
+
+- Un réglage de session.
+- Des consultations de `information_schema`.
+- Deux calculs d'empreinte.
+- Un `ALTER TABLE t_tache_interne`.
+- Un `EXPLAIN SELECT`.
+
+Aucun `UPDATE`, `DELETE`, `INSERT` ou `ALTER` ne cible les ventes, les lignes de vente, les stocks, les règlements ou les montants.
+
+L'`EXPLAIN` final, lignes 33 à 34, n'exécute aucune modification de vente.
+
+**Je ne relève aucun risque direct d'altération des données de vente par ce script.**
+
+Le risque opérationnel concerne essentiellement les verrous et les ressources consommées par l'ALTER.
+
+### 5.3. Capacité de `GROUP_CONCAT` — SUSPICION
+
+Référence : ligne 10.
+
+```sql
+SET SESSION group_concat_max_len = 100000000;
+```
+
+Le réglage est pertinent. Il porte le plafond à 100 millions d'octets pour la session.
+
+L'empreinte comporte cinq identifiants de 40 caractères au maximum, quatre séparateurs `|` et une virgule entre les lignes.
+
+Pour des identifiants ASCII de longueur maximale :
+
+```text
+5 × 40 + 4 + 1 = 205 octets par tâche environ
+```
+
+Cela permet environ **487 804 tâches** dans le cas défavorable ASCII.
+
+Pour la petite table décrite à Tenena, le plafond paraît largement suffisant.
+
+Cependant, aucune vérification ne confirme que la concaténation est complète.
+
+Si le plafond est dépassé, les deux empreintes peuvent être identiques alors qu'une valeur située après la partie tronquée a changé.
+
+### 5.4. Fiabilité de l'empreinte — DÉFAUT PROUVÉ
+
+Références : lignes 15 à 17 et 29 à 31.
+
+L'expression utilisée est :
+
+```sql
+MD5(
+    GROUP_CONCAT(
+        CONCAT_WS(
+            '|',
+            id,
+            produit_id,
+            IFNULL(vente_id, ''),
+            auteur_id,
+            IFNULL(traitee_par, '')
+        )
+        ORDER BY id
+    )
+)
+```
+
+Points positifs :
+
+- L'ordre est déterministe grâce à `id`, clé primaire.
+- Les quatre colonnes modifiées sont incluses.
+- Le nombre de tâches est comparé séparément.
+- La confrontation avant/après est pertinente.
+
+Quatre limites subsistent.
+
+**1. `NULL` et chaîne vide produisent la même empreinte.**
+
+```sql
+IFNULL(vente_id, '')
+```
+
+Une transformation de `NULL` en chaîne vide serait invisible.
+
+**2. Les séparateurs ne sont pas protégés.**
+
+La sérialisation peut être ambiguë si un identifiant contient `|` ou `,`.
+
+Cette situation paraît peu probable pour les identifiants habituels.
+
+**3. La troncature de `GROUP_CONCAT` n'est pas contrôlée.**
+
+Le script ne consulte ni la longueur attendue ni les avertissements SQL.
+
+**4. Les écritures concurrentes ne sont pas neutralisées.**
+
+Une tâche ajoutée ou traitée entre les deux contrôles peut produire une différence légitime.
+
+L'empreinte est donc un bon contrôle pratique pour cette intervention, mais elle ne constitue pas une preuve exhaustive d'intégrité.
+
+Une amélioration possible serait de calculer une empreinte par ligne avec `HEX()`, de distinguer explicitement les `NULL`, puis de vérifier la longueur de la concaténation et les avertissements.
+
+### 5.5. Contrôle du plan — CONFORME AVEC RÉSERVE
+
+Références : lignes 32 à 34.
+
+Le plan final est pertinent pour vérifier que la vente est accessible par :
+
+```text
+type = eq_ref
+key  = PRIMARY
+```
+
+Le script contient uniquement l'`EXPLAIN` après intervention. Il ne conserve pas directement le plan antérieur.
+
+La capture d'un `EXPLAIN` avant l'ALTER aurait permis une comparaison autonome dans le fichier de sortie.
+
+---
+
+## 6. Vérification du test E2E
+
+Fichier :
+
+`src/test/e2e/taches/test-taches-encodage-jointures-1712.js`
+
+La vérification syntaxique `node --check` réussit.
+
+### 6.1. Détection de l'ancien schéma — CONFORME
+
+Références : lignes 24 à 30 et 62 à 65.
+
+Le test compare directement les collations obtenues depuis `information_schema.COLUMNS`.
+
+Les quatre contrôles doivent échouer sur le schéma initial lorsque les colonnes cibles sont en `utf8mb3_general_ci`.
+
+Le contrôle du compteur exige également :
+
+```javascript
+pc.v[1] === 'PRIMARY' && pc.v[0] === 'eq_ref'
+```
+
+Le plan simulant l'incompatibilité échoue effectivement à cette condition.
+
+Les résultats communiqués sont cohérents avec les vérifications statiques et les plans obtenus.
+
+| Contrôle | Ancien schéma communiqué | Nouveau schéma communiqué |
+|---|---|---|
+| Structure | Échec | Réussite |
+| Plan compteur | Échec | Réussite |
+| Plan grille | Échec | Réussite |
+| Délai compteur | Environ 1 200 ms | Inférieur à 300 ms |
+| Délai signalement | Environ 850 ms | Inférieur à 300 ms |
+| Bilan global | Échec | 16/16, trois fois |
+
+Je n'ai pas relancé le scénario complet, puisqu'il effectue des insertions, suppressions et modifications de privilèges interdites par les consignes de cette contre-vérification.
+
+### 6.2. Contrôle de la structure du stock — DÉFAUT PROUVÉ DE COUVERTURE
+
+Références : lignes 24 à 29.
+
+Le tableau `COLONNES` contient quatre comparaisons.
+
+La compatibilité de `produit_id` avec `t_famille_stock.lg_FAMILLE_ID` n'est pas contrôlée directement.
+
+La base locale est conforme, comme indiqué précédemment.
+
+Il reste possible qu'une autre base possède des collations différentes entre `t_famille` et `t_famille_stock` sans que les quatre assertions structurelles ne le détectent.
+
+### 6.3. Fidélité du plan de la grille — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 94 à 97.
+- `TacheInterneService.java`, lignes 142 à 169.
+
+Le test emploie :
+
+```sql
+LEFT JOIN t_famille_stock s
+    ON s.lg_FAMILLE_ID = t.produit_id
+   AND s.lg_EMPLACEMENT_ID = '1'
+```
+
+Le service utilise :
+
+```sql
+(
+    SELECT s.int_NUMBER_AVAILABLE
+    FROM t_famille_stock s
+    WHERE s.lg_FAMILLE_ID = t.produit_id
+      AND s.lg_EMPLACEMENT_ID = '1'
+    LIMIT 1
+)
+```
+
+Ces requêtes peuvent produire des plans d'exécution différents.
+
+Le test ne reproduit pas non plus complètement la requête enveloppante, les filtres, le classement et la limite du service.
+
+Par ailleurs :
+
+```javascript
+pl.s[0] !== 'ALL'
+```
+
+autorise un accès `index`, qui peut correspondre à un parcours complet d'index.
+
+Pour les autres tables, la présence de `PRIMARY` sans vérification du type d'accès ne garantit pas systématiquement une recherche ponctuelle.
+
+**Le plan réel de la sous-requête de stock a néanmoins été vérifié séparément et il est correct sur la base locale.**
+
+### 6.4. Délai Server-Timing — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 51 et 116 à 123.
+- `src/main/java/filter/ServerTimingFilter.java`, lignes 42 et 91.
+
+La mesure est extraite par :
+
+```javascript
+const dur = (rep) => {
+  const m = /dur=([\d.]+)/.exec(
+    rep.headers()['server-timing'] || ''
+  );
+  return m ? Number(m[1]) : NaN;
+};
+```
+
+Puis :
+
+```javascript
+const pire = (l) =>
+  Math.max(
+    ...l.map((x) => x.dur)
+        .filter((x) => !isNaN(x)),
+    0
+  );
+```
+
+Si aucune réponse ne possède l'en-tête `Server-Timing`, toutes les mesures sont supprimées et le résultat devient :
+
+```javascript
+Math.max(0) === 0
+```
+
+Par conséquent :
+
+```javascript
+0 < 300
+```
+
+Le contrôle réussit sans qu'aucun délai ait été effectivement mesuré.
+
+Le même problème existe si seulement une partie des réponses possède une durée valide.
+
+Il faudrait exiger que toutes les réponses retenues comportent une durée finie exploitable, puis comparer le maximum au plafond.
+
+Il serait également préférable de cibler explicitement la métrique `app`, celle produite par `ServerTimingFilter`.
+
+**C'est le principal défaut du test de performance.**
+
+### 6.5. Appels réels du bandeau — CONFORME AVEC RÉSERVES
+
+Références : lignes 99 à 115.
+
+Le test :
+
+- Se connecte à l'application.
+- Observe les réponses HTTP réelles.
+- Sollicite le compteur.
+- Attend au moins deux réponses par famille d'appels.
+- Attend au maximum 40 secondes.
+
+Le recours au véritable écran est pertinent.
+
+Deux réserves subsistent :
+
+- Le statut HTTP des réponses n'est pas vérifié explicitement.
+- L'écouteur est installé après `A.connecter()`. Un premier signalement intervenu pendant la connexion pourrait être manqué.
+
+La seconde situation provoquerait principalement un faux échec du rapprochement des signalements.
+
+### 6.6. Références indépendantes — CONFORME
+
+Références : lignes 33 à 43 et 124 à 138.
+
+Le calcul du compteur de référence suit une approche différente de celle du service :
+
+1. Lecture des tâches en attente ayant une vente.
+2. Lecture séparée des ventes clôturées non annulées avec `IN`.
+3. Constitution d'un `Set` JavaScript.
+4. Filtrage des tâches en mémoire.
+5. Comparaison avec le compteur reçu de l'écran.
+
+Il ne reproduit pas la jointure SQL dont la performance est testée.
+
+La référence de stock est également obtenue par lecture indépendante à partir de l'identifiant de l'article et de l'emplacement.
+
+Cette construction est correcte pour les identifiants habituels.
+
+Une différence théorique reste possible entre une comparaison JavaScript sensible à la casse et la collation SQL `general_ci`. Elle paraît secondaire pour les identifiants normalisés de l'application.
+
+### 6.7. Nettoyage limité aux tâches d'essai — CONFORME SOUS CONDITIONS
+
+Référence : ligne 31.
+
+```sql
+DELETE FROM t_tache_interne_signal
+WHERE tache_id LIKE 'ZZE2E-ENC-%';
+
+DELETE FROM t_tache_interne
+WHERE id LIKE 'ZZE2E-ENC-%';
+```
+
+Les deux suppressions directes sont limitées au préfixe d'essai.
+
+L'ordre est correct. Les signalements sont supprimés avant les tâches.
+
+Le nettoyage intervient avant la création du jeu et dans le `finally`.
+
+Réserves :
+
+- Le préfixe est partagé entre toutes les exécutions.
+- Deux exécutions simultanées peuvent supprimer mutuellement leurs données.
+- Le nombre initial `T0` est enregistré avant le nettoyage des éventuels résidus d'une exécution interrompue.
+
+Dans ce dernier cas, le bilan final peut échouer alors que le nettoyage s'est correctement déroulé.
+
+### 6.8. Effets indirects hors jeu d'essai — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 99 à 123 et 141 à 147.
+- `MessageInterneService.java`, lignes 249 à 264 et 276 à 290.
+
+C'est une limite importante du scénario.
+
+L'appel réel à `messages-internes/a-signaler` peut traiter toutes les notifications éligibles du compte connecté.
+
+Le serveur exécute notamment :
+
+```sql
+UPDATE t_message_interne_dest
+SET signale_le = NOW(3)
+WHERE message_id = ?1
+  AND destinataire_id = ?2
+  AND signale_le IS NULL
+```
+
+Et pour les tâches :
+
+```sql
+INSERT IGNORE INTO t_tache_interne_signal
+    (tache_id, user_id, signale_le)
+```
+
+Ces traitements ne sont pas limités au préfixe `ZZE2E-ENC-`.
+
+Si des tâches ou des messages préexistants sont éligibles, le test peut les marquer comme signalés.
+
+Le nettoyage final retire uniquement les signalements des tâches d'essai. Il ne restitue pas l'état antérieur des autres notifications.
+
+Le contrôle du nombre total de tâches ne détecte pas ces modifications.
+
+Sur la copie locale actuellement vide, ce risque ne se matérialise pas pour les tâches et messages existants.
+
+**La promesse d'absence de modification hors jeu d'essai n'est donc pas garantie sur une copie contenant des notifications préexistantes.**
+
+### 6.9. Restitution du droit d'essai — CONFORME SOUS CONDITIONS
+
+Références :
+
+- Test E2E, lignes 54 à 60 et 141 à 145.
+- `src/test/e2e/support/privilege-essai.js`, lignes 16 à 28.
+
+Le mécanisme :
+
+1. Restaure les éventuels privilèges précédemment sauvegardés.
+2. Accorde le privilège s'il est absent.
+3. Identifie l'attribution temporaire par `E2E-ACCORD-...`.
+4. Supprime exclusivement cette attribution dans `reprendre()`.
+
+Un privilège préexistant normal est conservé.
+
+La restitution est correcte dans le déroulement nominal.
+
+Cependant :
+
+```javascript
+nettoyer();
+droit.reprendre();
+```
+
+Si `nettoyer()` lève une exception, `droit.reprendre()` ne sera pas appelé.
+
+Une interruption brutale du processus peut également laisser l'attribution temporaire jusqu'à une exécution ultérieure.
+
+Un `try/finally` imbriqué renforcerait cette garantie.
+
+### 6.10. Variété du jeu d'essai — CONFORME POUR LA RÉGRESSION VISÉE
+
+Références : lignes 67 à 88.
+
+| Tâche | Situation | Compteur | Signalement |
+|---|---|---|---|
+| 1 | Collègue, 5 minutes | Oui | Oui |
+| 2 | Collègue, 600 minutes | Oui | Oui |
+| 3 | Collègue, 2 000 minutes | Oui | Non |
+| 4 | Tâche faite | Non | Non |
+| 5 | Vente annulée | Non | Non |
+| 6 | Sans vente | Non | Non |
+| 7 | Tâche personnelle | Oui | Non |
+
+Résultat attendu :
+
+- Sept tâches créées.
+- Quatre tâches visibles.
+- Deux tâches signalées.
+- Aucun double signalement.
+
+La fenêtre de 24 heures correspond bien à `MessagesInternes.java`, ligne 31.
+
+Le jeu couvre correctement les principaux cas fonctionnels associés à cette régression.
+
+Pour une couverture plus exhaustive, il manquerait :
+
+- Une vente existante non clôturée.
+- Une tâche déjà signalée avant le premier appel.
+- Les deux autres types de tâches.
+- Une consultation des tâches faites permettant de vérifier effectivement `traitee_par`.
+- Une assertion sur le retard du compteur.
+- Un article sans stock à l'emplacement 1.
+
+Ces compléments ne sont pas indispensables pour démontrer la correction principale d'encodage.
+
+---
+
+## 7. Autres tables récentes présentant le même problème
+
+Les résultats suivants proviennent d'`EXPLAIN` exécutés en lecture seule sur la copie locale.
+
+Pour les requêtes complexes, certaines projections ont été simplifiées en conservant les jointures et filtres déterminants du plan.
+
+Un parcours complet de 47 utilisateurs représente une charge nettement plus faible que le parcours de centaines de milliers de ventes. Le défaut d'indexation est néanmoins établi.
+
+### 7.1. Bandeau des messages internes — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/impl/messages/MessageInterneService.java`, lignes 249 à 254.
+
+```sql
+FROM t_message_interne_dest d
+JOIN t_message_interne m
+    ON m.id = d.message_id
+LEFT JOIN t_user e
+    ON e.lg_USER_ID = m.expediteur_id
+```
+
+Encodages observés :
+
+| Colonne | Collation |
+|---|---|
+| `m.expediteur_id` | `utf8mb4_general_ci` |
+| `e.lg_USER_ID` | `utf8mb3_general_ci` |
+
+Plan obtenu :
+
+| Alias | Type | Index | Lignes estimées |
+|---|---|---|---:|
+| `m` | `ALL` | Aucun | 1 |
+| `d` | `eq_ref` | `PRIMARY` | 1 |
+| `e` | `ALL` | Aucun | 47 |
+
+Le `SHOW WARNINGS` associé à `EXPLAIN EXTENDED` confirme explicitement la transformation :
+
+```sql
+convert(e.lg_USER_ID using utf8mb4) = m.expediteur_id
+```
+
+Le plan indique également :
+
+```text
+Using join buffer (flat, BNL join)
+```
+
+Une comparaison en lecture seule avec conversion de l'identifiant de l'expéditeur vers `utf8mb3` rétablit :
+
+```text
+e   eq_ref   PRIMARY   1
+```
+
+**Il reste donc une jointure incompatible sur le chemin fréquent de `messages-internes/a-signaler`, dans la partie messages ordinaires.**
+
+Elle est indépendante du signalement des tâches corrigé par V8.8.1.
+
+Le parcours `ALL` de `m` sur cette copie vide ne peut pas être attribué avec certitude au problème d'encodage.
+
+### 7.2. Détail des mouvements de ticket monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieService.java`, lignes 551 à 555.
+
+```sql
+FROM ticket_monnaie_mouvement m
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = m.user_id
+WHERE m.ticket_id = ?1
+```
+
+Plan observé :
+
+| Alias | Type | Index | Lignes estimées |
+|---|---|---|---:|
+| `m` | `ref` | `idx_ticket_monnaie_mvt_ticket` | 1 |
+| `u` | `ALL` | Aucun | 47 |
+
+Le mouvement est correctement recherché par ticket. La récupération du nom de l'utilisateur parcourt `t_user`.
+
+### 7.3. Historique des tickets monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`TicketMonnaieService.java`, lignes 595 à 614.
+
+L'historique rassemble plusieurs tables :
+
+- `ticket_monnaie_blocage`
+- `ticket_monnaie_rattachement`
+- `ticket_monnaie_accord`
+- `ticket_monnaie_impression`
+
+Le résultat de l'union est ensuite joint à :
+
+```sql
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = x.user_id
+```
+
+Plan observé :
+
+```text
+b   ref   idx_ticket_monnaie_blocage_ticket
+r   ref   idx_ticket_monnaie_ratt_ticket
+a   ref   idx_ticket_monnaie_accord_ticket
+i   ref   idx_ticket_monnaie_imp_ticket
+u   ALL   NULL   47
+```
+
+Les recherches individuelles par ticket sont indexées.
+
+Le parcours complet concerne la récupération des utilisateurs.
+
+### 7.4. Liste des accords de ticket monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieAccordService.java`, lignes 219 à 228.
+
+```sql
+FROM ticket_monnaie_accord a
+JOIN t_user o
+    ON o.lg_USER_ID = a.operateur_id
+LEFT JOIN t_user r
+    ON r.lg_USER_ID = a.approbateur_id
+```
+
+Plan observé :
+
+| Alias | Type | Index retenu | Lignes estimées |
+|---|---|---|---:|
+| `a` | `range` | `idx_ticket_monnaie_accord_date` | 1 |
+| `o` | `ALL` | Aucun | 47 |
+| `r` | `ALL` | Aucun | 47 |
+
+Deux parcours complets de `t_user` apparaissent dans le plan.
+
+Les identifiants d'opérateur et d'approbateur sont en `utf8mb4_general_ci`.
+
+### 7.5. Liste des inventaires de tickets monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieInventaireService.java`, lignes 165 à 169.
+
+```sql
+FROM ticket_monnaie_inventaire i
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = i.controleur_id
+```
+
+Plan observé :
+
+```text
+i   ref   uk_ticket_monnaie_inv_jour   1
+u   ALL   NULL                         47
+```
+
+Le défaut est confirmé pour la liste.
+
+La même incompatibilité apparaît dans le détail de l'inventaire et dans son impression.
+
+### 7.6. Impression d'un remboursement de ticket monnaie — SUSPICION PRIORITAIRE
+
+Référence :
+
+`src/main/java/rest/service/impl/GenerateTicketServiceImpl.java`, lignes 550 à 557.
+
+```sql
+FROM ticket_monnaie_mouvement m
+JOIN ticket_monnaie t
+    ON t.id = m.ticket_id
+LEFT JOIN t_preenregistrement p
+    ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = m.user_id
+LEFT JOIN t_user a
+    ON a.lg_USER_ID = m.approbateur_id
+WHERE m.id = ?1
+  AND m.type = 'REMBOURSEMENT'
+```
+
+Les incompatibilités de colonnes sont confirmées :
+
+| Colonne récente | Colonne historique |
+|---|---|
+| `t.vente_origine_id` en `utf8mb4` | `p.lg_PREENREGISTREMENT_ID` en `utf8mb3` |
+| `m.user_id` en `utf8mb4` | `u.lg_USER_ID` en `utf8mb3` |
+| `m.approbateur_id` en `utf8mb4` | `a.lg_USER_ID` en `utf8mb3` |
+
+La copie locale ne contient aucun mouvement de ticket monnaie.
+
+L'`EXPLAIN` retourne :
+
+```text
+Impossible WHERE noticed after reading const tables
+```
+
+MariaDB élimine la requête dès la recherche du mouvement inexistant.
+
+Je ne classe donc pas ce chemin parmi les parcours complets prouvés. La recherche par clé primaire d'un mouvement pourrait également conduire l'optimiseur à traiter certaines valeurs comme des constantes.
+
+**C'est le premier candidat à vérifier sur une copie contenant de véritables remboursements**, compte tenu de la taille potentielle de `t_preenregistrement`.
+
+### 7.7. Autres candidats relevés dans le code — SUSPICION
+
+| Fichier | Lignes | Jointure |
+|---|---:|---|
+| `MessageInterneService.java` | 50–52 | Membre de groupe vers utilisateur |
+| `MessageInterneService.java` | 113–114 | Destinataires d'un groupe vers utilisateur |
+| `MessageInterneService.java` | 153–158 | Correspondants vers utilisateur |
+| `MessageInterneService.java` | 170–175 | Expéditeur et destinataire vers utilisateurs |
+| `MessageInterneService.java` | 303–306 | Membres et créateur de groupe vers utilisateurs |
+| `GenerateTicketServiceImpl.java` | 465–466 | Contrôleur d'inventaire vers utilisateur |
+| `TicketMonnaieInventaireService.java` | 187–189 | Contrôleur du détail d'inventaire vers utilisateur |
+| `PilotageHistoriqueExterne.java` | 184 | Historique externe vers utilisateur |
+
+Ces chemins comportent des comparaisons à surveiller. Je ne leur attribue pas de parcours complet confirmé sans plan représentatif.
+
+### 7.8. Classement des autres défauts par priorité
+
+| Priorité | Chemin | Constat |
+|---|---|---|
+| Haute, à confirmer | Impression de remboursement | Incompatibilité avec la grande table des ventes |
+| Moyenne | Bandeau des messages | Parcours complet de `t_user` à chaque interrogation éligible |
+| Moyenne | Mouvements de tickets monnaie | Parcours complet de `t_user` |
+| Moyenne | Historique de tickets monnaie | Parcours complet de `t_user` |
+| Faible à moyenne | Accords | Deux parcours complets de `t_user` |
+| Faible à moyenne | Inventaires | Parcours complet de `t_user` |
+
+Les fréquences réelles et les coûts de production de ces autres chemins n'ont pas été mesurés.
+
+Aucune correction supplémentaire n'a été effectuée.
+
+---
+
+## 8. Recommandations avant validation définitive
+
+### Priorité 1 — Fiabiliser les contrôles
+
+1. Faire échouer le test lorsque `Server-Timing` est absent ou inexploitable.
+2. Vérifier le statut HTTP des réponses.
+3. Contrôler explicitement la collation de `t_famille_stock.lg_FAMILLE_ID`.
+4. Vérifier le véritable plan de la sous-requête de stock.
+5. Empêcher le scénario E2E de consommer des signalements préexistants sur une copie non isolée.
+6. Garantir la restitution du privilège même en cas d'échec du nettoyage.
+
+### Priorité 2 — Renforcer la vérification manuelle
+
+1. Vérifier l'hypothèse ASCII avant conversion.
+2. Contrôler les avertissements de `GROUP_CONCAT`.
+3. Distinguer les valeurs `NULL` et les chaînes vides dans l'empreinte.
+4. Conserver le plan avant et après intervention.
+5. Éviter les écritures concurrentes pendant la comparaison des empreintes.
+
+### Priorité 3 — Traiter séparément les autres incompatibilités
+
+1. Vérifier l'impression de remboursement avec un mouvement existant.
+2. Examiner `t_message_interne.expediteur_id` sur le chemin du bandeau.
+3. Examiner les identifiants utilisateurs des tickets monnaie.
+
+Ces travaux peuvent être conduits séparément de V8.8.1.
+
+---
+
+## 9. Verdict final
+
+| Élément | Verdict |
+|---|---|
+| Diagnostic initial | **CONFIRMÉ** |
+| Correction SQL V8.8.1 | **CONFORME** |
+| Conservation des définitions et des index | **CONFIRMÉE** |
+| Conservation des identifiants ASCII | **CONFIRMÉE** |
+| Absence universelle de perte sur toute base | **À CONDITION DE VÉRIFIER LES DONNÉES** |
+| Rejeu après intervention manuelle | **CONFORME** |
+| Jointures restantes sur les tâches | **AUCUN DÉFAUT IDENTIFIÉ** |
+| Sécurité directe des ventes | **CONFORME** |
+| Empreinte du script manuel | **UTILE MAIS INCOMPLÈTE** |
+| Test fonctionnel E2E | **PERTINENT** |
+| Garantie des délais du test E2E | **À CORRIGER** |
+| Autres parcours complets | **CONFIRMÉS SUR PLUSIEURS CHEMINS** |
+
+**Je ne relève aucun défaut bloquant dans la migration V8.8.1 elle-même pour les bases respectant le schéma et les identifiants attendus.**
+
+La correction est ciblée, cohérente avec le diagnostic et confirmée par les plans d'exécution locaux. Le passage de 236 498 lignes estimées avec l'incompatibilité simulée à une recherche `eq_ref` sur une seule vente constitue une validation technique solide.
+
+Les principales réserves concernent les garanties apportées par les outils de contrôle, particulièrement le faux succès possible des mesures `Server-Timing` et les effets indirects du scénario E2E sur les notifications existantes.
+
+Les trois résultats 16/16 communiqués restent plausibles et cohérents avec cette analyse, sans avoir été reproduits pendant cette contre-vérification en lecture seule.
+tokens used
+43 462
+# Contre-vérification Codex — Encodage des jointures des tâches internes du 17/12
+
+**Avis global favorable à la migration V8.8.1, avec des réserves sur la fiabilité des contrôles du test et du script manuel.**
+
+Le diagnostic de la lenteur est confirmé. Le changement d'encodage rétablit l'utilisation de la clé primaire des ventes. J'ai également identifié d'autres jointures présentant le même problème, notamment dans le bandeau des messages internes et dans les tickets monnaie.
+
+## 1. Périmètre de la vérification
+
+J'ai examiné le diff `origin/integration/recette-2026-10-29..HEAD`, les migrations d'origine, les services Java, le test E2E, ses utilitaires et le script manuel extérieur au dépôt.
+
+J'ai également exécuté des consultations SQL et des `EXPLAIN` sur la base locale `laborex_v1_db`.
+
+| Élément | Constat |
+|---|---|
+| MariaDB | 10.6.18 |
+| Mode SQL | `STRICT_TRANS_TABLES` actif |
+| Schéma des tâches | V8.8.1 déjà appliquée |
+| Nombre de tâches | 0 |
+| Nombre de messages internes | 0 |
+| Nombre d'utilisateurs | 47 |
+| Nombre de mouvements de tickets monnaie | 0 |
+
+La base locale étant déjà migrée et sans tâches, les résultats chronométrés avant/après communiqués dans les consignes ne peuvent pas être reproduits intégralement en lecture seule.
+
+**Aucun fichier modifié, aucun commit, aucune écriture en base.** Le répertoire interdit `D:\CONF\LABOREX\CONF` n'a pas été ouvert.
+
+## 2. Synthèse des conclusions
+
+| Point vérifié | Classement | Conclusion |
+|---|---|---|
+| Conservation des définitions des colonnes | Conforme | Seuls l'encodage et la collation changent |
+| Conservation des index | Conforme | Les quatre index sont présents après migration |
+| Conservation des valeurs ASCII | Conforme | Conversion sans perte pour ces valeurs |
+| Conservation de toutes les valeurs possibles | Suspicion | Les caractères Unicode sur quatre octets nécessitent une vérification préalable |
+| Durée et verrouillage de l'ALTER | Suspicion | Reconstruction et attente de verrou possibles |
+| Rejeu après correctif manuel | Conforme | Même définition finale |
+| Jointures restantes sur les tâches | Conforme | Aucune incompatibilité résiduelle identifiée |
+| Jointure du signalement des tâches | Conforme | `tache_id` et `id` restent compatibles |
+| Script manuel et sécurité des ventes | Conforme | Aucune écriture sur les ventes ou les stocks |
+| Garantie apportée par l'empreinte MD5 | Défaut prouvé | Sérialisation ambiguë et troncature non contrôlée |
+| Détection de l'ancien schéma | Conforme | Contrôles structurels discriminants |
+| Mesure des délais E2E | Défaut prouvé | Une mesure absente peut être considérée comme réussie |
+| Fidélité du plan de la grille | Défaut prouvé | Requête différente de celle du service |
+| Nettoyage et restitution du droit | Conforme sous conditions | Correct en exécution normale |
+| Absence d'effets sur les signalements existants | Défaut prouvé | Le véritable appel du bandeau peut modifier des données hors essai |
+| Autres jointures incompatibles | Défaut prouvé | Plusieurs parcours complets confirmés par `EXPLAIN` |
+
+---
+
+## 3. Sécurité de la migration V8.8.1
+
+### 3.1. Définitions des colonnes — CONFORME
+
+Fichiers examinés dans `src/main/resources/db/migration/` :
+
+- `V8.6.6__taches_internes.sql`, lignes 9 à 33.
+- `V8.8.1__taches_internes_encodage_jointures.sql`, lignes 8 à 12.
+
+| Colonne | V8.6.6 | V8.8.1 | Résultat |
+|---|---|---|---|
+| `produit_id` | `VARCHAR(40) NOT NULL` | `VARCHAR(40) NOT NULL` | Identique |
+| `vente_id` | `VARCHAR(40) NULL` | `VARCHAR(40) NULL` | Identique |
+| `auteur_id` | `VARCHAR(40) NOT NULL COMMENT 'caissiere'` | Même définition | Identique |
+| `traitee_par` | `VARCHAR(40) NULL` | `VARCHAR(40) NULL` | Identique |
+
+Les quatre colonnes reçoivent explicitement :
+
+```sql
+CHARACTER SET utf8mb3 COLLATE utf8mb3_general_ci
+```
+
+Les longueurs, la nullabilité et le commentaire sont conservés.
+
+Les autres colonnes restent en `utf8mb4`, notamment les libellés, les détails, les références et les identifiants internes des tâches.
+
+Le `SHOW CREATE TABLE` de la copie locale confirme exactement cette structure.
+
+### 3.2. Correspondance avec les colonnes jointes — CONFORME
+
+Vérification effectuée directement dans `information_schema.COLUMNS`.
+
+| Colonne de tâche | Colonne cible | Collation cible observée |
+|---|---|---|
+| `produit_id` | `t_famille.lg_FAMILLE_ID` | `utf8mb3_general_ci` |
+| `produit_id` | `t_famille_stock.lg_FAMILLE_ID` | `utf8mb3_general_ci` |
+| `vente_id` | `t_preenregistrement.lg_PREENREGISTREMENT_ID` | `utf8mb3_general_ci` |
+| `auteur_id` | `t_user.lg_USER_ID` | `utf8mb3_general_ci` |
+| `traitee_par` | `t_user.lg_USER_ID` | `utf8mb3_general_ci` |
+
+Les cinq correspondances sont correctes sur la base contrôlée.
+
+La généralisation à toutes les bases d'officine reste conditionnée à l'homogénéité de leurs schémas.
+
+### 3.3. Conservation des index et des clés uniques — CONFORME
+
+Référence : `V8.6.6__taches_internes.sql`, lignes 29 à 33.
+
+Les quatre index déclarés initialement sont toujours présents dans le `SHOW CREATE TABLE` après migration.
+
+| Index | Colonnes | Après migration |
+|---|---|---|
+| `PRIMARY` | `id` | Conservé |
+| `uk_tache_interne_ref` | `type, reference` | Conservé |
+| `ix_tache_interne_statut` | `statut, cree_le` | Conservé |
+| `ix_tache_interne_vente` | `vente_id` | Conservé |
+
+La clé unique fonctionnelle `(type, reference)` ne porte sur aucune des quatre colonnes modifiées.
+
+Aucune contrainte de clé étrangère n'est déclarée sur ces colonnes dans la migration initiale.
+
+Je ne relève aucun risque de suppression d'index ni de collision nouvelle sur la clé unique du modèle prévu.
+
+### 3.4. Conservation des valeurs — SUSPICION
+
+Références :
+
+- `V8.8.1__taches_internes_encodage_jointures.sql`, lignes 5 à 7.
+- `TacheInterneService.java`, lignes 105 à 118 et 236 à 238.
+
+Le commentaire de migration assure que les identifiants sont ASCII.
+
+Cette hypothèse est cohérente avec le fonctionnement de l'application. Les valeurs proviennent normalement de ventes, d'articles et d'utilisateurs dont les identifiants sont déjà en `utf8mb3`.
+
+La conversion conserve les identifiants ASCII et, plus généralement, les caractères représentables en `utf8mb3`.
+
+Cependant, le schéma initial accepte techniquement des caractères Unicode nécessitant quatre octets. Aucune contrainte SQL n'impose que les quatre colonnes contiennent exclusivement des valeurs ASCII.
+
+Sur une base contenant des données atypiques, importées ou modifiées manuellement, la conversion pourrait échouer ou produire une substitution selon le mode SQL.
+
+**Aucune perte de valeur constatée. La garantie universelle reste non démontrée.**
+
+Une vérification préalable possible, strictement en lecture seule, serait :
+
+```sql
+SELECT
+    COUNT(*) AS nombre_taches,
+    COALESCE(SUM(
+        OCTET_LENGTH(produit_id) <> CHAR_LENGTH(produit_id)
+    ), 0) AS produits_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(vente_id) <> CHAR_LENGTH(vente_id)
+    ), 0) AS ventes_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(auteur_id) <> CHAR_LENGTH(auteur_id)
+    ), 0) AS auteurs_non_ascii,
+    COALESCE(SUM(
+        OCTET_LENGTH(traitee_par) <> CHAR_LENGTH(traitee_par)
+    ), 0) AS traitements_non_ascii
+FROM t_tache_interne;
+```
+
+Quatre résultats à zéro confirment l'hypothèse ASCII. Une valeur positive nécessite une inspection complémentaire, puisqu'un caractère accentué compatible avec `utf8mb3` serait également comptabilisé.
+
+### 3.5. Durée et verrouillage — SUSPICION
+
+Références :
+
+- Migration V8.8.1, lignes 8 à 12.
+- Script manuel, lignes 7 à 8 et 19 à 23.
+
+L'`ALTER TABLE` peut nécessiter une reconstruction de la table et de ses index. Il doit également acquérir un verrou de métadonnées.
+
+La durée dépend notamment :
+
+- Du nombre de tâches accumulées.
+- De la taille de la table.
+- Des transactions déjà ouvertes.
+- Des accès concurrents aux tâches.
+- Des ressources disponibles sur le serveur.
+
+Le commentaire annonçant quelques secondes est vraisemblable sur une petite table, mais aucune limite de durée n'est garantie.
+
+Une transaction ancienne utilisant `t_tache_interne` peut retarder l'opération. Les accès concurrents au compteur, aux signalements ou à la création de tâches peuvent ensuite attendre.
+
+L'opération ne reconstruit pas `t_preenregistrement`, `t_famille` ou `t_famille_stock`.
+
+**Recommandation :** privilégier une période de faible activité et contrôler les transactions longues avant intervention.
+
+### 3.6. Rejeu par Flyway — CONFORME
+
+Le script manuel et la migration définissent exactement les mêmes quatre colonnes.
+
+Après application manuelle, Flyway pourra exécuter la migration sur une structure déjà conforme.
+
+Il n'y a :
+
+- Aucune création d'index susceptible de provoquer un doublon.
+- Aucune insertion de données.
+- Aucune suppression de colonne.
+- Aucun renommage.
+- Aucune transformation cumulative.
+
+Le résultat structurel est idempotent sur le schéma attendu.
+
+Je nuance uniquement le commentaire « MariaDB ne change rien ». Le rejeu peut encore nécessiter l'acquisition d'un verrou de métadonnées, même lorsque la définition finale est identique.
+
+---
+
+## 4. Vérification des jointures des tâches
+
+### 4.1. Compteur des tâches — CONFORME
+
+Référence : `src/main/java/rest/service/impl/TacheInterneService.java`, lignes 134 à 135 et 207 à 210.
+
+La jointure utilisée est :
+
+```sql
+JOIN t_preenregistrement v
+    ON v.lg_PREENREGISTREMENT_ID = t.vente_id
+```
+
+J'ai comparé le plan actuel avec une simulation de l'ancienne incompatibilité, en convertissant explicitement `t.vente_id` en `utf8mb4` dans une requête de lecture.
+
+| Plan local | Accès à `v` | Index | Lignes estimées |
+|---|---|---|---:|
+| Incompatibilité simulée | `ref` | `idx_preenregistrement_stat_operateur` | 236 498 |
+| Après migration | `eq_ref` | `PRIMARY` | 1 |
+
+Le plan actuel est bien celui recherché :
+
+```text
+t   ref      ix_tache_interne_statut    1
+v   eq_ref   PRIMARY                    1
+```
+
+Dans la simulation, MariaDB utilise l'index du statut pour examiner une grande population de ventes. La recherche directe par identifiant disparaît.
+
+Il s'agit d'un parcours étendu des ventes correspondant au statut, même si le type affiché par `EXPLAIN` est `ref` et non `ALL`.
+
+Ce résultat confirme le mécanisme décrit dans les consignes concernant les 1 014 101 ventes de Ferke. Le chiffre local de 236 498 est une estimation de l'optimiseur sur une autre base.
+
+### 4.2. Grille des tâches — CONFORME
+
+Référence : `TacheInterneService.java`, lignes 142 à 150.
+
+Le service utilise cinq accès importants :
+
+- La vente.
+- La fiche article.
+- L'auteur.
+- L'utilisateur ayant traité la tâche.
+- Le stock de l'article à l'emplacement 1.
+
+J'ai contrôlé le plan avec la sous-requête de stock correspondant à celle du service.
+
+| Alias | Table | Type | Index | Lignes estimées |
+|---|---|---|---|---:|
+| `v` | `t_preenregistrement` | `eq_ref` | `PRIMARY` | 1 |
+| `f` | `t_famille` | `eq_ref` | `PRIMARY` | 1 |
+| `a` | `t_user` | `eq_ref` | `PRIMARY` | 1 |
+| `tr` | `t_user` | `eq_ref` | `PRIMARY` | 1 |
+| `s` | `t_famille_stock` | `eq_ref` | `un_stock_emp` | 1 |
+
+Le stock bénéficie bien de la clé unique associant l'article et l'emplacement.
+
+Aucun parcours complet des cinq tables jointes n'apparaît dans ce plan.
+
+### 4.3. Traitement et statistiques — CONFORME
+
+Référence : `TacheInterneService.java`, lignes 221 à 237 et 284 à 297.
+
+Les autres requêtes réutilisent la jointure commune avec les ventes et, pour les statistiques, la jointure de l'auteur avec `t_user`.
+
+Les quatre modifications de V8.8.1 couvrent également ces chemins.
+
+Aucune conversion résiduelle entre colonnes de tâches et colonnes historiques n'a été identifiée dans ces requêtes.
+
+### 4.4. Signalement des tâches — CONFORME
+
+Références :
+
+- `V8.7.1__messages_internes_toasts.sql`, lignes 48 à 53.
+- `MessageInterneService.java`, lignes 276 à 290.
+
+La condition est :
+
+```sql
+AND NOT EXISTS (
+    SELECT 1
+    FROM t_tache_interne_signal s
+    WHERE s.tache_id = t.id
+      AND s.user_id = ?1
+)
+```
+
+Les encodages sont cohérents.
+
+| Comparaison | Encodage |
+|---|---|
+| `s.tache_id = t.id` | `utf8mb4` avec `utf8mb4` |
+| `s.user_id = ?1` | Colonne comparée à un paramètre |
+| `t.auteur_id <> ?1` | Colonne comparée à un paramètre |
+| `v.lg_PREENREGISTREMENT_ID = t.vente_id` | `utf8mb3` avec `utf8mb3` |
+
+**`t_tache_interne_signal.user_id` n'est pas joint à `t_user.lg_USER_ID` dans le code examiné.**
+
+Le plan observé confirme l'exploitation des index :
+
+```text
+t   range             ix_tache_interne_statut
+v   eq_ref            PRIMARY
+s   unique_subquery   PRIMARY
+```
+
+La sous-requête utilise les deux composantes de la clé primaire de `t_tache_interne_signal`.
+
+Je ne recommande pas de modifier préventivement cette table dans V8.8.1.
+
+---
+
+## 5. Vérification du script manuel de Tenena
+
+Fichier examiné :
+
+`D:\Nouveau dossier (5)\correctif-tenena-taches-encodage.sql`
+
+### 5.1. Correspondance avec la migration — CONFORME
+
+Lignes 19 à 23.
+
+L'`ALTER TABLE` est identique à celui de V8.8.1.
+
+Les quatre colonnes, types, longueurs, collations, nullabilités et commentaire correspondent.
+
+### 5.2. Sécurité des ventes — CONFORME
+
+Le script contient :
+
+- Un réglage de session.
+- Des consultations de `information_schema`.
+- Deux calculs d'empreinte.
+- Un `ALTER TABLE t_tache_interne`.
+- Un `EXPLAIN SELECT`.
+
+Aucun `UPDATE`, `DELETE`, `INSERT` ou `ALTER` ne cible les ventes, les lignes de vente, les stocks, les règlements ou les montants.
+
+L'`EXPLAIN` final, lignes 33 à 34, n'exécute aucune modification de vente.
+
+**Je ne relève aucun risque direct d'altération des données de vente par ce script.**
+
+Le risque opérationnel concerne essentiellement les verrous et les ressources consommées par l'ALTER.
+
+### 5.3. Capacité de `GROUP_CONCAT` — SUSPICION
+
+Référence : ligne 10.
+
+```sql
+SET SESSION group_concat_max_len = 100000000;
+```
+
+Le réglage est pertinent. Il porte le plafond à 100 millions d'octets pour la session.
+
+L'empreinte comporte cinq identifiants de 40 caractères au maximum, quatre séparateurs `|` et une virgule entre les lignes.
+
+Pour des identifiants ASCII de longueur maximale :
+
+```text
+5 × 40 + 4 + 1 = 205 octets par tâche environ
+```
+
+Cela permet environ **487 804 tâches** dans le cas défavorable ASCII.
+
+Pour la petite table décrite à Tenena, le plafond paraît largement suffisant.
+
+Cependant, aucune vérification ne confirme que la concaténation est complète.
+
+Si le plafond est dépassé, les deux empreintes peuvent être identiques alors qu'une valeur située après la partie tronquée a changé.
+
+### 5.4. Fiabilité de l'empreinte — DÉFAUT PROUVÉ
+
+Références : lignes 15 à 17 et 29 à 31.
+
+L'expression utilisée est :
+
+```sql
+MD5(
+    GROUP_CONCAT(
+        CONCAT_WS(
+            '|',
+            id,
+            produit_id,
+            IFNULL(vente_id, ''),
+            auteur_id,
+            IFNULL(traitee_par, '')
+        )
+        ORDER BY id
+    )
+)
+```
+
+Points positifs :
+
+- L'ordre est déterministe grâce à `id`, clé primaire.
+- Les quatre colonnes modifiées sont incluses.
+- Le nombre de tâches est comparé séparément.
+- La confrontation avant/après est pertinente.
+
+Quatre limites subsistent.
+
+**1. `NULL` et chaîne vide produisent la même empreinte.**
+
+```sql
+IFNULL(vente_id, '')
+```
+
+Une transformation de `NULL` en chaîne vide serait invisible.
+
+**2. Les séparateurs ne sont pas protégés.**
+
+La sérialisation peut être ambiguë si un identifiant contient `|` ou `,`.
+
+Cette situation paraît peu probable pour les identifiants habituels.
+
+**3. La troncature de `GROUP_CONCAT` n'est pas contrôlée.**
+
+Le script ne consulte ni la longueur attendue ni les avertissements SQL.
+
+**4. Les écritures concurrentes ne sont pas neutralisées.**
+
+Une tâche ajoutée ou traitée entre les deux contrôles peut produire une différence légitime.
+
+L'empreinte est donc un bon contrôle pratique pour cette intervention, mais elle ne constitue pas une preuve exhaustive d'intégrité.
+
+Une amélioration possible serait de calculer une empreinte par ligne avec `HEX()`, de distinguer explicitement les `NULL`, puis de vérifier la longueur de la concaténation et les avertissements.
+
+### 5.5. Contrôle du plan — CONFORME AVEC RÉSERVE
+
+Références : lignes 32 à 34.
+
+Le plan final est pertinent pour vérifier que la vente est accessible par :
+
+```text
+type = eq_ref
+key  = PRIMARY
+```
+
+Le script contient uniquement l'`EXPLAIN` après intervention. Il ne conserve pas directement le plan antérieur.
+
+La capture d'un `EXPLAIN` avant l'ALTER aurait permis une comparaison autonome dans le fichier de sortie.
+
+---
+
+## 6. Vérification du test E2E
+
+Fichier :
+
+`src/test/e2e/taches/test-taches-encodage-jointures-1712.js`
+
+La vérification syntaxique `node --check` réussit.
+
+### 6.1. Détection de l'ancien schéma — CONFORME
+
+Références : lignes 24 à 30 et 62 à 65.
+
+Le test compare directement les collations obtenues depuis `information_schema.COLUMNS`.
+
+Les quatre contrôles doivent échouer sur le schéma initial lorsque les colonnes cibles sont en `utf8mb3_general_ci`.
+
+Le contrôle du compteur exige également :
+
+```javascript
+pc.v[1] === 'PRIMARY' && pc.v[0] === 'eq_ref'
+```
+
+Le plan simulant l'incompatibilité échoue effectivement à cette condition.
+
+Les résultats communiqués sont cohérents avec les vérifications statiques et les plans obtenus.
+
+| Contrôle | Ancien schéma communiqué | Nouveau schéma communiqué |
+|---|---|---|
+| Structure | Échec | Réussite |
+| Plan compteur | Échec | Réussite |
+| Plan grille | Échec | Réussite |
+| Délai compteur | Environ 1 200 ms | Inférieur à 300 ms |
+| Délai signalement | Environ 850 ms | Inférieur à 300 ms |
+| Bilan global | Échec | 16/16, trois fois |
+
+Je n'ai pas relancé le scénario complet, puisqu'il effectue des insertions, suppressions et modifications de privilèges interdites par les consignes de cette contre-vérification.
+
+### 6.2. Contrôle de la structure du stock — DÉFAUT PROUVÉ DE COUVERTURE
+
+Références : lignes 24 à 29.
+
+Le tableau `COLONNES` contient quatre comparaisons.
+
+La compatibilité de `produit_id` avec `t_famille_stock.lg_FAMILLE_ID` n'est pas contrôlée directement.
+
+La base locale est conforme, comme indiqué précédemment.
+
+Il reste possible qu'une autre base possède des collations différentes entre `t_famille` et `t_famille_stock` sans que les quatre assertions structurelles ne le détectent.
+
+### 6.3. Fidélité du plan de la grille — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 94 à 97.
+- `TacheInterneService.java`, lignes 142 à 169.
+
+Le test emploie :
+
+```sql
+LEFT JOIN t_famille_stock s
+    ON s.lg_FAMILLE_ID = t.produit_id
+   AND s.lg_EMPLACEMENT_ID = '1'
+```
+
+Le service utilise :
+
+```sql
+(
+    SELECT s.int_NUMBER_AVAILABLE
+    FROM t_famille_stock s
+    WHERE s.lg_FAMILLE_ID = t.produit_id
+      AND s.lg_EMPLACEMENT_ID = '1'
+    LIMIT 1
+)
+```
+
+Ces requêtes peuvent produire des plans d'exécution différents.
+
+Le test ne reproduit pas non plus complètement la requête enveloppante, les filtres, le classement et la limite du service.
+
+Par ailleurs :
+
+```javascript
+pl.s[0] !== 'ALL'
+```
+
+autorise un accès `index`, qui peut correspondre à un parcours complet d'index.
+
+Pour les autres tables, la présence de `PRIMARY` sans vérification du type d'accès ne garantit pas systématiquement une recherche ponctuelle.
+
+**Le plan réel de la sous-requête de stock a néanmoins été vérifié séparément et il est correct sur la base locale.**
+
+### 6.4. Délai Server-Timing — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 51 et 116 à 123.
+- `src/main/java/filter/ServerTimingFilter.java`, lignes 42 et 91.
+
+La mesure est extraite par :
+
+```javascript
+const dur = (rep) => {
+  const m = /dur=([\d.]+)/.exec(
+    rep.headers()['server-timing'] || ''
+  );
+  return m ? Number(m[1]) : NaN;
+};
+```
+
+Puis :
+
+```javascript
+const pire = (l) =>
+  Math.max(
+    ...l.map((x) => x.dur)
+        .filter((x) => !isNaN(x)),
+    0
+  );
+```
+
+Si aucune réponse ne possède l'en-tête `Server-Timing`, toutes les mesures sont supprimées et le résultat devient :
+
+```javascript
+Math.max(0) === 0
+```
+
+Par conséquent :
+
+```javascript
+0 < 300
+```
+
+Le contrôle réussit sans qu'aucun délai ait été effectivement mesuré.
+
+Le même problème existe si seulement une partie des réponses possède une durée valide.
+
+Il faudrait exiger que toutes les réponses retenues comportent une durée finie exploitable, puis comparer le maximum au plafond.
+
+Il serait également préférable de cibler explicitement la métrique `app`, celle produite par `ServerTimingFilter`.
+
+**C'est le principal défaut du test de performance.**
+
+### 6.5. Appels réels du bandeau — CONFORME AVEC RÉSERVES
+
+Références : lignes 99 à 115.
+
+Le test :
+
+- Se connecte à l'application.
+- Observe les réponses HTTP réelles.
+- Sollicite le compteur.
+- Attend au moins deux réponses par famille d'appels.
+- Attend au maximum 40 secondes.
+
+Le recours au véritable écran est pertinent.
+
+Deux réserves subsistent :
+
+- Le statut HTTP des réponses n'est pas vérifié explicitement.
+- L'écouteur est installé après `A.connecter()`. Un premier signalement intervenu pendant la connexion pourrait être manqué.
+
+La seconde situation provoquerait principalement un faux échec du rapprochement des signalements.
+
+### 6.6. Références indépendantes — CONFORME
+
+Références : lignes 33 à 43 et 124 à 138.
+
+Le calcul du compteur de référence suit une approche différente de celle du service :
+
+1. Lecture des tâches en attente ayant une vente.
+2. Lecture séparée des ventes clôturées non annulées avec `IN`.
+3. Constitution d'un `Set` JavaScript.
+4. Filtrage des tâches en mémoire.
+5. Comparaison avec le compteur reçu de l'écran.
+
+Il ne reproduit pas la jointure SQL dont la performance est testée.
+
+La référence de stock est également obtenue par lecture indépendante à partir de l'identifiant de l'article et de l'emplacement.
+
+Cette construction est correcte pour les identifiants habituels.
+
+Une différence théorique reste possible entre une comparaison JavaScript sensible à la casse et la collation SQL `general_ci`. Elle paraît secondaire pour les identifiants normalisés de l'application.
+
+### 6.7. Nettoyage limité aux tâches d'essai — CONFORME SOUS CONDITIONS
+
+Référence : ligne 31.
+
+```sql
+DELETE FROM t_tache_interne_signal
+WHERE tache_id LIKE 'ZZE2E-ENC-%';
+
+DELETE FROM t_tache_interne
+WHERE id LIKE 'ZZE2E-ENC-%';
+```
+
+Les deux suppressions directes sont limitées au préfixe d'essai.
+
+L'ordre est correct. Les signalements sont supprimés avant les tâches.
+
+Le nettoyage intervient avant la création du jeu et dans le `finally`.
+
+Réserves :
+
+- Le préfixe est partagé entre toutes les exécutions.
+- Deux exécutions simultanées peuvent supprimer mutuellement leurs données.
+- Le nombre initial `T0` est enregistré avant le nettoyage des éventuels résidus d'une exécution interrompue.
+
+Dans ce dernier cas, le bilan final peut échouer alors que le nettoyage s'est correctement déroulé.
+
+### 6.8. Effets indirects hors jeu d'essai — DÉFAUT PROUVÉ
+
+Références :
+
+- Test E2E, lignes 99 à 123 et 141 à 147.
+- `MessageInterneService.java`, lignes 249 à 264 et 276 à 290.
+
+C'est une limite importante du scénario.
+
+L'appel réel à `messages-internes/a-signaler` peut traiter toutes les notifications éligibles du compte connecté.
+
+Le serveur exécute notamment :
+
+```sql
+UPDATE t_message_interne_dest
+SET signale_le = NOW(3)
+WHERE message_id = ?1
+  AND destinataire_id = ?2
+  AND signale_le IS NULL
+```
+
+Et pour les tâches :
+
+```sql
+INSERT IGNORE INTO t_tache_interne_signal
+    (tache_id, user_id, signale_le)
+```
+
+Ces traitements ne sont pas limités au préfixe `ZZE2E-ENC-`.
+
+Si des tâches ou des messages préexistants sont éligibles, le test peut les marquer comme signalés.
+
+Le nettoyage final retire uniquement les signalements des tâches d'essai. Il ne restitue pas l'état antérieur des autres notifications.
+
+Le contrôle du nombre total de tâches ne détecte pas ces modifications.
+
+Sur la copie locale actuellement vide, ce risque ne se matérialise pas pour les tâches et messages existants.
+
+**La promesse d'absence de modification hors jeu d'essai n'est donc pas garantie sur une copie contenant des notifications préexistantes.**
+
+### 6.9. Restitution du droit d'essai — CONFORME SOUS CONDITIONS
+
+Références :
+
+- Test E2E, lignes 54 à 60 et 141 à 145.
+- `src/test/e2e/support/privilege-essai.js`, lignes 16 à 28.
+
+Le mécanisme :
+
+1. Restaure les éventuels privilèges précédemment sauvegardés.
+2. Accorde le privilège s'il est absent.
+3. Identifie l'attribution temporaire par `E2E-ACCORD-...`.
+4. Supprime exclusivement cette attribution dans `reprendre()`.
+
+Un privilège préexistant normal est conservé.
+
+La restitution est correcte dans le déroulement nominal.
+
+Cependant :
+
+```javascript
+nettoyer();
+droit.reprendre();
+```
+
+Si `nettoyer()` lève une exception, `droit.reprendre()` ne sera pas appelé.
+
+Une interruption brutale du processus peut également laisser l'attribution temporaire jusqu'à une exécution ultérieure.
+
+Un `try/finally` imbriqué renforcerait cette garantie.
+
+### 6.10. Variété du jeu d'essai — CONFORME POUR LA RÉGRESSION VISÉE
+
+Références : lignes 67 à 88.
+
+| Tâche | Situation | Compteur | Signalement |
+|---|---|---|---|
+| 1 | Collègue, 5 minutes | Oui | Oui |
+| 2 | Collègue, 600 minutes | Oui | Oui |
+| 3 | Collègue, 2 000 minutes | Oui | Non |
+| 4 | Tâche faite | Non | Non |
+| 5 | Vente annulée | Non | Non |
+| 6 | Sans vente | Non | Non |
+| 7 | Tâche personnelle | Oui | Non |
+
+Résultat attendu :
+
+- Sept tâches créées.
+- Quatre tâches visibles.
+- Deux tâches signalées.
+- Aucun double signalement.
+
+La fenêtre de 24 heures correspond bien à `MessagesInternes.java`, ligne 31.
+
+Le jeu couvre correctement les principaux cas fonctionnels associés à cette régression.
+
+Pour une couverture plus exhaustive, il manquerait :
+
+- Une vente existante non clôturée.
+- Une tâche déjà signalée avant le premier appel.
+- Les deux autres types de tâches.
+- Une consultation des tâches faites permettant de vérifier effectivement `traitee_par`.
+- Une assertion sur le retard du compteur.
+- Un article sans stock à l'emplacement 1.
+
+Ces compléments ne sont pas indispensables pour démontrer la correction principale d'encodage.
+
+---
+
+## 7. Autres tables récentes présentant le même problème
+
+Les résultats suivants proviennent d'`EXPLAIN` exécutés en lecture seule sur la copie locale.
+
+Pour les requêtes complexes, certaines projections ont été simplifiées en conservant les jointures et filtres déterminants du plan.
+
+Un parcours complet de 47 utilisateurs représente une charge nettement plus faible que le parcours de centaines de milliers de ventes. Le défaut d'indexation est néanmoins établi.
+
+### 7.1. Bandeau des messages internes — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/impl/messages/MessageInterneService.java`, lignes 249 à 254.
+
+```sql
+FROM t_message_interne_dest d
+JOIN t_message_interne m
+    ON m.id = d.message_id
+LEFT JOIN t_user e
+    ON e.lg_USER_ID = m.expediteur_id
+```
+
+Encodages observés :
+
+| Colonne | Collation |
+|---|---|
+| `m.expediteur_id` | `utf8mb4_general_ci` |
+| `e.lg_USER_ID` | `utf8mb3_general_ci` |
+
+Plan obtenu :
+
+| Alias | Type | Index | Lignes estimées |
+|---|---|---|---:|
+| `m` | `ALL` | Aucun | 1 |
+| `d` | `eq_ref` | `PRIMARY` | 1 |
+| `e` | `ALL` | Aucun | 47 |
+
+Le `SHOW WARNINGS` associé à `EXPLAIN EXTENDED` confirme explicitement la transformation :
+
+```sql
+convert(e.lg_USER_ID using utf8mb4) = m.expediteur_id
+```
+
+Le plan indique également :
+
+```text
+Using join buffer (flat, BNL join)
+```
+
+Une comparaison en lecture seule avec conversion de l'identifiant de l'expéditeur vers `utf8mb3` rétablit :
+
+```text
+e   eq_ref   PRIMARY   1
+```
+
+**Il reste donc une jointure incompatible sur le chemin fréquent de `messages-internes/a-signaler`, dans la partie messages ordinaires.**
+
+Elle est indépendante du signalement des tâches corrigé par V8.8.1.
+
+Le parcours `ALL` de `m` sur cette copie vide ne peut pas être attribué avec certitude au problème d'encodage.
+
+### 7.2. Détail des mouvements de ticket monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieService.java`, lignes 551 à 555.
+
+```sql
+FROM ticket_monnaie_mouvement m
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = m.user_id
+WHERE m.ticket_id = ?1
+```
+
+Plan observé :
+
+| Alias | Type | Index | Lignes estimées |
+|---|---|---|---:|
+| `m` | `ref` | `idx_ticket_monnaie_mvt_ticket` | 1 |
+| `u` | `ALL` | Aucun | 47 |
+
+Le mouvement est correctement recherché par ticket. La récupération du nom de l'utilisateur parcourt `t_user`.
+
+### 7.3. Historique des tickets monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`TicketMonnaieService.java`, lignes 595 à 614.
+
+L'historique rassemble plusieurs tables :
+
+- `ticket_monnaie_blocage`
+- `ticket_monnaie_rattachement`
+- `ticket_monnaie_accord`
+- `ticket_monnaie_impression`
+
+Le résultat de l'union est ensuite joint à :
+
+```sql
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = x.user_id
+```
+
+Plan observé :
+
+```text
+b   ref   idx_ticket_monnaie_blocage_ticket
+r   ref   idx_ticket_monnaie_ratt_ticket
+a   ref   idx_ticket_monnaie_accord_ticket
+i   ref   idx_ticket_monnaie_imp_ticket
+u   ALL   NULL   47
+```
+
+Les recherches individuelles par ticket sont indexées.
+
+Le parcours complet concerne la récupération des utilisateurs.
+
+### 7.4. Liste des accords de ticket monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieAccordService.java`, lignes 219 à 228.
+
+```sql
+FROM ticket_monnaie_accord a
+JOIN t_user o
+    ON o.lg_USER_ID = a.operateur_id
+LEFT JOIN t_user r
+    ON r.lg_USER_ID = a.approbateur_id
+```
+
+Plan observé :
+
+| Alias | Type | Index retenu | Lignes estimées |
+|---|---|---|---:|
+| `a` | `range` | `idx_ticket_monnaie_accord_date` | 1 |
+| `o` | `ALL` | Aucun | 47 |
+| `r` | `ALL` | Aucun | 47 |
+
+Deux parcours complets de `t_user` apparaissent dans le plan.
+
+Les identifiants d'opérateur et d'approbateur sont en `utf8mb4_general_ci`.
+
+### 7.5. Liste des inventaires de tickets monnaie — DÉFAUT PROUVÉ
+
+Référence :
+
+`src/main/java/rest/service/ticketmonnaie/TicketMonnaieInventaireService.java`, lignes 165 à 169.
+
+```sql
+FROM ticket_monnaie_inventaire i
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = i.controleur_id
+```
+
+Plan observé :
+
+```text
+i   ref   uk_ticket_monnaie_inv_jour   1
+u   ALL   NULL                         47
+```
+
+Le défaut est confirmé pour la liste.
+
+La même incompatibilité apparaît dans le détail de l'inventaire et dans son impression.
+
+### 7.6. Impression d'un remboursement de ticket monnaie — SUSPICION PRIORITAIRE
+
+Référence :
+
+`src/main/java/rest/service/impl/GenerateTicketServiceImpl.java`, lignes 550 à 557.
+
+```sql
+FROM ticket_monnaie_mouvement m
+JOIN ticket_monnaie t
+    ON t.id = m.ticket_id
+LEFT JOIN t_preenregistrement p
+    ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id
+LEFT JOIN t_user u
+    ON u.lg_USER_ID = m.user_id
+LEFT JOIN t_user a
+    ON a.lg_USER_ID = m.approbateur_id
+WHERE m.id = ?1
+  AND m.type = 'REMBOURSEMENT'
+```
+
+Les incompatibilités de colonnes sont confirmées :
+
+| Colonne récente | Colonne historique |
+|---|---|
+| `t.vente_origine_id` en `utf8mb4` | `p.lg_PREENREGISTREMENT_ID` en `utf8mb3` |
+| `m.user_id` en `utf8mb4` | `u.lg_USER_ID` en `utf8mb3` |
+| `m.approbateur_id` en `utf8mb4` | `a.lg_USER_ID` en `utf8mb3` |
+
+La copie locale ne contient aucun mouvement de ticket monnaie.
+
+L'`EXPLAIN` retourne :
+
+```text
+Impossible WHERE noticed after reading const tables
+```
+
+MariaDB élimine la requête dès la recherche du mouvement inexistant.
+
+Je ne classe donc pas ce chemin parmi les parcours complets prouvés. La recherche par clé primaire d'un mouvement pourrait également conduire l'optimiseur à traiter certaines valeurs comme des constantes.
+
+**C'est le premier candidat à vérifier sur une copie contenant de véritables remboursements**, compte tenu de la taille potentielle de `t_preenregistrement`.
+
+### 7.7. Autres candidats relevés dans le code — SUSPICION
+
+| Fichier | Lignes | Jointure |
+|---|---:|---|
+| `MessageInterneService.java` | 50–52 | Membre de groupe vers utilisateur |
+| `MessageInterneService.java` | 113–114 | Destinataires d'un groupe vers utilisateur |
+| `MessageInterneService.java` | 153–158 | Correspondants vers utilisateur |
+| `MessageInterneService.java` | 170–175 | Expéditeur et destinataire vers utilisateurs |
+| `MessageInterneService.java` | 303–306 | Membres et créateur de groupe vers utilisateurs |
+| `GenerateTicketServiceImpl.java` | 465–466 | Contrôleur d'inventaire vers utilisateur |
+| `TicketMonnaieInventaireService.java` | 187–189 | Contrôleur du détail d'inventaire vers utilisateur |
+| `PilotageHistoriqueExterne.java` | 184 | Historique externe vers utilisateur |
+
+Ces chemins comportent des comparaisons à surveiller. Je ne leur attribue pas de parcours complet confirmé sans plan représentatif.
+
+### 7.8. Classement des autres défauts par priorité
+
+| Priorité | Chemin | Constat |
+|---|---|---|
+| Haute, à confirmer | Impression de remboursement | Incompatibilité avec la grande table des ventes |
+| Moyenne | Bandeau des messages | Parcours complet de `t_user` à chaque interrogation éligible |
+| Moyenne | Mouvements de tickets monnaie | Parcours complet de `t_user` |
+| Moyenne | Historique de tickets monnaie | Parcours complet de `t_user` |
+| Faible à moyenne | Accords | Deux parcours complets de `t_user` |
+| Faible à moyenne | Inventaires | Parcours complet de `t_user` |
+
+Les fréquences réelles et les coûts de production de ces autres chemins n'ont pas été mesurés.
+
+Aucune correction supplémentaire n'a été effectuée.
+
+---
+
+## 8. Recommandations avant validation définitive
+
+### Priorité 1 — Fiabiliser les contrôles
+
+1. Faire échouer le test lorsque `Server-Timing` est absent ou inexploitable.
+2. Vérifier le statut HTTP des réponses.
+3. Contrôler explicitement la collation de `t_famille_stock.lg_FAMILLE_ID`.
+4. Vérifier le véritable plan de la sous-requête de stock.
+5. Empêcher le scénario E2E de consommer des signalements préexistants sur une copie non isolée.
+6. Garantir la restitution du privilège même en cas d'échec du nettoyage.
+
+### Priorité 2 — Renforcer la vérification manuelle
+
+1. Vérifier l'hypothèse ASCII avant conversion.
+2. Contrôler les avertissements de `GROUP_CONCAT`.
+3. Distinguer les valeurs `NULL` et les chaînes vides dans l'empreinte.
+4. Conserver le plan avant et après intervention.
+5. Éviter les écritures concurrentes pendant la comparaison des empreintes.
+
+### Priorité 3 — Traiter séparément les autres incompatibilités
+
+1. Vérifier l'impression de remboursement avec un mouvement existant.
+2. Examiner `t_message_interne.expediteur_id` sur le chemin du bandeau.
+3. Examiner les identifiants utilisateurs des tickets monnaie.
+
+Ces travaux peuvent être conduits séparément de V8.8.1.
+
+---
+
+## 9. Verdict final
+
+| Élément | Verdict |
+|---|---|
+| Diagnostic initial | **CONFIRMÉ** |
+| Correction SQL V8.8.1 | **CONFORME** |
+| Conservation des définitions et des index | **CONFIRMÉE** |
+| Conservation des identifiants ASCII | **CONFIRMÉE** |
+| Absence universelle de perte sur toute base | **À CONDITION DE VÉRIFIER LES DONNÉES** |
+| Rejeu après intervention manuelle | **CONFORME** |
+| Jointures restantes sur les tâches | **AUCUN DÉFAUT IDENTIFIÉ** |
+| Sécurité directe des ventes | **CONFORME** |
+| Empreinte du script manuel | **UTILE MAIS INCOMPLÈTE** |
+| Test fonctionnel E2E | **PERTINENT** |
+| Garantie des délais du test E2E | **À CORRIGER** |
+| Autres parcours complets | **CONFIRMÉS SUR PLUSIEURS CHEMINS** |
+
+**Je ne relève aucun défaut bloquant dans la migration V8.8.1 elle-même pour les bases respectant le schéma et les identifiants attendus.**
+
+La correction est ciblée, cohérente avec le diagnostic et confirmée par les plans d'exécution locaux. Le passage de 236 498 lignes estimées avec l'incompatibilité simulée à une recherche `eq_ref` sur une seule vente constitue une validation technique solide.
+
+Les principales réserves concernent les garanties apportées par les outils de contrôle, particulièrement le faux succès possible des mesures `Server-Timing` et les effets indirects du scénario E2E sur les notifications existantes.
+
+Les trois résultats 16/16 communiqués restent plausibles et cohérents avec cette analyse, sans avoir été reproduits pendant cette contre-vérification en lecture seule.
