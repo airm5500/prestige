@@ -465,9 +465,10 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             /* demande du 29/10 (point 6) : les 11 emplacements d'icone (les icones masquees gardent leur place
                                pour l'alignement des lignes) tiennent dans la colonne : a 300 px, les dernieres (« Voir détail »,
                                « Exporter ») etaient coupees selon l'ecran ; 11 x 32 px (icone hors theme) + marge */
-                            /* plan du 08/12, point 7 : 12 emplacements (« Aperçu du ticket ») */
-                            width: 392,
-                            minWidth: 392,
+                            /* plan du 08/12, point 7 : 12 emplacements (« Aperçu du ticket ») ; demande du 16/12 : 13
+                               (« Annuler à la date de la vente ») */
+                            width: 424,
+                            minWidth: 424,
                             align: 'right',
                             sortable: false,
                             menuDisabled: true,
@@ -521,6 +522,19 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                                     },
                                     handler: function (view, rowIndex, colIndex, item, e, record, row) {
                                         this.fireEvent('remove', view, rowIndex, colIndex, item, e, record, row);
+                                    }
+                                },
+                                {
+                                    /* demande du 16/12 : annulation d'une vente d'un jour passe, datee du jour de la vente
+                                       (droit P_BT_ANNULER_VENTE_DATEE, recul limite) ; l'ecran lit le droit a l'ouverture */
+                                    icon: 'resources/images/icons/fam/calendar.png',
+                                    tooltip: 'Annuler à la date de la vente',
+                                    getClass: function (value, metadata, record) {
+                                        const ctr = testextjs.app.getController('VenteFinisCtr');
+                                        return ctr && ctr.annulationDateePossible(record) ? 'annuler-vente-datee' : 'x-hide-display';
+                                    },
+                                    handler: function (view, rowIndex, colIndex, item, e, record, row) {
+                                        this.fireEvent('removeDatee', view, rowIndex, colIndex, item, e, record, row);
                                     }
                                 },
                                 {

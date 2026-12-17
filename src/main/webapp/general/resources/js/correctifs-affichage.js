@@ -3362,6 +3362,12 @@ window.PrestigeMotifVente = (function () {
             var menu, arme = null, items = [{xtype: 'component', cls: 'prestige-motif-titre',
                     html: Ext.String.htmlEncode(options.titre || 'Motif'),
                     style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
+            /* demande du 16/12 : options.avis, un avertissement lu avant de choisir (annulation datee) */
+            if (options.avis) {
+                items.push({xtype: 'component', cls: 'prestige-motif-avis', width: 300,
+                    html: Ext.String.htmlEncode(options.avis),
+                    style: 'padding:6px 10px;color:#8a4b00;background:#fff6e5;border-bottom:1px solid #d0d7e2;white-space:normal'});
+            }
             Ext.Array.each(motifs, function (m) {
                 if (m.texteLibre) {
                     items.push({xtype: 'textfield', itemId: 'texte-' + m.id, cls: 'prestige-motif-texte', width: 260,
@@ -4477,3 +4483,32 @@ window.PrestigeMotDePasse = (function () {
         }
     };
 }());
+
+/*
+ * Demande du 17/12 : SUIVI DES MOUVEMENTS D'UN ARTICLE. La ligne-jour qui porte un mouvement d'annulation a la date de
+ * la vente (« Annuler à la date de la vente », table t_annulation_datee, champ annulationsDatees de la reponse) recoit
+ * une pastille « A » a cote de la date ; au survol : « Annulation antérieure », saisie le … par …, motif, quantite.
+ * Le stock debut / fin du jour reste tel quel (decision du 17/12 : pas de recalcul de l'historique).
+ */
+window.PrestigeAnnulationDatee = (function () {
+    function infobulle(liste) {
+        var e = Ext.String.htmlEncode;
+        return liste.map(function (a) {
+            return 'Annulation antérieure : ' + e(String(a.quantite)) + ' rendu(s), saisie le ' + e(a.saisie || '')
+                    + (a.utilisateur ? ' par ' + e(a.utilisateur) : '') + (a.motif ? ' — motif : ' + e(a.motif) : '');
+        }).join('<br>');
+    }
+    /* renderer de la colonne Date : la date, puis la pastille si la ligne en porte une */
+    function date(v, meta, rec) {
+        var liste = rec && rec.raw && rec.raw.annulationsDatees;
+        var texte = Ext.String.htmlEncode(v === null || v === undefined ? '' : String(v));
+        if (!liste || !liste.length) {
+            return texte;
+        }
+        var bulle = Ext.String.htmlEncode(infobulle(liste));
+        return texte + ' <span class="pastille-annulation-datee" data-qtip="' + bulle + '" style="display:inline-block;'
+                + 'min-width:16px;height:16px;line-height:16px;padding:0 4px;margin-left:4px;border-radius:8px;'
+                + 'background:#1a3d6d;color:#fff;font-size:10px;font-weight:bold;text-align:center;cursor:help">A</span>';
+    }
+    return {date: date, infobulle: infobulle};
+})();

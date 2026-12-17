@@ -109,6 +109,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                 printTicket: this.printTicket,
                 apercuTicket: this.apercuTicket,
                 remove: this.testSuppression,
+                removeDatee: this.onAnnulerDatee,
                 facture: this.onFacture,
                 toEdit: this.onEdite,
                 toExport: this.onbtnexportCsv,
@@ -641,8 +642,89 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         });
         me.getVentemanagerGrid().getStore().currentPage = etat.page;
     },
+    /* demande du 16/12 : droit et recul de l'annulation datee, lus une fois a l'ouverture de l'ecran */
+    annulationDatee: null,
+    chargerDroitAnnulationDatee: function (fin) {
+        const me = this;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/vente-motifs/annulation-datee/droit',
+            success: function (r) {
+                const o = Ext.JSON.decode(r.responseText, true) || {};
+                me.annulationDatee = o.success && o.autorise ? {recul: o.reculJours || 0} : null;
+                fin();
+            },
+            failure: function () {
+                me.annulationDatee = null;
+                fin();
+            }
+        });
+    },
+    /* jour de la vente tel que la liste le donne : dtUPDATED (jj/mm/aaaa), sinon mvdate (aaaa-mm-jj) */
+    jourDeVente: function (rec) {
+        return (rec.get('dtUPDATED') && Ext.Date.parse(rec.get('dtUPDATED'), 'd/m/Y'))
+                || (rec.get('mvdate') && Ext.Date.parse(rec.get('mvdate'), 'Y-m-d')) || null;
+    },
+    /* icone visible : droit, vente terminee non annulee, d'un jour passe dans la limite du recul */
+    annulationDateePossible: function (rec) {
+        const me = this, droit = me.annulationDatee;
+        if (!droit || rec.get('cancel') || !(rec.get('intPRICE') > 0)) {
+            return false;
+        }
+        const jour = me.jourDeVente(rec);
+        if (!jour) {
+            return false;
+        }
+        const recul = Math.round((Ext.Date.clearTime(new Date()).getTime() - jour.getTime()) / 86400000);
+        return recul >= 1 && recul <= droit.recul;
+    },
+    /* confirmation et avis dans le menu ancre sur l'icone (pas de fenetre) : motif choisi, puis second clic */
+    onAnnulerDatee: function (view, rowIndex, colIndex, item, e, rec) {
+        const me = this;
+        if (!me.annulationDateePossible(rec)) {
+            return;
+        }
+        const jour = Ext.Date.format(me.jourDeVente(rec), 'd/m/Y');
+        PrestigeMotifVente.choisir(e && e.getTarget ? e.getTarget() : null, {
+            titre: 'Annuler à la date de la vente (' + jour + ')',
+            avis: 'L\'annulation sera enregistrée au ' + jour + ' (caisse, recette, stock). Les états déjà édités de ce'
+                    + ' jour (ticket Z, relevés, balance) vont changer.',
+            confirmer: 'Annuler au ' + jour
+        }, function (motif) {
+            Ext.Ajax.request({
+                timeout: 240000, method: 'POST',
+                url: '../api/v1/vente-motifs/annulation-datee/' + rec.get('lgPREENREGISTREMENTID'),
+                jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
+                success: function (response) {
+                    const o = Ext.JSON.decode(response.responseText, true) || {};
+                    if (window.PrestigeToast) {
+                        PrestigeToast.afficher(o.success ? 'Vente ' + rec.get('strREF') + ' annulée au ' + (o.dateEffet || jour) + '.'
+                                : (o.msg || 'Annulation refusée.'), {niveau: o.success ? 'ok' : 'erreur',
+                            titre: 'Annulation à la date de la vente'});
+                    }
+                    if (o.success) {
+                        me.doSearch();
+                    }
+                },
+                failure: function () {
+                    if (window.PrestigeToast) {
+                        PrestigeToast.afficher('L\'opération a échoué : réessayer.', {niveau: 'erreur',
+                            titre: 'Annulation à la date de la vente'});
+                    }
+                }
+            });
+        });
+    },
     doInitStore: function () {
         const me = this;
+        if (me.annulationDatee === null && !me.droitDateeLu) {
+            me.droitDateeLu = true;
+            me.chargerDroitAnnulationDatee(function () {
+                const g = me.getVentemanagerGrid();
+                if (g && g.getView && !g.isDestroyed) {
+                    g.getView().refresh();
+                }
+            });
+        }
         const vue = me.getVentemanager();
         /* retour d'une modification refusee (aucun changement) : memes criteres, meme page */
         if (me.filtresRetour && vue && vue.data && vue.data.retourModification) {

@@ -495,6 +495,11 @@ Ext.define('testextjs.controller.MvtArticleCtr', {
                                     sortable: false,
                                     menuDisabled: true,
                                     dataIndex: 'dateOp',
+                                    /* demande du 17/12 : pastille des annulations a la date de la vente */
+                                    renderer: function (v, m, r) {
+                                        return window.PrestigeAnnulationDatee ? PrestigeAnnulationDatee.date(v, m, r) : v;
+                                    },
+                                    minWidth: 110,
                                     flex: 1
                                 }, {
                                     text: 'Qté.Init',
