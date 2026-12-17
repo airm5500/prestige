@@ -3368,6 +3368,20 @@ window.PrestigeMotifVente = (function () {
                     html: Ext.String.htmlEncode(options.avis),
                     style: 'padding:6px 10px;color:#8a4b00;background:#fff6e5;border-bottom:1px solid #d0d7e2;white-space:normal'});
             }
+            /* plan du 17/12, point 10 : options.caseLiee {texte, confirmer} = case « Annuler aussi la vente liée » (non
+               cochee) ; cochee, le motif choisi porte avecLiee et sa confirmation dit que les deux ventes partent */
+            if (options.caseLiee) {
+                items.push({xtype: 'menucheckitem', itemId: 'avec-liee', cls: 'prestige-motif-liee', checked: false,
+                    hideOnClick: false, text: Ext.String.htmlEncode(options.caseLiee.texte || 'Annuler aussi la vente liée'),
+                    listeners: {checkchange: function () {
+                            if (arme) {
+                                arme.item.setText(arme.item.motif.libelle);
+                                arme.item.getEl().setStyle({color: '', background: ''});
+                                arme.item.getEl().select('.x-menu-item-text').setStyle('color', '');
+                                arme = null;
+                            }
+                        }}});
+            }
             Ext.Array.each(motifs, function (m) {
                 if (m.texteLibre) {
                     items.push({xtype: 'textfield', itemId: 'texte-' + m.id, cls: 'prestige-motif-texte', width: 260,
@@ -3383,7 +3397,9 @@ window.PrestigeMotifVente = (function () {
                             champ.focus();
                             return;
                         }
-                        var motif = {motifId: m.id, commentaire: texte, libelle: m.libelle};
+                        var caseLiee = options.caseLiee ? menu.down('#avec-liee') : null,
+                                avecLiee = !!(caseLiee && caseLiee.checked);
+                        var motif = {motifId: m.id, commentaire: texte, libelle: m.libelle, avecLiee: avecLiee};
                         if (!options.confirmer) {
                             menu.hide();
                             fin(motif);
@@ -3403,7 +3419,8 @@ window.PrestigeMotifVente = (function () {
                             arme.item.getEl().select('.x-menu-item-text').setStyle('color', '');
                         }
                         arme = {item: item, ouvert: Date.now()};
-                        item.setText(options.confirmer + ' (' + m.libelle + ') ?');
+                        item.setText((avecLiee && options.caseLiee.confirmer ? options.caseLiee.confirmer : options.confirmer)
+                                + ' (' + m.libelle + ') ?');
                         item.getEl().setStyle({background: '#c0392b'});
                         item.getEl().select('.x-menu-item-text').setStyle('color', '#fff');
                     }});
