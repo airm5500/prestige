@@ -3502,7 +3502,11 @@ addPeremptiondate: function (grid, rowIndex) {
                                     sortable: false,
                                     menuDisabled: true,
                                     dataIndex: 'dateOp',
-                                    width: 90
+                                    /* demande du 17/12 : pastille des annulations a la date de la vente */
+                                    renderer: function (v, m, r) {
+                                        return window.PrestigeAnnulationDatee ? PrestigeAnnulationDatee.date(v, m, r) : v;
+                                    },
+                                    width: 110
                                 }, {
                                     text: 'Stock Debut',
                                     xtype: 'numbercolumn',

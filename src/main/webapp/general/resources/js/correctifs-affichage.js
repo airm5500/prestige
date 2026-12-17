@@ -4208,3 +4208,32 @@ window.PrestigeEntetes = (function () {
 
     return {ajuster: ajuster, suivre: suivre, besoin: besoin};
 }());
+
+/*
+ * Demande du 17/12 : SUIVI DES MOUVEMENTS D'UN ARTICLE. La ligne-jour qui porte un mouvement d'annulation a la date de
+ * la vente (« Annuler à la date de la vente », table t_annulation_datee, champ annulationsDatees de la reponse) recoit
+ * une pastille « A » a cote de la date ; au survol : « Annulation antérieure », saisie le … par …, motif, quantite.
+ * Le stock debut / fin du jour reste tel quel (decision du 17/12 : pas de recalcul de l'historique).
+ */
+window.PrestigeAnnulationDatee = (function () {
+    function infobulle(liste) {
+        var e = Ext.String.htmlEncode;
+        return liste.map(function (a) {
+            return 'Annulation antérieure : ' + e(String(a.quantite)) + ' rendu(s), saisie le ' + e(a.saisie || '')
+                    + (a.utilisateur ? ' par ' + e(a.utilisateur) : '') + (a.motif ? ' — motif : ' + e(a.motif) : '');
+        }).join('<br>');
+    }
+    /* renderer de la colonne Date : la date, puis la pastille si la ligne en porte une */
+    function date(v, meta, rec) {
+        var liste = rec && rec.raw && rec.raw.annulationsDatees;
+        var texte = Ext.String.htmlEncode(v === null || v === undefined ? '' : String(v));
+        if (!liste || !liste.length) {
+            return texte;
+        }
+        var bulle = Ext.String.htmlEncode(infobulle(liste));
+        return texte + ' <span class="pastille-annulation-datee" data-qtip="' + bulle + '" style="display:inline-block;'
+                + 'min-width:16px;height:16px;line-height:16px;padding:0 4px;margin-left:4px;border-radius:8px;'
+                + 'background:#1a3d6d;color:#fff;font-size:10px;font-weight:bold;text-align:center;cursor:help">A</span>';
+    }
+    return {date: date, infobulle: infobulle};
+})();

@@ -569,6 +569,54 @@ public class ProduitServiceImpl implements ProduitService {
         }
     }
 
+    /**
+     * Demande du 17/12 : les lignes-jour du suivi qui portent un mouvement d'annulation a la date de la vente (lu dans
+     * t_annulation_datee) recoivent « annulationsDatees » : [{saisie, utilisateur, motif, quantite}]. Le motif n'est
+     * donne que par son libelle de liste (le commentaire libre peut etre nominatif). Rien sinon : les lignes restent
+     * telles quelles.
+     */
+    JSONArray marquerAnnulationsDatees(JSONArray lignes, List<? extends MvtProduitDTO> jours, String produitId,
+            String empl, LocalDate dtStart, LocalDate dtEnd) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = getEntityManager()
+                    .createNativeQuery("SELECT h.mvtdate, t.dt_saisie, u.str_LOGIN, t.motif,"
+                            + " h.qteMvt FROM t_annulation_datee t"
+                            + " JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = t.annulation_id"
+                            + " JOIN hmvtproduit h ON h.lg_PREENREGISTREMENT_DETAIL_ID = d.lg_PREENREGISTREMENT_DETAIL_ID"
+                            + " LEFT JOIN t_user u ON u.lg_USER_ID = t.user_id"
+                            + " WHERE h.lg_FAMILLE_ID = ?1 AND h.lg_EMPLACEMENT_ID = ?2 AND h.mvtdate BETWEEN ?3 AND ?4"
+                            + " ORDER BY t.dt_saisie")
+                    .setParameter(1, produitId).setParameter(2, empl).setParameter(3, java.sql.Date.valueOf(dtStart))
+                    .setParameter(4, java.sql.Date.valueOf(dtEnd)).getResultList();
+            if (l.isEmpty()) {
+                return lignes;
+            }
+            java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+            Map<LocalDate, JSONArray> parJour = new HashMap<>();
+            for (Object[] x : l) {
+                LocalDate jour = x[0] instanceof LocalDate ? (LocalDate) x[0] : ((java.sql.Date) x[0]).toLocalDate();
+                java.time.LocalDateTime saisie = x[1] instanceof java.time.LocalDateTime
+                        ? (java.time.LocalDateTime) x[1] : ((java.sql.Timestamp) x[1]).toLocalDateTime();
+                String motif = x[3] == null ? "" : x[3].toString();
+                int i = motif.indexOf(" : ");
+                parJour.computeIfAbsent(jour, k -> new JSONArray())
+                        .put(new JSONObject().put("saisie", saisie.format(f)).put("utilisateur", x[2])
+                                .put("motif", i >= 0 ? motif.substring(0, i) : motif)
+                                .put("quantite", Math.abs(((Number) x[4]).intValue())));
+            }
+            for (int k = 0; k < jours.size() && k < lignes.length(); k++) {
+                JSONArray a = parJour.get(jours.get(k).getDateOperation());
+                if (a != null) {
+                    lignes.getJSONObject(k).put("annulationsDatees", a);
+                }
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Suivi : annulations datees non lues", e);
+        }
+        return lignes;
+    }
+
     @Override
     public JSONObject suivitEclateViewDatas(LocalDate dtStart, LocalDate dtEnd, String produitId, String empl)
             throws JSONException {
@@ -578,7 +626,7 @@ public class ProduitServiceImpl implements ProduitService {
             List<MvtProduitDTO> data = mvtProduit.getProduits();
             data.sort(mvtrByDate);
             json.put("total", data.size());
-            json.put("data", new JSONArray(data));
+            json.put("data", marquerAnnulationsDatees(new JSONArray(data), data, produitId, empl, dtStart, dtEnd));
             json.put("metaData", new JSONObject(mvtProduit));
             return json;
         } catch (Exception e) {
@@ -1015,7 +1063,8 @@ public class ProduitServiceImpl implements ProduitService {
         try {
             MvtProduitCompletDTO meta = eclateComplet(dtStart, dtEnd, produitId, empl);
             json.put("total", meta.getProduits().size());
-            json.put("data", new JSONArray(meta.getProduits()));
+            json.put("data", marquerAnnulationsDatees(new JSONArray(meta.getProduits()), meta.getProduits(), produitId,
+                    empl, dtStart, dtEnd));
             json.put("metaData", new JSONObject(meta));
             return json;
         } catch (Exception e) {
