@@ -65,6 +65,43 @@ public class HorlogeRessource {
         return u == null ? null : u.getLgUSERID();
     }
 
+    /**
+     * Profil qui autorise la régularisation : parmi TOUS les profils actifs de l'utilisateur (relecture Codex : un
+     * utilisateur « Vendeur » puis « Pharmacien » était refusé, et « Vendeur » puis « Super Administrateur » tracé «
+     * Vendeur »), le super administrateur d'abord, puis l'administrateur, puis le pharmacien. null : refusé.
+     */
+    static dal.TRole profilAutorisantRegularisation(dal.TUser u) {
+        if (u == null || u.getTRoleUserCollection() == null) {
+            return null;
+        }
+        dal.TRole admin = null, pharmacien = null;
+        for (dal.TRoleUser lien : u.getTRoleUserCollection()) {
+            dal.TRole r = lien.getLgROLEID();
+            if (r == null || !commonparameter.statut_enable.equalsIgnoreCase(r.getStrSTATUT())) {
+                continue;
+            }
+            if (bll.userManagement.user.estRoleSuperAdmin(r)) {
+                return r;
+            }
+            if (admin == null && bll.userManagement.user.estRoleAdmin(r)) {
+                admin = r;
+            }
+            if (pharmacien == null && bll.userManagement.user.estRolePharmacien(r)) {
+                pharmacien = r;
+            }
+        }
+        return admin != null ? admin : pharmacien;
+    }
+
+    /** Libellé tracé : le profil qui autorise, sinon le premier profil actif ; l'utilisateur système « 00 ». */
+    private static String libelleProfil(dal.TUser u, dal.TRole autorisant) {
+        dal.TRole r = autorisant != null ? autorisant : bll.userManagement.user.roleActif(u);
+        if (r != null && r.getStrNAME() != null) {
+            return r.getStrNAME();
+        }
+        return bll.userManagement.user.estSuperAdmin(u) ? "super administrateur" : "aucun";
+    }
+
     /** Fenêtre de blocage affichée sur un poste (une fois par apparition) : tracée avec le poste et l'utilisateur. */
     @POST
     @Path("affichage")
@@ -79,9 +116,10 @@ public class HorlogeRessource {
     }
 
     /**
-     * Cahier du 24/11 : ouverture (ouvrir = 1) ou fermeture (ouvrir = 0) de la régularisation à date passée. Super
-     * administrateur seulement ; tout autre profil est refusé (403) et le refus est tracé avec le poste et
-     * l'utilisateur.
+     * Cahier du 24/11 : ouverture (ouvrir = 1) ou fermeture (ouvrir = 0) de la régularisation à date passée. Demande du
+     * 17/12/2026 : super administrateur, administrateur et pharmacien (profils marqués, comme pour les droits ADMIN) ;
+     * tout autre profil est refusé (403). Ouverture, fermeture et refus sont tracés avec le poste, l'utilisateur et son
+     * profil.
      */
     @POST
     @Path("regularisation/{ouvrir}")
@@ -91,13 +129,16 @@ public class HorlogeRessource {
         }
         String poste = ContexteRequete.poste(servletRequest), qui = utilisateur();
         boolean o = "1".equals(ouvrir);
-        if (!bll.userManagement.user.estSuperAdmin(Droits.utilisateur(servletRequest))) {
+        dal.TUser u = Droits.utilisateur(servletRequest);
+        dal.TRole autorisant = profilAutorisantRegularisation(u);
+        boolean systeme = u != null && "00".equals(u.getLgUSERID());
+        String profil = libelleProfil(u, autorisant);
+        if (autorisant == null && !systeme) {
             veille.tracer("REGULARISATION_REFUSEE", null, null, poste, qui,
-                    o ? "ouverture demandée sans le profil super administrateur"
-                            : "fermeture demandée sans le profil super administrateur");
-            return Droits.interdit("Régularisation à date passée (super administrateur)");
+                    (o ? "ouverture" : "fermeture") + " demandée par le profil " + profil + " (non autorisé)");
+            return Droits.interdit("Régularisation à date passée (super administrateur, administrateur ou pharmacien)");
         }
-        veille.regulariser(o, qui, poste);
+        veille.regulariser(o, qui, poste, "profil : " + profil);
         HorlogeVeille.Instantane apres = veille.etatActuel();
         return Response.ok(new JSONObject().put("success", true).put("regularisation", o)
                 .put("bloque", apres.resultat.bloque).toString()).build();
