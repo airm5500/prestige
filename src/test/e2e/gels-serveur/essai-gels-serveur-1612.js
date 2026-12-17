@@ -38,6 +38,8 @@ process.env.E2E_CAPTURES = process.env.E2E_CAPTURES || '0'; // pas de video : el
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 const G = require('../gels-vente/commun-gels');
+const { PARAMS_ENVOI, controlerEnvois, lireParametres } = require('./garde-essai');
+const PARAMS_SUIVIS = ['SONDE_GELS_ACTIF', 'KEY_IMPRIMER_TICKET_CAISSE'].concat(PARAMS_ENVOI);
 const { A, L } = G;
 const V = require('../outils/vues');
 const { ok, q } = A;
@@ -62,6 +64,9 @@ const PID_JAVA = Number(process.env.PID_JAVA || (() => { try { const port = (pro
 const affinite = (liste, masque) => { if (!liste.length) { return ''; }
   try { return execFileSync('powershell', ['-NoProfile', '-Command', liste.map((x) => '$p = Get-Process -Id ' + x + ' -ErrorAction SilentlyContinue; if ($p) { $p.ProcessorAffinity = ' + masque + ' }').join('; ')
     + '; (Get-Process -Id ' + liste[0] + ').ProcessorAffinity'], { encoding: 'utf8' }).trim(); } catch (e) { return 'erreur ' + String(e.message).slice(0, 100); } };
+/* masque d'affinite actuel d'un processus (rendu tel quel a la fin de la variante) */
+const masqueDe = (pid) => { try { return '0x' + Number(execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process -Id ' + pid + ').ProcessorAffinity'],
+  { encoding: 'utf8' }).trim()).toString(16).toUpperCase(); } catch (e) { return ''; } };
 const DEBUT_ANNEE = '01/01/' + new Date().getFullYear();
 const jj = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
 const MOTS_RESERVE = (process.env.MOTS_RESERVE || 'PARAC,DOLIP,AMOXI,VITAM,IBUPR,EFFER,SPASF,METRO,CIPRO,SMECT').split(',');
@@ -259,20 +264,20 @@ async function vente(p, v, produits, ops, anomalies) {
   const res = { version: VERSION, base: BASE, debut: Date.now(), phases: {}, ventes: 0, ops: [], gaps: [], images: [], frappes: [], cacheMs: 0,
     comptable: [], anomalies: [], pids: {}, erreurs: [] };
   const ecrire = () => fs.writeFileSync(SORTIE, JSON.stringify(res));
-  let vend = null, comp = null;
+  let vend = null, comp = null, paramsAvant = null, javaAvant = '';
   try {
     ok('Precondition : caisse ouverte pour le compte d\'essai',
       q("SELECT COUNT(*) FROM t_resume_caisse r JOIN t_user u ON u.lg_USER_ID = r.lg_USER_ID WHERE u.str_LOGIN = '"
         + G.ENV_E2E.LOGIN + "' AND r.str_STATUT = 'is_Using'") !== '0');
     /* aucun envoi reel pendant l'essai ; la sonde de Prestige active comme a Sanwi */
+    paramsAvant = lireParametres(q, PARAMS_SUIVIS);
     A.parametre('SONDE_GELS_ACTIF', '1');
     /* aucune impression reelle (l'imprimante par defaut du poste est une imprimante de tickets) : la question
        « Imprimer le ticket ? » est posee et la vendeuse repond Non, dans toutes les versions */
     A.parametre('KEY_IMPRIMER_TICKET_CAISSE', '1');
-    ['KEY_SMS_AVOIR_IMMEDIAT', 'KEY_SMS_CLOTURE_CAISSE', 'KEY_SMS_MODIF_PRIX_VENTE', 'KEY_SMS_RAPPEL_RENOUVELLEMENT', 'KEY_MAIL_CLOTURE_CAISSE',
-      'KEY_CAMPAGNE_AUTO_ACTIF', 'KEY_RAPPEL_HABITUDE_ACTIF'].forEach((k) => A.parametre(k, '0'));
-    ok('Aucun envoi actif (SMS, mail, campagnes, rappels a 0)', q("SELECT COUNT(*) FROM t_parameters WHERE str_KEY IN ('KEY_SMS_AVOIR_IMMEDIAT', 'KEY_SMS_CLOTURE_CAISSE',"
-      + " 'KEY_SMS_MODIF_PRIX_VENTE', 'KEY_SMS_RAPPEL_RENOUVELLEMENT', 'KEY_MAIL_CLOTURE_CAISSE', 'KEY_CAMPAGNE_AUTO_ACTIF', 'KEY_RAPPEL_HABITUDE_ACTIF') AND str_VALUE <> '0'") === '0');
+    PARAMS_ENVOI.forEach((k) => A.parametre(k, '0'));
+    /* garde bloquante : un envoi encore actif ou une impression sans question arrete l'essai avant toute vente */
+    controlerEnvois(q, ok);
     const produits = Array.from({ length: NB_PRODUITS }, (_, i) => A.produit(130 + i, 2000, " AND f.int_PRICE BETWEEN 1000 AND 6000 AND f.int_CIP REGEXP '^[0-9]{7}$'"
       + ' AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
       + ' AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1'
@@ -287,7 +292,8 @@ async function vente(p, v, produits, ops, anomalies) {
     res.pids.vendeuse = pids('firefox.exe').filter((x) => !ffAvant.includes(x));
     const p = vend.p;
     if (AFFINITE) {
-      res.affinite = { masque: AFFINITE, firefox: affinite(res.pids.vendeuse, AFFINITE), java: affinite(PID_JAVA ? [PID_JAVA] : [], AFFINITE) };
+      javaAvant = PID_JAVA ? masqueDe(PID_JAVA) : '';
+      res.affinite = { masque: AFFINITE, javaAvant, firefox: affinite(res.pids.vendeuse, AFFINITE), java: affinite(PID_JAVA ? [PID_JAVA] : [], AFFINITE) };
       ok('Variante coeurs partages : Firefox et Payara sur ' + AFFINITE, !!PID_JAVA && !/erreur/.test(JSON.stringify(res.affinite)), JSON.stringify(res.affinite));
     }
     ok('Sonde d\'essai posee dans la page de vente', await p.evaluate(() => !!window.__ge));
@@ -344,8 +350,13 @@ async function vente(p, v, produits, ops, anomalies) {
     ecrire();
     if (comp) { await comp.b.close().catch(() => {}); }
     if (vend) { await vend.b.close().catch(() => {}); }
-    if (AFFINITE && PID_JAVA) { affinite([PID_JAVA], '0xFFFF'); }
+    if (AFFINITE && PID_JAVA && javaAvant) { affinite([PID_JAVA], javaAvant); }
     await A.nettoyer();
+    if (paramsAvant) {
+      const apres = lireParametres(q, PARAMS_SUIVIS);
+      const ecarts = PARAMS_SUIVIS.filter((k) => apres[k] !== paramsAvant[k]).map((k) => k + ' ' + paramsAvant[k] + ' -> ' + apres[k]);
+      ok('Bilan avant / apres : parametres rendus a leur valeur d\'avant l\'essai', !ecarts.length, ecarts.join(' ; '));
+    }
     A.bilan();
   }
 })();

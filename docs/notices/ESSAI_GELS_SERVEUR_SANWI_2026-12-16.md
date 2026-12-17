@@ -12,27 +12,40 @@ L'essai compare donc, dans la même situation, la version que Sanwi avait avant 
 
 ## 2. Réponse
 
-**Ce n'est pas une régression de Prestige.** Les deux versions ont été passées dans la même situation que Sanwi : une
-vendeuse au clavier, et un comptable qui charge le même Payara et la même base. Ni l'ancienne ni la nouvelle ne gèle.
+**Aucune régression n'apparaît dans les conditions testées.** Les gels massifs de Sanwi (425 en une journée) ne se
+reproduisent avec aucune version. L'essai fait jouer une vendeuse au clavier pendant qu'un comptable charge le même
+Payara et la même base. Dans ces conditions, l'ancienne version et la nouvelle se comportent de la même façon.
 
-- **Gels réels :** 0 pour l'ancienne et 0 pour la nouvelle, sur 3 passages chacune et 30 minutes de comptable par
-  version. Il y a une seule exception : 1 gel de 1,29 s dans la nouvelle version (passage 3). Il tombe à la seconde où
-  un autre Payara du poste s'arrête et libère 2,1 Go de mémoire (sans doute domain7, redémarré par le validateur avant
-  sa campagne de 20:52). C'est un événement de la machine, pas de Prestige.
-- **Frappes de plus de 1 s :** 0 dans les deux versions.
-- **Opérations :** l'ajout, le net et la clôture ont des durées du même ordre dans les deux versions, et la part
-  serveur est identique.
-- **Frappe :** la nouvelle version est même plus rapide (6 ms au 9e décile, contre 24 ms pour l'ancienne).
+- **Série principale (3 passages par version) :** 0 gel pour l'ancienne, 1 pour la nouvelle.
+  - Ce gel dure 1 285 ms (série 1, passage 3, fin à 20:48:45).
+  - Moins de 3 s plus tard, un autre java de 2 Go disparaît du poste, et la mémoire libre remonte de 2,1 Go au relevé
+    suivant. Le lien entre les deux est probable, mais pas prouvé : **ce gel reste compté dans le résultat de la
+    nouvelle version.**
+- **Variante sur 2 cœurs, rejouée poste calme :** 0 gel pour les deux versions (§ 3).
+- **Version exacte de Sanwi** (`e2b0105df`, livrée le 14/12) : <!-- SERIE4-RESUME -->
+- **Frappes de plus de 1 s :** aucune, dans aucun passage.
+- **Exceptions de la vendeuse :** aucune dans les passages de référence. La seule a eu lieu dans le passage dérangé
+  par d'autres sessions (série 2, passage 4).
+- **Opérations :** l'ajout, le net et la clôture ont des durées du même ordre, et la part serveur est identique.
+  - Le 9e décile de l'ajout varie davantage d'un passage à l'autre que d'une version à l'autre.
+  - Avec le comptable, il va de 362 à 612 ms pour l'ancienne (7 passages, moyenne 486 ms) et de 416 à 572 ms pour la
+    nouvelle (5 passages non dérangés, moyenne 490 ms).
+- **Frappe :** la nouvelle version est même plus rapide (5 à 6 ms au 9e décile, contre 20 à 26 ms pour l'ancienne).
 
-Pour la même raison, ce poste ne reproduit pas non plus les gels de Sanwi. Le comptable y a pourtant chargé le serveur
-autant qu'à Sanwi, et davantage :
+**Ce que le comptable a fait, par passage :**
+- 6 ou 7 balances de l'année, de 14 à 17 s chacune ;
+- 66 à 72 recherches dans la réserve, mot de 5 lettres tapé lettre par lettre, soit 197 à 216 appels
+  `reserve/articles` (environ 3 par mot) ;
+- la liste des ventes de l'année : 198 184 à 198 187 ventes selon le passage.
 
-- 7 balances de l'année par passage, de 14 à 17 s chacune ;
-- 70 recherches dans la réserve, soit 210 appels `reserve/articles` ;
-- la liste des ventes de l'année, avec 198 167 ventes.
+**Portée.** L'essai écarte un défaut systématique du code du 14/12 qui gèlerait la vente dès que le comptable
+travaille. Il ne couvre pas tout :
+- Le comptable tourne ici sur la même machine. À Sanwi, il travaille depuis un autre poste.
+- La durée est de 30 à 40 minutes de comptable par version. Un phénomène rare n'est pas exclu.
+- La machine du laboratoire a plus de marge que celle de Sanwi. La variante sur 2 cœurs la rapproche, sans
+  l'égaler.
 
-La vendeuse est restée fluide. **La cause des gels de Sanwi est donc à chercher du côté de la machine SERVEUR de
-Sanwi, et pas dans le code de la version du 14/12.**
+**La piste à suivre est donc la machine SERVEUR de Sanwi** (§ 4).
 
 ## 3. Chiffres
 
@@ -45,7 +58,8 @@ Sanwi, et pas dans le code de la version du 14/12.**
 | nouvelle `e4620e54c` | témoin | 12,0 | 55 | **0** (0, 0, 0) | 0 | 6 ms | 553 ms | 219 ms | 1 |
 | nouvelle `e4620e54c` | comptable | 30,4 | 140 | **1** (0, 1, 0) | 0 | 6 ms | 552 ms | 196 ms | 2 |
 
-Le 9e décile (d9) de l'ajout est la médiane des trois passages. D'un passage à l'autre, il varie de 362 à 616 ms dans
+Le 9e décile (d9) de l'ajout est la médiane des 9es déciles des trois passages (avec un nombre pair de passages,
+la valeur haute des deux du milieu), et non le 9e décile de toutes les ventes réunies. D'un passage à l'autre, il varie de 362 à 616 ms dans
 l'ancienne et de 431 à 574 ms dans la nouvelle. Cet écart suit l'état du poste (voir le tableau système), pas la
 version.
 
@@ -73,7 +87,7 @@ moment-là, pas de la version ni du comptable.
 
 ### Ce que montre la mesure système (moyenne / pire ; processeur en % d'un cœur)
 
-| Passage | Phase | Payara de domain10 | mysqld | Firefox de la vendeuse | Autres Payara du poste | Machine (16 fils) | Mémoire libre min. | Pages lues sur disque /s (pire) |
+| Passage | Phase | Payara de domain10 | mysqld | Firefox de la vendeuse | Autres java du poste (Payara, Maven…) | Machine (16 fils) | Mémoire libre min. | Pages lues sur disque /s (pire) |
 |---|---|---|---|---|---|---|---|---|
 | 1 ancienne | témoin | 12 / 99 | 9 / 102 | 71 / 126 | 267 / 365 | 31 % / 39 % | 350 Mo | 57 122 |
 | 1 ancienne | comptable | 8 / 80 | 22 / 153 | 65 / 145 | 221 / 360 | 31 % / 46 % | **72 Mo** | 122 358 |
@@ -95,7 +109,8 @@ moment-là, pas de la version ni du comptable.
   de la marge, cette charge ne touche jamais le navigateur.**
 - **La pression mémoire ne suffit pas non plus à geler la vendeuse.** Aux passages 1 et 3, le poste est descendu à
   72 Mo puis 51 Mo de mémoire libre (les autres sessions étaient chargées), avec jusqu'à 125 000 pages lues par
-  seconde sur disque. Il n'y a eu aucun gel, sauf celui de 20:48:48 : à ce moment, un Payara de 2 Go s'arrêtait.
+  seconde sur disque. Il n'y a eu aucun gel, sauf celui qui finit à 20:48:45, moins de 3 s avant la disparition d'un
+  java de 2 Go (lien probable, non prouvé).
 - Le Firefox de la vendeuse utilise 45 à 93 % d’un cœur en moyenne. Ce poste a 16 fils et n'est jamais saturé
   (73 % au pire).
 
@@ -116,17 +131,21 @@ le Payara ont été limités aux cœurs 0 et 1 (affinité `0x3`), avec le même 
 <!-- SERIE3-P4 -->
 
 **Le passage 4 de la série 2 n'a pas tourné seul.**
-- Pendant ce passage, d'autres sessions du poste faisaient tourner des constructions Maven et leurs Payara, soit 1 à
-  12 cœurs en plus (moyenne 1,1 puis 2,6 cœurs). La machine est montée à 99 %.
-- Les trois gels de 00:50 (3,7 s, 1,5 s et 1,6 s) tombent pendant que les autres java occupent 6 à 11 cœurs.
+- Pendant ce passage, d'autres sessions du poste faisaient tourner des constructions Maven, des tests et leurs
+  Payara : les autres java occupaient jusqu'à 12 cœurs (1,1 cœur en moyenne pendant le témoin, 2,6 avec le comptable).
+  La machine est montée à 99 %.
+- Quatre des cinq gels tombent pendant que les autres java occupent 6 à 12 cœurs : à 00:50 (3,7 s, 1,5 s et 1,6 s)
+  et à 00:53 (2,1 s). Celui du témoin (1,8 s, à 00:49) tombe avec une machine à 82 %, mais peu d'autres java.
+- Le relevé ne donnant pas les lignes de commande, l'attribution à telle session reste une déduction. La
+  coïncidence, elle, est nette.
 - D'après la règle des mesures, ce passage a été rejoué dans la série 3 : chaque passage y attend que la machine reste
   sous 15 % pendant 1 minute avant de démarrer. Rejoué ainsi, la nouvelle version ne gèle plus (0 / 0).
 
 Même sur 2 cœurs, les deux versions se comportent pareil. Le seul écart régulier est en faveur de la nouvelle : la
 frappe est quatre à cinq fois plus rapide (5 à 6 ms au 9e décile, contre 24 à 26 ms).
 
-**Ce que la variante montre en plus.** La vendeuse gèle quand **d'autres programmes** prennent plusieurs cœurs à une
-machine déjà chargée, quelle que soit la version de Prestige. Sur le poste du laboratoire, deux de ces programmes ont
+**Ce que la variante montre en plus.** Les seuls gels répétés de tout l'essai coïncident avec **d'autres programmes**
+qui prenaient plusieurs cœurs à une machine déjà limitée. Rejoué au calme, le même passage ne gèle plus. Sur le poste du laboratoire, deux de ces programmes ont
 été vus pendant les attentes :
 - l'antivirus (`avp`), jusqu'à 1,3 cœur ;
 - TeamViewer, 1 cœur pendant une prise en main à distance.
@@ -135,8 +154,8 @@ Ce sont deux pistes à vérifier en premier sur le poste SERVEUR de Sanwi.
 
 ## 4. Ce que cela veut dire pour Sanwi
 
-- La version du 14/12 n'est pas en cause. Il n'y a rien à corriger dans le code pour ces gels, et la fusion comme la
-  version ne sont pas touchées.
+- Aucun défaut du code de la vente n'a été mis en évidence : il n'y a rien à corriger dans Prestige pour ces gels,
+  sans preuve nouvelle venue de Sanwi.
 - À Sanwi, le gel vient d'une ressource que le poste SERVEUR ne fournit plus au Firefox de la vendeuse pendant que
   Payara et MariaDB servent le comptable. Les candidats sont :
   - un cœur, le disque ou la mémoire ;
