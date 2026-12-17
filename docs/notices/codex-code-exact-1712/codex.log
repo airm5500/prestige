@@ -1,0 +1,3051 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\annul-reserve-1712
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a28245-d99e-7bd0-8629-3430205c75bb
+--------
+user
+Lis docs/notices/codex-code-exact-1712/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie (tu ne peux pas écrire de fichier).
+codex
+Je vais lire les consignes et les fichiers qu’elles indiquent, puis fournir la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content -Raw -Encoding UTF8 docs/notices/codex-code-exact-1712/CONSIGNES_CODEX.md' in D:\projet\p3\annul-reserve-1712
+ succeeded in 456ms:
+# Contre-v�rification : produit au code exact en t�te de la recherche de la vente (17/12/2026)
+
+Lecture seule. Ne rien modifier, ne rien committer, ne rien �crire en base. R�pondre en fran�ais dans
+`docs/notices/codex-code-exact-1712/RETOUR_CODEX.md`.
+
+## Changement � relire
+Commits `7a9b7e424..b401c35d5` sur la branche `PRES-/tests-plaque-1712` (`git diff 7a9b7e424 b401c35d5`) :
+- `src/main/java/rest/service/impl/SalesServiceImpl.java` : nouvelle m�thode `ordreRechercheProduits`, utilis�e par
+  `produits(QueryDTO, boolean)` (liste de recherche `vente/search`) et par `findOneproduit` (douchette `vente/findone`,
+  qui ne garde qu'un produit) ;
+- `src/test/e2e/vente/test-recherche-code-exact-1712.js` : nouveau test d'�cran.
+
+## D�faut corrig�
+Les deux recherches triaient seulement par nom. Taper ou scanner le CIP d'une bo�te (5512805) donnait son d�tail
+(5512805D) quand le nom du d�tail se trie avant (� TROCART G18 P/100  ROSE DET �, double espace). Entr�e vendait le
+d�tail. Prouv� par le test : il �chouait sur l'ancien code et passe sur le nouveau.
+
+## Points � v�rifier en priorit� (l'utilisateur insiste : � ne pas choisir celui qu'il ne faut pas �)
+1. Un cas o� le nouveau classement choisit un produit moins juste que l'ancien ? Penser aux codes partag�s par
+   plusieurs produits, aux EAN �gaux au CIP d'un autre produit, au code grossiste, au PSCODE (majuscules), aux produits
+   d�sactiv�s, aux kits ajout�s en t�te par `SalesRessource` (kits=true), � la vente en d�p�t.
+2. `DISTINCT` + `ORDER BY CASE` + sous-requ�te `EXISTS` sous EclipseLink et MariaDB : SQL valide, aucun doublon, la
+   pagination de la liste et le total (`produitsCount`) restent coh�rents.
+3. Performance : la sous-requ�te est-elle �valu�e ligne par ligne sur de gros catalogues ? Comparer, si possible par
+   EXPLAIN sur `laborex_v1_db` (lecture seule), avec l'ancien ordre.
+4. D'autres chemins de l'�cran de vente qui choisissent encore un produit par ordre alphab�tique sur un d�but de code
+   (d�p�t, devis, retour carnet, ajustement, GS1, collage) ?
+5. Le test : passe-t-il par le vrai chemin de l'�cran ? Ses contr�les prouvent-ils bien le d�faut ? Son nettoyage ne
+   retire-t-il que ce qu'il a cr�� ?
+
+Pour chaque point : constat, gravit�, fichier et ligne, et � d�faut prouv� � ou � suspicion �.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff 7a9b7e424 b401c35d5; git rev-parse --short HEAD; Get-Command mysql,mariadb -ErrorAction SilentlyContinue' in D:\projet\p3\annul-reserve-1712
+ succeeded in 219ms:
+diff --git a/src/main/java/rest/service/impl/SalesServiceImpl.java b/src/main/java/rest/service/impl/SalesServiceImpl.java
+index 789cbe372..74cc2539c 100644
+--- a/src/main/java/rest/service/impl/SalesServiceImpl.java
++++ b/src/main/java/rest/service/impl/SalesServiceImpl.java
+@@ -104,8 +104,10 @@ import javax.persistence.criteria.CriteriaQuery;
+ import javax.persistence.criteria.CriteriaUpdate;
+ import javax.persistence.criteria.Join;
+ import javax.persistence.criteria.JoinType;
++import javax.persistence.criteria.Order;
+ import javax.persistence.criteria.Predicate;
+ import javax.persistence.criteria.Root;
++import javax.persistence.criteria.Subquery;
+ import org.apache.commons.collections4.CollectionUtils;
+ 
+ import org.apache.commons.collections4.ListUtils;
+@@ -5140,7 +5142,7 @@ public class SalesServiceImpl implements SalesService {
+                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
+                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
+                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
+-                    .orderBy(cb.asc(root.get(TFamille_.strNAME))).distinct(true);
++                    .orderBy(ordreRechercheProduits(cb, cq, root, params.getQuery())).distinct(true);
+             List<Predicate> predicates = buildSearchProduitPredicats(cb, root, st, fa, params);
+             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
+             Query q = emg.createQuery(cq);
+@@ -5159,6 +5161,33 @@ public class SalesServiceImpl implements SalesService {
+         return json;
+     }
+ 
++    /*
++     * 17/12/2026 : le produit dont le code (CIP, EAN) est exactement le texte tape passe en tete, puis l'ordre
++     * alphabetique habituel (liste, et douchette « findone » qui ne garde que le premier ; aussi PSCODE). Sans code
++     * exact, rien ne change. Sans cela, taper ou scanner le code d'une boite proposait d'abord son detail quand le nom
++     * du detail se triait avant (double espace, nom raccourci), et Entree vendait le detail.
++     */
++    private List<Order> ordreRechercheProduits(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TFamille> root,
++            String query) {
++        List<Order> ordre = new ArrayList<>();
++        if (StringUtils.isNotEmpty(query)) {
++            /* code article d'un grossiste egal au texte tape : exact lui aussi (jamais ecarte au profit d'un autre) */
++            Subquery<String> codeGrossiste = cq.subquery(String.class);
++            Root<TFamilleGrossiste> fg = codeGrossiste.from(TFamilleGrossiste.class);
++            codeGrossiste.select(fg.get("lgFAMILLEGROSSISTEID")).where(cb.equal(fg.get("lgFAMILLEID"), root),
++                    cb.equal(fg.get("strCODEARTICLE"), query));
++            ordre.add(cb.asc(cb.selectCase()
++                    .when(cb.or(cb.equal(root.get(TFamille_.intCIP), query),
++                            cb.equal(root.get(TFamille_.intEAN13), query),
++                            cb.equal(root.get(TFamille_.codeEanFabriquant), query),
++                            cb.equal(root.<String> get("strPSCODE"), query.toUpperCase(java.util.Locale.ROOT)),
++                            cb.exists(codeGrossiste)), 0)
++                    .otherwise(1)));
++        }
++        ordre.add(cb.asc(root.get(TFamille_.strNAME)));
++        return ordre;
++    }
++
+     private List<Predicate> buildSearchProduitPredicats(CriteriaBuilder cb, Root<TFamille> root,
+             Join<TFamille, TFamilleGrossiste> st, Join<TFamille, TFamilleStock> fa, QueryDTO params) {
+         List<Predicate> predicates = new ArrayList<>();
+@@ -5751,6 +5780,7 @@ public class SalesServiceImpl implements SalesService {
+             Join<TFamille, TFamilleGrossiste> st = root.join("tFamilleGrossisteCollection", JoinType.INNER);
+             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
+             Predicate predicate = cb.conjunction();
++            String codeTape = query;
+             query = query + "%";
+             predicate = cb.and(predicate,
+                     cb.or(cb.like(root.get(TFamille_.intCIP), query), cb.like(st.get("strCODEARTICLE"), query),
+@@ -5765,7 +5795,7 @@ public class SalesServiceImpl implements SalesService {
+                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
+                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
+                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
+-                    .orderBy(cb.asc(root.get(TFamille_.strNAME))).distinct(true);
++                    .orderBy(ordreRechercheProduits(cb, cq, root, codeTape)).distinct(true);
+             cq.where(predicate);
+             Query q = emg.createQuery(cq);
+             q.setMaxResults(1);
+diff --git a/src/test/e2e/vente/test-recherche-code-exact-1712.js b/src/test/e2e/vente/test-recherche-code-exact-1712.js
+new file mode 100644
+index 000000000..9fe6313a1
+--- /dev/null
++++ b/src/test/e2e/vente/test-recherche-code-exact-1712.js
+@@ -0,0 +1,102 @@
++/* 17/12/2026 : dans la vente, le code exact d'une boite tape puis Entree doit vendre la boite, pas son detail.
++ *
++ * Defaut : la recherche triait par nom seulement. Quand le nom du detail se trie avant celui de la boite (double espace,
++ * nom raccourci : « TROCART G25 P/100  ORANGE DET » avant « TROCART G25 P/100 ORANGE »), taper le CIP de la boite
++ * (5512809) proposait d'abord le detail (5512809D) ; Entree vendait le detail, au prix du detail (ou demandait un
++ * deconditionnement s'il manquait de stock). Attendu : le produit dont le code est exactement celui tape passe en tete,
++ * le reste garde l'ordre alphabetique.
++ *
++ * Jeu d'essai : un couple boite / detail de la base dont le detail se trie avant la boite (constat non jouable s'il n'y
++ * en a pas) ; stocks des deux forces a 50 le temps du test, puis remis. Parcours reel : nouvelle vente (comptant), CIP
++ * tape dans le champ produit, Entree. Rapprochement : premiere ligne de la recherche = produit ajoute a l'ecran = ligne
++ * en base. Bilan : la vente porte exactement la boite et le detail, une fois chacun. Tout est retire a la fin.
++ * Lancement seul : node src/test/e2e/vente/test-recherche-code-exact-1712.js
++ */
++const C = require('../ligne-comptant/commun');
++const { A, ok, q, exec } = C;
++
++(async () => {
++  const couple = q("SELECT CONCAT_WS('|', p.lg_FAMILLE_ID, p.int_CIP, c.lg_FAMILLE_ID, c.int_CIP) FROM t_famille p"
++    + " JOIN t_famille c ON c.lg_FAMILLE_PARENT_ID = p.lg_FAMILLE_ID AND c.int_CIP LIKE CONCAT(p.int_CIP, '_%') AND c.str_STATUT = 'enable' AND c.str_NAME < p.str_NAME"
++    + " JOIN t_famille_stock sp ON sp.lg_FAMILLE_ID = p.lg_FAMILLE_ID AND sp.lg_EMPLACEMENT_ID = '1'"
++    + " JOIN t_famille_stock sc ON sc.lg_FAMILLE_ID = c.lg_FAMILLE_ID AND sc.lg_EMPLACEMENT_ID = '1'"
++    + " WHERE p.str_STATUT = 'enable' AND p.int_PRICE > 0 AND c.int_PRICE > 0 AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = p.int_CIP) = 1"
++    + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = c.int_CIP) = 1"
++    + " AND EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = p.lg_FAMILLE_ID)"
++    + " AND EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = c.lg_FAMILLE_ID)"
++    + " AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID IN (p.lg_FAMILLE_ID, c.lg_FAMILLE_ID))"
++    + " ORDER BY p.int_CIP LIMIT 1");
++  if (!couple) {
++    ok('Précondition : un couple boîte / détail dont le détail se trie avant la boîte', false, 'aucun dans cette base (constat non jouable)');
++    process.exit(A.bilan() ? 1 : 0);
++  }
++  const [BOITE, CIP_B, DETAIL, CIP_D] = couple.split('|');
++  ok('Précondition : un couple boîte / détail dont le détail se trie avant la boîte', true, CIP_B + ' / ' + CIP_D);
++  const STOCKS_AVANT = {};
++  for (const id of [BOITE, DETAIL]) {
++    const avant = q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'").split('|');
++    STOCKS_AVANT[id] = avant.join('|');
++    A.etat.restaurations.push("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + avant[0] + ", int_NUMBER = " + avant[1] + " WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'");
++    exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 50, int_NUMBER = 50 WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'");
++  }
++  A.ouvrirCaisse();
++  const sess = await C.connecterEtOuvrirVente();
++  const { p } = sess;
++  try {
++    const chercher = (texte) => p.evaluate(async (t) => ((await (await fetch('../api/v1/vente/search?kits=true&page=1&start=0&limit=15&query=' + encodeURIComponent(t))).json()).data || [])
++      .map((x) => ({ id: x.lgFAMILLEID, cip: x.intCIP, nom: x.strNAME })), texte);
++
++    /* la recherche */
++    const rb = await chercher(CIP_B);
++    ok('Recherche du code de la boîte : la boîte en tête, puis son détail', rb.length >= 2 && rb[0].id === BOITE && rb.some((x) => x.id === DETAIL), JSON.stringify(rb.slice(0, 4)));
++    const rd = await chercher(CIP_D);
++    ok('Recherche du code du détail : le détail en tête', rd.length >= 1 && rd[0].id === DETAIL, JSON.stringify(rd.slice(0, 3)));
++    /* sans code exact, l'ordre reste alphabetique (le meme que la base) */
++    const partiel = CIP_B.slice(0, -1);
++    const rp = await chercher(partiel);
++    const ordreBase = rp.length ? q("SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY str_NAME, lg_FAMILLE_ID SEPARATOR ',') FROM t_famille WHERE lg_FAMILLE_ID IN ("
++      + rp.map((x) => "'" + x.id + "'").join(',') + ")") : '';
++    const exactDansPartiel = rp.some((x) => x.cip === partiel);
++    ok('Recherche d\'un début de code (' + partiel + ') : ordre alphabétique inchangé', rp.length > 0 && (exactDansPartiel || rp.map((x) => x.id).join(',') === ordreBase),
++      JSON.stringify(rp.map((x) => x.nom).slice(0, 6)));
++
++    /* la douchette (findone, qui ne garde qu'un produit) sur 40 codes tires d'une graine fixe : le produit rendu porte
++       toujours exactement le code tape (CIP, EAN ou code grossiste), jamais un autre dont le code commence pareil */
++    const codes = q("SELECT GROUP_CONCAT(int_CIP ORDER BY MD5(CONCAT(lg_FAMILLE_ID, '-1712')) SEPARATOR ',') FROM (SELECT f.lg_FAMILLE_ID, f.int_CIP FROM t_famille f"
++      + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
++      + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9A-Za-z]{4,}$' AND EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID)"
++      + " ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, '-1712')) LIMIT 40) x").split(',').filter(Boolean);
++    const ecarts = [];
++    for (const c of codes) {
++      const r = await p.evaluate(async (c) => (await (await fetch('../api/v1/vente/findone/' + encodeURIComponent(c))).json()), c);
++      const id = r && r.data ? r.data.lgFAMILLEID : '';
++      const exact = id && q("SELECT COUNT(*) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + id + "' AND ('" + c + "' IN (f.int_CIP, IFNULL(f.int_EAN13, ''), IFNULL(f.code_ean_fabriquant, ''))"
++        + " OR EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.str_CODE_ARTICLE = '" + c + "'))") === '1';
++      if (!exact) { ecarts.push(c + '->' + (r && r.data ? r.data.intCIP : 'rien')); }
++    }
++    ok('Douchette sur 40 codes tirés au hasard (graine fixe) : toujours le produit au code exact', codes.length === 40 && ecarts.length === 0, codes.length + ' codes ; écarts : ' + ecarts.join(' '));
++
++    /* l'ecran : code tape puis Entree, comme la caissiere (ou la douchette) */
++    await C.taperArticle(p, CIP_B);
++    const venteId = await C.venteCourante(p);
++    C.noterVente(venteId);
++    const lignesApres1 = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_QUANTITY) ORDER BY dt_CREATED SEPARATOR ','), '') FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + venteId + "'");
++    const l1 = lignesApres1();
++    const grille1 = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange().map((r) => r.get('intCIP')), C.GRILLE);
++    ok('Écran : le code de la boîte tapé puis Entrée vend la boîte (grille et base)', l1 === BOITE + 'x1' && grille1.length === 1 && grille1[0] === CIP_B, l1 + ' / ' + JSON.stringify(grille1));
++    await C.taperArticle(p, CIP_D);
++    const l2 = lignesApres1();
++    const grille2 = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange().map((r) => r.get('intCIP')).sort(), C.GRILLE);
++    ok('Écran : le code du détail tapé puis Entrée vend le détail', l2 === BOITE + 'x1,' + DETAIL + 'x1' && JSON.stringify(grille2) === JSON.stringify([CIP_B, CIP_D].sort()), l2 + ' / ' + JSON.stringify(grille2));
++    ok('Bilan : la vente porte exactement deux lignes (boîte, détail), une fois chacune', q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + venteId + "'") === '2', l2);
++    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, JSON.stringify(sess.erreurs.slice(0, 2)));
++  } catch (e) {
++    ok('Parcours sans exception', false, String(e && e.stack).slice(0, 600));
++  } finally {
++    await sess.b.close().catch(() => {});
++    A.nettoyer();
++    const stocksApres = [BOITE, DETAIL].map((id) => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'"));
++    ok('Nettoyage : stocks de la boîte et du détail remis', stocksApres[0] === STOCKS_AVANT[BOITE] && stocksApres[1] === STOCKS_AVANT[DETAIL], JSON.stringify(STOCKS_AVANT) + ' -> ' + stocksApres.join(' / '));
++    process.exit(A.bilan() ? 1 : 0);
++  }
++})();
+b401c35d5
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     mysql.exe                                          10.6.18.0  D:\Program Files\MariaDB 10.6\bin\mysq...
+Application     mariadb.exe                                        10.6.18.0  D:\Program Files\MariaDB 10.6\bin\mari...
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$f='"'src/main/java/rest/service/impl/SalesServiceImpl.java'; "'$s=Get-Content $f; (5126..5159+5191..5250+5783..5810)|ForEach-Object {"$_ $($s[$_-1])"}; rg -n '"'produitsCount|findOneproduit|kits|produits\\(' (rg --files | Where-Object {"'$_ -match '"'Sales(Ressource|ServiceImpl).java"'$'"'}); rg -n 'require|noterVente|taperArticle|keyboard|venteCourante' src/test/e2e/ligne-comptant/commun.js; mysql -N laborex_v1_db -e \"select version()\"" in D:\projet\p3\annul-reserve-1712
+ exited 1 in 716ms:
+5126 
+5127             long count = produitsCount(params);
+5128             if (count == 0) {
+5129                 json.put("total", count);
+5130                 json.put("data", new JSONArray());
+5131                 return json;
+5132             }
+5133 
+5134             CriteriaBuilder cb = emg.getCriteriaBuilder();
+5135             CriteriaQuery<SearchDTO> cq = cb.createQuery(SearchDTO.class);
+5136             Root<TFamille> root = cq.from(TFamille.class);
+5137             Join<TFamille, TFamilleGrossiste> st = root.join("tFamilleGrossisteCollection", JoinType.INNER);
+5138             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
+5139 
+5140             cq.select(cb.construct(SearchDTO.class, root.get(TFamille_.lgFAMILLEID), root.get(TFamille_.intCIP),
+5141                     root.get(TFamille_.strNAME), root.get("lgZONEGEOID").get("strLIBELLEE"),
+5142                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
+5143                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
+5144                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
+5145                     .orderBy(ordreRechercheProduits(cb, cq, root, params.getQuery())).distinct(true);
+5146             List<Predicate> predicates = buildSearchProduitPredicats(cb, root, st, fa, params);
+5147             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
+5148             Query q = emg.createQuery(cq);
+5149             q.setHint(QueryHints.HINT_CACHEABLE, false);
+5150             if (!all) {
+5151                 q.setFirstResult(params.getStart());
+5152                 q.setMaxResults(params.getLimit());
+5153             }
+5154 
+5155             List<SearchDTO> list = q.getResultList();
+5156             json.put("total", count);
+5157             json.put("data", new JSONArray(list));
+5158         } catch (Exception e) {
+5159             LOG.log(Level.SEVERE, null, e);
+5191     private List<Predicate> buildSearchProduitPredicats(CriteriaBuilder cb, Root<TFamille> root,
+5192             Join<TFamille, TFamilleGrossiste> st, Join<TFamille, TFamilleStock> fa, QueryDTO params) {
+5193         List<Predicate> predicates = new ArrayList<>();
+5194         predicates.add(cb.equal(root.get(TFamille_.strSTATUT), Constant.STATUT_ENABLE));
+5195         predicates.add(cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), params.getEmplacementId()));
+5196 
+5197         if (StringUtils.isNotEmpty(params.getQuery())) {
+5198             String search = params.getQuery() + "%";
+5199 
+5200             predicates.add(cb.or(cb.like(root.get(TFamille_.intCIP), search), cb.like(st.get("strCODEARTICLE"), search),
+5201                     cb.like(root.get(TFamille_.strNAME), search),
+5202                     cb.like(root.get(TFamille_.codeEanFabriquant), search),
+5203                     cb.like(root.get(TFamille_.intEAN13), search), cb.like(root.get(TFamille_.lgFAMILLEID), search)));
+5204 
+5205         }
+5206 
+5207         return predicates;
+5208     }
+5209 
+5210     private long produitsCount(QueryDTO params) {
+5211 
+5212         try {
+5213             CriteriaBuilder cb = this.getEm().getCriteriaBuilder();
+5214             CriteriaQuery<Long> cq = cb.createQuery(Long.class);
+5215             Root<TFamille> root = cq.from(TFamille.class);
+5216             Join<TFamille, TFamilleGrossiste> st = root.join("tFamilleGrossisteCollection", JoinType.INNER);
+5217             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
+5218 
+5219             cq.select(cb.countDistinct(root));
+5220             List<Predicate> predicates = buildSearchProduitPredicats(cb, root, st, fa, params);
+5221             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
+5222 
+5223             Query q = this.getEm().createQuery(cq);
+5224             return (Long) q.getSingleResult();
+5225 
+5226         } catch (Exception e) {
+5227             LOG.log(Level.SEVERE, null, e);
+5228             return 0;
+5229         }
+5230 
+5231     }
+5232 
+5233     @Override
+5234     public JSONObject detailsVente(QueryDTO params, boolean all) throws JSONException {
+5235         JSONObject json = new JSONObject();
+5236         EntityManager emg = this.getEm();
+5237         String emplacementId = this.sessionHelperService.getCurrentUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+5238         params.setEmplacementId(emplacementId);
+5239         try {
+5240             long count = detailsVenteCount(params);
+5241             if (count == 0) {
+5242                 json.put("total", count);
+5243                 json.put("data", new JSONArray());
+5244                 return json;
+5245             }
+5246             CriteriaBuilder cb = emg.getCriteriaBuilder();
+5247             CriteriaQuery<TPreenregistrementDetail> cq = cb.createQuery(TPreenregistrementDetail.class);
+5248             Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
+5249             Join<TPreenregistrementDetail, TPreenregistrement> join = root.join("lgPREENREGISTREMENTID",
+5250                     JoinType.INNER);
+5783             String codeTape = query;
+5784             query = query + "%";
+5785             predicate = cb.and(predicate,
+5786                     cb.or(cb.like(root.get(TFamille_.intCIP), query), cb.like(st.get("strCODEARTICLE"), query),
+5787                             cb.like(root.get(TFamille_.intEAN13), query),
+5788                             // plan du 06/11, point 15 : le PSCODE (reference Ubipharm, enregistre en majuscules) tape
+5789                             // au champ produit
+5790                             cb.like(root.<String> get("strPSCODE"), query.toUpperCase(java.util.Locale.ROOT))));
+5791             predicate = cb.and(predicate, cb.equal(root.get(TFamille_.strSTATUT), "enable"));
+5792             predicate = cb.and(predicate, cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), emplacementId));
+5793             cq.select(cb.construct(SearchDTO.class, root.get(TFamille_.lgFAMILLEID), root.get(TFamille_.intCIP),
+5794                     root.get(TFamille_.strNAME), root.get("lgZONEGEOID").get("strLIBELLEE"),
+5795                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
+5796                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
+5797                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
+5798                     .orderBy(ordreRechercheProduits(cb, cq, root, codeTape)).distinct(true);
+5799             cq.where(predicate);
+5800             Query q = emg.createQuery(cq);
+5801             q.setMaxResults(1);
+5802             q.setHint(QueryHints.HINT_CACHEABLE, false);
+5803             SearchDTO list = (SearchDTO) q.getSingleResult();
+5804             json.put("success", true);
+5805             json.put("data", new JSONObject(list));
+5806         } catch (Exception e) {
+5807             json.put("success", false);
+5808         }
+5809         return json;
+5810     }
+src\main\java\rest\SalesRessource.java:759:        JSONObject jsono = salesService.produits(id, depot);
+src\main\java\rest\SalesRessource.java:800:            @QueryParam(value = "kits") boolean kits) throws JSONException {
+src\main\java\rest\SalesRessource.java:809:        JSONObject jsono = salesService.produits(body, false);
+src\main\java\rest\SalesRessource.java:811:         * retour du 06/12 (kit, point 2) : l'ecran de vente (kits=true) recoit aussi, en tete de la premiere page, les
+src\main\java\rest\SalesRessource.java:812:         * kits dont le code ou le nom contient le texte tape ; jamais en depot, ni pour les autres ecrans (composants
+src\main\java\rest\SalesRessource.java:815:        if (kits && start == 0 && (depot == null || depot.trim().isEmpty())) {
+src\main\java\rest\SalesRessource.java:913:    /** Vente par kit : nouveau nombre de kits (toutes les lignes du kit suivent). */
+src\main\java\rest\SalesRessource.java:1070:    public Response nobreproduits(@PathParam("id") String id) throws JSONException {
+src\main\java\rest\SalesRessource.java:1233:                JSONObject p = salesService.findOneproduit(x.cip, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src\main\java\rest\SalesRessource.java:1255:            JSONObject p = salesService.findOneproduit(cle, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src\main\java\rest\SalesRessource.java:1287:        JSONObject jsono = salesService.findOneproduit(id, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src\main\java\rest\service\impl\SalesServiceImpl.java:124:import toolkits.parameters.commonparameter;
+src\main\java\rest\service\impl\SalesServiceImpl.java:162:    /** Vente par kit (05/12/2026) : controles et trace des kits a la cloture, l'annulation et la modification. */
+src\main\java\rest\service\impl\SalesServiceImpl.java:459:            // vente par kit : les kits vendus passent a ANNULE (qui, quand, vente d'annulation)
+src\main\java\rest\service\impl\SalesServiceImpl.java:2450:    /** Vente par kit : la ligne porte la part d'un ou plusieurs kits de la vente. */
+src\main\java\rest\service\impl\SalesServiceImpl.java:2454:                + " Changez le nombre de kits, ou retirez le kit entier.";
+src\main\java\rest\service\impl\SalesServiceImpl.java:2457:    /** Vente par kit : boites de la ligne portees par des kits de la vente (0 sans kit). */
+src\main\java\rest\service\impl\SalesServiceImpl.java:2469:     * Vente par kit : pose la part d'un kit pour un produit (composant x nombre de kits ; 0 : part retiree). La vente
+src\main\java\rest\service\impl\SalesServiceImpl.java:5081:    public JSONObject produits(String produitId) throws JSONException {
+src\main\java\rest\service\impl\SalesServiceImpl.java:5082:        return produits(produitId, null);
+src\main\java\rest\service\impl\SalesServiceImpl.java:5086:    public JSONObject produits(String produitId, String depotId) throws JSONException {
+src\main\java\rest\service\impl\SalesServiceImpl.java:5118:    public JSONObject produits(QueryDTO params, boolean all) throws JSONException {
+src\main\java\rest\service\impl\SalesServiceImpl.java:5127:            long count = produitsCount(params);
+src\main\java\rest\service\impl\SalesServiceImpl.java:5210:    private long produitsCount(QueryDTO params) {
+src\main\java\rest\service\impl\SalesServiceImpl.java:5285:    /** Vente par kit : kits portes par chaque ligne affichee (une lecture, seulement si la vente a un kit). */
+src\main\java\rest\service\impl\SalesServiceImpl.java:5773:    public JSONObject findOneproduit(String query, String emplacementId) throws JSONException {
+9:const { chromium } = require('playwright-core');
+10:const A = require('../audits/commun');
+11:const vues = require('../outils/vues');
+95:  await p.keyboard.press('Control+A');
+96:  await p.keyboard.type(nomClient, { delay: 20 });
+97:  await p.keyboard.press('Enter');
+103:  await p.keyboard.press('Control+A');
+104:  await p.keyboard.type(bon, { delay: 15 });
+105:  await p.keyboard.press('Tab');
+108:async function taperArticle(p, cipProduit) {
+110:  await p.keyboard.press('Control+A');
+111:  await p.keyboard.type(cipProduit, { delay: 15 });
+113:  await p.keyboard.press('Enter');
+124:const venteCourante = (p) => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').current; return v ? v.lgPREENREGISTREMENTID : null; });
+125:const noterVente = (id) => { if (id && !A.etat.ventes.includes(id)) { A.etat.ventes.push(id); } };
+209:      await p.keyboard.press('Control+A');
+212:      await p.keyboard.type(String(tendu), { delay: 40 });
+217:    await p.keyboard.press('Tab');
+305:  await p.keyboard.press('Control+A');
+306:  await p.keyboard.type(ref, { delay: 20 });
+339:  connecterEtOuvrirVente, nouvelleVente, choisirType, passerEnAssurance, choisirClient, saisirBon, taperArticle, choisirRemise, venteCourante, noterVente,
+ERROR 1045 (28000): Access denied for user 'AIRMAN'@'localhost' (using password: NO)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'mysql|nettoyer|DELETE|restaurations|ouvrirCaisse' src/test/e2e/audits/commun.js | ForEach-Object {"'$_ -replace '"'-p\\S+', '***'}; (Get-Content src/main/java/rest/SalesRessource.java)[798..837+1225..1290]; (Get-Content src/main/java/rest/service/impl/SalesServiceImpl.java)[5117..5126]; rg -n 'vente/(findone|search)|getAt\\(0\\)|[Gg][Ss]1|collage' (rg --files | Where-Object {"'$_ -match '"'VenteCtr.js"'$'"'}); mysql -uroot -N laborex_v1_db -e \"select version()\"" in D:\projet\p3\annul-reserve-1712
+ exited 1 in 656ms:
+63:/* AUDIT_DEBUT : reprendre le nettoyage d'un lancement interrompu (nettoyer.js) */
+67:const etat = { produits: [], caisseCreee: false, params: [], tiersPayants: [], clients: [], restaurations: [],
+113:function ouvrirCaisse() {
+145:function nettoyer() {
+175:    'DELETE FROM vente_modifiee_ligne WHERE modification_id IN (SELECT id FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v))',
+176:    'DELETE FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v)',
+179:      ? ['DELETE FROM vente_motif WHERE vente_id IN (SELECT id FROM za_v) OR nouvelle_vente_id IN (SELECT id FROM za_v)'] : []),
+182:      ? ['DELETE FROM vente_prise_caisse WHERE vente_id IN (SELECT id FROM za_v)'] : []),
+183:    'DELETE FROM vente_exclu WHERE preenregistrement_id IN (SELECT id FROM za_v) OR tiersPayant_id IN ' + tps,
+184:    'DELETE FROM vente_reglement WHERE vente_id IN (SELECT id FROM za_v)',
+185:    'DELETE FROM annulation_recette WHERE preenregistrement_id IN (SELECT id FROM za_v)',
+186:    'DELETE FROM annulation_snapshot WHERE idVente IN (SELECT id FROM za_v)',
+187:    'DELETE FROM hmvtproduit WHERE pkey IN (SELECT id FROM za_l) OR lg_PREENREGISTREMENT_DETAIL_ID IN (SELECT id FROM za_l)',
+188:    'DELETE FROM mvttransaction WHERE pkey IN (SELECT id FROM za_v) OR vente_id IN (SELECT id FROM za_v) OR pkey IN (SELECT id FROM za_d) OR pkey IN (SELECT id FROM za_f)',
+189:    'DELETE FROM t_mvt_caisse WHERE str_NUM_PIECE_COMPTABLE IN (SELECT id FROM za_d)',
+190:    'DELETE FROM t_reglement WHERE str_REF_RESSOURCE IN (SELECT id FROM za_d)',
+191:    'DELETE FROM t_dossier_reglement_detail WHERE lg_DOSSIER_REGLEMENT_ID IN (SELECT id FROM za_d)',
+192:    'DELETE FROM t_dossier_reglement WHERE lg_DOSSIER_REGLEMENT_ID IN (SELECT id FROM za_d)',
+193:    'DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID IN (SELECT id FROM za_f)',
+194:    'DELETE FROM t_facture_detail WHERE lg_FACTURE_ID IN (SELECT id FROM za_f)',
+196:    'DELETE FROM t_facture WHERE lg_FACTURE_ID IN (SELECT id FROM za_f)',
+197:    'DELETE FROM t_recettes WHERE str_REF_FACTURE IN (SELECT id FROM za_v)',
+198:    'DELETE FROM t_preenregistrement_compte_client WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v) OR lg_COMPTE_CLIENT_ID IN ' + comptesDuTest,
+199:    'DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+200:    'DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+202:    'DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+203:    'DELETE FROM t_reglement WHERE lg_REGLEMENT_ID IN (SELECT id FROM za_r)',
+206:    "DELETE FROM hmvtproduit WHERE typeMvt = '13' AND createdAt >= '" + DEBUT + "' AND lg_FAMILLE_ID IN (" + liste(etat.produits.map((p) => p.id)) + ")"
+210:    'DELETE FROM retour_carnet_detail WHERE retour_carnet_id IN (SELECT id FROM retour_carnet WHERE tierspayant_id IN ' + tps + ')',
+211:    'DELETE FROM retour_carnet WHERE tierspayant_id IN ' + tps,
+212:    'DELETE FROM reglement_carnet WHERE tierspayant_id IN ' + tps,
+213:    'DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_ID IN ' + comptesDuTest + ' OR lg_TIERS_PAYANT_ID IN ' + tps,
+214:    'DELETE FROM t_ayant_droit WHERE lg_CLIENT_ID IN ' + clientsDuTest,
+215:    'DELETE FROM t_compte_client WHERE lg_CLIENT_ID IN ' + clientsDuTest + ' OR p_KEY IN ' + tps,
+216:    'DELETE FROM t_client WHERE lg_CLIENT_ID IN ' + clientsDuTest,
+217:    'DELETE FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN ' + tps,
+218:    "DELETE FROM t_groupe_factures WHERE lg_GROUPE_ID IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')",
+220:    "DELETE FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%'",
+224:    'DELETE FROM mvttransaction WHERE pkey IN (SELECT id FROM za_mc)',
+225:    'DELETE FROM t_reglement WHERE str_REF_RESSOURCE IN (SELECT id FROM za_mc)',
+226:    'DELETE FROM t_mvt_caisse WHERE lg_MVT_CAISSE_ID IN (SELECT id FROM za_mc)',
+228:    "DELETE FROM t_grille_remise WHERE lg_REMISE_ID LIKE '" + MARQUE + "%'",
+229:    "DELETE FROM t_remise WHERE lg_REMISE_ID LIKE '" + MARQUE + "%'",
+230:    "DELETE FROM t_workflow_remise_article WHERE lg_WORKFLOW_REMISE_ARTICLE_ID LIKE '" + MARQUE + "%'",
+234:    'DELETE FROM notification_client WHERE notification_id IN (SELECT id FROM za_n)',
+235:    'DELETE FROM notification WHERE id IN (SELECT id FROM za_n)',
+236:    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'"
+243:    etapes.push('DELETE FROM t_tache_interne WHERE vente_id IN (SELECT id FROM za_v)');
+251:  for (const r of etat.restaurations.reverse()) {
+262:    exec(avant === '__ABSENT__' ? "DELETE FROM t_parameters WHERE str_KEY = '" + cle + "'"
+265:  if (etat.caisseCreee) { exec("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = '" + CAISSE + "'"); }
+425:process.on('exit', () => { if (!nettoye && (etat.produits.length || etat.tiersPayants.length || etat.clients.length || etat.caisseCreee || etat.params.length)) { nettoyer(); } });
+428:  ouvrirCaisse, nettoyer, connecter, venteComptant, vente, ventesDuTest, etat, clientAssure, clientAssureParEcran, venteAssurance, lignesTp };
+            @QueryParam(value = "query") String query, @QueryParam(value = "depot") String depot,
+            @QueryParam(value = "kits") boolean kits) throws JSONException {
+
+        QueryDTO body = new QueryDTO();
+        body.setLimit(limit);
+        body.setStart(start);
+        body.setQuery(query);
+        // depot : renseigne par l'ecran de vente en depot uniquement, pour lister le stock du depot.
+        body.setDepotVenteId(depot);
+
+        JSONObject jsono = salesService.produits(body, false);
+        /*
+         * retour du 06/12 (kit, point 2) : l'ecran de vente (kits=true) recoit aussi, en tete de la premiere page, les
+         * kits dont le code ou le nom contient le texte tape ; jamais en depot, ni pour les autres ecrans (composants
+         * d'un kit, commandes...).
+         */
+        if (kits && start == 0 && (depot == null || depot.trim().isEmpty())) {
+            TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+            org.json.JSONArray trouves = tu == null ? new org.json.JSONArray()
+                    : kitVenteService.rechercher(tu, query, 5);
+            int nbKits = trouves.length();
+            if (nbKits > 0) {
+                org.json.JSONArray data = jsono.optJSONArray("data");
+                for (int i = 0; data != null && i < data.length(); i++) {
+                    trouves.put(data.get(i));
+                }
+                jsono.put("data", trouves).put("total", jsono.optInt("total", 0) + nbKits);
+            }
+        }
+        return Response.ok().entity(jsono.toString()).build();
+    }
+
+    @GET
+    @Path("deatails")
+    public Response getDetails(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
+            @QueryParam(value = "query") String query, @QueryParam(value = "venteId") String venteId,
+            @QueryParam(value = "statut") String statut) throws JSONException {
+
+        QueryDTO body = new QueryDTO();
+        body.setLimit(limit);
+        }
+        /*
+         * retour du 24/10 : separateur GS perdu par la douchette (�� 10 lot 240 CIP �� colle) : la decoupe dont le CIP
+         * est un produit est retenue, comme si le separateur etait la
+         */
+        if (!rest.report.pdf.Gs1.estGs1(code)) {
+            for (rest.report.pdf.Gs1.Contenu x : rest.report.pdf.Gs1.sansSeparateur(code)) {
+                JSONObject p = salesService.findOneproduit(x.cip, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+                if (p.optBoolean("success")) {
+                    return Response.ok().entity(produitGs1(o, x, p.getJSONObject("data")).toString()).build();
+                }
+            }
+        }
+        rest.report.pdf.Gs1.Contenu partiel = rest.report.pdf.Gs1.sansProduit(code);
+        if (partiel != null) {
+            return Response.ok()
+                    .entity(o.put("gs1", false).put("sansProduit", true)
+                            .put("msg",
+                                    String.format(Constant.MSG_GS1_SANS_PRODUIT, rest.report.pdf.Gs1.decrire(partiel)))
+                            .toString())
+                    .build();
+        }
+        if (!rest.report.pdf.Gs1.estGs1(code)) {
+            return Response.ok()
+                    .entity(o.put("gs1", false).put("msg", "Ce code n'est pas une Ǹtiquette GS1.").toString()).build();
+        }
+        rest.report.pdf.Gs1.Contenu c = rest.report.pdf.Gs1.lire(code);
+        rest.service.impl.LectureGs1Service.completer(o, c, java.time.LocalDate.now());
+        for (String cle : lectureGs1Service.codesProduit(c)) {
+            JSONObject p = salesService.findOneproduit(cle, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+            if (p.optBoolean("success")) {
+                return Response.ok().entity(produitGs1(o, c, p.getJSONObject("data")).toString()).build();
+            }
+        }
+        return Response.ok()
+                .entity(o.put("msg",
+                        "Aucun produit pour cette Ǹtiquette (CIP " + (c.cip == null ? "-" : c.cip) + ", EAN "
+                                + (c.gtin == null ? "-" : rest.report.pdf.Gs1.ean13(c.gtin)) + ").")
+                        .toString())
+                .build();
+    }
+
+    /** Produit trouve pour une etiquette GS1 : lot compare au lot que Prestige sort, mode de controle A / B / C. */
+    private JSONObject produitGs1(JSONObject o, rest.report.pdf.Gs1.Contenu c, JSONObject produit)
+            throws JSONException {
+        rest.service.impl.LectureGs1Service.completer(o, c, java.time.LocalDate.now());
+        /* controle : lot de la boite scannee contre le lot que Prestige sort */
+        rest.service.impl.LectureGs1Service.controlerLot(o, c,
+                searchProduitServcie.peremptionProche(produit.optString("lgFAMILLEID", null)));
+        /* que faire si le lot differe (parametre A / B / C) ; B : le lot scanne peut-il etre sorti ? */
+        o.put("modeControle", lectureGs1Service.modeControle()).put("lotEnStock",
+                lectureGs1Service.lotEnStock(produit.optString("lgFAMILLEID", null), c.lot));
+        return o.put("success", true).put("data", produit);
+    }
+
+    @GET
+    @Path("findone/{id}")
+    public Response findByQuery(@PathParam("id") String id) throws JSONException {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+
+        JSONObject jsono = salesService.findOneproduit(id, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        return Response.ok().entity(jsono.toString()).build();
+    }
+
+    @PUT
+    public JSONObject produits(QueryDTO params, boolean all) throws JSONException {
+        JSONObject json = new JSONObject();
+        EntityManager emg = this.getEm();
+        // Le depot voyage sur le QueryDTO : l'ecran de vente en depot doit lister le stock du depot. Sans depot,
+        // c'est l'emplacement de l'operateur, comme avant.
+        String emplacementId = emplacementDeConsultation(params.getDepotVenteId());
+        params.setEmplacementId(emplacementId);
+        try {
+
+            long count = produitsCount(params);
+src\main\webapp\general\app\controller\VenteCtr.js:1080:        me.checkParamLectureGs1();
+src\main\webapp\general\app\controller\VenteCtr.js:1489:         * n'est lancee par ExtJS qu'au relachement d'une touche (keyup). L'evenement « input » (collage, couper,
+src\main\webapp\general\app\controller\VenteCtr.js:1649:            /* retours du 10/10 (Q6) : apres l'ajout d'une etiquette GS1, son lot et sa peremption restent affiches */
+src\main\webapp\general\app\controller\VenteCtr.js:1650:            const g = me.infoGs1Garde;
+src\main\webapp\general\app\controller\VenteCtr.js:1657:        me.infoGs1Garde = null;
+src\main\webapp\general\app\controller\VenteCtr.js:1829:            url: '../api/v1/vente/findone/' + encodeURIComponent(code || field.getValue()),
+src\main\webapp\general\app\controller\VenteCtr.js:2088:                            url: '../api/v1/vente/search/' + lgFAMILLEID,
+src\main\webapp\general\app\controller\VenteCtr.js:2292:     * scan au bon endroit : article ajoute, code inconnu signale, etiquette GS1...).
+src\main\webapp\general\app\controller\VenteCtr.js:2357:        // retours du 11/10 : etiquette etendue (DataMatrix+, QR+) : refusee a la vente, quel que soit le parametre GS1
+src\main\webapp\general\app\controller\VenteCtr.js:2363:        // 0) retours du 10/10 (Q6) : etiquette GS1 scannee, si la lecture est activee (sinon rien ne change)
+src\main\webapp\general\app\controller\VenteCtr.js:2364:        if (me.lectureGs1 && me.ressembleGs1(combo.getRawValue())) {
+src\main\webapp\general\app\controller\VenteCtr.js:2367:            me.lireGs1(combo);
+src\main\webapp\general\app\controller\VenteCtr.js:2370:        // Retours du 10/10 : lecture GS1 desactivee (0) et etiquette 2D scannee : on en tire seulement le CIP (sinon
+src\main\webapp\general\app\controller\VenteCtr.js:2372:        if (!me.lectureGs1 && me.ressembleGs1(combo.getRawValue())) {
+src\main\webapp\general\app\controller\VenteCtr.js:2373:            const code = me.codeDeGs1(combo.getRawValue());
+src\main\webapp\general\app\controller\VenteCtr.js:2388:        // KEY_VENTE_LECTURE_GS1 = 0) : Entree n'est plus avalee, le code saisi est cherche comme liste fermee (douchette).
+src\main\webapp\general\app\controller\VenteCtr.js:2399:                const rec = store.getAt(0);
+src\main\webapp\general\app\controller\VenteCtr.js:2670:                                            url: '../api/v1/vente/search/' + lgFAMILLEID,
+src\main\webapp\general\app\controller\VenteCtr.js:4402:           12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
+src\main\webapp\general\app\controller\VenteCtr.js:5798:                            url: '../api/v1/vente/search/' + lgFAMILLEID,
+src\main\webapp\general\app\controller\VenteCtr.js:10065:                    /* retours du 10/10 (lecture GS1, mode B) : lot de la boite scannee, sorti a la cloture */
+src\main\webapp\general\app\controller\VenteCtr.js:10089:                    /* retours du 10/10 (lecture GS1, mode B) : lot de la boite scannee, sorti a la cloture */
+src\main\webapp\general\app\controller\VenteCtr.js:10912:     * Retours du 10/10 (Q6) : lecture des etiquettes GS1 (QR / DataMatrix) au scan, si KEY_VENTE_LECTURE_GS1 = 1.
+src\main\webapp\general\app\controller\VenteCtr.js:10984:            const refs = grid.getStore().getAt(0).get('referencesTp');
+src\main\webapp\general\app\controller\VenteCtr.js:11368:    checkParamLectureGs1: function () {
+src\main\webapp\general\app\controller\VenteCtr.js:11370:        me.lectureGs1 = false;
+src\main\webapp\general\app\controller\VenteCtr.js:11372:            method: 'GET', url: '../api/v1/app-params/value/KEY_VENTE_LECTURE_GS1',
+src\main\webapp\general\app\controller\VenteCtr.js:11375:                me.lectureGs1 = r.success === true && String(r.data).trim() === '1';
+src\main\webapp\general\app\controller\VenteCtr.js:11406:    /** Saisie qui ressemble a une etiquette GS1 : prefixe de lecteur 2D, forme entre parentheses, ou (01) + (17/10/240). */
+src\main\webapp\general\app\controller\VenteCtr.js:11407:    ressembleGs1: function (brut) {
+src\main\webapp\general\app\controller\VenteCtr.js:11414:     * CIP contenu dans une etiquette GS1 (champ 240), a defaut l'EAN tire du GTIN (01) ; null si aucun. Lecture locale, sans
+src\main\webapp\general\app\controller\VenteCtr.js:11418:    codeDeGs1: function (brut) {
+src\main\webapp\general\app\controller\VenteCtr.js:11648:     * Scan GS1 : produit trouve -> ajoute (qte 1) ; lot perime -> refuse. Le lot de la boite est compare au lot que
+src\main\webapp\general\app\controller\VenteCtr.js:11651:    lireGs1: function (combo) {
+src\main\webapp\general\app\controller\VenteCtr.js:11654:            method: 'GET', url: '../api/v1/vente/gs1', params: {code: brut},
+src\main\webapp\general\app\controller\VenteCtr.js:11669:                        PrestigeToast.afficher(brut(h).replace(/^[\u26D4\u26A0\u2714]\s*/, ''), {niveau: niveau, titre: 'Étiquette GS1'});
+src\main\webapp\general\app\controller\VenteCtr.js:11673:                if (!combo.gardeBoiteGs1) {
+src\main\webapp\general\app\controller\VenteCtr.js:11674:                    combo.gardeBoiteGs1 = true;
+src\main\webapp\general\app\controller\VenteCtr.js:11676:                        if (me.boiteGs1Ouverte) {
+src\main\webapp\general\app\controller\VenteCtr.js:11682:                    me.boiteGs1Ouverte = false;
+src\main\webapp\general\app\controller\VenteCtr.js:11686:                    me.infoGs1Garde = null;
+src\main\webapp\general\app\controller\VenteCtr.js:11694:                    Ext.MessageBox.alert('Étiquette GS1', enc(r.msg || 'Étiquette illisible.'), function () {
+src\main\webapp\general\app\controller\VenteCtr.js:11704:                    me.boiteGs1Ouverte = true;
+src\main\webapp\general\app\controller\VenteCtr.js:11705:                    Ext.MessageBox.alert('Étiquette GS1', 'Ce lot est périmé (' + info + ') : il n\'est pas ajouté à la vente.', apresRefus);
+src\main\webapp\general\app\controller\VenteCtr.js:11710:                   le lot differe : parametre KEY_VENTE_CONTROLE_LOT_GS1 (A avertir, B sortir le lot scanne, C bloquer) */
+src\main\webapp\general\app\controller\VenteCtr.js:11714:                    me.dernierControleGs1 = 'BLOQUE';
+src\main\webapp\general\app\controller\VenteCtr.js:11717:                        champ.setValue('<span class="gs1-controle gs1-bloque" style="color:#c62828;font-weight:bold;">\u26D4 Boîte refusée : '
+src\main\webapp\general\app\controller\VenteCtr.js:11721:                    me.boiteGs1Ouverte = true;
+src\main\webapp\general\app\controller\VenteCtr.js:11722:                    Ext.MessageBox.alert('Étiquette GS1', 'Ce n\'est pas la boîte à sortir : ' + info + '.<br>Prenez la boîte du <b>' + prevu
+src\main\webapp\general\app\controller\VenteCtr.js:11731:                    html = '<span class="gs1-controle gs1-conforme" style="color:#1b7f3b;font-weight:bold;">\u2714 Lot conforme : ' + info + '</span>';
+src\main\webapp\general\app\controller\VenteCtr.js:11733:                    html = '<span class="gs1-controle gs1-different peremption-clignote" style="color:#c62828;font-weight:bold;">\u26A0 Lot différent : boîte scannée '
+src\main\webapp\general\app\controller\VenteCtr.js:11737:                    html = '<span class="gs1-controle gs1-different peremption-clignote" style="color:#c62828;font-weight:bold;">\u26A0 Lot différent : boîte scannée '
+src\main\webapp\general\app\controller\VenteCtr.js:11740:                me.dernierControleGs1 = r.controle || null;
+src\main\webapp\general\app\controller\VenteCtr.js:11743:                me.infoGs1Garde = null;
+src\main\webapp\general\app\controller\VenteCtr.js:11754:                Ext.MessageBox.alert('Étiquette GS1', 'Le serveur n\'a pas répondu.');
+ERROR 1045 (28000): Access denied for user 'root'@'localhost' (using password: NO)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "(Get-Content src/test/e2e/audits/commun.js)[7..26+145..161+231..236]; (Get-Content src/main/webapp/general/app/controller/VenteCtr.js)[2387..2437]; rg -in 'vente/(search|findone)|getAt\\(0\\)' src/main/webapp/general/app/controller | Select-String 'Devis|Depot|Carnet|Ajust|vente/findone' | Select-Object -First 35; (Get-Content src/test/e2e/ligne-comptant/commun.js)[107..119]" in D:\projet\p3\annul-reserve-1712
+ succeeded in 511ms:
+ *
+ * 12/12 : plusieurs tests tournent en meme temps sur des domaines differents branches sur la meme base, avec le meme
+ * compte. Le nettoyage ne retient donc plus �� les ventes du compte de test depuis le debut du test �� (il supprimait
+ * celles d'un autre test en cours), mais seulement les ventes notees par les outils ou relevees par le navigateur de
+ * cette execution (outils/ventes-creees.js), et leurs copies. Les clients, tiers payants et traces encore rattaches a
+ * une vente qui n'est pas de cette execution sont laisses en place.
+ */
+const { chromium } = require('playwright-core');
+const ENV_E2E = require('../outils/poste');
+const ventesCreees = require('../outils/ventes-creees');
+const { execFileSync } = require('child_process');
+
+const BASE = ENV_E2E.BASE;
+const MARQUE = 'ZZAUDIT';
+const res = [];
+/* requete longue (nettoyage d'un millier de ventes) : passee par l'entree standard, la ligne de commande Windows etant
+   limitee a 32 767 caracteres (ENAMETOOLONG) ; les autres gardent -e, comme avant.
+   Connexion refusee (ERROR 2002, ports du poste epuises par les appels en rafale, 10048) : rien n'a ete execute, la
+   requete est relancee apres une pause, trois fois au plus ; toute autre erreur remonte telle quelle */
+const SQL_LONG = 8000;
+  nettoye = true;
+  const v = liste(ventesDuTest());
+  /* tables za_c / za_tp / za_e posees en tete du lot, avant toute suppression */
+  const tps = '(SELECT id FROM za_tp)';
+  const clientsDuTest = '(SELECT id FROM za_c)';
+  const comptesDuTest = "(SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE lg_CLIENT_ID IN " + clientsDuTest + ")";
+  const factures = "(SELECT lg_FACTURE_ID FROM t_facture WHERE tiersPayant IN " + tps + " OR str_CUSTOMER IN " + tps
+    + " OR str_CUSTOMER IN (SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE p_KEY IN " + tps + ") OR str_CODE_FACTURE LIKE '" + MARQUE + "%'"
+    + " OR groupeTp_id IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')"
+    /* factures portant un bon d'une vente du test, et leur facture de groupe */
+    + " OR lg_FACTURE_ID IN (SELECT d.lg_FACTURE_ID FROM t_facture_detail d WHERE d.str_REF IN (SELECT t.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID"
+    + "   FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (" + v + ")))"
+    + " OR lg_FACTURE_ID IN (SELECT x.str_PERE FROM t_facture x JOIN t_facture_detail d ON d.lg_FACTURE_ID = x.lg_FACTURE_ID WHERE d.str_REF IN"
+    + "   (SELECT t.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (" + v + "))))";
+  const dossiers = "(SELECT lg_DOSSIER_REGLEMENT_ID FROM t_dossier_reglement WHERE str_ORGANISME_ID IN " + clientsDuTest
+    + " OR str_ORGANISME_ID IN " + tps + " OR lg_FACTURE_ID IN " + factures + ")";
+  const etapes = [
+    "CREATE TEMPORARY TABLE za_n AS SELECT n.id FROM notification n WHERE n.user_id = '" + ADMIN + "' AND n.created_at >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE n.entity_ref IN (e.id, e.reg) OR (e.ref <> '' AND n.entity_ref = e.ref))",
+    'DELETE FROM notification_client WHERE notification_id IN (SELECT id FROM za_n)',
+    'DELETE FROM notification WHERE id IN (SELECT id FROM za_n)',
+    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE t_event_log.str_TYPE_LOG = e.id"
+        // KEY_VENTE_LECTURE_GS1 = 0) : Entree n'est plus avalee, le code saisi est cherche comme liste fermee (douchette).
+        if (combo.isExpanded && store && store.getCount && store.getCount() === 0) {
+            combo.collapse();
+        }
+
+        if (combo.isExpanded && store) {
+            const count = store.getCount ? store.getCount() : 0;
+
+            // �o. si 1 seul rǸsultat, on sǸlectionne automatiquement
+            if (count === 1) {
+                e.stopEvent();
+                const rec = store.getAt(0);
+                if (me.choisirKit(combo, rec)) {
+                    return;
+                }
+                combo.select(rec);
+                combo.collapse();
+
+                const vnoemplacementId = me.getVnoemplacementField();
+                me.updateStockField(rec.get('intNUMBERAVAILABLE'));
+                vnoemplacementId.setValue(rec.get('strLIBELLEE'));
+                me.afficherPeremptionProche(rec.get('lgFAMILLEID'));
+                me.getVnoqtyField().focus(true, 100);
+                return;
+            }
+
+            // �o. si plusieurs rǸsultats : on laisse l�?Tutilisateur choisir (ne pas basculer en quantitǸ)
+            e.stopEvent();
+            return;
+        }
+
+        // 2) Si vide => compute net (comportement existant)
+        const v = combo.getValue();
+        if (v === null || String(v).trim() === "") {
+            let selection = [];
+            try {
+                selection = combo.getPicker().getSelectionModel().getSelection();
+            } catch (e2) {
+            }
+            if (!selection || selection.length <= 0) {
+                me.onComputeNet();
+            }
+            return;
+        }
+
+        // 3) Article choisi dans la liste (la valeur est son identifiant) : renseigner puis saisie de la quantite
+        const record = store ? store.findRecord("lgFAMILLEID", v, 0, false, false, true) : null;
+        if (me.choisirKit(combo, record)) {
+            e.stopEvent();
+            return;
+        }
+
+src/main/webapp/general/app/controller\AjustementCtr.js:251:            url: '../api/v1/vente/findone/' + 
+encodeURIComponent(field.getValue()),
+src/main/webapp/general/app/controller\DepotCtr.js:470:            url: '../api/v1/vente/findone/' + 
+encodeURIComponent(field.getValue()),
+src/main/webapp/general/app/controller\DepotCtr.js:553:                                                url: 
+'../api/v1/vente/search/' + lgFAMILLEID,
+src/main/webapp/general/app/controller\DepotCtr.js:821:                            url: '../api/v1/vente/search/' + 
+lgFAMILLEID,
+src/main/webapp/general/app/controller\DevisCtr.js:1242:            url: '../api/v1/vente/findone/' + 
+encodeURIComponent(field.getValue()),
+src/main/webapp/general/app/controller\VenteCtr.js:1829:            url: '../api/v1/vente/findone/' + 
+encodeURIComponent(code || field.getValue()),
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js:1403:            url: '../api/v1/vente/findone/' + 
+encodeURIComponent(field.getValue()),
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js:1512:                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js:1802:                const rec = store.getAt(0);
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js:2022:                                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js:3796:                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+async function taperArticle(p, cipProduit) {
+  await vues.cliquer(p, CHAMP_PRODUIT);
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(cipProduit, { delay: 15 });
+  const rep = p.waitForResponse((r) => /\/vente\/add\/(assurance|item|vno)/.test(r.url()), { timeout: 60000 });
+  await p.keyboard.press('Enter');
+  await rep;
+  await p.waitForTimeout(1500);
+}
+/* remise de la vente : liste deroulante REMISE, element par son libelle ; attend le POST vente/remise */
+async function choisirRemise(p, libelle) {
+  const rep = p.waitForResponse((r) => /\/vente\/remise/.test(r.url()), { timeout: 30000 });
+  await vues.choisir(p, 'doventemanager #contenu [xtype=container] #remise', libelle);
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'mysql|MYSQL|module.exports|SQL' src/test/e2e/outils/poste.js | ForEach-Object {"'$_ -replace '"'(-p|PASS).*','***'}; rg -in 'vente/search|findone' src/main/webapp/general/app | Select-String 'carnet|produit.*store|store.*produit' | Select-Object -First 20; (Get-Content src/main/webapp/general/app/controller/VenteEnDepotCtr.js)[1394..1425]; rg -n 'codesProduit|cles.add|codes.add' src/main/java/rest/service/impl/LectureGs1Service.java" in D:\projet\p3\annul-reserve-1712
+ succeeded in 551ms:
+251:module.exports = {
+        if (window.PrestigeScan && PrestigeScan.refuserSiLien(field, null)) {
+            return;
+        }
+        let me = this;
+        autoAdd = (autoAdd === true);
+        Ext.Ajax.request({
+            method: 'GET',
+            headers: {'Content-Type': 'application/json'},
+            url: '../api/v1/vente/findone/' + encodeURIComponent(field.getValue()),
+            success: function (response, options) {
+                const result = Ext.JSON.decode(response.responseText, true);
+                if (result.success) {
+                    let produit = result.data;
+                    let vnoemplacementId = me.getVnoemplacementField();
+                    me.updateStockField(produit.intNUMBERAVAILABLE);
+                    vnoemplacementId.setValue(produit.strLIBELLEE);
+                    me.afficherPeremptionProche(produit.lgFAMILLEID);
+
+                    // �o. Ajout direct si scan => rǸsultat unique
+                    if (autoAdd) {
+                        try {
+                            // On crǸe un record compatible buildSaleParams (record.get(...))
+                            const record = Ext.create('testextjs.model.caisse.Produit', produit);
+                            me.addProduitFromScan(record, 1);
+                        } catch (e) {
+                            // fallback: comportement historique
+                            me.getVnoqtyField().focus(true, 100);
+                        }
+                    } else {
+                        me.getVnoqtyField().focus(true, 100);
+                    }
+                } else {
+67:    public List<String> codesProduit(Gs1.Contenu c) {
+70:            codes.add(c.cip);
+74:            codes.add(ean);
+80:                codes.add(String.valueOf(r.get(0)));
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "(Get-Content src/test/e2e/audits/commun.js)[27..40] -replace '(-p|PASS).*','***'; (Get-Content src/test/e2e/outils/poste.js)[250..267] -replace '(-p|PASS).*','***'; rg -in 'vente/search|findone' src/main/webapp/general/app | Select-String 'vente/search' | Select-Object -First 20; rg -n 'findOneproduit\\(' src/main/java" in D:\projet\p3\annul-reserve-1712
+ succeeded in 486ms:
+const sql = (s, args) => {
+  for (let essai = 1; ; essai++) {
+    try {
+      return s.length > SQL_LONG
+        ? execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE],
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, input: s })
+        : execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    } catch (e) {
+      /* Codex 06/12 : seule une connexion refusee avant tout envoi (premiere ligne d'erreur) est relancee ; une erreur
+         survenue en cours de lot, meme si son texte cite �� ERROR 2002 ��, remonte : un lot entame n'est jamais rejoue */
+      if (essai > 3 || !/^ERROR 2002 \(HY000\): Can't connect/.test(String(e.stderr || '').trimStart())) { throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000 * essai);
+    }
+module.exports = {
+  WINDOWS, BASE, LOGIN, LOGIN_SUPPORT, CHROMIUM, TMP, PAYARA_DOMAINE, JOURNAL_SERVEUR, VISIBLE, CAPTURES, lancer, capture,
+  STOCKAGE, CONFIG_POSTE, PHARMAML, REPORTS,
+  /* arguments a placer en tete de chaque appel au client mariadb ; verifie a l'appel, pour que les tests sans base
+     n'aient pas besoin du fichier d'options */
+  get MARIADB() {
+    if (!OPTIONS) { return []; }
+    if (!fs.existsSync(OPTIONS)) {
+      throw new Error('Fichier d\'options MariaDB introuvable : ' + OPTIONS
+        + ' (modele : outils/poste-local/prestige-e2e.cnf.exemple)');
+    }
+    /* --defaults-extra-file doit etre le premier argument du client */
+    return ['--defaults-extra-file=' + OPTIONS];
+  },
+};
+
+src/main/webapp/general/app\controller\DepotCtr.js:553:                                                url: 
+'../api/v1/vente/search/' + lgFAMILLEID,
+src/main/webapp/general/app\controller\DepotCtr.js:821:                            url: '../api/v1/vente/search/' + 
+lgFAMILLEID,
+src/main/webapp/general/app\view\vente\VenteVNO.js:85:                url: '../api/v1/vente/search',
+src/main/webapp/general/app\view\commandemanagement\bonlivraison\ReconciliationPanel.js:1625:            url: 
+'../api/v1/vente/search',
+src/main/webapp/general/app\view\vente\kit\KitsManager.js:61:            proxy: {type: 'ajax', url: 
+'../api/v1/vente/search', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
+src/main/webapp/general/app\view\vente\kit\KitsManager.js:501:            Ext.Ajax.request({url: 
+'../api/v1/vente/search', method: 'GET', params: {query: r.get('cip'), start: 0, limit: 5},
+src/main/webapp/general/app\view\commandemanagement\order\action\add.js:112:                url: 
+'../api/v1/vente/search',
+src/main/webapp/general/app\view\vente\depot\VenteDepot.js:71:                url: '../api/v1/vente/search',
+src/main/webapp/general/app\controller\VenteEnDepotCtr.js:1512:                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+src/main/webapp/general/app\controller\VenteEnDepotCtr.js:2022:                                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+src/main/webapp/general/app\controller\VenteEnDepotCtr.js:3796:                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID + me.parametreDepot(false),
+src/main/webapp/general/app\controller\VenteCtr.js:2088:                            url: '../api/v1/vente/search/' + 
+lgFAMILLEID,
+src/main/webapp/general/app\controller\VenteCtr.js:2670:                                            url: 
+'../api/v1/vente/search/' + lgFAMILLEID,
+src/main/webapp/general/app\controller\VenteCtr.js:5798:                            url: '../api/v1/vente/search/' + 
+lgFAMILLEID,
+src/main/webapp/general/app\view\produits\Ajuster.js:75:                : '../api/v1/vente/search';
+src/main/webapp/general/app\view\devis\DoDevis.js:62:                url: '../api/v1/vente/search',
+src/main/webapp/general/app\view\posos\PososManager.js:41:                url: '../api/v1/vente/search',
+src/main/java\rest\SalesRessource.java:1233:                JSONObject p = salesService.findOneproduit(x.cip, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src/main/java\rest\SalesRessource.java:1255:            JSONObject p = salesService.findOneproduit(cle, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src/main/java\rest\SalesRessource.java:1287:        JSONObject jsono = salesService.findOneproduit(id, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src/main/java\rest\VenteRessource.java:466:        JSONObject jsono = salesService.findOneproduit(id, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+src/main/java\rest\service\SalesService.java:155:    JSONObject findOneproduit(String produitId, String emplacementId) throws JSONException;
+src/main/java\rest\service\VenteService.java:97:    JSONObject findOneproduit(String produitId, String emplacementId) throws JSONException;
+src/main/java\rest\service\impl\SalesServiceImpl.java:5773:    public JSONObject findOneproduit(String query, String emplacementId) throws JSONException {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'OPTIONS|BASE =|mkdir|writeFile' src/test/e2e/outils/poste.js; rg -in 'retour.carnet|retourcarnet' src/main/webapp/general/app -l | Select-Object -First 12; (Get-Content src/main/webapp/general/app/view/produits/Ajuster.js)[67..76]" in D:\projet\p3\annul-reserve-1712
+ succeeded in 411ms:
+13: *   MARIADB_OPTIONS  fichier d'options du client mariadb : utilisateur et mot de passe, hors du depot
+83:const BASE = process.env.DB_TEST || (WINDOWS ? COPIE_DE_TRAVAIL : 'capitale');
+99:const OPTIONS = process.env.MARIADB_OPTIONS || (WINDOWS ? path.join(os.homedir(), '.prestige-e2e.cnf') : '');
+145:    fs.mkdirSync(dossierDuTest, { recursive: true });
+257:    if (!OPTIONS) { return []; }
+258:    if (!fs.existsSync(OPTIONS)) {
+259:      throw new Error('Fichier d\'options MariaDB introuvable : ' + OPTIONS
+263:    return ['--defaults-extra-file=' + OPTIONS];
+src/main/webapp/general/app\controller\GestionCarnetDepotCtr.js
+src/main/webapp/general/app\controller\DoRetourCarnetCtr.js
+src/main/webapp/general/app\controller\CarnetRetourCtr.js
+src/main/webapp/general/app\view\Dashboard\RetourCarnet.js
+src/main/webapp/general/app\view\Dashboard\DoRetourCarnet.js
+        // Zone ajustee, choisie au bouton d'ou l'on vient.
+        var zoneAjustement = (window.PRESTIGE_AJUSTEMENT_ZONE === 'RESERVE') ? 'RESERVE' : 'RAYON';
+        // La liste deroulante affiche un stock : ce doit etre celui de la zone que l'on corrige.
+        // La recherche de la vente ne connait que le stock rayon, d'ou une recherche dediee pour
+        // la reserve. Elle rend la meme forme, et ne propose que les produits suivis en reserve.
+        var urlRechercheProduit = (zoneAjustement === 'RESERVE')
+                ? '../api/v1/reserve/recherche-produits'
+                : '../api/v1/vente/search';
+
+        var produit = new Ext.data.Store({
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select version(),count(*) from t_famille; show indexes from t_famille_grossiste; show indexes from t_famille_stock; show columns from t_famille like '"'%zone%'\"; rg -in 'url:|getAt\\(0\\)' src/main/webapp/general/app/controller/DoRetourCarnetCtr.js | Select-Object -First 18; rg -n 'recherche-produits|rechercheProduits' src/main/java/rest/*Reserve* -g '*.java'" in D:\projet\p3\annul-reserve-1712
+ exited 1 in 416ms:
+10.6.18-MariaDB	22596
+t_famille_grossiste	0	PRIMARY	1	lg_FAMILLE_GROSSISTE_ID	A	28940	NULL	NULL		BTREE			NO
+t_famille_grossiste	0	un_gros_ci	1	lg_FAMILLE_ID	A	28940	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	0	un_gros_ci	2	str_CODE_ARTICLE	A	28940	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	0	un_gros_ci	3	lg_GROSSISTE_ID	A	28940	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	1	FK_t_famille_grossiste_t_grossiste	1	lg_GROSSISTE_ID	A	122	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	1	FK_t_famille_grossiste_t_famille	1	lg_FAMILLE_ID	A	28940	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	1	t_famille_grossiste_str_STATUT	1	str_STATUT	A	6	NULL	NULL	YES	BTREE			NO
+t_famille_grossiste	1	idx_famille_grossiste_code_article	1	str_CODE_ARTICLE	A	28940	NULL	NULL	YES	BTREE			NO
+t_famille_stock	0	PRIMARY	1	lg_FAMILLE_STOCK_ID	A	22318	NULL	NULL		BTREE			NO
+t_famille_stock	0	un_stock_emp	1	lg_FAMILLE_ID	A	22318	NULL	NULL		BTREE			NO
+t_famille_stock	0	un_stock_emp	2	lg_EMPLACEMENT_ID	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	lg_FAMILLE_ID	1	lg_FAMILLE_ID	A	22318	NULL	NULL		BTREE			NO
+t_famille_stock	1	FK_t_famille_stock_t_emplacement	1	lg_EMPLACEMENT_ID	A	2	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	t_famille_stock_idx1	1	str_STATUT	A	6	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_famille_emplacement	1	lg_FAMILLE_ID	A	22318	NULL	NULL		BTREE			NO
+t_famille_stock	1	idx_famille_stock_famille_emplacement	2	lg_EMPLACEMENT_ID	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_eval_vente	1	lg_FAMILLE_ID	A	22318	NULL	NULL		BTREE			NO
+t_famille_stock	1	idx_famille_stock_eval_vente	2	lg_EMPLACEMENT_ID	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_eval_vente	3	str_STATUT	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_eval_vente	4	int_NUMBER_AVAILABLE	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_dt_updated	1	dt_UPDATED	A	22318	NULL	NULL	YES	BTREE			NO
+t_famille_stock	1	idx_famille_stock_dt_updated	2	lg_EMPLACEMENT_ID	A	22318	NULL	NULL	YES	BTREE			NO
+lg_ZONE_GEO_ID	varchar(40)	YES	MUL	0	
+207:            url: '../api/v2/carnet-depot/produits-one/' + encodeURIComponent(field.getValue()) + '/' + encodeURIComponent(me.getTiersPayantsExclus().getValue()),
+288:            url: url,
+339:            url: '../api/v2/retour-carnet-depot/item/' + record.get('id'),
+364:            url: url,
+418:                url: '../api/v2/retour-carnet-depot/' + current.id,
+452:                url: url,
+rg: src/main/java/rest/*Reserve*: IO error for operation on src/main/java/rest/*Reserve*: La syntaxe du nom de fichier, de répertoire ou de volume est incorrecte. (os error 123)
+
+codex
+J’ai trouvé deux écarts entre la liste et la douchette, sur les champs recherchés et sur le stock du dépôt. L’accès en lecture à MariaDB fonctionne. Je vais comparer les plans SQL et chercher des collisions réelles dans le catalogue.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "show columns from t_famille like '"'%PS%';show tables like '%zone%';select int_CIP,str_NAME,str_STATUT,int_EAN13,code_ean_fabriquant from t_famille where int_CIP like '5512805%';\"; rg -n 'produits-one|recherche-produits' src/main/java; rg -n 'orderBy|ORDER BY.*NAME|setMaxResults' src/main/java/rest/service/impl/*Carnet* 2>"'$null' in D:\projet\p3\annul-reserve-1712
+ exited 1 in 176ms:
+int_PRICE_TIPS	int(11)	YES		0	
+str_PSCODE	varchar(20)	YES	MUL	NULL	
+t_famille_zonegeo
+t_fidelite_exclusion_zone
+t_zone_geographique
+5512805	TROCART G18 P/100 ROSE	enable		NULL
+5512805D	TROCART G18 P/100  ROSE DET	enable		NULL
+src/main/java\rest\CarnetDepotRessource.java:151:    @Path("produits-one/{produitId}/{tiersPayantId}")
+src/main/java\rest\ReferentielArticleRessource.java:216:    @Path("recherche-produits")
+src/main/java\rest\ReserveRessource.java:105:    @Path("recherche-produits")
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "show columns from t_zone_geographique; select count(*) from t_famille where str_STATUT='"'enable' and lg_ZONE_GEO_ID is null; select count(*) from t_famille where coalesce(str_PSCODE,'')<>'';\"; (Get-Content src/main/java/rest/CarnetDepotRessource.java)[150..165]; (Get-Content src/main/java/rest/ReserveRessource.java)[104..116]; rg -n 'orderBy|ORDER BY.*NAME|setMaxResults' src/main/java -g '*CarnetDepot*java' -g '*ReserveService*java' | Select-Object -First 25" in D:\projet\p3\annul-reserve-1712
+ succeeded in 451ms:
+lg_ZONE_GEO_ID	varchar(40)	NO	PRI	NULL	
+str_LIBELLEE	varchar(40)	YES		NULL	
+str_CODE	varchar(20)	YES		NULL	
+dt_CREATED	datetime	YES		NULL	
+dt_UPDATED	datetime	YES		NULL	
+str_STATUT	varchar(40)	YES		NULL	
+lg_EMPLACEMENT_ID	varchar(40)	YES	MUL	1	
+bool_ACCOUNT	tinyint(1)	YES		1	
+0
+0
+    @Path("produits-one/{produitId}/{tiersPayantId}")
+    public Response produitsById(@QueryParam(value = "tiersPayantId") String tiersPayantId,
+            @QueryParam(value = "produitId") String produitId, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "dtStart") String dtStart) {
+        JSONObject json = carnetAsDepotService.articleByTiersPayantByProduitId(produitId, tiersPayantId, dtStart,
+                dtEnd);
+        return Response.ok().entity(json.toString()).build();
+
+    }
+
+    @GET
+    @Path("produits-carnet-as-depot")
+    public Response produitVenduParDepot(@QueryParam(value = "tiersPayantId") String tiersPayantId,
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit) {
+        JSONObject json = carnetAsDepotService.produitVenduParDepot(tiersPayantId,
+    @Path("recherche-produits")
+    public Response rechercheProduits(@QueryParam("query") String query, @QueryParam("start") int start,
+            @QueryParam("limit") int limit) {
+        TUser user = currentUser();
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok()
+                .entity(reserveService.rechercheProduitsReserve(user, query, start, limit > 0 ? limit : 10).toString())
+                .build();
+    }
+
+    /** Indique si l'utilisateur peut annuler un mouvement : l'ecran masque l'action dans le cas contraire. */
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:132:            cq.select(root).orderBy(cb.asc(root.get(TTiersPayant_.strNAME)));
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:138:                q.setMaxResults(size);
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:394:            cq.select(root).orderBy(cb.desc(root.get(TPreenregistrementCompteClientTiersPayent_.lgPREENREGISTREMENTID)
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:401:                q.setMaxResults(size);
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:452:            cq.select(root).orderBy(cb.desc(root.get(ReglementCarnet_.createdAt)));
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:459:                q.setMaxResults(size);
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:750:            q.setMaxResults(1);
+src/main/java\rest\service\impl\CarnetDepotServiceImpl.java:852:                q.setMaxResults(size);
+src/main/java\rest\service\impl\ListeReserveService.java:214:            q.setMaxResults(limit);
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:218:        q.setMaxResults(1);
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:295:            q.setMaxResults(limit);
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:375:                q.setMaxResults(limit);
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:539:            return " ORDER BY s.lgUSERCREATEURID.strFIRSTNAME ASC, s.dtCREATED DESC";
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:2544:                .setParameter(10, TSuggestionReserveDetail.ETAT_ECHEC).setMaxResults(1).getSingleResult();
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:2631:                        + " AND d.str_ETAT IN ('PROPOSEE', 'MODIFIEE') AND d.lg_FAMILLE_ID IN ?5 ORDER BY s.str_CATEGORIE, f.str_NAME")
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:2669:            q.setMaxResults(1);
+src/main/java\rest\service\impl\SuggestionReserveServiceImpl.java:2702:            q.setMaxResults(1);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:129:                q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:669:    /** Premiere valeur trouvee par produit, comme getSingleResult avec setMaxResults(1). */
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2022:                q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2053:                q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2134:                q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2261:            q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2312:            q.setMaxResults(limit);
+src/main/java\rest\service\impl\ReserveServiceImpl.java:2515:            q.setMaxResults(1);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "explain select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.str_NAME like '5512805%' or f.code_ean_fabriquant like '5512805%' or f.int_EAN13 like '5512805%' or f.lg_FAMILLE_ID like '5512805%') order by f.str_NAME limit 15;explain select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.str_NAME like '5512805%' or f.code_ean_fabriquant like '5512805%' or f.int_EAN13 like '5512805%' or f.lg_FAMILLE_ID like '5512805%') order by case when f.int_CIP='5512805' or f.int_EAN13='5512805' or f.code_ean_fabriquant='5512805' or f.str_PSCODE='5512805' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5512805') then 0 else 1 end, f.str_NAME limit 15;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.str_NAME like '5512805%' or f.code_ean_fabriquant like '5512805%' or f.int_EAN13 like '5512805%' or f.lg_FAMILLE_ID like '5512805%') order by case when f.int_CIP='5512805' or f.int_EAN13='5512805' or f.code_ean_fabriquant='5512805' or f.str_PSCODE='5512805' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5512805') then 0 else 1 end, f.str_NAME limit 15;\"; rg -n 'articleByTiersPayantByProduitId|rechercheProduitsReserve' src/main/java/rest/service/impl; (Get-Content src/main/java/rest/service/impl/CarnetDepotServiceImpl.java)[735..753]" in D:\projet\p3\annul-reserve-1712
+ succeeded in 504ms:
+1	SIMPLE	z	ALL	PRIMARY	NULL	NULL	NULL	39	Using temporary; Using filesort
+1	SIMPLE	f	ref	PRIMARY,lg_FAMILLE_ID,lg_ZONE_GEO_ID,t_famille_Str_name,t_famille_int_CIP,t_famille_intEAN,idx_famille_eval_vente_cip,idx_famille_eval_vente_famille_article,idx_famille_eval_vente_name,idx_famille_eval_vente_zone_geo	idx_famille_eval_vente_zone_geo	186	const,laborex_v1_db.z.lg_ZONE_GEO_ID	153	Using index condition
+1	SIMPLE	s	eq_ref	un_stock_emp,lg_FAMILLE_ID,FK_t_famille_stock_t_emplacement,idx_famille_stock_famille_emplacement,idx_famille_stock_eval_vente	un_stock_emp	245	laborex_v1_db.f.lg_FAMILLE_ID,const	1	Using index condition
+1	SIMPLE	g	ref	un_gros_ci,FK_t_famille_grossiste_t_famille,idx_famille_grossiste_code_article	FK_t_famille_grossiste_t_famille	123	laborex_v1_db.f.lg_FAMILLE_ID	1	Using where; Distinct
+1	PRIMARY	z	ALL	PRIMARY	NULL	NULL	NULL	39	Using temporary; Using filesort
+1	PRIMARY	f	ref	PRIMARY,lg_FAMILLE_ID,lg_ZONE_GEO_ID,t_famille_Str_name,t_famille_int_CIP,t_famille_intEAN,idx_famille_eval_vente_cip,idx_famille_eval_vente_famille_article,idx_famille_eval_vente_name,idx_famille_eval_vente_zone_geo	idx_famille_eval_vente_zone_geo	186	const,laborex_v1_db.z.lg_ZONE_GEO_ID	153	Using index condition
+1	PRIMARY	s	eq_ref	un_stock_emp,lg_FAMILLE_ID,FK_t_famille_stock_t_emplacement,idx_famille_stock_famille_emplacement,idx_famille_stock_eval_vente	un_stock_emp	245	laborex_v1_db.f.lg_FAMILLE_ID,const	1	Using index condition
+1	PRIMARY	g	ref	un_gros_ci,FK_t_famille_grossiste_t_famille,idx_famille_grossiste_code_article	FK_t_famille_grossiste_t_famille	123	laborex_v1_db.f.lg_FAMILLE_ID	1	Using where; Distinct
+2	DEPENDENT SUBQUERY	h	ref	un_gros_ci,FK_t_famille_grossiste_t_famille,idx_famille_grossiste_code_article	un_gros_ci	186	laborex_v1_db.f.lg_FAMILLE_ID,const	1	Using where; Using index
+15771736561665640429	5512805	TROCART G18 P/100 ROSE	MEDICO-CHIRURGIE	9000	1	3000	1	0		NULL
+470326421000638	5512805D	TROCART G18 P/100  ROSE DET	MEDICO-CHIRURGIE	100	63	30	63	1	15771736561665640429	NULL
+src/main/java/rest/service/impl\CarnetDepotServiceImpl.java:619:    public JSONObject articleByTiersPayantByProduitId(String produitId, String tierspayantId, String dtStart,
+src/main/java/rest/service/impl\ReserveServiceImpl.java:2173:    public JSONObject rechercheProduitsReserve(TUser user, String query, int start, int limit) {
+                    "SELECT o FROM TPreenregistrementCompteClientTiersPayent o  WHERE o.lgCOMPTECLIENTTIERSPAYANTID.lgTIERSPAYANTID.isDepot=TRUE AND o.lgPREENREGISTREMENTID.bISCANCEL=FALSE AND o.lgPREENREGISTREMENTID.intPRICE>0 AND o.lgPREENREGISTREMENTID.strSTATUT='is_Closed' ",
+                    TPreenregistrementCompteClientTiersPayent.class).getResultList();
+        } catch (Exception e) {
+
+            return new ArrayList<>();
+        }
+    }
+
+    private MvtTransaction findByVenteId(String venetId) {
+        try {
+
+            TypedQuery<MvtTransaction> q = this.getEntityManager()
+                    .createQuery("SELECT o FROM MvtTransaction o  WHERE o.pkey=?1", MvtTransaction.class);
+            q.setParameter(1, venetId);
+            q.setMaxResults(1);
+            return q.getSingleResult();
+        } catch (Exception e) {
+
+            return null;
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "with a as (select distinct f.lg_FAMILLE_ID id,f.int_CIP cip,f.str_NAME nom,f.int_EAN13 e,f.code_ean_fabriquant fab  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1'), codes as (select id,cip code,'cip' typ from a union all select id,e,'ean' from a union all select id,fab,'fab' from a union all select id,g.str_CODE_ARTICLE,'gross' from a join t_famille_grossiste g on g.lg_FAMILLE_ID=a.id)  select b.typ,count(distinct a.cip) from a join codes b on a.cip=b.code and a.id<>b.id where a.cip<>'' group by b.typ; with a as (select distinct f.lg_FAMILLE_ID id,f.int_CIP cip,f.str_NAME nom,f.int_EAN13 e,f.code_ean_fabriquant fab  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1'), codes as (select id,cip code,'cip' typ from a union all select id,e,'ean' from a union all select id,fab,'fab' from a union all select id,g.str_CODE_ARTICLE,'gross' from a join t_famille_grossiste g on g.lg_FAMILLE_ID=a.id)  select distinct a.cip,a.nom,b.typ,d.cip,d.nom from a join codes b on a.cip=b.code and a.id<>b.id join a d on d.id=b.id where a.cip<>'' and d.nom<a.nom limit 4; select count(*) from t_famille where coalesce(code_ean_fabriquant,'')<>'';\"; (Get-Content src/main/java/rest/service/impl/CarnetDepotServiceImpl.java)[618..642]; (Get-Content src/main/java/rest/service/impl/ReserveServiceImpl.java)[2172..2210]" in D:\projet\p3\annul-reserve-1712
+ succeeded in 1852ms:
+ean	5
+gross	24
+8317328	SUPERWHITE KIDS SMILY BROSS DENT ENF B/1	gross	8341120	NIVEA LAIT HYDR RAFFERM Q10 F/250ML
+3260799	ALDACTONE 75MG CPR B/20	gross	3272503	ALDACTONE 50MG CPR B/20
+3000000326411	VCALMAC H 160 MG CPR B/30	ean	8068687	VALMAC 160MG CPR B/30
+8489986	VEGANAC PLUS 100MG/500MG CPR B/20	gross	8061248	NECTRAM 1G PDRE SOL INJ IM/IV+ SOLV F/1
+6
+    public JSONObject articleByTiersPayantByProduitId(String produitId, String tierspayantId, String dtStart,
+            String dtEnd) {
+        List<ProduitVenduDTO> datas = listeArticleByTiersPayantByProduitId(produitId, tierspayantId, dtStart, dtEnd);
+        JSONObject json = new JSONObject();
+        json.put("total", datas.size());
+        json.put("success", !datas.isEmpty());
+        json.put("data", new JSONArray(datas));
+        return json;
+    }
+
+    @Override
+    public List<ProduitVenduDTO> listeArticleByTiersPayantByProduitId(String produitId, String tierspayantId,
+            String dtStart, String dtEnd) {
+        try {
+
+            Query q = getEntityManager().createNativeQuery(
+                    "SELECT prd.int_CIP,prd.str_NAME,prd.int_PRICE,prd.int_PAF,prd.lg_FAMILLE_ID  FROM   t_preenregistrement_detail d,t_famille prd, t_preenregistrement p,t_preenregistrement_compte_client_tiers_payent cpl,t_compte_client_tiers_payant cp,t_tiers_payant tp "
+                            + "WHERE d.lg_PREENREGISTREMENT_ID=p.lg_PREENREGISTREMENT_ID AND d.lg_FAMILLE_ID=prd.lg_FAMILLE_ID AND p.lg_PREENREGISTREMENT_ID=cpl.lg_PREENREGISTREMENT_ID AND p.int_PRICE >0 AND p.b_IS_CANCEL=0 AND "
+                            + " cpl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID AND   cp.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND tp.lg_TIERS_PAYANT_ID=?1 AND DATE(p.dt_UPDATED) BETWEEN ?3 AND ?4"
+                            + "  AND prd.lg_FAMILLE_ID =?2  ",
+                    Tuple.class);
+
+            q.setParameter(1, tierspayantId);
+            q.setParameter(2, produitId);
+            q.setParameter(3, java.sql.Date.valueOf(dtStart), TemporalType.DATE);
+    public JSONObject rechercheProduitsReserve(TUser user, String query, int start, int limit) {
+        // On s'appuie sur la liste des articles en reserve, deja filtree sur bool_RESERVE et sur
+        // l'emplacement : un produit non suivi en reserve n'a pas de stock reserve a corriger et
+        // n'a donc rien a faire dans cette recherche.
+        JSONObject data = listArticles(user, query, "ALL", start, limit);
+        JSONArray source = data.optJSONArray("results");
+        JSONArray out = new JSONArray();
+        if (source != null) {
+            for (int i = 0; i < source.length(); i++) {
+                JSONObject a = source.getJSONObject(i);
+                // Meme forme que la recherche de la vente, pour que l'ecran n'ait rien a adapter.
+                // intNUMBERAVAILABLE porte ici le stock RESERVE : c'est celui que l'on ajuste.
+                out.put(new JSONObject().put("lgFAMILLEID", a.optString("lg_FAMILLE_ID", ""))
+                        .put("intCIP", a.optString("int_CIP", "")).put("strNAME", a.optString("str_NAME", ""))
+                        .put("strLIBELLEE", a.optString("str_NAME", ""))
+                        .put("intNUMBERAVAILABLE", a.optInt("int_STOCK_RESERVE", 0))
+                        .put("intPRICE", a.optInt("int_PRICE", 0)).put("intPAF", a.optInt("int_PAF", 0)));
+            }
+        }
+        return new JSONObject().put("total", data.optLong("total", 0)).put("data", out);
+    }
+
+    @Override
+    public JSONArray utilisateursMouvements(TUser user) {
+        JSONArray out = new JSONArray();
+        try {
+            Query q = em.createNativeQuery("SELECT DISTINCT u.lg_USER_ID, "
+                    + "TRIM(CONCAT(COALESCE(u.str_FIRST_NAME,''),' ',COALESCE(u.str_LAST_NAME,''))) AS nom "
+                    + "FROM t_mouvement_reserve m JOIN t_user u ON u.lg_USER_ID = m.lg_USER_ID "
+                    + "WHERE m.lg_EMPLACEMENT_ID = ?1 ORDER BY nom ASC");
+            q.setParameter(1, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = q.getResultList();
+            for (Object[] r : rows) {
+                out.put(new JSONObject().put("lg_USER_ID", String.valueOf(r[0])).put("nom",
+                        r[1] == null ? "" : String.valueOf(r[1])));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "utilisateursMouvements", e);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.str_NAME like '5512805%' or f.code_ean_fabriquant like '5512805%' or f.int_EAN13 like '5512805%' or f.lg_FAMILLE_ID like '5512805%') order by f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.str_NAME like '5512805%' or f.code_ean_fabriquant like '5512805%' or f.int_EAN13 like '5512805%' or f.lg_FAMILLE_ID like '5512805%') order by case when f.int_CIP='5512805' or f.int_EAN13='5512805' or f.code_ean_fabriquant='5512805' or f.str_PSCODE='5512805' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5512805') then 0 else 1 end, f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3260799%' or g.str_CODE_ARTICLE like '3260799%' or f.str_NAME like '3260799%' or f.code_ean_fabriquant like '3260799%' or f.int_EAN13 like '3260799%' or f.lg_FAMILLE_ID like '3260799%') order by f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3260799%' or g.str_CODE_ARTICLE like '3260799%' or f.str_NAME like '3260799%' or f.code_ean_fabriquant like '3260799%' or f.int_EAN13 like '3260799%' or f.lg_FAMILLE_ID like '3260799%') order by case when f.int_CIP='3260799' or f.int_EAN13='3260799' or f.code_ean_fabriquant='3260799' or f.str_PSCODE='3260799' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3260799') then 0 else 1 end, f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3000000326411%' or g.str_CODE_ARTICLE like '3000000326411%' or f.str_NAME like '3000000326411%' or f.code_ean_fabriquant like '3000000326411%' or f.int_EAN13 like '3000000326411%' or f.lg_FAMILLE_ID like '3000000326411%') order by f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3000000326411%' or g.str_CODE_ARTICLE like '3000000326411%' or f.str_NAME like '3000000326411%' or f.code_ean_fabriquant like '3000000326411%' or f.int_EAN13 like '3000000326411%' or f.lg_FAMILLE_ID like '3000000326411%') order by case when f.int_CIP='3000000326411' or f.int_EAN13='3000000326411' or f.code_ean_fabriquant='3000000326411' or f.str_PSCODE='3000000326411' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3000000326411') then 0 else 1 end, f.str_NAME limit 1;select f.int_CIP,f.int_EAN13,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and coalesce(f.code_ean_fabriquant,'')<>'';select f.int_CIP,g.str_STATUT from t_famille_grossiste g join t_famille f using(lg_FAMILLE_ID) where g.str_CODE_ARTICLE='3260799';\"; rg -n 'listArticles\\(|ORDER BY f.str_NAME|ORDER BY.*str_NAME' src/main/java/rest/service/impl/ReserveServiceImpl.java | Select-Object -First 10; rg -n 'query|LIKE|ORDER BY' src/main/java/rest/service/impl/CarnetDepotServiceImpl.java | Select-String '5\\d\\d:|6\\d\\d:'; rg -n 'findOne|findProduit|autoAdd|rechercheProduit' src/main/webapp/general/app/controller/VenteEnDepotCtr.js | Select-Object -First 14" in D:\projet\p3\annul-reserve-1712
+ succeeded in 1187ms:
+470326421000638	5512805D	TROCART G18 P/100  ROSE DET	MEDICO-CHIRURGIE	100	63	30	63	1	15771736561665640429	NULL
+15771736561665640429	5512805	TROCART G18 P/100 ROSE	MEDICO-CHIRURGIE	9000	1	3000	1	0		NULL
+14123383619089997345	3272503	ALDACTONE 50MG CPR B/20	COMPRIMES	5320	45	3503	45	0		NULL
+14123383619089997345	3272503	ALDACTONE 50MG CPR B/20	COMPRIMES	5320	45	3503	45	0		NULL
+14124244430665064904	8068687	VALMAC 160MG CPR B/30	COMPRIMES	12430	1	8209	1	0		NULL
+14124244430665064904	8068687	VALMAC 160MG CPR B/30	COMPRIMES	12430	1	8209	1	0		NULL
+2297978		08767618
+2297978		08767618
+2297978		08767618
+2297978		08767618
+2271683		6161110965116
+4494674		3571940000193
+4494674		3571940000193
+3596490006761	3596490006761	3596490006761
+3596490006761	3596490006761	3596490006761
+3766501		3664798029055
+3766501		3664798029055
+8650281	3000000780435	3664492014401
+8650281	3000000780435	3664492014401
+8650281	3000000780435	3664492014401
+3260799	enable
+3272503	enable
+3260799	enable
+86:    public JSONObject listArticles(TUser user, String search, String type, int start, int limit) {
+727:        JSONObject data = listArticles(user, search, type, 0, 0);
+872:        JSONObject data = listArticles(user, query, "ALL", 0, Math.max(1, Math.min(limit, 50)));
+2177:        JSONObject data = listArticles(user, query, "ALL", start, limit);
+2342:        JSONObject listing = listArticles(user, search, type, 0, 0);
+
+564:            TypedQuery<Integer> query = getEntityManager()
+566:            return query.getSingleResult();
+574:    public JSONObject listArticleByTiersPayant(String query, String tierspayantId, String dtStart, String dtEnd) {
+575:        List<ProduitVenduDTO> datas = listeArticleByTiersPayant(query, tierspayantId, dtStart, dtEnd);
+583:    public List<ProduitVenduDTO> listeArticleByTiersPayant(String query, String tierspayantId, String dtStart,
+586:            if (StringUtils.isEmpty(query)) {
+587:                query = "%%";
+589:                query = query + "%";
+599:             * + "  AND (prd.int_CIP LIKE ?2 OR prd.str_NAME LIKE ?2) ", Tuple.class);
+602:                    "SELECT prd.int_CIP,prd.str_NAME,prd.int_PRICE,prd.int_PAF,prd.lg_FAMILLE_ID  FROM  t_famille 
+prd WHERE (prd.int_CIP LIKE ?1 OR prd.str_NAME LIKE ?1) AND prd.`str_STATUT`='enable' ",
+606:            q.setParameter(1, query);
+656:            LocalDate dtEnd, String query) {
+662:        datas.addAll(retourCarnetService.listRetourByTierspayantIdAndPeriode(tiersPayantId, query, dtStart, dtEnd)
+1391:     * - mode autoAdd: si résultat unique => ajoute directement qté=1 (sans passer par la saisie quantité)
+1393:    checkDouchette(field, autoAdd) {
+1399:        autoAdd = (autoAdd === true);
+1414:                    if (autoAdd) {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3260799%' or g.str_CODE_ARTICLE like '3260799%' or f.int_EAN13 like '3260799%' or f.str_PSCODE like '3260799%') order by case when f.int_CIP='3260799' or f.int_EAN13='3260799' or f.code_ean_fabriquant='3260799' or f.str_PSCODE='3260799' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3260799') then 0 else 1 end, f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '08767618%' or g.str_CODE_ARTICLE like '08767618%' or f.int_EAN13 like '08767618%' or f.str_PSCODE like '08767618%') order by case when f.int_CIP='08767618' or f.int_EAN13='08767618' or f.code_ean_fabriquant='08767618' or f.str_PSCODE='08767618' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='08767618') then 0 else 1 end, f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.int_EAN13 like '5512805%' or f.str_PSCODE like '5512805%') order by case when f.int_CIP='5512805' or f.int_EAN13='5512805' or f.code_ean_fabriquant='5512805' or f.str_PSCODE='5512805' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5512805') then 0 else 1 end, f.str_NAME limit 1;select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3000000326411%' or g.str_CODE_ARTICLE like '3000000326411%' or f.int_EAN13 like '3000000326411%' or f.str_PSCODE like '3000000326411%') order by case when f.int_CIP='3000000326411' or f.int_EAN13='3000000326411' or f.code_ean_fabriquant='3000000326411' or f.str_PSCODE='3000000326411' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3000000326411') then 0 else 1 end, f.str_NAME limit 1;select 'fin';analyze format=json select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5%' or g.str_CODE_ARTICLE like '5%' or f.str_NAME like '5%' or f.code_ean_fabriquant like '5%' or f.int_EAN13 like '5%' or f.lg_FAMILLE_ID like '5%') order by f.str_NAME limit 15;analyze format=json select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5%' or g.str_CODE_ARTICLE like '5%' or f.str_NAME like '5%' or f.code_ean_fabriquant like '5%' or f.int_EAN13 like '5%' or f.lg_FAMILLE_ID like '5%') order by case when f.int_CIP='5' or f.int_EAN13='5' or f.code_ean_fabriquant='5' or f.str_PSCODE='5' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5') then 0 else 1 end, f.str_NAME limit 15;\" -r | Select-String 'fin|r_loops|r_total_time_ms|table_name'; (Get-Content src/main/java/rest/service/impl/ReserveServiceImpl.java)[86..122]; rg -n 'checkDouchette\\(' src/main/webapp/general/app/controller/VenteEnDepotCtr.js; rg -n 'sort|select|data\\[0\\]' src/main/webapp/general/app/controller/DoRetourCarnetCtr.js | Select-Object -First 12" in D:\projet\p3\annul-reserve-1712
+ succeeded in 1110ms:
+
+fin
+    "r_loops": 1,
+    "r_total_time_ms": 114.1545,
+      "r_loops": 1,
+      "r_total_time_ms": 0.0652,
+          "table_name": "z",
+          "r_loops": 1,
+          "table_name": "f",
+          "r_loops": 38,
+          "table_name": "s",
+          "r_loops": 11678,
+          "table_name": "g",
+          "r_loops": 11678,
+    "r_loops": 1,
+    "r_total_time_ms": 124.4869,
+      "r_loops": 1,
+      "r_total_time_ms": 0.0643,
+          "table_name": "z",
+          "r_loops": 1,
+          "table_name": "f",
+          "r_loops": 38,
+          "table_name": "s",
+          "r_loops": 11678,
+          "table_name": "g",
+          "r_loops": 11678,
+              "r_loops": 200,
+                "r_loops": 294,
+                "r_total_time_ms": 1.0838,
+                  "table_name": "h",
+                  "r_loops": 294,
+        LOG.log(Level.INFO, "listArticles type={0} search={1} start={2} limit={3} user={4}",
+                new Object[] { type, search, start, limit, user.getLgUSERID() });
+        // Compatibilite : "REASSORT" historique = articles a reassortir (suggestions reassort rayon)
+        if ("REASSORT".equalsIgnoreCase(type)) {
+            return suggestions(user, search, start, limit);
+        }
+        String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        String like = (search == null || search.trim().isEmpty()) ? "%" : "%" + search.trim() + "%";
+
+        // Clause de filtre supplementaire selon l'onglet
+        String extra = "";
+        boolean reapproSuggestion = false;
+        if ("REAPPRO".equalsIgnoreCase(type)) {
+            // rayon -> reserve : stock_rayon > int_SEUIL_RESERVE (non null et > 0)
+            extra = " AND f.int_SEUIL_RESERVE IS NOT NULL AND f.int_SEUIL_RESERVE > 0 "
+                    + " AND fs.int_NUMBER_AVAILABLE > f.int_SEUIL_RESERVE ";
+            reapproSuggestion = true;
+        } else if ("REASSORT_RAYON".equalsIgnoreCase(type)) {
+            // reserve -> rayon : stock_rayon <= seuil_mini_rayon ET stock_reserve > 0
+            extra = " AND f.int_SEUIL_MINI_RAYON IS NOT NULL "
+                    + " AND fs.int_NUMBER_AVAILABLE <= f.int_SEUIL_MINI_RAYON " + " AND tsf.int_NUMBER > 0 ";
+        }
+
+        try {
+            String base = "FROM t_type_stock_famille tsf " + "JOIN t_famille f ON f.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
+                    + "JOIN t_famille_stock fs ON fs.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
+                    + "  AND fs.lg_EMPLACEMENT_ID = tsf.lg_EMPLACEMENT_ID AND fs.str_STATUT = 'enable' "
+                    + "WHERE tsf.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' "
+                    + "AND tsf.lg_EMPLACEMENT_ID = ?1 AND tsf.str_STATUT = 'enable' " + "AND f.bool_RESERVE = 1 "
+                    + "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2) " + extra;
+
+            Query countQ = em.createNativeQuery("SELECT COUNT(DISTINCT tsf.lg_FAMILLE_ID) " + base);
+            countQ.setParameter(1, empl);
+            countQ.setParameter(2, like);
+            long total = ((Number) countQ.getSingleResult()).longValue();
+
+            Query q = em
+1393:    checkDouchette(field, autoAdd) {
+1847:            me.checkDouchette(combo, true);
+19:            selector: 'doRetourCarnet'
+23:            selector: 'doRetourCarnet #contenu'
+28:            selector: 'doRetourCarnet #contenu panel'
+32:            selector: 'doRetourCarnet #contenu pagingtoolbar'
+36:            selector: 'doRetourCarnet #produit'
+39:            selector: 'doRetourCarnet #tiersPayantsExclus'
+43:            selector: 'doRetourCarnet #qtyField'
+46:            selector: 'doRetourCarnet #commentaire'
+50:            selector: 'doRetourCarnet #stockField'
+53:            selector: 'doRetourCarnet #motifRetour'
+57:            selector: 'doRetourCarnet #contenu [xtype=toolbar] #btnCloture'
+60:            selector: 'doRetourCarnet #contenu [xtype=toolbar] #btnGoBack'
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select '"'3260799';select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3260799%' or g.str_CODE_ARTICLE like '3260799%' or f.int_EAN13 like '3260799%' or f.str_PSCODE like '3260799%') order by case when f.int_CIP='3260799' or f.int_EAN13='3260799' or f.code_ean_fabriquant='3260799' or f.str_PSCODE='3260799' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3260799') then 0 else 1 end, f.str_NAME limit 1;select '08767618';select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '08767618%' or g.str_CODE_ARTICLE like '08767618%' or f.int_EAN13 like '08767618%' or f.str_PSCODE like '08767618%') order by case when f.int_CIP='08767618' or f.int_EAN13='08767618' or f.code_ean_fabriquant='08767618' or f.str_PSCODE='08767618' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='08767618') then 0 else 1 end, f.str_NAME limit 1;select '5512805';select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5512805%' or g.str_CODE_ARTICLE like '5512805%' or f.int_EAN13 like '5512805%' or f.str_PSCODE like '5512805%') order by case when f.int_CIP='5512805' or f.int_EAN13='5512805' or f.code_ean_fabriquant='5512805' or f.str_PSCODE='5512805' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5512805') then 0 else 1 end, f.str_NAME limit 1;select '3000000326411';select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '3000000326411%' or g.str_CODE_ARTICLE like '3000000326411%' or f.int_EAN13 like '3000000326411%' or f.str_PSCODE like '3000000326411%') order by case when f.int_CIP='3000000326411' or f.int_EAN13='3000000326411' or f.code_ean_fabriquant='3000000326411' or f.str_PSCODE='3000000326411' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='3000000326411') then 0 else 1 end, f.str_NAME limit 1;select count(distinct f.lg_FAMILLE_ID),count(*)  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and f.int_CIP like '5512805%';\"; (Get-Content src/main/java/rest/service/impl/ReserveServiceImpl.java)[122..128]; (Get-Content src/main/webapp/general/app/controller/VenteCtr.js)[2440..2463]; rg -n 'ORDER BY|order by' src/main/java/rest/service/impl/ReserveServiceImpl.java | Select-Object -First 3; rg -n 'choisirKit:|choisirKit\\(' src/main/webapp/general/app/controller/VenteCtr.js | Select-Object -First 5" in D:\projet\p3\annul-reserve-1712
+ succeeded in 906ms:
+3260799
+14123383619089997345	3272503	ALDACTONE 50MG CPR B/20	COMPRIMES	5320	45	3503	45	0		NULL
+08767618
+5512805
+15771736561665640429	5512805	TROCART G18 P/100 ROSE	MEDICO-CHIRURGIE	9000	1	3000	1	0		NULL
+3000000326411
+14124244430665064904	8068687	VALMAC 160MG CPR B/30	COMPRIMES	12430	1	8209	1	0		NULL
+2	2
+            Query q = em
+                    .createNativeQuery("SELECT DISTINCT tsf.lg_FAMILLE_ID " + base + " ORDER BY f.str_DESCRIPTION ASC");
+            q.setParameter(1, empl);
+            q.setParameter(2, like);
+            if (limit > 0) {
+                q.setFirstResult(start);
+                q.setMaxResults(limit);
+            const vnoemplacementId = me.getVnoemplacementField();
+            me.updateStockField(record.get('intNUMBERAVAILABLE'));
+            vnoemplacementId.setValue(record.get('strLIBELLEE'));
+            me.afficherPeremptionProche(record.get('lgFAMILLEID'));
+            me.getVnoqtyField().focus(true, 100);
+        } else {
+            // Code tape ou scanne (liste fermee) : douchette (API), ajout direct d'une boite.
+            // Scan perdu du 08/11 (rejeu de l'heure de pointe) : le meme article scanne une seconde fois etait retrouve
+            // dans la liste de la recherche precedente ; l'ecran passait dans �� QD �� sans rien ajouter, puis la
+            // recherche lancee par la frappe (une demi-seconde apres la derniere touche) rouvrait la liste et ramenait
+            // le curseur dans la recherche. Des que findone + ajout depassaient la demi-seconde, chaque nouveau scan du
+            // meme article etait perdu. Un code tape suit donc toujours le chemin de la douchette, et cette recherche
+            // en attente est annulee : Entree a deja traite le code.
+            me.annulerRechercheEnAttente(combo);
+            me.checkDouchette(combo, true);
+        }
+    },
+
+    /**
+     * Remet le curseur dans la recherche produit, texte selectionne, sauf si une saisie y est deja en cours.
+     * Scan tronque du 08/11 (rafale a l'heure de pointe) : le rechargement des lignes, revenu pendant la frappe du code
+     * suivant, selectionnait tout le texte ; la suite du code remplacait les chiffres deja tapes (�� 26179 �� pour
+     * �� 2026179 ��), et findone, qui cherche par debut de code, ne trouvait rien ou un autre article.
+     */
+124:                    .createNativeQuery("SELECT DISTINCT tsf.lg_FAMILLE_ID " + base + " ORDER BY f.str_DESCRIPTION ASC");
+287:                + "ORDER BY f.str_DESCRIPTION ASC");
+333:        Query q = em.createNativeQuery("SELECT DISTINCT tsf.lg_FAMILLE_ID " + base + " ORDER BY f.str_DESCRIPTION ASC");
+1628:        if (me.choisirKit(cmp, item)) {
+1879:    choisirKit: function (combo, rec) {
+2400:                if (me.choisirKit(combo, rec)) {
+2435:        if (me.choisirKit(combo, record)) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '08767618%' or g.str_CODE_ARTICLE like '08767618%' or f.str_NAME like '08767618%' or f.code_ean_fabriquant like '08767618%' or f.int_EAN13 like '08767618%' or f.lg_FAMILLE_ID like '08767618%') order by case when f.int_CIP='08767618' or f.int_EAN13='08767618' or f.code_ean_fabriquant='08767618' or f.str_PSCODE='08767618' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='08767618') then 0 else 1 end, f.str_NAME limit 2;select a.int_CIP,a.str_STATUT,b.int_CIP,b.str_NAME from t_famille a join t_famille b on b.lg_FAMILLE_PARENT_ID=a.lg_FAMILLE_ID join t_famille_stock s on s.lg_FAMILLE_ID=b.lg_FAMILLE_ID and s.lg_EMPLACEMENT_ID='1' where a.str_STATUT<>'enable' and b.str_STATUT='enable' and b.int_CIP like concat(a.int_CIP,'_%') and exists(select 1 from t_famille_grossiste g where g.lg_FAMILLE_ID=b.lg_FAMILLE_ID) limit 3;select count(distinct f.lg_FAMILLE_ID),count(*)  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5%' or g.str_CODE_ARTICLE like '5%' or f.str_NAME like '5%' or f.code_ean_fabriquant like '5%' or f.int_EAN13 like '5%' or f.lg_FAMILLE_ID like '5%');\"; rg -n 'input|doQuery' src/main/webapp/general/app/controller/VenteCtr.js | Select-String '149|150|151'; rg -n 'kits|queryDelay' src/main/webapp/general/app/view/vente/VenteVNO.js | Select-Object -First 5" in D:\projet\p3\annul-reserve-1712
+ succeeded in 684ms:
+14123342584862629700	2297978	LARIDOX 525 MG CPR B/3	ANTIPALUDIQUES	610	92	383	92	0		08767618
+294	384
+
+1490:         * frappe) relance la meme recherche differee (doQueryTask) : une touche qui suit la replanifie, sans 
+seconde
+1492:         * declenche pas « input ».
+1494:        if (cmp.inputEl && !cmp.rechercheAuCollage) {
+1496:            cmp.inputEl.on('input', function () {
+1504:                if (!cmp.isDestroyed && !cmp.readOnly && !cmp.disabled && cmp.editable !== false && 
+cmp.doQueryTask) {
+1505:                    cmp.doQueryTask.delay(cmp.queryDelay);
+86:                /* retour du 06/12/2026 : les kits actifs dont le nom ou le code contient le texte tape sont proposes
+88:                extraParams: {kits: true},
+658:                                                        Ext.each(r.get('kits') || [], function (k) {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$opt=if($env:MARIADB_OPTIONS){$env:MARIADB_OPTIONS}else{"$HOME'"\\.prestige-e2e.cnf\"}; mariadb \"--defaults-extra-file="'$opt" -N laborex_v1_db -e "select count(*),count(distinct lg_FAMILLE_ID),count(distinct str_NAME) from (select distinct f.lg_FAMILLE_ID,f.int_CIP,f.str_NAME,z.str_LIBELLEE,f.int_PRICE,s.int_NUMBER_AVAILABLE,f.int_PAF,s.int_NUMBER,f.bool_DECONDITIONNE,f.lg_FAMILLE_PARENT_ID,f.code_ean_fabriquant  from t_famille f join t_famille_grossiste g using(lg_FAMILLE_ID) join t_famille_stock s using(lg_FAMILLE_ID) join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='"'enable' and s.lg_EMPLACEMENT_ID='1' and (f.int_CIP like '5%' or g.str_CODE_ARTICLE like '5%' or f.str_NAME like '5%' or f.code_ean_fabriquant like '5%' or f.int_EAN13 like '5%' or f.lg_FAMILLE_ID like '5%') order by case when f.int_CIP='5' or f.int_EAN13='5' or f.code_ean_fabriquant='5' or f.str_PSCODE='5' or exists(select 1 from t_famille_grossiste h where h.lg_FAMILLE_ID=f.lg_FAMILLE_ID and h.str_CODE_ARTICLE='5') then 0 else 1 end, f.str_NAME) x; select count(*) from t_famille f join t_famille_stock s using(lg_FAMILLE_ID) left join t_zone_geographique z on z.lg_ZONE_GEO_ID=f.lg_ZONE_GEO_ID where f.str_STATUT='enable' and s.lg_EMPLACEMENT_ID='1' and z.lg_ZONE_GEO_ID is null;\"; (Get-Content src/test/e2e/audits/commun.js)[235..253]; rg -n 'produits|sorters' src/main/webapp/general/app/view/Dashboard/DoRetourCarnet.js" in D:\projet\p3\annul-reserve-1712
+ succeeded in 536ms:
+294	294	294
+0
+    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE t_event_log.str_TYPE_LOG = e.id"
+      + " OR (e.ref <> '' AND (t_event_log.str_DESCRIPTION LIKE CONCAT('%', e.ref, '%') OR t_event_log.str_DETAIL LIKE CONCAT('%', e.ref, '%'))))",
+  ];
+  /* plan du 14/12, point 9 : taches internes creees a la validation des ventes du test (table absente des bases sans
+     la migration V8.6.6 : etape omise) */
+  if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_tache_interne'") === '1') {
+    etapes.push('DELETE FROM t_tache_interne WHERE vente_id IN (SELECT id FROM za_v)');
+  }
+  /* une seule connexion (les tables temporaires n'existent que dans la leur) ; --force : une etape en echec
+     n'arrete pas les suivantes, et l'erreur est affichee */
+  const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', BASE],
+    { input: etapes.join(';\n') + ';', encoding: 'utf8' });
+  if (sortie.error || sortie.status) { console.log('  (nettoyage) code ' + sortie.status + ' ' + (sortie.error || '')); }
+  (sortie.stderr || '').split('\n').filter((l) => /ERROR/.test(l)).forEach((l) => console.log('  (nettoyage) ' + l.slice(0, 300)));
+  for (const r of etat.restaurations.reverse()) {
+    try { exec(r); } catch (x) { console.log('  (restauration) ' + r.slice(0, 90) + ' : ' + String(x.message).split('\n')[1]); }
+  }
+  for (const p of etat.produits) {
+10:    title: 'Ajout de produits',
+111:                url: '../api/v2/carnet-depot/produits',
+182:                    title: '<span style="color:blue;">Ajout de produits</span>',
+
+codex
+# Contre-vérification du classement des produits par code exact — 17/12/2026
+
+**Avis : correction validée pour le défaut boîte/détail, avec réserves importantes avant de considérer la sélection automatique comme sûre.**
+
+Le changement corrige effectivement le cas `5512805` / `5512805D`. En revanche, j'ai trouvé dans `laborex_v1_db` des collisions réelles où la douchette peut encore sélectionner un autre médicament, y compris un dosage différent.
+
+## 1. Périmètre et méthode
+
+- Comparaison des commits `7a9b7e424..b401c35d5`.
+- Vérification du code au commit `b401c35d5`.
+- Lecture des contrôleurs ExtJS, des ressources REST, des services Java et des outils de nettoyage des tests.
+- Interrogation en lecture seule de `laborex_v1_db`, MariaDB 10.6.18, catalogue de 22 596 familles.
+- Comparaison des requêtes SQL équivalentes avant et après correction avec `EXPLAIN` et `ANALYZE FORMAT=JSON`.
+
+Aucun fichier modifié, aucun commit, aucune écriture en base. Je n'ai pas exécuté le test E2E, puisqu'il modifie les stocks et crée une vente.
+
+## 2. Synthèse des constats
+
+| Gravité | Constat | Qualification |
+|---|---|---|
+| Critique | Un code grossiste peut l'emporter sur le CIP exact d'un autre médicament | Défaut prouvé, préexistant |
+| Critique | Un EAN peut l'emporter sur le CIP exact d'un autre produit | Défaut prouvé, préexistant |
+| Haute | Le code EAN fabricant fonctionne dans la liste mais peut échouer à la douchette | Défaut prouvé |
+| Haute | La douchette de vente en dépôt recherche dans l'emplacement de l'opérateur | Défaut prouvé |
+| Haute | Un scan sans correspondance exacte peut encore ajouter un produit trouvé par préfixe | Défaut prouvé dans le code |
+| Haute | Le nettoyage du test peut toucher des données étrangères à son exécution | Défaut prouvé dans le code |
+| Moyenne | Les kits prennent priorité sur les produits exacts et perturbent le total paginé | Défaut prouvé |
+| Moyenne | Le PSCODE est classé mais absent du filtre de la liste | Défaut prouvé |
+| Moyenne | Le test des 40 codes accepte un autre produit que celui attendu | Défaut prouvé |
+| Moyenne | La recherche GS1 peut retenir un préfixe avant une autre clé exacte | Suspicion étayée |
+| Faible | L'ordre restant en cas d'égalité de nom n'est pas déterministe | Défaut prouvé dans le code |
+| Faible | Surcoût de la sous-requête grossiste | Mesuré, acceptable sur cette base |
+
+---
+
+# 3. Classement et risque de choisir le mauvais produit
+
+## 3.1. Le défaut boîte/détail est effectivement corrigé
+
+**Gravité : haute — correction prouvée sur la base.**
+
+**Fichier :** `src/main/java/rest/service/impl/SalesServiceImpl.java`, lignes 5140-5145, 5164-5189 et 5783-5803.
+
+Le nouveau classement attribue le rang 0 à toute famille présentant une correspondance exacte sur l'un des codes reconnus, puis le rang 1 aux autres. Le nom départage ensuite les résultats.
+
+J'ai reproduit la recherche sur les données réelles.
+
+| CIP | Désignation | Prix | Stock disponible |
+|---|---|---:|---:|
+| 5512805 | TROCART G18 P/100 ROSE | 9 000 | 1 |
+| 5512805D | TROCART G18 P/100  ROSE DET | 100 | 63 |
+
+Résultat des requêtes SQL équivalentes pour `5512805` :
+
+| Classement | Premier produit |
+|---|---|
+| Ancien | `5512805D` — détail |
+| Nouveau | `5512805` — boîte |
+
+La requête équivalente à `findone`, limitée à un résultat, retourne également la boîte avec le nouveau classement.
+
+**Conclusion : la correction répond bien au défaut signalé.**
+
+## 3.2. Collision entre CIP et code grossiste
+
+**Gravité : critique — défaut prouvé sur la base, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5173-5187 et 5798-5803.
+
+La méthode donne exactement la même priorité au CIP, à l'EAN, au code fabricant, au PSCODE et au code grossiste.
+
+Lorsqu'un CIP est aussi le code grossiste d'un autre produit, le nom décide toujours.
+
+Sur les familles actives disposant d'un stock à l'emplacement `1`, d'une zone et d'un grossiste, j'ai trouvé **24 CIP distincts correspondant au code grossiste d'une autre famille**.
+
+### Cas particulièrement dangereux
+
+Recherche de `3260799`.
+
+| Produit | CIP | Correspondance |
+|---|---|---|
+| ALDACTONE 75MG CPR B/20 | **3260799** | CIP exact |
+| ALDACTONE 50MG CPR B/20 | 3272503 | Code grossiste exact `3260799` |
+
+Résultat vérifié :
+
+| Recherche | Produit retourné en premier |
+|---|---|
+| Ancien classement | ALDACTONE 50MG |
+| Nouveau classement | ALDACTONE 50MG |
+| Nouveau `findone`, SQL équivalent | ALDACTONE 50MG |
+
+Les références grossistes concernées sont actives.
+
+**Une personne saisissant le CIP d'ALDACTONE 75 mg peut donc obtenir ALDACTONE 50 mg.**
+
+Autres collisions relevées :
+
+| CIP saisi | Produit portant ce CIP | Autre produit prioritaire par son code grossiste |
+|---|---|---|
+| 8317328 | SUPERWHITE KIDS SMILY BROSS DENT ENF B/1 | NIVEA LAIT HYDR RAFFERM Q10 F/250ML |
+| 8489986 | VEGANAC PLUS 100MG/500MG CPR B/20 | NECTRAM 1G PDRE SOL INJ IM/IV+ SOLV F/1 |
+
+Le nouveau classement ne crée pas ces collisions. Il laisse cependant subsister un risque majeur que le commentaire « jamais écarté au profit d'un autre » pourrait faire croire résolu.
+
+### Recommandation
+
+Une correspondance exacte sur plusieurs familles distinctes doit empêcher l'ajout silencieux.
+
+Pour la liste, on peut afficher en premier le CIP exact, puis les autres correspondances exactes selon une priorité métier définie.
+
+Pour la douchette, si plusieurs familles portent exactement le code reconnu, la solution la plus sûre est de demander un choix explicite, avec affichage du CIP, de la désignation, du dosage et du conditionnement.
+
+## 3.3. Collision entre EAN et CIP
+
+**Gravité : critique — défaut prouvé sur la base, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5178-5187.
+
+J'ai trouvé **5 CIP distincts correspondant à l'EAN d'une autre famille** dans le même périmètre.
+
+Exemple vérifié avec `3000000326411` :
+
+| Produit | CIP | Correspondance |
+|---|---|---|
+| VCALMAC H 160 MG CPR B/30 | 3000000326411 | CIP exact |
+| VALMAC 160MG CPR B/30 | 8068687 | EAN exact |
+
+L'ancien et le nouveau classement placent `8068687` en premier. La requête équivalente à la douchette le retourne également.
+
+Le problème est particulièrement délicat puisqu'un utilisateur peut légitimement vouloir rechercher par CIP ou scanner un EAN.
+
+Une priorité systématique du CIP sur l'EAN ne suffit donc pas à garantir le bon choix pour tous les usages.
+
+## 3.4. Le nouveau classement peut-il dégrader un résultat auparavant correct ?
+
+**Gravité : haute — suspicion, aucun cas concret de régression établi sur cette base.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5171-5187.
+
+Il faut distinguer trois situations :
+
+- Si une seule famille correspond exactement, la correction améliore normalement le résultat.
+- Si aucune famille ne correspond exactement, le classement alphabétique reste inchangé.
+- Si plusieurs familles correspondent exactement, leur ordre relatif reste alphabétique.
+
+Dans les collisions CIP/grossiste et CIP/EAN reproduites ci-dessus, le résultat incorrect existait déjà.
+
+Il existe néanmoins un scénario de régression possible : un utilisateur tape un préfixe pour retrouver un produit habituellement premier par son nom, mais ce préfixe est aussi une référence grossiste exacte d'un autre produit. Ce dernier passe désormais devant.
+
+Le risque est renforcé par l'absence de filtre sur le statut de la référence grossiste dans la sous-requête `EXISTS`.
+
+Je n'ai pas établi de cas réel où ce changement précis dégrade une sélection auparavant correcte. Les collisions démontrées constituent déjà un problème indépendant suffisamment important pour justifier une protection.
+
+## 3.5. PSCODE et EAN fabricant : recherche et classement incohérents
+
+**Gravité : haute — défaut prouvé.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5178-5184, 5197-5204 et 5785-5790.
+
+Les champs utilisés par les trois traitements diffèrent.
+
+| Champ | Liste `search` | Douchette `findone` | Classement exact |
+|---|:---:|:---:|:---:|
+| CIP | Oui | Oui | Oui |
+| EAN13 | Oui | Oui | Oui |
+| Code EAN fabricant | Oui | **Non** | Oui |
+| Code grossiste | Oui | Oui | Oui |
+| PSCODE | **Non** | Oui | Oui |
+| Nom | Oui | Non | Non |
+| Identifiant famille | Oui | Non | Non |
+
+### EAN fabricant
+
+J'ai vérifié sur la base le code fabricant `08767618`.
+
+| Recherche | Résultat |
+|---|---|
+| Liste, SQL équivalent | LARIDOX 525 MG CPR B/3, CIP `2297978` |
+| Douchette, SQL équivalent | Aucun résultat |
+
+Le classement ne peut pas récupérer une famille que le `WHERE` a déjà exclue.
+
+### PSCODE
+
+La conversion en majuscules avec `Locale.ROOT` est cohérente entre le classement et le filtre de `findone`.
+
+En revanche, la recherche `vente/search` ne contient aucun prédicat sur `strPSCODE`.
+
+Aucune famille de cette base ne possède actuellement un PSCODE non vide. Le défaut est certain à la lecture du code, mais sa manifestation n'a pas pu être reproduite sur ces données.
+
+**Recommandation :** mutualiser la définition des codes recherchables et celle des correspondances exactes entre les deux méthodes.
+
+## 3.6. Produits désactivés et recherche par préfixe
+
+**Gravité : haute — mécanisme prouvé, occurrence métier non reproduite.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5194-5204 et 5784-5803.
+
+Les deux recherches imposent bien le statut actif de la famille.
+
+Une famille désactivée ne bénéficie donc pas accidentellement du nouveau classement.
+
+Le problème subsistant concerne le repli sur une correspondance partielle.
+
+Si le CIP `1234567` est désactivé et qu'une famille active porte `1234567D`, la douchette peut retourner cette dernière, puisque le filtre utilise toujours `LIKE '1234567%'` et conserve un seul résultat.
+
+Je n'ai pas trouvé dans cette base de couple direct parent désactivé/détail actif répondant aux conditions recherchées.
+
+Ce risque existe aussi lorsqu'un code est inconnu, incomplet ou tronqué.
+
+**Recommandation :** pour un ajout automatique par scan, exiger une correspondance exacte et unique. Une recherche partielle peut alimenter une liste de choix.
+
+---
+
+# 4. Kits et pagination de l'écran de vente
+
+## 4.1. Un kit peut passer devant un produit exact
+
+**Gravité : moyenne à haute — défaut de priorité prouvé.**
+
+**Fichiers :**
+
+- `src/main/java/rest/SalesRessource.java`, lignes 809-826.
+- `src/main/webapp/general/app/view/vente/VenteVNO.js`, lignes 85-88.
+- `src/main/webapp/general/app/controller/VenteCtr.js`, lignes 1879 et suivantes, 2393-2417.
+
+Le service classe correctement ses produits, puis `SalesRessource` ajoute jusqu'à cinq kits devant tous les produits lorsque :
+
+- `kits=true` ;
+- `start=0` ;
+- aucun dépôt n'est renseigné.
+
+Un kit dont le nom contient simplement le code recherché peut donc apparaître avant le produit portant exactement ce code.
+
+Le nouveau classement ne garantit pas la première position dans la réponse REST finale.
+
+Cela ne démontre pas qu'Entrée vend automatiquement le kit dans tous les cas. Le contrôleur distingue les listes ouvertes comportant un ou plusieurs résultats et la saisie traitée comme une douchette.
+
+La priorité de présentation incorrecte est certaine. L'ajout involontaire d'un kit dépend du comportement de sélection de l'écran.
+
+**Recommandation :** placer les produits et kits exacts avant les correspondances partielles, selon une règle commune et explicite.
+
+## 4.2. Le total et la pagination changent après la première page
+
+**Gravité : moyenne — défaut prouvé, préexistant.**
+
+**Fichier :** `SalesRessource.java`, lignes 815-826.
+
+Exemple avec 30 produits, 3 kits et `limit=15` :
+
+| Page | Nombre de lignes renvoyées | Total annoncé |
+|---|---:|---:|
+| Première, `start=0` | 18 | 33 |
+| Deuxième, `start=15` | 15 | 30 |
+
+La première page dépasse la limite demandée. Le total diminue ensuite, puisque les kits ne sont pris en compte que lorsque `start=0`.
+
+Cette incohérence est extérieure à `ordreRechercheProduits`.
+
+---
+
+# 5. Validité SQL, doublons et cohérence du total
+
+## 5.1. `DISTINCT`, `ORDER BY CASE` et `EXISTS`
+
+**Gravité : aucune anomalie constatée sur MariaDB.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5134-5157 et 5169-5189.
+
+J'ai exécuté des requêtes SQL équivalentes comportant simultanément :
+
+- `SELECT DISTINCT` sur les colonnes du `SearchDTO` ;
+- les jointures famille, grossiste, stock et zone ;
+- les prédicats de recherche ;
+- le `CASE WHEN` ;
+- le `EXISTS` corrélé ;
+- le classement par nom ;
+- la limitation des résultats.
+
+MariaDB 10.6.18 accepte cette construction.
+
+La sous-requête est correctement corrélée à la famille. Elle ne dépend pas uniquement de la ligne grossiste courante.
+
+Ce choix est pertinent lorsqu'un produit possède plusieurs grossistes. Toutes les lignes d'une même famille reçoivent le même rang, ce qui évite qu'une référence grossiste différente perturbe le classement du produit.
+
+**Réserve :** je n'ai pas capturé le SQL réellement généré par EclipseLink pendant cette contre-vérification. La compatibilité MariaDB est vérifiée directement. La génération EclipseLink reste étayée par le fonctionnement rapporté du test existant.
+
+## 5.2. Doublons et total
+
+**Gravité : aucune anomalie constatée sur le périmètre contrôlé.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5140-5157 et 5210-5225.
+
+La méthode `produitsCount` utilise `countDistinct(root)` et reprend les mêmes prédicats de recherche que la liste.
+
+La table de stock possède notamment un index unique `un_stock_emp` sur le couple famille/emplacement.
+
+Contrôle effectué avec le préfixe `5`, emplacement `1` :
+
+| Mesure | Résultat |
+|---|---:|
+| Lignes avant dédoublonnage | 384 |
+| Familles distinctes | 294 |
+| Lignes après projection `DISTINCT` | 294 |
+| Identifiants distincts après projection | 294 |
+
+Pour `5512805`, les deux familles attendues sont également présentes.
+
+Je n'ai constaté aucun doublon introduit par le nouveau classement.
+
+### Réserve sur la zone géographique
+
+La projection de la liste accède à `lgZONEGEOID.strLIBELLEE`, alors que le comptage ne suit pas cette relation.
+
+Une jointure implicite interne pourrait exclure une famille sans zone de la liste tout en la conservant dans le total.
+
+J'ai vérifié l'absence de zone manquante pour les familles actives disposant d'un stock à l'emplacement `1`.
+
+**Qualification : suspicion théorique, non reproduite sur cette base.**
+
+## 5.3. Ordre non déterministe pour les homonymes
+
+**Gravité : faible — défaut prouvé dans le code, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5185-5188.
+
+Le tri s'arrête après le rang et le nom.
+
+Deux familles ayant le même rang et le même nom peuvent être retournées dans un ordre variable, particulièrement avec une pagination.
+
+Ajouter un dernier critère stable :
+
+```java
+ordre.add(cb.asc(root.get(TFamille_.strNAME)));
+ordre.add(cb.asc(root.get(TFamille_.lgFAMILLEID)));
+```
+
+Cela stabilise également les tests qui comparent les résultats à un ordre SQL comprenant l'identifiant.
+
+---
+
+# 6. Performance
+
+**Gravité : faible sur la base examinée — surcoût mesuré.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5173-5185.
+
+## 6.1. Comparaison des plans d'exécution
+
+Base examinée : `laborex_v1_db`, MariaDB 10.6.18.
+
+| Élément | Ancien classement | Nouveau classement |
+|---|---|---|
+| Table temporaire | Oui | Oui |
+| Filesort | Oui | Oui |
+| Accès famille | `ref` | `ref` |
+| Accès stock | `eq_ref` | `eq_ref` |
+| Accès grossiste principal | `ref` | `ref` |
+| Sous-requête corrélée | Absente | `DEPENDENT SUBQUERY` |
+| Index de la sous-requête | — | `un_gros_ci` |
+| Lignes estimées par recherche secondaire | — | 1 |
+
+L'index `un_gros_ci` commence par les colonnes :
+
+```text
+lg_FAMILLE_ID
+str_CODE_ARTICLE
+lg_GROSSISTE_ID
+```
+
+Les deux premières correspondent précisément aux conditions de la sous-requête.
+
+MariaDB indique `Using where; Using index`.
+
+Il n'y a donc pas de balayage complet de la table grossiste pour chaque produit sur cette base.
+
+## 6.2. Mesure avec `ANALYZE FORMAT=JSON`
+
+Recherche du préfixe `5`, limite de 15 résultats.
+
+| Mesure | Ancien | Nouveau |
+|---|---:|---:|
+| Temps total observé | 114,15 ms | 124,49 ms |
+| Accès à la jointure stock | 11 678 | 11 678 |
+| Accès à la jointure grossiste principale | 11 678 | 11 678 |
+| Exécutions internes observées de la sous-requête | 0 | 294 |
+| Temps attribué au bloc de sous-requête | — | 1,08 ms |
+
+Le nouveau plan effectue bien des recherches corrélées sur les familles candidates, avant la limitation finale à 15 résultats.
+
+L'écart total observé est d'environ 10 ms lors de cette comparaison. Une mesure isolée ne permet pas d'attribuer tout cet écart au changement ni d'en faire une moyenne représentative.
+
+La partie la plus coûteuse reste la recherche initiale combinant plusieurs `OR`, jointures et recherches par préfixe.
+
+**Conclusion :** je conserverais la sous-requête corrélée dans l'immédiat. Son index est adapté. Je ne recommande pas une réécriture prématurée sur la seule base de ces mesures.
+
+Pour un catalogue nettement plus volumineux, une campagne de mesures répétées sur des noms fréquents, des préfixes courts et des codes exacts reste souhaitable.
+
+---
+
+# 7. Autres chemins de sélection de produit
+
+## 7.1. Vente en dépôt
+
+**Gravité : haute — défaut prouvé dans le code.**
+
+**Fichiers :**
+
+- `SalesServiceImpl.java`, lignes 5118-5127.
+- `SalesRessource.java`, lignes 799-809 et 1282-1288.
+- `VenteEnDepotCtr.js`, lignes 1393-1420 et 1847.
+
+La recherche de liste transmet le dépôt et appelle `emplacementDeConsultation(params.getDepotVenteId())`.
+
+La douchette appelle :
+
+```javascript
+url: '../api/v1/vente/findone/' + encodeURIComponent(field.getValue())
+```
+
+Le serveur utilise ensuite l'emplacement de l'utilisateur connecté.
+
+Le dépôt sélectionné n'est pas transmis.
+
+Le contrôleur peut alors appeler directement :
+
+```javascript
+me.addProduitFromScan(record, 1);
+```
+
+La douchette peut donc présenter une disponibilité issue du mauvais emplacement et sélectionner une famille qui ne serait pas proposée dans la liste du dépôt.
+
+Je n'ai pas vérifié l'existence d'une validation supplémentaire lors de l'enregistrement final de cette vente. Le décalage au moment de la recherche est certain.
+
+**Recommandation :** transmettre le dépôt à `findone` et appliquer la même résolution d'emplacement que dans `produits`.
+
+## 7.2. Devis
+
+**Gravité : haute pour les collisions déjà décrites.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/devis/DoDevis.js`, ligne 62.
+- `src/main/webapp/general/app/controller/DevisCtr.js`, ligne 1242.
+
+Le devis utilise `vente/search` et `vente/findone`.
+
+Il bénéficie donc du nouveau classement, mais conserve les risques de collision et de sélection sur préfixe.
+
+Je n'ai pas identifié ici de second classement alphabétique indépendant.
+
+## 7.3. Dépôt classique
+
+**Fichier :** `src/main/webapp/general/app/controller/DepotCtr.js`, lignes 470, 553 et 821.
+
+La recherche par douchette passe également par `vente/findone`.
+
+Les appels `vente/search/{lgFAMILLEID}` retrouvés ensuite concernent un produit déjà identifié.
+
+Le classement corrigé s'applique à la douchette avec les mêmes réserves.
+
+## 7.4. Ajustement rayon et réserve
+
+**Gravité : moyenne — différence de traitement prouvée.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/produits/Ajuster.js`, lignes 68-75.
+- `src/main/webapp/general/app/controller/AjustementCtr.js`, ligne 251.
+- `src/main/java/rest/service/impl/ReserveServiceImpl.java`, lignes 86-124 et 2173-2178.
+
+L'ajustement rayon utilise `vente/search`.
+
+L'ajustement réserve utilise `reserve/recherche-produits`, qui appelle `listArticles`.
+
+Cette méthode effectue une recherche contenant le texte sur les champs nom, description et CIP, puis applique :
+
+```sql
+ORDER BY f.str_DESCRIPTION ASC
+```
+
+Aucune priorité au CIP exact n'est appliquée.
+
+La douchette d'ajustement retrouvée dans le contrôleur appelle pour sa part `vente/findone`.
+
+Le risque de différence entre liste réserve et douchette subsiste. Je n'ai pas démontré un ajustement effectif du mauvais produit à l'écran.
+
+## 7.5. Retour carnet
+
+**Gravité : moyenne à haute — défauts prouvés dans le code.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/Dashboard/DoRetourCarnet.js`, ligne 111.
+- `src/main/webapp/general/app/controller/DoRetourCarnetCtr.js`, ligne 207.
+- `src/main/java/rest/CarnetDepotRessource.java`, lignes 151-156.
+- `src/main/java/rest/service/impl/CarnetDepotServiceImpl.java`, lignes 583-606 et 619-642.
+
+Le retour carnet suit un chemin indépendant.
+
+La liste recherche les produits actifs par préfixe de CIP ou de nom. La requête observée ne comporte ni priorité exacte ni `ORDER BY`.
+
+L'ordre n'est donc pas garanti.
+
+J'ai également relevé une incohérence dans la ressource :
+
+```java
+@Path("produits-one/{produitId}/{tiersPayantId}")
+```
+
+Les arguments correspondants sont annotés `@QueryParam`, alors que le contrôleur les fournit dans le chemin de l'URL.
+
+Cela mérite une correction indépendante avec `@PathParam`, et une vérification des dates attendues.
+
+Je n'ai pas exécuté ce parcours à l'écran.
+
+## 7.6. GS1
+
+**Gravité : haute — suspicion étayée par le chemin d'exécution.**
+
+**Fichiers :**
+
+- `SalesRessource.java`, lignes 1231-1237 et 1254-1259.
+- `src/main/java/rest/service/impl/LectureGs1Service.java`, lignes 67-80.
+- `VenteCtr.js`, lignes 2364-2378 et 11651 et suivantes.
+
+Le traitement GS1 utilise la méthode corrigée `findOneproduit`.
+
+Cependant, le serveur essaie successivement plusieurs clés et s'arrête au premier résultat positif.
+
+Exemple possible :
+
+1. Le CIP extrait de l'étiquette ne correspond exactement à aucune famille active.
+2. Une famille possède un CIP commençant par cette valeur.
+3. `findOneproduit` retourne cette famille.
+4. Le traitement s'arrête avant de rechercher l'EAN exact de l'étiquette.
+
+Le même risque existe lors des tentatives de découpage d'un GS1 dont le séparateur a été perdu.
+
+**Recommandation :** rechercher les correspondances exactes de toutes les clés GS1 avant toute décision. Si elles désignent plusieurs produits, bloquer l'ajout automatique.
+
+## 7.7. Collage
+
+**Gravité : aucune régression spécifique établie.**
+
+**Fichier :** `VenteCtr.js`, lignes 1489-1505 et 2388-2456.
+
+L'événement `input` relance la même recherche différée que la frappe.
+
+Le collage bénéficie donc du nouveau classement de la liste.
+
+Si Entrée intervient avant l'ouverture de la liste, le traitement peut emprunter la voie douchette. Il hérite alors des mêmes risques liés aux correspondances partielles et multiples.
+
+Je n'ai pas trouvé de troisième moteur de classement propre au collage.
+
+---
+
+# 8. Contre-vérification du test E2E
+
+**Fichier principal :** `src/test/e2e/vente/test-recherche-code-exact-1712.js`.
+
+## 8.1. Le test passe-t-il par le vrai écran ?
+
+**Oui, pour la partie saisie et ajout.**
+
+**Fichiers :**
+
+- `test-recherche-code-exact-1712.js`, lignes 42-45 et 79-91.
+- `src/test/e2e/ligne-comptant/commun.js`, lignes 108-125.
+
+La fonction `taperArticle` :
+
+1. Clique sur le véritable champ produit.
+2. Sélectionne le texte existant.
+3. Tape chaque caractère avec un délai de 15 ms.
+4. Attend une réponse HTTP d'ajout de vente.
+5. Presse Entrée.
+6. Attend le traitement de l'écran.
+
+Le test vérifie ensuite les CIP affichés dans la grille ExtJS et les identifiants réellement enregistrés dans `t_preenregistrement_detail`.
+
+C'est une bonne preuve de l'identité et de la quantité du produit ajouté.
+
+### Limite importante
+
+La frappe étant rapide et Entrée immédiate, le parcours emprunte vraisemblablement la voie `findone` avant l'ouverture de la liste différée.
+
+Les contrôles de `vente/search` sont effectués séparément par `fetch`.
+
+Le test couvre donc bien les deux API et un vrai ajout à l'écran. Il ne prouve pas que la sélection dans une liste ouverte contenant plusieurs résultats suit exactement le comportement supposé.
+
+Il faudrait ajouter un parcours qui attend explicitement l'ouverture de la liste et vérifie la sélection affichée avant Entrée.
+
+## 8.2. Les contrôles boîte/détail prouvent-ils le défaut ?
+
+**Oui, dans leur périmètre.**
+
+**Lignes 18-28, 49-53 et 79-91.**
+
+Points positifs :
+
+- Recherche d'un véritable couple parent/détail.
+- Vérification que le nom du détail se trie avant celui de la boîte.
+- Présence des stocks et des références grossistes.
+- Vérification des identifiants en base.
+- Vérification des CIP dans la grille.
+- Vérification des quantités et du nombre final de lignes.
+
+Ce test est pertinent pour empêcher le retour du défaut initial.
+
+Il gagnerait à contrôler aussi le prix unitaire enregistré. Le cas réel examiné implique un écart entre 9 000 et 100.
+
+## 8.3. Le test des 40 codes peut réussir avec le mauvais médicament
+
+**Gravité : haute — défaut prouvé.**
+
+**Lignes 63-77.**
+
+Le test tire 40 CIP, puis accepte la réponse si le produit retourné possède le texte recherché dans l'un des champs suivants :
+
+- CIP ;
+- EAN ;
+- EAN fabricant ;
+- code grossiste.
+
+Cela accepte précisément le problème ALDACTONE démontré précédemment.
+
+Pour `3260799`, l'article `3272503` peut satisfaire le contrôle par sa référence grossiste alors que son dosage est différent.
+
+Le test vérifie donc l'existence d'une correspondance exacte sur le résultat. Il ne garantit pas l'identité du produit initialement choisi pour constituer l'échantillon.
+
+### Correction recommandée
+
+Conserver l'identifiant de la famille lors de la constitution de l'échantillon, puis vérifier :
+
+```javascript
+r.data.lgFAMILLEID === familleAttendue
+```
+
+Pour les cas ambigus, créer un contrôle distinct exigeant l'absence d'ajout automatique.
+
+Ajouter explicitement `3260799` et `3000000326411` aux cas de non-régression lorsque ces collisions existent dans la base utilisée.
+
+## 8.4. Le contrôle du préfixe est incomplet
+
+**Gravité : moyenne — défaut prouvé.**
+
+**Lignes 55-61.**
+
+Le test considère qu'une recherche partielle comporte un code exact uniquement lorsqu'un CIP est égal au texte recherché.
+
+Or le classement reconnaît également les EAN, codes fabricants, PSCODE et références grossistes.
+
+Deux conséquences :
+
+- Le test peut échouer alors que le serveur a légitimement remonté une correspondance exacte sur un autre champ.
+- Il peut renoncer à vérifier l'ordre dès qu'un CIP exact existe, sans contrôler sa position.
+
+Par ailleurs, la requête de référence utilise `ORDER BY str_NAME, lg_FAMILLE_ID`, alors que le service ne départage pas les noms identiques par l'identifiant.
+
+Il faudrait reproduire la règle complète dans la vérification et inclure le dernier critère de stabilité dans le service.
+
+## 8.5. La sélection du couple de test ne garantit pas l'absence de collision
+
+**Gravité : moyenne — défaut de couverture prouvé.**
+
+**Lignes 18-28.**
+
+La requête vérifie que les deux CIP sont uniques dans `t_famille`.
+
+Elle ne vérifie pas que ces CIP sont absents des autres familles comme :
+
+- EAN ;
+- EAN fabricant ;
+- PSCODE ;
+- code grossiste.
+
+Elle n'exclut pas non plus un kit correspondant à la recherche.
+
+Le test nominal boîte/détail devrait sélectionner un couple dépourvu d'ambiguïté, puis tester séparément les collisions.
+
+---
+
+# 9. Sécurité du nettoyage du test
+
+## 9.1. Restauration des stocks existants
+
+**Gravité : haute — défaut de sécurité prouvé dans le code.**
+
+**Fichier :** `test-recherche-code-exact-1712.js`, lignes 34-45 et 95-100.
+
+Le test prend deux produits existants et force leurs deux valeurs de stock à 50.
+
+Il remet ensuite les anciennes valeurs.
+
+Exemple :
+
+1. Stock initial de 10.
+2. Le test force le stock à 50.
+3. Une autre exécution réalise un mouvement sur ce produit.
+4. Le nettoyage remet systématiquement 10.
+
+Le mouvement concurrent peut être écrasé.
+
+La vérification finale de l'égalité avec l'état initial peut même déclarer le nettoyage réussi dans ce scénario.
+
+La méthode est acceptable uniquement dans un environnement de test isolé de toute activité concurrente sur ces références.
+
+## 9.2. Les premières modifications interviennent avant le `try/finally`
+
+**Gravité : haute — défaut prouvé.**
+
+**Fichiers :**
+
+- `test-recherche-code-exact-1712.js`, lignes 34-45.
+- `src/test/e2e/audits/commun.js`, ligne 425.
+
+Les opérations suivantes précèdent le `try` :
+
+- mémorisation et modification des stocks ;
+- ouverture de caisse ;
+- connexion et ouverture de l'écran de vente.
+
+Une exception pendant ces opérations peut éviter le passage dans le `finally`.
+
+Le gestionnaire de sortie commun vérifie plusieurs collections, mais pas `etat.restaurations`.
+
+Dans le cas où seules les restaurations de stock ont été enregistrées et où la caisse existait déjà, le nettoyage de secours peut donc être omis.
+
+**Recommandation :** démarrer le `try/finally` avant la première modification de stock et inclure `etat.restaurations.length` dans le déclenchement du nettoyage de secours.
+
+## 9.3. Le nettoyage commun dépasse les seules données créées par ce test
+
+**Gravité : haute — défaut prouvé dans le code.**
+
+**Fichier :** `src/test/e2e/audits/commun.js`, lignes 145-252.
+
+Point positif : les ventes sont sélectionnées à partir des identifiants suivis par l'exécution, puis des tables temporaires sont utilisées pour cibler leurs dépendances.
+
+Cependant, plusieurs suppressions sont plus larges.
+
+En particulier :
+
+- lignes 218-230 : nettoyage de données portant le préfixe partagé `ZZAUDIT` ;
+- lignes 232-238 : notifications et journaux de l'administrateur depuis le début du test, avec exclusions partielles des autres ventes ;
+- lignes 245-250 : erreurs de nettoyage affichées, sans nécessairement faire échouer le test.
+
+Les exclusions relatives aux autres ventes protègent certaines données concurrentes. Elles ne garantissent pas que chaque journal ou notification supprimé appartient à cette exécution.
+
+Le test vérifie ensuite seulement les stocks des deux produits. Il ne vérifie pas explicitement que sa vente et toutes ses dépendances ont effectivement disparu.
+
+**Réponse à la question sur le nettoyage : non, on ne peut pas garantir qu'il retire uniquement ce qu'il a créé.**
+
+---
+
+# 10. Corrections recommandées par priorité
+
+## P0 — Empêcher une sélection automatique dangereuse
+
+1. Séparer la recherche interactive par préfixe de la résolution automatique d'un code.
+2. Pour `findone`, rechercher les familles distinctes correspondant exactement aux codes reconnus.
+3. Si aucune famille exacte n'existe, ne pas ajouter automatiquement une famille trouvée par préfixe.
+4. Si plusieurs familles exactes existent, demander une sélection explicite.
+5. Appliquer la même protection aux clés GS1.
+6. Résoudre l'emplacement du dépôt avant de déterminer les familles éligibles.
+
+La distinction peut être réalisée simplement en récupérant jusqu'à deux **familles distinctes** correspondant exactement au code.
+
+| Nombre de familles exactes | Traitement recommandé |
+|---:|---|
+| 0 | Code introuvable ou proposition de recherche manuelle |
+| 1 | Ajout automatique possible |
+| 2 ou plus | Choix obligatoire |
+
+Plusieurs références grossistes appartenant à la même famille doivent compter comme une seule famille.
+
+## P1 — Harmoniser les recherches
+
+- Ajouter le PSCODE au filtre de la liste.
+- Ajouter l'EAN fabricant au filtre de la douchette.
+- Définir explicitement le traitement des références grossistes désactivées.
+- Stabiliser le classement avec l'identifiant famille.
+- Corriger la priorité et la pagination des kits.
+- Étendre cette vérification aux recherches indépendantes de réserve et de retour carnet.
+
+## P1 — Renforcer les tests
+
+| Cas | Résultat attendu |
+|---|---|
+| `5512805` | Boîte `5512805` |
+| `5512805D` | Détail `5512805D` |
+| `3260799` avec collision grossiste | Aucun ajout silencieux du 50 mg |
+| `3000000326411` avec collision EAN | Résolution explicite de l'ambiguïté |
+| `08767618` | Même famille pour la liste et la douchette |
+| PSCODE en minuscules | Même recherche que le PSCODE en majuscules |
+| CIP désactivé avec détail actif | Aucun remplacement automatique par le détail |
+| Code tronqué | Aucun ajout automatique sur préfixe |
+| Kit contenant le CIP dans son nom | Produit exact accessible en priorité |
+| Vente en dépôt | Recherche sur l'emplacement du dépôt |
+| GS1 comportant plusieurs clés | Correspondance exacte vérifiée avant ajout |
+| Deux familles de même nom | Pagination stable |
+| Échec de connexion après préparation | Stocks restaurés |
+
+## P1 — Sécuriser le nettoyage
+
+- Placer toute la préparation modifiant la base dans le `try/finally`.
+- Utiliser des produits de test isolés ou garantir l'exclusivité d'utilisation des références modifiées.
+- Rattacher les suppressions à un identifiant unique d'exécution.
+- Faire échouer le test si une restauration ou un nettoyage obligatoire échoue.
+- Vérifier explicitement la disparition de la vente créée.
+
+---
+
+# 11. Conclusion
+
+Le changement `7a9b7e424..b401c35d5` constitue une amélioration réelle. Le défaut boîte/détail est corrigé, le SQL équivalent fonctionne sous MariaDB, le dédoublonnage est cohérent sur les données contrôlées et le surcoût de la sous-requête reste raisonnable.
+
+**Je ne considérerais toutefois pas encore comme satisfaite l'exigence « ne pas choisir celui qu'il ne faut pas ».**
+
+Le cas le plus important est reproductible dans la base examinée :
+
+> Le CIP `3260799` appartient à ALDACTONE 75MG. La recherche automatique peut retourner ALDACTONE 50MG, CIP `3272503`, parce qu'une référence grossiste reprend ce même numéro.
+
+Le nouveau test des 40 codes peut accepter cette réponse.
+
+Je conserverais donc la correction actuelle du classement, avec une protection supplémentaire avant tout ajout automatique exigeant une correspondance exacte et unique sur une famille éligible. C'est la modification prioritaire pour sécuriser réellement la vente.
+tokens used
+51 351
+# Contre-vérification du classement des produits par code exact — 17/12/2026
+
+**Avis : correction validée pour le défaut boîte/détail, avec réserves importantes avant de considérer la sélection automatique comme sûre.**
+
+Le changement corrige effectivement le cas `5512805` / `5512805D`. En revanche, j'ai trouvé dans `laborex_v1_db` des collisions réelles où la douchette peut encore sélectionner un autre médicament, y compris un dosage différent.
+
+## 1. Périmètre et méthode
+
+- Comparaison des commits `7a9b7e424..b401c35d5`.
+- Vérification du code au commit `b401c35d5`.
+- Lecture des contrôleurs ExtJS, des ressources REST, des services Java et des outils de nettoyage des tests.
+- Interrogation en lecture seule de `laborex_v1_db`, MariaDB 10.6.18, catalogue de 22 596 familles.
+- Comparaison des requêtes SQL équivalentes avant et après correction avec `EXPLAIN` et `ANALYZE FORMAT=JSON`.
+
+Aucun fichier modifié, aucun commit, aucune écriture en base. Je n'ai pas exécuté le test E2E, puisqu'il modifie les stocks et crée une vente.
+
+## 2. Synthèse des constats
+
+| Gravité | Constat | Qualification |
+|---|---|---|
+| Critique | Un code grossiste peut l'emporter sur le CIP exact d'un autre médicament | Défaut prouvé, préexistant |
+| Critique | Un EAN peut l'emporter sur le CIP exact d'un autre produit | Défaut prouvé, préexistant |
+| Haute | Le code EAN fabricant fonctionne dans la liste mais peut échouer à la douchette | Défaut prouvé |
+| Haute | La douchette de vente en dépôt recherche dans l'emplacement de l'opérateur | Défaut prouvé |
+| Haute | Un scan sans correspondance exacte peut encore ajouter un produit trouvé par préfixe | Défaut prouvé dans le code |
+| Haute | Le nettoyage du test peut toucher des données étrangères à son exécution | Défaut prouvé dans le code |
+| Moyenne | Les kits prennent priorité sur les produits exacts et perturbent le total paginé | Défaut prouvé |
+| Moyenne | Le PSCODE est classé mais absent du filtre de la liste | Défaut prouvé |
+| Moyenne | Le test des 40 codes accepte un autre produit que celui attendu | Défaut prouvé |
+| Moyenne | La recherche GS1 peut retenir un préfixe avant une autre clé exacte | Suspicion étayée |
+| Faible | L'ordre restant en cas d'égalité de nom n'est pas déterministe | Défaut prouvé dans le code |
+| Faible | Surcoût de la sous-requête grossiste | Mesuré, acceptable sur cette base |
+
+---
+
+# 3. Classement et risque de choisir le mauvais produit
+
+## 3.1. Le défaut boîte/détail est effectivement corrigé
+
+**Gravité : haute — correction prouvée sur la base.**
+
+**Fichier :** `src/main/java/rest/service/impl/SalesServiceImpl.java`, lignes 5140-5145, 5164-5189 et 5783-5803.
+
+Le nouveau classement attribue le rang 0 à toute famille présentant une correspondance exacte sur l'un des codes reconnus, puis le rang 1 aux autres. Le nom départage ensuite les résultats.
+
+J'ai reproduit la recherche sur les données réelles.
+
+| CIP | Désignation | Prix | Stock disponible |
+|---|---|---:|---:|
+| 5512805 | TROCART G18 P/100 ROSE | 9 000 | 1 |
+| 5512805D | TROCART G18 P/100  ROSE DET | 100 | 63 |
+
+Résultat des requêtes SQL équivalentes pour `5512805` :
+
+| Classement | Premier produit |
+|---|---|
+| Ancien | `5512805D` — détail |
+| Nouveau | `5512805` — boîte |
+
+La requête équivalente à `findone`, limitée à un résultat, retourne également la boîte avec le nouveau classement.
+
+**Conclusion : la correction répond bien au défaut signalé.**
+
+## 3.2. Collision entre CIP et code grossiste
+
+**Gravité : critique — défaut prouvé sur la base, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5173-5187 et 5798-5803.
+
+La méthode donne exactement la même priorité au CIP, à l'EAN, au code fabricant, au PSCODE et au code grossiste.
+
+Lorsqu'un CIP est aussi le code grossiste d'un autre produit, le nom décide toujours.
+
+Sur les familles actives disposant d'un stock à l'emplacement `1`, d'une zone et d'un grossiste, j'ai trouvé **24 CIP distincts correspondant au code grossiste d'une autre famille**.
+
+### Cas particulièrement dangereux
+
+Recherche de `3260799`.
+
+| Produit | CIP | Correspondance |
+|---|---|---|
+| ALDACTONE 75MG CPR B/20 | **3260799** | CIP exact |
+| ALDACTONE 50MG CPR B/20 | 3272503 | Code grossiste exact `3260799` |
+
+Résultat vérifié :
+
+| Recherche | Produit retourné en premier |
+|---|---|
+| Ancien classement | ALDACTONE 50MG |
+| Nouveau classement | ALDACTONE 50MG |
+| Nouveau `findone`, SQL équivalent | ALDACTONE 50MG |
+
+Les références grossistes concernées sont actives.
+
+**Une personne saisissant le CIP d'ALDACTONE 75 mg peut donc obtenir ALDACTONE 50 mg.**
+
+Autres collisions relevées :
+
+| CIP saisi | Produit portant ce CIP | Autre produit prioritaire par son code grossiste |
+|---|---|---|
+| 8317328 | SUPERWHITE KIDS SMILY BROSS DENT ENF B/1 | NIVEA LAIT HYDR RAFFERM Q10 F/250ML |
+| 8489986 | VEGANAC PLUS 100MG/500MG CPR B/20 | NECTRAM 1G PDRE SOL INJ IM/IV+ SOLV F/1 |
+
+Le nouveau classement ne crée pas ces collisions. Il laisse cependant subsister un risque majeur que le commentaire « jamais écarté au profit d'un autre » pourrait faire croire résolu.
+
+### Recommandation
+
+Une correspondance exacte sur plusieurs familles distinctes doit empêcher l'ajout silencieux.
+
+Pour la liste, on peut afficher en premier le CIP exact, puis les autres correspondances exactes selon une priorité métier définie.
+
+Pour la douchette, si plusieurs familles portent exactement le code reconnu, la solution la plus sûre est de demander un choix explicite, avec affichage du CIP, de la désignation, du dosage et du conditionnement.
+
+## 3.3. Collision entre EAN et CIP
+
+**Gravité : critique — défaut prouvé sur la base, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5178-5187.
+
+J'ai trouvé **5 CIP distincts correspondant à l'EAN d'une autre famille** dans le même périmètre.
+
+Exemple vérifié avec `3000000326411` :
+
+| Produit | CIP | Correspondance |
+|---|---|---|
+| VCALMAC H 160 MG CPR B/30 | 3000000326411 | CIP exact |
+| VALMAC 160MG CPR B/30 | 8068687 | EAN exact |
+
+L'ancien et le nouveau classement placent `8068687` en premier. La requête équivalente à la douchette le retourne également.
+
+Le problème est particulièrement délicat puisqu'un utilisateur peut légitimement vouloir rechercher par CIP ou scanner un EAN.
+
+Une priorité systématique du CIP sur l'EAN ne suffit donc pas à garantir le bon choix pour tous les usages.
+
+## 3.4. Le nouveau classement peut-il dégrader un résultat auparavant correct ?
+
+**Gravité : haute — suspicion, aucun cas concret de régression établi sur cette base.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5171-5187.
+
+Il faut distinguer trois situations :
+
+- Si une seule famille correspond exactement, la correction améliore normalement le résultat.
+- Si aucune famille ne correspond exactement, le classement alphabétique reste inchangé.
+- Si plusieurs familles correspondent exactement, leur ordre relatif reste alphabétique.
+
+Dans les collisions CIP/grossiste et CIP/EAN reproduites ci-dessus, le résultat incorrect existait déjà.
+
+Il existe néanmoins un scénario de régression possible : un utilisateur tape un préfixe pour retrouver un produit habituellement premier par son nom, mais ce préfixe est aussi une référence grossiste exacte d'un autre produit. Ce dernier passe désormais devant.
+
+Le risque est renforcé par l'absence de filtre sur le statut de la référence grossiste dans la sous-requête `EXISTS`.
+
+Je n'ai pas établi de cas réel où ce changement précis dégrade une sélection auparavant correcte. Les collisions démontrées constituent déjà un problème indépendant suffisamment important pour justifier une protection.
+
+## 3.5. PSCODE et EAN fabricant : recherche et classement incohérents
+
+**Gravité : haute — défaut prouvé.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5178-5184, 5197-5204 et 5785-5790.
+
+Les champs utilisés par les trois traitements diffèrent.
+
+| Champ | Liste `search` | Douchette `findone` | Classement exact |
+|---|:---:|:---:|:---:|
+| CIP | Oui | Oui | Oui |
+| EAN13 | Oui | Oui | Oui |
+| Code EAN fabricant | Oui | **Non** | Oui |
+| Code grossiste | Oui | Oui | Oui |
+| PSCODE | **Non** | Oui | Oui |
+| Nom | Oui | Non | Non |
+| Identifiant famille | Oui | Non | Non |
+
+### EAN fabricant
+
+J'ai vérifié sur la base le code fabricant `08767618`.
+
+| Recherche | Résultat |
+|---|---|
+| Liste, SQL équivalent | LARIDOX 525 MG CPR B/3, CIP `2297978` |
+| Douchette, SQL équivalent | Aucun résultat |
+
+Le classement ne peut pas récupérer une famille que le `WHERE` a déjà exclue.
+
+### PSCODE
+
+La conversion en majuscules avec `Locale.ROOT` est cohérente entre le classement et le filtre de `findone`.
+
+En revanche, la recherche `vente/search` ne contient aucun prédicat sur `strPSCODE`.
+
+Aucune famille de cette base ne possède actuellement un PSCODE non vide. Le défaut est certain à la lecture du code, mais sa manifestation n'a pas pu être reproduite sur ces données.
+
+**Recommandation :** mutualiser la définition des codes recherchables et celle des correspondances exactes entre les deux méthodes.
+
+## 3.6. Produits désactivés et recherche par préfixe
+
+**Gravité : haute — mécanisme prouvé, occurrence métier non reproduite.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5194-5204 et 5784-5803.
+
+Les deux recherches imposent bien le statut actif de la famille.
+
+Une famille désactivée ne bénéficie donc pas accidentellement du nouveau classement.
+
+Le problème subsistant concerne le repli sur une correspondance partielle.
+
+Si le CIP `1234567` est désactivé et qu'une famille active porte `1234567D`, la douchette peut retourner cette dernière, puisque le filtre utilise toujours `LIKE '1234567%'` et conserve un seul résultat.
+
+Je n'ai pas trouvé dans cette base de couple direct parent désactivé/détail actif répondant aux conditions recherchées.
+
+Ce risque existe aussi lorsqu'un code est inconnu, incomplet ou tronqué.
+
+**Recommandation :** pour un ajout automatique par scan, exiger une correspondance exacte et unique. Une recherche partielle peut alimenter une liste de choix.
+
+---
+
+# 4. Kits et pagination de l'écran de vente
+
+## 4.1. Un kit peut passer devant un produit exact
+
+**Gravité : moyenne à haute — défaut de priorité prouvé.**
+
+**Fichiers :**
+
+- `src/main/java/rest/SalesRessource.java`, lignes 809-826.
+- `src/main/webapp/general/app/view/vente/VenteVNO.js`, lignes 85-88.
+- `src/main/webapp/general/app/controller/VenteCtr.js`, lignes 1879 et suivantes, 2393-2417.
+
+Le service classe correctement ses produits, puis `SalesRessource` ajoute jusqu'à cinq kits devant tous les produits lorsque :
+
+- `kits=true` ;
+- `start=0` ;
+- aucun dépôt n'est renseigné.
+
+Un kit dont le nom contient simplement le code recherché peut donc apparaître avant le produit portant exactement ce code.
+
+Le nouveau classement ne garantit pas la première position dans la réponse REST finale.
+
+Cela ne démontre pas qu'Entrée vend automatiquement le kit dans tous les cas. Le contrôleur distingue les listes ouvertes comportant un ou plusieurs résultats et la saisie traitée comme une douchette.
+
+La priorité de présentation incorrecte est certaine. L'ajout involontaire d'un kit dépend du comportement de sélection de l'écran.
+
+**Recommandation :** placer les produits et kits exacts avant les correspondances partielles, selon une règle commune et explicite.
+
+## 4.2. Le total et la pagination changent après la première page
+
+**Gravité : moyenne — défaut prouvé, préexistant.**
+
+**Fichier :** `SalesRessource.java`, lignes 815-826.
+
+Exemple avec 30 produits, 3 kits et `limit=15` :
+
+| Page | Nombre de lignes renvoyées | Total annoncé |
+|---|---:|---:|
+| Première, `start=0` | 18 | 33 |
+| Deuxième, `start=15` | 15 | 30 |
+
+La première page dépasse la limite demandée. Le total diminue ensuite, puisque les kits ne sont pris en compte que lorsque `start=0`.
+
+Cette incohérence est extérieure à `ordreRechercheProduits`.
+
+---
+
+# 5. Validité SQL, doublons et cohérence du total
+
+## 5.1. `DISTINCT`, `ORDER BY CASE` et `EXISTS`
+
+**Gravité : aucune anomalie constatée sur MariaDB.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5134-5157 et 5169-5189.
+
+J'ai exécuté des requêtes SQL équivalentes comportant simultanément :
+
+- `SELECT DISTINCT` sur les colonnes du `SearchDTO` ;
+- les jointures famille, grossiste, stock et zone ;
+- les prédicats de recherche ;
+- le `CASE WHEN` ;
+- le `EXISTS` corrélé ;
+- le classement par nom ;
+- la limitation des résultats.
+
+MariaDB 10.6.18 accepte cette construction.
+
+La sous-requête est correctement corrélée à la famille. Elle ne dépend pas uniquement de la ligne grossiste courante.
+
+Ce choix est pertinent lorsqu'un produit possède plusieurs grossistes. Toutes les lignes d'une même famille reçoivent le même rang, ce qui évite qu'une référence grossiste différente perturbe le classement du produit.
+
+**Réserve :** je n'ai pas capturé le SQL réellement généré par EclipseLink pendant cette contre-vérification. La compatibilité MariaDB est vérifiée directement. La génération EclipseLink reste étayée par le fonctionnement rapporté du test existant.
+
+## 5.2. Doublons et total
+
+**Gravité : aucune anomalie constatée sur le périmètre contrôlé.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5140-5157 et 5210-5225.
+
+La méthode `produitsCount` utilise `countDistinct(root)` et reprend les mêmes prédicats de recherche que la liste.
+
+La table de stock possède notamment un index unique `un_stock_emp` sur le couple famille/emplacement.
+
+Contrôle effectué avec le préfixe `5`, emplacement `1` :
+
+| Mesure | Résultat |
+|---|---:|
+| Lignes avant dédoublonnage | 384 |
+| Familles distinctes | 294 |
+| Lignes après projection `DISTINCT` | 294 |
+| Identifiants distincts après projection | 294 |
+
+Pour `5512805`, les deux familles attendues sont également présentes.
+
+Je n'ai constaté aucun doublon introduit par le nouveau classement.
+
+### Réserve sur la zone géographique
+
+La projection de la liste accède à `lgZONEGEOID.strLIBELLEE`, alors que le comptage ne suit pas cette relation.
+
+Une jointure implicite interne pourrait exclure une famille sans zone de la liste tout en la conservant dans le total.
+
+J'ai vérifié l'absence de zone manquante pour les familles actives disposant d'un stock à l'emplacement `1`.
+
+**Qualification : suspicion théorique, non reproduite sur cette base.**
+
+## 5.3. Ordre non déterministe pour les homonymes
+
+**Gravité : faible — défaut prouvé dans le code, préexistant.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5185-5188.
+
+Le tri s'arrête après le rang et le nom.
+
+Deux familles ayant le même rang et le même nom peuvent être retournées dans un ordre variable, particulièrement avec une pagination.
+
+Ajouter un dernier critère stable :
+
+```java
+ordre.add(cb.asc(root.get(TFamille_.strNAME)));
+ordre.add(cb.asc(root.get(TFamille_.lgFAMILLEID)));
+```
+
+Cela stabilise également les tests qui comparent les résultats à un ordre SQL comprenant l'identifiant.
+
+---
+
+# 6. Performance
+
+**Gravité : faible sur la base examinée — surcoût mesuré.**
+
+**Fichier :** `SalesServiceImpl.java`, lignes 5173-5185.
+
+## 6.1. Comparaison des plans d'exécution
+
+Base examinée : `laborex_v1_db`, MariaDB 10.6.18.
+
+| Élément | Ancien classement | Nouveau classement |
+|---|---|---|
+| Table temporaire | Oui | Oui |
+| Filesort | Oui | Oui |
+| Accès famille | `ref` | `ref` |
+| Accès stock | `eq_ref` | `eq_ref` |
+| Accès grossiste principal | `ref` | `ref` |
+| Sous-requête corrélée | Absente | `DEPENDENT SUBQUERY` |
+| Index de la sous-requête | — | `un_gros_ci` |
+| Lignes estimées par recherche secondaire | — | 1 |
+
+L'index `un_gros_ci` commence par les colonnes :
+
+```text
+lg_FAMILLE_ID
+str_CODE_ARTICLE
+lg_GROSSISTE_ID
+```
+
+Les deux premières correspondent précisément aux conditions de la sous-requête.
+
+MariaDB indique `Using where; Using index`.
+
+Il n'y a donc pas de balayage complet de la table grossiste pour chaque produit sur cette base.
+
+## 6.2. Mesure avec `ANALYZE FORMAT=JSON`
+
+Recherche du préfixe `5`, limite de 15 résultats.
+
+| Mesure | Ancien | Nouveau |
+|---|---:|---:|
+| Temps total observé | 114,15 ms | 124,49 ms |
+| Accès à la jointure stock | 11 678 | 11 678 |
+| Accès à la jointure grossiste principale | 11 678 | 11 678 |
+| Exécutions internes observées de la sous-requête | 0 | 294 |
+| Temps attribué au bloc de sous-requête | — | 1,08 ms |
+
+Le nouveau plan effectue bien des recherches corrélées sur les familles candidates, avant la limitation finale à 15 résultats.
+
+L'écart total observé est d'environ 10 ms lors de cette comparaison. Une mesure isolée ne permet pas d'attribuer tout cet écart au changement ni d'en faire une moyenne représentative.
+
+La partie la plus coûteuse reste la recherche initiale combinant plusieurs `OR`, jointures et recherches par préfixe.
+
+**Conclusion :** je conserverais la sous-requête corrélée dans l'immédiat. Son index est adapté. Je ne recommande pas une réécriture prématurée sur la seule base de ces mesures.
+
+Pour un catalogue nettement plus volumineux, une campagne de mesures répétées sur des noms fréquents, des préfixes courts et des codes exacts reste souhaitable.
+
+---
+
+# 7. Autres chemins de sélection de produit
+
+## 7.1. Vente en dépôt
+
+**Gravité : haute — défaut prouvé dans le code.**
+
+**Fichiers :**
+
+- `SalesServiceImpl.java`, lignes 5118-5127.
+- `SalesRessource.java`, lignes 799-809 et 1282-1288.
+- `VenteEnDepotCtr.js`, lignes 1393-1420 et 1847.
+
+La recherche de liste transmet le dépôt et appelle `emplacementDeConsultation(params.getDepotVenteId())`.
+
+La douchette appelle :
+
+```javascript
+url: '../api/v1/vente/findone/' + encodeURIComponent(field.getValue())
+```
+
+Le serveur utilise ensuite l'emplacement de l'utilisateur connecté.
+
+Le dépôt sélectionné n'est pas transmis.
+
+Le contrôleur peut alors appeler directement :
+
+```javascript
+me.addProduitFromScan(record, 1);
+```
+
+La douchette peut donc présenter une disponibilité issue du mauvais emplacement et sélectionner une famille qui ne serait pas proposée dans la liste du dépôt.
+
+Je n'ai pas vérifié l'existence d'une validation supplémentaire lors de l'enregistrement final de cette vente. Le décalage au moment de la recherche est certain.
+
+**Recommandation :** transmettre le dépôt à `findone` et appliquer la même résolution d'emplacement que dans `produits`.
+
+## 7.2. Devis
+
+**Gravité : haute pour les collisions déjà décrites.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/devis/DoDevis.js`, ligne 62.
+- `src/main/webapp/general/app/controller/DevisCtr.js`, ligne 1242.
+
+Le devis utilise `vente/search` et `vente/findone`.
+
+Il bénéficie donc du nouveau classement, mais conserve les risques de collision et de sélection sur préfixe.
+
+Je n'ai pas identifié ici de second classement alphabétique indépendant.
+
+## 7.3. Dépôt classique
+
+**Fichier :** `src/main/webapp/general/app/controller/DepotCtr.js`, lignes 470, 553 et 821.
+
+La recherche par douchette passe également par `vente/findone`.
+
+Les appels `vente/search/{lgFAMILLEID}` retrouvés ensuite concernent un produit déjà identifié.
+
+Le classement corrigé s'applique à la douchette avec les mêmes réserves.
+
+## 7.4. Ajustement rayon et réserve
+
+**Gravité : moyenne — différence de traitement prouvée.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/produits/Ajuster.js`, lignes 68-75.
+- `src/main/webapp/general/app/controller/AjustementCtr.js`, ligne 251.
+- `src/main/java/rest/service/impl/ReserveServiceImpl.java`, lignes 86-124 et 2173-2178.
+
+L'ajustement rayon utilise `vente/search`.
+
+L'ajustement réserve utilise `reserve/recherche-produits`, qui appelle `listArticles`.
+
+Cette méthode effectue une recherche contenant le texte sur les champs nom, description et CIP, puis applique :
+
+```sql
+ORDER BY f.str_DESCRIPTION ASC
+```
+
+Aucune priorité au CIP exact n'est appliquée.
+
+La douchette d'ajustement retrouvée dans le contrôleur appelle pour sa part `vente/findone`.
+
+Le risque de différence entre liste réserve et douchette subsiste. Je n'ai pas démontré un ajustement effectif du mauvais produit à l'écran.
+
+## 7.5. Retour carnet
+
+**Gravité : moyenne à haute — défauts prouvés dans le code.**
+
+**Fichiers :**
+
+- `src/main/webapp/general/app/view/Dashboard/DoRetourCarnet.js`, ligne 111.
+- `src/main/webapp/general/app/controller/DoRetourCarnetCtr.js`, ligne 207.
+- `src/main/java/rest/CarnetDepotRessource.java`, lignes 151-156.
+- `src/main/java/rest/service/impl/CarnetDepotServiceImpl.java`, lignes 583-606 et 619-642.
+
+Le retour carnet suit un chemin indépendant.
+
+La liste recherche les produits actifs par préfixe de CIP ou de nom. La requête observée ne comporte ni priorité exacte ni `ORDER BY`.
+
+L'ordre n'est donc pas garanti.
+
+J'ai également relevé une incohérence dans la ressource :
+
+```java
+@Path("produits-one/{produitId}/{tiersPayantId}")
+```
+
+Les arguments correspondants sont annotés `@QueryParam`, alors que le contrôleur les fournit dans le chemin de l'URL.
+
+Cela mérite une correction indépendante avec `@PathParam`, et une vérification des dates attendues.
+
+Je n'ai pas exécuté ce parcours à l'écran.
+
+## 7.6. GS1
+
+**Gravité : haute — suspicion étayée par le chemin d'exécution.**
+
+**Fichiers :**
+
+- `SalesRessource.java`, lignes 1231-1237 et 1254-1259.
+- `src/main/java/rest/service/impl/LectureGs1Service.java`, lignes 67-80.
+- `VenteCtr.js`, lignes 2364-2378 et 11651 et suivantes.
+
+Le traitement GS1 utilise la méthode corrigée `findOneproduit`.
+
+Cependant, le serveur essaie successivement plusieurs clés et s'arrête au premier résultat positif.
+
+Exemple possible :
+
+1. Le CIP extrait de l'étiquette ne correspond exactement à aucune famille active.
+2. Une famille possède un CIP commençant par cette valeur.
+3. `findOneproduit` retourne cette famille.
+4. Le traitement s'arrête avant de rechercher l'EAN exact de l'étiquette.
+
+Le même risque existe lors des tentatives de découpage d'un GS1 dont le séparateur a été perdu.
+
+**Recommandation :** rechercher les correspondances exactes de toutes les clés GS1 avant toute décision. Si elles désignent plusieurs produits, bloquer l'ajout automatique.
+
+## 7.7. Collage
+
+**Gravité : aucune régression spécifique établie.**
+
+**Fichier :** `VenteCtr.js`, lignes 1489-1505 et 2388-2456.
+
+L'événement `input` relance la même recherche différée que la frappe.
+
+Le collage bénéficie donc du nouveau classement de la liste.
+
+Si Entrée intervient avant l'ouverture de la liste, le traitement peut emprunter la voie douchette. Il hérite alors des mêmes risques liés aux correspondances partielles et multiples.
+
+Je n'ai pas trouvé de troisième moteur de classement propre au collage.
+
+---
+
+# 8. Contre-vérification du test E2E
+
+**Fichier principal :** `src/test/e2e/vente/test-recherche-code-exact-1712.js`.
+
+## 8.1. Le test passe-t-il par le vrai écran ?
+
+**Oui, pour la partie saisie et ajout.**
+
+**Fichiers :**
+
+- `test-recherche-code-exact-1712.js`, lignes 42-45 et 79-91.
+- `src/test/e2e/ligne-comptant/commun.js`, lignes 108-125.
+
+La fonction `taperArticle` :
+
+1. Clique sur le véritable champ produit.
+2. Sélectionne le texte existant.
+3. Tape chaque caractère avec un délai de 15 ms.
+4. Attend une réponse HTTP d'ajout de vente.
+5. Presse Entrée.
+6. Attend le traitement de l'écran.
+
+Le test vérifie ensuite les CIP affichés dans la grille ExtJS et les identifiants réellement enregistrés dans `t_preenregistrement_detail`.
+
+C'est une bonne preuve de l'identité et de la quantité du produit ajouté.
+
+### Limite importante
+
+La frappe étant rapide et Entrée immédiate, le parcours emprunte vraisemblablement la voie `findone` avant l'ouverture de la liste différée.
+
+Les contrôles de `vente/search` sont effectués séparément par `fetch`.
+
+Le test couvre donc bien les deux API et un vrai ajout à l'écran. Il ne prouve pas que la sélection dans une liste ouverte contenant plusieurs résultats suit exactement le comportement supposé.
+
+Il faudrait ajouter un parcours qui attend explicitement l'ouverture de la liste et vérifie la sélection affichée avant Entrée.
+
+## 8.2. Les contrôles boîte/détail prouvent-ils le défaut ?
+
+**Oui, dans leur périmètre.**
+
+**Lignes 18-28, 49-53 et 79-91.**
+
+Points positifs :
+
+- Recherche d'un véritable couple parent/détail.
+- Vérification que le nom du détail se trie avant celui de la boîte.
+- Présence des stocks et des références grossistes.
+- Vérification des identifiants en base.
+- Vérification des CIP dans la grille.
+- Vérification des quantités et du nombre final de lignes.
+
+Ce test est pertinent pour empêcher le retour du défaut initial.
+
+Il gagnerait à contrôler aussi le prix unitaire enregistré. Le cas réel examiné implique un écart entre 9 000 et 100.
+
+## 8.3. Le test des 40 codes peut réussir avec le mauvais médicament
+
+**Gravité : haute — défaut prouvé.**
+
+**Lignes 63-77.**
+
+Le test tire 40 CIP, puis accepte la réponse si le produit retourné possède le texte recherché dans l'un des champs suivants :
+
+- CIP ;
+- EAN ;
+- EAN fabricant ;
+- code grossiste.
+
+Cela accepte précisément le problème ALDACTONE démontré précédemment.
+
+Pour `3260799`, l'article `3272503` peut satisfaire le contrôle par sa référence grossiste alors que son dosage est différent.
+
+Le test vérifie donc l'existence d'une correspondance exacte sur le résultat. Il ne garantit pas l'identité du produit initialement choisi pour constituer l'échantillon.
+
+### Correction recommandée
+
+Conserver l'identifiant de la famille lors de la constitution de l'échantillon, puis vérifier :
+
+```javascript
+r.data.lgFAMILLEID === familleAttendue
+```
+
+Pour les cas ambigus, créer un contrôle distinct exigeant l'absence d'ajout automatique.
+
+Ajouter explicitement `3260799` et `3000000326411` aux cas de non-régression lorsque ces collisions existent dans la base utilisée.
+
+## 8.4. Le contrôle du préfixe est incomplet
+
+**Gravité : moyenne — défaut prouvé.**
+
+**Lignes 55-61.**
+
+Le test considère qu'une recherche partielle comporte un code exact uniquement lorsqu'un CIP est égal au texte recherché.
+
+Or le classement reconnaît également les EAN, codes fabricants, PSCODE et références grossistes.
+
+Deux conséquences :
+
+- Le test peut échouer alors que le serveur a légitimement remonté une correspondance exacte sur un autre champ.
+- Il peut renoncer à vérifier l'ordre dès qu'un CIP exact existe, sans contrôler sa position.
+
+Par ailleurs, la requête de référence utilise `ORDER BY str_NAME, lg_FAMILLE_ID`, alors que le service ne départage pas les noms identiques par l'identifiant.
+
+Il faudrait reproduire la règle complète dans la vérification et inclure le dernier critère de stabilité dans le service.
+
+## 8.5. La sélection du couple de test ne garantit pas l'absence de collision
+
+**Gravité : moyenne — défaut de couverture prouvé.**
+
+**Lignes 18-28.**
+
+La requête vérifie que les deux CIP sont uniques dans `t_famille`.
+
+Elle ne vérifie pas que ces CIP sont absents des autres familles comme :
+
+- EAN ;
+- EAN fabricant ;
+- PSCODE ;
+- code grossiste.
+
+Elle n'exclut pas non plus un kit correspondant à la recherche.
+
+Le test nominal boîte/détail devrait sélectionner un couple dépourvu d'ambiguïté, puis tester séparément les collisions.
+
+---
+
+# 9. Sécurité du nettoyage du test
+
+## 9.1. Restauration des stocks existants
+
+**Gravité : haute — défaut de sécurité prouvé dans le code.**
+
+**Fichier :** `test-recherche-code-exact-1712.js`, lignes 34-45 et 95-100.
+
+Le test prend deux produits existants et force leurs deux valeurs de stock à 50.
+
+Il remet ensuite les anciennes valeurs.
+
+Exemple :
+
+1. Stock initial de 10.
+2. Le test force le stock à 50.
+3. Une autre exécution réalise un mouvement sur ce produit.
+4. Le nettoyage remet systématiquement 10.
+
+Le mouvement concurrent peut être écrasé.
+
+La vérification finale de l'égalité avec l'état initial peut même déclarer le nettoyage réussi dans ce scénario.
+
+La méthode est acceptable uniquement dans un environnement de test isolé de toute activité concurrente sur ces références.
+
+## 9.2. Les premières modifications interviennent avant le `try/finally`
+
+**Gravité : haute — défaut prouvé.**
+
+**Fichiers :**
+
+- `test-recherche-code-exact-1712.js`, lignes 34-45.
+- `src/test/e2e/audits/commun.js`, ligne 425.
+
+Les opérations suivantes précèdent le `try` :
+
+- mémorisation et modification des stocks ;
+- ouverture de caisse ;
+- connexion et ouverture de l'écran de vente.
+
+Une exception pendant ces opérations peut éviter le passage dans le `finally`.
+
+Le gestionnaire de sortie commun vérifie plusieurs collections, mais pas `etat.restaurations`.
+
+Dans le cas où seules les restaurations de stock ont été enregistrées et où la caisse existait déjà, le nettoyage de secours peut donc être omis.
+
+**Recommandation :** démarrer le `try/finally` avant la première modification de stock et inclure `etat.restaurations.length` dans le déclenchement du nettoyage de secours.
+
+## 9.3. Le nettoyage commun dépasse les seules données créées par ce test
+
+**Gravité : haute — défaut prouvé dans le code.**
+
+**Fichier :** `src/test/e2e/audits/commun.js`, lignes 145-252.
+
+Point positif : les ventes sont sélectionnées à partir des identifiants suivis par l'exécution, puis des tables temporaires sont utilisées pour cibler leurs dépendances.
+
+Cependant, plusieurs suppressions sont plus larges.
+
+En particulier :
+
+- lignes 218-230 : nettoyage de données portant le préfixe partagé `ZZAUDIT` ;
+- lignes 232-238 : notifications et journaux de l'administrateur depuis le début du test, avec exclusions partielles des autres ventes ;
+- lignes 245-250 : erreurs de nettoyage affichées, sans nécessairement faire échouer le test.
+
+Les exclusions relatives aux autres ventes protègent certaines données concurrentes. Elles ne garantissent pas que chaque journal ou notification supprimé appartient à cette exécution.
+
+Le test vérifie ensuite seulement les stocks des deux produits. Il ne vérifie pas explicitement que sa vente et toutes ses dépendances ont effectivement disparu.
+
+**Réponse à la question sur le nettoyage : non, on ne peut pas garantir qu'il retire uniquement ce qu'il a créé.**
+
+---
+
+# 10. Corrections recommandées par priorité
+
+## P0 — Empêcher une sélection automatique dangereuse
+
+1. Séparer la recherche interactive par préfixe de la résolution automatique d'un code.
+2. Pour `findone`, rechercher les familles distinctes correspondant exactement aux codes reconnus.
+3. Si aucune famille exacte n'existe, ne pas ajouter automatiquement une famille trouvée par préfixe.
+4. Si plusieurs familles exactes existent, demander une sélection explicite.
+5. Appliquer la même protection aux clés GS1.
+6. Résoudre l'emplacement du dépôt avant de déterminer les familles éligibles.
+
+La distinction peut être réalisée simplement en récupérant jusqu'à deux **familles distinctes** correspondant exactement au code.
+
+| Nombre de familles exactes | Traitement recommandé |
+|---:|---|
+| 0 | Code introuvable ou proposition de recherche manuelle |
+| 1 | Ajout automatique possible |
+| 2 ou plus | Choix obligatoire |
+
+Plusieurs références grossistes appartenant à la même famille doivent compter comme une seule famille.
+
+## P1 — Harmoniser les recherches
+
+- Ajouter le PSCODE au filtre de la liste.
+- Ajouter l'EAN fabricant au filtre de la douchette.
+- Définir explicitement le traitement des références grossistes désactivées.
+- Stabiliser le classement avec l'identifiant famille.
+- Corriger la priorité et la pagination des kits.
+- Étendre cette vérification aux recherches indépendantes de réserve et de retour carnet.
+
+## P1 — Renforcer les tests
+
+| Cas | Résultat attendu |
+|---|---|
+| `5512805` | Boîte `5512805` |
+| `5512805D` | Détail `5512805D` |
+| `3260799` avec collision grossiste | Aucun ajout silencieux du 50 mg |
+| `3000000326411` avec collision EAN | Résolution explicite de l'ambiguïté |
+| `08767618` | Même famille pour la liste et la douchette |
+| PSCODE en minuscules | Même recherche que le PSCODE en majuscules |
+| CIP désactivé avec détail actif | Aucun remplacement automatique par le détail |
+| Code tronqué | Aucun ajout automatique sur préfixe |
+| Kit contenant le CIP dans son nom | Produit exact accessible en priorité |
+| Vente en dépôt | Recherche sur l'emplacement du dépôt |
+| GS1 comportant plusieurs clés | Correspondance exacte vérifiée avant ajout |
+| Deux familles de même nom | Pagination stable |
+| Échec de connexion après préparation | Stocks restaurés |
+
+## P1 — Sécuriser le nettoyage
+
+- Placer toute la préparation modifiant la base dans le `try/finally`.
+- Utiliser des produits de test isolés ou garantir l'exclusivité d'utilisation des références modifiées.
+- Rattacher les suppressions à un identifiant unique d'exécution.
+- Faire échouer le test si une restauration ou un nettoyage obligatoire échoue.
+- Vérifier explicitement la disparition de la vente créée.
+
+---
+
+# 11. Conclusion
+
+Le changement `7a9b7e424..b401c35d5` constitue une amélioration réelle. Le défaut boîte/détail est corrigé, le SQL équivalent fonctionne sous MariaDB, le dédoublonnage est cohérent sur les données contrôlées et le surcoût de la sous-requête reste raisonnable.
+
+**Je ne considérerais toutefois pas encore comme satisfaite l'exigence « ne pas choisir celui qu'il ne faut pas ».**
+
+Le cas le plus important est reproductible dans la base examinée :
+
+> Le CIP `3260799` appartient à ALDACTONE 75MG. La recherche automatique peut retourner ALDACTONE 50MG, CIP `3272503`, parce qu'une référence grossiste reprend ce même numéro.
+
+Le nouveau test des 40 codes peut accepter cette réponse.
+
+Je conserverais donc la correction actuelle du classement, avec une protection supplémentaire avant tout ajout automatique exigeant une correspondance exacte et unique sur une famille éligible. C'est la modification prioritaire pour sécuriser réellement la vente.

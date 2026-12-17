@@ -20,7 +20,10 @@ function produitSimple(rang) {
   return A.produit(rang || 0, 50, " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0-9]{7}$'"
     + ' AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
     + ' AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1'
-    + " AND COALESCE(f.is_scheduled, 0) = 0");
+    + " AND COALESCE(f.is_scheduled, 0) = 0"
+    /* point 12 du 16/12 : ni produit detail, ni produit qui en a un. Sur plaque, taper 0000159 proposait d'abord son
+       detail 0000159D (stock 0, trie avant) : la vente demandait un deconditionnement */
+    + ' AND NOT EXISTS (SELECT 1 FROM t_famille c WHERE c.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID)');
 }
 const cip = (p) => q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + p.id + "'");
 

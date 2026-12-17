@@ -139,7 +139,10 @@ const partsEcran = (parts) => parts.map((x) => [x.produitId, x.quantite, x.prixU
     K.accorderDroits(['P_SM_KITS', 'P_KIT_GERER', 'P_BT_MODIFICATION_DE_VENTE', 'P_BT_ANNULER_VENTE']);
     K.parametreKit(1);
     A.parametre('FORCER_STOCK_VENTE', '0');
-    const P = [L.produitSimple(70), L.produitSimple(71), L.produitSimple(72)];
+    /* point 12 du 16/12 : trois prix differents (le ticket est rapproche des parts par le prix ; sur plaque, deux
+       produits a 2 500 faisaient prendre la mauvaise ligne) ; les produits ecartes sont remis comme les autres */
+    const P = [];
+    for (let r = 70; P.length < 3 && r < 100; r++) { const x = L.produitSimple(r); if (P.every((y) => y.pu !== x.pu)) { P.push(x); } }
     for (const x of P) {
       exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 60, int_NUMBER = 60 WHERE lg_FAMILLE_ID = '${x.id}' AND lg_EMPLACEMENT_ID = '1'`);
     }

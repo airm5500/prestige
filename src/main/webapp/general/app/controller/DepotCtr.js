@@ -476,6 +476,9 @@ Ext.define('testextjs.controller.DepotCtr', {
                     vnostockField.setValue(produit.intNUMBERAVAILABLE);
                     vnoemplacementId.setValue(produit.strLIBELLEE);
                     me.getVnoqtyField().focus(true, 100);
+                } else if (result && result.ambigu && field.doQuery) {
+                    /* 17/12/2026 : plusieurs articles portent exactement ce code : aucun ajout silencieux, la liste s'ouvre pour choisir */
+                    field.doQuery(field.getRawValue(), false, true);
                 } else {
                     field.focus(true, 100);
                 }
