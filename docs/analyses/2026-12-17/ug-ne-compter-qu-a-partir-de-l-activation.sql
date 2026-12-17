@@ -43,9 +43,42 @@ WHERE d.int_UG <> 0 AND p.str_STATUT = 'is_Closed' AND m.montantttcug = 0
         WHERE m2.montantttcug <> 0 AND p2.str_STATUT = 'is_Closed');
 
 -- 3. MISE A ZERO : uniquement les lignes sauvegardees
+-- Le declencheur de t_preenregistrement_detail ajoute des quantites a la statistique mensuelle
+-- t_snapshot_famillesell a chaque ligne modifiee : on la garde de cote et on la remet a l'identique.
+-- Lancer le script EN ENTIER, en une seule fois (une seule connexion).
+DROP TEMPORARY TABLE IF EXISTS tmp_statistique_avant;
+CREATE TEMPORARY TABLE tmp_statistique_avant (PRIMARY KEY (lg_SNAPSHOT_PRODUCTSELL_ID))
+SELECT * FROM t_snapshot_famillesell;
+
+START TRANSACTION;
+
 UPDATE t_preenregistrement_detail d
 JOIN sauvegarde_ug_avant_activation s ON s.lg_PREENREGISTREMENT_DETAIL_ID = d.lg_PREENREGISTREMENT_DETAIL_ID
-SET d.int_UG = 0;
+SET d.int_UG = 0
+WHERE d.int_UG <> 0;
+
+DELETE s FROM t_snapshot_famillesell s
+LEFT JOIN tmp_statistique_avant a ON a.lg_SNAPSHOT_PRODUCTSELL_ID = s.lg_SNAPSHOT_PRODUCTSELL_ID
+WHERE a.lg_SNAPSHOT_PRODUCTSELL_ID IS NULL;
+
+UPDATE t_snapshot_famillesell s
+JOIN tmp_statistique_avant a ON a.lg_SNAPSHOT_PRODUCTSELL_ID = s.lg_SNAPSHOT_PRODUCTSELL_ID
+SET s.int_NUMBER_JANUARY = a.int_NUMBER_JANUARY,
+    s.int_NUMBER_FEBRUARY = a.int_NUMBER_FEBRUARY,
+    s.int_NUMBER_MARCH = a.int_NUMBER_MARCH,
+    s.int_NUMBER_APRIL = a.int_NUMBER_APRIL,
+    s.int_NUMBER_MAY = a.int_NUMBER_MAY,
+    s.int_NUMBER_JUNE = a.int_NUMBER_JUNE,
+    s.int_NUMBER_JULY = a.int_NUMBER_JULY,
+    s.int_NUMBER_AUGUST = a.int_NUMBER_AUGUST,
+    s.int_NUMBER_SEPTEMBER = a.int_NUMBER_SEPTEMBER,
+    s.int_NUMBER_OCTOBER = a.int_NUMBER_OCTOBER,
+    s.int_NUMBER_NOVEMBER = a.int_NUMBER_NOVEMBER,
+    s.int_NUMBER_DECEMBER = a.int_NUMBER_DECEMBER,
+    s.dt_UPDATED = a.dt_UPDATED
+WHERE NOT (s.dt_UPDATED <=> a.dt_UPDATED);
+
+COMMIT;
 
 -- 4. CONTROLE APRES : reste_a_zero doit valoir 0
 SELECT COUNT(*) AS lignes_sauvegardees, SUM(s.int_UG) AS quantite_ug_sauvegardee,
