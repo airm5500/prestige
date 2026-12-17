@@ -47,12 +47,16 @@ const liste = IDS.map(t).join(',');
 const DOWNLOADS = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-p5-'));
 let debut = null, suggestionsAvant = '', commandes = [];
 
-const G = {};
+const G = {}, N = {};
+/* libelle exact (« DPCI ») ; sinon l'agence principale du meme grossiste, comme sur plaque (« DPCI YOP », « TEDIS PHARMA
+   ABIDJAN ») : les controles utilisent ensuite le libelle trouve (N), jamais un nom ecrit en dur */
 function grossistes() {
-  const l = (x) => sql("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = " + t(x) + " AND str_STATUT = 'enable' LIMIT 1");
-  G.LABOREX = l('LABOREX-CI YOP'); G.DPCI = l('DPCI'); G.TEDIS = l('TEDIS PHARMA');
+  const l = (x) => sql("SELECT CONCAT(lg_GROSSISTE_ID, '|', str_LIBELLE) FROM t_grossiste WHERE str_STATUT = 'enable' AND (str_LIBELLE = " + t(x)
+    + " OR str_LIBELLE LIKE " + t(x + ' %') + ") ORDER BY str_LIBELLE = " + t(x) + " DESC, (str_LIBELLE LIKE '% YOP' OR str_LIBELLE LIKE '% ABIDJAN') DESC, str_LIBELLE LIMIT 1");
+  [['LABOREX', 'LABOREX-CI YOP'], ['DPCI', 'DPCI'], ['TEDIS', 'TEDIS PHARMA']].forEach(([k, x]) => { const [i, n] = (l(x) || '|').split('|'); G[k] = i; N[k] = n; });
   if (!G.LABOREX || !G.DPCI || !G.TEDIS) { throw new Error('Grossistes LABOREX-CI YOP, DPCI, TEDIS PHARMA attendus : ' + JSON.stringify(G)); }
 }
+const exact = (x) => new RegExp('^\\s*' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
 
 function nettoyer() {
   const cmds = sql("SELECT IFNULL(GROUP_CONCAT(DISTINCT CONCAT('''', d.lg_ORDER_ID, '''')), '') FROM t_order_detail d WHERE d.lg_FAMILLE_ID IN (" + liste + ")");
@@ -251,15 +255,15 @@ async function ergonomie(p, l, h) {
     await cocher(p, cip(7));
     const compte = await p.evaluate(() => Ext.ComponentQuery.query('grossisteonglets #compteMajGrossiste')[0].getEl().dom.textContent);
     ok('« Tout le résultat » puis A7 décoché : 6 produits choisis', /6 produits choisis/.test(compte), compte);
-    await choisir(p, 'grossisteonglets #nouveauGrossiste', /^\s*DPCI\s*$/);
+    await choisir(p, 'grossisteonglets #nouveauGrossiste', exact(N.DPCI));
     const { arme, r: r1 } = await changer(p);
-    ok('Confirmation dans le bouton (aucune fenêtre surgissante)', /Confirmer : 6 produits vers DPCI/.test(arme) && await p.evaluate(() => Ext.ComponentQuery.query('messagebox{isVisible()}').length === 0 && Ext.ComponentQuery.query('window{isVisible()}').length === 0), arme);
+    ok('Confirmation dans le bouton (aucune fenêtre surgissante)', new RegExp('Confirmer : 6 produits vers ' + N.DPCI).test(arme) && await p.evaluate(() => Ext.ComponentQuery.query('messagebox{isVisible()}').length === 0 && Ext.ComponentQuery.query('window{isVisible()}').length === 0), arme);
     ok('Rapport du 1er passage : 6 demandés, 4 succès, 1 échec, 1 ignoré, 3 fiches créées, 1 réactivée, 1 détail',
       r1.success && r1.demandes === 6 && r1.succes === 4 && r1.echecs === 1 && r1.ignores === 1 && r1.fichesCreees === 3 && r1.fichesReactivees === 1 && r1.details === 1 && r1.produitsModifies === 5 && r1.traces === 5,
       JSON.stringify(Object.assign({}, r1, { lignes: undefined })));
     const parCip = {}; (r1.lignes || []).forEach((x) => { parCip[x.cip] = x; });
     ok('Rapport ligne par ligne : résultat et détail de chaque produit',
-      parCip[cip(1)].resultat === 'Succès' && /Fiche créée chez DPCI \(code /.test(parCip[cip(1)].detail) && parCip[cip(1)].avant === 'LABOREX-CI YOP'
+      parCip[cip(1)].resultat === 'Succès' && new RegExp('Fiche créée chez ' + N.DPCI + ' \\(code ').test(parCip[cip(1)].detail) && parCip[cip(1)].avant === N.LABOREX
       && parCip[cip(2)].resultat === 'Succès' && /réactivée/.test(parCip[cip(2)].detail) && parCip[cip(2)].avant === 'ZZE2E UBIPHARM'
       && parCip[cip(3)].resultat === 'Succès' && /existante.*ZZDPCI-A3/.test(parCip[cip(3)].detail)
       && parCip[cip(4)].resultat === 'Ignoré' && parCip[cip(5)].resultat === 'Échec' && new RegExp('Code ' + cip(5) + ' déjà utilisé chez DPCI par ' + cip(10)).test(parCip[cip(5)].detail)
@@ -271,16 +275,16 @@ async function ergonomie(p, l, h) {
       && JSON.stringify(rapportEcran.lignes.sort()) === JSON.stringify(r1.lignes.map((x) => x.cip + ':' + x.resultat).sort()) && /4 produits basculés vers DPCI, 3 fiches créées, 1 réactivée, 1 échec/.test(rapportEcran.etat), JSON.stringify(rapportEcran));
 
     /* base apres le 1er passage */
-    const att = { A1: 'DPCI', A2: 'DPCI', A3: 'DPCI', A4: 'DPCI', A5: 'LABOREX-CI YOP', A6: 'DPCI', A6D: 'DPCI', A7: 'LABOREX-CI YOP', A8: 'TEDIS PHARMA', A9: 'LABOREX-CI YOP', B1: 'DPCI' };
+    const att = { A1: N.DPCI, A2: N.DPCI, A3: N.DPCI, A4: N.DPCI, A5: N.LABOREX, A6: N.DPCI, A6D: N.DPCI, A7: N.LABOREX, A8: N.TEDIS, A9: N.LABOREX, B1: N.DPCI };
     const base1 = {}; CODES.forEach((k) => { base1[k] = grossisteDe(k); });
     ok('Base : grossiste principal de chaque produit comme attendu', JSON.stringify(base1) === JSON.stringify(att), JSON.stringify(base1));
     ok('Base : fiches chez DPCI (créées avec le même code, réactivée, existante gardée), anciennes fiches gardées',
-      fichesDe('A1') === 'DPCI=' + cip(1) + '/enable ; LABOREX-CI YOP=' + cip(1) + '/enable'
+      fichesDe('A1') === N.DPCI + '=' + cip(1) + '/enable ; ' + N.LABOREX + '=' + cip(1) + '/enable'
       && fichesDe('A2') === 'DPCI=' + cip(2) + '/enable ; ZZE2E UBIPHARM=' + cip(2) + '/enable'
-      && fichesDe('A3') === 'DPCI=ZZDPCI-A3-' + PID + '/enable ; LABOREX-CI YOP=' + cip(3) + '/enable'
-      && fichesDe('A5') === 'LABOREX-CI YOP=' + cip(5) + '/enable'
-      && fichesDe('A6') === 'DPCI=' + cip(6) + '/enable ; LABOREX-CI YOP=' + cip(6) + '/enable'
-      && fichesDe('A6D') === 'DPCI=' + cip(6) + 'D/enable ; LABOREX-CI YOP=' + cip(6) + 'D/enable',
+      && fichesDe('A3') === N.DPCI + '=ZZDPCI-A3-' + PID + '/enable ; ' + N.LABOREX + '=' + cip(3) + '/enable'
+      && fichesDe('A5') === N.LABOREX + '=' + cip(5) + '/enable'
+      && fichesDe('A6') === N.DPCI + '=' + cip(6) + '/enable ; ' + N.LABOREX + '=' + cip(6) + '/enable'
+      && fichesDe('A6D') === N.DPCI + '=' + cip(6) + 'D/enable ; ' + N.LABOREX + '=' + cip(6) + 'D/enable',
       ['A1', 'A2', 'A3', 'A5', 'A6', 'A6D'].map((k) => k + ' ' + fichesDe(k)).join(' | '));
     /* liste de l'onglet rechargee = base */
     const vus2 = await lignesAffichees(p);
@@ -289,7 +293,7 @@ async function ergonomie(p, l, h) {
     /* 2e passage : filtre grossiste actuel TEDIS (famille ZZE2E, sans emplacement), produit coche seul, vers ZZE2E UBIPHARM */
     await ongletProduits(p);
     await choisir(p, 'grossisteonglets #filtreRayon', /^\s*Tous\s*$/);
-    await choisir(p, 'grossisteonglets #filtreGrossiste', 'TEDIS PHARMA');
+    await choisir(p, 'grossisteonglets #filtreGrossiste', exact(N.TEDIS));
     await cliquer(p, 'grossisteonglets #rechercherMajGrossiste');
     await attendreProduits(p);
     const vus3 = await lignesAffichees(p);
@@ -300,15 +304,15 @@ async function ergonomie(p, l, h) {
     await choisir(p, 'grossisteonglets #nouveauGrossiste', 'ZZE2E UBIPHARM');
     const { r: r2 } = await changer(p);
     ok('2e passage (sélection d\'une ligne) : 1 succès, fiche créée chez ZZE2E UBIPHARM avec le même code', r2.success && r2.demandes === 1 && r2.succes === 1 && r2.fichesCreees === 1
-      && grossisteDe('A8') === 'ZZE2E UBIPHARM' && fichesDe('A8') === 'TEDIS PHARMA=' + cip(8) + '/enable ; ZZE2E UBIPHARM=' + cip(8) + '/enable', JSON.stringify(r2) + ' / ' + fichesDe('A8'));
+      && grossisteDe('A8') === 'ZZE2E UBIPHARM' && fichesDe('A8') === N.TEDIS + '=' + cip(8) + '/enable ; ZZE2E UBIPHARM=' + cip(8) + '/enable', JSON.stringify(r2) + ' / ' + fichesDe('A8'));
     /* 3e passage : rien a faire (deja chez DPCI) */
     await ongletProduits(p);
-    await choisir(p, 'grossisteonglets #filtreGrossiste', /^\s*DPCI\s*$/);
+    await choisir(p, 'grossisteonglets #filtreGrossiste', exact(N.DPCI));
     await choisir(p, 'grossisteonglets #filtreRayon', libR1);
     await cliquer(p, 'grossisteonglets #rechercherMajGrossiste');
     await attendreProduits(p);
     await cliquer(p, 'grossisteonglets #toutResultat');
-    await choisir(p, 'grossisteonglets #nouveauGrossiste', /^\s*DPCI\s*$/);
+    await choisir(p, 'grossisteonglets #nouveauGrossiste', exact(N.DPCI));
     const { r: r3 } = await changer(p);
     ok('Passage répété vers DPCI : tout est ignoré, rien n\'est modifié', r3.success && r3.succes === 0 && r3.echecs === 0 && r3.ignores === r3.demandes && r3.demandes === 5 && r3.produitsModifies === 0 && r3.traces === 0, JSON.stringify(Object.assign({}, r3, { lignes: undefined })));
 
@@ -327,7 +331,7 @@ async function ergonomie(p, l, h) {
       return a === g || a === idDe(k) || b2 === g; }), JSON.stringify(fiche));
     const histo = await p.evaluate(async (i) => (await (await fetch('../api/v1/fichearticle/historique/' + encodeURIComponent(i))).json()), id('A1'));
     const lh = JSON.stringify(histo);
-    ok('Historique de la fiche A1 : « Modification en lot », grossiste LABOREX-CI YOP → DPCI', /Modification en lot/.test(lh) && /Mise à jour grossiste/.test(lh) && /LABOREX-CI YOP/.test(lh) && /DPCI/.test(lh), lh.slice(0, 600));
+    ok('Historique de la fiche A1 : « Modification en lot », grossiste LABOREX-CI YOP → DPCI', /Modification en lot/.test(lh) && /Mise à jour grossiste/.test(lh) && lh.includes(N.LABOREX) && lh.includes(N.DPCI), lh.slice(0, 600));
 
     /* suggestion : diagnostic de la suggestion, produits coches, « Créer suggestion » (parcours de l'ecran) */
     await p.setViewportSize({ width: 1600, height: 950 });
@@ -355,7 +359,7 @@ async function ergonomie(p, l, h) {
     await p.evaluate(() => { Ext.MessageBox.hide(); Ext.ComponentQuery.query('window{isVisible()}').filter((x) => /Diagnostic suggestion/.test(x.title)).forEach((w) => w.close()); });
     const sugg = sql("SELECT CONCAT(s.lg_SUGGESTION_ORDER_ID, '|', g.str_LIBELLE, '|', GROUP_CONCAT(f.int_CIP ORDER BY f.int_CIP)) FROM t_suggestion_order_details d JOIN t_suggestion_order s USING (lg_SUGGESTION_ORDER_ID) JOIN t_grossiste g ON g.lg_GROSSISTE_ID = s.lg_GROSSISTE_ID JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_FAMILLE_ID IN (" + t(id('A1')) + ',' + t(id('A3')) + ") GROUP BY s.lg_SUGGESTION_ORDER_ID");
     const [sid, sg, scips] = sugg.split('|');
-    ok('Suggestion créée depuis l\'écran chez le nouveau grossiste principal (DPCI), avec A1 et A3', rc.count === 2 && sg === 'DPCI' && scips === [cip(1), cip(3)].sort().join(',') && sql("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = " + t(sid) + " AND lg_GROSSISTE_ID <> " + t(G.DPCI)) === '0', sugg + ' / ' + JSON.stringify(rc));
+    ok('Suggestion créée depuis l\'écran chez le nouveau grossiste principal (DPCI), avec A1 et A3', rc.count === 2 && sg === N.DPCI && scips === [cip(1), cip(3)].sort().join(',') && sql("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = " + t(sid) + " AND lg_GROSSISTE_ID <> " + t(G.DPCI)) === '0', sugg + ' / ' + JSON.stringify(rc));
     const exportSugg = await p.evaluate(async (i) => (await (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).text()), sid);
     ok('Export de la suggestion : A1 avec son code (CIP) et A3 avec son code DPCI', /^CIP;QTE\r\n/.test(exportSugg) && exportSugg.includes(cip(1) + ';') && exportSugg.includes('ZZDPCI-A3-' + PID + ';'), JSON.stringify(exportSugg));
 
@@ -364,11 +368,16 @@ async function ergonomie(p, l, h) {
     await p.evaluate((ref) => { Ext.getCmp('rechecher').setValue(ref); Ext.ComponentQuery.query('i_sugg_manager')[0].onRechClick(); }, ref);
     await p.waitForFunction(() => !Ext.ComponentQuery.query('i_sugg_manager')[0].getStore().isLoading(), null, { timeout: 30000 });
     await p.evaluate((ref) => { const g = Ext.ComponentQuery.query('i_sugg_manager')[0]; g.onMakeOrderClick(g, g.getStore().findExact('str_REF', ref)); }, ref);
-    await p.waitForFunction(() => Ext.MessageBox.isVisible() && /Opération terminée/.test(Ext.MessageBox.msg.getEl().dom.textContent), null, { timeout: 60000 });
-    await p.evaluate(() => Ext.MessageBox.hide());
+    /* plan du 15/12, point 3 : plus de message « Opération terminée » apres Commander ; on attend la commande en base,
+       et aucune fenetre ne doit s'ouvrir */
+    for (let k = 0; k < 120 && sql("SELECT COUNT(*) FROM t_order_detail WHERE lg_FAMILLE_ID IN (" + liste + ")") === '0'; k++) { await p.waitForTimeout(500); }
+    await p.waitForTimeout(1000);
+    const fenetreCommande = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+    ok('Commander : aucune fenêtre de réussite (plan du 15/12)', fenetreCommande === '', fenetreCommande);
+    if (fenetreCommande) { await p.evaluate(() => Ext.MessageBox.hide()); }
     commandes = sql("SELECT IFNULL(GROUP_CONCAT(DISTINCT d.lg_ORDER_ID), '') FROM t_order_detail d WHERE d.lg_FAMILLE_ID IN (" + liste + ")").split(',').filter(Boolean);
     const cmd = commandes.length === 1 ? sql("SELECT CONCAT(g.str_LIBELLE, '|', (SELECT GROUP_CONCAT(DISTINCT g2.str_LIBELLE) FROM t_order_detail d JOIN t_grossiste g2 ON g2.lg_GROSSISTE_ID = d.lg_GROSSISTE_ID WHERE d.lg_ORDER_ID = o.lg_ORDER_ID), '|', (SELECT COUNT(*) FROM t_order_detail d WHERE d.lg_ORDER_ID = o.lg_ORDER_ID)) FROM t_order o JOIN t_grossiste g USING (lg_GROSSISTE_ID) WHERE o.lg_ORDER_ID = " + t(commandes[0])) : '';
-    ok('Commande issue de la suggestion : grossiste DPCI, lignes chez DPCI, 2 lignes', cmd === 'DPCI|DPCI|2', commandes.join(',') + ' / ' + cmd);
+    ok('Commande issue de la suggestion : grossiste DPCI, lignes chez DPCI, 2 lignes', cmd === N.DPCI + '|' + N.DPCI + '|2', commandes.join(',') + ' / ' + cmd);
     const exportCmd = commandes.length === 1 ? await p.evaluate(async (i) => (await (await fetch('../api/v1/commande/export-csv?id=' + encodeURIComponent(i))).text()), commandes[0]) : '';
     ok('Export CSV de la commande : codes DPCI des deux produits', exportCmd.includes(cip(1) + ';') && exportCmd.includes('ZZDPCI-A3-' + PID + ';'), JSON.stringify(exportCmd));
 
@@ -376,7 +385,7 @@ async function ergonomie(p, l, h) {
     ok('Bilan : aucun autre produit n\'a changé de grossiste ni de statut', empFamilleAutres() === famAvant);
     ok('Bilan : aucune fiche grossiste existante (hors jeu d\'essai) modifiée', empFgAnciennes() === fgAvant);
     const nouvellesFiches = sql("SELECT IFNULL(GROUP_CONCAT(CONCAT(f.str_NAME, '@', g.str_LIBELLE) ORDER BY f.str_NAME), '') FROM t_famille_grossiste fg JOIN t_famille f USING (lg_FAMILLE_ID) JOIN t_grossiste g ON g.lg_GROSSISTE_ID = fg.lg_GROSSISTE_ID WHERE fg.lg_FAMILLE_ID IN (" + liste + ") AND fg.dt_CREATED >= " + t(debut));
-    ok('Bilan : exactement 4 fiches créées (A1, A6, A6D chez DPCI ; A8 chez ZZE2E UBIPHARM)', nouvellesFiches === ['A1@DPCI', 'A6@DPCI', 'A6D@DPCI', 'A8@ZZE2E UBIPHARM'].map((x) => 'ZZE2E GRO ' + PID + ' ' + x).join(','), nouvellesFiches);
+    ok('Bilan : exactement 4 fiches créées (A1, A6, A6D chez DPCI ; A8 chez ZZE2E UBIPHARM)', nouvellesFiches === ['A1@' + N.DPCI, 'A6@' + N.DPCI, 'A6D@' + N.DPCI, 'A8@ZZE2E UBIPHARM'].map((x) => 'ZZE2E GRO ' + PID + ' ' + x).join(','), nouvellesFiches);
     const reactivees = sql("SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN (" + liste + ") AND dt_CREATED < " + t(debut) + " AND dt_UPDATED >= " + t(debut));
     ok('Bilan : exactement 1 fiche existante modifiée (A2 réactivée chez DPCI)', reactivees === '1' && sql("SELECT lg_FAMILLE_ID FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN (" + liste + ") AND dt_CREATED < " + t(debut) + " AND dt_UPDATED >= " + t(debut)) === id('A2'), reactivees);
     const traces = sql("SELECT IFNULL(GROUP_CONCAT(f.str_NAME ORDER BY f.str_NAME), '') FROM t_event_log e JOIN t_famille f ON f.lg_FAMILLE_ID = e.str_TYPE_LOG WHERE e.str_TYPE_LOG IN (" + liste + ") AND e.dt_CREATED >= " + t(debut) + " AND e.str_DESCRIPTION LIKE 'Modification en lot (Mise à jour grossiste)%'");
