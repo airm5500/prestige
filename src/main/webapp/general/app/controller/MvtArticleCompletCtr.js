@@ -563,7 +563,7 @@ Ext.define('testextjs.controller.MvtArticleCompletCtr', {
                                     renderer: function (v, m, r) {
                                         return window.PrestigeAnnulationDatee ? PrestigeAnnulationDatee.date(v, m, r) : v;
                                     },
-                                    minWidth: 82,
+                                    minWidth: 110,
                                     flex: 1
                                 },
                                 {

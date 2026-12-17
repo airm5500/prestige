@@ -499,6 +499,7 @@ Ext.define('testextjs.controller.MvtArticleCtr', {
                                     renderer: function (v, m, r) {
                                         return window.PrestigeAnnulationDatee ? PrestigeAnnulationDatee.date(v, m, r) : v;
                                     },
+                                    minWidth: 110,
                                     flex: 1
                                 }, {
                                     text: 'Qté.Init',

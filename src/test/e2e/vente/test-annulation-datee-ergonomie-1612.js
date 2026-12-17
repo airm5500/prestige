@@ -23,6 +23,8 @@ const INFOBULLE = 'Annuler à la date de la vente';
 (async () => {
   const droitId = q(`SELECT IFNULL(MAX(lg_PRIVELEGE_ID), '') FROM t_privilege WHERE str_NAME = '${DROIT}'`);
   const ajoutes = [];
+  /* Codex 17/12 : droit retire meme si le test s'arrete avant son bloc protege (connexion en echec, exception) */
+  process.on('exit', () => { if (ajoutes.length) { try { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${ajoutes.join("','")}')`); } catch (e) { /* deja retire */ } } });
   for (const r of q(`SELECT GROUP_CONCAT(lg_ROLE_ID) FROM t_role_user WHERE lg_USER_ID = '${ADMIN}'`).split(',').filter(Boolean)) {
     if (droitId && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_ID = '${r}' AND lg_PRIVILEGE_ID = '${droitId}'`) === '0') {
       const id = 'ZZAUDIT-E-' + Date.now() + '-' + r.slice(0, 8);

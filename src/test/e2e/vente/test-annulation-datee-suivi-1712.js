@@ -43,6 +43,8 @@ function versJour(id, j) {
   const P = C.produit(12, 50);
   const droitId = q(`SELECT IFNULL(MAX(lg_PRIVELEGE_ID), '') FROM t_privilege WHERE str_NAME = '${DROIT}'`);
   const ajoutes = [];
+  /* Codex 17/12 : droit retire meme si le test s'arrete avant son bloc protege (connexion en echec, exception) */
+  process.on('exit', () => { if (ajoutes.length) { try { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${ajoutes.join("','")}')`); } catch (e) { /* deja retire */ } } });
   for (const r of q(`SELECT GROUP_CONCAT(lg_ROLE_ID) FROM t_role_user WHERE lg_USER_ID = '${ADMIN}'`).split(',').filter(Boolean)) {
     if (droitId && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_ID = '${r}' AND lg_PRIVILEGE_ID = '${droitId}'`) === '0') {
       const id = 'ZZAUDIT-S-' + Date.now() + '-' + r.slice(0, 8);
@@ -72,7 +74,8 @@ function versJour(id, j) {
     const base = q(`SELECT CONCAT(h.mvtdate, '|', ABS(h.qteMvt), '|', u.str_LOGIN, '|', t.motif) FROM t_annulation_datee t
       JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = t.annulation_id
       JOIN hmvtproduit h ON h.lg_PREENREGISTREMENT_DETAIL_ID = d.lg_PREENREGISTREMENT_DETAIL_ID JOIN t_user u ON u.lg_USER_ID = t.user_id
-      WHERE h.lg_FAMILLE_ID = '${P.id}' AND h.mvtdate BETWEEN '${iso(J3)}' AND '${iso(AUJ)}'`).split(/\r?\n/).filter(Boolean);
+      WHERE h.lg_FAMILLE_ID = '${P.id}' AND h.lg_EMPLACEMENT_ID = '1' AND h.mvtdate BETWEEN '${iso(J3)}' AND '${iso(AUJ)}'`).split(/\r?\n/).filter(Boolean);
+    ok('Précondition : commentaire libre témoin enregistré', !autre || q(`SELECT motif FROM t_annulation_datee WHERE vente_id = '${A}'`).endsWith('ZZCOMMENTAIRE'));
     ok('Base : une seule annulation datée sur le produit, à J-2, 3 boîtes', base.length === 1 && base[0].startsWith(iso(J2) + '|3|' + login), base.join(' ; '));
 
     for (const route of ['monitoringproduct', 'monitoringproduct-complet']) {
@@ -82,6 +85,9 @@ function versJour(id, j) {
       const a = marquees[0] && marquees[0].annulationsDatees[0];
       ok(`Rapprochement ${route} : pastille sur exactement la ligne J-2 (aucune sur B du jour ni sur C)`, lignes.length >= 3 && marquees.length === 1 && marquees[0].dateOp === fr(J2),
         lignes.map((x) => x.dateOp + (x.annulationsDatees ? '*' : '')).join(' '));
+      const saisieBase = q(`SELECT DATE_FORMAT(dt_saisie, '%d/%m/%Y %H:%i') FROM t_annulation_datee WHERE vente_id = '${A}'`);
+      ok(`Rapprochement ${route} : jours de B (aujourd'hui) et C (J-1) présents, sans pastille`, [fr(J1), fr(AUJ)].every((d) => lignes.some((x) => x.dateOp === d && !x.annulationsDatees)));
+      ok(`Rapprochement ${route} : une seule entrée sur J-2, heure de saisie = base`, marquees.length === 1 && marquees[0].annulationsDatees.length === 1 && !!a && a.saisie === saisieBase, (a && a.saisie) + ' / ' + saisieBase);
       ok(`Rapprochement ${route} : quantité, utilisateur, motif = base ; commentaire libre absent`, !!a && a.quantite === 3 && a.utilisateur === login
         && a.motif === libelleA && !JSON.stringify(r).includes('ZZCOMMENTAIRE') && /^\d\d\/\d\d\/\d{4} \d\d:\d\d$/.test(a.saisie), JSON.stringify(a));
     }
