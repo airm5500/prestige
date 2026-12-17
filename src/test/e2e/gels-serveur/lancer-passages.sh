@@ -114,12 +114,18 @@ fi
 
 # serie : chaque passage sous son propre verrou ; l'attente d'une campagne se fait hors verrou (sinon une mesure de
 # temps qui a pris le verrou global attendrait ce verrou de domaine, et ce script le verrou global)
-n=0
+n=0; incomplets=0
 for passage in "$@"; do
   n=$((n + 1)); nom="${passage%%=*}"; war="${passage#*=}"
   [ -f "$DOSSIER/p$n-$nom.fini" ] && { dit "passage $n ($nom) deja fait, saute"; continue; }
   [ -f "$DOSSIER/p$n-$nom.json" ] && { mettre_de_cote "$n" "$nom"; dit "passage $n ($nom) commence mais pas fini : rejoue"; }
   attendre_calme
-  "$AVEC_VERROU" "$DOMAINE" "gels-serveur-sanwi, passage $n ($nom)" bash "$0" "$DOSSIER" un "$n" "$nom" "$war"
+  "$AVEC_VERROU" "$DOMAINE" "gels-serveur-sanwi, passage $n ($nom)" bash "$0" "$DOSSIER" un "$n" "$nom" "$war" \
+    || incomplets=$((incomplets + 1))
 done
+# un passage incomplet laisse la serie inachevee : relancer la meme commande le rejoue (retour de Codex du 17/12)
+if [ "$incomplets" -gt 0 ]; then
+  dit "serie inachevee : $incomplets passage(s) incomplet(s), relancer la meme commande pour les rejouer"
+  exit 1
+fi
 dit "tous les passages faits"

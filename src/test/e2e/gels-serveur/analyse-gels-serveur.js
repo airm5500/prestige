@@ -80,7 +80,16 @@ function phase(d, w, sys) {
   };
 }
 
-const fichiers = fs.readdirSync(dossier).filter((f) => /^p\d+-.*\.json$/.test(f)).sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+/* un passage n'est compte que s'il est marque fini (pN-<version>.fini, pose par le lanceur apres un passage complet) ;
+   un json sans marqueur est celui d'un passage interrompu (retour de Codex du 17/12). Les series anterieures au
+   marqueur (aucun .fini dans le dossier) sont lues comme avant. */
+const tous = fs.readdirSync(dossier);
+const avecMarqueur = tous.some((f) => /^p\d+-.*\.fini$/.test(f));
+const ecartes = [];
+const fichiers = tous.filter((f) => /^p\d+-.*\.json$/.test(f))
+  .filter((f) => { const garde = !avecMarqueur || tous.includes(f.replace(/\.json$/, '.fini')); if (!garde) { ecartes.push(f); } return garde; })
+  .sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+if (ecartes.length) { console.log(`Passages ecartes, non marques finis (interrompus) : ${ecartes.join(', ')}\n`); }
 const lignes = [];
 const comptables = [];
 fichiers.forEach((f) => {

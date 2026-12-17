@@ -38,7 +38,9 @@ Payara et la même base. Dans ces conditions, l'ancienne version et la nouvelle 
 - 6 ou 7 balances de l'année, de 14 à 17 s chacune ;
 - 66 à 72 recherches dans la réserve, mot de 5 lettres tapé lettre par lettre, soit 197 à 216 appels
   `reserve/articles` (environ 3 par mot) ;
-- la liste des ventes de l'année : 198 184 à 198 187 ventes selon le passage.
+- la liste des ventes de l'année : 198 184 à 198 187 ventes selon le passage pour les séries 1 à 3. Les ventes de la
+  vendeuse s'y ajoutent au fil des séries : la série 4 part de 198 193 à 198 196 et monte jusqu'à 198 245 en cours de
+  passage.
 
 **Portée.** L'essai écarte un défaut systématique du code du 14/12 qui gèlerait la vente dès que le comptable
 travaille. Il ne couvre pas tout :
@@ -176,7 +178,8 @@ termine sur 10 contrôles réussis sur 10, paramètres rendus compris.
 - **Le comptable fait le même travail avec les deux versions** : 7 balances de l'année par passage (médiane de 13,9 à
   14,0 s pour Sanwi, de 14,3 à 14,4 s pour l'ancienne) et 71 ou 72 recherches dans la réserve (213 à 216 appels).
 - **Les arrêts de 250 ms ou plus** n'existent qu'avec l'ancienne, surtout au passage 1. Dans ce passage, le Firefox de
-  la vendeuse prenait plus de processeur (95 % d'un cœur en moyenne, contre 42 à 56 % ailleurs).
+  la vendeuse prenait plus de processeur : en moyenne 95 % d'un cœur pour le témoin et 87 % avec le comptable, contre
+  42 à 68 % dans les autres passages.
 - **Autres programmes :** l'antivirus (`avp`) a pris jusqu'à 2,25 cœurs pendant le passage 4 (ancienne), sans gel.
 
 ## 4. Ce que cela veut dire pour Sanwi
@@ -214,11 +217,14 @@ MariaDB du serveur. Aucune adresse n'est reprise ici.
 - **Les 14 opérations lentes** du dernier chargement de la page sont :
   - 10 « Net » de 1,00 à 1,26 s, dont environ 800 ms dans le navigateur, juste au-dessus du seuil de 1 s ;
   - 4 « Net » de 17 à 19,5 s à 14:21, côté serveur.
-- **Ces 19 s ne viennent ni d'une charge ni de Prestige.** Aux trois blocages de la journée (08:58, 12:27, 14:21), la
-  garde voit le poste au repos : processeur entre 2 et 14 %, plus de 4,5 Go de mémoire libre, disque normal.
+- **Ces 19 s ne viennent pas d'une charge.** Aux trois blocages de la journée (08:58, 12:27, 14:21), la garde voit le
+  poste au repos : processeur entre 2 et 14 %, plus de 4,5 Go de mémoire libre, disque normal.
+- **Hypothèse principale : la résolution inverse des noms par MariaDB.** La concordance à la seconde est un indice
+  fort, mais pas une preuve. Il faudra la confirmer par une mesure directe, ou par l'essai du remède ci-dessous. Les
+  observations qui la fondent :
   - Payara jette une connexion coupée (« RAR9000 invalid connection ») et en ouvre une neuve.
   - MariaDB cherche alors le nom du poste qui se connecte (résolution inverse de l'adresse) avant de l'accepter. Sur
-    ce serveur réinstallé, cette recherche prend environ 19 s.
+    ce serveur réinstallé, cette recherche prendrait environ 19 s.
   - Le journal MariaDB contient 3 017 de ces recherches dans la journée. À 14:21:19, il accepte 5 nouvelles connexions
     du poste, à la seconde où les « Net » partis entre 14:20:55 et 14:21:01 se terminent. Le même enchaînement se
     retrouve à 12:27 et à 08:58.
