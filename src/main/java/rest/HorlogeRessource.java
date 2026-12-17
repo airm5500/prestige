@@ -65,6 +65,15 @@ public class HorlogeRessource {
         return u == null ? null : u.getLgUSERID();
     }
 
+    /** Libellé du profil actif (tracé avec la régularisation) ; « super administrateur » pour l'utilisateur système. */
+    private static String libelleProfil(dal.TUser u) {
+        dal.TRole r = bll.userManagement.user.roleActif(u);
+        if (r != null && r.getStrNAME() != null) {
+            return r.getStrNAME();
+        }
+        return bll.userManagement.user.estSuperAdmin(u) ? "super administrateur" : "aucun";
+    }
+
     /** Fenêtre de blocage affichée sur un poste (une fois par apparition) : tracée avec le poste et l'utilisateur. */
     @POST
     @Path("affichage")
@@ -79,9 +88,10 @@ public class HorlogeRessource {
     }
 
     /**
-     * Cahier du 24/11 : ouverture (ouvrir = 1) ou fermeture (ouvrir = 0) de la régularisation à date passée. Super
-     * administrateur seulement ; tout autre profil est refusé (403) et le refus est tracé avec le poste et
-     * l'utilisateur.
+     * Cahier du 24/11 : ouverture (ouvrir = 1) ou fermeture (ouvrir = 0) de la régularisation à date passée. Demande du
+     * 17/12/2026 : super administrateur, administrateur et pharmacien (profils marqués, comme pour les droits ADMIN) ;
+     * tout autre profil est refusé (403). Ouverture, fermeture et refus sont tracés avec le poste, l'utilisateur et son
+     * profil.
      */
     @POST
     @Path("regularisation/{ouvrir}")
@@ -91,13 +101,14 @@ public class HorlogeRessource {
         }
         String poste = ContexteRequete.poste(servletRequest), qui = utilisateur();
         boolean o = "1".equals(ouvrir);
-        if (!bll.userManagement.user.estSuperAdmin(Droits.utilisateur(servletRequest))) {
+        dal.TUser u = Droits.utilisateur(servletRequest);
+        String profil = libelleProfil(u);
+        if (!bll.userManagement.user.estAdminOuPharmacien(u)) {
             veille.tracer("REGULARISATION_REFUSEE", null, null, poste, qui,
-                    o ? "ouverture demandée sans le profil super administrateur"
-                            : "fermeture demandée sans le profil super administrateur");
-            return Droits.interdit("Régularisation à date passée (super administrateur)");
+                    (o ? "ouverture" : "fermeture") + " demandée par le profil " + profil + " (non autorisé)");
+            return Droits.interdit("Régularisation à date passée (super administrateur, administrateur ou pharmacien)");
         }
-        veille.regulariser(o, qui, poste);
+        veille.regulariser(o, qui, poste, "profil : " + profil);
         HorlogeVeille.Instantane apres = veille.etatActuel();
         return Response.ok(new JSONObject().put("success", true).put("regularisation", o)
                 .put("bloque", apres.resultat.bloque).toString()).build();

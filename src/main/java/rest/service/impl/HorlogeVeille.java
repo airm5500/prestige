@@ -245,7 +245,8 @@ public class HorlogeVeille {
      * vérifie). L'ouverture est datée de l'heure réelle suivie par le serveur, jamais de l'horloge de Windows : le
      * délai (24 h au plus) court en temps réel, même si l'horloge a été reculée pour saisir. Tracée.
      */
-    public void regulariser(boolean ouvrir, String utilisateur, String poste) {
+    /** Ouverture ou fermeture ; detail tracé : le profil de l'utilisateur (demande du 17/12/2026). */
+    public void regulariser(boolean ouvrir, String utilisateur, String poste, String detail) {
         Long reel;
         try {
             reel = etatActuel().resultat.estimationRetenueMs;
@@ -259,7 +260,7 @@ public class HorlogeVeille {
                 .executeUpdate();
         oublier();
         tracer(ouvrir ? "REGULARISATION_OUVERTE" : "REGULARISATION_FERMEE_MANUELLEMENT", null, ouverture, poste,
-                utilisateur, null);
+                utilisateur, detail);
     }
 
     /** Une ligne de trace ; jamais de texte saisi par un utilisateur. */

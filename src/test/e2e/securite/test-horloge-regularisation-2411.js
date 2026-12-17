@@ -1,10 +1,10 @@
 /* REGULARISATION A DATE PASSEE (cahier des charges du 24/11, point 1).
  *
- * Fermée par défaut. Seul le super administrateur l'ouvre ou la referme ; tout autre profil (administrateur, caisse)
- * est refusé par le serveur (403) et le refus est tracé avec le poste et l'utilisateur. Ouverte : bandeau permanent
+ * Fermée par défaut. Le super administrateur l'ouvre ou la referme (depuis le 17/12 aussi l'administrateur et le
+ * pharmacien : test-horloge-regularisation-profils-1712) ; tout autre profil (vendeur, caisse) est refusé (403) et le refus est tracé avec le poste et l'utilisateur. Ouverte : bandeau permanent
  * dans l'application, état « REGULARISATION » sur la page de connexion, chaque écriture marquée « saisie en
  * régularisation » dans les traces (route, poste, utilisateur ; jamais le contenu). Refermée : tout revient à OK.
- * Trois navigateurs : administrateur (compte des tests), caisse (profil réel « Caisse/Commande/Stock »), super
+ * Quatre navigateurs : administrateur (compte des tests), vendeur, caisse (profil réel « Caisse/Commande/Stock »), super
  * administrateur d'essai. Tout est retiré à la fin ; la régularisation est toujours refermée.
  */
 const { chromium } = require('playwright-core');
@@ -16,7 +16,7 @@ const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const MDP = 'E2e-Regul-7';
-const COMPTES = [['E2E-RG-CA', 'e2e-rg-caisse', 'Caisse/Commande/Stock'], ['E2E-RG-SA', 'e2e-rg-super', 'Super Administrateur']];
+const COMPTES = [['E2E-RG-VE', 'e2e-rg-vendeur', 'Vendeur'], ['E2E-RG-CA', 'e2e-rg-caisse', 'Caisse/Commande/Stock'], ['E2E-RG-SA', 'e2e-rg-super', 'Super Administrateur']];
 const T0 = Number(q('SELECT IFNULL(MAX(id), 0) FROM horloge_trace'));
 const traces = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', evenement, IFNULL(utilisateur_id, '-'), IF(poste IS NULL OR poste = '', 'sans-poste', 'poste'), IFNULL(detail, '-')) ORDER BY id SEPARATOR ' ; '), '')"
   + ' FROM horloge_trace WHERE id > ' + T0 + " AND evenement LIKE 'REGULARISATION%' OR (id > " + T0 + " AND evenement = 'SAISIE_EN_REGULARISATION')");
@@ -46,21 +46,21 @@ async function poste(login, mdp) {
       + " VALUES ('" + id + "', '" + login + "', MD5('" + MDP + "'), 'E2E', '" + id + "', 'Essai', 'enable', '1', NOW(), 0)");
     q("INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED) SELECT '" + id + "', lg_ROLE_ID, '" + id + "', NOW() FROM t_role WHERE str_NAME = '" + role + "' LIMIT 1");
   }
-  const ADMIN = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
   const postes = [];
   try {
     ok('Préparation : régularisation fermée par défaut', etat0[0] === '0', etat0.join('|'));
     const ad = await poste(ENV_E2E.LOGIN, 'e2etest'); postes.push(ad);
+    const ve = await poste('e2e-rg-vendeur', MDP); postes.push(ve);
     const ca = await poste('e2e-rg-caisse', MDP); postes.push(ca);
     const sa = await poste('e2e-rg-super', MDP); postes.push(sa);
 
-    const r1 = await ad.post('../api/v1/horloge/regularisation/1');
-    ok('Administrateur (pas super administrateur) : ouverture refusée (403, droit manquant)', r1.http === 403 && r1.interdit === true, JSON.stringify(r1));
+    const r1 = await ve.post('../api/v1/horloge/regularisation/1');
+    ok('Profil vendeur : ouverture refusée (403, droit manquant)', r1.http === 403 && r1.interdit === true, JSON.stringify(r1));
     const r2 = await ca.post('../api/v1/horloge/regularisation/1');
     ok('Profil caisse : ouverture refusée (403)', r2.http === 403 && r2.interdit === true, JSON.stringify(r2));
     ok('Après les deux refus : toujours fermée', regul()[0] === '0', regul().join('|'));
-    ok('Les deux refus sont tracés avec l\'utilisateur et le poste', traces() === 'REGULARISATION_REFUSEE/' + ADMIN + '/poste/ouverture demandée sans le profil super administrateur ; '
-      + 'REGULARISATION_REFUSEE/E2E-RG-CA/poste/ouverture demandée sans le profil super administrateur', traces());
+    ok('Les deux refus sont tracés avec l\'utilisateur, le poste et le profil', traces() === 'REGULARISATION_REFUSEE/E2E-RG-VE/poste/ouverture demandée par le profil Vendeur (non autorisé) ; '
+      + 'REGULARISATION_REFUSEE/E2E-RG-CA/poste/ouverture demandée par le profil Caisse/Commande/Stock (non autorisé)', traces());
 
     const avant = Date.now();
     const r3 = await sa.post('../api/v1/horloge/regularisation/1');
