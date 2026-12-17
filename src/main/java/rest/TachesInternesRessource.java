@@ -84,6 +84,41 @@ public class TachesInternesRessource {
         return Response.ok(service.rapport(du, au).toString()).build();
     }
 
+    /**
+     * Plan du 17/12, point 1 : « Vider les tâches » : {ids: [...]} = les taches en attente affichees passent FAITE ;
+     * rend le nombre de taches videes.
+     */
+    @POST
+    @Path("vider")
+    @Consumes("application/json")
+    public Response vider(String corps) {
+        JSONObject[] refus = new JSONObject[1];
+        TUser u = autorise(refus);
+        if (u == null) {
+            return Response.ok(refus[0].toString()).build();
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps)
+                    .optJSONArray("ids");
+            for (int i = 0; a != null && i < a.length(); i++) {
+                ids.add(a.optString(i, null));
+            }
+        } catch (Exception e) {
+            return Response.ok(new JSONObject().put("success", false).put("message", "Demande illisible.").toString())
+                    .build();
+        }
+        try {
+            return Response.ok(service.vider(ids, u).toString()).build();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Taches internes non videes", e);
+            return Response
+                    .ok(new JSONObject().put("success", false)
+                            .put("message", "Les tâches n'ont pas pu être vidées : rien n'a été modifié.").toString())
+                    .build();
+        }
+    }
+
     /** « Fait » : {reporterPrix: true|false} (prix modifie seulement ; vrai par defaut). */
     @POST
     @Path("{id}/faite")

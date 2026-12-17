@@ -48,7 +48,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 {name: 'ancienPrix', useNull: true}, {name: 'nouveauPrix', useNull: true},
                 {name: 'stockAvant', useNull: true}, 'venteId', 'venteRef', 'auteurId', 'auteur', 'creeLe', 'statut',
                 'traiteePar', 'traiteeLe', {name: 'reportPrix', useNull: true}, {name: 'prixFiche', useNull: true},
-                {name: 'stockRayon', useNull: true}, {name: 'enRetard', type: 'boolean'}, 'message'],
+                {name: 'stockRayon', useNull: true}, {name: 'stockDetail', useNull: true}, 'nomsDetail',
+                {name: 'enRetard', type: 'boolean'}, 'message'],
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
             autoLoad: false,
             listeners: {
@@ -58,6 +59,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         me.dire(brut.message || 'Lecture refusée.', true);
                     }
                     me.down('#compte').update(s.getCount() + ' tâche' + (s.getCount() > 1 ? 's' : ''));
+                    me.majVider();
                 }
             }
         });
@@ -95,6 +97,20 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                 }},
                             '->', {xtype: 'component', itemId: 'compte', html: ''}
                         ])}, {xtype: 'toolbar', dock: 'top', items: [
+                            /* plan du 17/12, point 1 : les taches en attente affichees passent « faites » d'un coup ;
+                               confirmation dans le bouton (nombre de taches) */
+                            {xtype: 'button', itemId: 'btnVider', text: 'Vider les tâches', iconCls: 'ic7 ic7-terminer', disabled: true,
+                                tooltip: 'Marquer comme faites toutes les tâches en attente affichées (un prix modifié garde le prix de la fiche)',
+                                handler: function (b) {
+                                    var ids = me.idsAVider();
+                                    if (!ids.length) {
+                                        return;
+                                    }
+                                    PrestigeConfirmation.bouton(b, 'Confirmer : ' + ids.length + ' tâche' + (ids.length > 1 ? 's' : '') + ' ?', function () {
+                                        me.vider(ids);
+                                    });
+                                }},
+                            {xtype: 'tbspacer', width: 16},
                             {xtype: 'checkbox', itemId: 'reporterPrix', checked: true,
                                 boxLabel: 'Prix gardé : le reporter sur la fiche article'},
                             {xtype: 'tbspacer', width: 16},
@@ -123,6 +139,15 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     return Ext.String.htmlEncode(v || '');
                                 }},
                             {text: 'Stock rayon', dataIndex: 'stockRayon', width: 80, align: 'right'},
+                            /* plan du 17/12, point 1 : boite ouverte : stock restant du detail (la tache porte sur la boite) */
+                            {text: 'Stock détail', dataIndex: 'stockDetail', width: 85, align: 'right', renderer: function (v, m, r) {
+                                    if (v === null || v === undefined) {
+                                        return '';
+                                    }
+                                    m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('Stock restant du détail : '
+                                            + (r.get('nomsDetail') || ''))) + '"';
+                                    return v;
+                                }},
                             {text: 'Caissière', dataIndex: 'auteur', width: 130, renderer: Ext.String.htmlEncode},
                             {text: 'État', dataIndex: 'statut', width: 110, renderer: function (v, m, r) {
                                     var t = T.ETATS[v] || v;
@@ -294,6 +319,46 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         var me = this, s = me.down('#grilleRapport').getStore();
         s.getProxy().extraParams = {du: me.jour('#rDu'), au: me.jour('#rAu')};
         s.load();
+    },
+
+    /** Plan du 17/12, point 1 : identifiants des taches en attente affichees (celles que « Vider » traite). */
+    idsAVider: function () {
+        var ids = [];
+        this.down('#grille').getStore().each(function (r) {
+            if (r.get('statut') === 'EN_ATTENTE') {
+                ids.push(r.get('id'));
+            }
+        });
+        return ids;
+    },
+
+    majVider: function () {
+        var b = this.down('#btnVider');
+        if (b) {
+            b.setDisabled(this.idsAVider().length === 0);
+        }
+    },
+
+    vider: function (ids) {
+        var me = this, b = me.down('#btnVider');
+        b.setDisabled(true);
+        Ext.Ajax.request({
+            url: '../api/v1/taches-internes/vider', method: 'POST', jsonData: {ids: ids},
+            callback: function (o, succes, response) {
+                var x = succes ? Ext.JSON.decode(response.responseText, true) || {} : {};
+                if (x.success === true) {
+                    me.dire(x.videes + ' tâche' + (x.videes > 1 ? 's' : '') + ' marquée' + (x.videes > 1 ? 's' : '') + ' comme faite'
+                            + (x.videes > 1 ? 's' : '') + (x.videes < x.demandees ? ' (' + (x.demandees - x.videes)
+                            + ' déjà traitée' + (x.demandees - x.videes > 1 ? 's' : '') + ' ou vente annulée)' : '') + '.');
+                } else {
+                    me.dire(x.message || 'Les tâches n\'ont pas pu être vidées.', true);
+                }
+                me.recharger();
+                if (typeof prestigeTachesBadge === 'function') {
+                    prestigeTachesBadge();
+                }
+            }
+        });
     },
 
     faite: function (r, reporterPrix) {
