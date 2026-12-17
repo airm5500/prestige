@@ -259,6 +259,15 @@ const corps = async (r) => { const x = await r; let j = null; try { j = await x.
       ok(`${nom}. Deux annulations simultanées : un seul mouvement inverse`, nbMvt(i) === '1+1', nbMvt(i));
       ok(`${nom}. Stock rendu une seule fois : ${rayon}/${rayon}/${reserve}`, stock(i) === `${rayon}/${rayon}/${reserve}`, stock(i));
       ok(`${nom}. Ligne « Annulée », une seule annulation comptée, l'autre refusée`, ligne(i).startsWith('ANNULEE|') && annules[0] + annules[1] === 1, ligne(i) + ' ' + JSON.stringify([a.j, c.j].map((x) => x && [x.total_annule, x.total_refuse, x.message, ((x.lignes_refusees || [])[0] || {}).code, ((x.lignes_refusees || [])[0] || {}).message, ((x.lignes_non_annulables || [])[0] || {}).motif_refus])));
+      /* point 10 (17/12) : la seconde annulation dit « déjà annulée », jamais « Échec technique », à l'écran comme dans la réponse */
+      await p1.waitForTimeout(800);
+      const bilans = await Promise.all([p1, p2].map((p) => p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').dernierBilanAnnulation || '')));
+      const perdante = [a, c].find((x) => !(x.j && x.j.total_annule > 0));
+      const textePerdant = bilans[[a, c].indexOf(perdante)] || '';
+      const codesPerdant = perdante && perdante.j ? (perdante.j.lignes_refusees || []).concat(perdante.j.lignes_non_annulables || []).map((l) => l.code || '') : [];
+      ok(`${nom}. Seconde annulation : réponse « déjà annulée », sans erreur technique`, !!perdante && perdante.statut === 200 && /d[ée]j[aà] annul/i.test(String(perdante.j && perdante.j.message)) && !/technique/i.test(JSON.stringify(perdante.j)) && codesPerdant.indexOf('ERREUR_TECHNIQUE') < 0, JSON.stringify(perdante && [perdante.statut, perdante.j]));
+      ok(`${nom}. Écran du second poste : « déjà annulée », sans « Échec technique » ni renvoi vers le détail des refus`, /d[ée]j[aà] annul/i.test(textePerdant) && !/technique|refus/i.test(textePerdant), JSON.stringify(bilans));
+      ok(`${nom}. Écran du premier poste : une ligne annulée`, bilans.some((b) => /^1 ligne\(s\) annul/i.test(b)), JSON.stringify(bilans));
     }
     /* R2 : la suggestion est tenue ; l'onglet 2 la supprime (en attente), puis l'onglet 1 lance son traitement */
     {
