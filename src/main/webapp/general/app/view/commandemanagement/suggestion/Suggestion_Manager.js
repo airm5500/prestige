@@ -336,9 +336,19 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             tooltip: 'Generer le fichier CSV',
                             scope: this,
                             handler: function (grid, rowIndex) {
-                                PrestigeConfirmation.ligne('Message', 'Voulez-vous generer le fichier CSV ?', function () {
+                                PrestigeConfirmation.ligne('Message', 'Générer le fichier CSV ? La suggestion passera « Commandée · CSV ».', function () {
                                                 const rec = grid.getStore().getAt(rowIndex);
-                                                window.location = '../api/v1/suggestion/csv?id=' + rec.get('lg_SUGGESTION_ORDER_ID');
+                                                const id = rec.get('lg_SUGGESTION_ORDER_ID');
+                                                /* plan du 17/12, point 12 : le fichier envoye au grossiste = suggestion commandee (mode CSV),
+                                                   comme a la fin de la saisie ; deja commandee : le fichier est quand meme genere */
+                                                Ext.Ajax.request({
+                                                    method: 'POST',
+                                                    url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+                                                    callback: function () {
+                                                        window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+                                                        grid.getStore().reload();
+                                                    }
+                                                });
                                             });
                             }
                         }]

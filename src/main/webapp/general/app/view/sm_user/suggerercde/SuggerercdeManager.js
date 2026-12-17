@@ -1042,12 +1042,25 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
     /* Export CSV de la suggestion ouverte : le fichier (CIP;QTE) que l'officine envoie au
      * grossiste. Le telechargement part du clic lui-meme, sans passer par un retour de
      * requete : rien a debloquer cote navigateur. */
-    onbtnexportcsv: function () {
+    onbtnexportcsv: function (btn) {
         if (!orderIdRef) {
             Ext.MessageBox.alert('Message', "Aucune suggestion ouverte : rien à exporter.");
             return;
         }
-        window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(orderIdRef);
+        var id = orderIdRef;
+        /* plan du 17/12, point 12 : exporter = suggestion « Commandée · CSV » (comme a la fin de la saisie), pour toutes
+           les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
+        PrestigeConfirmation.bouton(btn, 'Exporter : passe Commandée ?', function () {
+            btn.setDisabled(true);
+            Ext.Ajax.request({
+                method: 'POST',
+                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+                callback: function () {
+                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+                    Me_Window.onbtncancel();
+                }
+            });
+        });
     },
 
     setTitleFrame: function (str_data) {
