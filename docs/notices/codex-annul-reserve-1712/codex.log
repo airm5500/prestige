@@ -1,0 +1,1476 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\annul-reserve-1712
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a281ac-b05f-7100-9cb3-9cf339a9f784
+--------
+user
+# Contre-verification Codex : point 10, seconde annulation simultanee dans la reserve
+
+Lecture seule. Ne rien modifier, ne rien lancer qui ecrive en base. Repondre en francais.
+
+## Defaut
+Deux postes annulent en meme temps la meme suggestion de reserve traitee (icone « Annuler le mouvement » de
+l'onglet Suggestions). Une seule annulation passait (bon), mais le second poste recevait « Echec technique sur cette
+ligne » (code ERREUR_TECHNIQUE) au lieu de « deja annulee ».
+
+## Correction (commit 6eb06b6bc, comparer a 98617e363)
+`src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java` :
+- `annulerLigneIsolee` relit la ligne sous verrou (`relireSousVerrou` : suggestion puis ligne, PESSIMISTIC_WRITE),
+  puis refuse une ligne ANNULEE avec le code LIGNE_DEJA_ANNULEE ;
+- `annulerSuggestion` range ces lignes dans `lignes_non_annulables` (pas des refus) ; si rien n'est annule ni refuse
+  et qu'au moins une ligne etait deja annulee, la reponse est success=false, code LIGNE_DEJA_ANNULEE, message
+  « Deja annulee : son mouvement a deja ete defait. ».
+Test : `src/test/e2e/reserve/test-suggestion-concurrence-1612.js` (cas R4, 3 controles ajoutes).
+
+## A verifier
+1. Interblocage possible ? Ordre des verrous de l'annulation (suggestion, ligne, puis stock via
+   ReserveServiceImpl.annulerMouvement / doMove) compare au traitement, a la modification de ligne, a la suppression,
+   a finaliserAnnulation, a recalculerStatutApresAnnulation, et a l'annulation d'un mouvement hors suggestion.
+2. Regression sur l'annulation ordinaire (une seule annulation, plusieurs lignes, lignes refusees pour stock
+   insuffisant), sur `annulerLigne` (une ligne) et sur le statut final de la suggestion.
+3. L'ecran (`src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js`, fonction d'annulation)
+   affiche-t-il correctement la nouvelle reponse ? Autres appelants de annulerSuggestion / annulerLigneIsolee.
+4. Le test prouve-t-il le defaut (echec sur 98617e363) et la correction ? Nettoyage limite aux donnees du test ?
+5. Tout autre defaut introduit.
+
+Pour chaque point : fichier et ligne, gravite, preuve ou scenario precis, defaut introduit ou preexistant.
+Ecrire le retour dans la sortie standard.
+codex
+Je vais comparer les deux commits en lecture seule, puis suivre les verrous, les réponses de l’API et le scénario R4 sans exécuter le test ni accéder à la base.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; git diff --stat 98617e363 6eb06b6bc; git diff 98617e363 6eb06b6bc -- $s $t' in D:\projet\p3\annul-reserve-1712
+ succeeded in 570ms:
+ .../service/impl/SuggestionReserveServiceImpl.java | 27 ++++++++++++++++++++++
+ .../reserve/test-suggestion-concurrence-1612.js    |  9 ++++++++
+ 2 files changed, 36 insertions(+)
+diff --git a/src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java b/src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java
+index 4e40be480..ae92aade0 100644
+--- a/src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java
++++ b/src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java
+@@ -2102,6 +2102,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
+         return r;
+     }
+ 
++    /** Ligne deja annulee (par un autre poste, ou par un premier clic) : rien a defaire. */
++    static final String CODE_LIGNE_DEJA_ANNULEE = "LIGNE_DEJA_ANNULEE";
++    static final String MESSAGE_DEJA_ANNULEE = "Déjà annulée : son mouvement a déjà été défait.";
++
+     @Override
+     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+     public JSONObject annulerLigneIsolee(TUser user, String detailId, String motif) {
+@@ -2113,6 +2117,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
+                 .put("int_CIP", d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getIntCIP()) : "")
+                 .put("str_NAME", d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getStrNAME()) : "");
+ 
++        // Point 10 du 16/12 : deux annulations simultanees lisaient toutes deux la ligne « Traitee » ; la seconde
++        // butait ensuite sur le stock deja rendu (verrou optimiste) et repondait « Echec technique ». La ligne est
++        // relue sous verrou (suggestion puis ligne, meme ordre que le traitement) : la seconde attend la premiere
++        // et voit la ligne annulee.
++        relireSousVerrou(d);
++        if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(d.getStrETAT())) {
++            return echec(MESSAGE_DEJA_ANNULEE).put("code", CODE_LIGNE_DEJA_ANNULEE).put("identite", identite);
++        }
+         if (!TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
+             return echec("Cette ligne n'a pas ete traitee : il n'y a aucun mouvement a annuler.")
+                     .put("code", "LIGNE_NON_TRAITEE").put("identite", identite);
+@@ -2159,6 +2171,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
+ 
+         JSONArray annulees = new JSONArray();
+         JSONArray refusees = new JSONArray();
++        int dejaAnnulees = 0;
+         for (int i = 0; i < nb; i++) {
+             String detailId = ids.optString(i, null);
+             if (detailId == null || detailId.isEmpty()) {
+@@ -2173,12 +2186,26 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
+             }
+             if (r.optBoolean("success", false)) {
+                 annulees.put(r);
++            } else if (CODE_LIGNE_DEJA_ANNULEE.equals(r.optString("code"))) {
++                // Annulee entre-temps par un autre poste : ce n'est pas un refus, il n'y a plus rien a defaire.
++                dejaAnnulees++;
++                if (nonAnnulables == null) {
++                    nonAnnulables = new JSONArray();
++                }
++                nonAnnulables.put(r.put("motif_refus", MESSAGE_DEJA_ANNULEE));
+             } else {
+                 refusees.put(r);
+             }
+         }
+ 
+         self.finaliserAnnulation(user, suggestionId);
++        if (annulees.length() == 0 && refusees.length() == 0 && dejaAnnulees > 0) {
++            return new JSONObject().put("success", false).put("total_annule", 0).put("total_refuse", 0)
++                    .put("lignes_annulees", annulees).put("lignes_refusees", refusees)
++                    .put("lignes_non_annulables", nonAnnulables).put("code", CODE_LIGNE_DEJA_ANNULEE)
++                    .put("message", dejaAnnulees > 1 ? "Déjà annulées : leurs mouvements ont déjà été défaits."
++                            : MESSAGE_DEJA_ANNULEE);
++        }
+         LOG.log(Level.INFO, "annulation suggestion={0} annulees={1} refusees={2} user={3}",
+                 new Object[] { suggestionId, annulees.length(), refusees.length(), user.getLgUSERID() });
+         return new JSONObject().put("success", refusees.length() == 0).put("total_annule", annulees.length())
+diff --git a/src/test/e2e/reserve/test-suggestion-concurrence-1612.js b/src/test/e2e/reserve/test-suggestion-concurrence-1612.js
+index 28d355938..bebc5e5b1 100644
+--- a/src/test/e2e/reserve/test-suggestion-concurrence-1612.js
++++ b/src/test/e2e/reserve/test-suggestion-concurrence-1612.js
+@@ -259,6 +259,15 @@ const corps = async (r) => { const x = await r; let j = null; try { j = await x.
+       ok(`${nom}. Deux annulations simultanées : un seul mouvement inverse`, nbMvt(i) === '1+1', nbMvt(i));
+       ok(`${nom}. Stock rendu une seule fois : ${rayon}/${rayon}/${reserve}`, stock(i) === `${rayon}/${rayon}/${reserve}`, stock(i));
+       ok(`${nom}. Ligne « Annulée », une seule annulation comptée, l'autre refusée`, ligne(i).startsWith('ANNULEE|') && annules[0] + annules[1] === 1, ligne(i) + ' ' + JSON.stringify([a.j, c.j].map((x) => x && [x.total_annule, x.total_refuse, x.message, ((x.lignes_refusees || [])[0] || {}).code, ((x.lignes_refusees || [])[0] || {}).message, ((x.lignes_non_annulables || [])[0] || {}).motif_refus])));
++      /* point 10 (17/12) : la seconde annulation dit « déjà annulée », jamais « Échec technique », à l'écran comme dans la réponse */
++      await p1.waitForTimeout(800);
++      const bilans = await Promise.all([p1, p2].map((p) => p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').dernierBilanAnnulation || '')));
++      const perdante = [a, c].find((x) => !(x.j && x.j.total_annule > 0));
++      const textePerdant = bilans[[a, c].indexOf(perdante)] || '';
++      const codesPerdant = perdante && perdante.j ? (perdante.j.lignes_refusees || []).concat(perdante.j.lignes_non_annulables || []).map((l) => l.code || '') : [];
++      ok(`${nom}. Seconde annulation : réponse « déjà annulée », sans erreur technique`, !!perdante && perdante.statut === 200 && /d[ée]j[aà] annul/i.test(String(perdante.j && perdante.j.message)) && !/technique/i.test(JSON.stringify(perdante.j)) && codesPerdant.indexOf('ERREUR_TECHNIQUE') < 0, JSON.stringify(perdante && [perdante.statut, perdante.j]));
++      ok(`${nom}. Écran du second poste : « déjà annulée », sans « Échec technique » ni renvoi vers le détail des refus`, /d[ée]j[aà] annul/i.test(textePerdant) && !/technique|refus/i.test(textePerdant), JSON.stringify(bilans));
++      ok(`${nom}. Écran du premier poste : une ligne annulée`, bilans.some((b) => /^1 ligne\(s\) annul/i.test(b)), JSON.stringify(bilans));
+     }
+     /* R2 : la suggestion est tenue ; l'onglet 2 la supprime (en attente), puis l'onglet 1 lance son traitement */
+     {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; git grep -n -E '"'annulerSuggestion\\(|annulerLigneIsolee\\(' 6eb06b6bc -- src/main | Select-Object -First 25; foreach("'$f in @($s,$r,$g,$t)){git show "6eb06b6bc:$f" | Select-String '"'PESSIMISTIC|relireSousVerrou|recalculerStatutApres|annulerMouvement\\(|doMove\\(|dernierBilan|nonAnnulables|DELETE |UPDATE |finaliserAnnulation|annulerLigne\\(' | ForEach-Object {\""'$($_.LineNumber) $($_.Line.Trim())"}}' in D:\projet\p3\annul-reserve-1712
+ succeeded in 1113ms:
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:762:    public Response annulerSuggestion(@PathParam("id") String id, String body) throws JSONException {
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:776:        JSONObject json = suggestionReserveService.annulerSuggestion(user, id, in.optString("motif", null));
+6eb06b6bc:src/main/java/rest/service/SuggestionReserveService.java:291:    JSONObject annulerSuggestion(TUser user, String suggestionId, String motif);
+6eb06b6bc:src/main/java/rest/service/SuggestionReserveService.java:296:    JSONObject annulerLigneIsolee(TUser user, String detailId, String motif);
+6eb06b6bc:src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java:2097:        JSONObject r = self.annulerLigneIsolee(user, detailId, motif);
+6eb06b6bc:src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java:2111:    public JSONObject annulerLigneIsolee(TUser user, String detailId, String motif) {
+6eb06b6bc:src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java:2158:    public JSONObject annulerSuggestion(TUser user, String suggestionId, String motif) {
+6eb06b6bc:src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java:2182:                r = self.annulerLigneIsolee(user, detailId, motif);
+599 em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+717 em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+793 relireSousVerrou(d);
+832 relireSousVerrou(d);
+860 private void relireSousVerrou(TSuggestionReserveDetail d) {
+862 em.refresh(d.getLgSUGGESTIONRESERVEID(), javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+864 em.refresh(d, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+884 : em.find(TSuggestionReserve.class, suggestionId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+1074 em.refresh(parent, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+2095 public JSONObject annulerLigne(TUser user, String detailId, String motif) {
+2100 recalculerStatutApresAnnulation(d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(), user);
+2124 relireSousVerrou(d);
+2139 JSONObject r = reserveService.annulerMouvement(user, d.getLgMOUVEMENTID(), motif);
+2169 JSONArray nonAnnulables = prepa.optJSONArray("lignes_non_annulables");
+2192 if (nonAnnulables == null) {
+2193 nonAnnulables = new JSONArray();
+2195 nonAnnulables.put(r.put("motif_refus", MESSAGE_DEJA_ANNULEE));
+2201 self.finaliserAnnulation(user, suggestionId);
+2205 .put("lignes_non_annulables", nonAnnulables).put("code", CODE_LIGNE_DEJA_ANNULEE)
+2214 .put("lignes_non_annulables", nonAnnulables == null ? new JSONArray() : nonAnnulables)
+2229 JSONArray nonAnnulables = new JSONArray();
+2234 nonAnnulables.put(
+2238 nonAnnulables
+2242 return new JSONObject().put("success", true).put("ids", ids).put("lignes_non_annulables", nonAnnulables);
+2248 private void recalculerStatutApresAnnulation(String suggestionId, TUser user) {
+2282 public void finaliserAnnulation(TUser user, String suggestionId) {
+2283 recalculerStatutApresAnnulation(suggestionId, user);
+2506 int n = em.createNativeQuery("UPDATE t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
+2606 int reprises = em.createNativeQuery("UPDATE t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
+28 import javax.persistence.PessimisticLockException;
+377 return doMove(user, familleId, qte, TMouvementReserve.TYPE_ASSORT, true);
+385 return doMove(user, familleId, qte, TMouvementReserve.TYPE_REASSORT);
+450 * La ligne de stock reserve est lue SOUS VERROU EXCLUSIF (PESSIMISTIC_WRITE) : la lecture du disponible et
+459 private JSONObject doMove(TUser user, String familleId, int qte, String typeMouvement) {
+460 return doMove(user, familleId, qte, typeMouvement, true);
+467 private JSONObject doMove(TUser user, String familleId, int qte, String typeMouvement, boolean remettreCompteur) {
+554 } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+588 return doMove(user, familleId, qte, type);
+821 } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+1056 JSONObject r = doMove(user, familleId, calc.quantite,
+1063 em.createNativeQuery("UPDATE t_mouvement_reserve SET str_ORIGINE = ?1, int_MOTIF_MAJ_ID = ?2, "
+1075 .createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'VALIDEE', str_ETAT = NULL,"
+1096 } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+1209 JSONObject r = doMove(user, source.getLgFAMILLEID().getLgFAMILLEID(), nz(source.getIntQTE()),
+1218 em.createNativeQuery("UPDATE t_mouvement_reserve SET lg_MOUVEMENT_SOURCE_ID = ?1,"
+1222 em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ANNULEE',"
+1234 em.createNativeQuery("UPDATE maj_rapide_reserve SET statut = 'ANNULEE', lg_USER_ANNULATION = ?1,"
+1239 em.createNativeQuery("DELETE FROM maj_rapide_reserve_ligne WHERE maj_id = ?1 AND statut = 'A_VALIDER'")
+1245 } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+1281 TFamilleStock fs = em.find(TFamilleStock.class, String.valueOf(ids.get(0)), LockModeType.PESSIMISTIC_WRITE,
+1365 em.createNativeQuery("UPDATE t_ajustement SET str_TYPE = ?1 WHERE lg_AJUSTEMENT_ID = ?2")
+1368 em.createNativeQuery("UPDATE maj_rapide_reserve SET " + colonne + " = ?1 WHERE id = ?2")
+1529 em.createNativeQuery("UPDATE t_mouvement_reserve SET str_ORIGINE = ?1, int_MOTIF_MAJ_ID = ?2,"
+1534 int n = em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'VALIDEE', str_ETAT = NULL,"
+1552 } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+1670 em.createNativeQuery("UPDATE t_mouvement_reserve SET lg_MOUVEMENT_SOURCE_ID = ?1, str_MOTIF_ANNULATION = ?2,"
+1674 em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ANNULEE', lg_MOUVEMENT_ANNULATION_ID = ?1,"
+1699 em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+1715 em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+1720 em.createNativeQuery("UPDATE t_famille_grossiste SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+1753 em.createNativeQuery("UPDATE t_lot SET current_stock = COALESCE(current_stock, 0) + ?1,"
+1789 public JSONObject annulerMouvement(TUser user, String mouvementId, String motif) {
+1846 JSONObject r = doMove(user, familleId, qte, typeInverse);
+2552 q.setLockMode(LockModeType.PESSIMISTIC_WRITE);
+612 me.dernierBilanSuppression = msg;
+621 me.dernierBilanSuppression = 'Suppression impossible.';
+738 me.dernierBilanAnnulation = texte;
+865 me.dernierBilanInventaire = res.message || res.msg || '';
+922 me.dernierBilanSuppression = res.message || '';
+989 me.dernierBilanSuppression = res.message || '';
+50 exec(`DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_SOURCE_ID IN (SELECT lg_MOUVEMENT_ID FROM (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID LIKE 'ZZE2E-CC-S%-${SUF}-D0' AND lg_MOUVEMENT_ID IS NOT NULL) x);`
+51 + ` DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID IN (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID LIKE 'ZZE2E-CC-S%-${SUF}-D0' AND lg_MOUVEMENT_ID IS NOT NULL);`
+52 + ` DELETE FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID IN (${sids}); DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID IN (${sids});`
+53 + ` DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-CC-${SUF}-%';`);
+60 exec(`INSERT INTO ${tb} SELECT * FROM ${SV(tb)} ON DUPLICATE KEY UPDATE ${cols}; DROP TABLE ${SV(tb)};`);
+70 + ` UPDATE t_famille SET bool_RESERVE = 1, int_SEUIL_MINI_RAYON = 5, int_SEUIL_RESERVE = ${rayon + qte} WHERE lg_FAMILLE_ID = '${f}';`
+71 + ` UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ${rayon}, int_NUMBER = ${rayon} WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1';`
+72 + ` UPDATE t_type_stock_famille SET int_NUMBER = ${rayon} WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1' AND lg_TYPE_STOCK_ID = '1';`
+264 const bilans = await Promise.all([p1, p2].map((p) => p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').dernierBilanAnnulation || '')));
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; lignes $s 2135 2172; lignes $s 2213 2284; lignes $r 1790 1869; lignes $g 714 748; lignes $t 24 61; lignes $t 247 259' in D:\projet\p3\annul-reserve-1712
+ succeeded in 411ms:
+2135         }
+2136 
+2137         // Le mouvement inverse passe par le service de reserve : privilege, verrou, controle du
+2138         // disponible dans la nouvelle zone source et interdiction des stocks negatifs y sont deja.
+2139         JSONObject r = reserveService.annulerMouvement(user, d.getLgMOUVEMENTID(), motif);
+2140         if (!r.optBoolean("success", false)) {
+2141             return r.put("identite", identite);
+2142         }
+2143 
+2144         // Etat propre a l'annulation, distinct d'une ligne ecartee avant tout mouvement : ici le
+2145         // stock a bouge puis a ete remis en place. La ligne reste un produit de la suggestion et
+2146         // continue donc d'etre comptee.
+2147         d.setStrETAT(TSuggestionReserveDetail.ETAT_ANNULEE);
+2148         d.setIntQTEDEPLACEE(0);
+2149         d.setStrMOTIFLIGNE("Annulee par mouvement inverse"
+2150                 + (motif == null || motif.trim().isEmpty() ? "" : " : " + motif.trim()));
+2151         d.setDtUPDATED(new Date());
+2152         em.merge(d);
+2153         return r.put("identite", identite);
+2154     }
+2155 
+2156     @Override
+2157     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+2158     public JSONObject annulerSuggestion(TUser user, String suggestionId, String motif) {
+2159         // Sans transaction englobante, pour la meme raison qu'au traitement : une transaction deja
+2160         // ouverte conserverait son image des lignes et recalculerait le statut sur des valeurs
+2161         // anterieures aux annulations.
+2162         SuggestionReserveService self = sessionContext.getBusinessObject(SuggestionReserveService.class);
+2163 
+2164         JSONObject prepa = self.preparerAnnulation(user, suggestionId);
+2165         if (!prepa.optBoolean("success", false)) {
+2166             return prepa;
+2167         }
+2168         JSONArray ids = prepa.optJSONArray("ids");
+2169         JSONArray nonAnnulables = prepa.optJSONArray("lignes_non_annulables");
+2170         int nb = ids == null ? 0 : ids.length();
+2171 
+2172         JSONArray annulees = new JSONArray();
+2213                 .put("lignes_refusees", refusees)
+2214                 .put("lignes_non_annulables", nonAnnulables == null ? new JSONArray() : nonAnnulables)
+2215                 .put("message", annulees.length() + " ligne(s) annulee(s), " + refusees.length() + " refusee(s).");
+2216     }
+2217 
+2218     @Override
+2219     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+2220     public JSONObject preparerAnnulation(TUser user, String suggestionId) {
+2221         TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+2222         if (s == null) {
+2223             return echec("Suggestion introuvable.");
+2224         }
+2225         if (!reserveService.peutAnnuler(user)) {
+2226             return echec("Vous n'avez pas le privilege requis pour annuler un mouvement de reserve.");
+2227         }
+2228         JSONArray ids = new JSONArray();
+2229         JSONArray nonAnnulables = new JSONArray();
+2230         for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+2231             if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
+2232                 ids.put(d.getLgSUGGESTIONRESERVEDETAILID());
+2233             } else if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(d.getStrETAT())) {
+2234                 nonAnnulables.put(
+2235                         ligneJson(user, d).put("motif_refus", "Ligne deja annulee : son mouvement a deja ete defait."));
+2236             } else if (!TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(d.getStrETAT())) {
+2237                 // Rien n'a bouge pour cette ligne : il n'y a tout simplement rien a defaire.
+2238                 nonAnnulables
+2239                         .put(ligneJson(user, d).put("motif_refus", "Ligne non traitee : aucun mouvement a annuler."));
+2240             }
+2241         }
+2242         return new JSONObject().put("success", true).put("ids", ids).put("lignes_non_annulables", nonAnnulables);
+2243     }
+2244 
+2245     /**
+2246      * Apres annulation : si plus aucune ligne n'est traitee, la suggestion ne peut plus etre close.
+2247      */
+2248     private void recalculerStatutApresAnnulation(String suggestionId, TUser user) {
+2249         TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+2250         if (s == null) {
+2251             return;
+2252         }
+2253         boolean resteDuTraite = false;
+2254         boolean auMoinsUneAnnulee = false;
+2255         for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+2256             if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
+2257                 resteDuTraite = true;
+2258             } else if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(d.getStrETAT())) {
+2259                 auMoinsUneAnnulee = true;
+2260             }
+2261         }
+2262         if (!resteDuTraite && auMoinsUneAnnulee) {
+2263             // Plus rien n'est traite et au moins une ligne a ete defaite : la suggestion est
+2264             // ANNULEE, statut terminal. La remettre a En cours laisserait croire qu'on peut la
+2265             // reprendre, et la reprendre reproduirait les mouvements qu'on vient d'annuler.
+2266             s.setStrSTATUT(TSuggestionReserve.STATUT_ANNULEE);
+2267             s.setDtCLOTURE(new Date());
+2268             s.setLgUSERCLOTUREID(user);
+2269         } else if (resteDuTraite && TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())) {
+2270             // Annulation partielle : il reste des mouvements en vigueur, la suggestion n'est plus close.
+2271             s.setStrSTATUT(TSuggestionReserve.STATUT_EN_COURS);
+2272             s.setDtCLOTURE(null);
+2273             s.setLgUSERCLOTUREID(null);
+2274         }
+2275         s.setLgUSERTRAITANTID(user);
+2276         s.setDtUPDATED(new Date());
+2277         em.merge(s);
+2278     }
+2279 
+2280     @Override
+2281     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+2282     public void finaliserAnnulation(TUser user, String suggestionId) {
+2283         recalculerStatutApresAnnulation(suggestionId, user);
+2284     }
+1790         if (!peutAnnuler(user)) {
+1791             return fail(CODE_PRIVILEGE_MANQUANT,
+1792                     "Vous n'avez pas le privilege requis pour annuler un mouvement de reserve.");
+1793         }
+1794         if (mouvementId == null || mouvementId.trim().isEmpty()) {
+1795             return fail(CODE_MOUVEMENT_INTROUVABLE, "Mouvement introuvable.");
+1796         }
+1797         TMouvementReserve source = em.find(TMouvementReserve.class, mouvementId.trim());
+1798         if (source == null) {
+1799             return fail(CODE_MOUVEMENT_INTROUVABLE, "Mouvement introuvable.");
+1800         }
+1801         // Un mouvement d'annulation n'est pas lui-meme annulable : on n'empile pas les allers-retours.
+1802         if (source.getLgMOUVEMENTSOURCEID() != null) {
+1803             return fail(CODE_DEJA_ANNULE, "Ce mouvement est lui-meme une annulation : il ne peut pas etre annule.")
+1804                     .put("lg_MOUVEMENT_ID", mouvementId);
+1805         }
+1806         /*
+1807          * Plan du 08/12, point 10 : un AJUSTEMENT de reserve s'annule par l'ajustement inverse (liste des ajustements),
+1808          * qui le marque annule. Ici, il etait inverse en ASSORT : la quantite partait du rayon vers la reserve au lieu
+1809          * de retirer (ou rendre) la reserve seule, et l'ajustement restait annulable une seconde fois.
+1810          */
+1811         /* Analyse Leana du 11/12 : l'ecart d'un inventaire de reserve n'est pas dans la liste des ajustements. */
+1812         if (ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(origineMouvement(source.getLgMOUVEMENTID()))) {
+1813             return fail(CODE_ANNULER_AJUSTEMENT,
+1814                     "Un écart d'inventaire de réserve ne s'annule pas : refaites un inventaire de réserve"
+1815                             + " ou un ajustement de réserve.").put("lg_MOUVEMENT_ID", mouvementId);
+1816         }
+1817         if (TMouvementReserve.TYPE_AJUSTEMENT.equals(source.getStrTYPE())) {
+1818             return fail(CODE_ANNULER_AJUSTEMENT,
+1819                     "Un ajustement de réserve s'annule depuis la liste des ajustements"
+1820                             + " (« Annuler ») : la réserve y est rendue par un ajustement inverse.")
+1821                                     .put("lg_MOUVEMENT_ID", mouvementId);
+1822         }
+1823         if (dejaAnnule(source.getLgMOUVEMENTID())) {
+1824             return fail(CODE_DEJA_ANNULE, "Ce mouvement a deja ete annule.").put("lg_MOUVEMENT_ID", mouvementId);
+1825         }
+1826         // Plan du 08/12, point 4 : une MAJ rapide ne s'annule pas, on refait le mouvement contraire.
+1827         if (ORIGINE_MAJ_RAPIDE.equals(origineMouvement(source.getLgMOUVEMENTID()))) {
+1828             return fail(CODE_MAJ_RAPIDE_NON_ANNULABLE,
+1829                     "Une MAJ rapide ne s'annule pas : refaites le mouvement contraire dans l'onglet MAJ RAPIDES.")
+1830                             .put("lg_MOUVEMENT_ID", mouvementId);
+1831         }
+1832 
+1833         String familleId = source.getLgFAMILLEID() != null ? source.getLgFAMILLEID().getLgFAMILLEID() : null;
+1834         int qte = nz(source.getIntQTE());
+1835         if (familleId == null || qte <= 0) {
+1836             return fail(CODE_MOUVEMENT_INTROUVABLE, "Ce mouvement ne peut pas etre annule : donnees incompletes.")
+1837                     .put("lg_MOUVEMENT_ID", mouvementId);
+1838         }
+1839 
+1840         // Sens inverse : ce qui etait parti du rayon y revient, et reciproquement.
+1841         String typeInverse = TMouvementReserve.TYPE_ASSORT.equals(source.getStrTYPE()) ? TMouvementReserve.TYPE_REASSORT
+1842                 : TMouvementReserve.TYPE_ASSORT;
+1843 
+1844         // doMove applique le meme controle de disponible et le meme verrou que tout autre mouvement :
+1845         // une annulation ne peut pas davantage rendre un stock negatif.
+1846         JSONObject r = doMove(user, familleId, qte, typeInverse);
+1847         if (!r.optBoolean("success", false)) {
+1848             return r.put("lg_MOUVEMENT_ID", mouvementId);
+1849         }
+1850 
+1851         // Rattachement du mouvement inverse a son mouvement d'origine.
+1852         String inverseId = r.optString("lg_MOUVEMENT_ID", null);
+1853         if (inverseId != null) {
+1854             TMouvementReserve inverse = em.find(TMouvementReserve.class, inverseId);
+1855             if (inverse != null) {
+1856                 inverse.setLgMOUVEMENTSOURCEID(source.getLgMOUVEMENTID());
+1857                 inverse.setStrMOTIFANNULATION(motif == null || motif.trim().isEmpty() ? "Annulation" : motif.trim());
+1858                 em.merge(inverse);
+1859             }
+1860         }
+1861         LOG.log(Level.INFO, "annulation mouvement={0} par inverse={1} user={2}",
+1862                 new Object[] { mouvementId, inverseId, user.getLgUSERID() });
+1863         return new JSONObject().put("success", true).put("message", "Mouvement annule.")
+1864                 .put("lg_MOUVEMENT_ID", mouvementId).put("lg_MOUVEMENT_INVERSE_ID", inverseId).put("int_QTE", qte)
+1865                 .put("lg_FAMILLE_ID", familleId);
+1866     }
+1867 
+1868     /** Un mouvement est deja annule des lors qu'un autre mouvement pointe vers lui. */
+1869     private boolean dejaAnnule(String mouvementId) {
+714                 me.getView().refreshNode(i);
+715             }
+716         };
+717         if (me.annulerAConfirmer !== id) {
+718             me.annulerAConfirmer = id;
+719             me.annulerDepuis = maintenant;
+720             rafraichir();
+721             clearTimeout(me.annulerMinuterie);
+722             me.annulerMinuterie = setTimeout(function () {
+723                 if (me.annulerAConfirmer === id) {
+724                     me.annulerAConfirmer = null;
+725                     rafraichir();
+726                 }
+727             }, 5000);
+728             return;
+729         }
+730         if (maintenant - me.annulerDepuis < 400) {
+731             return;
+732         }
+733         clearTimeout(me.annulerMinuterie);
+734         me.annulerAConfirmer = null;
+735         rafraichir();
+736         var champ = me.down('#fMotifSuppression'), motif = Ext.String.trim((champ && champ.getValue()) || '');
+737         var afficher = function (texte, alerte) {
+738             me.dernierBilanAnnulation = texte;
+739             if (window.PrestigeToast) {
+740                 PrestigeToast.afficher(texte, {niveau: alerte ? 'alerte' : 'ok', titre: 'Annulation ' + (rec.get('str_REF') || '')});
+741             }
+742         };
+743         Ext.Ajax.request({
+744             method: 'PUT',
+745             url: '../api/v1/suggestion-reserve/' + encodeURIComponent(id) + '/annuler',
+746             jsonData: {motif: motif},
+747             success: function (response) {
+748                 var res = Ext.JSON.decode(response.responseText, true) || {};
+24 const res = [];
+25 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 700) + ']' : '')); }
+26 const DB = ENV_E2E.BASE;
+27 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
+28 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-e', s], { encoding: 'utf8' });
+29 const droits = ['P_TRAITER_RESERVE', 'P_SM_RESERVE', 'P_ANNULER_MOUVEMENT_RESERVE'].map((x) => privilegeEssai(q, exec, ENV_E2E.LOGIN, x));
+30 
+31 const SUF = String(Date.now()).slice(-8);
+32 const POSTE = 'ZZE2E-POSTE-CC-' + SUF;
+33 const U1 = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
+34 const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
+35 const P = q("SELECT s.lg_FAMILLE_ID FROM t_famille_stock s JOIN t_type_stock_famille r ON r.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND r.lg_EMPLACEMENT_ID = '1' AND r.lg_TYPE_STOCK_ID = '1'"
+36   + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID WHERE s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable' AND f.str_STATUT = 'enable' AND COALESCE(f.bool_RESERVE, 0) = 0"
+37   + " AND NOT EXISTS (SELECT 1 FROM t_type_stock_famille v WHERE v.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND v.lg_TYPE_STOCK_ID = '2')"
+38   + " AND NOT EXISTS (SELECT 1 FROM t_mouvement_reserve m WHERE m.lg_FAMILLE_ID = s.lg_FAMILLE_ID)"
+39   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
+40   + " ORDER BY s.lg_FAMILLE_ID LIMIT 6 OFFSET 51").split('\n').filter(Boolean);
+41 const LISTE = P.map((x) => `'${x}'`).join(',') || "''";
+42 const SAUVE = ['t_famille', 't_famille_stock', 't_type_stock_famille'];
+43 const SV = (tb) => `zze2e_cc_${SUF}_${tb}`, TS = (i) => `ZZE2E-CC-${SUF}-T${i}`;
+44 /* un cas par produit : [nom, rayon, reserve, quantite] */
+45 const CAS = [['R1a', 1, 7, 2], ['R1b', 2, 6, 3], ['R4', 5, 9, 4], ['R2', 1, 8, 3], ['R2b', 3, 5, 1], ['R2c', 0, 4, 2]];
+46 const SID = (i) => `ZZE2E-CC-S${i}-${SUF}`, REF = (i) => `SR-RAY-ZC${i}${SUF.slice(-3)}`, DID = (i) => `${SID(i)}-D0`;
+47 
+48 function retirer() {
+49   const sids = CAS.map((c, i) => `'${SID(i)}'`).join(',');
+50   exec(`DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_SOURCE_ID IN (SELECT lg_MOUVEMENT_ID FROM (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID LIKE 'ZZE2E-CC-S%-${SUF}-D0' AND lg_MOUVEMENT_ID IS NOT NULL) x);`
+51     + ` DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID IN (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID LIKE 'ZZE2E-CC-S%-${SUF}-D0' AND lg_MOUVEMENT_ID IS NOT NULL);`
+52     + ` DELETE FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID IN (${sids}); DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID IN (${sids});`
+53     + ` DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-CC-${SUF}-%';`);
+54 }
+55 function remettre() {
+56   retirer();
+57   if (q(`SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${SV('t_famille')}'`) === '1') {
+58     SAUVE.forEach((tb) => {
+59       const cols = q(`SELECT GROUP_CONCAT(CONCAT('\`', COLUMN_NAME, '\` = VALUES(\`', COLUMN_NAME, '\`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${tb}'`);
+60       exec(`INSERT INTO ${tb} SELECT * FROM ${SV(tb)} ON DUPLICATE KEY UPDATE ${cols}; DROP TABLE ${SV(tb)};`);
+61     });
+247       await corps(traiter(p1, SID(i)));
+248       await p1.waitForTimeout(2500);
+249       await fermer(p1);
+250       ok(`${nom}. Ligne traitée d'abord : ${rayon + qte}/${rayon + qte}/${reserve - qte}`, ligne(i) === `TRAITEE|${qte}|${qte}|mvt` && stock(i) === `${rayon + qte}/${rayon + qte}/${reserve - qte}`, ligne(i) + ' ' + stock(i));
+251       const tenu = tenirStock(i, 8);
+252       await p1.waitForTimeout(1500);
+253       const rA = annulerDepuisListe(p1, SID(i), REF(i));
+254       const rB = annulerDepuisListe(p2, SID(i), REF(i));
+255       const [a, c] = await Promise.all([corps(rA), corps(rB)]);
+256       await tenu;
+257       await p1.waitForTimeout(1500);
+258       const annules = [a, c].map((x) => (x.j && (x.j.total_annule || 0)) || 0);
+259       ok(`${nom}. Deux annulations simultanées : un seul mouvement inverse`, nbMvt(i) === '1+1', nbMvt(i));
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; lignes $g 748 775; lignes $s 2090 2103; lignes $s 1064 1094; lignes $r 478 506; lignes $t 62 69; git show "6eb06b6bc:$t" | Select-String '"'remettre|CREATE TABLE|tenirStock|finally|nettoy|debut'; lignes src/main/java/rest/SuggestionReserveRessource.java 772 780; git show \"6eb06b6bc:"'$s" | Select-String '"'public .*\\(' | Where-Object {"'$_.LineNumber -in (570..1150)} | ForEach-Object {"$($_.LineNumber) $_"}' in D:\projet\p3\annul-reserve-1712
+ succeeded in 890ms:
+748                 var res = Ext.JSON.decode(response.responseText, true) || {};
+749                 afficher((res.message || (res.success === false ? 'Annulation impossible.' : 'Mouvements annulés.'))
+750                         + (res.total_refuse > 0 ? ' Ouvrez la suggestion pour le détail des refus.' : ''),
+751                         res.success === false || res.total_refuse > 0);
+752                 if (champ && res.success !== false) {
+753                     champ.setValue('');
+754                 }
+755                 me.reloadGrid();
+756             },
+757             failure: function () {
+758                 afficher('L\'annulation a échoué.', true);
+759             }
+760         });
+761     },
+762 
+763     /**
+764      * Plan du 03/12, point 2 : le controle devient un ecran de pointage (stock reel par produit). Une suggestion deja
+765      * controlee ouvre le meme ecran en lecture : le rapport du controle.
+766      */
+767     onControler: function (rec) {
+768         if (!rec || rec.get('str_STATUT') !== 'TRAITEE') {
+769             return;
+770         }
+771         Ext.create('testextjs.view.stockmanagement.reserve.action.controleSuggestion', {
+772             suggestionid: rec.get('lg_SUGGESTION_RESERVE_ID'),
+773             parentview: this
+774         });
+775     },
+2090     }
+2091 
+2092     // ------------------------------------------------------------- ANNULATION
+2093 
+2094     @Override
+2095     public JSONObject annulerLigne(TUser user, String detailId, String motif) {
+2096         SuggestionReserveService self = sessionContext.getBusinessObject(SuggestionReserveService.class);
+2097         JSONObject r = self.annulerLigneIsolee(user, detailId, motif);
+2098         TSuggestionReserveDetail d = em.find(TSuggestionReserveDetail.class, detailId);
+2099         if (d != null) {
+2100             recalculerStatutApresAnnulation(d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(), user);
+2101         }
+2102         return r;
+2103     }
+1064             return echec("Ligne introuvable.");
+1065         }
+1066         /*
+1067          * Demande du 13/11 : la suggestion peut etre supprimee depuis un autre poste pendant son traitement. Meme
+1068          * verrou d'ecriture que supprimerSuggestion : supprimee, plus aucun stock ne bouge pour elle.
+1069          */
+1070         // plan du 15/12 (suite) : relue sous verrou (refresh), et non find : deja chargee avec la ligne, find posait
+1071         // le verrou sans relire, et une suppression validee pendant l'attente n'etait pas vue
+1072         TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID();
+1073         if (parent != null) {
+1074             em.refresh(parent, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+1075         }
+1076         if (parent != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(parent.getStrSTATUT())) {
+1077             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
+1078         }
+1079         /*
+1080          * Plan du 15/12 (suite, 16/12) : deux traitements de la meme suggestion lances en meme temps (deux onglets). La
+1081          * ligne a ete lue avant le verrou de la suggestion, et en REPEATABLE READ cette lecture reste celle d'avant
+1082          * l'attente : le second traitement, debloque apres le premier, voyait la ligne encore « proposee » et
+1083          * inscrivait un echec (reserve deja vide) par-dessus la reussite. Une lecture verrouillee voit l'etat valide :
+1084          * on la fait sur les tentatives de la ligne (ecrites par les seuls traitements, deja en file derriere la
+1085          * suggestion), et non sur la ligne elle-meme, pour garder l'ordre des verrous suggestion -> stock -> ligne que
+1086          * suit aussi le retrait de la liste de reserve. Une tentative deja reussie : la ligne n'est pas touchee.
+1087          */
+1088         if (!estTraitable(d) || aUneTentativeReussie(detailId)) {
+1089             return new JSONObject().put("success", true).put("code", CODE_DEJA_TRAITEE).put("message",
+1090                     "Ligne deja traitee par un autre traitement : elle n'est pas rejouee.");
+1091         }
+1092         int qte = quantiteARetenir(d);
+1093         String familleId = d.getLgFAMILLEID() != null ? d.getLgFAMILLEID().getLgFAMILLEID() : null;
+1094         String categorie = d.getLgSUGGESTIONRESERVEID().getStrCATEGORIE();
+478         }
+479         try {
+480             String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+481             TFamille famille = em.find(TFamille.class, familleId);
+482             if (famille == null) {
+483                 LOG.log(Level.WARNING, "doMove: TFamille introuvable pour id={0}", familleId);
+484                 return fail(CODE_ARTICLE_INTROUVABLE, "Article introuvable.").put("lg_FAMILLE_ID", familleId);
+485             }
+486             TFamilleStock stockRayon = findFamilleStock(familleId, empl);
+487             TTypeStockFamille typeRayon = findTypeStock(TYPE_STOCK_RAYON, familleId, empl);
+488             // Verrou exclusif sur la ligne reserve : tout autre mouvement sur ce produit attend ici.
+489             TTypeStockFamille typeReserve = findTypeStockForUpdate(TYPE_STOCK_RESERVE, familleId, empl);
+490             if (stockRayon == null || typeRayon == null || typeReserve == null) {
+491                 LOG.log(Level.WARNING,
+492                         "doMove: config stock incomplete famille={0} empl={1} stockRayon={2} typeRayon={3} typeReserve={4}",
+493                         new Object[] { familleId, empl, stockRayon, typeRayon, typeReserve });
+494                 return fail(CODE_CONFIG_INCOMPLETE, "Configuration de stock incomplete pour cet article.")
+495                         .put("lg_FAMILLE_ID", familleId);
+496             }
+497 
+498             int rayonAvant = nz(stockRayon.getIntNUMBERAVAILABLE());
+499             int reserveAvant = nz(typeReserve.getIntNUMBER());
+500             LOG.log(Level.INFO, "doMove avant: famille={0} rayonAvant={1} reserveAvant={2} qte={3}",
+501                     new Object[] { familleId, rayonAvant, reserveAvant, qte });
+502 
+503             if (TMouvementReserve.TYPE_ASSORT.equals(typeMouvement)) {
+504                 // rayon -> reserve : on retire du rayon, on ajoute en reserve
+505                 if (rayonAvant < qte) {
+506                     LOG.log(Level.WARNING, "doMove ASSORT: stock rayon insuffisant famille={0} rayon={1} qte={2}",
+62   }
+63 }
+64 function creer() {
+65   SAUVE.forEach((tb) => exec(`CREATE TABLE ${SV(tb)} AS SELECT * FROM ${tb} WHERE lg_FAMILLE_ID IN (${LISTE});`));
+66   CAS.forEach(([nom, rayon, reserve, qte], i) => {
+67     const f = P[i];
+68     exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, lg_USER_CREATEUR_ID, dt_CREATED, dt_UPDATED)`
+69       + ` VALUES ('${SID(i)}', '${REF(i)}', 'RAYON', '${/^R2/.test(nom) ? 'MANUELLE' : 'AUTOMATIQUE'}', 'A_TRAITER', 'ZZE2E', '1', '${U1}', NOW() - INTERVAL 1 HOUR, NOW() - INTERVAL 1 HOUR);`
+
+const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
+function remettre() {
+  SAUVE.forEach((tb) => exec(`CREATE TABLE ${SV(tb)} AS SELECT * FROM ${tb} WHERE lg_FAMILLE_ID IN (${LISTE});`));
+const nbMvt = (i) => q(`SELECT CONCAT(SUM(lg_MOUVEMENT_SOURCE_ID IS NULL), '+', SUM(lg_MOUVEMENT_SOURCE_ID IS NOT 
+NULL)) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = '${P[i]}' AND dt_CREATED >= '${debut}'`);
+function tenirStock(i, secondes) {
+      const tenu = tenirStock(i, 8);
+      const tenu = tenirStock(i, 8);
+      ok(`${nom}. Rien n'est déplacé : ligne non traitée, aucun mouvement, stock ${rayon}/${rayon}/${reserve}`, 
+!ligne(i).startsWith('TRAITEE') && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID = '${P[i]}' AND 
+dt_CREATED >= '${debut}'`) === '0', ligne(i) + ' ' + nbMvt(i) + ' ' + stock(i));
+  } finally {
+    try { remettre(); } catch (e) { ok('Remise des produits', false, String(e && e.message).slice(0, 300)); }
+    ok('Nettoyage : suggestions, mouvements, stocks et sauvegardes d\'essai retirés, produits remis',
+      && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}'`) 
+=== '0'
+772         if (user == null) {
+773             return deconnecte();
+774         }
+775         JSONObject in = new JSONObject(body == null || body.trim().isEmpty() ? "{}" : body);
+776         JSONObject json = suggestionReserveService.annulerSuggestion(user, id, in.optString("motif", null));
+777         return Response.ok().entity(json.toString()).build();
+778     }
+779 
+780     /** Export Excel du compte rendu, en-tete de la suggestion comprise. */
+589     public JSONObject ouvrirPourTraitement(TUser user, String suggestionId) {
+643     public JSONObject libererVerrou(TUser user, String suggestionId) {
+746     public JSONObject ajouterLigneSaisie(TUser user, String suggestionId, String produitId, int quantite) {
+788     public JSONObject majQuantiteRetenue(TUser user, String detailId, int qte, String motif) {
+827     public JSONObject supprimerLigne(TUser user, String detailId, String motif) {
+871     public JSONObject supprimerSuggestion(TUser user, String suggestionId, String motif) {
+950     public JSONObject traiter(TUser user, String suggestionId) {
+956     public JSONObject reessayerEchecs(TUser user, String suggestionId) {
+1000     public JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs) {
+1038     public JSONObject finaliserEtCompteRendu(TUser user, String suggestionId) {
+1061     public JSONObject traiterLigneIsolee(TUser user, String detailId) {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; lignes $s 2500 2520; lignes $s 2600 2620; lignes $s 882 905; lignes $s 2178 2187; git show "6eb06b6bc:$t" | Select-String '"'function tenirStock|finally|FOR UPDATE' | ForEach-Object {\""'$($_.LineNumber) $_"}; git grep -n -E '"'annulerLigne\\(|/annuler' 6eb06b6bc -- src/main/java/rest/SuggestionReserveRessource.java src/main/webapp/general/app/view/stockmanagement/reserve | Select-Object -First 15; git show \"6eb06b6bc:"'$r" | Select-String '"'suggestionReserveService|t_suggestion_reserve' | ForEach-Object {\""'$($_.LineNumber) $_"}' in D:\projet\p3\annul-reserve-1712
+ succeeded in 782ms:
+2500      * des stocks differents ; la ligne du sens inverse venait d'une evaluation precedente et n'avait jamais ete fermee.
+2501      * Quand le produit passe dans un sens, les lignes automatiques ouvertes de l'autre sens, encore telles que le
+2502      * systeme les a proposees et sans aucun mouvement, sont retirees de leur suggestion. Une ligne modifiee par
+2503      * l'utilisateur ou deja (partiellement) deplacee n'est pas touchee.
+2504      */
+2505     private void ecarterSensInverse(TUser user, String categorieInverse, String familleId) {
+2506         int n = em.createNativeQuery("UPDATE t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
+2507                 + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID SET d.str_ETAT = ?1, d.str_MOTIF_LIGNE = ?2,"
+2508                 + " d.dt_UPDATED = NOW() WHERE d.lg_FAMILLE_ID = ?3 AND d.str_ETAT = ?4 AND d.int_QTE_DEPLACEE = 0"
+2509                 + " AND s.str_ORIGINE = ?5 AND s.str_CATEGORIE = ?6 AND s.str_STATUT IN (?7, ?8) AND s.lg_EMPLACEMENT_ID = ?9")
+2510                 .setParameter(1, TSuggestionReserveDetail.ETAT_SUPPRIMEE)
+2511                 .setParameter(2, "Retiree automatiquement : le stock demande maintenant le sens inverse")
+2512                 .setParameter(3, familleId).setParameter(4, TSuggestionReserveDetail.ETAT_PROPOSEE)
+2513                 .setParameter(5, TSuggestionReserve.ORIGINE_AUTOMATIQUE).setParameter(6, categorieInverse)
+2514                 .setParameter(7, TSuggestionReserve.STATUT_A_TRAITER)
+2515                 .setParameter(8, TSuggestionReserve.STATUT_EN_COURS)
+2516                 .setParameter(9, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).executeUpdate();
+2517         if (n > 0) {
+2518             LOG.log(Level.INFO, "suggestion auto: produit={0}, {1} ligne(s) du sens {2} retiree(s)",
+2519                     new Object[] { familleId, n, categorieInverse });
+2520         }
+2600         if (s == null) {
+2601             s = ouvrirSuggestionAuto(user, categorie);
+2602             s.setStrCOMMENTAIRE(TSuggestionReserve.COMMENTAIRE_BON + bon.numero);
+2603             s.setLgBONLIVRAISONID(bon.bonId);
+2604             bon.parCategorie.put(categorie, s);
+2605         }
+2606         int reprises = em.createNativeQuery("UPDATE t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
+2607                 + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID SET d.str_ETAT = ?1, d.str_MOTIF_LIGNE = ?2,"
+2608                 + " d.dt_UPDATED = NOW() WHERE d.lg_FAMILLE_ID = ?3 AND d.str_ETAT = ?4 AND d.int_QTE_DEPLACEE = 0"
+2609                 + " AND s.str_ORIGINE = ?5 AND s.str_CATEGORIE = ?6 AND s.str_STATUT IN (?7, ?8) AND s.lg_EMPLACEMENT_ID = ?9"
+2610                 + " AND s.lg_SUGGESTION_RESERVE_ID <> ?10").setParameter(1, TSuggestionReserveDetail.ETAT_SUPPRIMEE)
+2611                 .setParameter(2, "Reprise dans la suggestion " + s.getStrREF() + " du BL " + bon.numero)
+2612                 .setParameter(3, familleId).setParameter(4, TSuggestionReserveDetail.ETAT_PROPOSEE)
+2613                 .setParameter(5, TSuggestionReserve.ORIGINE_AUTOMATIQUE).setParameter(6, categorie)
+2614                 .setParameter(7, TSuggestionReserve.STATUT_A_TRAITER)
+2615                 .setParameter(8, TSuggestionReserve.STATUT_EN_COURS).setParameter(9, empl)
+2616                 .setParameter(10, s.getLgSUGGESTIONRESERVEID()).executeUpdate();
+2617         if (ajouterLigne(user, s, familleId, 0) != null) {
+2618             LOG.log(Level.INFO, "suggestion du bon {0}: produit={1} rattache a {2} ({3}), {4} ligne(s) reprise(s)",
+2619                     new Object[] { bon.numero, familleId, s.getStrREF(), categorie, reprises });
+2620         }
+882          */
+883         TSuggestionReserve s = suggestionId == null ? null
+884                 : em.find(TSuggestionReserve.class, suggestionId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+885         if (s == null) {
+886             return echec("Suggestion introuvable.");
+887         }
+888         // Plan du 10/11, point 3 : une suggestion MANUELLE se supprime sans motif (celui qui l'a creee la retire) ; la
+889         // trace dit alors qui et quand, avec un motif fixe. Les suggestions automatiques gardent le motif obligatoire.
+890         if (!notBlank(motif)) {
+891             if (!TSuggestionReserve.ORIGINE_MANUELLE.equals(s.getStrORIGINE())) {
+892                 return echec("Le motif de la suppression est obligatoire.");
+893             }
+894             motif = MOTIF_SUPPRESSION_MANUELLE;
+895         }
+896         if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
+897             return echec("Cette suggestion est deja supprimee.");
+898         }
+899         if (TSuggestionReserve.STATUT_ANNULEE.equals(s.getStrSTATUT())) {
+900             // Elle porte la trace de mouvements executes puis defaits : la supprimer effacerait
+901             // cet historique de l'ecran.
+902             return echec("Cette suggestion a ete annulee : elle est conservee pour l'historique "
+903                     + "et ne peut plus etre supprimee.");
+904         }
+905         // Ouverte par quelqu'un d'autre (verrou recent) : supprimee quand meme, et le message le dit.
+2178                 continue;
+2179             }
+2180             JSONObject r;
+2181             try {
+2182                 r = self.annulerLigneIsolee(user, detailId, motif);
+2183             } catch (Exception e) {
+2184                 LOG.log(Level.SEVERE, "annulation ligne " + detailId, e);
+2185                 r = echec("Echec technique sur cette ligne.").put("code", "ERREUR_TECHNIQUE");
+2186             }
+2187             if (r.optBoolean("success", false)) {
+4  * (SELECT ... FOR UPDATE), ce qui fige le premier traitement au milieu de sa transaction.
+87   const sql = `START TRANSACTION; SELECT COUNT(*) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID(i)}' FOR UPDATE; SELECT SLEEP(${secondes}); COMMIT;`;
+110 function tenirStock(i, secondes) {
+111   const sql = `START TRANSACTION; SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1' FOR UPDATE;`
+112     + ` SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1' FOR UPDATE; SELECT SLEEP(${secondes}); COMMIT;`;
+328   } finally {
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:740:    @Path("ligne/{detailId}/annuler")
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:741:    public Response annulerLigne(@PathParam("detailId") String detailId, String body) throws JSONException {
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:755:        JSONObject json = suggestionReserveService.annulerLigne(user, detailId, in.optString("motif", null));
+6eb06b6bc:src/main/java/rest/SuggestionReserveRessource.java:761:    @Path("{id}/annuler")
+6eb06b6bc:src/main/webapp/general/app/view/stockmanagement/reserve/MajRapidesPanel.js:614:            url: testextjs.view.stockmanagement.reserve.MajRapidesPanel.BASE + '/' + id + '/annuler',
+6eb06b6bc:src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js:265:                    icon: 'resources/images/icons/fam/annuler_mouvement.svg',
+6eb06b6bc:src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js:745:            url: '../api/v1/suggestion-reserve/' + encodeURIComponent(id) + '/annuler',
+6eb06b6bc:src/main/webapp/general/app/view/stockmanagement/reserve/action/traitementSuggestion.js:806:                                url: baseUrl + encodeURIComponent(id) + '/annuler',
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; lignes src/main/webapp/general/app/view/stockmanagement/reserve/action/traitementSuggestion.js 795 826; lignes $t 328 345; git show "6eb06b6bc:$r" | Select-String '"'retrait|retirer|suggestion' | Select-Object -First 20; lignes "'$s 1095 1118; lignes $s 2110 2117' in D:\projet\p3\annul-reserve-1712
+ succeeded in 666ms:
+795                     msg: 'Motif de l\'annulation (' + traitees + ' ligne(s)) :',
+796                     buttons: Ext.MessageBox.OKCANCEL,
+797                     prompt: true,
+798                     width: 460,
+799                     fn: function (btn, texte) {
+800                             if (btn !== 'ok') {
+801                                 return;
+802                             }
+803                             var progress = Ext.MessageBox.wait('Veuillez patienter...', 'Annulation en cours');
+804                             Ext.Ajax.request({
+805                                 method: 'PUT',
+806                                 url: baseUrl + encodeURIComponent(id) + '/annuler',
+807                                 jsonData: {motif: texte || ''},
+808                                 success: function (response) {
+809                                     progress.hide();
+810                                     var res = Ext.JSON.decode(response.responseText, true) || {};
+811                                     charger();
+812                                     afficherResultatAnnulation(res);
+813                                     var pv = me.getParentview();
+814                                     if (pv && pv.reloadGrid) {
+815                                         pv.reloadGrid();
+816                                     }
+817                                 },
+818                                 failure: function () {
+819                                     progress.hide();
+820                                     Ext.MessageBox.alert('Erreur', 'L\'annulation a echoue.');
+821                                 }
+822                             });
+823                     }
+824                 });
+825             }
+826         });
+328   } finally {
+329     if (b) { await b.close().catch(() => {}); }
+330     try { remettre(); } catch (e) { ok('Remise des produits', false, String(e && e.message).slice(0, 300)); }
+331     droits.forEach((d) => { try { d.reprendre(); } catch (e) { ok('Reprise des droits d\'essai', false, String(e && e.message).slice(0, 300)); } });
+332     ok('Nettoyage : suggestions, mouvements, stocks et sauvegardes d\'essai retirés, produits remis',
+333       q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID LIKE 'ZZE2E-CC-S%-${SUF}'`) === '0'
+334       && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}'`) === '0'
+335       && q(`SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-CC-${SUF}-%'`) === '0'
+336       && q(`SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'zze2e_cc_${SUF}_%'`) === '0'
+337       && CAS.every((c, i) => q(`SELECT CONCAT(int_NUMBER_AVAILABLE, '/', int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1'`) === origine[i]));
+338   }
+339   const ko = res.filter((r) => !r.c).length;
+340   console.log(`\n${res.length - ko}/${res.length} ${ko ? 'ECHEC' : 'OK'}`);
+341   process.exit(ko ? 1 : 0);
+342 })();
+
+import dal.TSuggestionReserve;
+        // Compatibilite : "REASSORT" historique = articles a reassortir (suggestions reassort rayon)
+            return suggestions(user, search, start, limit);
+        boolean reapproSuggestion = false;
+            reapproSuggestion = true;
+                if (reapproSuggestion) {
+                    // REAPPRO rayon->reserve : suggestion = stock_rayon - int_SEUIL_RESERVE
+                    // REASSORT reserve->rayon : suggestion = int_SEUIL_RESERVE - stock_rayon,
+                    // plafonnée au stock réserve disponible (cohérent avec suggestions()).
+    // ------------------------------------------------------------ SUGGESTIONS
+    public JSONObject suggestions(TUser user, String search, int start, int limit) {
+        LOG.log(Level.FINE, "suggestions (reassort rayon) search={0} start={1} limit={2} user={3}",
+        List<JSONObject> suggested = lignesSuggestions(user, search);
+    public long suggestionsCount(TUser user, String search) {
+        return lignesSuggestions(user, search).size();
+     * Lignes de suggestion de reassort du rayon, calculees en une seule requete SQL. Declencheur identique a
+    private List<JSONObject> lignesSuggestions(TUser user, String search) {
+    public JSONObject suggestionsReappro(TUser user, String search, int start, int limit) {
+        // suggestion reappro = max(0, stock_rayon - seuil_reserve), on garde > 0
+                    // Permet a une suggestion de rattacher sa ligne au mouvement genere (tracabilite, annulation).
+1095 
+1096         // plan du 08/11 (9d) : article dont la case « reserve » a ete decochee apres la creation de la ligne. Sans
+1097         // ce controle, le mouvement echouait en CONFIG_STOCK_INCOMPLETE, sans dire pourquoi.
+1098         TFamille famille = d.getLgFAMILLEID();
+1099         JSONObject r;
+1100         if (famille != null && !Boolean.TRUE.equals(famille.getBoolRESERVE())) {
+1101             r = echec(MESSAGE_HORS_RESERVE).put("code", CODE_HORS_RESERVE).put("message", MESSAGE_HORS_RESERVE);
+1102         } else {
+1103             // Le mouvement passe par le service de reserve : verrou sur le stock, controle du disponible et trace dans
+1104             // t_mouvement_reserve sont ceux deja en place. On utilise la variante qui REJOINT cette transaction : le
+1105             // mouvement et la mise a jour de la ligne ci-dessous sont ainsi valides ou annules ensemble, ce qui
+1106             // interdit qu'une ligne reste rejouable apres un stock deja deplace.
+1107             r = reserveService.deplacer(user, familleId, qte, categorie);
+1108         }
+1109 
+1110         if (r.optBoolean("success", false)) {
+1111             d.setStrETAT(TSuggestionReserveDetail.ETAT_TRAITEE);
+1112             d.setIntQTEDEPLACEE(qte);
+1113             d.setLgMOUVEMENTID(r.optString("lg_MOUVEMENT_ID", null));
+1114             if (d.getStrCODEECHEC() != null) {
+1115                 // plan du 15/12 : le motif venait de l'echec precedent (« Rien a envoyer... ») : il ne reste pas sur
+1116                 // une ligne reussie ; un motif saisi par l'utilisateur (ligne sans code d'echec) est garde
+1117                 d.setStrMOTIFLIGNE(null);
+1118             }
+2110     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+2111     public JSONObject annulerLigneIsolee(TUser user, String detailId, String motif) {
+2112         TSuggestionReserveDetail d = em.find(TSuggestionReserveDetail.class, detailId);
+2113         if (d == null) {
+2114             return echec("Ligne introuvable.").put("code", "LIGNE_INTROUVABLE");
+2115         }
+2116         JSONObject identite = new JSONObject().put("lg_SUGGESTION_RESERVE_DETAIL_ID", detailId)
+2117                 .put("int_CIP", d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getIntCIP()) : "")
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; $f="src/main/webapp/general/app/view/stockmanagement/reserve/action/traitementSuggestion.js"; git show "6eb06b6bc:$f" | Select-String '"'afficherResultatAnnulation|non_annulables|total_annule|motif_refus|identite' | ForEach-Object {\""'$($_.LineNumber) $_"}; lignes $r 1784 1789; lignes $s 2209 2213' in D:\projet\p3\annul-reserve-1712
+ succeeded in 564ms:
+565             // Identite de la suggestion rappelee dans le compte rendu : reference, statut, motif,
+568             var identite = '<div style="padding:6px;background:#efe7f5;border:1px solid #cbb4dc;margin-bottom:8px;">'
+584                     + identite
+812                                     afficherResultatAnnulation(res);
+829         var afficherResultatAnnulation = function (res) {
+837                     var ident = a.identite || a;
+842                             + Ext.String.htmlEncode(a.message || a.motif_refus || '')
+852                         + '<b style="color:#2a6b2e;">Annulees :</b> ' + (res.total_annule || 0)
+857                         + bloc('Lignes sans mouvement a annuler', res.lignes_non_annulables, '#777777')
+1784             return false;
+1785         }
+1786     }
+1787 
+1788     @Override
+1789     public JSONObject annulerMouvement(TUser user, String mouvementId, String motif) {
+2209         LOG.log(Level.INFO, "annulation suggestion={0} annulees={1} refusees={2} user={3}",
+2210                 new Object[] { suggestionId, annulees.length(), refusees.length(), user.getLgUSERID() });
+2211         return new JSONObject().put("success", refusees.length() == 0).put("total_annule", annulees.length())
+2212                 .put("total_refuse", refusees.length()).put("lignes_annulees", annulees)
+2213                 .put("lignes_refusees", refusees)
+
+codex
+J’ai trouvé un cas où le second poste reçoit encore « 0 ligne(s) annulée(s) ». Je vérifie aussi comment l’autre écran présente ce résultat et ce que les contrôles R4 permettent d’affirmer.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s="src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java"; $r="src/main/java/rest/service/impl/ReserveServiceImpl.java"; $t="src/test/e2e/reserve/test-suggestion-concurrence-1612.js"; $g="src/main/webapp/general/app/view/stockmanagement/reserve/SuggestionsGrid.js"; function lignes($f,$a,$b){$i=0; git show "6eb06b6bc:$f" | ForEach-Object {$i++; if($i -ge $a -and $i -le $b){"$i $_"}}}; lignes src/main/webapp/general/app/view/stockmanagement/reserve/action/traitementSuggestion.js 829 859; lignes $t 110 121; git grep -n '"'lg_MOUVEMENT_SOURCE_ID' 6eb06b6bc -- '*.sql' | Select-String 'UNIQUE' | Select-Object -First 3" in D:\projet\p3\annul-reserve-1712
+ succeeded in 569ms:
+829         var afficherResultatAnnulation = function (res) {
+830             var bloc = function (titre, arr, couleur) {
+831                 if (!arr || arr.length === 0) {
+832                     return '';
+833                 }
+834                 var h = '<br><b style="color:' + couleur + ';">' + titre + '</b>';
+835                 for (var i = 0; i < arr.length; i++) {
+836                     var a = arr[i];
+837                     var ident = a.identite || a;
+838                     h += '<div style="padding:3px 6px;border-bottom:1px solid #eee;">'
+839                             + Ext.String.htmlEncode(ident.int_CIP || '') + ' - '
+840                             + Ext.String.htmlEncode(ident.str_NAME || '')
+841                             + (a.code ? ' <b style="color:#c0392b;">[' + Ext.String.htmlEncode(a.code) + ']</b> ' : ' ')
+842                             + Ext.String.htmlEncode(a.message || a.motif_refus || '')
+843                             + '</div>';
+844                 }
+845                 return h;
+846             };
+847             Ext.create('Ext.window.Window', {
+848                 title: 'Resultat de l\'annulation',
+849                 width: 700, height: 420, modal: true, autoScroll: true, bodyPadding: 8,
+850                 html: '<div style="font-size:12px;">'
+851                         + '<div style="padding:6px;background:#f5f7fa;border:1px solid #ddd;">'
+852                         + '<b style="color:#2a6b2e;">Annulees :</b> ' + (res.total_annule || 0)
+853                         + ' &nbsp;|&nbsp; <b style="color:#c0392b;">Refusees :</b> ' + (res.total_refuse || 0)
+854                         + '</div>'
+855                         + bloc('Lignes annulees', res.lignes_annulees, '#2a6b2e')
+856                         + bloc('Lignes refusees', res.lignes_refusees, '#c0392b')
+857                         + bloc('Lignes sans mouvement a annuler', res.lignes_non_annulables, '#777777')
+858                         + '</div>',
+859                 buttons: [{text: 'Fermer', handler: function () {
+110 function tenirStock(i, secondes) {
+111   const sql = `START TRANSACTION; SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1' FOR UPDATE;`
+112     + ` SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1' FOR UPDATE; SELECT SLEEP(${secondes}); COMMIT;`;
+113   return lancerTenue(sql);
+114 }
+115 
+116 async function onglet(ctx) {
+117   const p = await ctx.newPage();
+118   p.erreurs = []; p.on('pageerror', (e) => p.erreurs.push(String(e.message)));
+119   return p;
+120 }
+121 async function ouvrirMenuReserve(p) {
+
+codex
+# Contre-vérification du point 10
+
+**Verdict : correction pertinente, mais incomplète.** Le commit `6eb06b6bc` corrige la concurrence lorsque les deux postes ont déjà sélectionné la ligne à annuler. Un autre enchaînement permet encore au second poste de recevoir un bilan incorrect.
+
+Comparaison effectuée avec `98617e363`, en lecture seule. Aucun test exécuté, aucune écriture en base, aucun fichier modifié. Les numéros de ligne correspondent à `6eb06b6bc`.
+
+## 1. Interblocages et ordre des verrous
+
+**Gravité moyenne — divergence introduite, interblocage non démontré sur les chemins demandés.**
+
+Dans `SuggestionReserveServiceImpl.java` :
+
+| Opération | Lignes | Ordre observé |
+|---|---:|---|
+| Annulation corrigée | 2124, 2139 | Suggestion → ligne → stock |
+| Traitement | 1074, 1085-1088, 1107-1113 | Suggestion → tentatives → stock → écriture ligne |
+| Modification de quantité | 793, 860-864 | Suggestion → ligne |
+| Suppression de ligne | 832, 860-864 | Suggestion → ligne |
+| Suppression de suggestion | 884 | Suggestion en premier |
+| Finalisation d'annulation | 2281-2283 | Nouvelle transaction de recalcul |
+| Recalcul après annulation | 2249-2277 | Lectures ordinaires → écriture suggestion |
+
+Dans `ReserveServiceImpl.java`, lignes 1797, 1823, 1846 et 486-489, l'annulation directe lit le mouvement, vérifie son éventuelle annulation puis acquiert le verrou du stock réserve.
+
+### Constat
+
+Le commentaire ajouté aux lignes 2120-2123 indique que l'ordre est identique à celui du traitement. C'est **inexact**. Le traitement explique précisément aux lignes 1080-1086 pourquoi il évite de verrouiller la ligne avant le stock.
+
+Cependant, pour deux opérations concernant **la même suggestion**, le verrou exclusif commun sur la suggestion sérialise leur progression. Je n'identifie donc pas de cycle direct entre les opérations demandées.
+
+L'annulation hors suggestion ne reprend pas explicitement de verrou sur la suggestion ou sa ligne après acquisition du stock. Elle ne forme pas non plus de cycle direct avec la nouvelle annulation.
+
+**Réserve :** le nouvel ordre ligne → stock mérite une vérification complémentaire face aux traitements transversaux qui prennent le stock avant de modifier les détails de suggestions, notamment le retrait de la liste de réserve évoqué ligne 1086. L'absence générale d'interblocage n'est pas établie.
+
+## 2. Annulation ordinaire, partielle et statut final
+
+### 2.1. Seconde annulation préparée après la première
+
+**Gravité moyenne — défaut préexistant, correction incomplète.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2164-2174, 2189-2195, 2202-2215 et 2230-2235.
+
+Scénario précis :
+
+1. Le poste A annule la ligne et valide sa transaction isolée.
+2. Le poste B entre ensuite dans `preparerAnnulation`, éventuellement avant la finalisation de A.
+3. B trouve directement la ligne `ANNULEE`.
+4. Elle est placée dans `lignes_non_annulables`, sans être ajoutée à `ids`.
+5. Le compteur `dejaAnnulees`, initialisé à zéro, reste à zéro.
+6. La nouvelle condition ligne 2202 ne se déclenche pas.
+
+La réponse reste alors :
+
+```json
+{
+  "success": true,
+  "total_annule": 0,
+  "total_refuse": 0,
+  "message": "0 ligne(s) annulee(s), 0 refusee(s)."
+}
+```
+
+Le code `LIGNE_DEJA_ANNULEE` manque.
+
+**Correction recommandée :** comptabiliser également les lignes déjà annulées pendant `preparerAnnulation`, avec un code explicite permettant de les distinguer des lignes jamais traitées.
+
+### 2.2. Annulation ordinaire et plusieurs lignes
+
+**Aucune régression fonctionnelle identifiée sur ces chemins.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2139-2153 et 2180-2215.
+
+| Situation | Résultat observé dans le code |
+|---|---|
+| Une ligne traitée annulable | Mouvement inverse, ligne `ANNULEE`, quantité déplacée à zéro |
+| Plusieurs lignes annulables | Une transaction isolée par ligne |
+| Stock insuffisant | Refus conservé dans `lignes_refusees` |
+| Une réussite et une ligne déjà annulée entre-temps | Une réussite, zéro refus, ligne déjà annulée classée séparément |
+| Un refus réel et une ligne déjà annulée entre-temps | Refus réel conservé, `success=false` |
+| Toutes les lignes annulées entre préparation et verrouillage | Nouvelle réponse `LIGNE_DEJA_ANNULEE` |
+
+Les contrôles de disponibilité de `ReserveServiceImpl.java`, lignes 498-506 et suivantes, restent inchangés.
+
+### 2.3. Recalcul du statut et attribution de l'annulation
+
+**Gravité moyenne — préexistant.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2097-2101, 2201 et 2248-2277.
+
+La finalisation est appelée même lorsque le poste n'a annulé aucune ligne.
+
+Deux conséquences :
+
+- Si A annule effectivement la suggestion et que B termine ensuite sans rien annuler, B peut réécrire `lg_USER_CLOTURE_ID`, `lg_USER_TRAITANT_ID`, la date de clôture et la date de mise à jour.
+- Si toutes les annulations échouent pour stock insuffisant, une suggestion initialement `TRAITEE` peut passer à `EN_COURS` alors qu'aucun mouvement n'a été défait.
+
+Le statut terminal `ANNULEE` reste correctement calculé lorsqu'il ne subsiste aucune ligne traitée et qu'au moins une ligne est annulée.
+
+Le recalcul utilise toutefois une lecture sans verrou explicite. Deux recalculs concurrents peuvent donc travailler sur des états différents et produire une mise à jour tardive obsolète.
+
+### 2.4. Annulation d'une seule ligne
+
+**Gravité faible — changement de comportement intentionnel.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2095-2102 et 2124-2131.
+
+`annulerLigne` bénéficie bien de la nouvelle protection. Une ligne déjà annulée renvoie désormais `LIGNE_DEJA_ANNULEE` au lieu de `LIGNE_NON_TRAITEE`.
+
+Le recalcul reste systématique, y compris après un refus. Le problème d'attribution décrit précédemment s'applique donc également à cet appel.
+
+## 3. Écran et autres appelants
+
+### Grille Suggestions
+
+**Conforme pour la nouvelle réponse.**
+
+`SuggestionsGrid.js`, lignes 737-755.
+
+`SuggestionReserveRessource.java`, lignes 776-777.
+
+La ressource REST retourne HTTP 200 même lorsque `success=false`. Le gestionnaire `success` d'ExtJS est donc exécuté.
+
+Il :
+
+- affiche directement `res.message` ;
+- utilise le niveau d'alerte lorsque `success=false` ;
+- ajoute le renvoi vers le détail uniquement si `total_refuse > 0` ;
+- recharge la grille.
+
+La nouvelle réponse affiche donc correctement :
+
+> Déjà annulée : son mouvement a déjà été défait.
+
+Aucun renvoi injustifié vers le détail des refus.
+
+En revanche, dans le scénario du point 2.1, la grille affichera toujours le bilan « 0 ligne(s) annulee(s), 0 refusee(s). ».
+
+### Autres appelants identifiés
+
+| Fichier | Lignes | Constat |
+|---|---:|---|
+| `SuggestionReserveRessource.java` | 740-755 | Expose `annulerLigne` |
+| `SuggestionReserveRessource.java` | 761-777 | Expose `annulerSuggestion` |
+| `SuggestionReserveServiceImpl.java` | 2097 | Appelle `annulerLigneIsolee` depuis l'annulation unitaire |
+| `SuggestionReserveServiceImpl.java` | 2182 | Appelle `annulerLigneIsolee` depuis l'annulation globale |
+| `action/traitementSuggestion.js` | 804-815, 829-857 | Autre écran d'annulation globale |
+
+**Gravité faible — présentation introduite dans le second écran.**
+
+`traitementSuggestion.js`, lignes 837-842 et 852-857.
+
+Cet écran accepte les deux structures d'identité grâce à `a.identite || a`. Il présente correctement la ligne parmi les lignes sans mouvement à annuler.
+
+Il affiche cependant le nouveau code `[LIGNE_DEJA_ANNULEE]` en rouge, alors que cette ligne est désormais volontairement exclue des refus. Il ne reprend pas directement le message global.
+
+Pas de rupture fonctionnelle identifiée.
+
+## 4. Test R4 et nettoyage
+
+### 4.1. Capacité à détecter le défaut initial
+
+**Test pertinent, preuve statique favorable.**
+
+`test-suggestion-concurrence-1612.js`, lignes 110-113 et 247-270.
+
+Le test maintient les stocks verrouillés pendant huit secondes et lance deux demandes concurrentes depuis les deux onglets.
+
+Les contrôles préexistants vérifient déjà :
+
+- un seul mouvement initial et un seul mouvement inverse ;
+- la restitution unique du stock ;
+- l'état `ANNULEE` ;
+- une seule annulation comptabilisée.
+
+Les trois nouveaux contrôles vérifient ensuite la réponse perdante et les bilans affichés.
+
+Sur `98617e363`, le chemin d'exception produit `ERREUR_TECHNIQUE`, et le bilan global ordinaire ne contient pas « déjà annulée ». Les nouveaux contrôles doivent donc échouer sur cette version.
+
+Sur `6eb06b6bc`, ils doivent réussir lorsque les deux préparations ont sélectionné la ligne avant la validation de la première annulation.
+
+**Je ne certifie pas un échec et une réussite effectivement observés**, puisque l'exécution du scénario écrit en base.
+
+### 4.2. Couverture insuffisante du contrat JSON
+
+**Gravité faible — lacune des contrôles introduits.**
+
+`test-suggestion-concurrence-1612.js`, lignes 265-270.
+
+Le test ne vérifie pas explicitement :
+
+- `success === false` ;
+- `code === 'LIGNE_DEJA_ANNULEE'` ;
+- `total_refuse === 0` ;
+- `lignes_refusees.length === 0` ;
+- la présence de la ligne dans `lignes_non_annulables` ;
+- le statut final `ANNULEE` de la suggestion.
+
+Une réponse contenant le bon texte avec un mauvais code métier pourrait passer.
+
+Le contrôle du premier poste utilise également `bilans.some(...)` au lieu de cibler directement le poste gagnant.
+
+Enfin, `dernierBilanAnnulation` est renseigné avant l'appel effectif à `PrestigeToast`. Le test vérifie le texte destiné à l'affichage, sans démontrer la visibilité réelle de la notification.
+
+### 4.3. Synchronisation du scénario
+
+**Gravité faible — fragilité préexistante.**
+
+`test-suggestion-concurrence-1612.js`, lignes 251-257 et 263.
+
+La synchronisation repose sur des temporisations fixes. Rien ne garantit explicitement que les deux préparations sont terminées avant la libération du stock.
+
+Sur une machine lente, le scénario du point 2.1 peut donc se produire et faire échouer R4 malgré la protection ajoutée.
+
+### 4.4. Nettoyage limité aux données du test
+
+**Gravité élevée sur une base partagée — préexistant.**
+
+`test-suggestion-concurrence-1612.js`, lignes 35-42, 48-65, 70-72 et 328-337.
+
+Les suppressions de suggestions et de mouvements sont correctement ciblées par les identifiants d'essai et leurs mouvements associés.
+
+**En revanche, la restauration ne concerne pas exclusivement des données créées par le test.**
+
+Le script sélectionne six produits existants, sauvegarde leurs enregistrements dans trois tables, modifie leurs stocks et paramètres, puis restaure toutes les colonnes par `INSERT ... ON DUPLICATE KEY UPDATE`.
+
+Scénario précis :
+
+1. Le test sauvegarde un produit existant.
+2. Un autre utilisateur modifie légitimement son stock ou une autre colonne pendant le test.
+3. `remettre()` restaure l'ancienne valeur et écrase cette modification.
+
+La sauvegarde ligne 65 porte même sur toutes les lignes associées aux familles sélectionnées, sans restriction d'emplacement.
+
+Le contrôle final ligne 337 ne compare que deux quantités du stock d'emplacement 1. Il ne démontre pas la restauration intégrale des trois tables.
+
+Les neuf lignes ajoutées par le commit n'introduisent aucune nouvelle écriture ni suppression SQL.
+
+## 5. Autre risque identifié
+
+### Annulation directe concurrente avec l'annulation d'une suggestion
+
+**Gravité moyenne — préexistant, hors protection du correctif.**
+
+`ReserveServiceImpl.java`, lignes 1797, 1823, 1846 et 1852-1858.
+
+La vérification `dejaAnnule(...)` intervient avant le verrouillage du stock. L'annulation directe ne prend pas le verrou de la suggestion.
+
+Deux demandes provenant de chemins différents peuvent donc toutes deux franchir cette vérification avant que le premier mouvement inverse soit enregistré.
+
+Le nouveau verrou protège deux annulations passant par la suggestion. Il ne garantit pas à lui seul l'exclusion mutuelle avec l'annulation directe du même mouvement.
+
+Je ne conclus pas à un double mouvement effectivement réalisable sans confirmer les contraintes SQL et les protections optimistes applicables.
+
+## Synthèse
+
+| Point | Gravité | Origine | Verdict |
+|---|---|---|---|
+| Double annulation après préparation commune | — | Corrigé | Conforme |
+| Seconde préparation après validation de la première | Moyenne | Préexistant, correction incomplète | À corriger |
+| Ordre des verrous différent du traitement | Moyenne | Introduit | À approfondir |
+| Annulation ordinaire et refus de stock | — | Inchangé | Conforme |
+| Réécriture de l'auteur de clôture | Moyenne | Préexistant | À corriger |
+| Passage à `EN_COURS` après refus intégral | Moyenne | Préexistant | À corriger |
+| Affichage dans SuggestionsGrid | — | Compatible | Conforme |
+| Contrat JSON insuffisamment testé | Faible | Nouveaux contrôles | À compléter |
+| Restauration de produits existants | Élevée en base partagée | Préexistant | Risque de perte de modifications concurrentes |
+| Annulation directe concurrente | Moyenne | Préexistant | Protection non démontrée |
+
+**Conclusion : je ne validerais pas encore complètement le point 10.** La correction traite le défaut technique ciblé, mais le résultat métier dépend encore du moment où le second poste prépare l'annulation. La priorité est de traiter uniformément les lignes déjà annulées avant et après la préparation, puis de compléter R4 avec les assertions du contrat JSON et un scénario de seconde demande tardive.
+tokens used
+26 782
+# Contre-vérification du point 10
+
+**Verdict : correction pertinente, mais incomplète.** Le commit `6eb06b6bc` corrige la concurrence lorsque les deux postes ont déjà sélectionné la ligne à annuler. Un autre enchaînement permet encore au second poste de recevoir un bilan incorrect.
+
+Comparaison effectuée avec `98617e363`, en lecture seule. Aucun test exécuté, aucune écriture en base, aucun fichier modifié. Les numéros de ligne correspondent à `6eb06b6bc`.
+
+## 1. Interblocages et ordre des verrous
+
+**Gravité moyenne — divergence introduite, interblocage non démontré sur les chemins demandés.**
+
+Dans `SuggestionReserveServiceImpl.java` :
+
+| Opération | Lignes | Ordre observé |
+|---|---:|---|
+| Annulation corrigée | 2124, 2139 | Suggestion → ligne → stock |
+| Traitement | 1074, 1085-1088, 1107-1113 | Suggestion → tentatives → stock → écriture ligne |
+| Modification de quantité | 793, 860-864 | Suggestion → ligne |
+| Suppression de ligne | 832, 860-864 | Suggestion → ligne |
+| Suppression de suggestion | 884 | Suggestion en premier |
+| Finalisation d'annulation | 2281-2283 | Nouvelle transaction de recalcul |
+| Recalcul après annulation | 2249-2277 | Lectures ordinaires → écriture suggestion |
+
+Dans `ReserveServiceImpl.java`, lignes 1797, 1823, 1846 et 486-489, l'annulation directe lit le mouvement, vérifie son éventuelle annulation puis acquiert le verrou du stock réserve.
+
+### Constat
+
+Le commentaire ajouté aux lignes 2120-2123 indique que l'ordre est identique à celui du traitement. C'est **inexact**. Le traitement explique précisément aux lignes 1080-1086 pourquoi il évite de verrouiller la ligne avant le stock.
+
+Cependant, pour deux opérations concernant **la même suggestion**, le verrou exclusif commun sur la suggestion sérialise leur progression. Je n'identifie donc pas de cycle direct entre les opérations demandées.
+
+L'annulation hors suggestion ne reprend pas explicitement de verrou sur la suggestion ou sa ligne après acquisition du stock. Elle ne forme pas non plus de cycle direct avec la nouvelle annulation.
+
+**Réserve :** le nouvel ordre ligne → stock mérite une vérification complémentaire face aux traitements transversaux qui prennent le stock avant de modifier les détails de suggestions, notamment le retrait de la liste de réserve évoqué ligne 1086. L'absence générale d'interblocage n'est pas établie.
+
+## 2. Annulation ordinaire, partielle et statut final
+
+### 2.1. Seconde annulation préparée après la première
+
+**Gravité moyenne — défaut préexistant, correction incomplète.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2164-2174, 2189-2195, 2202-2215 et 2230-2235.
+
+Scénario précis :
+
+1. Le poste A annule la ligne et valide sa transaction isolée.
+2. Le poste B entre ensuite dans `preparerAnnulation`, éventuellement avant la finalisation de A.
+3. B trouve directement la ligne `ANNULEE`.
+4. Elle est placée dans `lignes_non_annulables`, sans être ajoutée à `ids`.
+5. Le compteur `dejaAnnulees`, initialisé à zéro, reste à zéro.
+6. La nouvelle condition ligne 2202 ne se déclenche pas.
+
+La réponse reste alors :
+
+```json
+{
+  "success": true,
+  "total_annule": 0,
+  "total_refuse": 0,
+  "message": "0 ligne(s) annulee(s), 0 refusee(s)."
+}
+```
+
+Le code `LIGNE_DEJA_ANNULEE` manque.
+
+**Correction recommandée :** comptabiliser également les lignes déjà annulées pendant `preparerAnnulation`, avec un code explicite permettant de les distinguer des lignes jamais traitées.
+
+### 2.2. Annulation ordinaire et plusieurs lignes
+
+**Aucune régression fonctionnelle identifiée sur ces chemins.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2139-2153 et 2180-2215.
+
+| Situation | Résultat observé dans le code |
+|---|---|
+| Une ligne traitée annulable | Mouvement inverse, ligne `ANNULEE`, quantité déplacée à zéro |
+| Plusieurs lignes annulables | Une transaction isolée par ligne |
+| Stock insuffisant | Refus conservé dans `lignes_refusees` |
+| Une réussite et une ligne déjà annulée entre-temps | Une réussite, zéro refus, ligne déjà annulée classée séparément |
+| Un refus réel et une ligne déjà annulée entre-temps | Refus réel conservé, `success=false` |
+| Toutes les lignes annulées entre préparation et verrouillage | Nouvelle réponse `LIGNE_DEJA_ANNULEE` |
+
+Les contrôles de disponibilité de `ReserveServiceImpl.java`, lignes 498-506 et suivantes, restent inchangés.
+
+### 2.3. Recalcul du statut et attribution de l'annulation
+
+**Gravité moyenne — préexistant.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2097-2101, 2201 et 2248-2277.
+
+La finalisation est appelée même lorsque le poste n'a annulé aucune ligne.
+
+Deux conséquences :
+
+- Si A annule effectivement la suggestion et que B termine ensuite sans rien annuler, B peut réécrire `lg_USER_CLOTURE_ID`, `lg_USER_TRAITANT_ID`, la date de clôture et la date de mise à jour.
+- Si toutes les annulations échouent pour stock insuffisant, une suggestion initialement `TRAITEE` peut passer à `EN_COURS` alors qu'aucun mouvement n'a été défait.
+
+Le statut terminal `ANNULEE` reste correctement calculé lorsqu'il ne subsiste aucune ligne traitée et qu'au moins une ligne est annulée.
+
+Le recalcul utilise toutefois une lecture sans verrou explicite. Deux recalculs concurrents peuvent donc travailler sur des états différents et produire une mise à jour tardive obsolète.
+
+### 2.4. Annulation d'une seule ligne
+
+**Gravité faible — changement de comportement intentionnel.**
+
+`SuggestionReserveServiceImpl.java`, lignes 2095-2102 et 2124-2131.
+
+`annulerLigne` bénéficie bien de la nouvelle protection. Une ligne déjà annulée renvoie désormais `LIGNE_DEJA_ANNULEE` au lieu de `LIGNE_NON_TRAITEE`.
+
+Le recalcul reste systématique, y compris après un refus. Le problème d'attribution décrit précédemment s'applique donc également à cet appel.
+
+## 3. Écran et autres appelants
+
+### Grille Suggestions
+
+**Conforme pour la nouvelle réponse.**
+
+`SuggestionsGrid.js`, lignes 737-755.
+
+`SuggestionReserveRessource.java`, lignes 776-777.
+
+La ressource REST retourne HTTP 200 même lorsque `success=false`. Le gestionnaire `success` d'ExtJS est donc exécuté.
+
+Il :
+
+- affiche directement `res.message` ;
+- utilise le niveau d'alerte lorsque `success=false` ;
+- ajoute le renvoi vers le détail uniquement si `total_refuse > 0` ;
+- recharge la grille.
+
+La nouvelle réponse affiche donc correctement :
+
+> Déjà annulée : son mouvement a déjà été défait.
+
+Aucun renvoi injustifié vers le détail des refus.
+
+En revanche, dans le scénario du point 2.1, la grille affichera toujours le bilan « 0 ligne(s) annulee(s), 0 refusee(s). ».
+
+### Autres appelants identifiés
+
+| Fichier | Lignes | Constat |
+|---|---:|---|
+| `SuggestionReserveRessource.java` | 740-755 | Expose `annulerLigne` |
+| `SuggestionReserveRessource.java` | 761-777 | Expose `annulerSuggestion` |
+| `SuggestionReserveServiceImpl.java` | 2097 | Appelle `annulerLigneIsolee` depuis l'annulation unitaire |
+| `SuggestionReserveServiceImpl.java` | 2182 | Appelle `annulerLigneIsolee` depuis l'annulation globale |
+| `action/traitementSuggestion.js` | 804-815, 829-857 | Autre écran d'annulation globale |
+
+**Gravité faible — présentation introduite dans le second écran.**
+
+`traitementSuggestion.js`, lignes 837-842 et 852-857.
+
+Cet écran accepte les deux structures d'identité grâce à `a.identite || a`. Il présente correctement la ligne parmi les lignes sans mouvement à annuler.
+
+Il affiche cependant le nouveau code `[LIGNE_DEJA_ANNULEE]` en rouge, alors que cette ligne est désormais volontairement exclue des refus. Il ne reprend pas directement le message global.
+
+Pas de rupture fonctionnelle identifiée.
+
+## 4. Test R4 et nettoyage
+
+### 4.1. Capacité à détecter le défaut initial
+
+**Test pertinent, preuve statique favorable.**
+
+`test-suggestion-concurrence-1612.js`, lignes 110-113 et 247-270.
+
+Le test maintient les stocks verrouillés pendant huit secondes et lance deux demandes concurrentes depuis les deux onglets.
+
+Les contrôles préexistants vérifient déjà :
+
+- un seul mouvement initial et un seul mouvement inverse ;
+- la restitution unique du stock ;
+- l'état `ANNULEE` ;
+- une seule annulation comptabilisée.
+
+Les trois nouveaux contrôles vérifient ensuite la réponse perdante et les bilans affichés.
+
+Sur `98617e363`, le chemin d'exception produit `ERREUR_TECHNIQUE`, et le bilan global ordinaire ne contient pas « déjà annulée ». Les nouveaux contrôles doivent donc échouer sur cette version.
+
+Sur `6eb06b6bc`, ils doivent réussir lorsque les deux préparations ont sélectionné la ligne avant la validation de la première annulation.
+
+**Je ne certifie pas un échec et une réussite effectivement observés**, puisque l'exécution du scénario écrit en base.
+
+### 4.2. Couverture insuffisante du contrat JSON
+
+**Gravité faible — lacune des contrôles introduits.**
+
+`test-suggestion-concurrence-1612.js`, lignes 265-270.
+
+Le test ne vérifie pas explicitement :
+
+- `success === false` ;
+- `code === 'LIGNE_DEJA_ANNULEE'` ;
+- `total_refuse === 0` ;
+- `lignes_refusees.length === 0` ;
+- la présence de la ligne dans `lignes_non_annulables` ;
+- le statut final `ANNULEE` de la suggestion.
+
+Une réponse contenant le bon texte avec un mauvais code métier pourrait passer.
+
+Le contrôle du premier poste utilise également `bilans.some(...)` au lieu de cibler directement le poste gagnant.
+
+Enfin, `dernierBilanAnnulation` est renseigné avant l'appel effectif à `PrestigeToast`. Le test vérifie le texte destiné à l'affichage, sans démontrer la visibilité réelle de la notification.
+
+### 4.3. Synchronisation du scénario
+
+**Gravité faible — fragilité préexistante.**
+
+`test-suggestion-concurrence-1612.js`, lignes 251-257 et 263.
+
+La synchronisation repose sur des temporisations fixes. Rien ne garantit explicitement que les deux préparations sont terminées avant la libération du stock.
+
+Sur une machine lente, le scénario du point 2.1 peut donc se produire et faire échouer R4 malgré la protection ajoutée.
+
+### 4.4. Nettoyage limité aux données du test
+
+**Gravité élevée sur une base partagée — préexistant.**
+
+`test-suggestion-concurrence-1612.js`, lignes 35-42, 48-65, 70-72 et 328-337.
+
+Les suppressions de suggestions et de mouvements sont correctement ciblées par les identifiants d'essai et leurs mouvements associés.
+
+**En revanche, la restauration ne concerne pas exclusivement des données créées par le test.**
+
+Le script sélectionne six produits existants, sauvegarde leurs enregistrements dans trois tables, modifie leurs stocks et paramètres, puis restaure toutes les colonnes par `INSERT ... ON DUPLICATE KEY UPDATE`.
+
+Scénario précis :
+
+1. Le test sauvegarde un produit existant.
+2. Un autre utilisateur modifie légitimement son stock ou une autre colonne pendant le test.
+3. `remettre()` restaure l'ancienne valeur et écrase cette modification.
+
+La sauvegarde ligne 65 porte même sur toutes les lignes associées aux familles sélectionnées, sans restriction d'emplacement.
+
+Le contrôle final ligne 337 ne compare que deux quantités du stock d'emplacement 1. Il ne démontre pas la restauration intégrale des trois tables.
+
+Les neuf lignes ajoutées par le commit n'introduisent aucune nouvelle écriture ni suppression SQL.
+
+## 5. Autre risque identifié
+
+### Annulation directe concurrente avec l'annulation d'une suggestion
+
+**Gravité moyenne — préexistant, hors protection du correctif.**
+
+`ReserveServiceImpl.java`, lignes 1797, 1823, 1846 et 1852-1858.
+
+La vérification `dejaAnnule(...)` intervient avant le verrouillage du stock. L'annulation directe ne prend pas le verrou de la suggestion.
+
+Deux demandes provenant de chemins différents peuvent donc toutes deux franchir cette vérification avant que le premier mouvement inverse soit enregistré.
+
+Le nouveau verrou protège deux annulations passant par la suggestion. Il ne garantit pas à lui seul l'exclusion mutuelle avec l'annulation directe du même mouvement.
+
+Je ne conclus pas à un double mouvement effectivement réalisable sans confirmer les contraintes SQL et les protections optimistes applicables.
+
+## Synthèse
+
+| Point | Gravité | Origine | Verdict |
+|---|---|---|---|
+| Double annulation après préparation commune | — | Corrigé | Conforme |
+| Seconde préparation après validation de la première | Moyenne | Préexistant, correction incomplète | À corriger |
+| Ordre des verrous différent du traitement | Moyenne | Introduit | À approfondir |
+| Annulation ordinaire et refus de stock | — | Inchangé | Conforme |
+| Réécriture de l'auteur de clôture | Moyenne | Préexistant | À corriger |
+| Passage à `EN_COURS` après refus intégral | Moyenne | Préexistant | À corriger |
+| Affichage dans SuggestionsGrid | — | Compatible | Conforme |
+| Contrat JSON insuffisamment testé | Faible | Nouveaux contrôles | À compléter |
+| Restauration de produits existants | Élevée en base partagée | Préexistant | Risque de perte de modifications concurrentes |
+| Annulation directe concurrente | Moyenne | Préexistant | Protection non démontrée |
+
+**Conclusion : je ne validerais pas encore complètement le point 10.** La correction traite le défaut technique ciblé, mais le résultat métier dépend encore du moment où le second poste prépare l'annulation. La priorité est de traiter uniformément les lignes déjà annulées avant et après la préparation, puis de compléter R4 avec les assertions du contrat JSON et un scénario de seconde demande tardive.
