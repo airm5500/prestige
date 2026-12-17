@@ -2094,12 +2094,48 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @Override
     public JSONObject annulerLigne(TUser user, String detailId, String motif) {
         SuggestionReserveService self = sessionContext.getBusinessObject(SuggestionReserveService.class);
-        JSONObject r = self.annulerLigneIsolee(user, detailId, motif);
+        JSONObject r;
+        try {
+            r = self.annulerLigneIsolee(user, detailId, motif);
+        } catch (Exception e) {
+            r = refusApresEchec(detailId, e);
+        }
+        if (CODE_LIGNE_DEJA_ANNULEE.equals(r.optString("code"))) {
+            // Rien n'a ete defait par cet appel : la suggestion reste celle laissee par l'annulation qui a eu lieu.
+            return r;
+        }
         TSuggestionReserveDetail d = em.find(TSuggestionReserveDetail.class, detailId);
         if (d != null) {
             recalculerStatutApresAnnulation(d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(), user);
         }
         return r;
+    }
+
+    /**
+     * Point 10 du 16/12 : l'annulation d'une ligne a echoue (transaction defaite). Si un autre poste vient de l'annuler
+     * (deux annulations simultanees : la seconde bute sur le stock deja rendu), c'est « deja annulee » et non un echec
+     * technique. L'etat est relu par une requete directe, qui voit l'annulation validee par l'autre poste.
+     */
+    private JSONObject refusApresEchec(String detailId, Exception e) {
+        try {
+            Object etat = em.createNativeQuery(
+                    "SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = ?1")
+                    .setParameter(1, detailId).getSingleResult();
+            if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(String.valueOf(etat))) {
+                LOG.log(Level.INFO, "annulation ligne {0} : deja annulee par un autre poste", detailId);
+                JSONObject identite = new JSONObject().put("lg_SUGGESTION_RESERVE_DETAIL_ID", detailId);
+                TSuggestionReserveDetail d = em.find(TSuggestionReserveDetail.class, detailId);
+                if (d != null && d.getLgFAMILLEID() != null) {
+                    identite.put("int_CIP", texte(d.getLgFAMILLEID().getIntCIP())).put("str_NAME",
+                            texte(d.getLgFAMILLEID().getStrNAME()));
+                }
+                return echec(MESSAGE_DEJA_ANNULEE).put("code", CODE_LIGNE_DEJA_ANNULEE).put("identite", identite);
+            }
+        } catch (Exception relecture) {
+            LOG.log(Level.WARNING, "relecture de la ligne " + detailId + " apres echec d'annulation", relecture);
+        }
+        LOG.log(Level.SEVERE, "annulation ligne " + detailId, e);
+        return echec("Echec technique sur cette ligne.").put("code", "ERREUR_TECHNIQUE");
     }
 
     /** Ligne deja annulee (par un autre poste, ou par un premier clic) : rien a defaire. */
@@ -2117,11 +2153,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 .put("int_CIP", d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getIntCIP()) : "")
                 .put("str_NAME", d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getStrNAME()) : "");
 
-        // Point 10 du 16/12 : deux annulations simultanees lisaient toutes deux la ligne « Traitee » ; la seconde
-        // butait ensuite sur le stock deja rendu (verrou optimiste) et repondait « Echec technique ». La ligne est
-        // relue sous verrou (suggestion puis ligne, meme ordre que le traitement) : la seconde attend la premiere
-        // et voit la ligne annulee.
-        relireSousVerrou(d);
+        // Point 10 du 16/12 : une ligne deja annulee le dit. Deux annulations simultanees, elles, lisent toutes deux
+        // la ligne « Traitee » : la seconde echoue sur le stock deja rendu (une seule passe), et c'est l'appelant qui
+        // relit alors la ligne (ligneDejaAnnulee). Pas de verrou de ligne ici : l'ordre stock -> ligne du traitement
+        // et du retrait de la liste de reserve est garde.
         if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(d.getStrETAT())) {
             return echec(MESSAGE_DEJA_ANNULEE).put("code", CODE_LIGNE_DEJA_ANNULEE).put("identite", identite);
         }
@@ -2181,31 +2216,38 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             try {
                 r = self.annulerLigneIsolee(user, detailId, motif);
             } catch (Exception e) {
-                LOG.log(Level.SEVERE, "annulation ligne " + detailId, e);
-                r = echec("Echec technique sur cette ligne.").put("code", "ERREUR_TECHNIQUE");
+                r = refusApresEchec(detailId, e);
             }
             if (r.optBoolean("success", false)) {
                 annulees.put(r);
             } else if (CODE_LIGNE_DEJA_ANNULEE.equals(r.optString("code"))) {
-                // Annulee entre-temps par un autre poste : ce n'est pas un refus, il n'y a plus rien a defaire.
+                // Annulee entre-temps par un autre poste : ce n'est pas un refus, il n'y a plus rien a defaire. Meme
+                // presentation que les lignes deja annulees vues a la preparation (identite et motif).
                 dejaAnnulees++;
                 if (nonAnnulables == null) {
                     nonAnnulables = new JSONArray();
                 }
-                nonAnnulables.put(r.put("motif_refus", MESSAGE_DEJA_ANNULEE));
+                JSONObject ident = r.optJSONObject("identite");
+                nonAnnulables.put((ident != null ? new JSONObject(ident.toString()) : new JSONObject())
+                        .put("motif_refus", MESSAGE_DEJA_ANNULEE));
             } else {
                 refusees.put(r);
             }
         }
 
-        self.finaliserAnnulation(user, suggestionId);
+        // Lignes deja annulees vues a la preparation : second clic apres une annulation terminee ailleurs (ecran pas
+        // encore recharge).
+        dejaAnnulees += prepa.optInt("deja_annulees", 0);
         if (annulees.length() == 0 && refusees.length() == 0 && dejaAnnulees > 0) {
+            // Rien n'a ete defait par cet appel : la suggestion (statut, cloture, auteur, date) reste celle laissee
+            // par l'annulation qui a eu lieu.
             return new JSONObject().put("success", false).put("total_annule", 0).put("total_refuse", 0)
                     .put("lignes_annulees", annulees).put("lignes_refusees", refusees)
                     .put("lignes_non_annulables", nonAnnulables).put("code", CODE_LIGNE_DEJA_ANNULEE)
                     .put("message", dejaAnnulees > 1 ? "Déjà annulées : leurs mouvements ont déjà été défaits."
                             : MESSAGE_DEJA_ANNULEE);
         }
+        self.finaliserAnnulation(user, suggestionId);
         LOG.log(Level.INFO, "annulation suggestion={0} annulees={1} refusees={2} user={3}",
                 new Object[] { suggestionId, annulees.length(), refusees.length(), user.getLgUSERID() });
         return new JSONObject().put("success", refusees.length() == 0).put("total_annule", annulees.length())
@@ -2227,10 +2269,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         JSONArray ids = new JSONArray();
         JSONArray nonAnnulables = new JSONArray();
+        int dejaAnnulees = 0;
         for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
             if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
                 ids.put(d.getLgSUGGESTIONRESERVEDETAILID());
             } else if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(d.getStrETAT())) {
+                dejaAnnulees++;
                 nonAnnulables.put(
                         ligneJson(user, d).put("motif_refus", "Ligne deja annulee : son mouvement a deja ete defait."));
             } else if (!TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(d.getStrETAT())) {
@@ -2239,7 +2283,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                         .put(ligneJson(user, d).put("motif_refus", "Ligne non traitee : aucun mouvement a annuler."));
             }
         }
-        return new JSONObject().put("success", true).put("ids", ids).put("lignes_non_annulables", nonAnnulables);
+        return new JSONObject().put("success", true).put("ids", ids).put("lignes_non_annulables", nonAnnulables)
+                .put("deja_annulees", dejaAnnulees);
     }
 
     /**

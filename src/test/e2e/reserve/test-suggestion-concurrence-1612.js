@@ -37,12 +37,12 @@ const P = q("SELECT s.lg_FAMILLE_ID FROM t_famille_stock s JOIN t_type_stock_fam
   + " AND NOT EXISTS (SELECT 1 FROM t_type_stock_famille v WHERE v.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND v.lg_TYPE_STOCK_ID = '2')"
   + " AND NOT EXISTS (SELECT 1 FROM t_mouvement_reserve m WHERE m.lg_FAMILLE_ID = s.lg_FAMILLE_ID)"
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
-  + " ORDER BY s.lg_FAMILLE_ID LIMIT 6 OFFSET 51").split('\n').filter(Boolean);
+  + " ORDER BY s.lg_FAMILLE_ID LIMIT 7 OFFSET 51").split('\n').filter(Boolean);
 const LISTE = P.map((x) => `'${x}'`).join(',') || "''";
 const SAUVE = ['t_famille', 't_famille_stock', 't_type_stock_famille'];
 const SV = (tb) => `zze2e_cc_${SUF}_${tb}`, TS = (i) => `ZZE2E-CC-${SUF}-T${i}`;
 /* un cas par produit : [nom, rayon, reserve, quantite] */
-const CAS = [['R1a', 1, 7, 2], ['R1b', 2, 6, 3], ['R4', 5, 9, 4], ['R2', 1, 8, 3], ['R2b', 3, 5, 1], ['R2c', 0, 4, 2]];
+const CAS = [['R1a', 1, 7, 2], ['R1b', 2, 6, 3], ['R4', 5, 9, 4], ['R2', 1, 8, 3], ['R2b', 3, 5, 1], ['R2c', 0, 4, 2], ['R4b', 4, 8, 3]];
 const SID = (i) => `ZZE2E-CC-S${i}-${SUF}`, REF = (i) => `SR-RAY-ZC${i}${SUF.slice(-3)}`, DID = (i) => `${SID(i)}-D0`;
 
 function retirer() {
@@ -175,6 +175,20 @@ async function saisirQuantite(p, e, valeur) {
 }
 /* liste des suggestions : icone « Annuler le mouvement » de la ligne, puis second clic sur l'icone (confirmation dans
    l'icone) ; rend la promesse de la reponse */
+async function chargerListe(p) {
+  await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().load());
+  await p.waitForFunction(() => !Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().isLoading(), null, { timeout: 30000 });
+  await p.waitForTimeout(800);
+}
+/* comme annulerDepuisListe, sans recharger la liste : l'ecran du poste n'a pas encore vu l'annulation faite ailleurs */
+async function annulerSansRecharger(p, sid, ref) {
+  const icone = () => p.locator('.x-grid-row').filter({ visible: true, hasText: ref }).first().locator('.sugg-annuler');
+  await icone().click();
+  await p.waitForTimeout(700);
+  const r = p.waitForResponse((x) => x.url().indexOf('/suggestion-reserve/' + encodeURIComponent(sid) + '/annuler') >= 0, { timeout: 120000 });
+  await icone().click();
+  return r;
+}
 async function annulerDepuisListe(p, sid, ref) {
   await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().load());
   await p.waitForFunction(() => !Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().isLoading(), null, { timeout: 30000 });
@@ -191,8 +205,8 @@ async function annulerDepuisListe(p, sid, ref) {
 const corps = async (r) => { const x = await r; let j = null; try { j = await x.json(); } catch (e) { j = null; } return { statut: x.status(), j }; };
 
 (async () => {
-  ok('Précondition : 6 produits hors réserve, sans mouvement de réserve', P.length === 6, P.length);
-  if (P.length !== 6) { process.exit(1); }
+  ok('Précondition : 7 produits hors réserve, sans mouvement de réserve', P.length === 7, P.length);
+  if (P.length !== 7) { process.exit(1); }
   let b = null;
   const origine = CAS.map((c, i) => q(`SELECT CONCAT(int_NUMBER_AVAILABLE, '/', int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${P[i]}' AND lg_EMPLACEMENT_ID = '1'`));
   try {
@@ -268,6 +282,35 @@ const corps = async (r) => { const x = await r; let j = null; try { j = await x.
       ok(`${nom}. Seconde annulation : réponse « déjà annulée », sans erreur technique`, !!perdante && perdante.statut === 200 && /d[ée]j[aà] annul/i.test(String(perdante.j && perdante.j.message)) && !/technique/i.test(JSON.stringify(perdante.j)) && codesPerdant.indexOf('ERREUR_TECHNIQUE') < 0, JSON.stringify(perdante && [perdante.statut, perdante.j]));
       ok(`${nom}. Écran du second poste : « déjà annulée », sans « Échec technique » ni renvoi vers le détail des refus`, /d[ée]j[aà] annul/i.test(textePerdant) && !/technique|refus/i.test(textePerdant), JSON.stringify(bilans));
       ok(`${nom}. Écran du premier poste : une ligne annulée`, bilans.some((b) => /^1 ligne\(s\) annul/i.test(b)), JSON.stringify(bilans));
+      const pj = (perdante && perdante.j) || {};
+      ok(`${nom}. Seconde annulation : code « déjà annulée », aucun refus compté, ligne présentée parmi les lignes sans mouvement à annuler`,
+        pj.success === false && pj.code === 'LIGNE_DEJA_ANNULEE' && pj.total_refuse === 0 && (pj.lignes_refusees || []).length === 0
+        && (pj.lignes_non_annulables || []).some((l) => /d[ée]j[aà] annul/i.test(String(l.motif_refus)) && String((l.identite || l).str_NAME || '') !== ''), JSON.stringify(pj));
+      ok(`${nom}. Suggestion « Annulée » à la fin`, q(`SELECT str_STATUT FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID(i)}'`) === 'ANNULEE', q(`SELECT str_STATUT FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID(i)}'`));
+    }
+    /* R4b : le second poste annule APRES la fin de la premiere annulation, depuis sa liste pas encore rechargee (icone
+       encore affichee) : il doit lire « déjà annulée », et ce clic ne laisse aucune trace */
+    {
+      const i = 6, [nom, rayon, reserve, qte] = CAS[i];
+      await ouvrirSuggestion(p1, REF(i));
+      await corps(traiter(p1, SID(i)));
+      await p1.waitForTimeout(2500);
+      await fermer(p1);
+      await chargerListe(p2);
+      const cA = await corps(annulerDepuisListe(p1, SID(i), REF(i)));
+      await p1.waitForTimeout(1500);
+      const etatSugg = () => q(`SELECT CONCAT_WS('|', str_STATUT, dt_CLOTURE, lg_USER_CLOTURE_ID, lg_USER_TRAITANT_ID, dt_UPDATED) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID(i)}'`);
+      const avant = { sugg: etatSugg(), ligne: ligne(i), stock: stock(i), mvt: nbMvt(i) };
+      ok(`${nom}. Première annulation faite : ligne « Annulée », stock ${rayon}/${rayon}/${reserve}, 1+1 mouvements`, cA.j && cA.j.total_annule === 1 && avant.ligne.startsWith('ANNULEE|') && avant.stock === `${rayon}/${rayon}/${reserve}` && avant.mvt === '1+1', JSON.stringify([cA.j && cA.j.message, avant]));
+      await p2.waitForTimeout(1200);
+      const cB = await corps(annulerSansRecharger(p2, SID(i), REF(i)));
+      await p2.waitForTimeout(1200);
+      const bilanB = await p2.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').dernierBilanAnnulation || '');
+      const apres = { sugg: etatSugg(), ligne: ligne(i), stock: stock(i), mvt: nbMvt(i) };
+      const bj = cB.j || {};
+      ok(`${nom}. Second clic après coup : réponse « déjà annulée » (code, aucun refus, aucune annulation)`, cB.statut === 200 && bj.success === false && bj.code === 'LIGNE_DEJA_ANNULEE' && bj.total_annule === 0 && bj.total_refuse === 0 && /d[ée]j[aà] annul/i.test(String(bj.message)), JSON.stringify([cB.statut, bj]));
+      ok(`${nom}. Écran du second poste : « déjà annulée »`, /d[ée]j[aà] annul/i.test(bilanB) && !/technique|refus|0 ligne/i.test(bilanB), bilanB);
+      ok(`${nom}. Bilan du second clic : rien n'a bougé (suggestion, clôture et auteur, ligne, stock, mouvements)`, JSON.stringify(apres) === JSON.stringify(avant), JSON.stringify([avant, apres]));
     }
     /* R2 : la suggestion est tenue ; l'onglet 2 la supprime (en attente), puis l'onglet 1 lance son traitement */
     {
