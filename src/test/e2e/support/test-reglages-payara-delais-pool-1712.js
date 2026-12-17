@@ -88,7 +88,8 @@ async function attendreServeur(maxMs) {
   return false;
 }
 /* domaine arrete, domain.xml ecrit, domaine relance (sans tube : le serveur ne doit pas garder la sortie) */
-async function relancerAvec(texte) {
+const JOURNAL_PROPS = DOMAINE + '/config/logging.properties';
+async function relancerAvec(texte, proprietes) {
   /* contre-verification du 17/12 : domain.xml n'est ecrit qu'une fois l'arret constate (page muette) */
   try { asadmin('stop-domain', '--domaindir', DOSSIERS, NOM); } catch (e) { /* deja arrete ? constate ci-dessous */ }
   const t0 = Date.now();
@@ -97,6 +98,7 @@ async function relancerAvec(texte) {
     await attendre(3000);
   }
   fs.writeFileSync(XML, texte);
+  if (proprietes) { fs.writeFileSync(JOURNAL_PROPS, proprietes); }
   execFileSync(ASADMIN, ['start-domain', '--domaindir', DOSSIERS, NOM], { stdio: 'ignore', shell: ENV_E2E.WINDOWS, env: ENV_ASADMIN, timeout: 300000 });
   return attendreServeur(240000);
 }
@@ -134,6 +136,8 @@ const ligneDelais = (p) => p.evaluate(() => {
   if (!POOL) { console.log('FAIL  pool jdbc/__laborex_pool introuvable dans ' + XML); process.exit(1); }
   const b = await ENV_E2E.lancer(chromium);
   const xmlAvant = fs.readFileSync(XML);
+  /* le bouton global regle aussi la rotation de server.log (logging.properties) : remise a l'identique */
+  const journalAvant = fs.readFileSync(JOURNAL_PROPS);
   const copieTest = path.join(ENV_E2E.TMP, 'domain.xml.e2e-delais-' + Date.now());
   fs.writeFileSync(copieTest, xmlAvant);
   const sauvegardesAvant = new Set(fs.readdirSync(DOMAINE + '/config').filter((f) => /^domain\.xml\.avant-prestige-/.test(f)));
@@ -263,8 +267,8 @@ const ligneDelais = (p) => p.evaluate(() => {
       while (Date.now() - t0 < 300000 && !(fs.existsSync(lg) && /FIN /.test(fs.readFileSync(lg, 'latin1')))) { await attendre(3000); }
     }
     let remis = false;
-    try { remis = await relancerAvec(fs.readFileSync(copieTest)); } catch (e) { ok('Remise en état du domaine', false, e.message); }
-    const identique = empreinte(fs.readFileSync(XML)) === empreinte(xmlAvant);
+    try { remis = await relancerAvec(fs.readFileSync(copieTest), journalAvant); } catch (e) { ok('Remise en état du domaine', false, e.message); }
+    const identique = empreinte(fs.readFileSync(XML)) === empreinte(xmlAvant) && empreinte(fs.readFileSync(JOURNAL_PROPS)) === empreinte(journalAvant);
     /* la copie de secours n'est retiree qu'une fois domain.xml remis a l'identique et le domaine reparti */
     if (remis && identique) { fs.unlinkSync(copieTest); } else { console.log('      copie de secours de domain.xml gardée : ' + copieTest); }
     if (horo) {
@@ -278,7 +282,7 @@ const ligneDelais = (p) => p.evaluate(() => {
     if (debut && horo) { q('DELETE FROM t_event_log WHERE ' + filtreJournal(horo)); }
     const restants = debut && horo ? q('SELECT COUNT(*) FROM t_event_log WHERE ' + filtreJournal(horo)) : '0';
     const etrangers = fs.existsSync(scripts) ? fs.readdirSync(scripts).filter((f) => !scriptsAvant.has(f)) : [];
-    ok('Bilan : domain.xml d\'origine, sauvegarde, scripts, résultat et journal du test retirés', remis && identique && restants === '0'
+    ok('Bilan : domain.xml et logging.properties d\'origine, sauvegarde, scripts, résultat et journal du test retirés', remis && identique && restants === '0'
       && (!dernierAvant || empreinte(fs.readFileSync(resultat)) === empreinte(dernierAvant)) && etrangers.length === 0,
       NOM + ' journal restant ' + restants + (etrangers.length ? ' ; autres fichiers nouveaux (laissés) : ' + etrangers.join(',') : ''));
     const n = res.filter((x) => x.c).length;
