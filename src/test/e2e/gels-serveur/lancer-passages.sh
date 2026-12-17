@@ -62,6 +62,18 @@ if [ "${1:-}" = "un" ]; then
   fi
   base="$DOSSIER/p$n-$nom"
   arret="$base.arret"; rm -f "$arret"
+  if [ -n "${POSTE_CALME:-}" ]; then
+    # mesure seule : attendre que le poste soit calme (processeur de la machine sous POSTE_CALME % des fils,
+    # 3 releves de suite a 20 s), au plus 90 min ; sinon le passage part et le journal le dit
+    calmes=0; essais=0
+    while [ $calmes -lt 3 ] && [ $essais -lt 270 ]; do
+      m=$(powershell -NoProfile -Command "(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\").PercentProcessorTime" | tr -d '\r ')
+      if [ "${m:-100}" -lt "$POSTE_CALME" ]; then calmes=$((calmes + 1)); else calmes=0; fi
+      [ $essais = 0 ] && dit "poste : machine a ${m} %, attente du calme (< $POSTE_CALME %)"
+      essais=$((essais + 1)); sleep 20
+    done
+    if [ $calmes -ge 3 ]; then dit "poste calme (${m} %)"; else dit "poste jamais calme en 90 min (${m} %), passage lance quand meme"; fi
+  fi
   powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$ICI/releve-systeme.ps1")" -Sortie "$(cygpath -w "$base-systeme.csv")" -Arret "$(cygpath -w "$arret")" -Pas 2 &
   rel=$!
   pidjava=$(netstat -ano | grep LISTENING | grep ":$PORT_HTTP " | head -1 | awk '{print $NF}')

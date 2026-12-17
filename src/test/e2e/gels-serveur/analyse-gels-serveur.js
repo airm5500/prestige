@@ -26,6 +26,7 @@ const dans = (t, w) => w && t >= w[0] && t < w[1];
 function systeme(fichier, pids, w) {
   if (!fs.existsSync(fichier)) { return null; }
   const par = {}; // instant -> { java, mysqld, ff, cr, total, idle, dispo, disqueInactif, file }
+  const autres = {}; // programme hors suivi (ligne « autre » : au moins un demi-coeur) -> [nombre de releves, pire %]
   fs.readFileSync(fichier, 'utf8').split(/\r?\n/).forEach((l) => {
     const [t, type, nom, pid, cpu, io, mem, pf] = l.split(';'); const ts = Number(t);
     if (!dans(ts, w)) { return; }
@@ -40,6 +41,7 @@ function systeme(fichier, pids, w) {
       else if (pids.cr.includes(p)) { x.cr += c; }
     } else if (type === 'memoire') { x.dispo = Number(mem); if (pf !== undefined) { x.pagesLues = c; } }
     else if (type === 'disque') { x.inactif = c; x.disqueOctets = Number(io); x.file = Number(mem); }
+    else if (type === 'autre' && c <= 1600) { const a = autres[nom] = autres[nom] || [0, 0]; a[0]++; a[1] = Math.max(a[1], c); }
   });
   const v = Object.values(par);
   if (!v.length) { return null; }
@@ -53,6 +55,7 @@ function systeme(fichier, pids, w) {
     ff: [moy(col('ff')), Math.max(...col('ff'))], cr: [moy(col('cr')), Math.max(...col('cr'))], javaAutres: [moy(col('javaAutres')), Math.max(...col('javaAutres'))],
     machine: [moy(machine), Math.max(...machine)], dispo: [Math.min(...col('dispo'))], inactif: [moy(col('inactif')), Math.min(...col('inactif'))],
     file: [Math.max(...col('file'))], mysqldIoMo: moy(col('mysqldIo')) / 1048576,
+    autres: Object.keys(autres).sort((a, b) => autres[b][0] - autres[a][0]).slice(0, 4).map((k) => `${k} ${autres[k][0]} releves, jusqu'a ${autres[k][1]} %`),
     ffPf: [moy(col('ffPf')), Math.max(...col('ffPf'))], pagesLues: col('pagesLues').length ? [moy(col('pagesLues')), Math.max(...col('pagesLues'))] : [null, null],
   };
 }
@@ -105,6 +108,11 @@ out.push('| Passage | Phase | Payara du domaine | mysqld | Firefox vendeuse | Ch
 out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 lignes.forEach((l) => { const s = l.sys; if (!s) { out.push(`| ${l.nom} | ${l.phase} | releve absent |||||||||`); return; }
   out.push(`| ${l.nom} | ${l.phase} | ${r0(s.java[0])} / ${r0(s.java[1])} | ${r0(s.mysqld[0])} / ${r0(s.mysqld[1])} | ${r0(s.ff[0])} / ${r0(s.ff[1])} | ${r0(s.cr[0])} / ${r0(s.cr[1])} | ${r0(s.javaAutres[0])} / ${r0(s.javaAutres[1])} | ${r1(s.machine[0])} / ${r1(s.machine[1])} | ${r0(s.dispo[0])} | ${r0(s.inactif[0])} / ${r0(s.inactif[1])} | ${r1(s.file[0])} | ${r1(s.mysqldIoMo)} | ${r0(s.ffPf[0])} / ${r0(s.ffPf[1])} | ${r0(s.pagesLues[0])} / ${r0(s.pagesLues[1])} |`); });
+const avecAutres = lignes.filter((l) => l.sys && l.sys.autres.length);
+if (avecAutres.length) {
+  out.push('\nAutres programmes a plus d\'un demi-coeur (hors java, mysqld, navigateurs) :');
+  avecAutres.forEach((l) => out.push(`- ${l.nom} ${l.phase} : ${l.sys.autres.join(' ; ')}`));
+}
 /* synthese par version et phase */
 out.push('\n### Synthese par version et par phase (somme des passages)\n');
 out.push('| Version | Phase | Passages | Minutes | Ventes | Gels >= 1,05 s | Gels par heure | Temps gele (s) | Arrets >= 250 ms par heure | Frappes > 1 s | Frappe d9 (mediane des passages) | Ajout d9 | Net d9 | Ops >= 1 s |');

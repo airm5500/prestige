@@ -99,20 +99,65 @@ moment-là, pas de la version ni du comptable.
 - Le Firefox de la vendeuse utilise 45 à 93 % d’un cœur en moyenne. Ce poste a 16 fils et n'est jamais saturé
   (73 % au pire).
 
-<!-- VARIANTE -->
+### Variante « cœurs partagés » : Firefox de la vendeuse et Payara limités à 2 cœurs
+
+Le poste SERVEUR de Sanwi est plus petit que celui du laboratoire. Pour s'en rapprocher, le Firefox de la vendeuse et
+le Payara ont été limités aux cœurs 0 et 1 (affinité `0x3`), avec le même comptable. mysqld n'est pas limité.
+
+| Série | Passage | Version | Poste | Gels (témoin / comptable) | Frappe d9 | Ajout d9 (comptable) | Net d9 (comptable) |
+|---|---|---|---|---|---|---|---|
+| 2 | 1 | nouvelle | autres sessions modérées | 0 / 0 | 5 | 416 | 157 |
+| 2 | 2 | ancienne | autres sessions modérées | 0 / 0 | 24 | 442 | 161 |
+| 2 | 3 | ancienne | autres sessions modérées | 0 / 0 | 24 | 484 | 170 |
+| 2 | 4 | nouvelle | **dérangé** (voir plus bas) | 1 / 4 | 6 | 609 | 266 |
+| 3 | 1 | nouvelle | calme au départ | 0 / 0 | 5 | 480 | 186 |
+| 3 | 2 | ancienne | calme au départ | 0 / 0 | 26 | 510 | 170 |
+| 3 | 3 | ancienne | calme au départ | 0 / 0 | 26 | 524 | 182 |
+<!-- SERIE3-P4 -->
+
+**Le passage 4 de la série 2 n'a pas tourné seul.**
+- Pendant ce passage, d'autres sessions du poste faisaient tourner des constructions Maven et leurs Payara, soit 1 à
+  12 cœurs en plus (moyenne 1,1 puis 2,6 cœurs). La machine est montée à 99 %.
+- Les trois gels de 00:50 (3,7 s, 1,5 s et 1,6 s) tombent pendant que les autres java occupent 6 à 11 cœurs.
+- D'après la règle des mesures, ce passage a été rejoué dans la série 3 : chaque passage y attend que la machine reste
+  sous 15 % pendant 1 minute avant de démarrer. Rejoué ainsi, la nouvelle version ne gèle plus (0 / 0).
+
+Même sur 2 cœurs, les deux versions se comportent pareil. Le seul écart régulier est en faveur de la nouvelle : la
+frappe est quatre à cinq fois plus rapide (5 à 6 ms au 9e décile, contre 24 à 26 ms).
+
+**Ce que la variante montre en plus.** La vendeuse gèle quand **d'autres programmes** prennent plusieurs cœurs à une
+machine déjà chargée, quelle que soit la version de Prestige. Sur le poste du laboratoire, deux de ces programmes ont
+été vus pendant les attentes :
+- l'antivirus (`avp`), jusqu'à 1,3 cœur ;
+- TeamViewer, 1 cœur pendant une prise en main à distance.
+
+Ce sont deux pistes à vérifier en premier sur le poste SERVEUR de Sanwi.
 
 ## 4. Ce que cela veut dire pour Sanwi
 
 - La version du 14/12 n'est pas en cause. Il n'y a rien à corriger dans le code pour ces gels, et la fusion comme la
   version ne sont pas touchées.
 - À Sanwi, le gel vient d'une ressource que le poste SERVEUR ne fournit plus au Firefox de la vendeuse pendant que
-  Payara et MariaDB servent le comptable. Les candidats sont : un cœur, le disque, la mémoire, ou Firefox lui-même
-  (autres onglets, version, accélération matérielle). Ce laboratoire ne peut pas départager : sa machine a de la marge
-  partout.
+  Payara et MariaDB servent le comptable. Les candidats sont :
+  - un cœur, le disque ou la mémoire ;
+  - un autre programme qui prend des cœurs au même moment (antivirus, TeamViewer, sauvegarde), comme l'a montré la
+    variante sur 2 cœurs ;
+  - Firefox lui-même (autres onglets, version, accélération matérielle).
+
+  Ce laboratoire ne peut pas départager : sa machine a de la marge partout.
 - Pour le prouver sur place, il faut lancer le relevé de cet essai (`src/test/e2e/gels-serveur/releve-systeme.ps1`)
   sur le poste SERVEUR de Sanwi, de 10:30 à 13:00 et de 17:00 à 20:00 (point 5 du rapport). C'est un script
-  PowerShell autonome, sans installation : processeur, mémoire, défauts de page et disque de Firefox, java et mysqld,
-  toutes les 2 s. Il suffit ensuite de rapprocher ses relevés des gels horodatés par la sonde 2.0.
+  PowerShell autonome, sans installation. Toutes les 2 s, il relève le processeur, la mémoire, les défauts de page et
+  le disque de Firefox, java et mysqld. Il note aussi **tout autre programme qui prend au moins un demi-cœur** (lignes
+  « autre » : antivirus, TeamViewer, sauvegarde…). Il suffit ensuite de rapprocher ses relevés des gels horodatés par
+  la sonde 2.0.
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File releve-systeme.ps1 -Sortie C:\releve-sanwi.csv -Arret C:\releve-sanwi.arret -Pas 2
+  ```
+
+  Pour arrêter le relevé, il suffit de créer le fichier `C:\releve-sanwi.arret`. Le script ne lit ni la base ni les
+  pages : il ne relève que des compteurs Windows.
 
 
 ## 5. Méthode
