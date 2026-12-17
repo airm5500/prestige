@@ -618,7 +618,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                                 me.appliquerLigne(rec);
                             }
                         }},
-                    store: Ext.create('Ext.data.Store', {fields: ['domaine', 'cle', 'libelle', 'actuel', 'conseille', 'niveau', 'explication', 'ligne', 'arme'], data: [],
+                    store: Ext.create('Ext.data.Store', {fields: ['domaine', 'cle', 'libelle', 'actuel', 'conseille', 'niveau', 'explication', 'ligne', {name: 'applicable', type: 'boolean'}, 'arme'], data: [],
                         sorters: [{sorterFn: function (a, b) {
                                     var o = {CRITIQUE: 0, A_AJUSTER: 1, OK: 2};
                                     return o[a.get('niveau')] - o[b.get('niveau')];
@@ -782,7 +782,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
             return 'MARIADB';
         }
         var py = r.payara;
-        if (rec.get('domaine') === 'PAYARA' && py && py.lancement && !(py.enCours && !py.enCours.perime) && /^asadmin /.test(rec.get('ligne') || '')) {
+        if (rec.get('domaine') === 'PAYARA' && py && py.lancement && !(py.enCours && !py.enCours.perime) && rec.get('applicable') === true) {
             return 'PAYARA';
         }
         return null;
@@ -815,7 +815,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
 
     payaraAFaire: function () {
         return Ext.Array.filter(Ext.Object.getValues(this.reglages || {}), function (x) {
-            return x.domaine === 'PAYARA' && x.niveau !== 'OK' && /^asadmin /.test(x.ligne || '');
+            /* Tenena, 17/12 : seulement ce que le serveur lancera (liste fermee), sinon le nombre annonce ment */
+            return x.domaine === 'PAYARA' && x.niveau !== 'OK' && x.applicable === true;
         });
     },
 

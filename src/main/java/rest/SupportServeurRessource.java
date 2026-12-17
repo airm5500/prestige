@@ -206,7 +206,9 @@ public class SupportServeurRessource {
                 .put("actuel", StringUtils.defaultString(x.actuel))
                 .put("conseille", StringUtils.defaultString(x.conseille)).put("niveau", x.niveau.name())
                 .put("explication", StringUtils.defaultString(x.explication))
-                .put("ligne", StringUtils.defaultString(x.ligne));
+                .put("ligne", StringUtils.defaultString(x.ligne))
+                /* Tenena, 17/12 : bouton et nombre annonce = ce que le serveur lancera vraiment */
+                .put("applicable", ApplicationPayara.applicable(x));
     }
 
     /** Reglages en place et conseilles (MariaDB, Payara) : base commune de la lecture et de l'application. */
@@ -765,8 +767,12 @@ public class SupportServeurRessource {
             List<ApplicationPayara.Commande> commandes = ApplicationPayara.commandes(c.payaraReglages,
                     choix(new JSONObject(StringUtils.defaultIfBlank(corps, "{}"))));
             String script = ConfigPayara.script(c.payaraReglages, c.domaine.nom);
+            /* Tenena, 17/12 : ce que Prestige ne sait pas appliquer est nomme, jamais ecarte en silence */
+            List<String> aLaMain = ApplicationPayara.ecartes(c.payaraReglages, null);
+            String resteAFaire = aLaMain.isEmpty() ? ""
+                    : " À passer à la main (commandes du cadre Payara) : " + String.join(", ", aLaMain) + ".";
             if (commandes.isEmpty()) {
-                return echec("Aucun réglage de Payara à appliquer par Prestige.");
+                return echec("Aucun réglage de Payara à appliquer par Prestige." + resteAFaire);
             }
             java.nio.file.Path d = dossierPayara(c), att = d.resolve("en-attente.json");
             if (Files.isRegularFile(att)
@@ -839,11 +845,11 @@ public class SupportServeurRessource {
                     "Réglages de Payara lancés depuis le Centre de support par " + u.getStrLOGIN()
                             + " (redémarrage du domaine " + c.domaine.nom + ")",
                     dal.enumeration.TypeLog.REGLAGE_SERVEUR, "payara", detail.toString());
-            return ok(
-                    new JSONObject().put("lance", true).put("domaine", c.domaine.nom).put("reglages", at.length())
-                            .put("message", "Payara applique " + at.length()
-                                    + " réglage(s) puis redémarre (environ une minute)."
-                                    + " Reconnectez-vous ensuite et rouvrez cet onglet : la vérification s'affiche."));
+            return ok(new JSONObject().put("lance", true).put("domaine", c.domaine.nom).put("reglages", at.length())
+                    .put("message",
+                            "Payara applique " + at.length() + " réglage(s) puis redémarre (environ une minute)."
+                                    + " Reconnectez-vous ensuite et rouvrez cet onglet : la vérification s'affiche."
+                                    + resteAFaire));
         } catch (Exception e) {
             LOG.log(Level.WARNING, "application des reglages de Payara", e);
             return echec("Application impossible : " + e.getClass().getSimpleName());
