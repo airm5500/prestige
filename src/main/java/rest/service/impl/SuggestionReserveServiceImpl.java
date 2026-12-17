@@ -2098,7 +2098,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         try {
             r = self.annulerLigneIsolee(user, detailId, motif);
         } catch (Exception e) {
-            r = refusApresEchec(detailId, e);
+            // Rien n'a ete defait (transaction annulee) : pas de recalcul du statut, comme avant (l'exception
+            // remontait).
+            return refusApresEchec(detailId, e);
         }
         if (CODE_LIGNE_DEJA_ANNULEE.equals(r.optString("code"))) {
             // Rien n'a ete defait par cet appel : la suggestion reste celle laissee par l'annulation qui a eu lieu.
@@ -2122,7 +2124,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                     "SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = ?1")
                     .setParameter(1, detailId).getSingleResult();
             if (TSuggestionReserveDetail.ETAT_ANNULEE.equals(String.valueOf(etat))) {
-                LOG.log(Level.INFO, "annulation ligne {0} : deja annulee par un autre poste", detailId);
+                LOG.log(Level.INFO,
+                        "annulation ligne " + detailId + " : deja annulee par un autre poste ; echec d'origine", e);
                 JSONObject identite = new JSONObject().put("lg_SUGGESTION_RESERVE_DETAIL_ID", detailId);
                 TSuggestionReserveDetail d = em.find(TSuggestionReserveDetail.class, detailId);
                 if (d != null && d.getLgFAMILLEID() != null) {
