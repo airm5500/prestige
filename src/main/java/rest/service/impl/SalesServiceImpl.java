@@ -5161,30 +5161,51 @@ public class SalesServiceImpl implements SalesService {
         return json;
     }
 
-    /*
-     * 17/12/2026 : le produit dont le code (CIP, EAN) est exactement le texte tape passe en tete, puis l'ordre
-     * alphabetique habituel (liste, et douchette « findone » qui ne garde que le premier ; aussi PSCODE). Sans code
-     * exact, rien ne change. Sans cela, taper ou scanner le code d'une boite proposait d'abord son detail quand le nom
-     * du detail se triait avant (double espace, nom raccourci), et Entree vendait le detail.
-     */
+    /** Produits actifs de l'emplacement dont un code est exactement `code` : niveau 0 codes imprimes, 1 references. */
+    private List<SearchDTO> produitsAuCodeExact(EntityManager emg, String code, String emplacementId, int niveau) {
+        CriteriaBuilder cb = emg.getCriteriaBuilder();
+        CriteriaQuery<SearchDTO> cq = cb.createQuery(SearchDTO.class);
+        Root<TFamille> root = cq.from(TFamille.class);
+        Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
+        cq.select(cb.construct(SearchDTO.class, root.get(TFamille_.lgFAMILLEID), root.get(TFamille_.intCIP),
+                root.get(TFamille_.strNAME), root.get("lgZONEGEOID").get("strLIBELLEE"), root.get(TFamille_.intPRICE),
+                fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF), fa.get(TFamilleStock_.intNUMBER),
+                root.get(TFamille_.boolDECONDITIONNE), root.get(TFamille_.lgFAMILLEPARENTID),
+                root.get(TFamille_.codeEanFabriquant))).distinct(true)
+                .orderBy(cb.asc(root.get(TFamille_.strNAME)), cb.asc(root.get(TFamille_.lgFAMILLEID)));
+        cq.where(cb.equal(root.get(TFamille_.strSTATUT), "enable"),
+                cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), emplacementId),
+                niveau == 0 ? codesImprimes(cb, root, code) : codesReference(cb, cq, root, code));
+        Query q = emg.createQuery(cq);
+        q.setHint(QueryHints.HINT_CACHEABLE, false);
+        q.setMaxResults(20);
+        return q.getResultList();
+    }
+
+    private static Predicate codesImprimes(CriteriaBuilder cb, Root<TFamille> root, String code) {
+        return cb.or(cb.equal(root.get(TFamille_.intCIP), code), cb.equal(root.get(TFamille_.intEAN13), code),
+                cb.equal(root.get(TFamille_.codeEanFabriquant), code));
+    }
+
+    private static Predicate codesReference(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TFamille> root, String code) {
+        Subquery<String> codeGrossiste = cq.subquery(String.class);
+        Root<TFamilleGrossiste> fg = codeGrossiste.from(TFamilleGrossiste.class);
+        codeGrossiste.select(fg.get("lgFAMILLEGROSSISTEID")).where(cb.equal(fg.get("lgFAMILLEID"), root),
+                cb.equal(fg.get("strCODEARTICLE"), code));
+        return cb.or(cb.equal(root.<String> get("strPSCODE"), code.toUpperCase(java.util.Locale.ROOT)),
+                cb.exists(codeGrossiste));
+    }
+
     private List<Order> ordreRechercheProduits(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TFamille> root,
             String query) {
         List<Order> ordre = new ArrayList<>();
         if (StringUtils.isNotEmpty(query)) {
-            /* code article d'un grossiste egal au texte tape : exact lui aussi (jamais ecarte au profit d'un autre) */
-            Subquery<String> codeGrossiste = cq.subquery(String.class);
-            Root<TFamilleGrossiste> fg = codeGrossiste.from(TFamilleGrossiste.class);
-            codeGrossiste.select(fg.get("lgFAMILLEGROSSISTEID")).where(cb.equal(fg.get("lgFAMILLEID"), root),
-                    cb.equal(fg.get("strCODEARTICLE"), query));
-            ordre.add(cb.asc(cb.selectCase()
-                    .when(cb.or(cb.equal(root.get(TFamille_.intCIP), query),
-                            cb.equal(root.get(TFamille_.intEAN13), query),
-                            cb.equal(root.get(TFamille_.codeEanFabriquant), query),
-                            cb.equal(root.<String> get("strPSCODE"), query.toUpperCase(java.util.Locale.ROOT)),
-                            cb.exists(codeGrossiste)), 0)
-                    .otherwise(1)));
+            /* liste : codes imprimes exacts, puis codes de reference exacts, puis le reste (ordre alphabetique) */
+            ordre.add(cb.asc(cb.selectCase().when(codesImprimes(cb, root, query), 0)
+                    .when(codesReference(cb, cq, root, query), 1).otherwise(2)));
         }
         ordre.add(cb.asc(root.get(TFamille_.strNAME)));
+        ordre.add(cb.asc(root.get(TFamille_.lgFAMILLEID)));
         return ordre;
     }
 
@@ -5773,6 +5794,45 @@ public class SalesServiceImpl implements SalesService {
     public JSONObject findOneproduit(String query, String emplacementId) throws JSONException {
         EntityManager emg = this.getEm();
         JSONObject json = new JSONObject();
+        /*
+         * 17/12/2026 (« ne pas choisir celui qu'il ne faut pas ») : un code exact est resolu avant toute recherche par
+         * debut de code. D'abord les codes imprimes sur la boite (CIP, EAN, EAN fabricant), sinon les codes de
+         * reference (code grossiste, PSCODE). Une boite et son propre detail portant le meme code : la boite. Plusieurs
+         * produits differents : aucun ajout silencieux, l'ecran fait choisir (ambigu). Sans code exact : inchange.
+         */
+        if (StringUtils.isNotBlank(query)) {
+            try {
+                for (int niveau = 0; niveau < 2; niveau++) {
+                    List<SearchDTO> exacts = produitsAuCodeExact(emg, query.trim(), emplacementId, niveau);
+                    if (exacts.isEmpty()) {
+                        continue;
+                    }
+                    java.util.Set<String> ids = new java.util.HashSet<>();
+                    exacts.forEach(x -> ids.add(x.getLgFAMILLEID()));
+                    List<SearchDTO> retenus = new ArrayList<>();
+                    for (SearchDTO x : exacts) {
+                        boolean detailDeLaBoite = x.getLgFAMILLEPARENTID() != null
+                                && !x.getLgFAMILLEPARENTID().equals(x.getLgFAMILLEID())
+                                && ids.contains(x.getLgFAMILLEPARENTID());
+                        if (!detailDeLaBoite
+                                && retenus.stream().noneMatch(r -> r.getLgFAMILLEID().equals(x.getLgFAMILLEID()))) {
+                            retenus.add(x);
+                        }
+                    }
+                    if (retenus.size() == 1) {
+                        json.put("success", true);
+                        json.put("data", new JSONObject(retenus.get(0)));
+                    } else {
+                        json.put("success", false);
+                        json.put("ambigu", true);
+                        json.put("nombre", retenus.size());
+                    }
+                    return json;
+                }
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "findone : resolution exacte impossible, recherche par debut de code", e);
+            }
+        }
         try {
             CriteriaBuilder cb = emg.getCriteriaBuilder();
             CriteriaQuery<SearchDTO> cq = cb.createQuery(SearchDTO.class);
@@ -5780,7 +5840,6 @@ public class SalesServiceImpl implements SalesService {
             Join<TFamille, TFamilleGrossiste> st = root.join("tFamilleGrossisteCollection", JoinType.INNER);
             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
             Predicate predicate = cb.conjunction();
-            String codeTape = query;
             query = query + "%";
             predicate = cb.and(predicate,
                     cb.or(cb.like(root.get(TFamille_.intCIP), query), cb.like(st.get("strCODEARTICLE"), query),
@@ -5795,7 +5854,7 @@ public class SalesServiceImpl implements SalesService {
                     root.get(TFamille_.intPRICE), fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
                     fa.get(TFamilleStock_.intNUMBER), root.get(TFamille_.boolDECONDITIONNE),
                     root.get(TFamille_.lgFAMILLEPARENTID), root.get(TFamille_.codeEanFabriquant)))
-                    .orderBy(ordreRechercheProduits(cb, cq, root, codeTape)).distinct(true);
+                    .orderBy(cb.asc(root.get(TFamille_.strNAME))).distinct(true);
             cq.where(predicate);
             Query q = emg.createQuery(cq);
             q.setMaxResults(1);

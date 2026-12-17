@@ -1855,6 +1855,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     } else {
                         me.getVnoqtyField().focus(true, 100);
                     }
+                } else if (result && result.ambigu) {
+                    /* 17/12/2026 : plusieurs articles portent exactement ce code : aucun ajout silencieux, la liste s'ouvre pour choisir */
+                    me.ouvrirChoixCodeAmbigu(field, code || field.getRawValue());
                 } else if (autoAdd) {
                     /* vente par kit (05/12) : aucun produit ne porte ce code, c'est peut-etre un kit */
                     me.essayerKit(field, code || field.getValue());
@@ -1876,6 +1879,21 @@ Ext.define('testextjs.controller.VenteCtr', {
      */
     /* retour du 06/12/2026 : kit choisi dans la liste de la recherche (clic, ou fleche + Entree) : il est ajoute par le
      * meme chemin que le code tape (controle du serveur, puis ajout) ; le champ est vide. Rend false pour un produit. */
+    /* 17/12/2026 : plusieurs articles portent exactement ce code : aucun ajout silencieux, la liste s'ouvre pour choisir */
+    ouvrirChoixCodeAmbigu: function (field, code) {
+        if (!field || field.isDestroyed) {
+            return;
+        }
+        if (this.toastVente) {
+            this.toastVente('Plusieurs articles portent le code ' + code + ' : choisissez dans la liste');
+        }
+        field.setRawValue(code);
+        field.focus(false, 50);
+        if (field.doQuery) {
+            field.doQuery(code, false, true);
+        }
+    },
+
     choisirKit: function (combo, rec) {
         const me = this;
         const code = rec && rec.get ? rec.get('kitCode') : null;
