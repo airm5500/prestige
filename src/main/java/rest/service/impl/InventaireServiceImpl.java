@@ -1492,9 +1492,18 @@ public class InventaireServiceImpl implements InventaireService {
         if (CollectionUtils.isEmpty(produitIds)) {
             return 0;
         }
-        TInventaire oTInventaire = new TInventaire(IdGenerator.getComplexId());
         TUser tUser = sessionHelperService.getCurrentUser();
         TEmplacement emplacement = tUser.getLgEMPLACEMENTID();
+        /*
+         * production du 17/12 : une recherche par produit, apres l'insertion de l'inventaire, declenchait a chaque fois
+         * un auto-flush de tout le contexte de persistance (cout quadratique : 5 min 38 s), et l'inventaire insere des
+         * le debut gardait la ligne t_user du createur verrouillee (cle etrangere) : ses connexions attendaient 50 s.
+         * Les fiches de stock sont lues d'abord, par lots et sans charger d'entites (un contexte de persistance garni
+         * de milliers de fiches rendait chaque flush couteux), avant toute ecriture ; l'inventaire et ses lignes sont
+         * ensuite inseres d'un trait.
+         */
+        Map<String, Object[]> stocks = findByProduitIds(produitIds, emplacement.getLgEMPLACEMENTID());
+        TInventaire oTInventaire = new TInventaire(IdGenerator.getComplexId());
         oTInventaire.setStrNAME(name);
         oTInventaire.setStrDESCRIPTION(description);
         oTInventaire.setLgUSERID(tUser);
@@ -1504,29 +1513,89 @@ public class InventaireServiceImpl implements InventaireService {
         oTInventaire.setDtUPDATED(oTInventaire.getDtCREATED());
         oTInventaire.setLgEMPLACEMENTID(emplacement);
 
-        em.persist(oTInventaire);
-
         /*
          * retours du 08/10 : un produit sans fiche de stock active a l'emplacement (produit desactive, vendu ailleurs)
-         * faisait echouer toute la creation ; il est ecarte, les autres sont inventories
+         * faisait echouer toute la creation ; il est ecarte, les autres sont inventories. Aucun produit retenu : rien
+         * n'est cree.
          */
-        int ajoutes = 0;
-        for (String produitId : produitIds) {
-            TFamilleStock familleStock = findByProduitId(produitId, emplacement.getLgEMPLACEMENTID());
-            if (familleStock == null) {
-                continue;
-            }
-            saveInventaireFamille(oTInventaire, familleStock);
-            ajoutes++;
-        }
+        int ajoutes = stocks.size();
         if (ajoutes < produitIds.size()) {
             LOG.log(Level.INFO, "Inventaire {0} : {1} produit(s) sans fiche de stock a l''emplacement ecarte(s)",
                     new Object[] { name, produitIds.size() - ajoutes });
         }
         if (ajoutes == 0) {
-            em.remove(oTInventaire);
+            return 0;
         }
+        em.persist(oTInventaire);
+        em.flush();
+        /*
+         * lignes construites depuis les fiches retenues, et non en retrouvant chaque identifiant recu : la comparaison
+         * SQL (collation insensible a la casse et aux espaces finales) peut retenir une fiche que l'identifiant recu ne
+         * retrouverait pas a l'identique ; le nombre annonce doit rester celui des lignes creees
+         */
+        insererLignes(oTInventaire, new ArrayList<>(stocks.values()));
         return ajoutes;
+    }
+
+    /* taille des lots d'insertion des lignes (une requete INSERT a plusieurs lignes par lot) */
+    private static final int LOT_LIGNES = 500;
+
+    /*
+     * lignes de l'inventaire inserees par lots, memes valeurs que saveInventaireFamille (colonnes inserees par
+     * Hibernate, dt_UPDATED et str_COMMENTAIRE a NULL) : une insertion par ligne (cle IDENTITY, pas de lot possible
+     * avec Hibernate) tenait la transaction, donc le verrou de la ligne t_user du createur, plusieurs secondes de plus.
+     */
+    private void insererLignes(TInventaire oTInventaire, List<Object[]> lignes) {
+        for (int debut = 0; debut < lignes.size(); debut += LOT_LIGNES) {
+            List<Object[]> lot = lignes.subList(debut, Math.min(debut + LOT_LIGNES, lignes.size()));
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO t_inventaire_famille (lg_FAMILLE_STOCK_ID, int_NUMBER, int_NUMBER_INIT, str_STATUT, dt_CREATED, dt_UPDATED, bool_INVENTAIRE, str_UPDATED_ID, str_COMMENTAIRE, lg_FAMILLE_ID, lg_INVENTAIRE_ID) VALUES ");
+            for (int i = 0; i < lot.size(); i++) {
+                int p = 3 + i * 3;
+                sql.append(i == 0 ? "" : ",").append("(?").append(p).append(",?").append(p + 1).append(",?")
+                        .append(p + 1).append(",'").append(Constant.STATUT_ENABLE).append("',?1,NULL,TRUE,'',NULL,?")
+                        .append(p + 2).append(",?2)");
+            }
+            Query insertion = em.createNativeQuery(sql.toString());
+            insertion.unwrap(org.hibernate.query.NativeQuery.class)
+                    .addSynchronizedEntityClass(TInventaireFamille.class);
+            insertion.setParameter(1, oTInventaire.getDtCREATED(), javax.persistence.TemporalType.TIMESTAMP);
+            insertion.setParameter(2, oTInventaire.getLgINVENTAIREID());
+            for (int i = 0; i < lot.size(); i++) {
+                Object[] fiche = lot.get(i);
+                int p = 3 + i * 3;
+                insertion.setParameter(p, fiche[1]);
+                insertion.setParameter(p + 1, fiche[2]);
+                insertion.setParameter(p + 2, fiche[0]);
+            }
+            insertion.executeUpdate();
+        }
+    }
+
+    /* taille des lots de la lecture groupee des fiches de stock (liste IN bornee) */
+    private static final int LOT_FICHES_STOCK = 1000;
+
+    /*
+     * fiches de stock actives des produits a l'emplacement, lues par lots : produit -> [produit, fiche, stock
+     * disponible], sans entite chargee ; un produit sans fiche est absent du resultat. Meme regle que findByProduitId :
+     * une seule fiche par produit (la premiere lue).
+     */
+    private Map<String, Object[]> findByProduitIds(Set<String> produitIds, String emplId) {
+        Map<String, Object[]> stocks = new java.util.LinkedHashMap<>();
+        List<String> ids = new ArrayList<>(new LinkedHashSet<>(produitIds));
+        ids.removeIf(Objects::isNull);
+        for (int debut = 0; debut < ids.size(); debut += LOT_FICHES_STOCK) {
+            List<String> lot = ids.subList(debut, Math.min(debut + LOT_FICHES_STOCK, ids.size()));
+            TypedQuery<Object[]> tp = em.createQuery(
+                    "SELECT o.lgFAMILLEID.lgFAMILLEID, o.lgFAMILLESTOCKID, o.intNUMBERAVAILABLE FROM TFamilleStock o WHERE o.lgFAMILLEID.lgFAMILLEID IN :ids AND o.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND o.strSTATUT = 'enable'",
+                    Object[].class);
+            tp.setParameter("ids", lot);
+            tp.setParameter("empl", emplId);
+            for (Object[] fiche : tp.getResultList()) {
+                stocks.putIfAbsent((String) fiche[0], fiche);
+            }
+        }
+        return stocks;
     }
 
     /*
