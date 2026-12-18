@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -50,10 +52,16 @@ class AfficheurJournalCoherenceTest {
     /** Faux port : branche ou debranche, garde les caracteres recus. */
     static final class FauxPort implements Afficheur.Port {
 
-        boolean branche = true;
+        volatile boolean branche = true;
         boolean ouvert;
         final StringBuilder recu = new StringBuilder();
         int ecritures;
+        /** echec une ecriture sur `echecTous` (0 : jamais) */
+        int echecTous;
+        /** bloque l'ecriture numero `bloqueA` (reussie) tant que `relache` n'est pas ouvert */
+        int bloqueA = -1;
+        final CountDownLatch dansEcriture = new CountDownLatch(1);
+        final CountDownLatch relache = new CountDownLatch(1);
 
         @Override
         public boolean isOpen() {
@@ -72,11 +80,24 @@ class AfficheurJournalCoherenceTest {
 
         @Override
         public void write(char c) throws IOException {
-            ecritures++;
-            if (!branche) {
+            int n;
+            synchronized (this) {
+                n = ++ecritures;
+            }
+            if (!branche || (echecTous > 0 && n % echecTous == 0)) {
                 throw new IOException("This port appears to have been shutdown or disconnected.");
             }
-            recu.append(c);
+            synchronized (this) {
+                recu.append(c);
+            }
+            if (n == bloqueA) {
+                dansEcriture.countDown();
+                try {
+                    relache.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
         }
     }
 
@@ -216,5 +237,91 @@ class AfficheurJournalCoherenceTest {
             assertEquals(lignesReussies * 20, port.recu.length(),
                     "cas " + k + " : rien de perdu quand l'afficheur est branche");
         }
+    }
+
+    @Test
+    @DisplayName("Contre-verification Codex : une panne survenue pendant l'affichage d'une autre requete est signalee")
+    void panneConcurrenteSignalee() throws Exception {
+        FauxPort port = new FauxPort();
+        long[] t = { 0 };
+        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+        port.branche = false;
+        a.affichage("AVANT");
+        assertEquals(1, graves());
+        port.branche = true;
+        port.bloqueA = port.ecritures + 20; // dernier caractere de la ligne de A, reussi, puis A est suspendu
+        Thread ta = new Thread(() -> a.affichage("LIGNE A"));
+        ta.start();
+        assertTrue(port.dansEcriture.await(5, TimeUnit.SECONDS), "A est dans sa derniere ecriture");
+        port.branche = false;
+        Thread tb = new Thread(() -> a.affichage("LIGNE B"));
+        tb.start();
+        tb.join(500);
+        port.relache.countDown();
+        ta.join(5000);
+        tb.join(5000);
+        LogRecord dernier = journal.get(journal.size() - 1);
+        assertEquals(Level.SEVERE, dernier.getLevel(),
+                "la derniere ecriture a echoue : le journal doit finir sur une panne, pas sur un retour");
+        assertEquals(2, graves(), "la nouvelle panne de B est signalee");
+    }
+
+    @Test
+    @DisplayName("Contre-verification Codex : le rappel donne le nombre exact d'echecs tus")
+    void nombreExactDEchecsTus() {
+        FauxPort port = new FauxPort();
+        port.branche = false;
+        long[] t = { 0 };
+        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+        a.affichage("PREMIER"); // signale
+        for (int i = 1; i <= 5; i++) {
+            t[0] = i * 60_000L;
+            a.affichage("TU " + i); // 5 echecs tus
+        }
+        t[0] = DIX_MINUTES;
+        a.affichage("RAPPEL"); // le rappel, signale lui-meme
+        assertEquals(2, graves());
+        LogRecord rappel = journal.get(journal.size() - 1);
+        assertEquals(5, ((Number) rappel.getParameters()[2]).intValue(), "echecs tus entre les deux lignes");
+    }
+
+    @Test
+    @DisplayName("Contre-verification Codex : une donnee nulle n'est pas une panne de l'afficheur")
+    void donneeNulleNestPasUnePanne() {
+        FauxPort port = new FauxPort();
+        long[] t = { 0 };
+        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+        a.affichage(null);
+        a.affichage("TOTAL", null);
+        assertTrue(journal.stream().noneMatch(r -> String.valueOf(r.getMessage()).contains("injoignable")),
+                "aucune panne annoncee alors que l'afficheur repond");
+        port.branche = false;
+        a.affichage("VRAIE PANNE");
+        assertTrue(journal.stream().anyMatch(r -> String.valueOf(r.getMessage()).contains("injoignable")),
+                "la vraie panne qui suit est signalee");
+    }
+
+    @Test
+    @DisplayName("Contre-verification Codex : afficheur instable (une ecriture sur quatre en echec), pas de rafale")
+    void afficheurInstable() {
+        FauxPort port = new FauxPort();
+        port.echecTous = 4;
+        long[] t = { 0 };
+        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+        for (int i = 0; i < 30; i++) {
+            a.affichage("INSTABLE " + i);
+        }
+        assertEquals(1, graves(), "une seule panne tant qu'aucune ligne n'arrive entiere");
+        assertEquals(0, infos(), "pas de retour annonce sans ligne complete");
+    }
+
+    @Test
+    @DisplayName("Aucun port configure : aucune ligne au journal, rien n'est envoye")
+    void aucunPortConfigure() {
+        long[] t = { 0 };
+        Afficheur a = new Afficheur("", null, () -> t[0]);
+        a.affichage("TOTAL");
+        a.affichage("1.500", "begin");
+        assertEquals(0, journal.size());
     }
 }

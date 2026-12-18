@@ -40,7 +40,7 @@ public class Afficheur {
     private final Port port;
     private final LongSupplier horloge;
 
-    public static Afficheur getInstance() {
+    public static synchronized Afficheur getInstance() {
         if (INSTANCE == null) {
             INSTANCE = new Afficheur();
         }
@@ -50,7 +50,8 @@ public class Afficheur {
     private Afficheur() {
         this.portNum = PORT_NUM;
         this.port = portSerie(PORT_NUM);
-        this.horloge = System::currentTimeMillis;
+        this.horloge = () -> System.nanoTime() / 1_000_000L; // horloge monotone : un changement d'heure ne fausse pas
+                                                             // les delais
     }
 
     /** Tests : un faux port et une horloge en millisecondes. */
@@ -98,7 +99,9 @@ public class Afficheur {
      * Afficheur debranche (Ferke, 18/12) : une ligne GRAVE par caractere, 40 par article, 102 760 dans la journee ; le
      * journal du serveur tournait toutes les 35 a 60 minutes et cachait les vraies erreurs. Desormais : une ligne au
      * debut de la panne, puis au plus un rappel toutes les 10 minutes avec le nombre d'echecs tus, et une ligne quand
-     * l'afficheur revient. Une ligne a afficher s'arrete au premier caractere en echec.
+     * une ligne complete passe de nouveau. Une ligne a afficher s'arrete au premier caractere en echec. Une ligne est
+     * envoyee d'un bloc (verrou) : deux requetes ne melangent pas leurs caracteres, et l'etat de panne suit la derniere
+     * ecriture (contre-verification Codex du 18/12).
      */
     static final long RAPPEL_MS = 10 * 60 * 1000L;
     private boolean enPanne;
@@ -118,13 +121,14 @@ public class Afficheur {
                     new Object[] { portNum, cause });
             return;
         }
-        tus++;
         if (maintenant - dernierSignal >= RAPPEL_MS) {
             LOG.log(Level.SEVERE,
                     "Afficheur client toujours injoignable (port {0}) depuis {1} min : {2} \u00e9chec(s) tus ({3})",
                     new Object[] { portNum, (maintenant - debutPanne) / 60000, tus, cause });
             dernierSignal = maintenant;
             tus = 0;
+        } else {
+            tus++;
         }
     }
 
@@ -136,15 +140,15 @@ public class Afficheur {
         }
     }
 
+    private boolean configure() {
+        return org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum) && port != null;
+    }
+
     /** Un caractere a l'afficheur ; faux si l'ecriture a echoue (port debranche). */
-    private boolean ecrire(char envoie) {
-        if (!org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum)) {
-            return true;
-        }
+    private synchronized boolean ecrire(char envoie) {
         open();
         try {
             port.write(envoie);
-            signalerSucces();
             return true;
         } catch (Exception e) {
             signalerEchec(e.getLocalizedMessage());
@@ -153,14 +157,16 @@ public class Afficheur {
         }
     }
 
-    public void communique(char envoie) {
-        ecrire(envoie);
+    public synchronized void communique(char envoie) {
+        if (configure()) {
+            ecrire(envoie);
+        }
     }
 
     /**
      * Méthode de fermeture des flux et port.
      */
-    public void close() {
+    public synchronized void close() {
         try {
             port.close();
         } catch (Exception e) {
@@ -169,7 +175,7 @@ public class Afficheur {
 
     }
 
-    public void open() {
+    public synchronized void open() {
         try {
             if (!port.isOpen()) {
                 port.open();
@@ -182,43 +188,36 @@ public class Afficheur {
     }
 
     public void affichage(String data, String position) {
-        open();
-        String remain = "";
+        if (!configure()) {
+            return;
+        }
+        String ligne;
         try {
+            String remain = "";
             for (int i = 0; i < (20 - data.length()); i++) {
                 remain += " ";
             }
-            if (position.equals("begin")) {
-                data = remain + data;
-            } else {
-                data = data + remain;
-            }
-            envoyer(data);
+            ligne = position.equals("begin") ? remain + data : data + remain;
         } catch (Exception e) {
-            signalerEchec(e.getLocalizedMessage());
+            // donnee a afficher invalide : ce n'est pas une panne de l'afficheur
+            LOG.log(Level.SEVERE, "Afficheur client : ligne a afficher invalide ({0})", e.toString());
+            return;
         }
+        envoyer(ligne);
     }
 
     public void affichage(String data) {
-        open();
-        String remain = "";
-        try {
-            for (int i = 0; i < (20 - data.length()); i++) {
-                remain += " ";
-            }
-            data = data + remain;
-            envoyer(data);
-        } catch (Exception e) {
-            signalerEchec(e.getLocalizedMessage());
-        }
+        affichage(data, "");
     }
 
-    /** Les caracteres de la ligne, jusqu'au premier echec (inutile d'insister sur un port debranche). */
-    private void envoyer(String data) {
-        for (String tab1 : data.split("")) {
+    /** La ligne d'un bloc, jusqu'au premier echec ; une ligne complete signale le retour de l'afficheur. */
+    private synchronized void envoyer(String ligne) {
+        open();
+        for (String tab1 : ligne.split("")) {
             if (!ecrire(tab1.charAt(0))) {
                 return;
             }
         }
+        signalerSucces();
     }
 }
