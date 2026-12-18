@@ -1,18 +1,19 @@
-/* PLAN DU 17/12, POINT 6 : BONS PAR ORGANISME, ONGLET POINTAGE, MODIFICATION REFUSEE.
+/* PLAN DU 17/12, POINT 6 : BONS PAR ORGANISME, ONGLET POINTAGE, CORRECTION DE LA REPARTITION ENTRE ORGANISMES.
  *
- * Constat de l'officine : « produit 1 : 30 % / 70 % ASS1, produit 2 : 30 % / 70 % ASS2 ; la modification devient
- * 20 % / 80 % ; le système n'a pas autorisé alors que c'est une modification » (lecture retenue : part client 30 %,
- * organisme 70 %, puis 20 % / 80 %).
- * Deux chemins, tous deux depuis menu « Liste des Bons par Organisme », onglet « Pointage », organisme, « Tous »,
- * bon scanné :
- *   A. « Modifier vente » (chemin de l'officine, refus « Aucun changement détecté ») : motif, puis dans la vente
- *      « Modifier info » du client, pourcentage 70 -> 80, « Enregistrer », « Terminer » ;
- *   B. « Modifier infos client » : taux retapé 70 -> 80, « Enregistrer » (refus « Les taux sont différents »).
- * Jeu d'essai : deux organismes d'essai (ASS1, ASS2), deux clients, deux ventes :
- *   V1 : P1 x 2, ASS1 70 %, bon M6-1        V2 : P2 x 3, ASS2 70 %, bon M6-2
- * Attendu : la modification est acceptée ; la vente garde ses lignes et son montant ; la part de l'organisme passe a
- * 80 % du montant, la part client a 20 % ; le bon garde son numéro ; aucune vente en double.
- * Avant correction : refus « Les taux sont différents: Ancien taux : 70 Nouveau taux: 80 ».
+ * Constat de l'officine (precise le 18/12) : la vente est prise a 100 % par deux organismes, le client ne paie rien ;
+ * la caissiere s'est trompee de repartition (30 % / 70 % au lieu de 20 % / 80 %). Le total reste 100 %, aucune
+ * somme encaissee ne change. La correction etait refusee (« aucun changement »).
+ * Deux chemins, depuis « Liste des Bons par Organisme », onglet « Pointage », organisme, « Tous », bon scanne :
+ *   A. « Modifier vente » : motif, puis dans la vente « Modifier info » du client : taux principal 30 -> 20 et taux
+ *      complementaire 70 -> 80 (grille), « Enregistrer », « Terminer » ;
+ *   B. « Modifier infos client » : les deux taux retapes, « Enregistrer ».
+ * Jeu d'essai (cas varies) : trois ventes de deux lignes (P1 x 2, P2 x 3), client a deux organismes :
+ *   VA : ASS1 30 % (principal) + ASS2 70 %  -> 20 / 80   (chemin A)
+ *   VB : ASS1 30 % (principal) + ASS2 70 %  -> 20 / 80   (chemin B)
+ *   VC : ASS1 50 % (principal) + ASS2 50 %  -> 60 / 40   (chemin B, sens inverse)
+ * Attendu : correction acceptee ; meme vente active unique, memes lignes et montant ; part client 0 avant et apres ;
+ * part de chaque organisme = montant x son nouveau taux, somme des parts = montant ; bons gardes ; aucun reglement,
+ * mouvement de caisse ni encaissement nouveau (bilan avant / apres).
  * Lancement seul : node src/test/e2e/plan1712/test-pointage-modif-taux-1712.js
  */
 const C = require('../audits/commun');
@@ -24,15 +25,29 @@ const privilegeEssai = require('../support/privilege-essai');
 const P = 'pointagebons';
 const DROIT_VENTE = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_BT_MODIFICATION_DE_VENTE');
 
-/* vente active du bon : id, montant, part client, taux et part de l'organisme */
-const venteDuBon = (bon) => {
-  const r = q("SELECT CONCAT_WS('|', p.lg_PREENREGISTREMENT_ID, p.int_PRICE, p.int_CUST_PART, t.int_PERCENT, t.int_PRICE)"
-    + " FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.lg_PREENREGISTREMENT_ID"
+/* vente active du bon : id, montant, part client et, par organisme (ordre ASS1, ASS2), taux, part et bon */
+const venteDuBon = (bon, tps) => {
+  const id = q("SELECT GROUP_CONCAT(DISTINCT p.lg_PREENREGISTREMENT_ID) FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.lg_PREENREGISTREMENT_ID"
     + " WHERE t.str_REF_BON = '" + bon + "' AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND t.str_STATUT <> 'delete'");
-  const l = r.split(/\r?\n/).filter(Boolean);
-  const [id, montant, partClient, taux, partTp] = (l[0] || '').split('|');
-  return { n: l.length, id, montant: Number(montant), partClient: Number(partClient), taux: Number(taux), partTp: Number(partTp) };
+  const ids = id.split(',').filter(Boolean);
+  const [montant, partClient, lignes] = q("SELECT CONCAT_WS('|', int_PRICE, int_CUST_PART, (SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_QUANTITY, '=', int_PRICE) ORDER BY lg_FAMILLE_ID)"
+    + " FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE lg_PREENREGISTREMENT_ID = '" + ids[0] + "'").split('|');
+  const orgs = tps.map((tp) => {
+    const r = q("SELECT CONCAT_WS('|', t.int_PERCENT, t.int_PRICE, t.str_REF_BON) FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_compte_client_tiers_payant l"
+      + " ON l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = t.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE t.lg_PREENREGISTREMENT_ID = '" + ids[0] + "' AND l.lg_TIERS_PAYANT_ID = '" + tp + "' AND t.str_STATUT <> 'delete'");
+    const [taux, part, b] = r.split('|');
+    return { taux: Number(taux), part: Number(part), bon: b };
+  });
+  return { n: ids.length, id: ids[0], montant: Number(montant), partClient: Number(partClient), lignes, orgs };
 };
+/* traces d'encaissement liees aux ventes du test (bilan) */
+const encaissements = (clients) => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mvt_caisse WHERE dt_CREATED >= '" + DEBUT + "'),"
+  + " (SELECT COUNT(*) FROM vente_reglement r JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = r.vente_id WHERE p.lg_CLIENT_ID IN (" + clients + ") AND r.montant <> 0),"
+  + " (SELECT COALESCE(SUM(p.int_CUST_PART), 0) FROM t_preenregistrement p WHERE p.lg_CLIENT_ID IN (" + clients + ") AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0))");
+const DEBUT = q('SELECT NOW()');
+
+const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((o, i) => o.taux === attendus[i] && Math.abs(o.part - Math.round(v.montant * attendus[i] / 100)) <= 1)
+  && v.orgs.reduce((s, o) => s + o.part, 0) === v.montant;
 
 (async () => {
   C.ouvrirCaisse();
@@ -44,28 +59,34 @@ const venteDuBon = (bon) => {
   await p.route(/\/api\/v1\/vente\/ticket\/vo\/[^/?]+$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
   const VO = C.venteAssurance(api);
   try {
-    const cl1 = await C.clientAssure(api, 'M61', [{ tp: ASS1, taux: 70 }]);
-    const cl2 = await C.clientAssure(api, 'M62', [{ tp: ASS2, taux: 70 }]);
-    const B1 = MARQUE + '-M61', B2 = MARQUE + '-M62';
-    await VO.vendre(cl1, [{ lien: cl1.lien(ASS1), taux: 70, bon: B1 }], P1, 2);
-    await VO.vendre(cl2, [{ lien: cl2.lien(ASS2), taux: 70, bon: B2 }], P2, 3);
-    const avant = { [B1]: venteDuBon(B1), [B2]: venteDuBon(B2) };
-    ok('Jeu d\'essai : deux ventes, 70 % organisme, parts = règle (part TP + part client = montant)', [B1, B2].every((b) => avant[b].n === 1 && avant[b].taux === 70
-      && avant[b].partTp + avant[b].partClient === avant[b].montant && Math.abs(avant[b].partTp - avant[b].montant * 0.7) <= 1), JSON.stringify(avant));
+    const cas = [
+      { nom: 'M6A', chemin: 'A', avant: [30, 70], apres: [20, 80] },
+      { nom: 'M6B', chemin: 'B', avant: [30, 70], apres: [20, 80] },
+      { nom: 'M6C', chemin: 'B', avant: [50, 50], apres: [60, 40] },
+    ];
+    for (const c of cas) {
+      c.cl = await C.clientAssure(api, c.nom, [{ tp: ASS1, taux: c.avant[0] }, { tp: ASS2, taux: c.avant[1] }]);
+      c.bon = MARQUE + '-' + c.nom;
+      const tps = [{ lien: c.cl.lien(ASS1), taux: c.avant[0], bon: c.bon }, { lien: c.cl.lien(ASS2), taux: c.avant[1], bon: c.bon }];
+      const v = await VO.ajouter(c.cl, tps, P1, 2);
+      await VO.ajouter(c.cl, tps, P2, 3, v);
+      const r = await VO.cloturer(c.cl, v, tps);
+      if (!r.success) { throw new Error('clôture ' + c.nom + ' : ' + JSON.stringify(r).slice(0, 300)); }
+      c.v0 = venteDuBon(c.bon, [ASS1, ASS2]);
+    }
+    const clients = cas.map((c) => "'" + c.cl.clientId + "'").join(',');
+    const enc0 = encaissements(clients);
+    ok('Jeu d\'essai : trois ventes de deux lignes, deux organismes, part client 0, parts = montant x taux, somme = montant',
+      cas.every((c) => regle(c.v0, c.avant) && c.v0.lignes.split(',').length === 2), JSON.stringify(cas.map((c) => c.v0)));
 
     await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await vues.cliquer(p, 'bonsorganismeonglets #bo-pointage');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), P, { timeout: 30000 });
 
-    const B3 = MARQUE + '-M63', B4 = MARQUE + '-M64';
-    const cl3 = await C.clientAssure(api, 'M63', [{ tp: ASS1, taux: 70 }]);
-    const cl4 = await C.clientAssure(api, 'M64', [{ tp: ASS2, taux: 70 }]);
-    await VO.vendre(cl3, [{ lien: cl3.lien(ASS1), taux: 70, bon: B3 }], P1, 2);
-    await VO.vendre(cl4, [{ lien: cl4.lien(ASS2), taux: 70, bon: B4 }], P2, 3);
-    avant[B3] = venteDuBon(B3); avant[B4] = venteDuBon(B4);
-    for (const [tp, bon, chemin] of [[ASS1, B3, 'A'], [ASS2, B4, 'A'], [ASS1, B1, 'B'], [ASS2, B2, 'B']]) {
-      await vues.choisir(p, P + ' #ptOrganisme', tp);
+    for (const c of cas) {
+      const bon = c.bon;
+      await vues.choisir(p, P + ' #ptOrganisme', ASS1);
       await p.waitForTimeout(300);
       await p.waitForFunction((x) => !Ext.ComponentQuery.query(x)[0].store.isLoading(), P, { timeout: 60000 });
       await vues.cliquer(p, P + ' #ptFiltre button[valeur=TOUS]');
@@ -77,66 +98,84 @@ const venteDuBon = (bon) => {
       await p.keyboard.press('Enter');
       await p.waitForFunction((a) => { const x = Ext.ComponentQuery.query(a[0])[0]; return x.fiche && x.fiche.bon.bon === a[1]; }, [P, bon], { timeout: 30000 });
       await p.waitForTimeout(300);
-      if (chemin === 'A') {
+      const vus = [];
+      if (c.chemin === 'A') {
         await vues.cliquer(p, P + ' #ptModifVente');
         await vues.choisirMotif(p, 'Erreur de saisie');
-        await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]')[0]; const c = testextjs.app.getController('VenteCtr');
-          return w && w.isVisible() && c.current && c.current.lgPREENREGISTREMENTID && Ext.ComponentQuery.query('doventemanager #btnCloture').some((x) => x.isVisible(true)); }, null, { timeout: 60000 });
+        await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]')[0]; const ct = testextjs.app.getController('VenteCtr');
+          return w && w.isVisible() && ct.current && ct.current.lgPREENREGISTREMENTID && Ext.ComponentQuery.query('doventemanager #btnCloture').some((x) => x.isVisible(true)); }, null, { timeout: 60000 });
         await p.waitForTimeout(1500);
         await vues.cliquer(p, 'doventemanager #contenu #btnModifierInfo');
-        await p.waitForFunction(() => Ext.ComponentQuery.query('addaddclientwindow #intPOURCENTAGE').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+        await p.waitForFunction(() => Ext.ComponentQuery.query('addaddclientwindow #intPOURCENTAGE').some((x) => x.isVisible(true))
+          && Ext.ComponentQuery.query('addaddclientwindow grid')[0].getStore().getCount() > 0, null, { timeout: 30000 });
         await p.waitForTimeout(800);
-        const pct = await p.evaluate(() => { const f = Ext.ComponentQuery.query('addaddclientwindow #intPOURCENTAGE').filter((x) => x.isVisible(true))[0]; return { id: f.inputEl.id, v: f.getValue() }; });
-        ok(bon + ' (Modifier vente) : pourcentage du client à 70 dans la fiche', Number(pct.v) === 70, JSON.stringify(pct));
+        const pct = await p.evaluate(() => { const f = Ext.ComponentQuery.query('addaddclientwindow #intPOURCENTAGE').filter((x) => x.isVisible(true))[0];
+          const g = Ext.ComponentQuery.query('addaddclientwindow grid')[0]; return { id: f.inputEl.id, v: f.getValue(), comp: g.getStore().getRange().map((r) => r.get('taux')) }; });
+        ok(bon + ' (Modifier vente) : fiche du client à ' + c.avant.join(' / '), Number(pct.v) === c.avant[0] && pct.comp.map(Number).includes(c.avant[1]), JSON.stringify(pct));
         await p.click('#' + pct.id, { clickCount: 3 });
         await p.keyboard.press('Control+A');
-        await p.keyboard.type('80', { delay: 30 });
+        await p.keyboard.type(String(c.apres[0]), { delay: 30 });
         await p.keyboard.press('Tab');
+        /* taux complementaire : clic dans la cellule « Taux.Couverture » de la ligne ASS2, saisie, Entree */
+        await p.evaluate(() => { const g = Ext.ComponentQuery.query('addaddclientwindow grid')[0]; const col = g.down('gridcolumn[dataIndex=taux]');
+          const cell = g.getView().getNode(0).querySelector('.x-grid-cell-' + col.getId()); cell.setAttribute('data-e2e', 'taux-comp'); });
+        await p.click('[data-e2e=taux-comp]');
+        await p.waitForTimeout(500);
+        await p.keyboard.press('Control+A');
+        await p.keyboard.type(String(c.apres[1]), { delay: 30 });
+        await p.keyboard.press('Enter');
+        await p.waitForTimeout(500);
         await vues.cliquer(p, 'addaddclientwindow #btnAddClientAssurance');
         await p.waitForFunction(() => !Ext.ComponentQuery.query('addaddclientwindow').some((w) => w.isVisible()), null, { timeout: 30000 }).catch(() => {});
         await p.waitForTimeout(2500);
         const tauxEcran = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #tpContainer displayfield').filter((x) => /^taux/.test(x.itemId || '')).map((x) => x.getValue()));
-        ok(bon + ' (Modifier vente) : le bloc de l\'assurance affiche 80 %', tauxEcran.length > 0 && tauxEcran[0] === '80%', JSON.stringify(tauxEcran));
-        await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'), net = Ext.ComponentQuery.query('doventemanager #contenu #montantNet')[0];
-          c.getMontantRecu().setValue(net ? Number(String(net.getValue()).replace(/\D/g, '')) : 0); });
+        ok(bon + ' (Modifier vente) : les blocs d\'assurance affichent ' + c.apres.join(' / '), JSON.stringify(tauxEcran) === JSON.stringify(c.apres.map((x) => x + '%')), JSON.stringify(tauxEcran));
         await vues.cliquer(p, 'doventemanager #btnCloture');
-        const vus = [];
         for (let i = 0; i < 4; i++) {
           const m = await vues.attendreMessage(p, '', 8000);
           if (!m) { break; }
           vus.push(m);
-          if (/imprimer/i.test(m)) { await vues.repondre(p, 'no'); } else if (/net à payer/i.test(m)) { await vues.repondre(p, 'ok'); await p.waitForTimeout(1500); await vues.cliquer(p, 'doventemanager #btnCloture'); } else { await vues.repondre(p, 'ok').catch(() => {}); break; }
+          if (/imprimer/i.test(m)) { await vues.repondre(p, 'no'); break; }
+          await vues.repondre(p, 'ok').catch(() => {});
+          if (/aucun changement|refus|impossible/i.test(m)) { break; }
         }
-        ok(bon + ' (Modifier vente) : 70 % -> 80 % accepté (aucun « Aucun changement détecté »)', !vus.some((m) => /aucun changement/i.test(m)), vus.join(' | '));
-        await p.waitForFunction(() => !Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]').some((w) => w.isVisible()), null, { timeout: 30000 }).catch(() => {});
+        await p.waitForTimeout(1500);
         await p.evaluate(() => Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]').forEach((w) => { if (w.isVisible()) { w.close(); } }));
         await p.waitForTimeout(1500);
-        const apresA = venteDuBon(bon), a0A = avant[bon];
-        ok(bon + ' (Modifier vente) : vente active unique, même montant, organisme 80 %, client 20 %, parts = montant',
-          apresA.n === 1 && apresA.montant === a0A.montant && apresA.taux === 80 && Math.abs(apresA.partTp - a0A.montant * 0.8) <= 1
-          && apresA.partTp + apresA.partClient === apresA.montant, JSON.stringify({ avant: a0A, apres: apresA }));
-        continue;
+      } else {
+        await vues.cliquer(p, P + ' #ptModifClient');
+        await p.waitForFunction((b) => Ext.ComponentQuery.query('window[title=Modification vente] #refBon').some((x) => x.isVisible(true) && x.getValue() === b), bon, { timeout: 60000 });
+        await p.waitForTimeout(800);
+        for (const [i, tp] of [[0, c.cl.lien(ASS1)], [1, c.cl.lien(ASS2)]]) {
+          const champ = await p.evaluate((cpt) => { const w = Ext.ComponentQuery.query('window[title=Modification vente]').filter((x) => x.isVisible())[0];
+            const h = w.query('#compteTp').filter((x) => x.getValue() === cpt)[0]; if (!h) { return null; }
+            const f = h.up('container').down('numberfield#taux'); return f ? { id: f.inputEl.id, v: f.getValue() } : null; }, tp);
+          ok(bon + ' (Modifier infos client) : taux ' + (i ? 'ASS2' : 'ASS1') + ' à ' + c.avant[i], !!champ && champ.v === c.avant[i], JSON.stringify(champ));
+          if (!champ) { continue; }
+          await p.click('#' + champ.id, { clickCount: 3 });
+          await p.keyboard.press('Control+A');
+          await p.keyboard.type(String(c.apres[i]), { delay: 30 });
+          await p.keyboard.press('Tab');
+        }
+        await vues.cliquer(p, 'window[title=Modification vente] #btnAddClientAssurance');
+        const m = await vues.attendreMessage(p, '', 30000);
+        if (m) { vus.push(m); await vues.repondre(p, /imprimer/i.test(m) ? 'no' : 'ok'); }
+        await p.waitForTimeout(1500);
+        await p.evaluate(() => Ext.ComponentQuery.query('window[title=Modification vente]').forEach((w) => { if (w.isVisible()) { w.close(); } }));
       }
-      await vues.cliquer(p, P + ' #ptModifClient');
-      await p.waitForFunction((b) => Ext.ComponentQuery.query('window[title=Modification vente] #refBon').some((x) => x.isVisible(true) && x.getValue() === b), bon, { timeout: 60000 });
-      const champ = await p.evaluate(() => { const w = Ext.ComponentQuery.query('window[title=Modification vente]').filter((x) => x.isVisible())[0];
-        const t = w.query('numberfield#taux').filter((x) => x.isVisible(true))[0]; return t ? t.inputEl.id : null; });
-      ok(bon + ' : champ « Taux » à 70 dans « Modifier infos client »', !!champ && await p.evaluate((id) => Ext.getCmp(id.replace(/-inputEl$/, '')).getValue(), champ) === 70);
-      await p.click('#' + champ, { clickCount: 3 });
-      await p.keyboard.press('Control+A');
-      await p.keyboard.type('80', { delay: 30 });
-      await p.keyboard.press('Tab');
-      await vues.cliquer(p, 'window[title=Modification vente] #btnAddClientAssurance');
-      const m = await vues.attendreMessage(p, '', 30000);
-      ok(bon + ' : 70 % -> 80 % accepté (aucun refus « Les taux sont différents »)', !/taux sont différents|n'a pas|impossible|refus/i.test(m || '') && /imprimer|succ/i.test(m || ''), m);
-      if (m) { await vues.repondre(p, /imprimer/i.test(m) ? 'no' : 'ok'); }
-      await p.waitForTimeout(1500);
-      const apres = venteDuBon(bon), a0 = avant[bon];
-      ok(bon + ' : vente active unique, même montant, organisme 80 % (part = 80 % du montant), client 20 %, parts = montant',
-        apres.n === 1 && apres.montant === a0.montant && apres.taux === 80 && Math.abs(apres.partTp - a0.montant * 0.8) <= 1
-        && apres.partTp + apres.partClient === apres.montant, JSON.stringify({ avant: a0, apres }));
-      await p.evaluate(() => Ext.ComponentQuery.query('window[title=Modification vente]').forEach((w) => { if (w.isVisible()) { w.close(); } }));
+      ok(bon + ' (chemin ' + c.chemin + ') : ' + c.avant.join('/') + ' -> ' + c.apres.join('/') + ' accepté (ni « aucun changement » ni refus)',
+        !vus.some((m) => /aucun changement|taux sont différents|refus|impossible|n'a pas/i.test(m)), vus.join(' | '));
+      const v1 = venteDuBon(bon, [ASS1, ASS2]);
+      ok(bon + ' : vente active unique, mêmes lignes et montant, part client 0, parts = montant x ' + c.apres.join(' / ') + ', somme = montant, bons gardés',
+        regle(v1, c.apres) && v1.montant === c.v0.montant && v1.lignes.split(',').map((x) => x.split('=')[0]).join() === c.v0.lignes.split(',').map((x) => x.split('=')[0]).join()
+        && v1.orgs.every((o) => o.bon === bon), JSON.stringify({ avant: c.v0, apres: v1 }));
+      c.v1 = v1;
     }
+    /* rapprochement : la fiche du pointage relit les nouvelles parts */
+    const fiche = await p.evaluate((a) => { const x = Ext.ComponentQuery.query(a)[0]; return x.fiche ? JSON.stringify(x.fiche.bon) : null; }, P);
+    ok('Rapprochement : la dernière fiche du pointage porte la nouvelle part de ASS1', !!fiche && fiche.includes(String(cas[2].v1 && cas[2].v1.orgs[0].part)), fiche);
+    const enc1 = encaissements(clients);
+    ok('Bilan : aucun encaissement, règlement ni part client nouveaux (part client totale 0)', enc1.split('|')[2] === '0' && enc0.split('|')[1] === enc1.split('|')[1], enc0 + ' -> ' + enc1);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);
