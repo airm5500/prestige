@@ -48,7 +48,7 @@ INSERT INTO t_sous_menu (`lg_SOUS_MENU_ID`, `str_VALUE`, `str_IMAGE_CSS`, `str_D
                          `str_COMPOSANT`, `lg_MENU_ID`, `int_PRIORITY`, `str_URL`, `str_Status`,
                          `P_KEY`, `dt_CREATED`, `dt_UPDATED`, `icon_CLASS`)
 SELECT LEFT(UUID(), 40),
-       'Lignes de BL dont le prix de vente diffère de la fiche sans y avoir été reporté, par jour d''entrée en stock',
+       'Prix du BL non reportés sur la fiche, par jour',
        NULL, 'Prix de vente non reportés', 'prixnonreportes', '6', 3, NULL, 'enable', 'P_SM_PRIX_NON_REPORTES', NOW(), NOW(), ''
   FROM DUAL
  WHERE EXISTS (SELECT 1 FROM t_menu m WHERE m.lg_MENU_ID = '6')
