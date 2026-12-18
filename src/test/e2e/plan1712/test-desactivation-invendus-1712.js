@@ -211,7 +211,7 @@ function creer() {
     /* annulation du lot 1 (le plus ancien) par la liste sous le bouton */
     const l2 = lots();
     const ouvrirListe = async () => {
-      const lu = p.waitForResponse((x) => /invendus-desactivation\/lots$/.test(x.url()), { timeout: 60000 });
+      const lu = p.waitForResponse((x) => /invendus-desactivation\/lots(\?|$)/.test(x.url()), { timeout: 60000 });
       await vues.cliquer(p, 'stockmort #btnAnnulerDesactivation');
       await lu;
       await p.waitForFunction(() => Ext.ComponentQuery.query('menu#invendusLots').some((m) => m.isVisible()), null, { timeout: 10000 });

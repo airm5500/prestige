@@ -40,7 +40,7 @@ const MODELE = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s
 const connu = (c) => q(`SELECT COUNT(*) FROM t_famille f LEFT JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.str_STATUT = 'enable' AND (f.int_CIP = '${c}' OR f.int_EAN13 = '${c}' OR g.str_CODE_ARTICLE = '${c}')`) !== '0';
 function creerProduits() {
   CODES.filter((c) => !connu(c)).forEach((c, i) => {
-    const id = MARQ + '-' + c;
+    const id = MARQ + '-' + i; /* t_order_detail.lg_FAMILLE_ID : 20 caracteres au plus */
     exec(`DROP TEMPORARY TABLE IF EXISTS e2e_ted_f; CREATE TEMPORARY TABLE e2e_ted_f AS SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}';`
       + `UPDATE e2e_ted_f SET lg_FAMILLE_ID = '${id}', int_CIP = '${c}', int_EAN13 = ${c.length === 13 ? `'${c}'` : 'NULL'}, str_NAME = '${MARQ} ${i}', str_DESCRIPTION = '${MARQ} ${i}', dt_CREATED = NOW(), dt_UPDATED = NOW();`
       + `INSERT INTO t_famille SELECT * FROM e2e_ted_f;`
@@ -126,8 +126,11 @@ function retirer() {
       const ouvert = await p.evaluate(() => { const g = Ext.ComponentQuery.query('gridpanel').filter((x) => x.isVisible(true) && x.id !== 'OderGrid' && /order|detail|commande/i.test(x.id + ' ' + (x.itemId || '') + ' ' + x.$className))[0];
         return g ? { classe: g.$className, lignes: g.getStore().getCount(), charge: !g.getStore().isLoading() } : null; });
       const msg = await messages();
+      const ecran = await p.evaluate(() => ({ fenetres: Ext.ComponentQuery.query('window').filter((w) => w.isVisible()).map((w) => w.title || w.xtype),
+        grilles: Ext.ComponentQuery.query('gridpanel').filter((x) => x.isVisible(true)).map((x) => x.id + ':' + x.$className + ':' + x.getStore().getCount()) }));
+      await p.screenshot({ path: path.join(process.env.E2E_CAPTURES || os.tmpdir(), 'tedis-modifier-' + nom + '.png') }).catch(() => {});
       ok(`${nom} : « Modifier » ouvre la commande (détail affiché, aucun message d'erreur, aucune erreur JavaScript)`, !!ouvert && ouvert.charge && !/impossible|erreur/i.test(msg) && erreurs.length === nErr,
-        JSON.stringify(ouvert) + ' / ' + msg + ' / ' + erreurs.slice(nErr).join(' | ') + ' / ' + reponses.slice(-3).join(' | '));
+        JSON.stringify(ouvert) + ' / ' + JSON.stringify(ecran) + ' / ' + msg + ' / ' + erreurs.slice(nErr).join(' | ') + ' / ' + reponses.slice(-3).join(' | '));
       await p.evaluate(() => { Ext.ComponentQuery.query('messagebox').forEach((m) => { if (m.isVisible()) { m.hide(); } }); });
     }
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

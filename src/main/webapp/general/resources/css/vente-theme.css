@@ -3370,6 +3370,12 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 /* Retours du 10/10 (3) : barre du bas de la suggestion ouverte, marges des boutons reduites */
 .sugg-barre-bas .x-btn .x-btn-inner { padding-left: 4px !important; padding-right: 4px !important; }
 .sugg-barre-bas .x-toolbar-item { margin-right: 4px; }
+/* Plan du 17/12 : a 1280 px, « Commander par PharmaML » depassait l'ecran de 38 px ; sous 1366 px seulement, marges
+   et texte resserres (mesures par ExtJS a l'ouverture de l'ecran) */
+@media (max-width: 1365px) {
+    .sugg-barre-bas .x-btn .x-btn-inner { padding-left: 2px !important; padding-right: 2px !important; font-size: 12px !important; }
+    .sugg-barre-bas .x-toolbar-item { margin-right: 2px; }
+}
 /* Retours du 10/10 : contenu d'une suggestion plus compact (marges horizontales et verticales reduites) */
 .sugg-compacte .x-grid-cell-inner { padding: 2px 4px !important; }
 .sugg-compacte .x-column-header-inner { padding: 4px 4px !important; }

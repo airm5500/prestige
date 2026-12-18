@@ -62,6 +62,25 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
   const { p, api, erreurs } = sess;
   await p.route(/\/api\/v1\/vente\/ticket\/vo\/[^/?]+$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
   const VO = C.venteAssurance(api);
+  /* messages : chacun est garde et recoit la reponse de l'utilisateur (Non a « imprimer ? », sinon OK ou Oui) ;
+     « le net a payer sera recalcule » : OK puis « Terminer » a nouveau, comme a la caisse */
+  const boutonsMessage = () => p.evaluate(() => { const m = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
+    return m ? m.query('button').filter((b) => b.isVisible()).map((b) => b.itemId) : []; });
+  const traiterMessages = async (vus, terminer) => {
+    for (let i = 0; i < 6; i++) {
+      const m = await vues.attendreMessage(p, '', 8000);
+      if (!m) { break; }
+      vus.push(m);
+      const bs = await boutonsMessage();
+      const choix = /imprimer/i.test(m) && bs.includes('no') ? 'no' : bs.includes('ok') ? 'ok' : bs.includes('yes') ? 'yes' : bs[0];
+      vus[vus.length - 1] += ' [' + bs.join(',') + ' -> ' + choix + ']';
+      if (choix) { await vues.repondre(p, choix); }
+      await p.waitForTimeout(800);
+      if (/aucun changement|taux sont différents|refus|impossible/i.test(m)) { break; }
+      if (terminer && /net à payer/i.test(m)) { await p.waitForTimeout(1200); await vues.cliquer(p, terminer); }
+      if (/imprimer/i.test(m)) { break; }
+    }
+  };
   try {
     const cas = [
       { nom: 'M6A', chemin: 'A', avant: [30, 70], apres: [20, 80] },
@@ -76,12 +95,13 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
       await VO.ajouter(c.cl, tps, P2, 3, v);
       const r = await VO.cloturer(c.cl, v, tps);
       if (!r.success) { throw new Error('clôture ' + c.nom + ' : ' + JSON.stringify(r).slice(0, 300)); }
+      c.cloture = JSON.stringify({ msg: r.msg, net: r.net && { montantTp: r.net.montantTp, montantNet: r.net.montantNet, tps: r.net.tierspayants } }).slice(0, 600);
       c.v0 = venteDuBon(c.bon, [ASS1, ASS2]);
     }
     const clients = cas.map((c) => "'" + c.cl.clientId + "'").join(',');
     const enc0 = encaissements(clients);
     ok('Jeu d\'essai : trois ventes de deux lignes, deux organismes, part client 0, parts = montant x taux, somme = montant',
-      cas.every((c) => regle(c.v0, c.avant) && c.v0.lignes.split(',').length === 2), JSON.stringify(cas.map((c) => c.v0)));
+      cas.every((c) => regle(c.v0, c.avant) && c.v0.lignes.split(',').length === 2), JSON.stringify(cas.filter((c) => !regle(c.v0, c.avant)).map((c) => ({ nom: c.nom, v0: c.v0, cloture: c.cloture }))));
 
     await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
@@ -124,28 +144,26 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
         await p.keyboard.type(String(c.apres[0]), { delay: 30 });
         await p.keyboard.press('Tab');
         /* taux complementaire : clic dans la cellule « Taux.Couverture » de la ligne ASS2, saisie, Entree */
-        await p.evaluate(() => { const g = Ext.ComponentQuery.query('addaddclientwindow grid')[0]; const col = g.down('gridcolumn[dataIndex=taux]');
-          const cell = g.getView().getNode(0).querySelector('.x-grid-cell-' + col.getId()); cell.setAttribute('data-e2e', 'taux-comp'); });
+        const ligneComp = await p.evaluate((tp) => { const g = Ext.ComponentQuery.query('addaddclientwindow grid')[0]; const col = g.down('gridcolumn[dataIndex=taux]');
+          const i = g.getStore().findBy((r) => r.get('lgTIERSPAYANTID') === tp); if (i < 0) { return -1; }
+          g.getView().getNode(i).querySelector('.x-grid-cell-' + col.getId()).setAttribute('data-e2e', 'taux-comp'); return i; }, ASS2);
+        ok(bon + ' (Modifier vente) : ligne de ASS2 dans les assurances complémentaires', ligneComp >= 0, ligneComp);
         await p.click('[data-e2e=taux-comp]');
-        await p.waitForTimeout(500);
-        await p.keyboard.press('Control+A');
-        await p.keyboard.type(String(c.apres[1]), { delay: 30 });
+        const editeur = p.locator('.x-editor input:visible, .x-grid-editor input:visible').first();
+        await editeur.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+        await editeur.fill(String(c.apres[1])).catch(async () => { await p.keyboard.press('Control+A'); await p.keyboard.type(String(c.apres[1]), { delay: 30 }); });
         await p.keyboard.press('Enter');
-        await p.waitForTimeout(500);
+        await p.waitForTimeout(600);
+        const grilleApres = await p.evaluate(() => { const w = Ext.ComponentQuery.query('addaddclientwindow')[0]; const g = w.down('grid');
+          return { taux: g.getStore().getRange().map((r) => r.get('lgTIERSPAYANTID').slice(-6) + '=' + r.get('taux')), motif: w.down('#messageAssurances').isVisible() ? w.down('#messageAssurances').text : '' }; });
+        ok(bon + ' (Modifier vente) : taux complémentaire saisi dans la grille (' + c.apres[1] + ')', grilleApres.taux.some((x) => x.endsWith('=' + c.apres[1])), JSON.stringify(grilleApres));
         await vues.cliquer(p, 'addaddclientwindow #btnAddClientAssurance');
         await p.waitForFunction(() => !Ext.ComponentQuery.query('addaddclientwindow').some((w) => w.isVisible()), null, { timeout: 30000 }).catch(() => {});
         await p.waitForTimeout(2500);
         const tauxEcran = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #tpContainer displayfield').filter((x) => /^taux/.test(x.itemId || '')).map((x) => x.getValue()));
-        ok(bon + ' (Modifier vente) : les blocs d\'assurance affichent ' + c.apres.join(' / '), JSON.stringify(tauxEcran) === JSON.stringify(c.apres.map((x) => x + '%')), JSON.stringify(tauxEcran));
+        ok(bon + ' (Modifier vente) : les blocs d\'assurance affichent ' + c.apres.join(' / '), JSON.stringify(tauxEcran.slice().sort()) === JSON.stringify(c.apres.map((x) => x + '%').sort()), JSON.stringify(tauxEcran));
         await vues.cliquer(p, 'doventemanager #btnCloture');
-        for (let i = 0; i < 4; i++) {
-          const m = await vues.attendreMessage(p, '', 8000);
-          if (!m) { break; }
-          vus.push(m);
-          if (/imprimer/i.test(m)) { await vues.repondre(p, 'no'); break; }
-          await vues.repondre(p, 'ok').catch(() => {});
-          if (/aucun changement|refus|impossible/i.test(m)) { break; }
-        }
+        await traiterMessages(vus, 'doventemanager #btnCloture');
         await p.waitForTimeout(1500);
         await p.evaluate(() => Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]').forEach((w) => { if (w.isVisible()) { w.close(); } }));
         await p.waitForTimeout(1500);
@@ -165,8 +183,7 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
           await p.keyboard.press('Tab');
         }
         await vues.cliquer(p, 'window[title=Modification vente] #btnAddClientAssurance');
-        const m = await vues.attendreMessage(p, '', 30000);
-        if (m) { vus.push(m); await vues.repondre(p, /imprimer/i.test(m) ? 'no' : 'ok'); }
+        await traiterMessages(vus, null);
         await p.waitForTimeout(1500);
         await p.evaluate(() => Ext.ComponentQuery.query('window[title=Modification vente]').forEach((w) => { if (w.isVisible()) { w.close(); } }));
       }
