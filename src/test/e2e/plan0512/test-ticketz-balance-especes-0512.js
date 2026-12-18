@@ -195,7 +195,9 @@ async function lireBalance(p, ctx, avecPdf) {
     ok('Balance écran : ligne « TOTAL ESPÈCES (ventes + mouvements) » et tuile « Total espèces » = réponse', n(bC.ecran.ligne) === te.montant && n(bC.ecran.kpi) === te.montant
       && /TOTAL ESP/.test(bC.ecran.libelle) && Number(bC.j.metaData.totalEspeces) === te.montant, JSON.stringify(bC.ecran));
     ok('Rapprochement : TOTAL ESP du Z = TOTAL ESPÈCES de la balance (même jour)', val(totC, 'TOTAL ESP') === te.montant, val(totC, 'TOTAL ESP') + ' / ' + te.montant);
-    ok('Balance écran : ligne « dont espèces hors chiffre d\'affaires » = réponse = base', n(bC.ecran.horsCa) === ehca && te.horsCa === ehca, JSON.stringify(bC.ecran));
+    /* retour du 18/12 : la ligne « dont espèces hors chiffre d'affaires » n'avait pas été demandée ; retirée de l'écran et du PDF,
+       le total espèces garde ces espèces (inchangé) */
+    ok('Balance écran : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12), alors que la période en a', bC.ecran.horsCa === null && ehca > 0, JSON.stringify(bC.ecran) + ' ; hors CA en base ' + ehca);
     ok('Rapprochement : variation du total espèces identique au Z et à la balance (+2 750 des deux côtés)',
       te.montant - teA.montant === val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP'), (te.montant - teA.montant) + ' / ' + (val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP')));
     const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -203,8 +205,8 @@ async function lireBalance(p, ctx, avecPdf) {
     const kPdf = (bC.pdf || '').split('\n').find((l) => /Total esp.ces/.test(l)) || '';
     ok('PDF de la balance : ligne « TOTAL ESPÈCES (ventes + mouvements) » et « Total espèces » du résumé = écran', lPdf.indexOf(fmt(te.montant)) >= 0 && kPdf.indexOf(fmt(te.montant)) >= 0,
       JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
-    const hPdf = (bC.pdf || '').split('\n').find((l) => /dont esp.ces hors chiffre d.affaires/.test(l)) || '';
-    ok('PDF de la balance : ligne « dont espèces hors chiffre d\'affaires » = base', ehca > 0 && hPdf.indexOf(fmt(ehca)) >= 0, hPdf.trim() + ' / ' + fmt(ehca));
+    const hPdf = (bC.pdf || '').split('\n').find((l) => /hors chiffre d.affaires/i.test(l)) || '';
+    ok('PDF de la balance : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12)', ehca > 0 && hPdf === '' && (bC.pdf || '').length > 0, hPdf.trim() || 'absente');
     /* ergonomie */
     ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
     ok('Délais : Z et balance affichés sous 15 s', zC.ms < 15000 && bC.ms < 15000, zC.ms + ' / ' + bC.ms + ' ms');

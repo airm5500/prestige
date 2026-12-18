@@ -193,11 +193,8 @@ public final class EditionBalance {
             if (te != null) {
                 l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
                         n(te.optLong("montant"))));
-                // Retour du 05/12 : la part des produits hors chiffre d'affaires, comme au ticket Z
-                if (te.optLong("horsCa") != 0) {
-                    l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "    dont espèces hors chiffre d'affaires", false,
-                            true, "", n(te.optLong("horsCa"))));
-                }
+                // retour du 18/12 : pas de ligne « dont especes hors chiffre d'affaires » (non demandee) ; ces especes
+                // restent dans le total
             }
         }
 
