@@ -178,11 +178,15 @@ let ecritureTentee = false;
     const mAvant = MARQUEURS_DU_TEST.length + marqueursInattendus;
     const r = await appel(corps);
     ok(nom + ' : HTTP ' + http + ', {success:false, msg}', r.http === http && r.j && r.j.success === false && r.j.msg === msg, r.http + ' ' + r.brut.slice(0, 200));
+    /* chaque sous-condition lue une seule fois, et affichee telle qu'evaluee */
+    const lignes = PRODUITS.map((p, i) => ligne(p) === avant[i]);
+    const journaux = REFS.map((p, i) => journal(p).length - jAvant[i]);
+    const hApres = historique();
+    const mApres = MARQUEURS_DU_TEST.length + marqueursInattendus;
     ok(nom + ' : rien d\'écrit (lignes t_famille identiques, dt_UPDATED compris), ni journal, ni historique, ni marqueur de mois',
-      PRODUITS.every((p, i) => ligne(p) === avant[i]) && REFS.every((p, i) => journal(p).length === jAvant[i])
-      && historique() === hAvant && MARQUEURS_DU_TEST.length + marqueursInattendus === mAvant,
-      PRODUITS.map((p, i) => (ligne(p) === avant[i] ? '=' : '≠')).join('') + ' journal ' + REFS.map((p, i) => journal(p).length - jAvant[i]).join(',')
-      + ' historique ' + hAvant + '→' + historique() + ' marqueurs ' + mAvant + '→' + MARQUEURS_DU_TEST.length);
+      lignes.every(Boolean) && journaux.every((d) => d === 0) && hApres === hAvant && mApres === mAvant,
+      lignes.map((b) => (b ? '=' : '≠')).join('') + ' journal ' + journaux.join(',') + ' historique ' + hAvant + '→' + hApres
+      + ' marqueurs ' + mAvant + '→' + mApres + ' (inattendus ' + marqueursInattendus + ')');
   };
   /* succes attendu : contrat inchange */
   const accepte = async (nom, corps) => {

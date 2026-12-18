@@ -48,10 +48,15 @@ public class MajEmplacementLiteInfoCoherenceTest {
     private static final String[] ZONES = { "Z-A", "Z-B", "Z-C", "1", "11126191448891128894" };
     /* a un caractere pres : espaces (MariaDB ignore les finaux) et casse (collation _ci) retrouveraient la zone */
     private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A ", "1 ", "Z-B\t",
-            "z-a", "Z-c " };
+            "z-a", "Z-c ", "Z-\u00c0", "Z-\u00e0 " };
     /* codes geo : PRIS1 (rayon) porte par P0, et parfois aussi par P2 (doublon historique) ; PRIS2 (reserve) par P1 */
     private static final String[] CODES = { null, "", "  ", "A1", " b2 ", "PRIS1", "pris1 ", "PRIS2", "C3",
             "x".repeat(49), " " + "y".repeat(50), "z".repeat(51) };
+
+    /** Comme une collation _ci : accents ignores. */
+    private static String sansAccent(String v) {
+        return java.text.Normalizer.normalize(v, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+    }
 
     private static String brut(String v) {
         return v == null ? "null" : "[" + v + "]";
@@ -142,9 +147,11 @@ public class MajEmplacementLiteInfoCoherenceTest {
             int p = r.nextInt(10);
             String id = p < 6 ? "P" + p : new String[] { "P-INCONNU", "", "  ", null }[p - 6];
             u.setId(id);
-            int z = r.nextInt(18);
-            String rayon = z < 5 ? ZONES[z]
-                    : z < 13 ? ZONES_INCONNUES[z - 5] : new String[] { null, "", " ", "\t", null }[z - 13];
+            /* 5 zones connues, puis chaque identifiant inconnu, puis absent / vide / blanc */
+            int z = r.nextInt(ZONES.length + ZONES_INCONNUES.length + 5);
+            int n = ZONES.length + ZONES_INCONNUES.length;
+            String rayon = z < ZONES.length ? ZONES[z]
+                    : z < n ? ZONES_INCONNUES[z - ZONES.length] : new String[] { null, "", " ", "\t", null }[z - n];
             u.setRayonId(rayon);
             u.setCodeEanFabriquant(r.nextInt(3) == 0 ? null : r.nextBoolean() ? "" : "NEW" + r.nextInt(1000));
             u.setColisage(r.nextInt(3) == 0 ? null : r.nextInt(30) - 5);
@@ -250,17 +257,19 @@ public class MajEmplacementLiteInfoCoherenceTest {
                              * EclipseLink sous Payara : l'entite rendue porte l'identifiant demande
                              */
                             String demande = (String) args[1];
-                            String cle = demande.replaceAll(" +$", "");
-                            return zones.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(cle)).map(e -> {
-                                TZoneGeographique z = new TZoneGeographique(demande);
-                                z.setStrLIBELLEE(e.getValue().getStrLIBELLEE());
-                                return z;
-                            }).findFirst().orElse(null);
+                            String cle = sansAccent(demande.replaceAll(" +$", ""));
+                            return zones.entrySet().stream()
+                                    .filter(e -> sansAccent(e.getKey().replaceAll(" +$", "")).equalsIgnoreCase(cle))
+                                    .map(e -> {
+                                        TZoneGeographique z = new TZoneGeographique(demande);
+                                        z.setStrLIBELLEE(e.getValue().getStrLIBELLEE());
+                                        return z;
+                                    }).findFirst().orElse(null);
                         }
                         throw new UnsupportedOperationException("find " + args[0]);
                     case "createNativeQuery":
                         if (((String) args[0]).contains("t_zone_geographique")) {
-                            return requeteZoneExacte(zones);
+                            return requeteZoneExacte((String) args[0], zones);
                         }
                         return requeteConflit((String) args[0], produits);
                     case "merge":
@@ -310,7 +319,9 @@ public class MajEmplacementLiteInfoCoherenceTest {
     }
 
     /** Existence binaire d'une zone (identifiant a l'octet pres). */
-    private static javax.persistence.Query requeteZoneExacte(Map<String, TZoneGeographique> zones) {
+    private static javax.persistence.Query requeteZoneExacte(String sql, Map<String, TZoneGeographique> zones) {
+        /* la requete doit porter le controle binaire, sur le meme identifiant aux deux places */
+        assertTrue(sql.contains("BINARY z.lg_ZONE_GEO_ID = BINARY ?2") && sql.contains("z.lg_ZONE_GEO_ID = ?1"), sql);
         Object[] parametres = new Object[3];
         return (javax.persistence.Query) Proxy.newProxyInstance(javax.persistence.Query.class.getClassLoader(),
                 new Class<?>[] { javax.persistence.Query.class }, (o, m, args) -> {
@@ -319,6 +330,7 @@ public class MajEmplacementLiteInfoCoherenceTest {
                         parametres[(Integer) args[0]] = args[1];
                         return o;
                     case "getResultList":
+                        assertEquals(parametres[1], parametres[2], "meme identifiant aux deux places");
                         List<Object> l = new ArrayList<>();
                         if (zones.containsKey(String.valueOf(parametres[2]))) {
                             l.add(parametres[2]);
