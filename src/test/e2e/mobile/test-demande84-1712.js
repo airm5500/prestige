@@ -74,6 +74,12 @@ const COLS_LIEN = ['lg_ROLE_PRIVILEGE', 'lg_ROLE_ID', 'lg_PRIVILEGE_ID', 'dt_CRE
 const LIEN = PRIV ? q(`SELECT CONCAT_WS(',', ${COLS_LIEN.map(HEXC).join(', ')}) FROM t_role_privelege WHERE lg_ROLE_ID = '${ROLE}' AND lg_PRIVILEGE_ID = '${PRIV}'`)
   .split('\n').filter(Boolean).map((l) => l.split(',').map(deHex)) : [];
 let droitRetire = false;
+const retirerDroit = () => {
+  /* par l'identifiant du lien releve au debut ; remis ensuite seulement si cette suppression a eu lieu */
+  const n = q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN (${liste(LIEN.map((v) => v[0]).concat(['-']))}); SELECT ROW_COUNT();`);
+  droitRetire = n === String(LIEN.length) && LIEN.length > 0;
+  return droitRetire;
+};
 const rendreDroit = () => {
   if (!droitRetire) { return; }
   /* remis seulement s'il manque toujours (personne ne l'a redonne entre-temps) */
@@ -117,10 +123,19 @@ const maxMarqueur = () => Number(q('SELECT IFNULL(MAX(id), 0) FROM t_journal_moi
 const M0 = maxMarqueur();
 /* marqueurs de mois nes pendant un appel du test : releves autour de chaque appel, seuls supprimes a la fin */
 const MARQUEURS_DU_TEST = [];
-const relever = async (f) => {
+const ETRANGER = {}; /* produit ecrit par un autre que le test : ni remis, ni son historique supprime */
+let marqueursInattendus = 0;
+/* f ecrit au plus sur le produit p : marqueurs gardes seulement s'il y en a autant que de changements d'emplacement */
+const relever = async (p, f) => {
   const m = maxMarqueur();
+  const z0 = p ? zone(p) : null;
+  const versions = PRODUITS.map(version);
   const r = await f();
-  q(`SELECT id FROM t_journal_mois_modifie WHERE id > ${m} AND mois = '*'`).split('\n').filter(Boolean).forEach((id) => MARQUEURS_DU_TEST.push(id));
+  const nes = q(`SELECT id FROM t_journal_mois_modifie WHERE id > ${m} AND mois = '*'`).split('\n').filter(Boolean);
+  const attendus = p && zone(p) !== z0 ? 1 : 0;
+  if (nes.length === attendus) { nes.forEach((id) => MARQUEURS_DU_TEST.push(id)); } else { marqueursInattendus += nes.length; }
+  PRODUITS.forEach((x, i) => { if (x !== p && version(x) !== versions[i]) { ETRANGER[x] = true; } });
+  if (p && PRODUITS.includes(p)) { VU[p] = version(p); }
   return r;
 };
 /* colonnes que la route peut changer (et la version JPA) : remises a la fin, a l'octet pres */
@@ -135,13 +150,12 @@ let ecritureTentee = false;
   let cookie = '';
   const appel = async (corps, sansSession) => {
     ecritureTentee = true;
-    const r = await relever(async () => {
+    const r = await relever(corps && PRODUITS.includes(corps.id) ? corps.id : null, async () => {
       const x = await fetch(API + 'v1/fichearticle/produit/update-lite-info', { method: 'POST',
         headers: Object.assign({ 'Content-Type': 'application/json' }, sansSession ? {} : { Cookie: cookie }),
         body: JSON.stringify(corps) });
       return { http: x.status, brut: await x.text() };
     });
-    PRODUITS.forEach((p) => { VU[p] = version(p); });
     let j = null; try { j = JSON.parse(r.brut); } catch (e) { /* vide ou texte */ }
     return { http: r.http, brut: r.brut, j };
   };
@@ -161,12 +175,12 @@ let ecritureTentee = false;
     const avant = PRODUITS.map(ligne);
     const jAvant = REFS.map((p) => journal(p).length);
     const hAvant = historique();
-    const mAvant = MARQUEURS_DU_TEST.length;
+    const mAvant = MARQUEURS_DU_TEST.length + marqueursInattendus;
     const r = await appel(corps);
     ok(nom + ' : HTTP ' + http + ', {success:false, msg}', r.http === http && r.j && r.j.success === false && r.j.msg === msg, r.http + ' ' + r.brut.slice(0, 200));
     ok(nom + ' : rien d\'écrit (lignes t_famille identiques, dt_UPDATED compris), ni journal, ni historique, ni marqueur de mois',
       PRODUITS.every((p, i) => ligne(p) === avant[i]) && REFS.every((p, i) => journal(p).length === jAvant[i])
-      && historique() === hAvant && MARQUEURS_DU_TEST.length === mAvant,
+      && historique() === hAvant && MARQUEURS_DU_TEST.length + marqueursInattendus === mAvant,
       PRODUITS.map((p, i) => (ligne(p) === avant[i] ? '=' : '≠')).join('') + ' journal ' + REFS.map((p, i) => journal(p).length - jAvant[i]).join(',')
       + ' historique ' + hAvant + '→' + historique() + ' marqueurs ' + mAvant + '→' + MARQUEURS_DU_TEST.length);
   };
@@ -178,27 +192,36 @@ let ecritureTentee = false;
     return r;
   };
   /* ligne de journal attendue : compte e2e, MODIFICATION_FICHE_PRODUIT, champs « avant -> apres » dans ce sens */
-  const lignesAttendues = (nom, p, n, champs) => {
-    const j = journal(p);
-    const derniere = j[j.length - 1];
-    ok(nom + ' : ' + n + ' ligne(s) de journal, la dernière au nom du compte, MODIFICATION_FICHE_PRODUIT, ' + champs.map((c) => c[0]).join(' et '),
-      j.length === n && derniere && derniere[1] === USER && Number(derniere[2]) === T_FICHE
-      && champs.every(([c, a, b]) => derniere[3].includes(`${c} : avant ${a} → après ${b}`)), JSON.stringify(j.map((l) => l.slice(1))));
+  const vusJournal = new Set();
+  /* lignes nees depuis le dernier controle : 0 si champs est vide, sinon une seule, au nom du compte, de type
+     MODIFICATION_FICHE_PRODUIT, dont le detail est exactement ces lignes « champ : avant -> apres » */
+  const lignesAttendues = (nom, p, champs) => {
+    const nouvelles = journal(p).filter((l) => !vusJournal.has(l[0]));
+    nouvelles.forEach((l) => vusJournal.add(l[0]));
+    const l = nouvelles[0];
+    const detail = l ? l[3].split(' / ').filter(Boolean).sort().join(' / ') : '';
+    const attendu = champs.map(([c, a, b]) => `${c} : avant ${a} → après ${b}`).sort().join(' / ');
+    ok(nom + ' : ' + (champs.length ? 'une ligne de journal au nom du compte, MODIFICATION_FICHE_PRODUIT, ' + champs.map((c) => c[0]).join(' et ') : 'aucune ligne de journal'),
+      champs.length === 0 ? nouvelles.length === 0
+        : nouvelles.length === 1 && l[1] === USER && Number(l[2]) === T_FICHE && detail === attendu,
+      JSON.stringify(nouvelles.map((x) => x.slice(1))) + ' attendu : ' + attendu);
   };
   /* rapprochement : base, liste de la fiche article web (identifiant et libelle), filtre par emplacement */
   const rapprocher = async (nom, p, z, ancienne) => {
     const l = await lire(`v1/produit-search/fiche?start=0&limit=20&produitId=${encodeURIComponent(p)}`);
     const x = l.j && Array.isArray(l.j.results) ? l.j.results.find((e) => e.lg_FAMILLE_ID === p) : null;
+    let lecturesValides = l.http === 200 && !!x;
     const dans = async (zz) => {
       const f = await lire(`v1/produit-search/fiche?start=0&limit=50&search_value=${encodeURIComponent(cip(p))}&lg_ZONE_GEO_ID=${encodeURIComponent(zz)}`);
-      return !!(f.j && Array.isArray(f.j.results) && f.j.results.some((e) => e.lg_FAMILLE_ID === p));
+      if (!(f.http === 200 && f.j && Array.isArray(f.j.results))) { lecturesValides = false; return null; }
+      return f.j.results.some((e) => e.lg_FAMILLE_ID === p);
     };
     const sousNouveau = await dans(z);
     const sousAncien = ancienne ? await dans(ancienne) : false;
     ok(nom + ' : emplacement identique en base, dans la liste de la fiche article (id et libellé), présent dans son filtre'
       + (ancienne ? ', absent du filtre de l\'ancien' : ''),
-      zone(p) === z && x && x.lg_ZONE_GEO_ID_REEL === z && x.lg_ZONE_GEO_ID === libelle(z) && sousNouveau && !sousAncien,
-      JSON.stringify({ base: zone(p), attendu: z, liste: x && x.lg_ZONE_GEO_ID_REEL, libelle: x && x.lg_ZONE_GEO_ID, attenduLibelle: libelle(z), sousNouveau, sousAncien }));
+      lecturesValides && zone(p) === z && x.lg_ZONE_GEO_ID_REEL === z && x.lg_ZONE_GEO_ID === libelle(z) && sousNouveau === true && sousAncien === false,
+      JSON.stringify({ lecturesValides, base: zone(p), attendu: z, liste: x && x.lg_ZONE_GEO_ID_REEL, libelle: x && x.lg_ZONE_GEO_ID, attenduLibelle: libelle(z), sousNouveau, sousAncien }));
   };
   const montant = (v) => (v === 'NULL' || v.trim() === '' ? '(vide)' : v);
 
@@ -238,21 +261,25 @@ let ecritureTentee = false;
     /* ---------------- succes : contrat, ecriture, journal, rapprochement */
     await accepte('A vers un autre emplacement', { id: PA, rayonId: ZA });
     await rapprocher('A', PA, ZA, Z1);
-    lignesAttendues('A', PA, 1, [['Emplacement', libelle(Z1), libelle(ZA)]]);
+    lignesAttendues('A', PA, [['Emplacement', libelle(Z1), libelle(ZA)]]);
     await accepte('A : même emplacement renvoyé', { id: PA, rayonId: ZA });
-    ok('A : rien ne change, aucune nouvelle ligne de journal', zone(PA) === ZA && journal(PA).length === 1, journal(PA).length);
+    ok('A : rien ne change', zone(PA) === ZA, zone(PA));
+    lignesAttendues('A, même emplacement', PA, []);
     await accepte('B : emplacement et colisage 12 ensemble', { id: PB, rayonId: ZB, colisage: 12 });
     await rapprocher('B', PB, ZB, Z2);
-    lignesAttendues('B', PB, 1, [['Emplacement', libelle(Z2), libelle(ZB)], ['Colisage', montant(CO_B), '12']]);
+    ok('B : colisage 12', colisage(PB) === '12', colisage(PB));
+    lignesAttendues('B', PB, [['Emplacement', libelle(Z2), libelle(ZB)]].concat(CO_B === '12' ? [] : [['Colisage', montant(CO_B), '12']]));
     ok('Traces des déplacements A et B : exactement 2 marqueurs de mois et 2 lignes d\'historique (A et B ; A renvoyé au même emplacement : aucune écriture)',
       MARQUEURS_DU_TEST.length === 2 && historique() === 2, MARQUEURS_DU_TEST.length + ' marqueur(s), ' + historique() + ' ligne(s) d\'historique');
     await accepte('C : rayonId absent, colisage 6', { id: PC, colisage: 6 });
     ok('C : rayonId absent : emplacement inchangé, colisage 6', zone(PC) === Z3 && colisage(PC) === '6', zone(PC) + ' ' + colisage(PC));
-    lignesAttendues('C', PC, CO_C === '6' ? 0 : 1, CO_C === '6' ? [] : [['Colisage', montant(CO_C), '6']]);
+    lignesAttendues('C', PC, CO_C === '6' ? [] : [['Colisage', montant(CO_C), '6']]);
     await accepte('C : rayonId vide, colisage 0 (efface)', { id: PC, rayonId: '', colisage: 0 });
     ok('C : rayonId vide : emplacement inchangé, colisage effacé', zone(PC) === Z3 && colisage(PC) === 'NULL', zone(PC) + ' ' + colisage(PC));
+    lignesAttendues('C, colisage effacé', PC, [['Colisage', '6', '(vide)']]);
     await accepte('C : rayonId blanc', { id: PC, rayonId: '   ' });
     ok('C : rayonId blanc : emplacement inchangé', zone(PC) === Z3, zone(PC));
+    lignesAttendues('C, rayonId blanc', PC, []);
     await rapprocher('C', PC, Z3);
     ok('C : aucun marqueur de mois (emplacement jamais changé)', MARQUEURS_DU_TEST.length === 2, MARQUEURS_DU_TEST.length);
 
@@ -273,7 +300,7 @@ let ecritureTentee = false;
 
     /* ---------------- 84.1 : droit retire au role, reconnexion */
     droitRetire = true;
-    q(`DELETE FROM t_role_privelege WHERE lg_ROLE_ID = '${ROLE}' AND lg_PRIVILEGE_ID = '${PRIV}'`);
+    ok('Droit retiré du rôle du compte (lien relevé au début, supprimé par son identifiant)', retirerDroit(), LIEN.length);
     await connexion();
     const d2 = await lire('v1/user/droits');
     ok('Droit retiré : v1/user/droits ne le liste plus', d2.http === 200 && d2.j && Array.isArray(d2.j.droits) && !d2.j.droits.includes(DROIT));
@@ -281,12 +308,11 @@ let ecritureTentee = false;
     await refuse('Sans le droit : rayonId inconnu', { id: PC, rayonId: 'ALL' }, 403, MSG_403);
     await refuse('Sans le droit : produit inconnu avec rayonId', { id: INCONNU, rayonId: Z1 }, 403, MSG_403);
     await refuse('Sans le droit : produit inconnu sans rayonId', { id: INCONNU, colisage: 2 }, 404, MSG_404);
-    const jC = journal(PC).length;
     await accepte('Sans le droit, sans rayonId (comme la fiche article web : codes géo et colisage)', { id: PC, codeGeoArticle: GEO, codeGeoReserve: GEO_R, colisage: 24 });
     ok('Sans le droit, sans rayonId : codes géo et colisage écrits, emplacement inchangé',
       codesGeo(PC) === GEO + '|' + GEO_R && colisage(PC) === '24' && zone(PC) === Z3, codesGeo(PC) + ' ' + colisage(PC) + ' ' + zone(PC));
     const g = GEO_C.split('|');
-    lignesAttendues('Sans le droit, sans rayonId', PC, jC + 1, [['Code géo', montant(g[0]), GEO], ['Code géo réserve', montant(g[1]), GEO_R], ['Colisage', '(vide)', '24']]);
+    lignesAttendues('Sans le droit, sans rayonId', PC, [['Code géo', montant(g[0]), GEO], ['Code géo réserve', montant(g[1]), GEO_R], ['Colisage', '(vide)', '24']]);
     rendreDroit();
     await connexion();
     const d3 = await lire('v1/user/droits');
@@ -300,12 +326,13 @@ let ecritureTentee = false;
       try {
         for (const p of PRODUITS.filter((x) => ORIGINE[x])) {
           if (version(p) === VERSION_ORIGINE[p]) { continue; } /* jamais ecrit */
-          if (version(p) !== VU[p]) { ok('Remise de ' + p + ' : produit modifié par un autre que le test, non écrasé', false, version(p) + ' / ' + VU[p]); continue; }
-          await relever(async () => q(`UPDATE t_famille SET ${COLONNES.map((c, i) => `${c} = ${sqlv(ORIGINE[p][i])}`).join(', ')} WHERE lg_FAMILLE_ID = '${p}' AND version = ${VU[p]}`));
+          if (ETRANGER[p] || version(p) !== VU[p]) { ETRANGER[p] = true; ok('Remise de ' + p + ' : produit modifié par un autre que le test, non écrasé', false, version(p) + ' / ' + VU[p]); continue; }
+          await relever(p, async () => q(`UPDATE t_famille SET ${COLONNES.map((c, i) => `${c} = ${sqlv(ORIGINE[p][i])}`).join(', ')} WHERE lg_FAMILLE_ID = '${p}' AND version = ${VU[p]}`));
         }
         const nes = REFS.flatMap((r) => journal(r)).filter((l) => l[1] === USER && Number(l[2]) === T_FICHE).map((l) => l[0]);
         if (nes.length) { q(`DELETE FROM t_event_log WHERE lg_EVENT_LOG_ID IN (${liste(nes)})`); }
-        q(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN (${liste(PRODUITS)}) AND lg_ID > ${H0}`);
+        const remis = PRODUITS.filter((x) => !ETRANGER[x]);
+        if (remis.length) { q(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN (${liste(remis)}) AND lg_ID > ${H0}`); }
         if (MARQUEURS_DU_TEST.length) { q(`DELETE FROM t_journal_mois_modifie WHERE id IN (${MARQUEURS_DU_TEST.join(', ')}) AND mois = '*'`); }
       } catch (e) { ok('Remise des produits et des traces', false, e.message); }
       ok('Bilan : produits remis tels quels (toutes les colonnes de t_famille sauf dt_UPDATED, à l\'octet près)',
@@ -317,7 +344,8 @@ let ecritureTentee = false;
       const autres = q(`SELECT COUNT(*) FROM t_famille WHERE dt_UPDATED >= '${DEBUT}' AND lg_FAMILLE_ID NOT IN (${liste(PRODUITS)})`);
       ok('Bilan : aucun autre produit écrit pendant le test', autres === '0', autres);
       const etrangers = q(`SELECT COUNT(*) FROM t_journal_mois_modifie WHERE id > ${M0}`);
-      ok('Bilan : aucun marqueur de mois étranger au test pendant le test (sinon : activité parallèle, rejouer seul)', etrangers === '0', etrangers);
+      ok('Bilan : aucun marqueur de mois ni écriture étrangers au test pendant le test (sinon : activité parallèle, rejouer seul)',
+        etrangers === '0' && marqueursInattendus === 0 && Object.keys(ETRANGER).length === 0, etrangers + ' / ' + marqueursInattendus + ' / ' + Object.keys(ETRANGER));
     }
     const apres = EMPREINTE();
     ok('Bilan : t_role_privelege, t_privilege, t_zone_geographique identiques avant / après (CHECKSUM)', apres === avant, avant + ' / ' + apres);

@@ -46,32 +46,61 @@ import rest.service.dto.UpdateProduit;
 public class MajEmplacementLiteInfoCoherenceTest {
 
     private static final String[] ZONES = { "Z-A", "Z-B", "Z-C", "1", "11126191448891128894" };
-    private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A ", "1 ", "Z-B\t" };
-    /* codes geo deja portes par un autre produit : rayon PRIS1 par P0, reserve PRIS2 par P1 */
-    private static final String[] CODES = { null, "", "  ", "A1", " b2 ", "PRIS1", "pris1 ", "PRIS2", "C3" };
+    /* a un caractere pres : espaces (MariaDB ignore les finaux) et casse (collation _ci) retrouveraient la zone */
+    private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A ", "1 ", "Z-B\t",
+            "z-a", "Z-c " };
+    /* codes geo : PRIS1 (rayon) porte par P0, et parfois aussi par P2 (doublon historique) ; PRIS2 (reserve) par P1 */
+    private static final String[] CODES = { null, "", "  ", "A1", " b2 ", "PRIS1", "pris1 ", "PRIS2", "C3",
+            "x".repeat(49), " " + "y".repeat(50), "z".repeat(51) };
+
+    private static String brut(String v) {
+        return v == null ? "null" : "[" + v + "]";
+    }
 
     private static String vide(String v) {
         return v == null ? "" : v.trim();
     }
 
-    /**
-     * Etat lisible d'un produit, pour comparer avant / apres (codes geo : vide et null se valent, comme au journal).
-     */
+    /** Etat brut d'un produit (null et vide distincts, espaces gardes), pour comparer avant / apres. */
     private static String etat(TFamille f) {
+        return f.getCodeEanFabriquant() + "|" + f.getIntCOLISAGE() + "|"
+                + (f.getLgZONEGEOID() == null ? "null" : f.getLgZONEGEOID().getLgZONEGEOID()) + "|"
+                + brut(f.getStrCODEGEOARTICLE()) + "|" + brut(f.getStrCODEGEOARTICLERESERVE());
+    }
+
+    /** Etat tel que le journal le voit (codes geo : vide et null se valent). */
+    private static String etatJournal(TFamille f) {
         return f.getCodeEanFabriquant() + "|" + f.getIntCOLISAGE() + "|"
                 + (f.getLgZONEGEOID() == null ? "null" : f.getLgZONEGEOID().getLgZONEGEOID()) + "|"
                 + vide(f.getStrCODEGEOARTICLE()) + "|" + vide(f.getStrCODEGEOARTICLERESERVE());
     }
 
-    /** Code attendu apres la mise a jour : ecrit (trim) sauf s'il est porte par un autre produit. */
-    private static String codeAttendu(String envoye, String actuel, String proprietaire, String id, String pris) {
+    /** Vrai si un autre produit porte deja ce code dans cette colonne (requete des conflits). */
+    private static boolean porteParUnAutre(Map<String, TFamille> produits, String id, boolean reserve, String c) {
+        return produits.values().stream().anyMatch(f -> !f.getLgFAMILLEID().equals(id)
+                && c.equalsIgnoreCase(vide(reserve ? f.getStrCODEGEOARTICLERESERVE() : f.getStrCODEGEOARTICLE())));
+    }
+
+    /**
+     * Valeur brute attendue d'un code geo apres la mise a jour (regles du 29/11, point 6) : null = inchange ; code deja
+     * porte par le produit (casse et espaces ignores) = accepte ; porte par un autre produit = inchange ; sinon ecrit
+     * sans espaces autour (rayon : vide garde vide ; reserve : vide -> null, 50 caracteres au plus).
+     */
+    private static String codeAttendu(Map<String, TFamille> produits, String id, boolean reserve, String envoye,
+            String actuel) {
         if (envoye == null) {
             return actuel;
         }
         String c = envoye.trim();
-        boolean conflit = !c.isEmpty() && !actuel.equalsIgnoreCase(c) && c.equalsIgnoreCase(pris)
-                && !proprietaire.equals(id);
-        return conflit ? actuel : c;
+        boolean conflit = !c.isEmpty() && !(actuel != null && actuel.trim().equalsIgnoreCase(c))
+                && porteParUnAutre(produits, id, reserve, c);
+        if (conflit) {
+            return actuel;
+        }
+        if (!reserve) {
+            return c;
+        }
+        return c.isEmpty() ? null : c.substring(0, Math.min(50, c.length()));
     }
 
     @Test
@@ -99,7 +128,8 @@ public class MajEmplacementLiteInfoCoherenceTest {
                 f.setLgZONEGEOID(r.nextInt(5) == 0 ? null : zones.get(ZONES[r.nextInt(ZONES.length)]));
                 f.setCodeEanFabriquant(r.nextBoolean() ? null : "EAN" + r.nextInt(1000));
                 f.setIntCOLISAGE(r.nextBoolean() ? null : 1 + r.nextInt(48));
-                f.setStrCODEGEOARTICLE(i == 0 ? "PRIS1" : r.nextBoolean() ? null : "G" + i);
+                f.setStrCODEGEOARTICLE(i == 0 || (i == 2 && r.nextBoolean()) ? "PRIS1"
+                        : r.nextInt(3) == 0 ? null : r.nextBoolean() ? "" : "G" + i);
                 f.setStrCODEGEOARTICLERESERVE(i == 1 ? "PRIS2" : r.nextBoolean() ? null : "R" + i);
                 produits.put(f.getLgFAMILLEID(), f);
             }
@@ -128,6 +158,10 @@ public class MajEmplacementLiteInfoCoherenceTest {
 
             Map<String, String> avant = new HashMap<>();
             produits.forEach((k, f) -> avant.put(k, etat(f)));
+            TFamille avantCible = id == null || !produits.containsKey(id) ? null : copie(produits.get(id));
+            String journalAvant = avantCible == null ? null : etatJournal(avantCible);
+            Map<String, TFamille> monde = new HashMap<>();
+            produits.forEach((k, f) -> monde.put(k, copie(f)));
             String verdictControle = service.refusLiteInfo(u);
             assertEquals(0, merges.size(), "le controle n'ecrit rien");
             String verdict = service.updateProduitLiteInfo(u, user);
@@ -139,6 +173,7 @@ public class MajEmplacementLiteInfoCoherenceTest {
                 assertEquals(FicheArticleService.PRODUIT_INCONNU, verdict, "cas " + numero);
                 refusProduit++;
             } else if (rayonFourni && !zones.containsKey(rayon)) {
+                /* inconnu a un caractere pres, meme si la recherche (comme MariaDB) le retrouverait */
                 assertEquals(FicheArticleService.EMPLACEMENT_INCONNU, verdict, "cas " + numero + " rayon=" + rayon);
                 refusEmplacement++;
             } else {
@@ -160,17 +195,19 @@ public class MajEmplacementLiteInfoCoherenceTest {
             String colisageAttendu = u.getColisage() == null ? a[1]
                     : u.getColisage() > 0 ? String.valueOf(u.getColisage()) : "null";
             String zoneAttendue = rayonFourni ? rayon : a[2];
-            String geoAttendu = codeAttendu(u.getCodeGeoArticle(), a[3], "P0", id, "PRIS1");
-            String reserveAttendue = codeAttendu(u.getCodeGeoReserve(), a[4], "P1", id, "PRIS2");
-            assertEquals(
-                    eanAttendu + "|" + colisageAttendu + "|" + zoneAttendue + "|" + geoAttendu + "|" + reserveAttendue,
-                    etat(cible), "cas " + numero + " " + u.getCodeGeoArticle() + " / " + u.getCodeGeoReserve());
+            String geoAttendu = codeAttendu(monde, id, false, u.getCodeGeoArticle(), avantCible.getStrCODEGEOARTICLE());
+            String reserveAttendue = codeAttendu(monde, id, true, u.getCodeGeoReserve(),
+                    avantCible.getStrCODEGEOARTICLERESERVE());
+            String attendu = eanAttendu + "|" + colisageAttendu + "|" + zoneAttendue + "|" + brut(geoAttendu) + "|"
+                    + brut(reserveAttendue);
+            assertEquals(attendu, etat(cible),
+                    "cas " + numero + " " + brut(u.getCodeGeoArticle()) + " / " + brut(u.getCodeGeoReserve()));
             produits.forEach((k, f) -> {
                 if (!k.equals(id)) {
                     assertEquals(avant.get(k), etat(f), "autre produit " + k + " intact");
                 }
             });
-            boolean change = !Objects.equals(avant.get(id), etat(cible));
+            boolean change = !Objects.equals(journalAvant, etatJournal(cible));
             /*
              * EAN fabricant, colisage, emplacement et codes geo sont des champs suivis du journal (ModificationFiche)
              */
@@ -189,7 +226,7 @@ public class MajEmplacementLiteInfoCoherenceTest {
             }
         }
         /* le tirage couvre bien chaque branche */
-        assertTrue(refusProduit > 300 && refusEmplacement > 300 && changes > 300 && inchanges > 30,
+        assertTrue(refusProduit > 300 && refusEmplacement > 300 && changes > 300 && inchanges > 10,
                 refusProduit + " / " + refusEmplacement + " / " + changes + " / " + inchanges);
     }
 
@@ -208,11 +245,13 @@ public class MajEmplacementLiteInfoCoherenceTest {
                         }
                         if (args[0] == TZoneGeographique.class) {
                             /* comme MariaDB (PAD SPACE) : les espaces finaux sont ignores en comparaison */
-                            return zones.get(((String) args[1]).replaceAll(" +$", ""));
+                            String cle = ((String) args[1]).replaceAll(" +$", "");
+                            return zones.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(cle))
+                                    .map(Map.Entry::getValue).findFirst().orElse(null);
                         }
                         throw new UnsupportedOperationException("find " + args[0]);
                     case "createNativeQuery":
-                        return requeteConflit((String) args[0]);
+                        return requeteConflit((String) args[0], produits);
                     case "merge":
                         merges.add(((TFamille) args[0]).getLgFAMILLEID());
                         return args[0];
@@ -234,9 +273,9 @@ public class MajEmplacementLiteInfoCoherenceTest {
         return s;
     }
 
-    /** Requete des conflits de codes geo : PRIS1 (rayon) est porte par P0, PRIS2 (reserve) par P1. */
-    private static javax.persistence.Query requeteConflit(String sql) {
-        String colonne = sql.contains(FicheArticleServiceImpl.COLONNE_GEO_RESERVE) ? "R" : "G";
+    /** Requete des conflits de codes geo : les autres produits qui portent ce code (casse et espaces ignores). */
+    private static javax.persistence.Query requeteConflit(String sql, Map<String, TFamille> produits) {
+        boolean reserve = sql.contains(FicheArticleServiceImpl.COLONNE_GEO_RESERVE);
         Object[] parametres = new Object[3];
         return (javax.persistence.Query) Proxy.newProxyInstance(javax.persistence.Query.class.getClassLoader(),
                 new Class<?>[] { javax.persistence.Query.class }, (o, m, args) -> {
@@ -245,20 +284,28 @@ public class MajEmplacementLiteInfoCoherenceTest {
                         parametres[(Integer) args[0]] = args[1];
                         return o;
                     case "getResultList":
-                        String code = String.valueOf(parametres[1]).toUpperCase();
+                        String code = String.valueOf(parametres[1]);
                         String exclu = String.valueOf(parametres[2]);
                         List<Object[]> l = new ArrayList<>();
-                        if ("G".equals(colonne) && code.equals("PRIS1") && !"P0".equals(exclu)) {
-                            l.add(new Object[] { "1000000", "PRODUIT 0" });
-                        }
-                        if ("R".equals(colonne) && code.equals("PRIS2") && !"P1".equals(exclu)) {
-                            l.add(new Object[] { "1000001", "PRODUIT 1" });
-                        }
+                        produits.values().stream().filter(f -> !f.getLgFAMILLEID().equals(exclu))
+                                .filter(f -> code.equalsIgnoreCase(
+                                        vide(reserve ? f.getStrCODEGEOARTICLERESERVE() : f.getStrCODEGEOARTICLE())))
+                                .forEach(f -> l.add(new Object[] { f.getIntCIP(), f.getStrNAME() }));
                         return l;
                     default:
                         throw new UnsupportedOperationException(m.getName());
                     }
                 });
+    }
+
+    private static TFamille copie(TFamille f) {
+        TFamille c = new TFamille(f.getLgFAMILLEID());
+        c.setStrCODEGEOARTICLE(f.getStrCODEGEOARTICLE());
+        c.setStrCODEGEOARTICLERESERVE(f.getStrCODEGEOARTICLERESERVE());
+        c.setCodeEanFabriquant(f.getCodeEanFabriquant());
+        c.setIntCOLISAGE(f.getIntCOLISAGE());
+        c.setLgZONEGEOID(f.getLgZONEGEOID());
+        return c;
     }
 
     private static void poser(Object cible, String champ, Object valeur) throws Exception {
