@@ -49,6 +49,8 @@ public class PointageBLService {
         long montantHt;
         /** BL : montant TTC saisi (int_HTTC), compare quand le releve du grossiste est en TTC */
         Long montantTtc;
+        /** plan du 17/12, point 7 : BL, frais d'expedition compris dans montantHt */
+        long fraisExpedition;
 
         Piece piece() {
             return piece(false);
@@ -72,7 +74,7 @@ public class PointageBLService {
                     .put("pointeLe", StringUtils.defaultString(pointeLe))
                     .put("pointePar", StringUtils.defaultString(pointePar))
                     .put("grossisteId", StringUtils.defaultString(grossisteId))
-                    .put("grossiste", StringUtils.defaultString(grossiste));
+                    .put("grossiste", StringUtils.defaultString(grossiste)).put("fraisExpedition", fraisExpedition);
         }
     }
 
@@ -150,8 +152,8 @@ public class PointageBLService {
         for (Object[] r : (List<Object[]>) parametres(
                 em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
                         + " b.str_SEQ_CLIENT, b.dt_DATE_LIVRAISON, COALESCE(b.int_MHT, 0), b.str_STATUT, b.dt_POINTAGE,"
-                        + " CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.int_HTTC, b.dt_CREATED, o.lg_GROSSISTE_ID"
-                        + " FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                        + " CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.int_HTTC, b.dt_CREATED, o.lg_GROSSISTE_ID,"
+                        + " b.int_FRAIS_EXPEDITION FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
                         + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
                         + " LEFT JOIN t_user pu ON pu.lg_USER_ID = b.lg_POINTAGE_USER"
                         + " WHERE bu.lg_EMPLACEMENT_ID = ?2 AND b.str_STATUT IN ('enable', 'is_Closed')" + grossisteBl
@@ -171,6 +173,7 @@ public class PointageBLService {
             p.montantTtc = r[8] == null ? null : nombre(r[8]);
             p.dateSaisie = date(r[9]);
             p.grossisteId = texte(r[10]);
+            p.fraisExpedition = r[11] == null ? 0 : nombre(r[11]);
             sortie.add(p);
         }
         for (Object[] r : (List<Object[]>) parametres(

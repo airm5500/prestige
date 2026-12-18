@@ -57,8 +57,9 @@ public class GrossisteServiceImpl implements GrossisteService {
                 for (Object o : em.createNativeQuery("SELECT lg_GROSSISTE_ID, str_PHARMAML_VERSION_INFO,"
                         + " str_PHARMAML_VERSION_CMDE, str_URL_PHARMAML_SECOURS, str_PHARMAML_CONTROLE,"
                         + " int_PHARMAML_DISPO, IF(COALESCE(str_CLE_RECEPTEUR, '') = '', 0, 1),"
-                        + " CHAR_LENGTH(COALESCE(str_CLE_RECEPTEUR, '')) FROM t_grossiste"
-                        + " WHERE lg_GROSSISTE_ID IN (:ids)").setParameter("ids", ids).getResultList()) {
+                        + " CHAR_LENGTH(COALESCE(str_CLE_RECEPTEUR, '')), bool_FRAIS_EXPEDITION, str_CODE_FRAIS_EXPEDITION"
+                        + " FROM t_grossiste" + " WHERE lg_GROSSISTE_ID IN (:ids)").setParameter("ids", ids)
+                        .getResultList()) {
                     Object[] r = (Object[]) o;
                     versions.put((String) r[0], r);
                 }
@@ -74,6 +75,11 @@ public class GrossisteServiceImpl implements GrossisteService {
                 /* la cle elle-meme ne quitte jamais le serveur */
                 row.put("cle_definie", v != null && v[6] != null && ((Number) v[6]).intValue() == 1);
                 row.put("cle_longueur", v == null || v[7] == null ? 0 : ((Number) v[7]).intValue());
+                /* plan du 17/12, point 7 : frais d'expedition */
+                row.put("bool_FRAIS_EXPEDITION", v != null && v[8] != null
+                        && (v[8] instanceof Boolean ? (Boolean) v[8] : ((Number) v[8]).intValue() == 1));
+                row.put("str_CODE_FRAIS_EXPEDITION",
+                        v == null || v[9] == null ? fileupload.FraisExpedition.CODE_DEFAUT : v[9]);
                 row.put("lg_GROSSISTE_ID", g.getLgGROSSISTEID());
                 row.put("str_LIBELLE", g.getStrLIBELLE());
                 row.put("str_DESCRIPTION", g.getStrDESCRIPTION());
@@ -118,6 +124,21 @@ public class GrossisteServiceImpl implements GrossisteService {
             LOG.log(Level.SEVERE, "list grossistes", e);
             return json.put("total", 0).put("results", results);
         }
+    }
+
+    /** Plan du 17/12, point 7 : « Ajout frais d'expédition » et code de la ligne de frais. */
+    @Override
+    public JSONObject fraisExpedition(String grossisteId, boolean actif, String code) {
+        String c = fileupload.FraisExpedition.codeValide(code);
+        if (c == null) {
+            return new JSONObject().put("success", false).put("msg",
+                    "Code des frais d'expédition : lettres et chiffres seulement, 20 caractères au plus.");
+        }
+        int n = em
+                .createNativeQuery("UPDATE t_grossiste SET bool_FRAIS_EXPEDITION = ?1, str_CODE_FRAIS_EXPEDITION = ?2"
+                        + " WHERE lg_GROSSISTE_ID = ?3")
+                .setParameter(1, actif ? 1 : 0).setParameter(2, c).setParameter(3, grossisteId).executeUpdate();
+        return new JSONObject().put("success", n == 1).put("actif", actif).put("code", c);
     }
 
     @Override

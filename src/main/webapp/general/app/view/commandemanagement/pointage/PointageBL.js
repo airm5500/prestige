@@ -46,7 +46,7 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
             return s.cle;
         });
         me.pieces = Ext.create('Ext.data.Store', {
-            fields: ['type', 'id', 'cle', 'reference', 'referenceAvoir', 'sequence', 'statut', 'date', 'dateSaisie', 'grossiste', {name: 'montantHt', type: 'number'},
+            fields: ['type', 'id', 'cle', 'reference', 'referenceAvoir', 'sequence', 'statut', 'date', 'dateSaisie', 'grossiste', {name: 'montantHt', type: 'number'}, {name: 'fraisExpedition', type: 'number', defaultValue: 0},
                 {name: 'pointable', type: 'boolean'}, {name: 'pointe', type: 'boolean'}, 'pointeLe', 'pointePar', 'controle', {name: 'controleEcarts', type: 'int'}],
             proxy: {type: 'ajax', url: '../api/v1/pointage-bl', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
@@ -210,7 +210,16 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                                             }},
                                         {text: 'Date BL', dataIndex: 'date', width: 90, tooltip: 'Date du BL (date de l\'avoir pour un retour)'},
                                         {text: 'Saisi le', dataIndex: 'dateSaisie', width: 90, tooltip: 'Date d\'entrée dans Prestige'},
-                                        {text: 'Montant HT', dataIndex: 'montantHt', width: 115, align: 'right', renderer: montant},
+                                        {text: 'Montant HT', dataIndex: 'montantHt', width: 115, align: 'right', renderer: function (v, m, r) {
+                                                /* plan du 17/12, point 7 : frais d'expedition compris dans le HT du BL */
+                                                var f = r.get('fraisExpedition');
+                                                if (f) {
+                                                    m.tdCls = 'pb-frais';
+                                                    m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('dont frais d\'expédition '
+                                                            + Ext.util.Format.number(f, '0,000')) + '"';
+                                                }
+                                                return montant.apply(this, arguments);
+                                            }},
                                         {text: 'Statut', dataIndex: 'statut', flex: 1, minWidth: 140, renderer: function (v) {
                                                 return enc(v);
                                             }},

@@ -134,7 +134,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                         {
                             columnWidth: 1 / 3,
                             items: [
-                                {html: '<span class="ig-label">Montant HT</span> <span id="ig_mht" class="ig-value"></span>'},
+                                {html: '<span class="ig-label">Montant HT</span> <span id="ig_mht" class="ig-value"></span><span id="ig_frais" class="ig-frais" style="margin-left:6px;color:#5a6b7d;font-size:11px"></span>'},
                                 {html: '<span class="ig-label">TVA</span> <span id="ig_tva" class="ig-value"></span>'},
                                 {html: '<span class="ig-label">Montant TTC</span> <span id="ig_ttc" class="ig-value"></span>'}
                             ]
@@ -362,6 +362,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
             set('ig_bl', ds.str_REF_LIVRAISON);
             set('ig_date', ds.dt_DATE_LIVRAISON);
             set('ig_mht', Ext.util.Format.number(ds.int_MHT || 0, '0,000.'));
+            /* plan du 17/12, point 7 : frais d'expedition compris dans le HT */
+            set('ig_frais', ds.int_FRAIS_EXPEDITION ? 'dont frais d\'expédition ' + Ext.util.Format.number(ds.int_FRAIS_EXPEDITION, '0,000.') : '');
             set('ig_tva', Ext.util.Format.number(ds.int_TVA || 0, '0,000.'));
             set('ig_ttc', Ext.util.Format.number(ds.int_HTTC || 0, '0,000.'));
             this.checkParamGestionLot();

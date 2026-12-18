@@ -32,7 +32,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes', 
         me.height = Math.min(720, Ext.Element.getViewportHeight() - 30);
         me.store = Ext.create('Ext.data.Store', {
             fields: ['orderId', 'refCommande', 'numero', 'grossiste', {name: 'lignes', type: 'int'},
-                {name: 'ht', useNull: true}, {name: 'tva', useNull: true}, {name: 'montantCommande', type: 'int'},
+                {name: 'ht', useNull: true}, {name: 'tva', useNull: true}, {name: 'montantCommande', type: 'int'}, {name: 'frais', type: 'int', defaultValue: 0},
                 {name: 'date', type: 'date', dateFormat: 'Y-m-d'}, 'sourceDate', 'etat', 'libelleEtat',
                 {name: 'creable', type: 'boolean'}, {name: 'coche', type: 'boolean'}, 'resultat', 'raison', 'reference']
         });
@@ -76,8 +76,15 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes', 
                         }},
                     {header: 'Montant commande', dataIndex: 'montantCommande', width: 120, align: 'right',
                         renderer: function (v, m, r) {
-                            var e = r.get('ht') !== null && v !== r.get('ht');
-                            return e ? '<b style="color:#b45309">' + nombre(v) + '</b>' : nombre(v);
+                            /* plan du 17/12, point 7 : la facture comprend les frais d'expedition, la commande non */
+                            var f = r.get('frais') || 0;
+                            var e = r.get('ht') !== null && v + f !== r.get('ht');
+                            if (f) {
+                                m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('Commande ' + nombre(v) + ' + frais d\'expédition '
+                                        + nombre(f) + ' = ' + nombre(v + f)) + '"';
+                            }
+                            var t = nombre(v) + (f ? ' + ' + nombre(f) : '');
+                            return e ? '<b style="color:#b45309">' + t + '</b>' : t;
                         }},
                     {header: 'Date du BL', dataIndex: 'date', width: 105, xtype: 'datecolumn', format: 'd/m/Y',
                         editor: {xtype: 'datefield', format: 'd/m/Y', allowBlank: false, editable: true,

@@ -21,6 +21,9 @@ public interface GrossisteService {
     JSONObject versionsPharmaMl(String grossisteId, String versionInfo, String versionCommande, String urlSecours,
             String controle, Boolean disponibilite, String cle);
 
+    /** Plan du 17/12, point 7 : « Ajout frais d'expédition » et code de la ligne de frais (vide = 9905512). */
+    JSONObject fraisExpedition(String grossisteId, boolean actif, String code);
+
     /** Desactivation (actif=false) ou reactivation (actif=true) d'un grossiste. */
     JSONObject toggleStatus(TUser user, String grossisteId, boolean actif);
 
