@@ -122,7 +122,11 @@ async function lire(p, ctx, du, au) {
       const c = tr.querySelectorAll('td');
       return { lib: c[0].textContent.trim(), ventes: c[1].textContent.trim(), brut: c[2].textContent.trim(), net: c[4].textContent.trim(), visible: tr.offsetParent !== null };
     }) : [];
-    return { montantVente: k ? k.querySelector('.vb-kpi-val').textContent : null, lignes };
+    /* tableau VISIBLE « Repartition par taux de TVA » : TTC de chaque taux */
+    const tTva = Array.from(v.querySelectorAll('table.vb-table')).find((x) => /Taux/.test((x.querySelector('th') || {}).textContent || ''));
+    const tva = tTva ? Array.from(tTva.querySelectorAll('tr')).filter((tr) => /%$/.test(((tr.querySelector('td.vb-lib') || {}).textContent || '').trim()))
+      .map((tr) => ({ taux: tr.querySelector('td.vb-lib').textContent.trim(), ttc: tr.querySelectorAll('td')[3].textContent.trim() })) : null;
+    return { montantVente: k ? k.querySelector('.vb-kpi-val').textContent : null, lignes, tva };
   });
   const popup = ctx.waitForEvent('page', { timeout: 60000 });
   await vues.cliquer(p, 'balancesalecahs #imprimer');
@@ -137,7 +141,7 @@ async function lire(p, ctx, du, au) {
   return { j, ecran, pdf };
 }
 
-function controler(nom, r, attendu) {
+function controler(nom, r, attendu, netTotal) {
   const rep = caComptant(r.j);
   const lignesEcran = r.ecran.lignes || [];
   const ligneEcran = lignesEcran.find((x) => /^COMPTANT$/i.test(x.lib));
@@ -153,8 +157,11 @@ function controler(nom, r, attendu) {
   const meta = (r.j && r.j.metaData) || {};
   const credit = (r.j.data || []).filter((x) => !/VNO|COMPTANT/i.test(String(x.typeVente || ''))).reduce((s, x) => s + n(x.montantTTC), 0);
   ok(nom + ' : PDF, CA NET = réponse (' + fmt(n(meta.montantNet)) + ')', caPdf === n(meta.montantNet), caPdf + ' | ' + (suite || '').trim());
-  ok(nom + ' : écran visible, ligne CRÉDIT = ' + fmt(credit) + (credit ? '' : ' (absente)'), credit ? (!!ligneCredit && n(ligneCredit.brut) === credit) : !ligneCredit, JSON.stringify(ligneCredit || null));
-  ok(nom + ' : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF', !!ligneTotal && n(ligneTotal.net) === caPdf, (ligneTotal ? ligneTotal.net : 'pas de TOTAL') + ' / ' + caPdf);
+  ok(nom + ' : écran visible, ligne CRÉDIT = ' + fmt(credit) + (credit ? '' : ' (absente)'), credit ? (!!ligneCredit && ligneCredit.visible && n(ligneCredit.brut) === credit) : !ligneCredit, JSON.stringify(ligneCredit || null));
+  ok(nom + ' : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF = ' + fmt(netTotal), !!ligneTotal && ligneTotal.visible && n(ligneTotal.net) === caPdf && caPdf === netTotal, (ligneTotal ? ligneTotal.net : 'pas de TOTAL') + ' / ' + caPdf);
+  /* rapprochement avec la repartition TVA affichee (meme ecran, meme PDF) : sans remise, total TTC des taux = net du TOTAL */
+  const ttcTva = (r.ecran.tva || []).reduce((t, x) => t + n(x.ttc), 0);
+  ok(nom + ' : écran, total TTC de la répartition par taux de TVA = net du TOTAL (' + fmt(netTotal) + ')', !!r.ecran.tva && ttcTva === netTotal, JSON.stringify(r.ecran.tva) + ' = ' + ttcTva);
   return rep;
 }
 
@@ -177,15 +184,15 @@ function controler(nom, r, attendu) {
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #ventilationBalance').length > 0, null, { timeout: 30000 });
 
     parametre('0');
-    const j1Avant = controler('J1, paramètre à 0', await lire(p, ctx, D1, D1), caBase(D1, D1, false));
+    const j1Avant = controler('J1, paramètre à 0', await lire(p, ctx, D1, D1), caBase(D1, D1, false), 14700);
     ok('J1, paramètre à 0 : CA comptant = 12 700 (TTC complet, aucune UG déduite)', j1Avant === 12700, j1Avant);
 
     parametre('1');
-    const j1 = controler('J1, paramètre à 1', await lire(p, ctx, D1, D1), caBase(D1, D1, true));
+    const j1 = controler('J1, paramètre à 1', await lire(p, ctx, D1, D1), caBase(D1, D1, true), 14700);
     ok('Activation : le CA d\'un jour passé ne change pas (J1 à 1 = J1 à 0)', j1 === j1Avant, j1Avant + ' -> ' + j1);
-    const j2 = controler('J2, paramètre à 1', await lire(p, ctx, D2, D2), caBase(D2, D2, true));
+    const j2 = controler('J2, paramètre à 1', await lire(p, ctx, D2, D2), caBase(D2, D2, true), 4600);
     ok('J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 = 4 600)', j2 === 4600, j2);
-    const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true));
+    const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true), 19300);
     ok('Cohérence : CA de la période = CA de J1 + CA de J2', tout === j1 + j2, tout + ' / ' + (j1 + j2));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {

@@ -74,7 +74,8 @@ public class BalanceServiceImpl implements BalanceService {
      * (int_UG x prix). Les ventes d'avant l'activation (part enregistree a 0) gardent leurs chiffres : activer le
      * parametre sur un site ne modifie plus le passe. Une vente servie en partie deduit sa part enregistree, pas les UG
      * de ses lignes. Une vente n'a qu'un mouvement (index unique sur pkey) : la somme ne double rien. TVAS_SQL, ventile
-     * par taux depuis les lignes, garde la condition sur la part enregistree.
+     * par taux depuis les lignes, repartit la part enregistree de chaque vente sur ses lignes au prorata de leurs UG :
+     * la repartition par taux reste egale au net de la balance (contre-verification Codex, tour 2).
      */
     private static final String BALANCE_SQL_QUERY = "SELECT %s %s m.`typeTransaction`  AS typeVente, m.`typeReglementId` AS typeReglement ,SUM(m.montant) AS montantTTC,"
             + "SUM(m.`montantNet`) AS montantNet,SUM(m.`montantCredit`) AS montantCredit,SUM(m.`montantRemise`) AS montantRemise, SUM(CASE WHEN m.flag_id IS NOT NULL THEN m.`montantAcc` ELSE 0 END) AS flagedAmount,"
@@ -113,7 +114,10 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String BONS_SQL_QUERY = "SELECT  SUM(m.montant) AS montant FROM  mvttransaction m WHERE m.mvtdate BETWEEN ?1 AND ?2 AND m.`typeTransaction` =2  AND m.`lg_EMPLACEMENT_ID` =?3 ";
     private static final String EXCLUDE_STATEMENT = " AND  p.`lg_PREENREGISTREMENT_ID`  NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v) ";
 
-    private static final String TVAS_SQL = "SELECT {byDay} SUM(d.int_PRICE) AS montantTTC,SUM(CASE WHEN m.`montantttcug` <> 0 THEN d.int_UG*d.int_PRICE_UNITAIR ELSE 0 END) AS montantUg,d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
+    private static final String TVAS_SQL = "SELECT {byDay} SUM(d.int_PRICE) AS montantTTC,ROUND(SUM(CASE WHEN m.`montantttcug` <> 0 AND ugv.totUg <> 0 THEN d.int_UG*d.int_PRICE_UNITAIR*m.`montantttcug`/ugv.totUg ELSE 0 END), 0) AS montantUg,d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m,"
+            // part UG enregistree de la vente, repartie sur ses lignes au prorata de leurs UG (somme = part
+            // enregistree)
+            + " (SELECT d3.lg_PREENREGISTREMENT_ID AS idVenteUg, SUM(d3.int_UG*d3.int_PRICE_UNITAIR) AS totUg FROM t_preenregistrement_detail d3 JOIN t_preenregistrement p3 ON p3.lg_PREENREGISTREMENT_ID=d3.lg_PREENREGISTREMENT_ID WHERE p3.dt_UPDATED >= ?2 AND p3.dt_UPDATED < DATE_ADD(?3, INTERVAL 1 DAY) GROUP BY d3.lg_PREENREGISTREMENT_ID) ugv WHERE ugv.idVenteUg=p.lg_PREENREGISTREMENT_ID AND p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
             + " AND p.lg_TYPE_VENTE_ID <> ?1 AND p.str_STATUT='is_Closed'  AND p.imported=0 AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < DATE_ADD(?3, INTERVAL 1 DAY) AND p.lg_USER_ID=u.lg_USER_ID AND u.lg_EMPLACEMENT_ID=?4 {excludeStatement} {tvaVnoOnly} GROUP BY d.`valeurTva` {groupByDay}";
 
     private static final String AMOUNT_TO_REMOVE = "SELECT COALESCE(SUM(m.`montantAcc`),0) AS montantAcc, COALESCE(SUM(m.`montant`),0) AS montant FROM mvttransaction m,t_preenregistrement p WHERE m.flag IS TRUE AND m.flag_id IS NULL AND m.`typeTransaction` =0  AND p.imported=0 AND p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.`dt_UPDATED` >= ?1 AND p.`dt_UPDATED` < DATE_ADD(?2, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?3 AND m.`lg_EMPLACEMENT_ID` =?4 ";
