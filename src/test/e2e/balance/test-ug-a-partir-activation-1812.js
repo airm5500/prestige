@@ -12,9 +12,12 @@
  *   J2 (apres activation, part UG enregistree) :
  *     E comptant : 4 x 800 dont 2 UG, part UG enregistree 1 600               -> 3 200
  *     F comptant : 1 x 600, aucune UG                                          -> 600
- * Attendu, parametre a 1 : CA comptant J1 = 12 700 (identique au parametre a 0) ; J2 = 3 800 - 1 600 = 2 200.
+ *     G comptant : 4 x 800 dont 2 UG sur les lignes, mais part UG enregistree 800 seulement (vente servie en partie,
+ *                  contre-verification Codex du 18/12) : c'est la part ENREGISTREE qui est deduite, pas celle des lignes
+ * Attendu, parametre a 1 : CA comptant J1 = 12 700 (identique au parametre a 0) ; J2 = 7 000 - (1 600 + 800) = 4 600.
  * Vrai chemin : ecran « Balance Vente/Caisse2 » (periode, « rechercher »), « Imprimer » -> PDF.
- * Rapprochement : ecran (ligne comptant de la grille) = reponse = PDF (CA NET, issu des reglements) = base, pour J1 (parametre 0 puis 1), J2 et J1..J2.
+ * Rapprochement : ecran (tableau visible « Balance vente / caisse » : brut comptant, ligne credit, net du TOTAL) = reponse
+ *   = PDF (tuile CA NET, net du resume) = base, pour J1 (parametre 0 puis 1), J2 et J1..J2.
  * Bilan : parametre remis a sa valeur d'origine, jeu retire, aucune ligne restante.
  * Lancement seul : node src/test/e2e/balance/test-ug-a-partir-activation-1812.js
  */
@@ -47,7 +50,8 @@ const VENTES = [
   { id: 'C', jour: D1, credit: false, lignes: [[1, 4200, 0, 0]], partUg: 0 },
   { id: 'D', jour: D1, credit: true, lignes: [[1, 2000, 1, 0]], partUg: 0 },
   { id: 'E', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 1600 },
-  { id: 'F', jour: D2, credit: false, lignes: [[1, 600, 0, 0]], partUg: 0 }
+  { id: 'F', jour: D2, credit: false, lignes: [[1, 600, 0, 0]], partUg: 0 },
+  { id: 'G', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 800 }
 ];
 
 function retirer() {
@@ -112,8 +116,12 @@ async function lire(p, ctx, du, au) {
   const ecran = await p.evaluate(() => {
     const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].getEl().dom;
     const k = Array.from(v.querySelectorAll('.vb-kpi')).find((x) => /Montant vente/.test((x.querySelector('.vb-kpi-lib') || {}).textContent || ''));
-    const g = Ext.ComponentQuery.query('balancesalecahs #balanceGrid')[0];
-    const lignes = g && g.getStore ? g.getStore().getRange().map((r) => ({ type: r.get('typeVente'), ttc: r.get('montantTTC') })) : [];
+    /* tableau VISIBLE « Balance vente / caisse » (la grille balanceGrid est masquee : elle ne porte que le magasin) */
+    const t = v.querySelector('table.vb-table');
+    const lignes = t ? Array.from(t.querySelectorAll('tr')).filter((tr) => tr.querySelector('td.vb-lib')).map((tr) => {
+      const c = tr.querySelectorAll('td');
+      return { lib: c[0].textContent.trim(), ventes: c[1].textContent.trim(), brut: c[2].textContent.trim(), net: c[4].textContent.trim(), visible: tr.offsetParent !== null };
+    }) : [];
     return { montantVente: k ? k.querySelector('.vb-kpi-val').textContent : null, lignes };
   });
   const popup = ctx.waitForEvent('page', { timeout: 60000 });
@@ -131,10 +139,13 @@ async function lire(p, ctx, du, au) {
 
 function controler(nom, r, attendu) {
   const rep = caComptant(r.j);
-  const ligneEcran = (r.ecran.lignes || []).find((x) => /VNO|COMPTANT/i.test(String(x.type || '')));
+  const lignesEcran = r.ecran.lignes || [];
+  const ligneEcran = lignesEcran.find((x) => /^COMPTANT$/i.test(x.lib));
+  const ligneCredit = lignesEcran.find((x) => /^CR[ÉE]DIT$/i.test(x.lib));
+  const ligneTotal = lignesEcran.find((x) => /^TOTAL$/i.test(x.lib));
   ok(nom + ' : réponse, CA comptant = ' + fmt(attendu), rep === attendu, rep + ' / ' + JSON.stringify(Object.keys(r.j || {})));
-  ok(nom + ' : écran, ligne comptant de la grille = ' + fmt(attendu), !!ligneEcran && n(ligneEcran.ttc) === attendu, JSON.stringify(r.ecran.lignes));
-  /* tuile « CA NET » du PDF (montant net, issu des reglements) : premiere valeur de la ligne sous l'en-tete */
+  ok(nom + ' : écran visible, brut TTC de la ligne COMPTANT = ' + fmt(attendu), !!ligneEcran && ligneEcran.visible && n(ligneEcran.brut) === attendu, JSON.stringify(lignesEcran));
+  /* tuile « CA NET » du PDF (montant net du resume, P_KPI_CA) : premiere valeur de la ligne sous l'en-tete */
   const lignes = r.pdf.split('\n');
   const i = lignes.findIndex((l) => /CA NET/.test(l));
   const suite = i >= 0 ? lignes.slice(i + 1).find((l) => l.trim()) : '';
@@ -142,7 +153,8 @@ function controler(nom, r, attendu) {
   const meta = (r.j && r.j.metaData) || {};
   const credit = (r.j.data || []).filter((x) => !/VNO|COMPTANT/i.test(String(x.typeVente || ''))).reduce((s, x) => s + n(x.montantTTC), 0);
   ok(nom + ' : PDF, CA NET = réponse (' + fmt(n(meta.montantNet)) + ')', caPdf === n(meta.montantNet), caPdf + ' | ' + (suite || '').trim());
-  ok(nom + ' : écran = PDF, CA comptant de la grille + ventes à crédit = CA NET du PDF', rep + credit === caPdf, rep + ' + ' + credit + ' / ' + caPdf);
+  ok(nom + ' : écran visible, ligne CRÉDIT = ' + fmt(credit) + (credit ? '' : ' (absente)'), credit ? (!!ligneCredit && n(ligneCredit.brut) === credit) : !ligneCredit, JSON.stringify(ligneCredit || null));
+  ok(nom + ' : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF', !!ligneTotal && n(ligneTotal.net) === caPdf, (ligneTotal ? ligneTotal.net : 'pas de TOTAL') + ' / ' + caPdf);
   return rep;
 }
 
@@ -152,17 +164,17 @@ function controler(nom, r, attendu) {
     ok('Précondition : deux jours vides (' + D1 + ', ' + D2 + ')', q("SELECT COUNT(*) FROM t_preenregistrement WHERE DATE(dt_UPDATED) IN ('" + D1 + "','" + D2 + "')") === '0');
     ok('Précondition : paramètre KEY_CHECK_UG présent (' + PARAM_AVANT + ')', PARAM_AVANT !== '__absent__');
     poser();
-    ok('Bilan base : jeu posé (6 ventes, 7 lignes, part UG enregistrée 1 600 sur J2 seulement)',
-      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '6'
-      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '7'
-      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '1600');
+    ok('Bilan base : jeu posé (7 ventes, 8 lignes, part UG enregistrée 2 400 sur J2 seulement)',
+      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '7'
+      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '8'
+      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '2400');
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     const erreurs = [];
     p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
-    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
+    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #ventilationBalance').length > 0, null, { timeout: 30000 });
 
     parametre('0');
     const j1Avant = controler('J1, paramètre à 0', await lire(p, ctx, D1, D1), caBase(D1, D1, false));
@@ -172,7 +184,7 @@ function controler(nom, r, attendu) {
     const j1 = controler('J1, paramètre à 1', await lire(p, ctx, D1, D1), caBase(D1, D1, true));
     ok('Activation : le CA d\'un jour passé ne change pas (J1 à 1 = J1 à 0)', j1 === j1Avant, j1Avant + ' -> ' + j1);
     const j2 = controler('J2, paramètre à 1', await lire(p, ctx, D2, D2), caBase(D2, D2, true));
-    ok('J2 (après activation) : la part UG enregistrée est déduite (3 800 - 1 600 = 2 200)', j2 === 2200, j2);
+    ok('J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 = 4 600)', j2 === 4600, j2);
     const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true));
     ok('Cohérence : CA de la période = CA de J1 + CA de J2', tout === j1 + j2, tout + ' / ' + (j1 + j2));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
