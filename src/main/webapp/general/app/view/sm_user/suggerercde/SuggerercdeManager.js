@@ -289,7 +289,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     // seul cadre a recevoir la place restante ; minHeight garde les 370 px
                     // d'origine si l'ecran venait a etre affiche en hauteur automatique
                     flex: 1,
-                    minHeight: 370,
+                    /* plan du 17/12 : a 1280 x 600 les 370 px poussaient la barre du bas 113 px sous l'ecran (boutons
+                       inaccessibles) ; le minimum suit la hauteur de la fenetre, 370 des 750 px (rien ne change au-dessus) */
+                    minHeight: Math.max(200, Math.min(370, (window.innerHeight || 768) - 380)),
                     collapsible: true, defaultType: 'textfield', layout: 'fit',
                     items: [{
                             xtype: 'gridpanel',

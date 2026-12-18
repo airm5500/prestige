@@ -82,7 +82,7 @@ function retirer() {
       await p.keyboard.press('Escape');
       await p.evaluate(() => { Ext.ComponentQuery.query('messagebox').forEach((m) => { if (m.isVisible()) { m.hide(); } }); Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); });
       if (!id) { continue; }
-      const enBase = q(`SELECT GROUP_CONCAT(CONCAT_WS('/', IFNULL(f.int_CIP, '?'), d.int_NUMBER, d.int_PAF) ORDER BY d.dt_CREATED SEPARATOR ' ; ') FROM t_order_detail d LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_ORDER_ID = '${id}'`);
+      const enBase = q(`SELECT GROUP_CONCAT(CONCAT_WS('/', IFNULL(f.int_CIP, '?'), d.int_NUMBER, d.int_PAF_DETAIL) ORDER BY d.dt_CREATED SEPARATOR ' ; ') FROM t_order_detail d LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_ORDER_ID = '${id}'`);
       const nb = Number(q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${id}'`));
       const aReconcilier = (corps.match(/"ligne"\s*:\s*(\d+)/) || [])[1];
       ok(`${nom} : lignes de la commande (${nb}) + non reconnues = lignes du fichier (${lignes.length})`, nb <= lignes.length && nb >= 0, enBase + ' ; réponse ' + corps.slice(0, 200) + ' ' + aReconcilier);

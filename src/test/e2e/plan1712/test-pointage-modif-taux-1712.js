@@ -103,7 +103,10 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
         await vues.cliquer(p, P + ' #ptModifVente');
         await vues.choisirMotif(p, 'Erreur de saisie');
         await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('window[cls~=prestige-fenetre-vente]')[0]; const ct = testextjs.app.getController('VenteCtr');
-          return w && w.isVisible() && ct.current && ct.current.lgPREENREGISTREMENTID && Ext.ComponentQuery.query('doventemanager #btnCloture').some((x) => x.isVisible(true)); }, null, { timeout: 60000 });
+          return w && w.isVisible() && ct.current && ct.current.lgPREENREGISTREMENTID && Ext.ComponentQuery.query('doventemanager #btnCloture').some((x) => x.isVisible(true)); }, null, { timeout: 60000 })
+          .catch(async (e) => { const vu = await p.evaluate(() => ({ fenetres: Ext.ComponentQuery.query('window').filter((w) => w.isVisible()).map((w) => (w.title || w.xtype) + ' : ' + (w.getEl().dom.innerText || '').slice(0, 300)),
+            motif: !!document.querySelector('.prestige-motif-vente'), bouton: Ext.ComponentQuery.query('pointagebons #ptModifVente')[0].isDisabled() }));
+            throw new Error('écran de vente non ouvert : ' + JSON.stringify(vu)); });
         await p.waitForTimeout(1500);
         await vues.cliquer(p, 'doventemanager #contenu #btnModifierInfo');
         await p.waitForFunction(() => Ext.ComponentQuery.query('addaddclientwindow #intPOURCENTAGE').some((x) => x.isVisible(true))

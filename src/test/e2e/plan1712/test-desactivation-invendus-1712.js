@@ -161,13 +161,13 @@ function creer() {
       && q(`SELECT COUNT(*) FROM t_desactivation_invendus_produit WHERE lot_id = '${l1[0]}' AND nom LIKE '${MARQUE}%' AND cip LIKE '9${SUF}%'`) === '3');
     ok('A, B, E : fiche, liens grossiste et stock « disable » ; C, D, F inchangés', [0, 1, 4].every((i) => statut(i) === 'disable' && liens(i) === 'disable|disable')
       && [2, 3].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable') && statut(5) === 'disable', [0, 1, 2, 3, 4, 5].map((i) => statut(i) + '/' + liens(i)).join(' '));
-    ok('Journal : une trace « Désactivation » par produit désactivé (3)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Désactivation%${MARQUE}%'`) === '3');
+    ok('Journal : une trace « Désactivation » par produit désactivé (3)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'D_sactivation%${MARQUE}%'`) === '3');
     /* Q4 bis : date-heure, utilisateur et poste, en base et a l'ecran */
     const traceBase = (i, type) => q(`SELECT CONCAT_WS(' · ', DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), TRIM(CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)), COALESCE(NULLIF(l.remote_host, ''), l.remote_addr))`
       + ` FROM t_event_log l LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID WHERE l.dt_CREATED >= '${debut}' AND l.str_DESCRIPTION LIKE '${type}%${MARQUE} ${NOMS[i]}%' ORDER BY l.dt_CREATED DESC LIMIT 1`);
     const posteLot = q(`SELECT IFNULL(poste, '') FROM t_desactivation_invendus_lot WHERE id = '${l1[0]}'`);
     ok('Q4 bis : le lot garde son poste ; chaque désactivation au journal a date-heure, utilisateur et poste', posteLot !== ''
-      && [0, 1, 4].every((i) => traceBase(i, 'Désactivation').split(' · ').length === 3 && traceBase(i, 'Désactivation').split(' · ')[2] !== ''), posteLot + ' / ' + [0, 1, 4].map((i) => traceBase(i, 'Désactivation')).join(' / '));
+      && [0, 1, 4].every((i) => traceBase(i, 'D_sactivation').split(' · ').length === 3 && traceBase(i, 'D_sactivation').split(' · ')[2] !== ''), posteLot + ' / ' + [0, 1, 4].map((i) => traceBase(i, 'D_sactivation')).join(' / '));
     ok('Aucun mouvement de stock, quantités inchangées', mvts() === mvtDepart && q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE})`) === STOCKS.join(','));
 
     /* lot 2 : C passe a 0, nouvelle desactivation ; puis E est reactivee a la main entre-temps */
@@ -196,7 +196,7 @@ function creer() {
     await p.waitForTimeout(1000);
     const pd = await p.evaluate(() => { const g = Ext.ComponentQuery.query('familledisablemanager gridpanel')[0];
       return g.getStore().getRange().map((r) => r.get('strNAME') + '=' + r.get('desactivation')).sort(); });
-    const pdBase = [0, 1, 2, 4, 5].map((i) => MARQUE + ' ' + NOMS[i] + '=' + (i === 5 ? '' : traceBase(i, 'Désactivation'))).sort();
+    const pdBase = [0, 1, 2, 4, 5].map((i) => MARQUE + ' ' + NOMS[i] + '=' + (i === 5 ? '' : traceBase(i, 'D_sactivation'))).sort();
     ok('Produits désactivés : A, B, C, E, F ; « Désactivé le · par · poste » = journal, ligne par ligne (F : désactivée hors Prestige, vide)', JSON.stringify(pd) === JSON.stringify(pdBase), JSON.stringify(pd) + ' // ' + JSON.stringify(pdBase));
     await p.evaluate((nom) => { const g = Ext.ComponentQuery.query('familledisablemanager gridpanel')[0]; const i = g.getStore().findExact('strNAME', nom);
       const n = g.getView().getNode(i); n.querySelector('img[data-qtip="Activer le produit"], img.x-action-col-icon').setAttribute('data-e2e', 'activer-e'); }, MARQUE + ' E');
@@ -256,7 +256,7 @@ function creer() {
     ok('Bilan : statuts (fiches, stocks, liens) identiques au départ', statuts() === depart, statuts() + ' // ' + depart);
     ok('Bilan : exactement 2 lots, 3 + 1 lignes de lot, aucun mouvement de stock', lots().length === 2
       && q(`SELECT COUNT(*) FROM t_desactivation_invendus_produit WHERE famille_id IN (${LISTE})`) === '4' && mvts() === mvtDepart);
-    ok('Bilan : journal = 4 désactivations + 4 activations (A, B, C par les lots, E à l\'écran)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Désactivation%${MARQUE}%'`) === '4'
+    ok('Bilan : journal = 4 désactivations + 4 activations (A, B, C par les lots, E à l\'écran)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'D_sactivation%${MARQUE}%'`) === '4'
       && q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Activation%${MARQUE}%'`) === '4'
       && String(Number(journal0) + 8) === q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${MARQUE}%'`));
 
