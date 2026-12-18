@@ -121,7 +121,7 @@ public class PointageBLService {
     }
 
     /** Plan du 17/12, point 8 : motif LIKE « contient » du numero saisi (% _ et \ neutralises), ou null. */
-    static String motifNumero(String saisie) {
+    public static String motifNumero(String saisie) {
         String s = StringUtils.trimToNull(saisie);
         return s == null ? null : "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }

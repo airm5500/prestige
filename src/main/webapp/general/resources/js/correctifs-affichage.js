@@ -937,6 +937,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'reprisehistorique',
     // menu « Tâches en attente » (GESTION DES COMMANDES, plan du 14/12, point 9)
     'tachesinternes',
+    // menu « Prix de vente non reportés » (GESTION DES COMMANDES, plan du 17/12, point 9 ; V8.8.3, droit P_SM_PRIX_NON_REPORTES)
+    'prixnonreportes',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1135,6 +1137,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'reprisehistorique',
     // menu « Tâches en attente » (plan du 14/12, point 9)
     'tachesinternes',
+    // menu « Prix de vente non reportés » (plan du 17/12, point 9)
+    'prixnonreportes',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)

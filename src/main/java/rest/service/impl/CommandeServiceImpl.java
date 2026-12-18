@@ -105,7 +105,6 @@ import rest.service.TransactionService;
 import util.Constant;
 import util.DateCommonUtils;
 import util.DateConverter;
-import util.FunctionUtils;
 import util.NotificationUtils;
 import util.NumberUtils;
 import rest.service.utils.ReportExcelExportService;
@@ -393,11 +392,6 @@ public class CommandeServiceImpl implements CommandeService {
                             "Certaines dates de péremptions ne sont pas renseignées");
                 }
 
-                int diff = Math.abs(bn.getIntPRIXVENTE() - oFamille.getIntPRICE());
-
-                boolean isTableau = StringUtils.isNotEmpty(oFamille.getIntT())
-                        || (diff == FunctionUtils.VALEUR_TABLEAU);
-
                 /* demande du 28/10 (point 22) : quantite reellement entree et stock qui en resulte */
                 int quantiteEntree;
                 int stockApres;
@@ -513,8 +507,15 @@ public class CommandeServiceImpl implements CommandeService {
                 if (familleGrossiste != null) {
                     familleGrossiste.setIntPAF(bn.getIntPAF());
                 }
-                if (bn.getPrixUni() != null
-                        || (!isTableau && bn.getIntPRIXVENTE().compareTo(oFamille.getIntPRICE()) > 0)) {
+                /* plan du 17/12, point 9 : meme regle de report, et trace des prix du BL differents non reportes */
+                boolean marqueTableau = StringUtils.isNotEmpty(oFamille.getIntT());
+                String motifNonReporte = PrixVenteNonReporte.motif(bn.getPrixUni() != null, marqueTableau,
+                        bn.getIntPRIXVENTE(), oFamille.getIntPRICE());
+                if (motifNonReporte != null) {
+                    tracerPrixNonReporte(bonLivraison, grossiste, oFamille, bn, motifNonReporte, user);
+                }
+                if (PrixVenteNonReporte.reporte(bn.getPrixUni() != null, marqueTableau, bn.getIntPRIXVENTE(),
+                        oFamille.getIntPRICE())) {
 
                     oFamille.setIntPRICE(bn.getIntPRIXVENTE());
                     if (familleGrossiste != null) {
@@ -1029,6 +1030,28 @@ public class CommandeServiceImpl implements CommandeService {
 
         }
         return etiquette;
+    }
+
+    /**
+     * Plan du 17/12, point 9 : ligne de BL dont le prix de vente differe de la fiche sans y etre reporte (motif
+     * PrixVenteNonReporte). Lue par le menu « Prix de vente non reportés ».
+     */
+    private void tracerPrixNonReporte(TBonLivraison bon, TGrossiste grossiste, TFamille famille,
+            TBonLivraisonDetail ligne, String motif, TUser user) {
+        getEm().createNativeQuery("INSERT INTO t_prix_vente_non_reporte (id, dt_entree, bon_livraison_id, ref_bl,"
+                + " grossiste_id, grossiste, famille_id, cip, nom, prix_bl, prix_fiche, motif, user_id, emplacement_id)"
+                + " VALUES (?1, NOW(), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")
+                .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, bon.getLgBONLIVRAISONID())
+                .setParameter(3, bon.getStrREFLIVRAISON())
+                .setParameter(4, grossiste == null ? null : grossiste.getLgGROSSISTEID())
+                .setParameter(5, grossiste == null ? null : StringUtils.left(grossiste.getStrLIBELLE(), 100))
+                .setParameter(6, famille.getLgFAMILLEID()).setParameter(7, famille.getIntCIP())
+                .setParameter(8, StringUtils.left(famille.getStrNAME(), 200)).setParameter(9, ligne.getIntPRIXVENTE())
+                .setParameter(10, famille.getIntPRICE()).setParameter(11, motif)
+                .setParameter(12, user == null ? null : user.getLgUSERID())
+                .setParameter(13, user == null || user.getLgEMPLACEMENTID() == null ? null
+                        : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .executeUpdate();
     }
 
     private void addWarehouse(TBonLivraisonDetail bn, TUser user, TFamille oTFamille, Integer intNUMBER,
