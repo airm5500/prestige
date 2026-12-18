@@ -1761,12 +1761,17 @@ public class FicheArticleServiceImpl implements FicheArticleService {
 
     /**
      * Demande 84 : zone geographique demandee, null si aucune ne porte exactement cet identifiant (ALL compris).
-     * MariaDB ignore les espaces finaux en comparaison (« 1 » et « 1␣ » se valent) : l'identifiant retrouve doit etre
-     * celui envoye, a l'octet pres.
+     * MariaDB ignore les espaces finaux et la casse en comparaison (« 1 » et « 1␣ » se valent), et l'entite rendue par
+     * em.find porte alors l'identifiant demande (constate sous Payara le 18/12) : l'existence est donc verifiee par une
+     * comparaison binaire, a l'octet pres.
      */
     private TZoneGeographique zoneLiteInfo(UpdateProduit updateProduit) {
-        TZoneGeographique z = em.find(TZoneGeographique.class, updateProduit.getRayonId());
-        return z != null && updateProduit.getRayonId().equals(z.getLgZONEGEOID()) ? z : null;
+        String id = updateProduit.getRayonId();
+        java.util.List<?> exact = em
+                .createNativeQuery("SELECT z.lg_ZONE_GEO_ID FROM t_zone_geographique z WHERE z.lg_ZONE_GEO_ID = ?1"
+                        + " AND BINARY z.lg_ZONE_GEO_ID = BINARY ?2")
+                .setParameter(1, id).setParameter(2, id).getResultList();
+        return exact.isEmpty() ? null : em.find(TZoneGeographique.class, id);
     }
 
     @Override

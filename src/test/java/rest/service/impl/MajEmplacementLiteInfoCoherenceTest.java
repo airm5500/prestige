@@ -245,12 +245,23 @@ public class MajEmplacementLiteInfoCoherenceTest {
                         }
                         if (args[0] == TZoneGeographique.class) {
                             /* comme MariaDB (PAD SPACE) : les espaces finaux sont ignores en comparaison */
-                            String cle = ((String) args[1]).replaceAll(" +$", "");
-                            return zones.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(cle))
-                                    .map(Map.Entry::getValue).findFirst().orElse(null);
+                            /*
+                             * comme MariaDB (PAD SPACE, collation _ci) : espaces finaux et casse ignores ; et comme
+                             * EclipseLink sous Payara : l'entite rendue porte l'identifiant demande
+                             */
+                            String demande = (String) args[1];
+                            String cle = demande.replaceAll(" +$", "");
+                            return zones.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(cle)).map(e -> {
+                                TZoneGeographique z = new TZoneGeographique(demande);
+                                z.setStrLIBELLEE(e.getValue().getStrLIBELLEE());
+                                return z;
+                            }).findFirst().orElse(null);
                         }
                         throw new UnsupportedOperationException("find " + args[0]);
                     case "createNativeQuery":
+                        if (((String) args[0]).contains("t_zone_geographique")) {
+                            return requeteZoneExacte(zones);
+                        }
                         return requeteConflit((String) args[0], produits);
                     case "merge":
                         merges.add(((TFamille) args[0]).getLgFAMILLEID());
@@ -291,6 +302,27 @@ public class MajEmplacementLiteInfoCoherenceTest {
                                 .filter(f -> code.equalsIgnoreCase(
                                         vide(reserve ? f.getStrCODEGEOARTICLERESERVE() : f.getStrCODEGEOARTICLE())))
                                 .forEach(f -> l.add(new Object[] { f.getIntCIP(), f.getStrNAME() }));
+                        return l;
+                    default:
+                        throw new UnsupportedOperationException(m.getName());
+                    }
+                });
+    }
+
+    /** Existence binaire d'une zone (identifiant a l'octet pres). */
+    private static javax.persistence.Query requeteZoneExacte(Map<String, TZoneGeographique> zones) {
+        Object[] parametres = new Object[3];
+        return (javax.persistence.Query) Proxy.newProxyInstance(javax.persistence.Query.class.getClassLoader(),
+                new Class<?>[] { javax.persistence.Query.class }, (o, m, args) -> {
+                    switch (m.getName()) {
+                    case "setParameter":
+                        parametres[(Integer) args[0]] = args[1];
+                        return o;
+                    case "getResultList":
+                        List<Object> l = new ArrayList<>();
+                        if (zones.containsKey(String.valueOf(parametres[2]))) {
+                            l.add(parametres[2]);
+                        }
                         return l;
                     default:
                         throw new UnsupportedOperationException(m.getName());
