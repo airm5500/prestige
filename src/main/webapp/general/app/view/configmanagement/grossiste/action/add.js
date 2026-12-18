@@ -516,6 +516,34 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                                 },
                                 {xtype: 'component', flex: 1}
                             ]
+                        },
+                        {
+                            /* plan du 17/12, point 7 : la ligne de frais d'expedition de la facture (UBIPHARM : 9905512)
+                             * n'est plus un produit a reconcilier ; son montant va dans le HT du bon */
+                            xtype: 'container',
+                            layout: 'hbox',
+                            margin: '0 0 5 0',
+                            items: [
+                                {
+                                    xtype: 'checkboxfield', id: 'bool_FRAIS_EXPEDITION', boxLabel: 'Ajout frais d\'expédition',
+                                    flex: 1, inputValue: '1', uncheckedValue: '0', disabled: Omode !== 'update',
+                                    listeners: {
+                                        afterrender: function (c) {
+                                            Ext.create('Ext.tip.ToolTip', {target: c.getEl(), dismissDelay: 15000,
+                                                html: 'Coché : à l\'import d\'une facture de ce grossiste, la ligne dont le code est indiqué à côté '
+                                                        + '(frais d\'expédition) n\'est ni un produit ni une ligne à réconcilier : son montant est ajouté '
+                                                        + 'au montant HT du bon. Le prix d\'achat des produits ne change pas.'});
+                                        }
+                                    }
+                                },
+                                {
+                                    xtype: 'textfield', id: 'str_CODE_FRAIS_EXPEDITION', fieldLabel: 'Code de la ligne de frais',
+                                    labelWidth: 160, flex: 1.4, margin: '0 0 0 15', maxLength: 20, enforceMaxLength: true,
+                                    value: '9905512', emptyText: '9905512', disabled: Omode !== 'update',
+                                    regex: /^[A-Za-z0-9]{0,20}$/, regexText: 'Lettres et chiffres seulement'
+                                },
+                                {xtype: 'component', flex: 1}
+                            ]
                         }
                     ]
                 }]
@@ -586,6 +614,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
             Ext.getCmp('str_PHARMAML_VERSION_CMDE').setValue(this.getOdatasource().str_PHARMAML_VERSION_CMDE || '1.0.0.0');
             Ext.getCmp('str_PHARMAML_CONTROLE').setValue(this.getOdatasource().str_PHARMAML_CONTROLE || '');
             Ext.getCmp('int_PHARMAML_DISPO').setValue(this.getOdatasource().int_PHARMAML_DISPO !== false);
+            Ext.getCmp('bool_FRAIS_EXPEDITION').setValue(this.getOdatasource().bool_FRAIS_EXPEDITION === true);
+            Ext.getCmp('str_CODE_FRAIS_EXPEDITION').setValue(this.getOdatasource().str_CODE_FRAIS_EXPEDITION || '9905512');
             var champCle = Ext.getCmp('str_CLE_RECEPTEUR');
             champCle.emptyText = this.getOdatasource().cle_definie ? 'Clé enregistrée (vide = inchangée)' : 'Aucune clé';
             champCle.applyEmptyText();
@@ -714,6 +744,18 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                                     var o = Ext.JSON.decode(r.responseText, true) || {};
                                     if (o.success === false && o.msg) {
                                         Ext.MessageBox.alert('PharmaML', o.msg);
+                                    }
+                                }
+                            });
+                            /* plan du 17/12, point 7 : frais d'expedition, enregistres a part */
+                            Ext.Ajax.request({
+                                url: url_services_rest_grossiste + 'frais-expedition', method: 'POST',
+                                params: {lg_GROSSISTE_ID: ref, actif: Ext.getCmp('bool_FRAIS_EXPEDITION').getValue() ? '1' : '0',
+                                    code: Ext.String.trim(Ext.getCmp('str_CODE_FRAIS_EXPEDITION').getValue() || '')},
+                                success: function (r) {
+                                    var o = Ext.JSON.decode(r.responseText, true) || {};
+                                    if (o.success === false && o.msg && window.PrestigeToast) {
+                                        PrestigeToast.afficher(o.msg, {niveau: 'erreur'});
                                     }
                                 }
                             });

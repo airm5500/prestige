@@ -84,11 +84,37 @@ public class MotifVenteRessource {
         }
         /* auteur d'origine lu AVANT l'annulation (elle remplace l'utilisateur de la vente par l'annulateur) */
         JSONObject origine = motifVenteService.origine(id);
+        if (p.optBoolean("avecLiee", false)) {
+            /* plan du 17/12, point 10 : la vente et sa vente liee, tout ou rien ; le motif vaut pour les deux */
+            JSONObject liee = salesService.venteLieeAAnnuler(id);
+            JSONObject origineLiee = liee.optBoolean("proposer")
+                    ? motifVenteService.origine(liee.getString("venteLieeId")) : null;
+            JSONObject res = salesService.annulerVenteEtLiee(tu, id);
+            if (res.optBoolean("success")) {
+                if (origine != null) {
+                    motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
+                }
+                if (origineLiee != null) {
+                    motifVenteService.enregistrerAnnulation(origineLiee, motifId, commentaire, tu);
+                }
+            }
+            return json(res);
+        }
         JSONObject res = salesService.annulerVente(tu, id);
         if (res.optBoolean("success") && origine != null) {
             motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
         }
         return json(res);
+    }
+
+    /** Plan du 17/12, point 10 : le menu d'annulation propose-t-il d'annuler aussi la vente liee ? */
+    @GET
+    @Path("annulation/{id}/vente-liee")
+    public Response venteLiee(@PathParam("id") String id) {
+        if (utilisateur() == null) {
+            return refus(Constant.DECONNECTED_MESSAGE);
+        }
+        return json(salesService.venteLieeAAnnuler(id));
     }
 
     /** Droit dedie de l'annulation a la date de la vente (demande du 16/12). */

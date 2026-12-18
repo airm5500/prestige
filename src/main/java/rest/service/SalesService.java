@@ -23,6 +23,21 @@ public interface SalesService {
 
     JSONObject annulerVente(TUser ooTUser, String id);
 
+    /** Plan du 17/12, point 10 : parametre KEY_ANNULER_VENTE_LIEE a 1. */
+    default boolean annulationVenteLieeActive() {
+        return false;
+    }
+
+    /** Plan du 17/12, point 10 : {proposer, venteLieeId, venteLieeRef} pour le menu d'annulation. */
+    default JSONObject venteLieeAAnnuler(String id) {
+        return new JSONObject().put("success", true).put("proposer", false);
+    }
+
+    /** Plan du 17/12, point 10 : annule la vente et sa vente liee, tout ou rien. */
+    default JSONObject annulerVenteEtLiee(TUser ooTUser, String id) {
+        return new JSONObject().put("success", false).put("msg", "Non disponible");
+    }
+
     /** Annulation d'une vente d'un jour passe, datee du jour de la vente (demande du 16/12). */
     default JSONObject annulerVenteDatee(TUser ooTUser, String id, String motif) {
         return new JSONObject().put("success", false).put("msg", "Annulation à la date de la vente indisponible.");

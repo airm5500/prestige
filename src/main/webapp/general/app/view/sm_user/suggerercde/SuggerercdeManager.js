@@ -289,7 +289,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     // seul cadre a recevoir la place restante ; minHeight garde les 370 px
                     // d'origine si l'ecran venait a etre affiche en hauteur automatique
                     flex: 1,
-                    minHeight: 370,
+                    /* plan du 17/12 : a 1280 x 600 les 370 px poussaient la barre du bas 113 px sous l'ecran (boutons
+                       inaccessibles) ; le minimum suit la hauteur de la fenetre, 370 des 750 px (rien ne change au-dessus) */
+                    minHeight: Math.max(200, Math.min(370, (window.innerHeight || 768) - 380)),
                     collapsible: true, defaultType: 'textfield', layout: 'fit',
                     items: [{
                             xtype: 'gridpanel',
@@ -512,13 +514,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 {header: Me_Window.moisCourt(1), tooltip: AppController.getMonthToDisplay(1, currentMonth), dataIndex: 'int_VALUE1', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 {header: Me_Window.moisCourt(2), tooltip: AppController.getMonthToDisplay(2, currentMonth), dataIndex: 'int_VALUE2', align: 'right', format: '0,000.', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 {header: Me_Window.moisCourt(3), tooltip: AppController.getMonthToDisplay(3, currentMonth), dataIndex: 'int_VALUE3', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
-                                {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{icon: 'resources/images/icons/fam/cog.png', tooltip: 'Qté détail', scope: this, handler: this.onQtyDetail, getClass: function (value, metadata, record) {
-                                                if (record.get('bool_DECONDITIONNE_EXIST') === 1) {
-                                                    return '';
-                                                } else {
-                                                    return 'x-hide-display';
-                                                }
-                                            }}]},
+                                /* plan du 17/12, point 2 : le stock detail s'affiche dans une bulle au survol de l'icone « i » (plus de fenetre) */
+                                {itemId: 'colStockDetail', width: 30, sortable: false, menuDisabled: true, align: 'center', dataIndex: 'int_STOCK_DETAIL',
+                                    tooltip: 'Stock détail (boîtes ouvertes) : passer la souris sur le « i »',
+                                    renderer: function (v, meta, record) {
+                                        return Me_Window.iconeStockDetail(record);
+                                    }},
                                 /* retours du 10/10 : meme icone, ouvre la fenetre de prevision du produit (detail habituel sans le droit) */
                                 {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{icon: 'resources/images/icons/fam/application_view_list.png', tooltip: 'Prévision du produit : ventes, calcul de la quantité à commander', scope: this, handler: this.onPrevisionClick}]},
                                 {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{/*icon: 'resources/images/icons/fam/delete.png',*/ tooltip: 'Supprimer', scope: this/*, handler: this.onRemoveClick*/}]}
@@ -549,7 +550,16 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.comboFiltre('filtreDispo', function (v) {
                                     testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.filtrer(
                                             Ext.getCmp('gridpanelSuggestionID').getStore(), Me_Window.etatDispo || {}, v);
-                                })
+                                }),
+                                /* plan du 17/12, point 11 : retire les produits deja presents dans une autre suggestion (fond
+                                 * vert). Dans la pagination de la liste, pas dans la barre du bas : il y aurait pousse
+                                 * « Commander par PharmaML » hors d'un ecran de 1366 px */
+                                {xtype: 'tbseparator'},
+                                {xtype: 'button', text: 'Déjà en suggestion', id: 'btn_deja_en_suggestion', cls: 'btn-primary',
+                                    tooltip: 'Retirer de cette suggestion les produits déjà présents dans une autre suggestion (commandées comprises) ; ils restent dans « Produits retirés »',
+                                    handler: function (b) {
+                                        Me_Window.onDejaEnSuggestion(b);
+                                    }}
                             ],
                             listeners: {
                                 beforechange: function (page, currentPage) {
@@ -1014,6 +1024,63 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         }).show();
     },
 
+    /* Plan du 17/12, point 11 : premier clic = compte (le bouton devient « Retirer N produit(s) ? ») ; second clic =
+       retrait, refuse cote serveur si le nombre a change entre-temps ou si la suggestion est commandee. */
+    onDejaEnSuggestion: function (btn) {
+        var grid = Ext.getCmp('gridpanelSuggestionID');
+        if (btn.prestigeConfirmation) {
+            PrestigeConfirmation.bouton(btn, null, Me_Window.actionDejaEnSuggestion || Ext.emptyFn);
+            return;
+        }
+        if (btn.enCours) {
+            return;
+        }
+        btn.enCours = true;
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/deja-en-suggestion',
+            callback: function () {
+                btn.enCours = false;
+            },
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!r.success) {
+                    PrestigeToast.afficher(r.msg || 'Lecture impossible', {niveau: 'erreur'});
+                    return;
+                }
+                if (!r.nombre) {
+                    PrestigeToast.afficher('Aucun produit de cette suggestion n\'est dans une autre suggestion.', {niveau: 'info'});
+                    return;
+                }
+                var n = r.nombre;
+                Me_Window.actionDejaEnSuggestion = function () {
+                    Ext.Ajax.request({
+                        method: 'POST',
+                        url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/retirer-deja-en-suggestion?attendu=' + n,
+                        jsonData: {},
+                        success: function (rep) {
+                            var o = Ext.JSON.decode(rep.responseText, true) || {};
+                            if (o.success) {
+                                PrestigeToast.afficher(o.retirees + (o.retirees > 1 ? ' produits retirés' : ' produit retiré')
+                                        + ' (voir « Produits retirés »).', {niveau: 'ok'});
+                                grid.getStore().reload();
+                            } else {
+                                PrestigeToast.afficher(o.msg || 'Retrait impossible', {niveau: 'erreur'});
+                            }
+                        },
+                        failure: function (rep) {
+                            PrestigeToast.afficher('Retrait impossible (' + rep.status + ')', {niveau: 'erreur'});
+                        }
+                    });
+                };
+                PrestigeConfirmation.bouton(btn, 'Retirer ' + n + (n > 1 ? ' produits ?' : ' produit ?'), Me_Window.actionDejaEnSuggestion);
+            },
+            failure: function (response) {
+                PrestigeToast.afficher('Lecture impossible (' + response.status + ')', {niveau: 'erreur'});
+            }
+        });
+    },
+
     /* Plan d'octobre 1.4 : produits supprimes de la suggestion, recuperables. */
     onProduitsRetires: function () {
         var grid = Ext.getCmp('gridpanelSuggestionID');
@@ -1042,12 +1109,25 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
     /* Export CSV de la suggestion ouverte : le fichier (CIP;QTE) que l'officine envoie au
      * grossiste. Le telechargement part du clic lui-meme, sans passer par un retour de
      * requete : rien a debloquer cote navigateur. */
-    onbtnexportcsv: function () {
+    onbtnexportcsv: function (btn) {
         if (!orderIdRef) {
             Ext.MessageBox.alert('Message', "Aucune suggestion ouverte : rien à exporter.");
             return;
         }
-        window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(orderIdRef);
+        var id = orderIdRef;
+        /* plan du 17/12, point 12 : exporter = suggestion « Commandée · CSV » (comme a la fin de la saisie), pour toutes
+           les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
+        PrestigeConfirmation.bouton(btn, 'Exporter : passe Commandée ?', function () {
+            btn.setDisabled(true);
+            Ext.Ajax.request({
+                method: 'POST',
+                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+                callback: function () {
+                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+                    Me_Window.onbtncancel();
+                }
+            });
+        });
     },
 
     setTitleFrame: function (str_data) {
@@ -1353,6 +1433,36 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 bar.setText('Infos produit indisponibles.');
             }
         });
+    },
+
+    /** Plan du 17/12, point 2 : contenu de la bulle du stock detail (un detail par ligne, puis le total). */
+    texteStockDetail: function (rec) {
+        var e = Ext.String.htmlEncode, details = rec.get('detailStock') || [], nb = function (v) {
+            return String(Math.round(Number(v) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+        };
+        var lignes = Ext.Array.map(details, function (d) {
+            return '<tr><td>' + e(d.nom || '') + '</td><td class="v">' + nb(d.stock) + '</td></tr>';
+        });
+        if (details.length > 1) {
+            lignes.push('<tr><td>Total</td><td class="v">' + nb(rec.get('int_STOCK_DETAIL')) + '</td></tr>');
+        }
+        return '<b>Stock détail</b><table class="sugg-bl-table">' + lignes.join('') + '</table>';
+    },
+
+    /** Icone « i » de la colonne stock detail, seulement pour un produit qui a un article detail actif. */
+    iconeStockDetail: function (rec) {
+        if (rec.get('bool_DECONDITIONNE_EXIST') !== 1 || !(rec.get('detailStock') || []).length) {
+            return '';
+        }
+        if (!Ext.get('sugg-bl-info-style')) {
+            Ext.util.CSS.createStyleSheet('.sugg-bl-info{display:inline-block;width:15px;height:15px;margin-left:3px;'
+                    + 'border-radius:50%;background:#1E5FA8;color:#fff;font:bold 11px/15px Georgia,serif;text-align:center;'
+                    + 'cursor:pointer;vertical-align:1px;font-style:italic}.sugg-bl-info:hover{background:#c26500}'
+                    + '.sugg-bl-table td{padding:1px 10px 1px 0;white-space:nowrap}.sugg-bl-table td.v{font-weight:bold}',
+                    'sugg-bl-info-style');
+        }
+        return '<span class="sugg-bl-info sugg-stock-detail" role="img" aria-label="Stock détail" data-qtip="'
+                + Ext.String.htmlEncode(Me_Window.texteStockDetail(rec)) + '">i</span>';
     },
 
     onQtyDetail: function (grid, rowIndex) {

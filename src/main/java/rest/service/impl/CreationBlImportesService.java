@@ -80,8 +80,9 @@ public class CreationBlImportesService {
             boolean aReconcilier = aReconcilier(c.getString("orderId"), em);
             Long ht = c.isNull("ht") ? null : c.getLong("ht");
             Long tva = c.isNull("tva") ? null : c.getLong("tva");
+            /* plan du 17/12, point 7 : le HT de la facture comprend les frais d'expedition, la commande non */
             String etat = BlImportes.etat(c.getInt("lignes"), aReconcilier, ht, tva, c.getBoolean("dejaSaisi"),
-                    c.getLong("montantCommande"));
+                    fileupload.FraisExpedition.montantAttendu(c.getLong("montantCommande"), c.getLong("frais")));
             Map<String, LocalDate> sesDates = dpci.contains(c.getString("grossisteId")) ? dates : Map.of();
             LocalDate date = BlImportes.dateProposee(sesDates, c.getString("numero"), aujourdhui);
             boolean extranet = date.equals(sesDates.get(BlSaisis.normal(c.getString("numero"))));
@@ -208,7 +209,7 @@ public class CreationBlImportesService {
                 + " o.int_MHT_BL_IMPORT, o.int_TVA_BL_IMPORT, g.lg_GROSSISTE_ID, g.str_LIBELLE,"
                 + " (SELECT COUNT(*) FROM t_order_detail d WHERE d.lg_ORDER_ID = o.lg_ORDER_ID),"
                 + " (SELECT IFNULL(SUM(d.int_PRICE), 0) FROM t_order_detail d WHERE d.lg_ORDER_ID = o.lg_ORDER_ID),"
-                + " DATE_FORMAT(o.dt_CREATED, '%d/%m/%Y')"
+                + " DATE_FORMAT(o.dt_CREATED, '%d/%m/%Y'), IFNULL(o.int_FRAIS_EXPEDITION_IMPORT, 0)"
                 + " FROM t_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
                 + " WHERE o.str_REF_BL_IMPORT IS NOT NULL AND o.str_REF_BL_IMPORT <> '' AND o.str_STATUT NOT IN (?1, ?2)"
                 + " AND NOT EXISTS (SELECT 1 FROM t_bon_livraison b WHERE b.lg_ORDER_ID = o.lg_ORDER_ID AND b.str_STATUT <> ?2)"
@@ -226,6 +227,7 @@ public class CreationBlImportesService {
                     .put("tva", o[4] == null ? JSONObject.NULL : ((Number) o[4]).longValue()).put("grossisteId", o[5])
                     .put("grossiste", o[6]).put("lignes", ((Number) o[7]).intValue())
                     .put("montantCommande", ((Number) o[8]).longValue()).put("dateCommande", o[9])
+                    .put("frais", ((Number) o[10]).longValue())
                     .put("dejaSaisi",
                             saisis.getOrDefault(o[5] + "|" + NumeroBlImport.cle((String) o[2]), List.of()).stream()
                                     .anyMatch(b -> fileupload.RegleNumeroBl.memeNumero(b, (String) o[2])))

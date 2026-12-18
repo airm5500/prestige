@@ -521,28 +521,7 @@ public class SalesServiceImpl implements SalesService {
             return json;
 
         }
-        String refus = refusAnnulation(preenregistrement);
-        if (refus == null && findByParent(preenregistrement.getLgPREENREGISTREMENTID()) != null) {
-            // audit VC-04 (reproduit le 25/10) : annulee pendant sa modification, la vente l'etait encore a la cloture
-            refus = "Cette vente est en cours de modification : terminez ou abandonnez la modification avant de l'annuler.";
-        }
-        if (refus == null && differeDejaRegle(preenregistrement)) {
-            // demande du 28/10 (point 18)
-            refus = MSG_DIFFERE_REGLE_ANNULATION;
-        }
-        if (refus == null) {
-            // audit D2 (reproduit le 25/10) : une vente differee deja reglee s'annulait, les reglements restaient en
-            // caisse sans contrepartie pour le client
-            int regle = montantRegleDiffere(preenregistrement);
-            if (regle > 0) {
-                refus = "Cette vente a déjà été réglée en partie (" + regle
-                        + " F) : remboursez le client ou faites-lui un avoir avant de l'annuler.";
-            }
-        }
-        if (refus == null) {
-            // ticket monnaie (lot 3, R5) : un ticket deja utilise ou rembourse bloque l'annulation
-            refus = ticketMonnaieService.refusAnnulation(preenregistrement.getLgPREENREGISTREMENTID());
-        }
+        String refus = refusAnnulationHabituelle(preenregistrement);
         LocalDateTime effet = null;
         if (refus == null && datee) {
             Date fin = preenregistrement.getDtUPDATED() != null ? preenregistrement.getDtUPDATED()
@@ -573,6 +552,11 @@ public class SalesServiceImpl implements SalesService {
             tracerAnnulationDatee(preenregistrement, resultat.optString("ref", null), ooTUser, effet, motifDatee);
             resultat.put("dateEffet", effet.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")));
         }
+        return suitesAnnulation(ooTUser, preenregistrement, resultat);
+    }
+
+    /** Apres une annulation reussie : kits, ticket monnaie cree (contre-passe) et tickets utilises (recredites). */
+    private JSONObject suitesAnnulation(TUser ooTUser, TPreenregistrement preenregistrement, JSONObject resultat) {
         if (resultat.optBoolean("success", false)) {
             // vente par kit : les kits vendus passent a ANNULE (qui, quand, vente d'annulation)
             kitTraceService.annulerKits(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser,
@@ -584,6 +568,126 @@ public class SalesServiceImpl implements SalesService {
         }
         return resultat;
 
+    }
+
+    /**
+     * Controles de l'annulation habituelle, avant toute ecriture (null si admise) : etat de la vente, modification en
+     * cours, differe regle, ticket monnaie. Plan du 17/12, point 10 : aussi appliques a la vente liee avant d'annuler
+     * les deux.
+     */
+    private String refusAnnulationHabituelle(TPreenregistrement preenregistrement) {
+        String refus = refusAnnulation(preenregistrement);
+        if (refus == null && findByParent(preenregistrement.getLgPREENREGISTREMENTID()) != null) {
+            // audit VC-04 (reproduit le 25/10) : annulee pendant sa modification, la vente l'etait encore a la cloture
+            refus = "Cette vente est en cours de modification : terminez ou abandonnez la modification avant de l'annuler.";
+        }
+        if (refus == null && differeDejaRegle(preenregistrement)) {
+            // demande du 28/10 (point 18)
+            refus = MSG_DIFFERE_REGLE_ANNULATION;
+        }
+        if (refus == null) {
+            // audit D2 (reproduit le 25/10) : une vente differee deja reglee s'annulait, les reglements restaient en
+            // caisse sans contrepartie pour le client
+            int regle = montantRegleDiffere(preenregistrement);
+            if (regle > 0) {
+                refus = "Cette vente a déjà été réglée en partie (" + regle
+                        + " F) : remboursez le client ou faites-lui un avoir avant de l'annuler.";
+            }
+        }
+        if (refus == null) {
+            // ticket monnaie (lot 3, R5) : un ticket deja utilise ou rembourse bloque l'annulation
+            refus = ticketMonnaieService.refusAnnulation(preenregistrement.getLgPREENREGISTREMENTID());
+        }
+        return refus;
+    }
+
+    /** Plan du 17/12, point 10 : 1 = l'annulation propose d'annuler aussi la vente liee ; 0 (defaut) = comme avant. */
+    static final String CLE_ANNULER_VENTE_LIEE = "KEY_ANNULER_VENTE_LIEE";
+
+    @Override
+    public boolean annulationVenteLieeActive() {
+        return findParamettre(CLE_ANNULER_VENTE_LIEE).map(p -> "1".equals(StringUtils.trim(p.getStrVALUE())))
+                .orElse(false);
+    }
+
+    /** Vente de la meme operation, liee dans les deux sens (vente assurance et vente comptant), ou null. */
+    private TPreenregistrement venteLieeReciproque(TPreenregistrement v) {
+        if (v == null || StringUtils.isBlank(v.getLgVENTELIEEID())) {
+            return null;
+        }
+        TPreenregistrement l = getEm().find(TPreenregistrement.class, v.getLgVENTELIEEID());
+        return l != null && v.getLgPREENREGISTREMENTID().equals(l.getLgVENTELIEEID()) ? l : null;
+    }
+
+    @Override
+    public JSONObject venteLieeAAnnuler(String id) {
+        JSONObject r = new JSONObject().put("success", true).put("proposer", false);
+        if (!annulationVenteLieeActive()) {
+            return r;
+        }
+        TPreenregistrement v = getEm().find(TPreenregistrement.class, id);
+        TPreenregistrement l = venteLieeReciproque(v);
+        if (l == null || Boolean.TRUE.equals(l.getBISCANCEL())) {
+            return r;
+        }
+        return r.put("proposer", true).put("venteLieeId", l.getLgPREENREGISTREMENTID()).put("venteLieeRef",
+                l.getStrREF());
+    }
+
+    /**
+     * Plan du 17/12, point 10 (reponse Q11) : annule la vente et sa vente liee, tout ou rien. Les controles des deux
+     * ventes sont faits avant toute ecriture ; si l'annulation de la seconde echoue malgre tout, la transaction entiere
+     * est annulee (la premiere aussi).
+     */
+    @Override
+    public JSONObject annulerVenteEtLiee(TUser ooTUser, String id) {
+        if (!annulationVenteLieeActive()) {
+            return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                    "L'annulation de la vente liée n'est pas activée (paramètre KEY_ANNULER_VENTE_LIEE).");
+        }
+        TPreenregistrement v0 = getEm().find(TPreenregistrement.class, id);
+        TPreenregistrement l0 = venteLieeReciproque(v0);
+        if (v0 == null || l0 == null) {
+            return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                    v0 == null ? "L'opération a échoué" : "Cette vente n'a pas de vente liée.");
+        }
+        /*
+         * verrous pris dans un ordre fixe : deux annulations croisees (depuis l'une et depuis l'autre) ne s'attendent
+         * pas mutuellement
+         */
+        String a = v0.getLgPREENREGISTREMENTID(), b = l0.getLgPREENREGISTREMENTID();
+        for (String x : a.compareTo(b) < 0 ? new String[] { a, b } : new String[] { b, a }) {
+            getEm().find(TPreenregistrement.class, x, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        }
+        getEm().refresh(v0);
+        getEm().refresh(l0);
+        String refus = refusAnnulationHabituelle(v0);
+        if (refus != null) {
+            return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                    refus + " Aucune des deux ventes n'a été annulée.");
+        }
+        String refusLiee = refusAnnulationHabituelle(l0);
+        if (refusLiee != null) {
+            return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                    "La vente liée n° " + l0.getStrREF() + " ne peut pas être annulée : " + refusLiee
+                            + " Aucune des deux ventes n'a été annulée.");
+        }
+        JSONObject premiere = suitesAnnulation(ooTUser, v0, annulerVente(ooTUser, v0, null));
+        if (!premiere.optBoolean("success", false)) {
+            sessionContext.setRollbackOnly();
+            return premiere.put("msg",
+                    premiere.optString("msg", "L'opération a échoué") + " Aucune des deux ventes n'a été annulée.");
+        }
+        JSONObject seconde = suitesAnnulation(ooTUser, l0, annulerVente(ooTUser, l0, null));
+        if (!seconde.optBoolean("success", false)) {
+            sessionContext.setRollbackOnly();
+            return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                    "La vente liée n° " + l0.getStrREF() + " n'a pas pu être annulée : "
+                            + seconde.optString("msg", "erreur") + " Aucune des deux ventes n'a été annulée.");
+        }
+        return premiere.put("venteLieeId", b).put("venteLieeRef", l0.getStrREF())
+                .put("refLiee", seconde.optString("ref", null))
+                .put("typeLiee", l0.getLgTYPEVENTEID() == null ? null : l0.getLgTYPEVENTEID().getLgTYPEVENTEID());
     }
 
     static final String MSG_DIFFERE_REGLE_ANNULATION = "Ce différé a déjà reçu un règlement (partiel ou total) :"
@@ -6500,11 +6604,42 @@ public class SalesServiceImpl implements SalesService {
         return l.isEmpty() ? null : l.get(0);
     }
 
+    /**
+     * Plan du 17/12, point 6 : apres « Modifier info » du client pendant une modification de vente, seul le taux du
+     * tiers payant principal suivait la fiche ; les complementaires gardaient l'ancien taux (30 / 70 corrige en 20 / 80
+     * donnait 20 / 70, part client 10 %). Chaque autre ligne de la vente reprend le lien actif du client pour la meme
+     * assurance et son taux, comme le principal.
+     */
+    private void alignerComplementaires(String venteId, String clientId,
+            TPreenregistrementCompteClientTiersPayent principal) {
+        for (TPreenregistrementCompteClientTiersPayent l : getTPreenregistrementCompteClientTiersPayent(venteId)) {
+            TCompteClientTiersPayant lien = l.getLgCOMPTECLIENTTIERSPAYANTID();
+            if (l == principal || lien == null || lien.getLgTIERSPAYANTID() == null) {
+                continue;
+            }
+            TCompteClientTiersPayant actif = lienActifClient(clientId, lien.getLgTIERSPAYANTID().getLgTIERSPAYANTID());
+            if (actif != null
+                    && (actif != lien || !java.util.Objects.equals(actif.getIntPOURCENTAGE(), l.getIntPERCENT()))) {
+                l.setLgCOMPTECLIENTTIERSPAYANTID(actif);
+                l.setIntPERCENT(actif.getIntPOURCENTAGE());
+                getEm().merge(l);
+            }
+        }
+    }
+
     @Override
     public JSONObject modificationVentetierpayantprincipal(String venteId, ClotureVenteParams params)
             throws JSONException {
         try {
             TPreenregistrement tp = getEm().find(TPreenregistrement.class, venteId);
+            /*
+             * plan du 17/12, point 6 (decision du 18/12 : « Garder le refus ») : une vente facturee (ou un differe deja
+             * regle) ne change plus d'organisme ni de taux, meme par l'appel direct ; meme motif que « Modifier ».
+             */
+            String refus = refusModification(tp);
+            if (refus != null) {
+                return new JSONObject().put("success", false).put("code", "REFUS_MODIFICATION").put("msg", refus);
+            }
             String clientId = tp.getClient().getLgCLIENTID();
             /*
              * journal appaul du 29/11 (A29-3) : un client garde souvent un ancien lien desactive vers la meme assurance
@@ -6520,6 +6655,7 @@ public class SalesServiceImpl implements SalesService {
                 clientTiersPayent.setLgCOMPTECLIENTTIERSPAYANTID(lienActif);
                 clientTiersPayent.setIntPERCENT(lienActif.getIntPOURCENTAGE());
                 getEm().merge(clientTiersPayent);
+                alignerComplementaires(venteId, clientId, clientTiersPayent);
             } else {
                 LOG.log(Level.WARNING, "vente/tp {0} : ligne de la vente {1}, lien actif {2}", new Object[] { venteId,
                         clientTiersPayent != null ? "trouvee" : "absente", lienActif != null ? "trouve" : "absent" });

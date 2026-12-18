@@ -120,6 +120,16 @@ Ext.define('testextjs.model.Grossiste', {
         type: 'boolean',
         defaultValue: true
     },
+    /* plan du 17/12, point 7 : frais d'expedition */
+    {
+        name: 'bool_FRAIS_EXPEDITION',
+        type: 'boolean',
+        defaultValue: false
+    },
+    {
+        name: 'str_CODE_FRAIS_EXPEDITION',
+        type: 'string'
+    },
     {
         name: 'str_CODE_RECEPTEUR_PHARMA',
         type: 'string'

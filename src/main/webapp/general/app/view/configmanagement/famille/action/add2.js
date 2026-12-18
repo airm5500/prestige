@@ -514,7 +514,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
                 int_T: Ext.getCmp('int_T').getValue(),
                 int_EAN13: Ext.getCmp('EAN').getValue(),
                 // Creation rapide de produit : code remise fixe a 0 par defaut
-                str_CODE_REMISE: 0
+                str_CODE_REMISE: 0,
+                // Plan du 17/12, point 3 : seuil et qte de reappro a 1 a la creation ; vides en modification
+                // (le serveur garde alors le comportement d'avant)
+                int_STOCK_REAPROVISONEMENT: Omode === 'create' ? 1 : undefined,
+                int_QTE_REAPPROVISIONNEMENT: Omode === 'create' ? 1 : undefined
             },
             success: function (response) {
                 button.enable();

@@ -176,11 +176,48 @@ public class ProduitServiceImpl implements ProduitService {
 
             List<SearchDTO> list = q.getResultList();
             json.put("total", count);
-            json.put("data", new JSONArray(list));
+            json.put("data", avecDerniereDesactivation(new JSONArray(list)));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
         return json;
+    }
+
+    /**
+     * Plan du 17/12, reponse Q4 bis : pour chaque produit de la liste, la derniere desactivation (date et heure,
+     * utilisateur, poste) lue au journal (« desactivation », reference = CIP du produit).
+     */
+    @SuppressWarnings("unchecked")
+    private JSONArray avecDerniereDesactivation(JSONArray data) {
+        try {
+            List<String> cips = new ArrayList<>();
+            for (int i = 0; i < data.length(); i++) {
+                String c = data.getJSONObject(i).optString("intCIP", null);
+                if (c != null && !c.isEmpty()) {
+                    cips.add(c);
+                }
+            }
+            if (cips.isEmpty()) {
+                return data;
+            }
+            Map<String, String> dernier = new HashMap<>();
+            for (Object[] r : (List<Object[]>) getEntityManager().createNativeQuery("SELECT l.str_TYPE_LOG,"
+                    + " DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME),"
+                    + " COALESCE(NULLIF(l.remote_host, ''), l.remote_addr) FROM t_event_log l"
+                    + " LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID WHERE l.typeLog = ?1 AND l.str_TYPE_LOG IN (?2)"
+                    + " ORDER BY l.dt_CREATED").setParameter(1, TypeLog.DESACTIVATION_DE_PRODUIT.ordinal())
+                    .setParameter(2, cips).getResultList()) {
+                dernier.put((String) r[0], r[1] + " · " + StringUtils.defaultString((String) r[2]).trim() + " · "
+                        + StringUtils.defaultIfBlank((String) r[3], "poste inconnu"));
+            }
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject o = data.getJSONObject(i);
+                o.put("desactivation", StringUtils.defaultString(dernier.get(o.optString("intCIP"))));
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "derniere desactivation", e);
+        }
+        return data;
     }
 
     @Override

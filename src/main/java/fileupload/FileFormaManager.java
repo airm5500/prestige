@@ -306,10 +306,18 @@ public class FileFormaManager extends HttpServlet {
             NumeroBlImport.NumerosDuFichier numerosBl = new NumeroBlImport.NumerosDuFichier();
             switch (mode) {
             case LABOREX:
-
+                /* plan du 17/12, point 7 : ligne de frais d'expedition du grossiste (case de la fiche grossiste) */
+                FraisExpedition frais = FraisExpedition.du(em, lgGROSSISTE);
                 for (CSVRecord cSVRecord : parser) {
                     if (count > 0) {
                         numerosBl.ajouter(NumeroBlImport.UBIPHARM, colonnes(cSVRecord));
+                        /* lue seulement si c'est la ligne de frais : les autres lignes passent comme avant */
+                        if (cSVRecord.size() > 8 && frais.estFrais(cSVRecord.get(3))
+                                && frais.prendre(cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7).trim()),
+                                        Double.valueOf(cSVRecord.get(8).trim()).longValue())) {
+                            count++;
+                            continue;
+                        }
                         LignesCommandeImport lignesLaborex = lignes();
                         int ligne = buildOrderDetailFromLaborexRecord(lignesLaborex, order, cSVRecord);
                         if (ligne == 0) {
@@ -328,6 +336,11 @@ public class FileFormaManager extends HttpServlet {
 
                     }
                     count++;
+                }
+                em.flush();
+                FraisExpedition.enregistrer(em, order.getLgORDERID(), frais);
+                if (frais.getLignes() > 0) {
+                    json.put("fraisExpedition", frais.getMontant());
                 }
                 numeroBlCommande(order, numerosBl, json);
                 validerSiUtile(i, json);

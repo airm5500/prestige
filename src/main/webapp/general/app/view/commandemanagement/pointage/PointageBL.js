@@ -46,7 +46,7 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
             return s.cle;
         });
         me.pieces = Ext.create('Ext.data.Store', {
-            fields: ['type', 'id', 'cle', 'reference', 'referenceAvoir', 'sequence', 'statut', 'date', 'dateSaisie', {name: 'montantHt', type: 'number'},
+            fields: ['type', 'id', 'cle', 'reference', 'referenceAvoir', 'sequence', 'statut', 'date', 'dateSaisie', 'grossiste', {name: 'montantHt', type: 'number'}, {name: 'fraisExpedition', type: 'number', defaultValue: 0},
                 {name: 'pointable', type: 'boolean'}, {name: 'pointe', type: 'boolean'}, 'pointeLe', 'pointePar', 'controle', {name: 'controleEcarts', type: 'int'}],
             proxy: {type: 'ajax', url: '../api/v1/pointage-bl', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
@@ -55,6 +55,14 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                 },
                 load: function (st, r, succes) {
                     me.majTotauxPointage(st.getProxy().getReader().rawData, succes);
+                    /* plan du 17/12, point 8 : colonne Grossiste quand la liste en melange plusieurs (n° cherche sans grossiste, groupe) */
+                    var col = me.down('#colGrossiste'), g = {};
+                    st.each(function (x) {
+                        g[x.get('grossiste')] = true;
+                    });
+                    if (col) {
+                        col.setVisible(Ext.Object.getKeys(g).length > 1);
+                    }
                 }
             }
         });
@@ -119,7 +127,7 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                         '->',
                         {text: 'Imprimer', itemId: 'imprimerPointage', iconCls: 'printable', tooltip: 'Édition PDF de la liste (mêmes critères)', handler: function () {
                                 var c = me.criteres();
-                                if (!c.grossiste && !c.groupe) {
+                                if (!c.grossiste && !c.groupe && !c.numero) {
                                     Ext.MessageBox.alert('Pointer les BL / Avoirs', 'Choisissez un grossiste ou un groupe de grossistes.');
                                     return;
                                 }
@@ -131,7 +139,24 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                     xtype: 'tabpanel', itemId: 'ongletsPointage', plain: true, border: false,
                     items: [{
                             title: 'Pointage', itemId: 'ongletPointage', layout: 'fit', border: false,
-                            dockedItems: [{xtype: 'container', dock: 'top', itemId: 'totauxPointage', cls: 'pb-bandeau', padding: '6 8', html: 'Choisissez un grossiste.'}],
+                            dockedItems: [{
+                                    /* plan du 17/12, point 8 : recherche par n° de BL (ou d'avoir), « contient », sur toutes les dates */
+                                    xtype: 'toolbar', dock: 'top', itemId: 'barreNumeroBl', items: [
+                                        {xtype: 'textfield', itemId: 'numeroBl', fieldLabel: 'N° BL', labelWidth: 40, width: 230, emptyText: 'contient…',
+                                            maxLength: 40, enforceMaxLength: true, enableKeyEvents: true,
+                                            tooltip: 'N° de BL (ou d\'avoir) contenant ce texte, sur toutes les dates ; le grossiste devient facultatif',
+                                            listeners: {specialkey: function (f, e) {
+                                                    if (e.getKey() === e.ENTER) {
+                                                        me.charger();
+                                                    }
+                                                }, change: function (f, v) {
+                                                    if (!v) {
+                                                        me.charger();
+                                                    }
+                                                }}},
+                                        {xtype: 'tbtext', itemId: 'aideNumeroBl', text: 'Entrée pour chercher : toutes les dates, grossiste facultatif.', style: 'color:#6b7a8c'}
+                                    ]
+                                }, {xtype: 'container', dock: 'top', itemId: 'totauxPointage', cls: 'pb-bandeau', padding: '6 8', html: 'Choisissez un grossiste.'}],
                             items: [{
                                     xtype: 'grid', itemId: 'grillePointage', store: me.pieces, columnLines: true,
                                     viewConfig: {emptyText: 'Aucun BL ni avoir pour ce grossiste sur la période.', deferEmptyText: false},
@@ -165,6 +190,7 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                                         {text: 'Type', dataIndex: 'type', width: 150, renderer: function (v) {
                                                 return enc(me.TYPES[v] || v);
                                             }},
+                                        {text: 'Grossiste', dataIndex: 'grossiste', width: 150, itemId: 'colGrossiste', hidden: true},
                                         {text: 'N° BL', dataIndex: 'reference', width: 120},
                                         {text: 'N° séq.', tooltip: 'N° de séquence client imprimé sur le BL (cliquer pour saisir)', dataIndex: 'sequence', width: 80,
                                             editor: {xtype: 'textfield', maxLength: 20, enforceMaxLength: true, maskRe: /[A-Za-z0-9 .\/-]/},
@@ -184,7 +210,16 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
                                             }},
                                         {text: 'Date BL', dataIndex: 'date', width: 90, tooltip: 'Date du BL (date de l\'avoir pour un retour)'},
                                         {text: 'Saisi le', dataIndex: 'dateSaisie', width: 90, tooltip: 'Date d\'entrée dans Prestige'},
-                                        {text: 'Montant HT', dataIndex: 'montantHt', width: 115, align: 'right', renderer: montant},
+                                        {text: 'Montant HT', dataIndex: 'montantHt', width: 115, align: 'right', renderer: function (v, m, r) {
+                                                /* plan du 17/12, point 7 : frais d'expedition compris dans le HT du BL */
+                                                var f = r.get('fraisExpedition');
+                                                if (f) {
+                                                    m.tdCls = 'pb-frais';
+                                                    m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('dont frais d\'expédition '
+                                                            + Ext.util.Format.number(f, '0,000')) + '"';
+                                                }
+                                                return montant.apply(this, arguments);
+                                            }},
                                         {text: 'Statut', dataIndex: 'statut', flex: 1, minWidth: 140, renderer: function (v) {
                                                 return enc(v);
                                             }},
@@ -323,7 +358,7 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
         var me = this;
         return {grossiste: me.down('#grossiste').getValue() || '', du: me.down('#du').getSubmitValue() || '',
             au: me.down('#au').getSubmitValue() || '', etat: me.down('#etat').getValue() || 'TOUS', groupe: me.down('#groupe').getValue() || '',
-            selon: me.down('#selon').getValue() || 'BL'};
+            selon: me.down('#selon').getValue() || 'BL', numero: Ext.String.trim(me.down('#numeroBl').getValue() || '')};
     },
 
     chargerTout: function () {
@@ -345,6 +380,11 @@ Ext.define('testextjs.view.commandemanagement.pointage.PointageBL', {
 
     charger: function () {
         var me = this;
+        /* plan du 17/12, point 8 : un n° saisi se cherche sans grossiste ni periode */
+        if (me.criteres().numero) {
+            me.pieces.load();
+            return;
+        }
         if (!me.down('#grossiste').getValue() && !me.down('#groupe').getValue()) {
             me.down('#totauxPointage').update('Choisissez un grossiste ou un groupe de grossistes.');
             me.pieces.removeAll();

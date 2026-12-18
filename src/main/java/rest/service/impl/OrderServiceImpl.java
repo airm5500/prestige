@@ -472,6 +472,15 @@ public class OrderServiceImpl implements OrderService {
         bonLivraison.setDtUPDATED(dtDATELIVRAISON);
         bonLivraison.setDirectImport(order.getDirectImport());
         getEmg().persist(bonLivraison);
+        /*
+         * plan du 17/12, point 7 : frais d'expedition lus a l'import de la commande (ligne de frais du grossiste),
+         * gardes sur le bon ; ils sont compris dans son montant HT (celui de la facture du grossiste)
+         */
+        getEmg().flush();
+        getEmg().createNativeQuery("UPDATE t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                + " SET b.int_FRAIS_EXPEDITION = o.int_FRAIS_EXPEDITION_IMPORT"
+                + " WHERE b.lg_BON_LIVRAISON_ID = ?1 AND o.int_FRAIS_EXPEDITION_IMPORT IS NOT NULL")
+                .setParameter(1, bonLivraison.getLgBONLIVRAISONID()).executeUpdate();
         return bonLivraison;
 
     }
@@ -2133,6 +2142,26 @@ public class OrderServiceImpl implements OrderService {
         return resumes;
     }
 
+    /** Plan du 17/12, point 7 : frais d'expedition des bons de la page (seuls ceux qui en ont). */
+    private Map<String, Long> fraisExpeditionDesBons(List<String> bonIds) {
+        Map<String, Long> frais = new HashMap<>();
+        if (bonIds == null || bonIds.isEmpty()) {
+            return frais;
+        }
+        try {
+            for (Object ligne : getEmg()
+                    .createNativeQuery("SELECT lg_BON_LIVRAISON_ID, int_FRAIS_EXPEDITION"
+                            + " FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (?1) AND int_FRAIS_EXPEDITION <> 0")
+                    .setParameter(1, bonIds).getResultList()) {
+                Object[] c = (Object[]) ligne;
+                frais.put(String.valueOf(c[0]), entierLong(c[1]));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "frais d'expedition des bons", e);
+        }
+        return frais;
+    }
+
     private static int entier(Object valeur) {
         return valeur instanceof Number ? ((Number) valeur).intValue() : 0;
     }
@@ -2150,6 +2179,8 @@ public class OrderServiceImpl implements OrderService {
             // Le filtre de peremption est un reglage de l'officine, identique pour toute la page : il etait relu a
             // chaque ligne.
             boolean afficherFiltre = !checkDatePeremption();
+            Map<String, Long> frais = fraisExpeditionDesBons(
+                    datats.stream().map(TBonLivraison::getLgBONLIVRAISONID).collect(Collectors.toList()));
 
             for (TBonLivraison bonLivraison : datats) {
                 JSONObject json = new JSONObject();
@@ -2171,6 +2202,8 @@ public class OrderServiceImpl implements OrderService {
                 json.put("int_NBRE_PRODUIT", resume.quantite);
 
                 json.put("PRIX_ACHAT_TOTAL", resume.prixAchat);
+                /* plan du 17/12, point 7 : frais d'expedition compris dans int_MHT */
+                json.put("int_FRAIS_EXPEDITION", frais.getOrDefault(bonLivraison.getLgBONLIVRAISONID(), 0L));
                 json.put("DISPLAYFILTER", afficherFiltre);
 
                 json.put("str_STATUT", bonLivraison.getStrSTATUT());

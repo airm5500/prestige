@@ -49,6 +49,8 @@ public class PointageBLService {
         long montantHt;
         /** BL : montant TTC saisi (int_HTTC), compare quand le releve du grossiste est en TTC */
         Long montantTtc;
+        /** plan du 17/12, point 7 : BL, frais d'expedition compris dans montantHt */
+        long fraisExpedition;
 
         Piece piece() {
             return piece(false);
@@ -72,7 +74,7 @@ public class PointageBLService {
                     .put("pointeLe", StringUtils.defaultString(pointeLe))
                     .put("pointePar", StringUtils.defaultString(pointePar))
                     .put("grossisteId", StringUtils.defaultString(grossisteId))
-                    .put("grossiste", StringUtils.defaultString(grossiste));
+                    .put("grossiste", StringUtils.defaultString(grossiste)).put("fraisExpedition", fraisExpedition);
         }
     }
 
@@ -116,22 +118,47 @@ public class PointageBLService {
      * Plan du 09/11, point 3 : la periode porte sur la date du BL (date de l'avoir pour un retour), ou, avec
      * selonSaisie, sur la date d'entree dans Prestige (saisie du BL, du retour).
      */
-    @SuppressWarnings("unchecked")
     List<PieceVue> pieces(String grossisteId, String emplacement, LocalDate du, LocalDate au, boolean selonSaisie) {
+        return pieces(grossisteId, emplacement, du, au, selonSaisie, null);
+    }
+
+    /** Plan du 17/12, point 8 : motif LIKE « contient » du numero saisi (% _ et \ neutralises), ou null. */
+    public static String motifNumero(String saisie) {
+        String s = StringUtils.trimToNull(saisie);
+        return s == null ? null : "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
+    /**
+     * Pieces d'un grossiste (ou de tous si grossisteId est null), sur la periode (aucune si du et au sont null), dont
+     * le n° de BL contient le motif (ou le n° d'avoir pour un retour). Plan du 17/12, point 8 : un numero saisi se
+     * cherche sans periode, grossiste facultatif. Chaque piece porte son grossiste.
+     */
+    @SuppressWarnings("unchecked")
+    List<PieceVue> pieces(String grossisteId, String emplacement, LocalDate du, LocalDate au, boolean selonSaisie,
+            String motif) {
         List<PieceVue> sortie = new ArrayList<>();
-        java.sql.Date debut = java.sql.Date.valueOf(du), fin = java.sql.Date.valueOf(au.plusDays(1));
+        boolean periode = du != null && au != null;
+        java.sql.Date debut = periode ? java.sql.Date.valueOf(du) : null;
+        java.sql.Date fin = periode ? java.sql.Date.valueOf(au.plusDays(1)) : null;
         String dateBl = selonSaisie ? "b.dt_CREATED" : "b.dt_DATE_LIVRAISON";
         String dateRetour = selonSaisie ? "rf.dt_CREATED" : "COALESCE(rf.dt_AVOIR, rf.dt_DATE)";
-        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
-                + " b.str_SEQ_CLIENT, b.dt_DATE_LIVRAISON, COALESCE(b.int_MHT, 0), b.str_STATUT, b.dt_POINTAGE,"
-                + " CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.int_HTTC, b.dt_CREATED"
-                + " FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
-                + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
-                + " LEFT JOIN t_user pu ON pu.lg_USER_ID = b.lg_POINTAGE_USER"
-                + " WHERE o.lg_GROSSISTE_ID = ?1 AND bu.lg_EMPLACEMENT_ID = ?2 AND b.str_STATUT IN ('enable', 'is_Closed')"
-                + " AND " + dateBl + " >= ?3 AND " + dateBl + " < ?4 ORDER BY " + dateBl + ", b.str_REF_LIVRAISON")
-                .setParameter(1, grossisteId).setParameter(2, emplacement).setParameter(3, debut).setParameter(4, fin)
-                .getResultList()) {
+        String grossisteBl = grossisteId == null ? "" : " AND o.lg_GROSSISTE_ID = :grossiste";
+        String grossisteRf = grossisteId == null ? "" : " AND rf.lg_GROSSISTE_ID = :grossiste";
+        String periodeBl = periode ? " AND " + dateBl + " >= :debut AND " + dateBl + " < :fin" : "";
+        String periodeRf = periode ? " AND " + dateRetour + " >= :debut AND " + dateRetour + " < :fin" : "";
+        String numeroBl = motif == null ? "" : " AND b.str_REF_LIVRAISON LIKE :motif ESCAPE '\\\\'";
+        String numeroRf = motif == null ? ""
+                : " AND (b.str_REF_LIVRAISON LIKE :motif ESCAPE '\\\\' OR rf.str_REF_AVOIR LIKE :motif ESCAPE '\\\\')";
+        for (Object[] r : (List<Object[]>) parametres(
+                em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
+                        + " b.str_SEQ_CLIENT, b.dt_DATE_LIVRAISON, COALESCE(b.int_MHT, 0), b.str_STATUT, b.dt_POINTAGE,"
+                        + " CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.int_HTTC, b.dt_CREATED, o.lg_GROSSISTE_ID,"
+                        + " b.int_FRAIS_EXPEDITION FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                        + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
+                        + " LEFT JOIN t_user pu ON pu.lg_USER_ID = b.lg_POINTAGE_USER"
+                        + " WHERE bu.lg_EMPLACEMENT_ID = :emplacement AND b.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteBl + periodeBl + numeroBl + " ORDER BY " + dateBl + ", b.str_REF_LIVRAISON"),
+                grossisteId, emplacement, debut, fin, motif).getResultList()) {
             PieceVue p = new PieceVue();
             p.type = TYPE_BL;
             p.id = texte(r[0]);
@@ -145,18 +172,21 @@ public class PointageBLService {
             p.pointePar = texte(r[7]);
             p.montantTtc = r[8] == null ? null : nombre(r[8]);
             p.dateSaisie = date(r[9]);
+            p.grossisteId = texte(r[10]);
+            p.fraisExpedition = r[11] == null ? 0 : nombre(r[11]);
             sortie.add(p);
         }
-        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT rf.lg_RETOUR_FRS_ID, b.str_REF_LIVRAISON,"
-                + " rf.str_REF_AVOIR, COALESCE(rf.dt_AVOIR, rf.dt_DATE), COALESCE(rf.int_AVOIR_HT, rf.dl_AMOUNT, 0),"
-                + " rf.str_REF_RETOUR_FRS, rf.dt_POINTAGE, CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.str_SEQ_CLIENT,"
-                + " rf.lg_BON_LIVRAISON_ID, rf.dt_CREATED"
-                + " FROM t_retour_fournisseur rf LEFT JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = rf.lg_BON_LIVRAISON_ID"
-                + " JOIN t_user ru ON ru.lg_USER_ID = rf.lg_USER_ID"
-                + " LEFT JOIN t_user pu ON pu.lg_USER_ID = rf.lg_POINTAGE_USER"
-                + " WHERE rf.lg_GROSSISTE_ID = ?1 AND ru.lg_EMPLACEMENT_ID = ?2 AND rf.str_STATUT IN ('enable', 'is_Closed')"
-                + " AND " + dateRetour + " >= ?3 AND " + dateRetour + " < ?4").setParameter(1, grossisteId)
-                .setParameter(2, emplacement).setParameter(3, debut).setParameter(4, fin).getResultList()) {
+        for (Object[] r : (List<Object[]>) parametres(
+                em.createNativeQuery("SELECT rf.lg_RETOUR_FRS_ID, b.str_REF_LIVRAISON,"
+                        + " rf.str_REF_AVOIR, COALESCE(rf.dt_AVOIR, rf.dt_DATE), COALESCE(rf.int_AVOIR_HT, rf.dl_AMOUNT, 0),"
+                        + " rf.str_REF_RETOUR_FRS, rf.dt_POINTAGE, CONCAT_WS(' ', pu.str_FIRST_NAME, pu.str_LAST_NAME), b.str_SEQ_CLIENT,"
+                        + " rf.lg_BON_LIVRAISON_ID, rf.dt_CREATED, rf.lg_GROSSISTE_ID"
+                        + " FROM t_retour_fournisseur rf LEFT JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = rf.lg_BON_LIVRAISON_ID"
+                        + " JOIN t_user ru ON ru.lg_USER_ID = rf.lg_USER_ID"
+                        + " LEFT JOIN t_user pu ON pu.lg_USER_ID = rf.lg_POINTAGE_USER"
+                        + " WHERE ru.lg_EMPLACEMENT_ID = :emplacement AND rf.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteRf + periodeRf + numeroRf),
+                grossisteId, emplacement, debut, fin, motif).getResultList()) {
             PieceVue p = new PieceVue();
             p.type = TYPE_RETOUR;
             p.id = texte(r[0]);
@@ -170,18 +200,20 @@ public class PointageBLService {
             p.sequence = texte(r[8]);
             p.blId = texte(r[9]);
             p.dateSaisie = date(r[10]);
+            p.grossisteId = texte(r[11]);
             sortie.add(p);
         }
-        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
-                + " b.dt_DATE_LIVRAISON, SUM(d.int_QTE_RETURN * d.int_PAF), b.str_SEQ_CLIENT, b.dt_CREATED"
-                + " FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
-                + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
-                + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID"
-                + " WHERE o.lg_GROSSISTE_ID = ?1 AND bu.lg_EMPLACEMENT_ID = ?2 AND b.str_STATUT IN ('enable', 'is_Closed')"
-                + " AND " + dateBl + " >= ?3 AND " + dateBl + " < ?4 AND d.int_QTE_RETURN > 0"
-                + " GROUP BY b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON, b.dt_DATE_LIVRAISON, b.str_SEQ_CLIENT,"
-                + " b.dt_CREATED").setParameter(1, grossisteId).setParameter(2, emplacement).setParameter(3, debut)
-                .setParameter(4, fin).getResultList()) {
+        for (Object[] r : (List<Object[]>) parametres(
+                em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
+                        + " b.dt_DATE_LIVRAISON, SUM(d.int_QTE_RETURN * d.int_PAF), b.str_SEQ_CLIENT, b.dt_CREATED, o.lg_GROSSISTE_ID"
+                        + " FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                        + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
+                        + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID"
+                        + " WHERE bu.lg_EMPLACEMENT_ID = :emplacement AND b.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteBl + periodeBl + numeroBl + " AND d.int_QTE_RETURN > 0"
+                        + " GROUP BY b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON, b.dt_DATE_LIVRAISON, b.str_SEQ_CLIENT,"
+                        + " b.dt_CREATED, o.lg_GROSSISTE_ID"),
+                grossisteId, emplacement, debut, fin, motif).getResultList()) {
             PieceVue p = new PieceVue();
             p.type = TYPE_RECEPTION;
             p.id = texte(r[0]);
@@ -192,9 +224,29 @@ public class PointageBLService {
             p.statut = "Manquants à la réception";
             p.sequence = texte(r[4]);
             p.dateSaisie = date(r[5]);
+            p.grossisteId = texte(r[6]);
             sortie.add(p);
         }
         return sortie;
+    }
+
+    /**
+     * Pose les seuls parametres presents dans la requete. Parametres nommes : des numeros (?1 ?2 ?5) sans ?3 ?4 sont
+     * refuses par Hibernate (« Unexpected gap in ordinal parameter labels ») quand un n° est cherche sans periode.
+     */
+    private static javax.persistence.Query parametres(javax.persistence.Query q, String grossisteId, String emplacement,
+            java.sql.Date debut, java.sql.Date fin, String motif) {
+        if (grossisteId != null) {
+            q.setParameter("grossiste", grossisteId);
+        }
+        q.setParameter("emplacement", emplacement);
+        if (debut != null) {
+            q.setParameter("debut", debut).setParameter("fin", fin);
+        }
+        if (motif != null) {
+            q.setParameter("motif", motif);
+        }
+        return q;
     }
 
     /** Ecran de pointage : pieces de la periode, filtre pointees / non pointees, totaux. */
@@ -221,16 +273,29 @@ public class PointageBLService {
     /** Plan du 09/11, point 3 : periode selon la date du BL (defaut) ou selon la date d'entree (selonSaisie). */
     public JSONObject liste(List<String> grossistes, String emplacement, LocalDate du, LocalDate au, String etat,
             boolean parGrossiste, boolean selonSaisie) {
+        return liste(grossistes, emplacement, du, au, etat, parGrossiste, selonSaisie, null);
+    }
+
+    /**
+     * Plan du 17/12, point 8 : avec un numero (« contient »), la periode n'est pas appliquee et le grossiste est
+     * facultatif (grossistes null : tous les grossistes). Sans numero : comme avant.
+     */
+    public JSONObject liste(List<String> grossistes, String emplacement, LocalDate du, LocalDate au, String etat,
+            boolean parGrossiste, boolean selonSaisie, String numero) {
+        String motif = motifNumero(numero);
+        LocalDate debut = motif == null ? du : null, fin = motif == null ? au : null;
         List<PieceVue> toutes = new java.util.ArrayList<>();
-        for (String g : grossistes) {
-            String libelle = libelleGrossiste(g);
-            for (PieceVue p : pieces(g, emplacement, du, au, selonSaisie)) {
-                p.grossisteId = g;
-                p.grossiste = libelle;
+        java.util.Map<String, String> libelles = new java.util.HashMap<>();
+        for (String g : grossistes == null ? java.util.Collections.<String> singletonList(null) : grossistes) {
+            for (PieceVue p : pieces(g, emplacement, debut, fin, selonSaisie, motif)) {
+                if (p.grossisteId == null) {
+                    p.grossisteId = g;
+                }
+                p.grossiste = libelles.computeIfAbsent(p.grossisteId, this::libelleGrossiste);
                 toutes.add(p);
             }
         }
-        if (grossistes.size() > 1) {
+        if (grossistes == null || grossistes.size() > 1) {
             toutes.sort(java.util.Comparator.comparing((PieceVue p) -> {
                 LocalDate d = selonSaisie ? p.dateSaisie : p.date;
                 return d == null ? LocalDate.MIN : d;

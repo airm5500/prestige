@@ -121,7 +121,13 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.BonLivraisonManager',
                     flex: 1,
                     renderer: function (value, metadata, record) {
 
-                        if (record.get('PRIX_ACHAT_TOTAL') != record.get('int_MHT')) {
+                        /* plan du 17/12, point 7 : le HT du bon comprend les frais d'expedition, les lignes non */
+                        var frais = record.get('int_FRAIS_EXPEDITION') || 0;
+                        if (frais) {
+                            metadata.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('Lignes ' + amountformat(value)
+                                    + ' + frais d\'expédition ' + amountformat(frais) + ' = ' + amountformat(Number(value) + frais)) + '"';
+                        }
+                        if ((frais ? Number(record.get('PRIX_ACHAT_TOTAL')) + frais : record.get('PRIX_ACHAT_TOTAL')) != record.get('int_MHT')) {
                             return '<span style="color: red">' + value + '</span>';
                         } else {
                             return '<span style="color:green; font-weight:bold; font-size:1em;">' + amountformat(value) + '</span>';

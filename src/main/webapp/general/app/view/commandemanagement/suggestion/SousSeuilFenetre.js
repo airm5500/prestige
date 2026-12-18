@@ -35,6 +35,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         MOTIFS: {
             SUPPRESSION_USER: 'Retiré d\'une suggestion',
             SUPPRESSION_EQUIVALENCE_DCI: 'Retiré : couvert par un équivalent DCI',
+            DEJA_EN_SUGGESTION: 'Retiré : déjà dans une autre suggestion',
             SUGGESTION_SUPPRIMEE: 'Suggestion supprimée',
             COMMANDE_SUPPRIMEE: 'Commande supprimée',
             SANS_GROSSISTE: 'Aucun grossiste sur la fiche'

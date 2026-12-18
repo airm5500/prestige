@@ -86,6 +86,12 @@ public class LogServiceImpl implements LogService {
         eventLog.setTypeLog(typeLog);
         eventLog.setStrDESCRIPTION(desc + " référence [" + ref + " ]");
         eventLog.setStrTYPELOG(ref);
+        /*
+         * plan du 17/12, reponse Q4 bis : poste et adresse de la demande (desactivation / activation de produit, lus
+         * par le journal et par l'ecran des produits desactives) ; rien hors d'une requete
+         */
+        eventLog.setRemoteHost(util.ContexteRequete.poste());
+        eventLog.setRemoteAddr(util.ContexteRequete.ip());
         this.getEntityManager().persist(eventLog);
     }
 

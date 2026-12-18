@@ -1341,6 +1341,53 @@ public class SuggestionImpl implements SuggestionService {
         return r;
     }
 
+    /** Lignes de la suggestion dont le produit figure dans une autre suggestion, quel que soit son statut. */
+    static final String LIGNES_DEJA_EN_SUGGESTION = "SELECT d.lg_SUGGESTION_ORDER_DETAILS_ID FROM t_suggestion_order_details d"
+            + " WHERE d.lg_SUGGESTION_ORDER_ID = ?1 AND EXISTS (SELECT 1 FROM t_suggestion_order_details o"
+            + " WHERE o.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND o.lg_SUGGESTION_ORDER_ID <> d.lg_SUGGESTION_ORDER_ID)";
+
+    @SuppressWarnings("unchecked")
+    private List<String> lignesDejaEnSuggestion(String suggestionId) {
+        List<Object> r = getEmg().createNativeQuery(LIGNES_DEJA_EN_SUGGESTION).setParameter(1, suggestionId)
+                .getResultList();
+        return r.stream().map(String::valueOf).collect(Collectors.toList());
+    }
+
+    @Override
+    public JSONObject dejaEnSuggestion(String suggestionId) {
+        if (getEmg().find(TSuggestionOrder.class, suggestionId) == null) {
+            return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+        }
+        return new JSONObject().put("success", true).put("nombre", lignesDejaEnSuggestion(suggestionId).size());
+    }
+
+    @Override
+    public JSONObject retirerDejaEnSuggestion(String suggestionId, int attendu, TUser user) {
+        TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
+        if (order == null) {
+            return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+        }
+        if (estCommandee(order)) {
+            return new JSONObject().put("success", false).put("msg", "La suggestion est déjà commandée");
+        }
+        List<String> ids = lignesDejaEnSuggestion(suggestionId);
+        if (ids.isEmpty()) {
+            return new JSONObject().put("success", false).put("msg",
+                    "Aucun produit de cette suggestion n'est dans une autre suggestion");
+        }
+        if (ids.size() != attendu) {
+            return new JSONObject().put("success", false).put("nombre", ids.size()).put("msg",
+                    "Les suggestions ont changé : " + ids.size() + " produit(s) à retirer à présent, recliquez");
+        }
+        journaliserRetrait(ids, MOTIF_DEJA_EN_SUGGESTION, user == null ? null : user.getLgUSERID(), null);
+        getEmg().createNativeQuery(
+                "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID IN (:ids)")
+                .setParameter("ids", ids).executeUpdate();
+        order.setDtUPDATED(new Date());
+        getEmg().merge(order);
+        return new JSONObject().put("success", true).put("retirees", ids.size());
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject lignesRetirees(String suggestionId) {
@@ -2198,6 +2245,55 @@ public class SuggestionImpl implements SuggestionService {
         return resultat;
     }
 
+    /**
+     * Plan du 17/12, point 2 : stock des articles detail (boites ouvertes) des produits de la page, pour l'emplacement
+     * du poste, en une seule requete. Cle = produit parent ; valeur = [nom du detail, stock] par detail actif, trie par
+     * nom. Remplace l'ouverture de la fenetre « STOCK DETAIL » par une bulle.
+     */
+    private Map<String, List<Object[]>> stocksDetail(List<TSuggestionOrderDetails> lignes, String empl) {
+        Map<String, List<Object[]>> resultat = new java.util.HashMap<>();
+        List<String> ids = lignes.stream().map(d -> d.getLgFAMILLEID())
+                .filter(f -> f.getBoolDECONDITIONNEEXIST() != null && f.getBoolDECONDITIONNEEXIST() == 1)
+                .map(TFamille::getLgFAMILLEID).distinct().collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return resultat;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = getEmg().createNativeQuery(
+                    "SELECT d.lg_FAMILLE_PARENT_ID, d.str_NAME, IFNULL(SUM(sd.int_NUMBER_AVAILABLE), 0) FROM t_famille d"
+                            + " LEFT JOIN t_famille_stock sd ON sd.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND sd.lg_EMPLACEMENT_ID = ?1"
+                            + " WHERE d.lg_FAMILLE_PARENT_ID IN ?2 AND d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable'"
+                            + " GROUP BY d.lg_FAMILLE_ID, d.lg_FAMILLE_PARENT_ID, d.str_NAME ORDER BY d.str_NAME")
+                    .setParameter(1, empl != null ? empl : "").setParameter(2, ids).getResultList();
+            for (Object[] r : rows) {
+                if (r[0] != null) {
+                    resultat.computeIfAbsent(r[0].toString(), k -> new ArrayList<>()).add(new Object[] {
+                            r[1] != null ? r[1].toString() : "", r[2] != null ? ((Number) r[2]).intValue() : 0 });
+                }
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "stock detail de la suggestion", e);
+        }
+        return resultat;
+    }
+
+    /** Champs « int_STOCK_DETAIL » (somme) et « detailStock » (nom et stock de chaque detail) d'une ligne. */
+    static void ajouterStockDetail(JSONObject json, List<Object[]> details) {
+        if (details == null || details.isEmpty()) {
+            return;
+        }
+        int somme = 0;
+        JSONArray liste = new JSONArray();
+        for (Object[] d : details) {
+            int stock = (Integer) d[1];
+            somme += stock;
+            liste.put(new JSONObject().put("nom", d[0]).put("stock", stock));
+        }
+        json.put("int_STOCK_DETAIL", somme);
+        json.put("detailStock", liste);
+    }
+
     @Override
     public JSONObject fetchItems(String suggestionId, String searchValue, int start, int limit) {
         // removeInBulk(supprimerLigneSuggestion(suggestionId));
@@ -2245,6 +2341,7 @@ public class SuggestionImpl implements SuggestionService {
 
             data.put("total", count);
             Map<String, Integer> reserves = stocksReserve(detailses, empl);
+            Map<String, List<Object[]>> details = stocksDetail(detailses, empl);
 
             long boucleStart = System.currentTimeMillis();
             /* demande du 09/11 : produits de la page, pour les donnees de l'extranet du grossiste */
@@ -2275,6 +2372,7 @@ public class SuggestionImpl implements SuggestionService {
                 json.put("lg_SUGGESTION_ORDER_DETAILS_ID", order.getLgSUGGESTIONORDERDETAILSID());
                 json.put("lg_FAMILLE_ID", famille.getLgFAMILLEID());
                 json.put("bool_DECONDITIONNE_EXIST", famille.getBoolDECONDITIONNEEXIST());
+                ajouterStockDetail(json, details.get(famille.getLgFAMILLEID()));
                 json.put("lg_GROSSISTE_ID", order.getLgGROSSISTEID().getLgGROSSISTEID());
 
                 json.put("str_FAMILLE_CIP",
@@ -2500,6 +2598,9 @@ public class SuggestionImpl implements SuggestionService {
         if (MOTIF_SUPPRESSION_EQUIVALENCE_DCI.equals(motif)) {
             return "equivalence DCI";
         }
+        if (MOTIF_DEJA_EN_SUGGESTION.equals(motif)) {
+            return "deja dans une autre suggestion";
+        }
         return StringUtils.defaultString(motif);
     }
 
@@ -2519,6 +2620,27 @@ public class SuggestionImpl implements SuggestionService {
             ecrits++;
         }
         return sb.toString();
+    }
+
+    /**
+     * Plan du 17/12, point 2 : une suggestion deja commandee, supprimee par une fusion, laisse une trace au journal
+     * (reference, grossiste, mode et date de commande, produits, suggestion qui la recoit, auteur).
+     */
+    private void journaliserFusionCommandee(TSuggestionOrder source, TSuggestionOrder cible) {
+        TUser user = sessionHelperService.getCurrentUser();
+        if (user == null) {
+            LOG.log(Level.WARNING,
+                    "Fusion de la suggestion commandee {0} sans utilisateur de session : non journalisee",
+                    source.getStrREF());
+            return;
+        }
+        logService.journaliser(user, source.getStrREF(), descriptionFusionCommandee(source, cible, user),
+                TypeLog.SUGGESTION, source, null);
+    }
+
+    static String descriptionFusionCommandee(TSuggestionOrder source, TSuggestionOrder cible, TUser user) {
+        String s = descriptionSuppression(source, user);
+        return "Fusion d'une suggestion commandée dans " + cible.getStrREF() + " — " + s;
     }
 
     /** Longueur gardee pour la description du journal (colonne de 2000, la reference y est ajoutee). */
@@ -2691,10 +2813,8 @@ public class SuggestionImpl implements SuggestionService {
                 if (s == null) {
                     return new JSONObject().put("success", false).put("msg", "Suggestion introuvable : " + id);
                 }
-                if (estCommandee(s)) {
-                    return new JSONObject().put("success", false).put("msg",
-                            "La suggestion " + s.getStrREF() + " est déjà commandée : fusion impossible");
-                }
+                // Plan du 17/12, point 2 (reponse Q2) : fusion quel que soit le statut, commandee comprise ; une
+                // source commandee supprimee par la fusion est tracee au journal (sa commande n'est pas perdue de vue).
                 TGrossiste g = s.getLgGROSSISTEID();
                 grossistes.put(g != null ? g.getLgGROSSISTEID() : "", g != null ? g.getStrLIBELLE() : "");
                 suggestions.add(s);
@@ -2750,6 +2870,9 @@ public class SuggestionImpl implements SuggestionService {
                         TSuggestionOrderDetails clonee = createMergeDetails(cible, ligne);
                         lignesCible.add(clonee);
                     }
+                }
+                if (estCommandee(source)) {
+                    journaliserFusionCommandee(source, cible);
                 }
                 this.em.remove(source);
             }

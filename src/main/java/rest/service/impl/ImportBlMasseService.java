@@ -76,9 +76,16 @@ public class ImportBlMasseService {
         JSONArray bls = new JSONArray();
         long unites = 0;
         long montant = 0;
+        /* plan du 17/12, point 7 : ligne de frais d'expedition du grossiste, ni produit ni ligne a reconcilier */
+        fileupload.FraisExpedition reglage = fileupload.FraisExpedition.du(em, grossisteId);
         for (DecoupageBl.Bl bl : fichier.getBls()) {
             int nonReconnus = 0;
+            long frais = 0;
             for (DecoupageBl.Ligne l : bl.getLignes()) {
+                if (reglage.estFrais(l.getCode())) {
+                    frais += l.getMontantHt();
+                    continue;
+                }
                 String code0 = l.getCode() == null ? "" : l.getCode().trim();
                 /* contre-verification de Codex : l'analyse retient les codes alternatifs comme la creation */
                 String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(grossisteId, code0,
@@ -100,7 +107,7 @@ public class ImportBlMasseService {
             bls.put(new JSONObject().put("numero", bl.getNumero()).put("lignes", bl.getNbLignes())
                     .put("unites", bl.getUnites()).put("montantHt", bl.getMontantHt()).put("nonReconnus", nonReconnus)
                     .put("etat", etat.getString("etat")).put("libelleEtat", etat.getString("libelle"))
-                    .put("detailEtat", etat.optString("detail", "")));
+                    .put("detailEtat", etat.optString("detail", "")).put("fraisExpedition", frais));
             unites += bl.getUnites();
             montant += bl.getMontantHt();
         }
@@ -183,7 +190,12 @@ public class ImportBlMasseService {
         JSONArray nonReconnus = new JSONArray();
         /* plan du 03/12, point 4 : code TVA de meme valeur que le taux du fichier, pour la creation du produit */
         java.util.Map<Integer, String> tableTva = fileupload.TvaImport.table(em);
+        /* plan du 17/12, point 7 : la ligne de frais d'expedition n'est pas une ligne de la commande */
+        fileupload.FraisExpedition frais = fileupload.FraisExpedition.du(em, grossisteId);
         for (DecoupageBl.Ligne l : bl.getLignes()) {
+            if (frais.prendre(l.getCode(), l.getQuantite(), l.getPrixAchat())) {
+                continue;
+            }
             /* plan du 15/12, point 6 : codes alternatifs Copharmed (colonne F) si le CIP n'est pas reconnu */
             String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(order, l.getCode(),
                     fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), l.getCode())) : l.getCode();
@@ -222,8 +234,10 @@ public class ImportBlMasseService {
         }
         /* lot C : HT et TVA du BL lus dans le fichier, pour la creation des BL en lot */
         fileupload.MontantsBl.enregistrer(em, orderId, bl.getMontants());
+        fileupload.FraisExpedition.enregistrer(em, orderId, frais);
         return new JSONObject().put("resultat", CreationBlEnMasse.IMPORTE).put("orderId", orderId)
-                .put("refCommande", refCommande).put("lignes", bl.getNbLignes()).put("lignesReconnues", reconnues)
+                .put("fraisExpedition", frais.getMontant()).put("refCommande", refCommande)
+                .put("lignes", bl.getNbLignes()).put("lignesReconnues", reconnues)
                 .put("nonReconnus", nonReconnus.length()).put("nonReconnusDetail", nonReconnus);
     }
 

@@ -360,6 +360,26 @@ public class SuggestionRessource {
         return Response.ok().entity(this.suggestionService.createSuggestionManuelle(grossisteId).toString()).build();
     }
 
+    /** Plan du 17/12, point 11 : nombre de produits de la suggestion deja presents dans une autre suggestion. */
+    @GET
+    @Path("{id}/deja-en-suggestion")
+    public Response dejaEnSuggestion(@PathParam("id") String id) {
+        return Response.ok(this.suggestionService.dejaEnSuggestion(id).toString()).build();
+    }
+
+    /** Plan du 17/12, point 11 : les retire (recuperables) ; {@code attendu} = nombre affiche dans le bouton. */
+    @POST
+    @Path("{id}/retirer-deja-en-suggestion")
+    public Response retirerDejaEnSuggestion(@PathParam("id") String id, @QueryParam("attendu") int attendu) {
+        TUser u = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (u == null) {
+            return Response
+                    .ok(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        return Response.ok(this.suggestionService.retirerDejaEnSuggestion(id, attendu, u).toString()).build();
+    }
+
     /** Fusion des suggestions cochees, sur le modele de la fusion des commandes en cours (lot 3). */
     @POST
     @Path("merge-selection")

@@ -542,7 +542,28 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
        dans le motif choisi (second clic), plus de fenetre « Voulez-Vous Annuler La Vente » */
     onRemoveClick: function (rec, cible) {
         const me = this;
-        PrestigeMotifVente.choisir(cible, {titre: 'Motif de l\'annulation', confirmer: 'Confirmer l\'annulation'},
+        /* plan du 17/12, point 10 : parametre KEY_ANNULER_VENTE_LIEE a 1 et vente liee non annulee : le menu propose
+           de l'annuler aussi (case non cochee) ; sans reponse du serveur, le menu habituel */
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/vente-motifs/annulation/' + encodeURIComponent(rec.get('lgPREENREGISTREMENTID')) + '/vente-liee',
+            success: function (response) {
+                const o = Ext.JSON.decode(response.responseText, true) || {};
+                me.choisirMotifAnnulation(rec, cible, o.proposer ? o : null);
+            },
+            failure: function () {
+                me.choisirMotifAnnulation(rec, cible, null);
+            }
+        });
+    },
+    choisirMotifAnnulation: function (rec, cible, liee) {
+        const me = this;
+        const options = {titre: 'Motif de l\'annulation', confirmer: 'Confirmer l\'annulation'};
+        if (liee) {
+            options.caseLiee = {texte: 'Annuler aussi la vente liée n° ' + (liee.venteLieeRef || ''),
+                confirmer: 'Confirmer l\'annulation des 2 ventes'};
+        }
+        PrestigeMotifVente.choisir(cible, options,
                 function (motif) {
                     {
                         let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
@@ -550,7 +571,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                             timeout: 240000,
                             method: 'POST',
                             url: '../api/v1/vente-motifs/annulation/' + rec.get('lgPREENREGISTREMENTID'),
-                            jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
+                            jsonData: {motifId: motif.motifId, commentaire: motif.commentaire, avecLiee: !!motif.avecLiee},
                             success: function (response)
                             {
                                 progress.hide();
@@ -559,6 +580,10 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                                     /* plan du 15/12, point 4 : l'annulation vient d'etre confirmee dans le motif ; le
                                        ticket s'imprime directement, sans seconde question */
                                     me.onPrintTicket(object.ref, rec.get('lgTYPEVENTEID'));
+                                    if (object.refLiee) {
+                                        /* plan du 17/12, point 10 : le ticket d'annulation de la vente liee aussi */
+                                        me.onPrintTicket(object.refLiee, object.typeLiee);
+                                    }
                                     me.doSearch();
                                 } else {
                                     progress.hide();

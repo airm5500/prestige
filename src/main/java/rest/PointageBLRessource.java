@@ -100,12 +100,12 @@ public class PointageBLRessource {
     @GET
     public Response liste(@QueryParam("grossiste") String grossiste, @QueryParam("du") String du,
             @QueryParam("au") String au, @QueryParam("etat") String etat, @QueryParam("groupe") String groupe,
-            @QueryParam("selon") String selon) {
+            @QueryParam("selon") String selon, @QueryParam("numero") String numero) {
         JSONObject r = refus();
         if (r != null) {
             return json(r);
         }
-        Object crit = criteres(grossiste, groupe, du, au);
+        Object crit = criteres(grossiste, groupe, du, au, numero);
         if (crit instanceof JSONObject) {
             return json((JSONObject) crit);
         }
@@ -113,7 +113,7 @@ public class PointageBLRessource {
         // demandes serveur (45) : total par grossiste quand on cherche par groupe seulement
         boolean parGroupe = StringUtils.isBlank(grossiste) && StringUtils.isNotBlank(groupe);
         return json(service.liste(c.grossistes, emplacement(utilisateur()), c.debut, c.fin, etat, parGroupe,
-                selonSaisie(selon)));
+                selonSaisie(selon), numero));
     }
 
     /**
@@ -157,6 +157,28 @@ public class PointageBLRessource {
      * criteres.
      */
     private Object criteres(String grossiste, String groupe, String du, String au) {
+        return criteres(grossiste, groupe, du, au, null);
+    }
+
+    /**
+     * Plan du 17/12, point 8 : avec un n° de BL saisi, le grossiste (ou le groupe) est facultatif (null : tous les
+     * grossistes) et la periode n'est pas controlee (le service ne l'applique pas).
+     */
+    private Object criteres(String grossiste, String groupe, String du, String au, String numero) {
+        if (StringUtils.isNotBlank(numero)) {
+            Criteres c = new Criteres();
+            if (StringUtils.isNotBlank(grossiste)) {
+                c.grossistes = java.util.Collections.singletonList(grossiste.trim());
+            } else if (StringUtils.isNotBlank(groupe)) {
+                c.grossistes = service.grossistesDuGroupe(groupe.trim());
+                if (c.grossistes.isEmpty()) {
+                    return echec("Ce groupe n'a aucun grossiste.");
+                }
+            }
+            c.fin = jour(au, LocalDate.now());
+            c.debut = jour(du, c.fin.withDayOfMonth(1));
+            return c;
+        }
         Criteres c = new Criteres();
         if (StringUtils.isNotBlank(grossiste)) {
             c.grossistes = java.util.Collections.singletonList(grossiste.trim());
@@ -201,18 +223,19 @@ public class PointageBLRessource {
     @Produces("application/pdf")
     public Response pdf(@QueryParam("grossiste") String grossiste, @QueryParam("du") String du,
             @QueryParam("au") String au, @QueryParam("etat") String etat, @QueryParam("groupe") String groupe,
-            @QueryParam("selon") String selon) {
+            @QueryParam("selon") String selon, @QueryParam("numero") String numero) {
         if (refus() != null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        Object crit = criteres(grossiste, groupe, du, au);
+        Object crit = criteres(grossiste, groupe, du, au, numero);
         if (crit instanceof JSONObject) {
             return Response.status(Response.Status.BAD_REQUEST).entity(((JSONObject) crit).optString("msg"))
                     .type("text/plain;charset=UTF-8").build();
         }
         Criteres c = (Criteres) crit;
         boolean saisie = selonSaisie(selon);
-        JSONObject l = service.liste(c.grossistes, emplacement(utilisateur()), c.debut, c.fin, etat, false, saisie);
+        JSONObject l = service.liste(c.grossistes, emplacement(utilisateur()), c.debut, c.fin, etat, false, saisie,
+                numero);
         java.util.List<String[]> lignes = new java.util.ArrayList<>();
         org.json.JSONArray d = l.getJSONArray("data");
         for (int i = 0; i < d.length(); i++) {
@@ -229,9 +252,14 @@ public class PointageBLRessource {
         }
         rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
         e.officine = service.officine();
-        e.titre = "POINTAGE DES BL ET AVOIRS — " + service.libelle(grossiste, groupe);
-        e.sousTitre = "Du " + c.debut.format(JJ) + " au " + c.fin.format(JJ)
-                + (saisie ? " (date d'entrée)" : " (date du BL)") + " · "
+        boolean parNumero = StringUtils.isNotBlank(numero);
+        e.titre = "POINTAGE DES BL ET AVOIRS — "
+                + (parNumero && c.grossistes == null ? "tous les grossistes" : service.libelle(grossiste, groupe));
+        // plan du 17/12, point 8 : une recherche par numero ne porte sur aucune periode
+        e.sousTitre = (parNumero ? "N° contenant « " + numero.trim() + " » (toutes dates)"
+                : "Du " + c.debut.format(JJ) + " au " + c.fin.format(JJ)
+                        + (saisie ? " (date d'entrée)" : " (date du BL)"))
+                + " · "
                 + ("POINTES".equals(etat) ? "pièces pointées"
                         : "NON_POINTES".equals(etat) ? "pièces non pointées" : "toutes les pièces")
                 + " · BL " + montant(l.opt("totalBl")) + " · avoirs " + montant(l.opt("totalAvoirs")) + " · net "

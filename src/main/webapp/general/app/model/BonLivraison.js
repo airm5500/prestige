@@ -40,6 +40,10 @@ Ext.define('testextjs.model.BonLivraison', {
             name: 'int_NBRE_PRODUIT',
             type: 'string'
         }, {
+            /* plan du 17/12, point 7 : frais d'expedition compris dans int_MHT */
+            name: 'int_FRAIS_EXPEDITION',
+            type: 'int'
+        }, {
             name: 'PRIX_ACHAT_TOTAL',
             type: 'string'
         }, {

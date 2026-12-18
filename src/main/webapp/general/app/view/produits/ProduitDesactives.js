@@ -51,6 +51,10 @@ Ext.define('testextjs.view.produits.ProduitDesactives', {
                         }, {
                             name: 'displayDate',
                             type: 'string'
+                        }, {
+                            /* plan du 17/12, Q4 bis : date et heure, utilisateur, poste de la derniere desactivation */
+                            name: 'desactivation',
+                            type: 'string'
                         }
                     ],
             pageSize: 15,
@@ -164,6 +168,18 @@ Ext.define('testextjs.view.produits.ProduitDesactives', {
                             dataIndex: 'displayDate',
                             flex: 0.6
                         
+                        },
+                        {
+                            header: 'Désactivé le · par · poste',
+                            dataIndex: 'desactivation',
+                            itemId: 'colDesactivation',
+                            sortable: false,
+                            menuDisabled: true,
+                            flex: 1.3,
+                            renderer: function (v, meta) {
+                                meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v || '')) + '"';
+                                return Ext.String.htmlEncode(v || '');
+                            }
                         },
                         
                         {

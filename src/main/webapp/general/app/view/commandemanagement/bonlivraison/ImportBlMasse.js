@@ -40,7 +40,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
         me.height = Math.min(720, Ext.Element.getViewportHeight() - 30);
         me.fichier = null;
         me.store = Ext.create('Ext.data.Store', {
-            fields: ['numero', {name: 'lignes', type: 'int'}, {name: 'unites', type: 'int'}, {name: 'montantHt', type: 'int'},
+            fields: ['numero', {name: 'lignes', type: 'int'}, {name: 'unites', type: 'int'}, {name: 'montantHt', type: 'int'}, {name: 'fraisExpedition', type: 'int', defaultValue: 0},
                 {name: 'nonReconnus', type: 'int'}, 'etat', 'libelleEtat', 'detailEtat', {name: 'coche', type: 'boolean'},
                 'resultat', 'raison', 'refCommande']
         });
@@ -94,7 +94,14 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                     {header: 'Lignes', dataIndex: 'lignes', width: 70, align: 'right'},
                     {header: 'Unités', dataIndex: 'unites', width: 80, align: 'right'},
                     {header: 'Montant HT', dataIndex: 'montantHt', width: 110, align: 'right',
-                        renderer: function (v) { return Ext.util.Format.number(v || 0, '0,000'); }},
+                        renderer: function (v, m, r) {
+                            /* plan du 17/12, point 7 : frais d'expedition du grossiste, compris dans le HT */
+                            if (r.get('fraisExpedition')) {
+                                m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('dont frais d\'expédition '
+                                        + Ext.util.Format.number(r.get('fraisExpedition'), '0,000')) + '"';
+                            }
+                            return Ext.util.Format.number(v || 0, '0,000');
+                        }},
                     {header: 'Non reconnus', dataIndex: 'nonReconnus', width: 100, align: 'right',
                         renderer: function (v) { return v > 0 ? '<b style="color:#b45309">' + v + '</b>' : '0'; }},
                     {header: 'État', dataIndex: 'libelleEtat', width: 240,

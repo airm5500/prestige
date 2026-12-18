@@ -69,6 +69,12 @@ Ext.define('testextjs.controller.ArticleInvendusCtr', {
             'stockmort #btnCreateInventaire': {
                 click: this.onCreateInventaire
             },
+            'stockmort #btnDesactiverInvendus': {
+                click: this.onDesactiver
+            },
+            'stockmort #btnAnnulerDesactivation': {
+                click: this.onAnnulerDesactivation
+            },
             'stockmort #grilleInvendus pagingtoolbar': {
                 beforechange: this.doBeforechange
             },
@@ -218,9 +224,162 @@ Ext.define('testextjs.controller.ArticleInvendusCtr', {
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
         myProxy.setExtraParam('nombreMois', me.getNombreMois().getValue() || 0);
     },
+    /* plan du 17/12, point 5 : les deux boutons ne paraissent que si le serveur accepte (administrateur,
+       officine principale) */
+    droitDesactivation: function () {
+        var vue = this.getStockmort ? this.getStockmort() : Ext.ComponentQuery.query('stockmort')[0];
+        Ext.Ajax.request({
+            url: '../api/v1/invendus-desactivation/lots', method: 'GET',
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                if (o.success && vue && !vue.isDestroyed) {
+                    vue.down('#btnDesactiverInvendus').show();
+                    vue.down('#btnAnnulerDesactivation').show();
+                }
+            }
+        });
+    },
+
+    filtresDesactivation: function () {
+        var p = this.buildFiltersParams(), r = {};
+        p.nombreMois = this.getNombreMois().getValue();
+        /* memes filtres que la liste ; une valeur vide n'est pas envoyee (nombres et filtre de stock lus cote serveur) */
+        Ext.Object.each(p, function (k, v) {
+            if (v !== null && v !== undefined && v !== '') {
+                r[k] = v;
+            }
+        });
+        return r;
+    },
+
+    onDesactiver: function (btn) {
+        var me = this;
+        if (btn.prestigeConfirmation) {
+            PrestigeConfirmation.bouton(btn, null, btn.actionDesactiver || Ext.emptyFn);
+            return;
+        }
+        if (btn.enCours) {
+            return;
+        }
+        btn.enCours = true;
+        var filtres = me.filtresDesactivation();
+        Ext.Ajax.request({
+            url: '../api/v1/invendus-desactivation/apercu', method: 'GET', params: filtres, timeout: 2400000,
+            callback: function () {
+                btn.enCours = false;
+            },
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                if (!o.success) {
+                    PrestigeToast.afficher(o.msg || 'Lecture impossible', {niveau: 'erreur'});
+                    return;
+                }
+                if (!o.aDesactiver) {
+                    PrestigeToast.afficher('Aucun produit à stock nul dans cette recherche'
+                            + (o.avecStock ? ' (' + o.avecStock + ' avec stock, gardés)' : '') + '.', {niveau: 'info'});
+                    return;
+                }
+                btn.actionDesactiver = function () {
+                    btn.setDisabled(true);
+                    Ext.Ajax.request({
+                        url: '../api/v1/invendus-desactivation/desactiver?' + Ext.Object.toQueryString(Ext.apply({attendu: o.aDesactiver}, filtres)),
+                        method: 'POST', timeout: 2400000,
+                        callback: function () {
+                            btn.setDisabled(false);
+                        },
+                        success: function (rep) {
+                            var x = Ext.JSON.decode(rep.responseText, true) || {};
+                            PrestigeToast.afficher(x.msg || (x.success ? 'Fait.' : 'Désactivation impossible'), {niveau: x.success ? 'ok' : 'erreur'});
+                            if (x.success) {
+                                me.doSearch();
+                            }
+                        },
+                        failure: function (rep) {
+                            PrestigeToast.afficher('Désactivation impossible (' + rep.status + ')', {niveau: 'erreur'});
+                        }
+                    });
+                };
+                PrestigeConfirmation.bouton(btn, o.question, btn.actionDesactiver);
+            },
+            failure: function (r) {
+                PrestigeToast.afficher('Lecture impossible (' + r.status + ')', {niveau: 'erreur'});
+            }
+        });
+    },
+
+    /* liste des desactivations sous le bouton ; un clic arme la ligne, un second clic annule (pas de fenetre) */
+    onAnnulerDesactivation: function (btn) {
+        var me = this;
+        Ext.Ajax.request({
+            url: '../api/v1/invendus-desactivation/lots', method: 'GET',
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                if (!o.success) {
+                    PrestigeToast.afficher(o.msg || 'Lecture impossible', {niveau: 'erreur'});
+                    return;
+                }
+                if (!o.data || !o.data.length) {
+                    PrestigeToast.afficher('Aucune désactivation faite depuis cet écran.', {niveau: 'info'});
+                    return;
+                }
+                var arme = null, menu, items = [{xtype: 'component', cls: 'invendus-lots-titre', html: 'Désactivations',
+                        style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
+                Ext.Array.each(o.data, function (l) {
+                    var libelle = l.date + ' · ' + l.desactives + ' désactivé' + (l.desactives > 1 ? 's' : '') + ' · ' + l.par
+                            + (l.poste ? ' · ' + l.poste : '')
+                            + (l.annuleLe ? ' · annulée le ' + l.annuleLe + (l.annulePar ? ' par ' + l.annulePar : '') + (l.annulePoste ? ' (' + l.annulePoste + ')' : '') : (l.encoreDesactives !== l.desactives ? ' · ' + l.encoreDesactives + ' encore désactivé(s)' : ''));
+                    items.push({text: Ext.String.htmlEncode(libelle), cls: 'invendus-lot', lot: l, disabled: !!l.annuleLe || !l.encoreDesactives,
+                        tooltip: Ext.String.htmlEncode(l.filtres), hideOnClick: false,
+                        handler: function (item) {
+                            if (arme !== item) {
+                                if (arme) {
+                                    arme.setText(arme.libelle);
+                                    arme.getEl().setStyle({background: '', color: ''});
+                                    arme.getEl().select('.x-menu-item-text').setStyle('color', '');
+                                }
+                                arme = item;
+                                item.libelle = item.text;
+                                item.arme = Date.now();
+                                item.setText('Confirmer : réactiver ' + l.encoreDesactives + ' produit' + (l.encoreDesactives > 1 ? 's' : '') + ' ?');
+                                item.getEl().setStyle({background: '#c0392b'});
+                                item.getEl().select('.x-menu-item-text').setStyle('color', '#fff');
+                                return;
+                            }
+                            if (Date.now() - item.arme < 400) {
+                                return;
+                            }
+                            menu.hide();
+                            Ext.Ajax.request({
+                                url: '../api/v1/invendus-desactivation/lots/' + encodeURIComponent(l.id) + '/annuler', method: 'POST',
+                                timeout: 2400000,
+                                success: function (rep) {
+                                    var x = Ext.JSON.decode(rep.responseText, true) || {};
+                                    PrestigeToast.afficher(x.msg || (x.success ? 'Fait.' : 'Annulation impossible'), {niveau: x.success ? 'ok' : 'erreur'});
+                                    if (x.success) {
+                                        me.doSearch();
+                                    }
+                                },
+                                failure: function (rep) {
+                                    PrestigeToast.afficher('Annulation impossible (' + rep.status + ')', {niveau: 'erreur'});
+                                }
+                            });
+                        }});
+                });
+                menu = Ext.create('Ext.menu.Menu', {itemId: 'invendusLots', cls: 'invendus-lots', plain: true, minWidth: 360, maxHeight: 360, items: items,
+                    listeners: {hide: function (m) {
+                            Ext.defer(function () {
+                                m.destroy();
+                            }, 10);
+                        }}});
+                menu.showBy(btn, 'tr-br?');
+            }
+        });
+    },
+
     doInitStore: function () {
         var me = this;
         me.doSearch();
+        me.droitDesactivation();
     },
     onFilterSelect: function () {
         var me = this;

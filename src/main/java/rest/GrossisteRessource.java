@@ -194,6 +194,24 @@ public class GrossisteRessource {
         return Response.ok().entity(grossisteService.toggleStatus(user, grossisteId, actif).toString()).build();
     }
 
+    /**
+     * Plan du 17/12, point 7 : frais d'expedition du grossiste (case et code de la ligne de frais du fichier de
+     * facture), enregistres a part comme les versions PharmaML.
+     */
+    @POST
+    @Path("frais-expedition")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Response fraisExpedition(@FormParam("lg_GROSSISTE_ID") String grossisteId, @FormParam("actif") String actif,
+            @FormParam("code") String code) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        return Response.ok().entity(grossisteService
+                .fraisExpedition(grossisteId, "1".equals(actif) || "true".equalsIgnoreCase(actif), code).toString())
+                .build();
+    }
+
     /** Plan d'octobre 1.2 : versions PharmaML du grossiste (3.0.0.0 par defaut, 1.0.0.0 possible). */
     @POST
     @Path("pharmaml-version")

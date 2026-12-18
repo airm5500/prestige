@@ -330,6 +330,21 @@ Ext.define('testextjs.view.produits.ArticlesInvendus', {
                             text: 'Créer inventaire',
                             itemId: 'btnCreateInventaire',
                             iconCls: 'inventaireicon'
+                        },
+                        /* plan du 17/12, point 5 : administrateurs, officine principale (affiches si le serveur
+                           l'accepte) ; confirmation dans le bouton */
+                        {
+                            text: 'Désactiver',
+                            itemId: 'btnDesactiverInvendus',
+                            hidden: true,
+                            tooltip: 'Désactiver les produits de la recherche (toutes les pages) dont le stock est nul ; '
+                                    + 'ceux qui ont du stock sont gardés'
+                        },
+                        {
+                            text: 'Annuler une désactivation',
+                            itemId: 'btnAnnulerDesactivation',
+                            hidden: true,
+                            tooltip: 'Réactiver les produits d\'une désactivation faite depuis cet écran'
                         }
 
 

@@ -145,7 +145,7 @@ public class TacheInterneService {
                 + " t.cree_le, " + STATUT_SQL + " AS montre, TRIM(CONCAT(IFNULL(tr.str_FIRST_NAME, ''), ' ',"
                 + " IFNULL(tr.str_LAST_NAME, ''))), t.traitee_le, t.report_prix, f.int_PRICE,"
                 + " (SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = t.produit_id"
-                + " AND s.lg_EMPLACEMENT_ID = '1' LIMIT 1)" + DEPUIS
+                + " AND s.lg_EMPLACEMENT_ID = '1' LIMIT 1), " + STOCK_DETAIL_SQL + DEPUIS
                 + " LEFT JOIN t_user a ON a.lg_USER_ID = t.auteur_id LEFT JOIN t_user tr ON tr.lg_USER_ID = t.traitee_par"
                 + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = t.produit_id WHERE 1 = 1");
         List<Object> p = new ArrayList<>();
@@ -191,7 +191,8 @@ public class TacheInterneService {
                             r[17] == null ? ""
                                     : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm").format((Date) r[17]))
                     .put("reportPrix", r[18] == null ? JSONObject.NULL : num(r[18])).put("prixFiche", r[19])
-                    .put("stockRayon", r[20])
+                    .put("stockRayon", r[20]).put("stockDetail", stockDetail(r[21]))
+                    .put("nomsDetail", nomsDetail(r[21]))
                     .put("enRetard",
                             TachesInternes.EN_ATTENTE.equals(montre)
                                     && TachesInternes.enRetard(creeLe, maintenant, delai))
@@ -200,6 +201,68 @@ public class TacheInterneService {
             data.put(j);
         }
         return new JSONObject().put("success", true).put("data", data).put("total", data.length()).put("delai", delai);
+    }
+
+    /**
+     * Plan du 17/12, point 1 : boite ouverte (la tache porte sur la boite) : stock restant de ses produits detail au
+     * rayon et leurs noms, « stock|noms » ; null pour les autres types ou une boite sans detail actif.
+     */
+    private static final String STOCK_DETAIL_SQL = "CASE WHEN t.type = 'DECONDITIONNEMENT' THEN (SELECT CONCAT("
+            + "IFNULL(SUM(sd.int_NUMBER_AVAILABLE), 0), '|', GROUP_CONCAT(d.str_NAME ORDER BY d.str_NAME SEPARATOR ', '))"
+            + " FROM t_famille d LEFT JOIN t_famille_stock sd ON sd.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " AND sd.lg_EMPLACEMENT_ID = '1' WHERE d.lg_FAMILLE_PARENT_ID = t.produit_id AND d.bool_DECONDITIONNE = 1"
+            + " AND d.str_STATUT = 'enable') END";
+
+    static Object stockDetail(Object brut) {
+        String s = brut == null ? null : brut.toString();
+        if (s == null || s.indexOf('|') < 0) {
+            return JSONObject.NULL;
+        }
+        try {
+            return Integer.parseInt(s.substring(0, s.indexOf('|')));
+        } catch (NumberFormatException e) {
+            return JSONObject.NULL;
+        }
+    }
+
+    static String nomsDetail(Object brut) {
+        String s = brut == null ? null : brut.toString();
+        return s == null || s.indexOf('|') < 0 ? "" : s.substring(s.indexOf('|') + 1);
+    }
+
+    /**
+     * Plan du 17/12, point 1 : « Vider les tâches » = les taches en attente AFFICHEES (identifiants envoyes par
+     * l'ecran) passent FAITE en une requete, au nom de l'utilisateur ; un prix modifie garde le prix de la fiche (rien
+     * n'est reporte). Une tache deja faite, ou dont la vente a ete annulee entre-temps, n'est pas touchee.
+     */
+    public JSONObject vider(List<String> ids, TUser user) {
+        java.util.Set<String> uniques = new java.util.LinkedHashSet<>();
+        for (String id : ids) {
+            if (id != null && id.matches("[A-Za-z0-9_:.\\-]{1,80}")) {
+                uniques.add(id);
+            }
+        }
+        List<String> valides = new ArrayList<>(uniques);
+        if (valides.isEmpty()) {
+            return echec("Aucune tâche en attente à vider.");
+        }
+        if (valides.size() > 2000) {
+            return echec("Trop de tâches à la fois (2000 au plus) : réduisez la période.");
+        }
+        StringBuilder in = new StringBuilder();
+        for (int i = 0; i < valides.size(); i++) {
+            in.append(i == 0 ? "?" : ", ?").append(i + 2);
+        }
+        javax.persistence.Query q = em.createNativeQuery("UPDATE t_tache_interne t JOIN t_preenregistrement v"
+                + " ON v.lg_PREENREGISTREMENT_ID = t.vente_id SET t.statut = 'FAITE', t.traitee_par = ?1,"
+                + " t.traitee_le = NOW(), t.report_prix = CASE WHEN t.type = 'PRIX_MODIFIE' THEN 0 ELSE NULL END"
+                + " WHERE t.id IN (" + in + ") AND t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed'"
+                + " AND IFNULL(v.b_IS_CANCEL, 0) = 0").setParameter(1, user.getLgUSERID());
+        for (int i = 0; i < valides.size(); i++) {
+            q.setParameter(i + 2, valides.get(i));
+        }
+        int n = q.executeUpdate();
+        return new JSONObject().put("success", true).put("videes", n).put("demandees", valides.size());
     }
 
     /** Pastille de l'en-tete : taches montrees en attente, et celles en retard. */

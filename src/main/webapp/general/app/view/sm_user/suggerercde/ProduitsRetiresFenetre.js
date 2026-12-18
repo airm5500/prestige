@@ -27,7 +27,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.ProduitsRetiresFenetre', {
     statics: {
         MOTIFS: {
             SUPPRESSION_USER: 'Supprimé par l\'utilisateur',
-            SUPPRESSION_EQUIVALENCE_DCI: 'Couvert par un équivalent DCI'
+            SUPPRESSION_EQUIVALENCE_DCI: 'Couvert par un équivalent DCI',
+            DEJA_EN_SUGGESTION: 'Déjà dans une autre suggestion'
         }
     },
 
