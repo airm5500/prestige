@@ -37,18 +37,26 @@ const nomsDetail = (boite) => q(`SELECT GROUP_CONCAT(str_NAME ORDER BY str_NAME 
 
 (async () => {
   const droit = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_SM_TACHES_INTERNES');
-  let sess, moi, AUTRES0;
+  let sess, moi, AUTRES0, venteMarquee = null;
   try {
     nettoyer();
     droit.remettre();
     droit.accorder();
     AUTRES0 = autres();
     const ventes = lignes(q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND IFNULL(b_IS_CANCEL, 0) = 0 ORDER BY dt_UPDATED DESC LIMIT 3"));
-    const annulee = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 1 ORDER BY dt_UPDATED DESC LIMIT 1").trim();
+    let annulee = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 1 ORDER BY dt_UPDATED DESC LIMIT 1").trim();
+    if (!annulee) {
+      /* base sans vente annulee (providence) : une 4e vente close est marquee annulee le temps du test, remise a la fin */
+      venteMarquee = lignes(q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND IFNULL(b_IS_CANCEL, 0) = 0 ORDER BY dt_UPDATED DESC LIMIT 3, 1"))[0] || null;
+      if (venteMarquee) {
+        exec(`UPDATE t_preenregistrement SET b_IS_CANCEL = 1 WHERE lg_PREENREGISTREMENT_ID = '${venteMarquee}'`);
+        annulee = venteMarquee;
+      }
+    }
     /* deux boites ouvertes dont les stocks detail different */
     const boites = lignes(q(`SELECT b.lg_FAMILLE_ID FROM t_famille b JOIN t_famille d ON d.lg_FAMILLE_PARENT_ID = b.lg_FAMILLE_ID AND d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable'
       JOIN t_famille_stock s ON s.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE b.str_STATUT = 'enable'
-      GROUP BY b.lg_FAMILLE_ID ORDER BY SUM(s.int_NUMBER_AVAILABLE) DESC LIMIT 2`));
+      GROUP BY b.lg_FAMILLE_ID ORDER BY SUM(s.int_NUMBER_AVAILABLE) DESC LIMIT 40`)).filter((b, i, l) => i === 0 || stockDetail(b) !== stockDetail(l[0])).slice(0, 2);
     const simples = lignes(q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'enable' AND IFNULL(f.bool_DECONDITIONNE_EXIST, 0) = 0 ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'vider-1712')) LIMIT 4"));
     moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).trim();
     const autre = q(`SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' AND lg_USER_ID NOT IN ('00', '${moi}') ORDER BY lg_USER_ID LIMIT 1`).trim();
@@ -158,9 +166,13 @@ const nomsDetail = (boite) => q(`SELECT GROUP_CONCAT(str_NAME ORDER BY str_NAME 
     ok('Parcours sans exception', false, String(e && e.stack).slice(0, 600));
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
-    try { nettoyer(); } finally { droit.reprendre(); }
+    try { nettoyer(); } finally {
+      droit.reprendre();
+      if (venteMarquee) { exec(`UPDATE t_preenregistrement SET b_IS_CANCEL = 0 WHERE lg_PREENREGISTREMENT_ID = '${venteMarquee}'`); }
+    }
     ok('Jeu d\'essai retiré, droit d\'essai repris', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${MARQUE}%'`) === '0'
-      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = 'E2E-ACCORD-P_SM_TACHES_INTERNES'") === '0');
+      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = 'E2E-ACCORD-P_SM_TACHES_INTERNES'") === '0'
+      && (!venteMarquee || q(`SELECT IFNULL(b_IS_CANCEL, 0) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${venteMarquee}'`) === '0'));
     process.exit(A.bilan() ? 1 : 0);
   }
 })();

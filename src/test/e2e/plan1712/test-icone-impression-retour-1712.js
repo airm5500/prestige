@@ -8,7 +8,8 @@
  * 1366 x 768 et 1280 x 600 :
  *  - chaque bouton « Imprimer » est visible, non recouvert (c'est lui qui recoit le clic) et son icone est le dessin
  *    de l'imprimante (trace « M6 9V2h12v7 ») ; plus d'image printer2.png ;
- *  - un clic imprime toujours : la liste ouvre l'etat RETOUR_FOURNISSEUR, le tableau de bord demande son PDF ;
+ *  - un clic imprime toujours : la liste ouvre l'etat des retours (PDF rp_retour_founisseurs), le tableau de bord
+ *    demande son PDF ;
  *  - l'icone de ligne « Imprimer le retour » reste l'imprimante au trait.
  * Aucune donnee n'est ecrite par ce test (lecture seule) ; seuls les PDF demandes sont produits par le serveur.
  * Lancement seul : node src/test/e2e/plan1712/test-icone-impression-retour-1712.js
@@ -69,7 +70,10 @@ const { ok } = A;
     const popup = p.context().waitForEvent('page', { timeout: 30000 }).catch(() => null);
     await p.click('#' + (await bouton(SEL_LISTE)).id);
     const pl = await popup;
-    ok('Liste des retours : le clic sur « Imprimer » ouvre l\'état RETOUR_FOURNISSEUR', !!pl && /mode=RETOUR_FOURNISSEUR/.test(pl.url()), pl ? pl.url() : 'aucune fenêtre');
+    /* l'etat RETOUR_FOURNISSEUR s'ouvre directement sous forme de PDF (rp_retour_founisseurs...pdf) */
+    const pdfListe = pl && /rp_retour_fo/.test(pl.url()) ? await p.evaluate(async (u) => { const r = await fetch(u); const b = await r.arrayBuffer();
+      return { http: r.status, debut: String.fromCharCode.apply(null, new Uint8Array(b.slice(0, 5))) }; }, pl.url()) : null;
+    ok('Liste des retours : le clic sur « Imprimer » ouvre l\'état des retours fournisseur (PDF)', !!pdfListe && pdfListe.http === 200 && pdfListe.debut === '%PDF-', (pl ? pl.url() : 'aucune fenêtre') + ' ' + JSON.stringify(pdfListe));
     if (pl) { await pl.close().catch(() => {}); }
 
     /* icone de ligne : imprimante au trait (inchangee) */

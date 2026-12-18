@@ -2,9 +2,10 @@
  *
  * Reponses de l'utilisateur (Q9) : un numero saisi se cherche sur toutes les dates, le grossiste devient facultatif.
  *
- * Par l'ecran « Pointer les BL / Avoirs » (admin, vrais clics et frappes), en lecture seule sur les BL de la base :
+ * Par l'ecran « Pointer les BL / Avoirs » (admin, vrais clics et frappes) :
  *  - morceau de numero S choisi en base : present dans des BL d'au moins deux grossistes, dont au moins une piece
- *    hors de la periode affichee (jeu varie, verifie en precondition) ;
+ *    hors de la periode affichee (jeu varie, verifie en precondition) ; si la base n'en a pas (base recente), le test
+ *    cree 4 BL marques ZE2E (2 grossistes, montants differents, un date de deux mois), retires a la fin ;
  *  1. sans grossiste, S tape puis Entree : grille = base (BL, retours par n° de BL ou d'avoir, manquants), ligne par
  *     ligne (grossiste, type, n° BL, date BL, montant), toutes dates ; colonne Grossiste affichee ;
  *  2. grossiste G choisi, « Rechercher » : grille = base de G seul ;
@@ -19,7 +20,24 @@
  * Lancement seul : node src/test/e2e/plan1712/test-pointage-numero-bl-1712.js
  */
 const C = require('../audits/commun');
-const { ok, q } = C;
+const { ok, q, exec } = C;
+const SUF = String(Date.now()).slice(-4);
+const MARQUE = 'ZE2E' + SUF;
+/* 4 BL d'essai : G1 (deux, dont un date de deux mois), G2 (deux), montants tous differents */
+function creerJeu() {
+  const g = lignes(q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 2"));
+  if (g.length < 2) { return null; }
+  const moi = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + require('../outils/poste').LOGIN + "'");
+  [[g[0], 'A', 12500, 'CURDATE() - INTERVAL 2 MONTH'], [g[0], 'B', 8300, 'CURDATE()'], [g[1], 'C', 40100, 'CURDATE()'], [g[1], 'D', 1750, 'CURDATE() - INTERVAL 1 DAY']]
+    .forEach(([gr, k, ht, d], i) => exec(`INSERT INTO t_order (lg_ORDER_ID, str_REF_ORDER, int_LINE, lg_GROSSISTE_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu, direct_import)
+      VALUES ('${MARQUE}-O${k}', '${MARQUE}${k}', 0, '${gr}', '${moi}', 'is_Closed', NOW(), NOW(), 0, 0, 0);
+      INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)
+      VALUES ('${MARQUE}-B${k}', '${k}${i}${MARQUE}${i}', ${d}, ${ht}, 0, ${ht}, '${MARQUE}-O${k}', 'is_Closed', NOW(), NOW(), '${moi}')`));
+  return MARQUE;
+}
+function retirerJeu() {
+  exec(`DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID LIKE '${MARQUE}-B%'; DELETE FROM t_order WHERE lg_ORDER_ID LIKE '${MARQUE}-O%'`);
+}
 const { ouvrirMenu, cliquer, choisir } = require('../outils/vues');
 
 const EMP = "'1'";
@@ -64,7 +82,8 @@ function choisirMorceau() {
 }
 
 (async () => {
-  const S = choisirMorceau();
+  let S = choisirMorceau(), jeuCree = false;
+  if (!S) { S = creerJeu(); jeuCree = !!S; }
   ok('Jeu d\'essai : morceau de n° présent chez au moins deux grossistes, dont une pièce hors du mois', !!S, S);
   const tous = S ? attendu(S, null) : [];
   const G = S ? q(`SELECT o.lg_GROSSISTE_ID FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID JOIN t_user u ON u.lg_USER_ID = b.lg_USER_ID
@@ -176,6 +195,10 @@ function choisirMorceau() {
     ok('Parcours sans exception', false, e.stack);
   } finally {
     await b.close().catch(() => {});
+    if (jeuCree) {
+      retirerJeu();
+      ok('Jeu d\'essai retiré', q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID LIKE '${MARQUE}-B%'`) === '0');
+    }
     process.exit(C.bilan() ? 1 : 0);
   }
 })();

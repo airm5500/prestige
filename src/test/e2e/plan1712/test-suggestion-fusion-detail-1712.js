@@ -66,7 +66,7 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
   };
   const cocher = async (ref) => {
     await p.evaluate((ref) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; const i = gr.getStore().findExact('str_REF', ref);
-      gr.getView().getNode(i).querySelector('.x-grid-checkheader').setAttribute('data-e2e', 'coche-' + ref); }, ref);
+      gr.getView().getNode(i).querySelector('.x-grid-checkcolumn').setAttribute('data-e2e', 'coche-' + ref); }, ref);
     await p.click(`[data-e2e="coche-${ref}"]`);
     await p.waitForTimeout(300);
   };

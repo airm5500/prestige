@@ -5,7 +5,8 @@
  *
  * Parcours reel (traitement de la suggestion, vrais clics), jeu d'essai marque E2E-D17 retire a la fin :
  *  S1 (en cours, 5 lignes, quantites 1, 2, 3, 4, 7 : A, B, C, D, E) ; S2 automatique (A a 9, C a 1) ; S3 commandee
- *  (B a 5) ; S4 commandee (D a 2, et c'est la suggestion « commandee » du refus) ; E n'est nulle part ailleurs.
+ *  (B a 5) ; S4 commandee (D a 2, A a 3 : c'est la suggestion « commandee » du refus, A y etant encore dans S1 et S2
+ *  au 5.) ; E n'est nulle part ailleurs.
  *  1. « Déjà en suggestion » : le premier clic affiche « Retirer 4 produits ? » sans rien retirer ;
  *  2. un produit E ajoute entre-temps a S2 : le second clic est refuse (« 5 produit(s) a present »), rien n'est retire ;
  *  3. nouveau clic : « Retirer 5 produits ? », puis retrait : S1 est vide ; 5 lignes retirees au motif
@@ -13,8 +14,8 @@
  *     une trace au journal ;
  *  4. « Produits retirés » : ramener A (quantite 1) : A revient dans S1 ;
  *  5. ouvrir S4 (commandee) : le retrait est refuse (« déjà commandée »), S4 intacte ;
- *  6. ergonomie de l'ecran complet a 1280x600, 1366x768 et 1920x1080 : tous les boutons du bas visibles et non
- *     recouverts (le nouveau bouton compris) ;
+ *  6. ergonomie de l'ecran complet a 1280x600, 1366x768 et 1920x1080, page defilee a la molette comme l'utilisateur :
+ *     tous les boutons du bas et le nouveau bouton (barre de pagination de la liste) visibles et non recouverts ;
  *  - bilan : seules les lignes de S1 bougent ; aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/plan1712/test-suggestion-deja-en-suggestion-1712.js
  */
@@ -48,7 +49,7 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
     + " lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg)"
     + ` VALUES ('E2E-D17-L${k}', '${s}', '${g}', '${f}', ${n}, ${n * 100}, 150, 100, NOW(), NOW(), 'is_Process', 0)`);
   [[S[0], pA, 1, '1A'], [S[0], pB, 2, '1B'], [S[0], pC, 3, '1C'], [S[0], pD, 4, '1D'], [S[0], pE, 7, '1E'],
-    [S[1], pA, 9, '2A'], [S[1], pC, 1, '2C'], [S[2], pB, 5, '3B'], [S[3], pD, 2, '4D']].forEach((l) => ligne(...l));
+    [S[1], pA, 9, '2A'], [S[1], pC, 1, '2C'], [S[2], pB, 5, '3B'], [S[3], pD, 2, '4D'], [S[3], pA, 3, '4A']].forEach((l) => ligne(...l));
   const avant = [S[1], S[2], S[3]].map(lignes);
   ok('Jeu d\'essai : S1 à 5 lignes (A, B, C, D, E), A et C dans une auto, B et D dans des commandées', P.length === 5 && lignes(S[0]).split('|').length === 5);
 
@@ -126,7 +127,11 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
     for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(1000);
-      const e = await p.evaluate(() => Ext.ComponentQuery.query('toolbar[cls~=sugg-barre-bas]')[0].query('button').filter((b) => !b.hidden && b.isVisible()).map((b) => {
+      /* molette sur le bas de l'ecran, hors de la grille, jusqu'au bout de la page (comme l'utilisateur) */
+      await p.mouse.move(45, h - 30);
+      for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(150); }
+      await p.waitForTimeout(400);
+      const e = await p.evaluate(() => Ext.ComponentQuery.query('toolbar[cls~=sugg-barre-bas]')[0].query('button').concat([Ext.getCmp('btn_deja_en_suggestion')]).filter((b) => !b.hidden && b.isVisible()).map((b) => {
         const r = b.getEl().dom.getBoundingClientRect(); const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return { id: b.id, ok: r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && b.getEl().dom.contains(x) }; }));
       ok(`6. ${w}x${h} : boutons du bas visibles et non recouverts, « Déjà en suggestion » compris`, e.length > 3 && e.every((x) => x.ok) && e.some((x) => x.id === 'btn_deja_en_suggestion'), JSON.stringify(e.filter((x) => !x.ok)));
@@ -137,6 +142,7 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
     await ouvrir(R[3], 1);
     await p.click('#btn_deja_en_suggestion');
     await attendre('Retirer 1 produit ?');
+    ok('5. Suggestion commandée : le compte est proposé (« Retirer 1 produit ? »)', await p.evaluate(() => Ext.getCmp('btn_deja_en_suggestion').getText()) === 'Retirer 1 produit ?', await toast());
     await p.click('#btn_deja_en_suggestion');
     await p.waitForTimeout(1500);
     ok('5. Suggestion commandée : retrait refusé (« déjà commandée »), S4 intacte', /déjà commandée/.test(await toast()) && lignes(S[3]) === avant[2], await toast());

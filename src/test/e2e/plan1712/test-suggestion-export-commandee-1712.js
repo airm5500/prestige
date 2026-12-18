@@ -66,7 +66,7 @@ const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NU
     await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
     await p.waitForTimeout(1500);
   };
-  /* clic sur l'icone CSV de la ligne, deux fois (confirmation dans l'icone) ; rend le texte du fichier telecharge */
+  /* clic sur l'icone CSV de la ligne, puis sur « Confirmer ? » pose sur l'icone ; rend le texte du fichier telecharge */
   const csvDeLaListe = async (ref) => {
     await liste(ref);
     const marquer = async () => p.evaluate((ref) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; const i = gr.getStore().findExact('str_REF', ref);
@@ -74,9 +74,12 @@ const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NU
       if (img) { img.setAttribute('data-e2e', 'csv'); } return !!img; }, ref);
     if (!(await marquer())) { throw new Error('icône CSV introuvable pour ' + ref); }
     await p.click('[data-e2e=csv]');
-    await p.waitForTimeout(700);
+    /* confirmation dans l'icone : « Confirmer ? » pose par-dessus, clique apres la garde de 400 ms */
+    const confirmer = p.locator('.prestige-confirmer-icone').first();
+    await confirmer.waitFor({ state: 'visible', timeout: 5000 });
+    await p.waitForTimeout(600);
     const dl = p.waitForEvent('download', { timeout: 30000 });
-    await p.click('[data-e2e=csv]');
+    await confirmer.click();
     const f = await dl;
     const chemin = await f.path();
     await p.waitForTimeout(1500);

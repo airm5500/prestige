@@ -548,7 +548,16 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.comboFiltre('filtreDispo', function (v) {
                                     testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.filtrer(
                                             Ext.getCmp('gridpanelSuggestionID').getStore(), Me_Window.etatDispo || {}, v);
-                                })
+                                }),
+                                /* plan du 17/12, point 11 : retire les produits deja presents dans une autre suggestion (fond
+                                 * vert). Dans la pagination de la liste, pas dans la barre du bas : il y aurait pousse
+                                 * « Commander par PharmaML » hors d'un ecran de 1366 px */
+                                {xtype: 'tbseparator'},
+                                {xtype: 'button', text: 'Déjà en suggestion', id: 'btn_deja_en_suggestion', cls: 'btn-primary',
+                                    tooltip: 'Retirer de cette suggestion les produits déjà présents dans une autre suggestion (commandées comprises) ; ils restent dans « Produits retirés »',
+                                    handler: function (b) {
+                                        Me_Window.onDejaEnSuggestion(b);
+                                    }}
                             ],
                             listeners: {
                                 beforechange: function (page, currentPage) {
@@ -607,10 +616,6 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                         {text: 'Produits retirés', id: 'btn_produits_retires', cls: 'btn-primary', scope: this,
                             tooltip: 'Produits supprimés de cette suggestion : les ramener',
                             handler: this.onProduitsRetires},
-                        /* plan du 17/12, point 11 : retire les produits deja presents dans une autre suggestion (fond vert) */
-                        {text: 'Déjà en suggestion', id: 'btn_deja_en_suggestion', cls: 'btn-primary', scope: this,
-                            tooltip: 'Retirer de cette suggestion les produits déjà présents dans une autre suggestion (commandées comprises) ; ils restent dans « Produits retirés »',
-                            handler: this.onDejaEnSuggestion},
                         {xtype: 'tbseparator', cls: 'sugg-separateur'},
                         {
                             text: 'Nettoyer la suggestion',
