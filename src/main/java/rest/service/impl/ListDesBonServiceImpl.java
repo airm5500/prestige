@@ -244,10 +244,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
      * Point 14 : les deux editions de la liste des bons - « liste simple » et « liste avec produits » - sont mises au
      * format demande.
      *
-     * Polices : titre 9 gras, nom du tiers payant 11 gras precede d'une puce (18/12), en-tetes de colonnes 8 gras, lignes 8 normal, textes secondaires (sous-titres, lignes de
-     * produits) 7 normal. La police demandee est Arial ; elle n'est pas garantie sur un serveur Linux, et un PDF qui la
-     * reclame sans l'embarquer s'affiche de toute facon avec sa substitution. Helvetica, police de base du PDF, a les
-     * memes chasses qu'Arial et rend un document identique sur toutes les machines : c'est elle qui est declaree.
+     * Polices : titre 9 gras, nom du tiers payant 11 gras precede d'une puce (18/12), en-tetes de colonnes 8 gras,
+     * lignes 8 normal, textes secondaires (sous-titres, lignes de produits) 7 normal. La police demandee est Arial ;
+     * elle n'est pas garantie sur un serveur Linux, et un PDF qui la reclame sans l'embarquer s'affiche de toute facon
+     * avec sa substitution. Helvetica, police de base du PDF, a les memes chasses qu'Arial et rend un document
+     * identique sur toutes les machines : c'est elle qui est declaree.
      *
      * Le montant attendu est une COLONNE, placee apres le taux et mise en gras, au lieu de la ligne pleine largeur
      * precedente. Les dates sont sans heure. Aucun quadrillage : les cellules n'ont pas de bordure, seules les bandes
@@ -323,9 +324,10 @@ public class ListDesBonServiceImpl implements ListDesBonService {
                     document.add(bandeau);
                 }
                 for (Map.Entry<String, List<BonsDTO>> tpEntry : groupeEntry.getValue().entrySet()) {
-                    // 18/12 : nom du tiers payant precede d'une puce et agrandi (11 gras), pour le reperer d'un coup d'oeil
-                    com.lowagie.text.Paragraph titreTp = new com.lowagie.text.Paragraph(PUCE_TIERS_PAYANT + tpEntry.getKey(),
-                            tpTitreFont);
+                    // 18/12 : nom du tiers payant precede d'une puce et agrandi (11 gras), pour le reperer d'un coup
+                    // d'oeil
+                    com.lowagie.text.Paragraph titreTp = new com.lowagie.text.Paragraph(
+                            PUCE_TIERS_PAYANT + tpEntry.getKey(), tpTitreFont);
                     titreTp.setSpacingBefore(6f);
                     document.add(titreTp);
 
