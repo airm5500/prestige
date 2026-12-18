@@ -120,7 +120,10 @@ public class BalanceServiceImpl implements BalanceService {
             // vaut la part enregistree (calculee a la vente sur ces seules lignes). Sous-requete correlee evaluee pour
             // les
             // seules lignes portant des UG d'une vente ayant une part enregistree (mesure : 1 an = duree de la v1).
-            + " ROUND(SUM(CASE WHEN m.`montantttcug` <> 0 AND d.int_UG <> 0 THEN d.int_UG*d.int_PRICE_UNITAIR*m.`montantttcug`/(SELECT NULLIF(SUM(x.int_UG*x.int_PRICE_UNITAIR),0) FROM t_preenregistrement_detail x WHERE x.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND x.int_UG <> 0 AND x.bool_ACCOUNT) ELSE 0 END), 0) AS montantUg,"
+            // Diviseur
+            // nul (UG sans valeur) : rien a repartir, 0 et non NULL (sinon buildTva tombe ; Codex tour 4, vente I du
+            // test).
+            + " ROUND(SUM(CASE WHEN m.`montantttcug` <> 0 AND d.int_UG <> 0 THEN COALESCE(d.int_UG*d.int_PRICE_UNITAIR*m.`montantttcug`/(SELECT NULLIF(SUM(x.int_UG*x.int_PRICE_UNITAIR),0) FROM t_preenregistrement_detail x WHERE x.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND x.int_UG <> 0 AND x.bool_ACCOUNT), 0) ELSE 0 END), 0) AS montantUg,"
             + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
             + " AND p.lg_TYPE_VENTE_ID <> ?1 AND p.str_STATUT='is_Closed'  AND p.imported=0 AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < DATE_ADD(?3, INTERVAL 1 DAY) AND p.lg_USER_ID=u.lg_USER_ID AND u.lg_EMPLACEMENT_ID=?4 {excludeStatement} {tvaVnoOnly} GROUP BY d.`valeurTva` {groupByDay}";
 

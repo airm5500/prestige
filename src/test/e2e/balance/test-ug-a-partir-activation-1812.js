@@ -42,6 +42,8 @@ const U = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN 
 const E = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
 const D1 = q("SELECT DATE(DATE_SUB(MIN(dt_UPDATED), INTERVAL 20 DAY)) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID NOT LIKE 'E2E-%' AND lg_PREENREGISTREMENT_ID NOT LIKE 'ZZE2E-%'");
 const D2 = q("SELECT DATE(DATE_ADD('" + D1 + "', INTERVAL 1 DAY))");
+/* J3 : cas de defense seul (contre-verification Codex, tour 4) */
+const D3 = q("SELECT DATE(DATE_ADD('" + D1 + "', INTERVAL 2 DAY))");
 const jj = (d) => d.split('-').reverse().join('/');
 const PARAM_AVANT = q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_CHECK_UG'), '__absent__')");
 const parametre = (v) => q("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = 'KEY_CHECK_UG'");
@@ -55,7 +57,9 @@ const VENTES = [
   { id: 'E', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 1600 },
   { id: 'F', jour: D2, credit: false, lignes: [[1, 600, 0, 0]], partUg: 0 },
   { id: 'G', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 800 },
-  { id: 'H', jour: D2, credit: false, lignes: [[2, 1000, 1, 0], [2, 500, 1, 0, 0]], partUg: 1000 }
+  { id: 'H', jour: D2, credit: false, lignes: [[2, 1000, 1, 0], [2, 500, 1, 0, 0]], partUg: 1000 },
+  /* I : part UG enregistree mais UG des lignes sans valeur (prix 0), seule a son taux : le diviseur est nul */
+  { id: 'I', jour: D3, credit: false, lignes: [[1, 1000, 0, 0], [1, 0, 1, 9]], partUg: 100 }
 ];
 
 function retirer() {
@@ -175,11 +179,11 @@ function controler(nom, r, attendu, netTotal) {
     ok('Précondition : deux jours vides (' + D1 + ', ' + D2 + ')', q("SELECT COUNT(*) FROM t_preenregistrement WHERE DATE(dt_UPDATED) IN ('" + D1 + "','" + D2 + "')") === '0');
     ok('Précondition : paramètre KEY_CHECK_UG présent (' + PARAM_AVANT + ')', PARAM_AVANT !== '__absent__');
     poser();
-    ok('Bilan base : jeu posé (8 ventes, 10 lignes dont 1 hors CA, part UG enregistrée 3 400 sur J2 seulement)',
-      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '8'
-      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '10'
+    ok('Bilan base : jeu posé (9 ventes, 12 lignes dont 1 hors CA, part UG enregistrée 3 400 sur J2 et 100 sur J3)',
+      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '9'
+      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '12'
       && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%' AND NOT bool_ACCOUNT") === '1'
-      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '3400');
+      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '3500');
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     const erreurs = [];
@@ -199,6 +203,10 @@ function controler(nom, r, attendu, netTotal) {
     ok('J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 + 2 000 - 1 000 = 5 600)', j2 === 5600, j2);
     const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true), 20300);
     ok('Cohérence : CA de la période = CA de J1 + CA de J2', tout === j1 + j2, tout + ' / ' + (j1 + j2));
+    /* J3 : un diviseur nul ne doit pas faire tomber la repartition TVA (taux 0 % et 9 % affiches) */
+    const r3 = await lire(p, ctx, D3, D3);
+    ok('J3, diviseur nul : la répartition par taux de TVA s\'affiche (0 % et 9 %)', !!r3.ecran.tva
+      && r3.ecran.tva.some((t) => t.taux === '0 %') && r3.ecran.tva.some((t) => t.taux === '9 %'), JSON.stringify(r3.ecran.tva));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);
