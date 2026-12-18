@@ -14,7 +14,10 @@
  *     F comptant : 1 x 600, aucune UG                                          -> 600
  *     G comptant : 4 x 800 dont 2 UG sur les lignes, mais part UG enregistree 800 seulement (vente servie en partie,
  *                  contre-verification Codex du 18/12) : c'est la part ENREGISTREE qui est deduite, pas celle des lignes
- * Attendu, parametre a 1 : CA comptant J1 = 12 700 (identique au parametre a 0) ; J2 = 7 000 - (1 600 + 800) = 4 600.
+ *     H comptant : 2 x 1 000 dont 1 UG (compte dans le CA) + 2 x 500 dont 1 UG (ligne HORS CA), part UG enregistree 1 000
+ *                  (la part financiere ne porte que sur les lignes comptees ; contre-verification Codex, tour 3)
+ * Attendu, parametre a 1 : CA comptant J1 = 12 700 (identique au parametre a 0) ;
+ *   J2 = 7 000 - (1 600 + 800) + (2 000 - 1 000) = 5 600 ; la repartition par taux de TVA egale le net.
  * Vrai chemin : ecran « Balance Vente/Caisse2 » (periode, « rechercher »), « Imprimer » -> PDF.
  * Rapprochement : ecran (tableau visible « Balance vente / caisse » : brut comptant, ligne credit, net du TOTAL) = reponse
  *   = PDF (tuile CA NET, net du resume) = base, pour J1 (parametre 0 puis 1), J2 et J1..J2.
@@ -43,7 +46,7 @@ const jj = (d) => d.split('-').reverse().join('/');
 const PARAM_AVANT = q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_CHECK_UG'), '__absent__')");
 const parametre = (v) => q("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = 'KEY_CHECK_UG'");
 
-/* lignes : [quantite, prix unitaire, UG, taux de TVA] */
+/* lignes : [quantite, prix unitaire, UG, taux de TVA, compte dans le CA (1 par defaut, 0 = hors CA)] */
 const VENTES = [
   { id: 'A', jour: D1, credit: false, lignes: [[3, 1000, 2, 0], [1, 2500, 0, 18]], partUg: 0 },
   { id: 'B', jour: D1, credit: false, lignes: [[2, 1500, 1, 0]], partUg: 0 },
@@ -51,7 +54,8 @@ const VENTES = [
   { id: 'D', jour: D1, credit: true, lignes: [[1, 2000, 1, 0]], partUg: 0 },
   { id: 'E', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 1600 },
   { id: 'F', jour: D2, credit: false, lignes: [[1, 600, 0, 0]], partUg: 0 },
-  { id: 'G', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 800 }
+  { id: 'G', jour: D2, credit: false, lignes: [[4, 800, 2, 0]], partUg: 800 },
+  { id: 'H', jour: D2, credit: false, lignes: [[2, 1000, 1, 0], [2, 500, 1, 0, 0]], partUg: 1000 }
 ];
 
 function retirer() {
@@ -77,7 +81,7 @@ function poser() {
         + " int_AVOIR_SERVED, int_PRICE, int_PRICE_UNITAIR, int_NUMBER, dt_CREATED, dt_UPDATED, int_PRICE_REMISE, b_IS_AVOIR, int_FREE_PACK_NUMBER, int_PRICE_OTHER,"
         + " int_PRICE_DETAIL_OTHER, int_UG, bool_ACCOUNT, montantTva, valeurTva, prixAchat, montanttvaug, int_AVOIR_INITIAL)"
         + " VALUES ('" + id + "-L" + k + "','" + id + "','" + produits[k % produits.length] + "'," + l[0] + "," + l[0] + ",0,0," + (l[0] * l[1]) + "," + l[1] + ",0,'" + quand + "','" + quand
-        + "',0,0,0,0,0," + l[2] + ",1,0," + l[3] + ",0,0,0)");
+        + "',0,0,0,0,0," + l[2] + "," + (l[4] === 0 ? 0 : 1) + ",0," + l[3] + ",0,0,0)");
     });
     q("INSERT INTO mvttransaction (uuid, categorie, checked, createdAt, mvtdate, pkey, reference, typeTransaction, caisse, lg_EMPLACEMENT_ID, lg_USER_ID, montant,"
       + " vente_id, montantRestant, montantNet, montantTva, montantCredit, montantRegle, montantPaye, montantRemise, montantAcc, typeMvtCaisseId, typeReglementId,"
@@ -171,10 +175,11 @@ function controler(nom, r, attendu, netTotal) {
     ok('Précondition : deux jours vides (' + D1 + ', ' + D2 + ')', q("SELECT COUNT(*) FROM t_preenregistrement WHERE DATE(dt_UPDATED) IN ('" + D1 + "','" + D2 + "')") === '0');
     ok('Précondition : paramètre KEY_CHECK_UG présent (' + PARAM_AVANT + ')', PARAM_AVANT !== '__absent__');
     poser();
-    ok('Bilan base : jeu posé (7 ventes, 8 lignes, part UG enregistrée 2 400 sur J2 seulement)',
-      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '7'
-      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '8'
-      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '2400');
+    ok('Bilan base : jeu posé (8 ventes, 10 lignes dont 1 hors CA, part UG enregistrée 3 400 sur J2 seulement)',
+      q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '8'
+      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'") === '10'
+      && q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%' AND NOT bool_ACCOUNT") === '1'
+      && q("SELECT SUM(montantttcug) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "-%'") === '3400');
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     const erreurs = [];
@@ -190,9 +195,9 @@ function controler(nom, r, attendu, netTotal) {
     parametre('1');
     const j1 = controler('J1, paramètre à 1', await lire(p, ctx, D1, D1), caBase(D1, D1, true), 14700);
     ok('Activation : le CA d\'un jour passé ne change pas (J1 à 1 = J1 à 0)', j1 === j1Avant, j1Avant + ' -> ' + j1);
-    const j2 = controler('J2, paramètre à 1', await lire(p, ctx, D2, D2), caBase(D2, D2, true), 4600);
-    ok('J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 = 4 600)', j2 === 4600, j2);
-    const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true), 19300);
+    const j2 = controler('J2, paramètre à 1', await lire(p, ctx, D2, D2), caBase(D2, D2, true), 5600);
+    ok('J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 + 2 000 - 1 000 = 5 600)', j2 === 5600, j2);
+    const tout = controler('J1..J2, paramètre à 1', await lire(p, ctx, D1, D2), caBase(D1, D2, true), 20300);
     ok('Cohérence : CA de la période = CA de J1 + CA de J2', tout === j1 + j2, tout + ' / ' + (j1 + j2));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {
