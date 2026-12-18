@@ -1528,14 +1528,12 @@ public class InventaireServiceImpl implements InventaireService {
         }
         em.persist(oTInventaire);
         em.flush();
-        List<Object[]> lignes = new ArrayList<>(ajoutes);
-        for (String produitId : produitIds) {
-            Object[] fiche = stocks.get(produitId);
-            if (fiche != null) {
-                lignes.add(fiche);
-            }
-        }
-        insererLignes(oTInventaire, lignes);
+        /*
+         * lignes construites depuis les fiches retenues, et non en retrouvant chaque identifiant recu : la comparaison
+         * SQL (collation insensible a la casse et aux espaces finales) peut retenir une fiche que l'identifiant recu ne
+         * retrouverait pas a l'identique ; le nombre annonce doit rester celui des lignes creees
+         */
+        insererLignes(oTInventaire, new ArrayList<>(stocks.values()));
         return ajoutes;
     }
 
