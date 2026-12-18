@@ -82,4 +82,9 @@ public interface DataReporingService {
     JSONObject createInventaireArticlesInvendus(String dtStart, String dtEnd, String codeFamile, String query, TUser u,
             String codeRayon, String codeGrossiste, int stock, MargeEnum stockFiltre, int nombreMois)
             throws JSONException;
+
+    /** Plan du 17/12, point 5 : tout le resultat de la recherche des invendus (toutes les pages), memes filtres. */
+    java.util.List<commonTasks.dto.ArticleDTO> articlesInvendusTous(String dtStart, String dtEnd, String codeFamile,
+            String query, TUser u, String codeRayon, String codeGrossiste, int stock, MargeEnum stockFiltre,
+            int nombreMois);
 }

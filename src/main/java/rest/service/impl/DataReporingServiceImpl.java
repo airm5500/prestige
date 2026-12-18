@@ -1076,6 +1076,13 @@ public class DataReporingServiceImpl implements DataReporingService {
         }
     }
 
+    @Override
+    public List<ArticleDTO> articlesInvendusTous(String dtStart, String dtEnd, String codeFamile, String query, TUser u,
+            String codeRayon, String codeGrossiste, int stock, MargeEnum stockFiltre, int nombreMois) {
+        return findAllArticlesInvendus(dtStart, dtEnd, codeFamile, query, u, codeRayon, codeGrossiste, stock,
+                stockFiltre, nombreMois);
+    }
+
     private List<ArticleDTO> findAllArticlesInvendus(String dtStart, String dtEnd, String codeFamile, String query,
             TUser u, String codeRayon, String codeGrossiste, int stock, MargeEnum stockFiltre, int nombreMois) {
 
