@@ -244,7 +244,7 @@ public class ListDesBonServiceImpl implements ListDesBonService {
      * Point 14 : les deux editions de la liste des bons - « liste simple » et « liste avec produits » - sont mises au
      * format demande.
      *
-     * Polices : titre 9 gras, en-tetes de colonnes 8 gras, lignes 8 normal, textes secondaires (sous-titres, lignes de
+     * Polices : titre 9 gras, nom du tiers payant 11 gras precede d'une puce (18/12), en-tetes de colonnes 8 gras, lignes 8 normal, textes secondaires (sous-titres, lignes de
      * produits) 7 normal. La police demandee est Arial ; elle n'est pas garantie sur un serveur Linux, et un PDF qui la
      * reclame sans l'embarquer s'affiche de toute facon avec sa substitution. Helvetica, police de base du PDF, a les
      * memes chasses qu'Arial et rend un document identique sur toutes les machines : c'est elle qui est declaree.
@@ -274,6 +274,8 @@ public class ListDesBonServiceImpl implements ListDesBonService {
                     .getFont(com.lowagie.text.FontFactory.HELVETICA, 7);
             com.lowagie.text.Font groupeFont = com.lowagie.text.FontFactory
                     .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 9, java.awt.Color.WHITE);
+            com.lowagie.text.Font tpTitreFont = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, TAILLE_TIERS_PAYANT);
             com.lowagie.text.Font tpFont = com.lowagie.text.FontFactory
                     .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 8);
             com.lowagie.text.Font headFont = com.lowagie.text.FontFactory
@@ -321,7 +323,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
                     document.add(bandeau);
                 }
                 for (Map.Entry<String, List<BonsDTO>> tpEntry : groupeEntry.getValue().entrySet()) {
-                    document.add(new com.lowagie.text.Paragraph(tpEntry.getKey(), tpFont));
+                    // 18/12 : nom du tiers payant precede d'une puce et agrandi (11 gras), pour le reperer d'un coup d'oeil
+                    com.lowagie.text.Paragraph titreTp = new com.lowagie.text.Paragraph(PUCE_TIERS_PAYANT + tpEntry.getKey(),
+                            tpTitreFont);
+                    titreTp.setSpacingBefore(6f);
+                    document.add(titreTp);
 
                     com.lowagie.text.pdf.PdfPTable table = new com.lowagie.text.pdf.PdfPTable(COLONNES_BON.length);
                     table.setWidthPercentage(100);
@@ -516,6 +522,10 @@ public class ListDesBonServiceImpl implements ListDesBonService {
     }
 
     /** Colonnes de l'etat des bons : le montant attendu suit le taux (point 14). */
+    /** Puce et taille du nom du tiers payant en tete de chaque tableau (demande du 18/12). */
+    static final String PUCE_TIERS_PAYANT = "\u2022 ";
+    static final float TAILLE_TIERS_PAYANT = 11f;
+
     private static final String[] COLONNES_BON = { "Date", "Ticket", "N° bon", "Assuré principal", "Bénéficiaire",
             "Matricule", "%", "Montant attendu" };
 

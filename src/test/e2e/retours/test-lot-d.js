@@ -1,6 +1,6 @@
 /* Lot D - point 14 : les deux editions PDF de la liste des bons par organisme.
  *
- * Attendu : titre 9 gras, colonnes 8 gras, lignes 8, textes secondaires 7, dates SANS heure,
+ * Attendu : titre 9 gras, nom du tiers payant 11 gras precede d'une puce (18/12), colonnes 8 gras, lignes 8, textes secondaires 7, dates SANS heure,
  * montant attendu en COLONNE apres le taux et en gras, pas de quadrillage.
  * Le test recupere les deux PDF par leur vraie URL et les lit avec pdftotext / pdffonts.
  */
@@ -150,6 +150,15 @@ function retirerJeuDEssai() {
     ok(cas.nom + ' : des lignes de bons sont bien editees', dates.length > 0, dates.length + ' date(s)');
 
     ok(cas.nom + ' : le total general est edite', /TOTAL GENERAL/.test(texte));
+    // 18/12 : chaque tiers payant est annonce par une puce, son nom en 11 gras (lignes en 8)
+    const texteU = execSync('pdftotext -enc UTF-8 -layout ' + f + ' -', { encoding: 'utf8' });
+    const totaux = (texteU.match(/TOTAL (.+?) \(\d+ bon\(s\)\)/g) || []).map((t) => t.replace(/^TOTAL /, '').replace(/ \(\d+ bon\(s\)\)$/, '').trim()).filter((tp) => tp !== 'GENERAL');
+    const sansPuce = totaux.filter((tp) => !texteU.split(/\r?\n/).some((l) => l.trim() === '\u2022 ' + tp));
+    ok(cas.nom + ' : chaque nom de tiers payant est precede d une puce', totaux.length > 0 && sansPuce.length === 0,
+       totaux.length + ' tiers payant(s), sans puce : ' + sansPuce.join(', '));
+    const fluxTp = fluxDecompresse(f);
+    ok(cas.nom + ' : le nom du tiers payant est agrandi (police de 11)', /\s11(\.0+)?\s+Tf\b/.test(fluxTp),
+       (fluxTp.match(/[\d.]+\s+Tf\b/g) || []).filter((v, i, a) => a.indexOf(v) === i).join(' '));
 
     // polices : seules Helvetica et Helvetica-Bold, equivalents PDF d'Arial
     const polices = execSync('pdffonts ' + f, { encoding: 'utf8' });
