@@ -135,7 +135,7 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
       await p.waitForTimeout(400);
       const e = await p.evaluate(() => Ext.ComponentQuery.query('toolbar[cls~=sugg-barre-bas]')[0].query('button').concat([Ext.getCmp('btn_deja_en_suggestion')]).filter((b) => !b.hidden && b.isVisible()).map((b) => {
         const r = b.getEl().dom.getBoundingClientRect(); const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { id: b.id, ok: r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && b.getEl().dom.contains(x) }; }));
+        return { id: b.id, r: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], dessus: x ? (x.id || x.className) : null, ok: r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight && b.getEl().dom.contains(x) }; }));
       ok(`6. ${w}x${h} : boutons du bas visibles et non recouverts, « Déjà en suggestion » compris`, e.length > 3 && e.every((x) => x.ok) && e.some((x) => x.id === 'btn_deja_en_suggestion'), JSON.stringify(e.filter((x) => !x.ok)));
     }
     await p.setViewportSize({ width: 1366, height: 768 });

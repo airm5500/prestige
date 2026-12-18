@@ -31,6 +31,28 @@ const G = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE LIKE '%TE
 const LIB_G = q(`SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G}'`);
 const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'tedis-'));
 
+/* les produits des fichiers n'existent pas dans toutes les bases d'essai (absents de providence) : fiches d'essai
+   marquees, aux codes des fichiers (CIP, EAN13 et code article TEDIS), creees si le code manque, retirees a la fin */
+const CODES = ['3760274510014', '3000001096405', '3600551158334', '8303421'];
+const MARQ = 'ZZE2ETED';
+const MODELE = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
+  + " JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
+const connu = (c) => q(`SELECT COUNT(*) FROM t_famille f LEFT JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.str_STATUT = 'enable' AND (f.int_CIP = '${c}' OR f.int_EAN13 = '${c}' OR g.str_CODE_ARTICLE = '${c}')`) !== '0';
+function creerProduits() {
+  CODES.filter((c) => !connu(c)).forEach((c, i) => {
+    const id = MARQ + '-' + c;
+    exec(`DROP TEMPORARY TABLE IF EXISTS e2e_ted_f; CREATE TEMPORARY TABLE e2e_ted_f AS SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}';`
+      + `UPDATE e2e_ted_f SET lg_FAMILLE_ID = '${id}', int_CIP = '${c}', int_EAN13 = ${c.length === 13 ? `'${c}'` : 'NULL'}, str_NAME = '${MARQ} ${i}', str_DESCRIPTION = '${MARQ} ${i}', dt_CREATED = NOW(), dt_UPDATED = NOW();`
+      + `INSERT INTO t_famille SELECT * FROM e2e_ted_f;`
+      + `DROP TEMPORARY TABLE IF EXISTS e2e_ted_s; CREATE TEMPORARY TABLE e2e_ted_s AS SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${MODELE}' AND lg_EMPLACEMENT_ID = '1' LIMIT 1;`
+      + `UPDATE e2e_ted_s SET lg_FAMILLE_STOCK_ID = '${id}S', lg_FAMILLE_ID = '${id}', int_NUMBER_AVAILABLE = 0, int_NUMBER = 0; INSERT INTO t_famille_stock SELECT * FROM e2e_ted_s;`
+      + `DROP TEMPORARY TABLE IF EXISTS e2e_ted_g; CREATE TEMPORARY TABLE e2e_ted_g AS SELECT * FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '${MODELE}' LIMIT 1;`
+      + `UPDATE e2e_ted_g SET lg_FAMILLE_GROSSISTE_ID = '${id}G', lg_FAMILLE_ID = '${id}', lg_GROSSISTE_ID = '${G}', str_CODE_ARTICLE = '${c}', str_STATUT = 'enable'; INSERT INTO t_famille_grossiste SELECT * FROM e2e_ted_g;`);
+  });
+}
+function retirerProduits() {
+  exec(`DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_ID LIKE '${MARQ}-%'; DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID LIKE '${MARQ}-%'; DELETE FROM t_famille WHERE lg_FAMILLE_ID LIKE '${MARQ}-%';`);
+}
 const commandes = () => q(`SELECT lg_ORDER_ID FROM t_order WHERE lg_GROSSISTE_ID = '${G}' AND dt_CREATED >= '${DEBUT}' ORDER BY dt_CREATED`).split('\n').filter(Boolean);
 function retirer() {
   const ids = commandes().map((x) => `'${x}'`).join(',');
@@ -44,6 +66,9 @@ function retirer() {
     const presents = NOMS.filter((n) => fs.existsSync(path.join(SOURCE, n)));
     ok('Précondition : grossiste TEDIS et les 3 fichiers de l\'officine', !!G && presents.length === 3, LIB_G + ' ' + presents.join(','));
     if (!G || presents.length !== 3) { throw new Error('précondition'); }
+    retirerProduits();
+    creerProduits();
+    ok('Jeu d\'essai : les 4 codes des fichiers reconnus (fiche existante ou fiche d\'essai ' + MARQ + ')', CODES.every(connu), CODES.map((c) => c + '=' + connu(c)).join(' '));
     b = await chromium.launch({ headless: true });
     const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
@@ -85,7 +110,8 @@ function retirer() {
       const enBase = q(`SELECT GROUP_CONCAT(CONCAT_WS('/', IFNULL(f.int_CIP, '?'), d.int_NUMBER, d.int_PAF_DETAIL) ORDER BY d.dt_CREATED SEPARATOR ' ; ') FROM t_order_detail d LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_ORDER_ID = '${id}'`);
       const nb = Number(q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${id}'`));
       const aReconcilier = (corps.match(/"ligne"\s*:\s*(\d+)/) || [])[1];
-      ok(`${nom} : lignes de la commande (${nb}) + non reconnues = lignes du fichier (${lignes.length})`, nb <= lignes.length && nb >= 0, enBase + ' ; réponse ' + corps.slice(0, 200) + ' ' + aReconcilier);
+      ok(`${nom} : chaque ligne du fichier devient une ligne de la commande (${nb} / ${lignes.length}), quantités et prix d'achat du fichier`, nb === lignes.length
+        && lignes.every((l) => enBase.split(' ; ').some((x) => x.split('/')[1] === String(Number(l[3])) && x.split('/')[2] === String(Number(l[2])))), enBase + ' ; réponse ' + corps.slice(0, 200) + ' ' + aReconcilier);
       /* « Modifier » dans la liste */
       await ouvrirListe();
       await p.evaluate((x) => { const g = Ext.getCmp('OderGrid'); Ext.getCmp('rechecher').setValue(''); g.getStore().load(); }, id);
@@ -110,8 +136,9 @@ function retirer() {
   } finally {
     if (b) { await b.close().catch(() => {}); }
     retirer();
+    retirerProduits();
     fs.rmSync(dossier, { recursive: true, force: true });
-    ok('Commandes d\'essai retirées', commandes().length === 0);
+    ok('Commandes et fiches d\'essai retirées', commandes().length === 0 && q(`SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID LIKE '${MARQ}-%'`) === '0');
     const ko = res.filter((x) => !x.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
     process.exit(ko ? 1 : 0);

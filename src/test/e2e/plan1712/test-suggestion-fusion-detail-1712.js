@@ -142,7 +142,7 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
       const e = await p.evaluate(() => {
         const gr = Ext.getCmp('gridpanelSuggestionID'); const v = gr.getView(); const el = v.getEl().dom;
         el.scrollTop = el.scrollHeight; const nodes = v.getNodes(); const der = nodes[nodes.length - 1].getBoundingClientRect(); const cadre = el.getBoundingClientRect();
-        const ic = document.querySelector('.sugg-stock-detail'); const r = ic && ic.getBoundingClientRect();
+        const ic = nodes[nodes.length - 1].querySelector('.sugg-stock-detail'); /* icone de la ligne atteinte */ const r = ic && ic.getBoundingClientRect();
         const icVisible = !!r && r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === ic;
         const b = Ext.getCmp('btn_export_csv'); const rb = b && b.getEl().dom.getBoundingClientRect();
         const bVisible = !!rb && rb.bottom <= window.innerHeight && rb.right <= window.innerWidth && b.getEl().dom.contains(document.elementFromPoint(rb.left + rb.width / 2, rb.top + rb.height / 2));

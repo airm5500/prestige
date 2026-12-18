@@ -24,6 +24,7 @@ const privilegeEssai = require('../support/privilege-essai');
 
 const P = 'pointagebons';
 const DROIT_VENTE = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_BT_MODIFICATION_DE_VENTE');
+const DROIT_CLIENT = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_BTN_UPDATE_VENTE_CLIENT_TP');
 
 /* vente active du bon : id, montant, part client et, par organisme (ordre ASS1, ASS2), taux, part et bon */
 const venteDuBon = (bon, tps) => {
@@ -52,6 +53,9 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
 (async () => {
   C.ouvrirCaisse();
   DROIT_VENTE.remettre();
+  /* les deux boutons de correction du pointage demandent ces droits : accordes le temps du test s'il manquent */
+  DROIT_VENTE.accorder();
+  DROIT_CLIENT.accorder();
   const ASS1 = C.tiersPayant('M61', '1'), ASS2 = C.tiersPayant('M62', '1');
   const P1 = C.produit(14, 200), P2 = C.produit(15, 200);
   const sess = await C.connecter();
@@ -184,6 +188,8 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
     ok('Déroulé sans exception', false, err.stack);
   } finally {
     await sess.b.close().catch(() => {});
+    DROIT_VENTE.reprendre();
+    DROIT_CLIENT.reprendre();
     DROIT_VENTE.remettre();
     C.nettoyer();
     process.exit(C.bilan() ? 1 : 0);

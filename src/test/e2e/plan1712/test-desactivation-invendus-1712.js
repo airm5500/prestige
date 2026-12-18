@@ -163,8 +163,8 @@ function creer() {
       && [2, 3].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable') && statut(5) === 'disable', [0, 1, 2, 3, 4, 5].map((i) => statut(i) + '/' + liens(i)).join(' '));
     ok('Journal : une trace « Désactivation » par produit désactivé (3)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'D_sactivation%${MARQUE}%'`) === '3');
     /* Q4 bis : date-heure, utilisateur et poste, en base et a l'ecran */
-    const traceBase = (i, type) => q(`SELECT CONCAT_WS(' · ', DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), TRIM(CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)), COALESCE(NULLIF(l.remote_host, ''), l.remote_addr))`
-      + ` FROM t_event_log l LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID WHERE l.dt_CREATED >= '${debut}' AND l.str_DESCRIPTION LIKE '${type}%${MARQUE} ${NOMS[i]}%' ORDER BY l.dt_CREATED DESC LIMIT 1`);
+    const traceBase = (i, type) => q(`SELECT CONCAT_WS('|', DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), TRIM(CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)), COALESCE(NULLIF(l.remote_host, ''), l.remote_addr))`
+      + ` FROM t_event_log l LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID WHERE l.dt_CREATED >= '${debut}' AND l.str_DESCRIPTION LIKE '${type}%${MARQUE} ${NOMS[i]}%' ORDER BY l.dt_CREATED DESC LIMIT 1`).split('|').join(' · ');
     const posteLot = q(`SELECT IFNULL(poste, '') FROM t_desactivation_invendus_lot WHERE id = '${l1[0]}'`);
     ok('Q4 bis : le lot garde son poste ; chaque désactivation au journal a date-heure, utilisateur et poste', posteLot !== ''
       && [0, 1, 4].every((i) => traceBase(i, 'D_sactivation').split(' · ').length === 3 && traceBase(i, 'D_sactivation').split(' · ')[2] !== ''), posteLot + ' / ' + [0, 1, 4].map((i) => traceBase(i, 'D_sactivation')).join(' / '));
