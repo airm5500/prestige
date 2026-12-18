@@ -33,20 +33,45 @@ import rest.service.dto.UpdateProduit;
  * <li>rayonId absent, vide ou blanc : emplacement inchange ;</li>
  * <li>rayonId connu : emplacement = cette zone ; autres champs selon leurs regles (EAN si non vide, colisage : null =
  * inchange, 0 ou moins = efface) ;</li>
+ * <li>rayonId a un caractere pres (espaces autour) : refuse, meme si MariaDB, qui ignore les espaces finaux en
+ * comparaison, retrouve la zone (l'EntityManager d'essai fait de meme) ;</li>
+ * <li>codes geo rayon et reserve (regles du 29/11, point 6) : jamais ecrits sur un refus ; sinon ecrits sauf conflit
+ * avec un autre produit ;</li>
  * <li>refusLiteInfo (controle de la ressource) donne toujours le meme verdict que la mise a jour ;</li>
- * <li>journal : exactement une ligne si quelque chose a change et l'utilisateur est connu, aucune sinon.</li>
+ * <li>journal : exactement une ligne MODIFICATION_FICHE_PRODUIT, au nom de l'utilisateur et sur le produit vise, si
+ * quelque chose a change et l'utilisateur est connu ; aucune sinon.</li>
  * </ul>
  * Le service est appele tel quel, avec un EntityManager et un journal d'essai (aucune base).
  */
 public class MajEmplacementLiteInfoCoherenceTest {
 
     private static final String[] ZONES = { "Z-A", "Z-B", "Z-C", "1", "11126191448891128894" };
-    private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A " };
+    private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A ", "1 ", "Z-B\t" };
+    /* codes geo deja portes par un autre produit : rayon PRIS1 par P0, reserve PRIS2 par P1 */
+    private static final String[] CODES = { null, "", "  ", "A1", " b2 ", "PRIS1", "pris1 ", "PRIS2", "C3" };
 
-    /** Etat lisible d'un produit, pour comparer avant / apres. */
+    private static String vide(String v) {
+        return v == null ? "" : v.trim();
+    }
+
+    /**
+     * Etat lisible d'un produit, pour comparer avant / apres (codes geo : vide et null se valent, comme au journal).
+     */
     private static String etat(TFamille f) {
         return f.getCodeEanFabriquant() + "|" + f.getIntCOLISAGE() + "|"
-                + (f.getLgZONEGEOID() == null ? "null" : f.getLgZONEGEOID().getLgZONEGEOID());
+                + (f.getLgZONEGEOID() == null ? "null" : f.getLgZONEGEOID().getLgZONEGEOID()) + "|"
+                + vide(f.getStrCODEGEOARTICLE()) + "|" + vide(f.getStrCODEGEOARTICLERESERVE());
+    }
+
+    /** Code attendu apres la mise a jour : ecrit (trim) sauf s'il est porte par un autre produit. */
+    private static String codeAttendu(String envoye, String actuel, String proprietaire, String id, String pris) {
+        if (envoye == null) {
+            return actuel;
+        }
+        String c = envoye.trim();
+        boolean conflit = !c.isEmpty() && !actuel.equalsIgnoreCase(c) && c.equalsIgnoreCase(pris)
+                && !proprietaire.equals(id);
+        return conflit ? actuel : c;
     }
 
     @Test
@@ -74,10 +99,12 @@ public class MajEmplacementLiteInfoCoherenceTest {
                 f.setLgZONEGEOID(r.nextInt(5) == 0 ? null : zones.get(ZONES[r.nextInt(ZONES.length)]));
                 f.setCodeEanFabriquant(r.nextBoolean() ? null : "EAN" + r.nextInt(1000));
                 f.setIntCOLISAGE(r.nextBoolean() ? null : 1 + r.nextInt(48));
+                f.setStrCODEGEOARTICLE(i == 0 ? "PRIS1" : r.nextBoolean() ? null : "G" + i);
+                f.setStrCODEGEOARTICLERESERVE(i == 1 ? "PRIS2" : r.nextBoolean() ? null : "R" + i);
                 produits.put(f.getLgFAMILLEID(), f);
             }
             List<String> merges = new ArrayList<>();
-            List<String> journal = new ArrayList<>();
+            List<Object[]> journal = new ArrayList<>();
             FicheArticleServiceImpl service = service(produits, zones, merges, journal);
 
             /* la demande */
@@ -85,12 +112,14 @@ public class MajEmplacementLiteInfoCoherenceTest {
             int p = r.nextInt(10);
             String id = p < 6 ? "P" + p : new String[] { "P-INCONNU", "", "  ", null }[p - 6];
             u.setId(id);
-            int z = r.nextInt(16);
+            int z = r.nextInt(18);
             String rayon = z < 5 ? ZONES[z]
-                    : z < 11 ? ZONES_INCONNUES[z - 5] : new String[] { null, "", " ", "\t", null }[z - 11];
+                    : z < 13 ? ZONES_INCONNUES[z - 5] : new String[] { null, "", " ", "\t", null }[z - 13];
             u.setRayonId(rayon);
             u.setCodeEanFabriquant(r.nextInt(3) == 0 ? null : r.nextBoolean() ? "" : "NEW" + r.nextInt(1000));
             u.setColisage(r.nextInt(3) == 0 ? null : r.nextInt(30) - 5);
+            u.setCodeGeoArticle(CODES[r.nextInt(CODES.length)]);
+            u.setCodeGeoReserve(CODES[r.nextInt(CODES.length)]);
             TUser user = r.nextInt(4) == 0 ? null : new TUser("U1", "e2e", "e2e");
             if (user != null) {
                 user.setStrFIRSTNAME("Essai");
@@ -131,16 +160,28 @@ public class MajEmplacementLiteInfoCoherenceTest {
             String colisageAttendu = u.getColisage() == null ? a[1]
                     : u.getColisage() > 0 ? String.valueOf(u.getColisage()) : "null";
             String zoneAttendue = rayonFourni ? rayon : a[2];
-            assertEquals(eanAttendu + "|" + colisageAttendu + "|" + zoneAttendue, etat(cible), "cas " + numero);
+            String geoAttendu = codeAttendu(u.getCodeGeoArticle(), a[3], "P0", id, "PRIS1");
+            String reserveAttendue = codeAttendu(u.getCodeGeoReserve(), a[4], "P1", id, "PRIS2");
+            assertEquals(
+                    eanAttendu + "|" + colisageAttendu + "|" + zoneAttendue + "|" + geoAttendu + "|" + reserveAttendue,
+                    etat(cible), "cas " + numero + " " + u.getCodeGeoArticle() + " / " + u.getCodeGeoReserve());
             produits.forEach((k, f) -> {
                 if (!k.equals(id)) {
                     assertEquals(avant.get(k), etat(f), "autre produit " + k + " intact");
                 }
             });
             boolean change = !Objects.equals(avant.get(id), etat(cible));
-            /* EAN fabricant, colisage et emplacement sont des champs suivis du journal (ModificationFiche) */
+            /*
+             * EAN fabricant, colisage, emplacement et codes geo sont des champs suivis du journal (ModificationFiche)
+             */
             assertEquals(change && user != null ? 1 : 0, journal.size(),
-                    "journal, cas " + numero + " " + avant.get(id) + " -> " + etat(cible) + " " + journal);
+                    "journal, cas " + numero + " " + avant.get(id) + " -> " + etat(cible));
+            if (!journal.isEmpty()) {
+                Object[] l = journal.get(0);
+                assertEquals(user, l[0], "journal au nom de l'utilisateur");
+                assertEquals(id, l[1], "journal sur le produit vise");
+                assertEquals(dal.enumeration.TypeLog.MODIFICATION_FICHE_PRODUIT, l[3], "type du journal");
+            }
             if (change) {
                 changes++;
             } else {
@@ -148,13 +189,13 @@ public class MajEmplacementLiteInfoCoherenceTest {
             }
         }
         /* le tirage couvre bien chaque branche */
-        assertTrue(refusProduit > 300 && refusEmplacement > 300 && changes > 300 && inchanges > 50,
+        assertTrue(refusProduit > 300 && refusEmplacement > 300 && changes > 300 && inchanges > 30,
                 refusProduit + " / " + refusEmplacement + " / " + changes + " / " + inchanges);
     }
 
     /** Service reel, branche sur un EntityManager et un journal d'essai. */
     private static FicheArticleServiceImpl service(Map<String, TFamille> produits, Map<String, TZoneGeographique> zones,
-            List<String> merges, List<String> journal) throws Exception {
+            List<String> merges, List<Object[]> journal) throws Exception {
         EntityManager em = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(),
                 new Class<?>[] { EntityManager.class }, (o, m, args) -> {
                     switch (m.getName()) {
@@ -166,9 +207,12 @@ public class MajEmplacementLiteInfoCoherenceTest {
                             return produits.get(args[1]);
                         }
                         if (args[0] == TZoneGeographique.class) {
-                            return zones.get(args[1]);
+                            /* comme MariaDB (PAD SPACE) : les espaces finaux sont ignores en comparaison */
+                            return zones.get(((String) args[1]).replaceAll(" +$", ""));
                         }
                         throw new UnsupportedOperationException("find " + args[0]);
+                    case "createNativeQuery":
+                        return requeteConflit((String) args[0]);
                     case "merge":
                         merges.add(((TFamille) args[0]).getLgFAMILLEID());
                         return args[0];
@@ -178,8 +222,8 @@ public class MajEmplacementLiteInfoCoherenceTest {
                 });
         LogService log = (LogService) Proxy.newProxyInstance(LogService.class.getClassLoader(),
                 new Class<?>[] { LogService.class }, (o, m, args) -> {
-                    if ("journaliser".equals(m.getName())) {
-                        journal.add(String.valueOf(args[1]));
+                    if ("journaliser".equals(m.getName()) && args.length == 6) {
+                        journal.add(args);
                         return null;
                     }
                     throw new UnsupportedOperationException(m.getName());
@@ -188,6 +232,33 @@ public class MajEmplacementLiteInfoCoherenceTest {
         poser(s, "em", em);
         poser(s, "logService", log);
         return s;
+    }
+
+    /** Requete des conflits de codes geo : PRIS1 (rayon) est porte par P0, PRIS2 (reserve) par P1. */
+    private static javax.persistence.Query requeteConflit(String sql) {
+        String colonne = sql.contains(FicheArticleServiceImpl.COLONNE_GEO_RESERVE) ? "R" : "G";
+        Object[] parametres = new Object[3];
+        return (javax.persistence.Query) Proxy.newProxyInstance(javax.persistence.Query.class.getClassLoader(),
+                new Class<?>[] { javax.persistence.Query.class }, (o, m, args) -> {
+                    switch (m.getName()) {
+                    case "setParameter":
+                        parametres[(Integer) args[0]] = args[1];
+                        return o;
+                    case "getResultList":
+                        String code = String.valueOf(parametres[1]).toUpperCase();
+                        String exclu = String.valueOf(parametres[2]);
+                        List<Object[]> l = new ArrayList<>();
+                        if ("G".equals(colonne) && code.equals("PRIS1") && !"P0".equals(exclu)) {
+                            l.add(new Object[] { "1000000", "PRODUIT 0" });
+                        }
+                        if ("R".equals(colonne) && code.equals("PRIS2") && !"P1".equals(exclu)) {
+                            l.add(new Object[] { "1000001", "PRODUIT 1" });
+                        }
+                        return l;
+                    default:
+                        throw new UnsupportedOperationException(m.getName());
+                    }
+                });
     }
 
     private static void poser(Object cible, String champ, Object valeur) throws Exception {

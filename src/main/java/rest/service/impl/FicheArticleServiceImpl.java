@@ -1759,9 +1759,14 @@ public class FicheArticleServiceImpl implements FicheArticleService {
                 : em.find(TFamille.class, updateProduit.getId());
     }
 
-    /** Demande 84 : zone geographique demandee, null si aucune ne porte cet identifiant (ALL compris). */
+    /**
+     * Demande 84 : zone geographique demandee, null si aucune ne porte exactement cet identifiant (ALL compris).
+     * MariaDB ignore les espaces finaux en comparaison (« 1 » et « 1␣ » se valent) : l'identifiant retrouve doit etre
+     * celui envoye, a l'octet pres.
+     */
     private TZoneGeographique zoneLiteInfo(UpdateProduit updateProduit) {
-        return em.find(TZoneGeographique.class, updateProduit.getRayonId());
+        TZoneGeographique z = em.find(TZoneGeographique.class, updateProduit.getRayonId());
+        return z != null && updateProduit.getRayonId().equals(z.getLgZONEGEOID()) ? z : null;
     }
 
     @Override
