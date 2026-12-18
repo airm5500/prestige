@@ -184,7 +184,8 @@ public class BalanceVenteRessource {
     @GET
     @Path("/balancesalecash/analyse")
     public Response analyseBalance(@QueryParam(value = "typePeriode") String typePeriode,
-            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd) {
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -246,12 +247,12 @@ public class BalanceVenteRessource {
         for (int rang = 0; rang < sousPeriodes.size(); rang++) {
             java.time.LocalDate[] sous = sousPeriodes.get(rang);
             attentesSous.add(reprises[rang] != null ? null
-                    : lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement))));
+                    : lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement, sansCoches))));
         }
         java.util.List<java.util.concurrent.Future<JSONObject>> attentes = new java.util.ArrayList<>();
         for (util.PeriodesCa.Tranche tranche : tranches) {
-            attentes.add(avecJours ? null : lancer(
-                    () -> balanceService.getBalanceVenteCaisseDataViewAsync(parametres(tranche, emplacement))));
+            attentes.add(avecJours ? null : lancer(() -> balanceService
+                    .getBalanceVenteCaisseDataViewAsync(parametres(tranche, emplacement, sansCoches))));
         }
         java.util.List<rest.service.impl.SourceBalance> sources = new java.util.ArrayList<>();
         for (int rang = 0; rang < sousPeriodes.size(); rang++) {
@@ -261,7 +262,7 @@ public class BalanceVenteRessource {
                 continue;
             }
             rest.service.impl.SourceBalance lue = obtenir(attentesSous.get(rang),
-                    () -> balanceService.lireSource(parametres(sous, emplacement)));
+                    () -> balanceService.lireSource(parametres(sous, emplacement, sansCoches)));
             sources.add(lue);
             if (cles[rang] != null && lue != null && lue.isComplete()) {
                 SOURCES_GARDEES.garder(cles[rang], empreintes[rang], lue);
@@ -282,11 +283,11 @@ public class BalanceVenteRessource {
                         deLaTranche.add(sources.get(i));
                     }
                 }
-                balance = balanceService.vueDepuisSource(parametres(tranche, emplacement),
+                balance = balanceService.vueDepuisSource(parametres(tranche, emplacement, sansCoches),
                         rest.service.impl.SourceBalance.fusionner(deLaTranche));
             } else {
-                balance = obtenir(attentes.get(rang),
-                        () -> balanceService.getBalanceVenteCaisseDataView(parametres(tranche, emplacement)));
+                balance = obtenir(attentes.get(rang), () -> balanceService
+                        .getBalanceVenteCaisseDataView(parametres(tranche, emplacement, sansCoches)));
             }
             // « metaData » est la cle sous laquelle FunctionUtils.returnData range le resume. Se
             // tromper de cle ne leve aucune erreur : toutes les colonnes seraient simplement a
@@ -336,7 +337,8 @@ public class BalanceVenteRessource {
             jours = new JSONArray();
             for (int rang = 0; rang < sousPeriodes.size(); rang++) {
                 java.time.LocalDate[] sous = sousPeriodes.get(rang);
-                JSONObject balance = balanceService.vueDepuisSource(parametres(sous, emplacement), sources.get(rang));
+                JSONObject balance = balanceService.vueDepuisSource(parametres(sous, emplacement, sansCoches),
+                        sources.get(rang));
                 jours.put(rest.service.impl.AnalyseBalance.jourDepuisBalance(sous[0], balance));
             }
         }
@@ -359,7 +361,8 @@ public class BalanceVenteRessource {
     @GET
     @Path("/balancesalecash/panier")
     public Response panierParFamille(@QueryParam(value = "dtStart") String dtStart,
-            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "axe") String axe) {
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "axe") String axe,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -370,7 +373,7 @@ public class BalanceVenteRessource {
         if (debut == null || fin == null || fin.isBefore(debut)) {
             return Response.ok().entity(ResultFactory.getFailResult("Période invalide")).build();
         }
-        return Response.ok().entity(panierGroupes(tu, debut, fin, axe).toString()).build();
+        return Response.ok().entity(panierGroupes(tu, debut, fin, axe, sansCoches).toString()).build();
     }
 
     /* retour du 06/12/2026 : interrupteur Famille / Emplacement de l'onglet « Suivi panier moyen » */
@@ -378,9 +381,10 @@ public class BalanceVenteRessource {
         return "EMPLACEMENT".equalsIgnoreCase(axe);
     }
 
-    private JSONObject panierGroupes(TUser tu, java.time.LocalDate debut, java.time.LocalDate fin, String axe) {
+    private JSONObject panierGroupes(TUser tu, java.time.LocalDate debut, java.time.LocalDate fin, String axe,
+            boolean sansCoches) {
         BalanceParamsDTO p = BalanceParamsDTO.builder().dtStart(debut.toString()).dtEnd(fin.toString())
-                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build();
+                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build();
         return parEmplacement(axe) ? balanceService.panierParEmplacement(p) : balanceService.panierParFamille(p);
     }
 
@@ -388,8 +392,10 @@ public class BalanceVenteRessource {
      * Retour du 06/12/2026 : le panier moyen de l'onglet, pour l'export et l'impression : les periodes (meme analyse
      * que l'ecran) et les familles ou les emplacements sur toute l'etendue de ces periodes. Null si rien a lire.
      */
-    private JSONObject panierComplet(TUser tu, String typePeriode, String dtStart, String dtEnd, String axe) {
-        JSONObject analyse = new JSONObject(String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd).getEntity()));
+    private JSONObject panierComplet(TUser tu, String typePeriode, String dtStart, String dtEnd, String axe,
+            boolean sansCoches) {
+        JSONObject analyse = new JSONObject(
+                String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd, sansCoches).getEntity()));
         JSONArray lignes = analyse.optJSONArray("data");
         if (!analyse.optBoolean("success") || lignes == null || lignes.length() == 0) {
             return null;
@@ -399,7 +405,7 @@ public class BalanceVenteRessource {
         if (debut == null || fin == null) {
             return null;
         }
-        return new JSONObject().put("periodes", lignes).put("groupes", panierGroupes(tu, debut, fin, axe))
+        return new JSONObject().put("periodes", lignes).put("groupes", panierGroupes(tu, debut, fin, axe, sansCoches))
                 .put("libellePeriode", libellePeriode(typePeriode, lignes));
     }
 
@@ -449,12 +455,13 @@ public class BalanceVenteRessource {
     @Produces("application/pdf")
     public Response imprimerPanier(@QueryParam(value = "typePeriode") String typePeriode,
             @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
-            @QueryParam(value = "axe") String axe) {
+            @QueryParam(value = "axe") String axe,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe);
+        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe, sansCoches);
         if (c == null) {
             return Response.ok(
                     "<html><head><meta charset=\"UTF-8\"></head><body style=\"font-family:Arial,sans-serif;"
@@ -498,12 +505,13 @@ public class BalanceVenteRessource {
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response exporterPanier(@QueryParam(value = "typePeriode") String typePeriode,
             @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
-            @QueryParam(value = "axe") String axe) throws java.io.IOException {
+            @QueryParam(value = "axe") String axe,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe);
+        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe, sansCoches);
         java.util.List<Object[]> lignes = new java.util.ArrayList<>();
         String groupe = parEmplacement(axe) ? "Emplacement" : "Famille";
         if (c != null) {
@@ -560,9 +568,10 @@ public class BalanceVenteRessource {
         return liste;
     }
 
-    private static BalanceParamsDTO parametres(util.PeriodesCa.Tranche tranche, String emplacement) {
+    private static BalanceParamsDTO parametres(util.PeriodesCa.Tranche tranche, String emplacement,
+            boolean sansCoches) {
         return BalanceParamsDTO.builder().dtStart(tranche.getDebut().toString()).dtEnd(tranche.getFin().toString())
-                .emplacementId(emplacement).build();
+                .emplacementId(emplacement).sansCoches(sansCoches).build();
     }
 
     /** Les versions des mois passes ; null (rien n'est repris) si le journal est illisible. */
@@ -586,10 +595,10 @@ public class BalanceVenteRessource {
         }
     }
 
-    private static BalanceParamsDTO parametres(java.time.LocalDate[] sous, String emplacement) {
+    private static BalanceParamsDTO parametres(java.time.LocalDate[] sous, String emplacement, boolean sansCoches) {
 
         return BalanceParamsDTO.builder().dtStart(sous[0].toString()).dtEnd(sous[1].toString())
-                .emplacementId(emplacement).build();
+                .emplacementId(emplacement).sansCoches(sansCoches).build();
     }
 
     /** Lance un calcul asynchrone ; s'il ne peut pas etre lance, rend null et le calcul se fera en synchrone. */
@@ -628,13 +637,15 @@ public class BalanceVenteRessource {
     @Path("/balancesalecash/analyse/pdf")
     @Produces("application/pdf")
     public Response imprimerAnalyseBalance(@QueryParam(value = "typePeriode") String typePeriode,
-            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd) {
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        JSONObject analyse = new JSONObject(String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd).getEntity()));
+        JSONObject analyse = new JSONObject(
+                String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd, sansCoches).getEntity()));
         JSONArray lignes = analyse.optJSONArray("data");
         JSONArray modes = analyse.optJSONArray("modes");
         java.util.List<rest.service.dto.AnalyseBalanceLigneDTO> periodes = new java.util.ArrayList<>();
@@ -696,9 +707,9 @@ public class BalanceVenteRessource {
     @Path("/balancesalecash/analyse/modes/excel")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     public Response exporterModesBalance(@QueryParam(value = "typePeriode") String typePeriode,
-            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd)
-            throws java.io.IOException {
-        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd);
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
+        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd, sansCoches);
         JSONObject analyse = new JSONObject(String.valueOf(reponse.getEntity()));
         if (!analyse.optBoolean("success")) {
             return reponse;
@@ -752,9 +763,9 @@ public class BalanceVenteRessource {
     @Path("/balancesalecash/analyse/excel")
     @Produces("application/vnd.ms-excel")
     public Response exporterAnalyseBalance(@QueryParam(value = "typePeriode") String typePeriode,
-            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd)
-            throws java.io.IOException {
-        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd);
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
+        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd, sansCoches);
         JSONObject analyse = new JSONObject(String.valueOf(reponse.getEntity()));
         if (!analyse.optBoolean("success")) {
             return reponse;

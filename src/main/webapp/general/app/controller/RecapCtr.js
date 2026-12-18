@@ -115,7 +115,8 @@ Ext.define('testextjs.controller.RecapCtr', {
         const dtStart = me.getDtStart().getSubmitValue();
         const dtEnd = me.getDtEnd().getSubmitValue();
         const query=me.getQuery().getValue();
-        const linkUrl = '../BalancePdfServlet?mode=RECAP&dtStart=' + dtStart + '&dtEnd=' + dtEnd+'&query='+query;
+        const linkUrl = '../BalancePdfServlet?mode=RECAP&dtStart=' + dtStart + '&dtEnd=' + dtEnd+'&query='+query
+                + '&sansCoches=' + me.sansCoches();
         window.open(linkUrl);
     },
 
@@ -207,6 +208,11 @@ Ext.define('testextjs.controller.RecapCtr', {
         me.doSearchCredit();
         me.buildSummary();
     },
+    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
+    sansCoches: function () {
+        const ecran = this.getRecap();
+        return !!(ecran && ecran.sansCoches === true);
+    },
     buildSummary: function () {
         const me = this, achatGrid = me.getAchatGrid();
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
@@ -216,7 +222,8 @@ Ext.define('testextjs.controller.RecapCtr', {
             timeout: 2400000,
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
-                dtEnd: me.getDtEnd().getSubmitValue()
+                dtEnd: me.getDtEnd().getSubmitValue(),
+                sansCoches: me.sansCoches()
             },
             success: function (response, options) {
                 progress.hide();

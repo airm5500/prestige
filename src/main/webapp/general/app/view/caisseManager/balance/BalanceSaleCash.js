@@ -6,6 +6,9 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
     requires: ['testextjs.view.commun.ChampPeriode'],
     frame: true,
     title: 'Balance Vente/Caisse',
+    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+    sansCoches: false,
     width: '97%',
     height: 500,
     minHeight: 500,
@@ -108,6 +111,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             proxy: {
                 type: 'ajax',
                 url: '../api/v1/balance/balancesalecash',
+                extraParams: {sansCoches: me.sansCoches === true},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -135,6 +139,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             proxy: {
                 type: 'ajax',
                 url: '../api/v1/balance/balancesalecash',
+                extraParams: {sansCoches: me.sansCoches === true},
                 reader: {type: 'json', root: 'data', totalProperty: 'total', metaProperty: 'metaData'},
                 timeout: 2400000
             }
@@ -1117,4 +1122,13 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 }]
         };
     }
+});
+
+/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashSansCoches', {
+    extend: 'testextjs.view.caisseManager.balance.BalanceSaleCash',
+    xtype: 'balancesalecahssanscoches',
+    title: 'Balance Vente/Caisse sans produits cochés',
+    sansCoches: true
 });

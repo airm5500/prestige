@@ -101,7 +101,7 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
             ratio = false;
         }
         var linkUrl = '../BalancePdfServlet?mode=TABLEAU&dtStart=' + dtStart +
-                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly;
+                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly + '&sansCoches=' + me.sansCoches();
         window.open(linkUrl);
     },
     onPrintExcel: function () {
@@ -116,7 +116,8 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
         if (v[1] === 'Achat') {
             ratio = false;
         }
-        window.location = '../ExcelExporter?mode=TABLEAU&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly;
+        window.location = '../ExcelExporter?mode=TABLEAU&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly
+                + '&sansCoches=' + me.sansCoches();
 
     },
 
@@ -139,7 +140,14 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
         myProxy.setExtraParam('monthly', monthly);
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
+        myProxy.setExtraParam('sansCoches', me.sansCoches());
 
+    },
+
+    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
+    sansCoches: function () {
+        var ecran = this.getTableauPhama();
+        return !!(ecran && ecran.sansCoches === true);
     },
 
     doInitStore: function () {
@@ -156,7 +164,8 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
-                monthly: monthly
+                monthly: monthly,
+                sansCoches: me.sansCoches()
 
             }
         });

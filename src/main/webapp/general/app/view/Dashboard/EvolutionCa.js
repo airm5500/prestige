@@ -91,7 +91,9 @@ Ext.define('testextjs.view.Dashboard.EvolutionCa', {
         var me = this;
         me.setLoading('Calcul du CA…');
         Ext.Ajax.request({
-            url: '../api/v1/tableau-board/evolution-ca', method: 'GET', params: me.jour ? {jour: me.jour} : {}, timeout: 600000,
+            // menus par paire du 18/12 : meme version du chiffre que le tableau de bord qui l'ouvre
+            url: '../api/v1/tableau-board/evolution-ca', method: 'GET',
+            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches === true}), timeout: 600000,
             success: function (response) {
                 me.setLoading(false);
                 var r = Ext.JSON.decode(response.responseText, true) || {};

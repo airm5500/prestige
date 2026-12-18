@@ -4,6 +4,10 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
     extend: 'Ext.tab.Panel',
     xtype: 'tvastat',
     requires: ['testextjs.view.commun.ChampPeriode'],
+    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+    sansCoches: false,
+    titreTableau: 'Résultat par TVA',
     frame: true,
     width: '95%',
     height: 500,
@@ -115,7 +119,7 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
             items: [
                 {
                     xtype: 'gridpanel',
-                    title: 'Résultat par TVA',
+                    title: me.titreTableau,
                     border: false,
                     features: [
                         {
@@ -339,4 +343,11 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
     }
 });
 
-
+/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+Ext.define('testextjs.view.Dashboard.TvaStatSansCoches', {
+    extend: 'testextjs.view.Dashboard.TvaStat',
+    xtype: 'tvastatsanscoches',
+    titreTableau: 'Résultat par TVA sans produits cochés',
+    sansCoches: true
+});

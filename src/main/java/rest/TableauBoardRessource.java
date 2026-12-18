@@ -66,7 +66,8 @@ public class TableauBoardRessource {
      */
     @GET
     @Path("/evolution-ca")
-    public Response getEvolutionCa(@QueryParam(value = "jour") String jour) {
+    public Response getEvolutionCa(@QueryParam(value = "jour") String jour,
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -83,10 +84,10 @@ public class TableauBoardRessource {
         java.time.LocalDate debut = rest.service.impl.EvolutionCa.debut(j).minusWeeks(1),
                 fin = rest.service.impl.EvolutionCa.fin(j);
         java.util.Map<java.time.LocalDate, long[]> parJour = new java.util.HashMap<>();
-        this.balanceService.getTableauBoardData(
-                BalanceParamsDTO.builder().dtStart(debut.toString()).dtEnd(fin.toString()).byMonth(false)
-                        .showAllAmount(false).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build())
-                .values().forEach(liste -> liste.forEach(l -> {
+        this.balanceService.getTableauBoardData(BalanceParamsDTO.builder().dtStart(debut.toString())
+                .dtEnd(fin.toString()).byMonth(false).showAllAmount(false)
+                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build()).values()
+                .forEach(liste -> liste.forEach(l -> {
                     if (l.getMvtDate() != null) {
                         parJour.put(l.getMvtDate(), new long[] { l.getMontantNet() == null ? 0 : l.getMontantNet(),
                                 l.getNbreVente() == null ? 0 : l.getNbreVente() });

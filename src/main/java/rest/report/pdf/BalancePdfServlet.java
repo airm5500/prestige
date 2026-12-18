@@ -94,6 +94,8 @@ public class BalancePdfServlet extends HttpServlet {
             file = balance.generatepdf(params, false, true);
             break;
         case BALANCE:
+            // menus par paire du 18/12 : absent = sans produits coches
+            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
             file = balance.generatepdf(params, true, false);
             break;
         case BALANCE_PARA:

@@ -277,7 +277,7 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String PANIER_FAMILLES_SQL = "SELECT fa.lg_FAMILLEARTICLE_ID AS famille,"
             + " MAX(fa.str_CODE_FAMILLE) AS code, MAX(fa.str_LIBELLE) AS libelle,"
             + " COUNT(DISTINCT CASE WHEN p.`int_PRICE` >= 0 AND p.`b_IS_CANCEL` = 0 THEN p.`lg_PREENREGISTREMENT_ID` END) AS ventes,"
-            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+            + " COALESCE(SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
             + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.`lg_PREENREGISTREMENT_ID`"
             + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID` = p.`lg_PREENREGISTREMENT_ID`"
             + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
@@ -290,7 +290,7 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String PANIER_EMPLACEMENTS_SQL = "SELECT z.lg_ZONE_GEO_ID AS famille,"
             + " MAX(z.str_CODE) AS code, MAX(z.str_LIBELLEE) AS libelle,"
             + " COUNT(DISTINCT CASE WHEN p.`int_PRICE` >= 0 AND p.`b_IS_CANCEL` = 0 THEN p.`lg_PREENREGISTREMENT_ID` END) AS ventes,"
-            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+            + " COALESCE(SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
             + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.`lg_PREENREGISTREMENT_ID`"
             + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID` = p.`lg_PREENREGISTREMENT_ID`"
             + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
@@ -441,7 +441,7 @@ public class BalanceServiceImpl implements BalanceService {
      * remise deduite). Sert aux graphiques de l'analyse comparative : un seul passage, quelle que soit la periode.
      */
     private static final String CA_PAR_JOUR_SQL = "SELECT DATE(p.dt_UPDATED) AS jour,"
-            + " SUM(CASE WHEN d.bool_ACCOUNT THEN d.int_PRICE ELSE 0 END) - SUM(IFNULL(d.int_PRICE_REMISE,0)) AS montantNet,"
+            + " SUM(CASE WHEN {ligneCa} THEN d.int_PRICE ELSE 0 END) - SUM(IFNULL(d.int_PRICE_REMISE,0)) AS montantNet,"
             + " COUNT(DISTINCT CASE WHEN p.int_PRICE < 0 OR p.b_IS_CANCEL = 1 THEN NULL ELSE p.lg_PREENREGISTREMENT_ID END) AS ventes"
             + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID"
             + " JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID"
@@ -549,7 +549,8 @@ public class BalanceServiceImpl implements BalanceService {
                 long especes = 0;
                 long mobile = 0;
                 for (VenteReglementReportDTO r : e.getValue()) {
-                    long montant = (r.getMontantAttentu() - r.getFlagedAmount()) - r.getAmountNonCa();
+                    long montant = (r.getMontantAttentu() - r.getFlagedAmount())
+                            - (balanceParams.isSansCoches() ? r.getAmountNonCa() : 0);
                     if (Constant.MODE_ESP.equals(r.getTypeReglement())) {
                         especes += montant;
                     } else if (util.MobileMoney.est(r.getTypeReglement())) {
@@ -1575,17 +1576,27 @@ public class BalanceServiceImpl implements BalanceService {
                 // part comptant des reglements ; le TTC des lignes comptees ne le retire plus une seconde fois.
                 BigDecimal horsCaNet = t.get("montantHorsCaNet", BigDecimal.class);
                 int montantHorsCaNet = horsCaNet == null ? 0 : horsCaNet.intValue();
-                o.setTotalModeReglement(
-                        (montantAttentu - montantUg) - flagedAmountModeReglement - montantNonCaModeReglement);
-                o.setMontantEsp(o.getTotalModeReglement());
-                o.setMontantTTC((montantTTC - montantUg) - flagedAmountModeReglement);
-                o.setMontantNet((montantNet - montantUg) - flagedAmountModeReglement - montantHorsCaNet);
+                calculerJourTableau(o, montantTTC, montantNet, montantUg, montantHorsCaNet, flagedAmountModeReglement,
+                        montantNonCaModeReglement, montantAttentu);
                 list.add(o);
             }
 
             return list;
         }
         return list;
+    }
+
+    /**
+     * Les montants d'un jour du tableau de bord (menus par paire du 18/12), a partir des sommes lues : TTC des lignes
+     * comptees, net des ventes (toutes lignes), UG, hors CA net des lignes non comptees (0 en « tout compris »), part
+     * signalee, part comptant hors CA des reglements (0 en « tout compris ») et montant attendu des reglements.
+     */
+    static void calculerJourTableau(TableauBaordPhDTO o, int montantTTC, int montantNet, int montantUg,
+            int montantHorsCaNet, int flaged, int nonCaReglements, int montantAttendu) {
+        o.setTotalModeReglement((montantAttendu - montantUg) - flaged - nonCaReglements);
+        o.setMontantEsp(o.getTotalModeReglement());
+        o.setMontantTTC((montantTTC - montantUg) - flaged);
+        o.setMontantNet((montantNet - montantUg) - flaged - montantHorsCaNet);
     }
 
     private long flagedAmount(BalanceParamsDTO balanceParams) {

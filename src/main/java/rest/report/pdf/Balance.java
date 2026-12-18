@@ -122,7 +122,8 @@ public class Balance {
         BalanceDTO vno = new BalanceDTO();
         GenericDTO generic = this.balanceService.getBalanceVenteCaisseData(BalanceParamsDTO.builder()
                 .dtEnd(parasm.getDtEnd()).dtStart(parasm.getDtStart()).showAllAmount(showAllAmount)
-                .emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build());
+                .emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .sansCoches(parasm.isSansCoches()).build());
 
         List<VisualisationCaisseDTO> findAllMvtCaisse = caisseService.findAllMvtCaisse(dtSt, dtEn, true,
                 empl.getLgEMPLACEMENTID());

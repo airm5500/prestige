@@ -1001,6 +1001,10 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'etiquette',
     // retours du 25/10 (point 3) : Ticket Z, ecran ExtJS sans iframe
     'ticketzmanager',
+    // menus par paire du 18/12 (V8.9.0) : copies « … sans produits cochés » du Ticket Z, de la balance, du tableau de
+    // bord pharmacien, des statistiques TVA et du rapport d'activite (le menu d'origine donne le chiffre tout compris)
+    'ticketzmanagersanscoches', 'balancesalecahssanscoches', 'tableauPhamaSansCoches', 'tvastatsanscoches',
+    'recapsanscoches',
     // stock
     'ajustementmanager', 'etatstock', 'inventaire', 'editinventaireManager',
     'monitoringproduct', 'suivientreevente', 'monitoringarticlecomplet',
@@ -1169,6 +1173,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'suggerercdemanager',
     // retours du 06/10 (4) : balance vente / caisse
     'balancesalecahs',
+    // menus par paire du 18/12 (V8.9.0) : copies « … sans produits cochés »
+    'balancesalecahssanscoches', 'tvastatsanscoches', 'recapsanscoches',
     // retours du 10/10 : liste des lots, statistiques des ruptures, activite par operateur
     'LotStockManager', 'RuptureStockManager', 'statActiviteOperateurManager',
     // demande du 02/11 : comparaison CA familles, statistiques des ventes, clients et tiers payants desactives

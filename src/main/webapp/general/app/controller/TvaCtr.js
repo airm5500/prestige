@@ -90,7 +90,7 @@ Ext.define('testextjs.controller.TvaCtr', {
         if (comboRation === 'Journalier') {
             linkUrl = '../TvaServlet?mode=TVA_JOUR&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&checkug=' + checkug + '&ref=' + typeVente;
         }
-        window.open(linkUrl);
+        window.open(linkUrl + '&sansCoches=' + me.sansCoches());
     },
 
     doBeforechange: function (page, currentPage) {
@@ -112,7 +112,14 @@ Ext.define('testextjs.controller.TvaCtr', {
         myProxy.setExtraParam('typeVente', typeVente);
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
+        myProxy.setExtraParam('sansCoches', me.sansCoches());
 
+    },
+
+    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
+    sansCoches: function () {
+        var ecran = this.getTvastat();
+        return !!(ecran && ecran.sansCoches === true);
     },
 
     doInitStore: function () {
@@ -134,7 +141,8 @@ Ext.define('testextjs.controller.TvaCtr', {
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
-                typeVente: me.getTypeVente().getValue()
+                typeVente: me.getTypeVente().getValue(),
+                sansCoches: me.sansCoches()
 
             }
 

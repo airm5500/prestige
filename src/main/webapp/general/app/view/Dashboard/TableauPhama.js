@@ -4,6 +4,10 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
     extend: 'Ext.tab.Panel',
     xtype: 'tableauPhama',
     requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
+    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+    sansCoches: false,
+    titreTableau: 'Tableau de Bord du Pharmacien',
     frame: true,
     width: '97%',
     height: 'auto',
@@ -166,7 +170,7 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
                             iconCls: 'chart',
                             tooltip: 'CA net et clients par jour de la semaine, compar&eacute;s &agrave; la semaine pr&eacute;c&eacute;dente',
                             handler: function () {
-                                Ext.create('testextjs.view.Dashboard.EvolutionCa').show();
+                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches === true}).show();
                             }
                         }
                     ]
@@ -250,7 +254,7 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
             items: [
                 {
                     xtype: 'gridpanel',
-                    title: 'Tableau de Bord du Pharmacien',
+                    title: me.titreTableau,
                     border: false,
                     features: [
                         {
@@ -674,4 +678,11 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
     }
 });
 
-
+/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+Ext.define('testextjs.view.Dashboard.TableauPhamaSansCoches', {
+    extend: 'testextjs.view.Dashboard.TableauPhama',
+    xtype: 'tableauPhamaSansCoches',
+    titreTableau: 'Tableau de Bord du Pharmacien sans produits cochés',
+    sansCoches: true
+});
