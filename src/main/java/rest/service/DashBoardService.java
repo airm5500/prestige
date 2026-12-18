@@ -42,6 +42,13 @@ public interface DashBoardService {
 
     RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu);
 
+    /** Menus par paire du 18/12 : sansCoches = false donne le rapport « tout compris ». */
+    RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches);
+
+    JSONObject donneesRecapActiviteView(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches) throws JSONException;
+
     RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, String query);
 
     RecapActiviteCreditDTO donneesRecapTotataux(BalanceParamsDTO balanceParams);

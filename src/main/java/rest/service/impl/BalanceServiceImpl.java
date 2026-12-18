@@ -124,7 +124,7 @@ public class BalanceServiceImpl implements BalanceService {
             // nul (UG sans valeur) : rien a repartir, 0 et non NULL (sinon buildTva tombe ; Codex tour 4, vente I du
             // test).
             + " ROUND(SUM(CASE WHEN m.`montantttcug` <> 0 AND d.int_UG <> 0 THEN COALESCE(d.int_UG*d.int_PRICE_UNITAIR*m.`montantttcug`/(SELECT NULLIF(SUM(x.int_UG*x.int_PRICE_UNITAIR),0) FROM t_preenregistrement_detail x WHERE x.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND x.int_UG <> 0 AND x.bool_ACCOUNT), 0) ELSE 0 END), 0) AS montantUg,"
-            + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
+            + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  {ligneCa} "
             + " AND p.lg_TYPE_VENTE_ID <> ?1 AND p.str_STATUT='is_Closed'  AND p.imported=0 AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < DATE_ADD(?3, INTERVAL 1 DAY) AND p.lg_USER_ID=u.lg_USER_ID AND u.lg_EMPLACEMENT_ID=?4 {excludeStatement} {tvaVnoOnly} GROUP BY d.`valeurTva` {groupByDay}";
 
     private static final String AMOUNT_TO_REMOVE = "SELECT COALESCE(SUM(m.`montantAcc`),0) AS montantAcc, COALESCE(SUM(m.`montant`),0) AS montant FROM mvttransaction m,t_preenregistrement p WHERE m.flag IS TRUE AND m.flag_id IS NULL AND m.`typeTransaction` =0  AND p.imported=0 AND p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.`dt_UPDATED` >= ?1 AND p.`dt_UPDATED` < DATE_ADD(?2, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?3 AND m.`lg_EMPLACEMENT_ID` =?4 ";
@@ -135,10 +135,14 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String TVA_DATE_PATERN = "dd/MM/yyyy";
 
     private static final String TABLEAU_BOARD_SQL = "SELECT DATE_FORMAT(p.`dt_UPDATED`,'%Y-%m-%d' ) AS mvtDate , SUM(m.montant) AS montantTTC,SUM(m.`montantNet`) AS montantNet,SUM(m.`montantCredit`) AS montantCredit,SUM(m.`montantRemise`) AS montantRemise,SUM(CASE WHEN m.flag_id IS NOT NULL THEN m.`montantAcc` ELSE 0 END) AS flagedAmount,"
-            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail,  SUM(CASE  WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS avoidAmount,SUM(m.`montantAcc`) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p,(SELECT d.`lg_PREENREGISTREMENT_ID` AS idVente, SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,"
-            + " SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
-            + " SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatilToRemove,"
-            + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` WHERE   d.`bool_ACCOUNT` AND p2.`dt_UPDATED` >= ?3 AND p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p2.`str_STATUT`='is_Closed' AND p2.imported=0 AND p2.`lg_TYPE_VENTE_ID` <> ?1 GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'  AND p.imported=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2  {excludeStatement}  GROUP BY mvtDate";
+            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantHorsCaNet) AS montantHorsCaNet,SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail,  SUM(CASE  WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS avoidAmount,SUM(m.`montantAcc`) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p,(SELECT d.`lg_PREENREGISTREMENT_ID` AS idVente, SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,"
+            // Menus par paire du 18/12 : toutes les ventes sont jointes (une vente entierement hors CA est une vente,
+            // comptee dans le nombre de clients) ; {ligneCa} dit quelles lignes comptent dans le CA ; le hors CA net
+            // (prix moins remise des lignes non comptees) est retire du net de la vente, quel que soit son type.
+            + " SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
+            + " SUM(CASE WHEN {ligneCa} THEN 0 ELSE d.`int_PRICE` END) AS montantTTCDetatilToRemove,"
+            + " SUM(CASE WHEN {ligneCa} THEN 0 ELSE d.`int_PRICE` - IFNULL(d.`int_PRICE_REMISE`, 0) END) AS montantHorsCaNet,"
+            + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` WHERE p2.`dt_UPDATED` >= ?3 AND p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p2.`str_STATUT`='is_Closed' AND p2.imported=0 AND p2.`lg_TYPE_VENTE_ID` <> ?1 GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'  AND p.imported=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2  {excludeStatement}  GROUP BY mvtDate";
     private static final String TABLEAU_BOARD_SQL_ACHATS = "SELECT m.mvtdate AS mvtDate ,SUM(m.montant) AS montant,gf.libelle FROM mvttransaction m JOIN t_grossiste g ON m.grossisteId=g.`lg_GROSSISTE_ID` LEFT JOIN groupefournisseur gf ON g.`groupeId`=gf.id WHERE m.mvtdate >= ?1 AND m.mvtdate < DATE_ADD(?2, INTERVAL 1 DAY) AND m.`typeTransaction` =2 AND m.`lg_EMPLACEMENT_ID` =?3  GROUP BY m.`grossisteId`,mvtdate ORDER BY mvtDate";
 
     private static final String FLAGED_AMOUNT = "SELECT COALESCE(SUM(m.`montantAcc`),0) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p where p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < DATE_ADD(?2, INTERVAL 1 DAY)  AND m.flag_id IS NOT NULL AND p.imported=0 ";
@@ -325,14 +329,15 @@ public class BalanceServiceImpl implements BalanceService {
         List<VenteReglementReportDTO> reglements = source.getReglements().stream()
                 .map(this::buildVenteReglementReportDTO).collect(Collectors.toList());
         boolean checkUgVno = checkUg() && !balanceParams.isShowAllAmount();
-        resultat.setModesReglement(montantsParMode(reglements, checkUgVno));
+        boolean sansCoches = balanceParams.isSansCoches();
+        resultat.setModesReglement(montantsParMode(reglements, checkUgVno, sansCoches));
         Map<String, List<VenteReglementReportDTO>> venteRegelementMap = reglements.stream()
                 .collect(Collectors.groupingBy(VenteReglementReportDTO::getTypeVente));
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_COMPTANT)) {
             boolean checkUg = checkUgVno;
             List<BalanceVenteItemDTO> vnoData = groupByTypeVente.remove(TypeTransaction.VENTE_COMPTANT);
             BalanceDTO balanceVno = buildVenteBalance(vnoData, checkUg, balanceParams.isShowAllAmount(),
-                    venteRegelementMap.remove(Constant.VENTE_COMPTANT_ID));
+                    venteRegelementMap.remove(Constant.VENTE_COMPTANT_ID), sansCoches);
 
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
@@ -343,7 +348,8 @@ public class BalanceServiceImpl implements BalanceService {
             List<BalanceVenteItemDTO> vnoData = groupByTypeVente.remove(TypeTransaction.VENTE_CREDIT);
 
             BalanceDTO balanceVo = buildVenteBalance(vnoData, false, balanceParams.isShowAllAmount(),
-                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()));
+                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()),
+                    balanceParams.isSansCoches());
 
             balanceVo.setTypeVente(Constant.VENTE_ASSURANCE);
             balanceVo.setBalanceId(balanceVo.getTypeVente());
@@ -358,13 +364,13 @@ public class BalanceServiceImpl implements BalanceService {
      * balance (montant attendu, moins la part signalee, moins les UG quand ils sont exclus, moins le hors CA). La regle
      * des UG ne s'applique qu'aux ventes comptant, comme dans {@link #buildVenteBalance}.
      */
-    private List<ModeReglementMontantDTO> montantsParMode(List<VenteReglementReportDTO> reglements,
-            boolean checkUgVno) {
+    private List<ModeReglementMontantDTO> montantsParMode(List<VenteReglementReportDTO> reglements, boolean checkUgVno,
+            boolean sansCoches) {
         Map<String, ModeReglementMontantDTO> parMode = new java.util.LinkedHashMap<>();
         for (VenteReglementReportDTO r : reglements) {
             boolean checkUg = checkUgVno && Constant.VENTE_COMPTANT_ID.equals(r.getTypeVente());
             long montant = ((r.getMontantAttentu() - r.getFlagedAmount()) - (checkUg ? r.getUgNetAmount() : 0))
-                    - r.getAmountNonCa();
+                    - (sansCoches ? r.getAmountNonCa() : 0);
             String modeId = r.getTypeReglement();
             ModeReglementMontantDTO mode = parMode.computeIfAbsent(modeId,
                     k -> new ModeReglementMontantDTO(k, libelleMode(k, r.getLibelle()), util.MobileMoney.est(k), 0));
@@ -665,7 +671,9 @@ public class BalanceServiceImpl implements BalanceService {
             sql = sql.replace("{excludeStatement}", EXCLUDE_STATEMENT);
         }
         sql = appliquerPerimetreDeVente(sql, balanceParams);
-
+        // Menus par paire du 18/12 : lignes comptees dans le chiffre (sans produits coches : bool_ACCOUNT ; tout
+        // compris : toutes)
+        sql = sql.replace("{ligneCa}", balanceParams.isSansCoches() ? "d.`bool_ACCOUNT`" : "TRUE");
         return sql;
     }
 
@@ -1536,6 +1544,7 @@ public class BalanceServiceImpl implements BalanceService {
                 TableauBaordPhDTO o = new TableauBaordPhDTO();
 
                 int flagedAmountModeReglement = 0;
+                int montantNonCaModeReglement = 0;
                 int montantAttentu = 0;
                 o.setVente(true);
                 String mvtDay = t.get("mvtDate", String.class);
@@ -1556,14 +1565,21 @@ public class BalanceServiceImpl implements BalanceService {
 
                 for (VenteReglementReportDTO reglementReport : reglementReports) {
                     // montantRegle += reglementReport.getMontant();
-                    flagedAmountModeReglement += (reglementReport.getFlagedAmount() + reglementReport.getAmountNonCa());
+                    flagedAmountModeReglement += reglementReport.getFlagedAmount();
+                    montantNonCaModeReglement += balanceParams.isSansCoches() ? reglementReport.getAmountNonCa() : 0;
                     montantAttentu += reglementReport.getMontantAttentu();
 
                 }
-                o.setTotalModeReglement((montantAttentu - montantUg) - flagedAmountModeReglement);
+                // Menus par paire du 18/12 : le hors CA du net est celui des lignes de la vente (prix moins remise des
+                // lignes non comptees, tous types de vente, carnet compris ; 0 en « tout compris »), et non plus la
+                // part comptant des reglements ; le TTC des lignes comptees ne le retire plus une seconde fois.
+                BigDecimal horsCaNet = t.get("montantHorsCaNet", BigDecimal.class);
+                int montantHorsCaNet = horsCaNet == null ? 0 : horsCaNet.intValue();
+                o.setTotalModeReglement(
+                        (montantAttentu - montantUg) - flagedAmountModeReglement - montantNonCaModeReglement);
                 o.setMontantEsp(o.getTotalModeReglement());
                 o.setMontantTTC((montantTTC - montantUg) - flagedAmountModeReglement);
-                o.setMontantNet((montantNet - montantUg) - flagedAmountModeReglement);
+                o.setMontantNet((montantNet - montantUg) - flagedAmountModeReglement - montantHorsCaNet);
                 list.add(o);
             }
 
@@ -1700,7 +1716,7 @@ public class BalanceServiceImpl implements BalanceService {
             boolean checkUg = checkUg() && !balanceParams.isShowAllAmount();
             List<BalanceVenteItemDTO> vnoData = groupByTypeVente.remove(TypeTransaction.VENTE_COMPTANT);
             BalanceDTO balanceVno = buildVenteBalance(vnoData, checkUg, balanceParams.isShowAllAmount(),
-                    venteRegelementMap.remove("1"));
+                    venteRegelementMap.remove("1"), balanceParams.isSansCoches());
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setTypeTransaction(TypeTransaction.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
@@ -1711,7 +1727,8 @@ public class BalanceServiceImpl implements BalanceService {
 
             List<BalanceVenteItemDTO> vnoData = groupByTypeVente.remove(TypeTransaction.VENTE_CREDIT);
             BalanceDTO balanceVo = buildVenteBalance(vnoData, false, balanceParams.isShowAllAmount(),
-                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()));
+                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()),
+                    balanceParams.isSansCoches());
             balanceVo.setTypeVente(Constant.VENTE_ASSURANCE);
             balanceVo.setTypeTransaction(TypeTransaction.VENTE_CREDIT);
             balanceVo.setBalanceId(balanceVo.getTypeVente());
@@ -1871,6 +1888,17 @@ public class BalanceServiceImpl implements BalanceService {
      */
     BalanceDTO buildVenteBalance(List<BalanceVenteItemDTO> values, boolean checkUg, boolean showAllAmount,
             List<VenteReglementReportDTO> reglementReports) {
+        return buildVenteBalance(values, checkUg, showAllAmount, reglementReports, true);
+    }
+
+    /**
+     * Menus par paire du 18/12 : sansCoches = false donne le chiffre « tout compris ». Les lignes cochees hors chiffre
+     * d'affaires (bool_ACCOUNT = 0) restent alors dans le brut TTC, dans les achats (donc la marge) et dans les
+     * montants par mode ; rien d'autre ne change. Les especes hors CA ne sont plus mises a part (elles sont deja dans
+     * les especes), sinon le total especes les compterait deux fois.
+     */
+    BalanceDTO buildVenteBalance(List<BalanceVenteItemDTO> values, boolean checkUg, boolean showAllAmount,
+            List<VenteReglementReportDTO> reglementReports, boolean sansCoches) {
         long montantTTC = 0;
         long montantNet = 0;
         long montantEsp = 0;
@@ -1903,17 +1931,19 @@ public class BalanceServiceImpl implements BalanceService {
         long totalModeReglement = 0;
 
         for (BalanceVenteItemDTO balanceVenteItem : values) {
-            long montantRegle1 = balanceVenteItem.getMontantRegle().longValue();
+            long montantRegle1 = balanceVenteItem.getMontantRegle().longValue()
+                    + (sansCoches ? 0 : horsCa(balanceVenteItem));
 
-            montantTTC += showAllAmount ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
+            montantTTC += (showAllAmount || !sansCoches) ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
                     : balanceVenteItem.getMontantTTCDetatil().longValue();
-            montantTTCReel += balanceVenteItem.getMontantTTCDetatil().longValue();
+            montantTTCReel += sansCoches ? balanceVenteItem.getMontantTTCDetatil().longValue()
+                    : balanceVenteItem.getMontantTTCDetatilReal().longValue();
             long montantUg = checkUg ? balanceVenteItem.getMontantUg().longValue() : 0;
             montantTTC -= montantUg;
             montantTTC -= getFlagedAmount(showAllAmount, balanceVenteItem.getFlagedAmount());
             montantTva += balanceVenteItem.getMontantTva().longValue();
             montantAchat += balanceVenteItem.getMontantAchat().longValue()
-                    - (balanceVenteItem.getMontantAchatDetatilToRemove());
+                    - (sansCoches ? balanceVenteItem.getMontantAchatDetatilToRemove() : 0);
             montantRemise += balanceVenteItem.getMontantRemiseDetail().longValue();
             montantDiff += balanceVenteItem.getMontantDiffere().longValue();
             nbreVente += balanceVenteItem.getTotalVente();
@@ -1928,8 +1958,9 @@ public class BalanceServiceImpl implements BalanceService {
             long ugNetAmount = checkUg ? reglementReport.getUgNetAmount() : 0;
             // long amount = ((reglementReport.getMontant() - reglementReport.getFlagedAmount()) - ugNetAmount)
             // - reglementReport.getAmountNonCa();
+            long amountNonCa = sansCoches ? reglementReport.getAmountNonCa() : 0;
             long amount = ((reglementReport.getMontantAttentu() - reglementReport.getFlagedAmount()) - ugNetAmount)
-                    - reglementReport.getAmountNonCa();
+                    - amountNonCa;
             totalModeReglement += amount;
             // Mode absent : le montant compte dans le total encaisse, mais dans aucune colonne de mode -
             // un switch sur une chaine nulle levait une NullPointerException.
@@ -1938,7 +1969,7 @@ public class BalanceServiceImpl implements BalanceService {
 
             case Constant.MODE_ESP:
                 montantEsp += amount;
-                montantEspHorsCa += reglementReport.getAmountNonCa();
+                montantEspHorsCa += amountNonCa;
                 break;
             case Constant.MODE_CHEQUE:
                 montantCheque += amount;
@@ -2021,6 +2052,11 @@ public class BalanceServiceImpl implements BalanceService {
                 + balance.getMontantWave() + balance.getMontantDjamo() + montantAutresMobile);
         balance.setTotalModeReglement(totalModeReglement);
         return balance;
+    }
+
+    /** Montant brut des lignes cochees hors chiffre d'affaires de l'agregat (0 si absent). */
+    private static long horsCa(BalanceVenteItemDTO item) {
+        return item.getMontantTTCDetatilToRemove() == null ? 0 : item.getMontantTTCDetatilToRemove().longValue();
     }
 
     /* depot */

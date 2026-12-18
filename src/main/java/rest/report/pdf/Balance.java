@@ -563,14 +563,15 @@ public class Balance {
         if (!dtEn.isEqual(dtSt)) {
             P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
-        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE);
+        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
 
         List<TableauBaordPhDTO> datas = new ArrayList<>();
 
-        Map<TableauBaordSummary, List<TableauBaordPhDTO>> map = this.balanceService
-                .getTableauBoardData(BalanceParamsDTO.builder().dtStart(parasm.getDtStart()).dtEnd(parasm.getDtEnd())
-                        .byMonth(monthly).showAllAmount(shollALL)
-                        .emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build());
+        Map<TableauBaordSummary, List<TableauBaordPhDTO>> map = this.balanceService.getTableauBoardData(BalanceParamsDTO
+                .builder().dtStart(parasm.getDtStart()).dtEnd(parasm.getDtEnd()).byMonth(monthly)
+                .showAllAmount(shollALL).emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .sansCoches(parasm.isSansCoches()).build());
 
         if (!map.isEmpty()) {
             map.forEach((k, v) -> {
@@ -739,14 +740,15 @@ public class Balance {
         if (!dtEn.isEqual(dtSt)) {
             periode += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
-        parameters.put("P_H_CLT_INFOS", "RAPPORT PERIODIQUE D'ACTIVITE" + periode);
+        parameters.put("P_H_CLT_INFOS",
+                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? " (SANS PRODUITS COCHÉS)" : ""));
         String reportgeneratefile = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH_mm_ss")) + ".pdf";
 
         List<RecapActiviteReglementDTO> totaux = new ArrayList<>();
         List<RecapActiviteReglementDTO> chiffres = new ArrayList<>();
         List<AchatDTO> achats = new ArrayList<>();
         RecapActiviteDTO o = dashBoardService.donneesRecapActivite(dtSt, dtEn,
-                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu);
+                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, parasm.isSansCoches());
         List<Params> factures = dashBoardService.donneesReglementsTp(dtSt, dtEn,
                 tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, parasm.getDescription(), 0, 0, true);
         List<RecapActiviteCreditDTO> credits = dashBoardService.donneesCreditAccordes(BalanceParamsDTO.builder()

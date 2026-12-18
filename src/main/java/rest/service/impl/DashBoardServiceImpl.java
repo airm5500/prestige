@@ -248,11 +248,17 @@ public class DashBoardServiceImpl implements DashBoardService {
     }
 
     RecapActiviteDTO buildVenteData(LocalDate dtStart, LocalDate dtEnd, String emplacementId) {
+        return buildVenteData(dtStart, dtEnd, emplacementId, true);
+    }
+
+    RecapActiviteDTO buildVenteData(LocalDate dtStart, LocalDate dtEnd, String emplacementId, boolean sansCoches) {
         RecapActiviteDTO recapActivite = new RecapActiviteDTO();
-        List<BalanceDTO> balanceVente = this.balanceService.recapBalance(BalanceParamsDTO.builder()
-                .dtStart(dtStart.toString()).dtEnd(dtEnd.toString()).emplacementId(emplacementId).build());
-        List<TvaDTO> tvas = this.balanceService.statistiqueTvaPeriodique(BalanceParamsDTO.builder()
-                .dtStart(dtStart.toString()).dtEnd(dtEnd.toString()).emplacementId(emplacementId).build());
+        List<BalanceDTO> balanceVente = this.balanceService
+                .recapBalance(BalanceParamsDTO.builder().dtStart(dtStart.toString()).dtEnd(dtEnd.toString())
+                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
+        List<TvaDTO> tvas = this.balanceService
+                .statistiqueTvaPeriodique(BalanceParamsDTO.builder().dtStart(dtStart.toString()).dtEnd(dtEnd.toString())
+                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
         for (TvaDTO tva : tvas) {
             recapActivite.setMontantHT(tva.getMontantHt() + recapActivite.getMontantHT());
             recapActivite.setMontantTVA(recapActivite.getMontantTVA() + tva.getMontantTva());
@@ -327,7 +333,20 @@ public class DashBoardServiceImpl implements DashBoardService {
 
     @Override
     public RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu) {
-        RecapActiviteDTO recapActivite = buildVenteData(dtStart, dtEnd, emplacementId);
+        return donneesRecapActivite(dtStart, dtEnd, emplacementId, tu, true);
+    }
+
+    @Override
+    public JSONObject donneesRecapActiviteView(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches) throws JSONException {
+        return new JSONObject().put("data",
+                new JSONObject(donneesRecapActivite(dtStart, dtEnd, emplacementId, tu, sansCoches)));
+    }
+
+    @Override
+    public RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches) {
+        RecapActiviteDTO recapActivite = buildVenteData(dtStart, dtEnd, emplacementId, sansCoches);
         List<MvtTransaction> mvtTransactions = findAllsTransaction(dtStart, dtEnd, emplacementId);
         List<RecapActiviteReglementDTO> mvtsCaisse = new ArrayList<>();
         List<AchatDTO> achats = new ArrayList<>();

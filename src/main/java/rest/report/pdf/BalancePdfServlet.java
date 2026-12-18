@@ -108,6 +108,8 @@ public class BalancePdfServlet extends HttpServlet {
             file = balance.gestionCaissepdf(params, lstTPrivilege);
             break;
         case TABLEAU:
+            // menus par paire du 18/12 : absent = sans produits coches
+            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
             ration = Boolean.parseBoolean(request.getParameter("ration"));
             monthly = Boolean.parseBoolean(request.getParameter("monthly"));
             file = balance.tableauBordPharmation(params, ration, monthly, false);
@@ -191,6 +193,8 @@ public class BalancePdfServlet extends HttpServlet {
             break;
         case RECAP:
             params.setDescription(request.getParameter("query"));
+            // menus par paire du 18/12 : absent = sans produits coches
+            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
             file = balance.recap(params);
             break;
         case STAT_FAMILLE_ARTICLE:

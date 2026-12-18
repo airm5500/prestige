@@ -4175,7 +4175,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Ventilation « dont vente depot » : UNE requete pour tout le ticket, une fois les
         // caissiers connus. Jamais dans la boucle des mouvements, ce serait un chargement par vente.
         ventilerVentesEnDepot(resultat, params);
-        retirerHorsChiffreAffaires(resultat, params);
+        if (params.isSansCoches()) {
+            // Menus par paire du 18/12 : seul le Z « sans produits coches » retire les lignes cochees de son CA
+            retirerHorsChiffreAffaires(resultat, params);
+        }
         return resultat;
 
     }
@@ -4487,12 +4490,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
         lstData.add(TicketZCalculs.LIBELLE_CA_GLOBAL + ": ; "
                 + NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets)) + BREAK_LINE_FOOTER);
-        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
-        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
-        if (horsCaGlobal != 0) {
-            lstData.add(TicketZCalculs.LIBELLE_HORS_CA + ": ; " + NumberUtils.formatLongToString(horsCaGlobal)
-                    + BREAK_LINE_FOOTER);
-        }
+        // Menus par paire du 18/12 : plus de ligne « ventes hors chiffre d'affaires » (rubrique du 05/12 non demandee,
+        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
+        // non.
         if (totalEsp != 0) {
 
             lstData.add("TOTAL ESP: ; " + NumberUtils.formatLongToString(totalEsp) + BREAK_LINE_FOOTER);
@@ -5082,12 +5082,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
         totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_CA_GLOBAL,
                 NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets))));
-        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
-        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
-        if (horsCaGlobal != 0) {
-            totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_HORS_CA,
-                    NumberUtils.formatLongToString(horsCaGlobal)));
-        }
+        // Menus par paire du 18/12 : plus de ligne « ventes hors chiffre d'affaires » (rubrique du 05/12 non demandee,
+        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
+        // non.
         if (totalEsp != 0) {
             ModePaymentAmount modePaymentAmount = new ModePaymentAmount("TOTAL ESP",
                     NumberUtils.formatLongToString(totalEsp));

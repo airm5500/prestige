@@ -40,4 +40,11 @@ public class BalanceParamsDTO {
     private boolean all;
     /** Retour des tests du 09/09 : joindre la repartition par taux de TVA a la vue de la balance. */
     private boolean avecTva;
+    /**
+     * Menus par paire du 18/12 : true (par defaut, comportement des appelants existants) = chiffre « sans produits
+     * coches » (lignes hors chiffre d'affaires du menu « produits », t_preenregistrement_detail.bool_ACCOUNT = 0,
+     * retirees) ; false = chiffre « tout compris ».
+     */
+    @Builder.Default
+    private boolean sansCoches = true;
 }

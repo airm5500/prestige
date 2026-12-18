@@ -369,4 +369,22 @@ public class Params implements Serializable {
         this.zone = zone;
     }
 
+    /**
+     * Menus par paire du 18/12 : absent (null) ou true = chiffre « sans produits coches » (comportement d'avant) ;
+     * false = « tout compris ».
+     */
+    private Boolean sansCoches;
+
+    public boolean isSansCoches() {
+        return sansCoches == null || sansCoches;
+    }
+
+    public Boolean getSansCoches() {
+        return sansCoches;
+    }
+
+    public void setSansCoches(Boolean sansCoches) {
+        this.sansCoches = sansCoches;
+    }
+
 }

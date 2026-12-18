@@ -75,6 +75,8 @@ public class ExcelExporter extends HttpServlet {
 
         switch (Action.valueOf(action)) {
         case TABLEAU:
+            // menus par paire du 18/12 : absent = sans produits coches
+            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
             exportToxlsx(response, new File(tableauBordPharmation(params, ration, monthly, false)));
             break;
         case TABLEAU_CARNET:
@@ -184,13 +186,15 @@ public class ExcelExporter extends HttpServlet {
         if (!dtEn.isEqual(dtSt)) {
             P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
-        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE);
+        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
         String report_generate_file = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy_MM_dd_HH_mm_ss"))
                 + ".xlsx";
         List<TableauBaordPhDTO> datas = new ArrayList<>();
         Map<TableauBaordSummary, List<TableauBaordPhDTO>> map = this.balanceService.getTableauBoardData(BalanceParamsDTO
                 .builder().dtStart(parasm.getDtStart()).dtEnd(parasm.getDtEnd()).byMonth(monthly).showAllAmount(showAll)
-                .emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build());
+                .emplacementId(parasm.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .sansCoches(parasm.isSansCoches()).build());
 
         if (!map.isEmpty()) {
             map.forEach((k, v) -> {
