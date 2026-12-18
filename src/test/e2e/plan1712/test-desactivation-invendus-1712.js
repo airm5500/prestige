@@ -185,8 +185,8 @@ function creer() {
       const lu = p.waitForResponse((x) => /invendus-desactivation\/lots$/.test(x.url()), { timeout: 60000 });
       await vues.cliquer(p, 'stockmort #btnAnnulerDesactivation');
       await lu;
-      await p.waitForFunction(() => Ext.ComponentQuery.query('menu[cls=invendus-lots]').some((m) => m.isVisible()), null, { timeout: 10000 });
-      return p.evaluate((ids) => { const m = Ext.ComponentQuery.query('menu[cls=invendus-lots]').filter((x) => x.isVisible())[0];
+      await p.waitForFunction(() => Ext.ComponentQuery.query('menu#invendusLots').some((m) => m.isVisible()), null, { timeout: 10000 });
+      return p.evaluate((ids) => { const m = Ext.ComponentQuery.query('menu#invendusLots').filter((x) => x.isVisible())[0];
         return m.query('menuitem').filter((i) => ids.includes(i.lot.id)).map((i) => ({ id: i.lot.id, texte: i.text, inactif: i.disabled, desactives: i.lot.desactives, encore: i.lot.encoreDesactives, par: i.lot.par })); }, l2);
     };
     let liste = await ouvrirListe();
@@ -194,7 +194,7 @@ function creer() {
     ok('Liste des désactivations : lot 2 puis lot 1, nombres et auteur = base', liste.length === 2 && liste[0].id === l2[1] && liste[1].id === l2[0]
       && liste[1].desactives === 3 && liste[1].encore === 2 && liste[0].desactives === 1 && liste[0].encore === 1 && liste.every((x) => x.par === nomMoi && !x.inactif)
       && /2 encore désactivé\(s\)/.test(liste[1].texte), JSON.stringify(liste));
-    const ligne = async (id) => p.evaluate((i) => { const m = Ext.ComponentQuery.query('menu[cls=invendus-lots]').filter((x) => x.isVisible())[0];
+    const ligne = async (id) => p.evaluate((i) => { const m = Ext.ComponentQuery.query('menu#invendusLots').filter((x) => x.isVisible())[0];
       const it = m.query('menuitem').filter((x) => x.lot.id === i)[0]; it.getEl().dom.id = it.getEl().dom.id || 'e2e-lot'; return '#' + it.getEl().dom.id; }, id);
     let sel = await ligne(l2[0]);
     await p.click(sel);

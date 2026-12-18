@@ -142,13 +142,13 @@ public class PointageBLService {
         java.sql.Date fin = periode ? java.sql.Date.valueOf(au.plusDays(1)) : null;
         String dateBl = selonSaisie ? "b.dt_CREATED" : "b.dt_DATE_LIVRAISON";
         String dateRetour = selonSaisie ? "rf.dt_CREATED" : "COALESCE(rf.dt_AVOIR, rf.dt_DATE)";
-        String grossisteBl = grossisteId == null ? "" : " AND o.lg_GROSSISTE_ID = ?1";
-        String grossisteRf = grossisteId == null ? "" : " AND rf.lg_GROSSISTE_ID = ?1";
-        String periodeBl = periode ? " AND " + dateBl + " >= ?3 AND " + dateBl + " < ?4" : "";
-        String periodeRf = periode ? " AND " + dateRetour + " >= ?3 AND " + dateRetour + " < ?4" : "";
-        String numeroBl = motif == null ? "" : " AND b.str_REF_LIVRAISON LIKE ?5 ESCAPE '\\\\'";
+        String grossisteBl = grossisteId == null ? "" : " AND o.lg_GROSSISTE_ID = :grossiste";
+        String grossisteRf = grossisteId == null ? "" : " AND rf.lg_GROSSISTE_ID = :grossiste";
+        String periodeBl = periode ? " AND " + dateBl + " >= :debut AND " + dateBl + " < :fin" : "";
+        String periodeRf = periode ? " AND " + dateRetour + " >= :debut AND " + dateRetour + " < :fin" : "";
+        String numeroBl = motif == null ? "" : " AND b.str_REF_LIVRAISON LIKE :motif ESCAPE '\\\\'";
         String numeroRf = motif == null ? ""
-                : " AND (b.str_REF_LIVRAISON LIKE ?5 ESCAPE '\\\\' OR rf.str_REF_AVOIR LIKE ?5 ESCAPE '\\\\')";
+                : " AND (b.str_REF_LIVRAISON LIKE :motif ESCAPE '\\\\' OR rf.str_REF_AVOIR LIKE :motif ESCAPE '\\\\')";
         for (Object[] r : (List<Object[]>) parametres(
                 em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
                         + " b.str_SEQ_CLIENT, b.dt_DATE_LIVRAISON, COALESCE(b.int_MHT, 0), b.str_STATUT, b.dt_POINTAGE,"
@@ -156,8 +156,8 @@ public class PointageBLService {
                         + " b.int_FRAIS_EXPEDITION FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
                         + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
                         + " LEFT JOIN t_user pu ON pu.lg_USER_ID = b.lg_POINTAGE_USER"
-                        + " WHERE bu.lg_EMPLACEMENT_ID = ?2 AND b.str_STATUT IN ('enable', 'is_Closed')" + grossisteBl
-                        + periodeBl + numeroBl + " ORDER BY " + dateBl + ", b.str_REF_LIVRAISON"),
+                        + " WHERE bu.lg_EMPLACEMENT_ID = :emplacement AND b.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteBl + periodeBl + numeroBl + " ORDER BY " + dateBl + ", b.str_REF_LIVRAISON"),
                 grossisteId, emplacement, debut, fin, motif).getResultList()) {
             PieceVue p = new PieceVue();
             p.type = TYPE_BL;
@@ -184,8 +184,8 @@ public class PointageBLService {
                         + " FROM t_retour_fournisseur rf LEFT JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = rf.lg_BON_LIVRAISON_ID"
                         + " JOIN t_user ru ON ru.lg_USER_ID = rf.lg_USER_ID"
                         + " LEFT JOIN t_user pu ON pu.lg_USER_ID = rf.lg_POINTAGE_USER"
-                        + " WHERE ru.lg_EMPLACEMENT_ID = ?2 AND rf.str_STATUT IN ('enable', 'is_Closed')" + grossisteRf
-                        + periodeRf + numeroRf),
+                        + " WHERE ru.lg_EMPLACEMENT_ID = :emplacement AND rf.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteRf + periodeRf + numeroRf),
                 grossisteId, emplacement, debut, fin, motif).getResultList()) {
             PieceVue p = new PieceVue();
             p.type = TYPE_RETOUR;
@@ -209,8 +209,8 @@ public class PointageBLService {
                         + " FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
                         + " JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
                         + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID"
-                        + " WHERE bu.lg_EMPLACEMENT_ID = ?2 AND b.str_STATUT IN ('enable', 'is_Closed')" + grossisteBl
-                        + periodeBl + numeroBl + " AND d.int_QTE_RETURN > 0"
+                        + " WHERE bu.lg_EMPLACEMENT_ID = :emplacement AND b.str_STATUT IN ('enable', 'is_Closed')"
+                        + grossisteBl + periodeBl + numeroBl + " AND d.int_QTE_RETURN > 0"
                         + " GROUP BY b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON, b.dt_DATE_LIVRAISON, b.str_SEQ_CLIENT,"
                         + " b.dt_CREATED, o.lg_GROSSISTE_ID"),
                 grossisteId, emplacement, debut, fin, motif).getResultList()) {
@@ -230,18 +230,21 @@ public class PointageBLService {
         return sortie;
     }
 
-    /** Pose les seuls parametres presents dans la requete (grossiste ?1, emplacement ?2, periode ?3 ?4, motif ?5). */
+    /**
+     * Pose les seuls parametres presents dans la requete. Parametres nommes : des numeros (?1 ?2 ?5) sans ?3 ?4 sont
+     * refuses par Hibernate (« Unexpected gap in ordinal parameter labels ») quand un n° est cherche sans periode.
+     */
     private static javax.persistence.Query parametres(javax.persistence.Query q, String grossisteId, String emplacement,
             java.sql.Date debut, java.sql.Date fin, String motif) {
         if (grossisteId != null) {
-            q.setParameter(1, grossisteId);
+            q.setParameter("grossiste", grossisteId);
         }
-        q.setParameter(2, emplacement);
+        q.setParameter("emplacement", emplacement);
         if (debut != null) {
-            q.setParameter(3, debut).setParameter(4, fin);
+            q.setParameter("debut", debut).setParameter("fin", fin);
         }
         if (motif != null) {
-            q.setParameter(5, motif);
+            q.setParameter("motif", motif);
         }
         return q;
     }

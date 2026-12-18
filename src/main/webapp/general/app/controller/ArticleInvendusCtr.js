@@ -364,7 +364,7 @@ Ext.define('testextjs.controller.ArticleInvendusCtr', {
                             });
                         }});
                 });
-                menu = Ext.create('Ext.menu.Menu', {cls: 'invendus-lots', plain: true, minWidth: 360, maxHeight: 360, items: items,
+                menu = Ext.create('Ext.menu.Menu', {itemId: 'invendusLots', cls: 'invendus-lots', plain: true, minWidth: 360, maxHeight: 360, items: items,
                     listeners: {hide: function (m) {
                             Ext.defer(function () {
                                 m.destroy();

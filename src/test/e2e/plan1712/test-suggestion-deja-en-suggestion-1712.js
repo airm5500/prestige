@@ -127,6 +127,8 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
     for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(1000);
+      /* l'ecran est ouvert a cette taille, comme l'utilisateur (sa mise en page se regle a l'ouverture) */
+      await ouvrir(R[0], 1);
       /* molette sur le bas de l'ecran, hors de la grille, jusqu'au bout de la page (comme l'utilisateur) */
       await p.mouse.move(45, h - 30);
       for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(150); }
@@ -139,7 +141,7 @@ const retirees = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', 
     await p.setViewportSize({ width: 1366, height: 768 });
 
     /* 5. suggestion commandee : refus */
-    await ouvrir(R[3], 1);
+    await ouvrir(R[3], 2);
     await p.click('#btn_deja_en_suggestion');
     await attendre('Retirer 1 produit ?');
     ok('5. Suggestion commandée : le compte est proposé (« Retirer 1 produit ? »)', await p.evaluate(() => Ext.getCmp('btn_deja_en_suggestion').getText()) === 'Retirer 1 produit ?', await toast());

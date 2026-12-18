@@ -69,7 +69,7 @@ const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NU
   /* clic sur l'icone CSV de la ligne, puis sur « Confirmer ? » pose sur l'icone ; rend le texte du fichier telecharge */
   const csvDeLaListe = async (ref) => {
     await liste(ref);
-    const marquer = async () => p.evaluate((ref) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; const i = gr.getStore().findExact('str_REF', ref);
+    const marquer = async () => p.evaluate((ref) => { document.querySelectorAll('[data-e2e=csv]').forEach((x) => x.removeAttribute('data-e2e')); const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; const i = gr.getStore().findExact('str_REF', ref);
       const img = Array.from(gr.getView().getNode(i).querySelectorAll('.x-action-col-icon')).filter((x) => /csv/i.test(x.getAttribute('data-qtip') || x.className || '') || /CSV/.test(x.getAttribute('data-qtip') || ''))[0];
       if (img) { img.setAttribute('data-e2e', 'csv'); } return !!img; }, ref);
     if (!(await marquer())) { throw new Error('icône CSV introuvable pour ' + ref); }
@@ -117,7 +117,7 @@ const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NU
 
     /* 3. deja commandee */
     const f3 = await csvDeLaListe(R[2]);
-    ok('3. Déjà commandée (MANUEL) : le fichier est généré, statut et mode inchangés', statut(S[2]) === S3_AVANT && JSON.stringify(lignesFichier(f3)) === JSON.stringify(lignesBase(S[2])), statut(S[2]) + ' / ' + S3_AVANT);
+    ok('3. Déjà commandée (MANUEL) : le fichier est généré, statut et mode inchangés', statut(S[2]) === S3_AVANT && JSON.stringify(lignesFichier(f3)) === JSON.stringify(lignesBase(S[2])), statut(S[2]) + ' / ' + S3_AVANT + ' ; fichier ' + JSON.stringify(lignesFichier(f3)) + ' / base ' + JSON.stringify(lignesBase(S[2])));
 
     ok('Bilan : trois fichiers, aucune commande créée', csv.length === 3 && q('SELECT COUNT(*) FROM t_order') === commandesAvant, csv.length);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

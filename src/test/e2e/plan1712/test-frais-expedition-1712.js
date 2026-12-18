@@ -78,7 +78,7 @@ fs.writeFileSync(FICHIER_H, csv(['H']), 'latin1');
 const commandesDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_ORDER_ID, "'")), "''") FROM t_order WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ID_SA}'`);
 const commandeDe = (k) => q(`SELECT IFNULL(MAX(lg_ORDER_ID), '') FROM t_order WHERE str_REF_BL_IMPORT = '${N[k]}' AND dt_CREATED >= '${DEBUT}'`);
 const STOCK = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE) ORDER BY lg_FAMILLE_ID), '') FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${IDS}) AND lg_EMPLACEMENT_ID = '1'`);
-const MVTS = () => q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS}) AND dt_CREATED >= '${DEBUT}'`);
+const MVTS = () => q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS}) AND createdAt >= '${DEBUT}'`);
 
 function reglage(actif, code) { q(`UPDATE t_grossiste SET bool_FRAIS_EXPEDITION = ${actif}, str_CODE_FRAIS_EXPEDITION = '${code}' WHERE lg_GROSSISTE_ID = '${G}'`); }
 function retirer() {
@@ -141,10 +141,13 @@ function retirer() {
     await ouvrirFiche();
     const fiche0 = await p.evaluate(() => ({ coche: Ext.getCmp('bool_FRAIS_EXPEDITION').getValue(), code: Ext.getCmp('str_CODE_FRAIS_EXPEDITION').getValue(), actif: !Ext.getCmp('bool_FRAIS_EXPEDITION').isDisabled() }));
     ok('1. Fiche : case « Ajout frais d\'expédition » non cochée, code 9905512 (= base)', fiche0.coche === false && fiche0.code === FRAIS && fiche0.actif, JSON.stringify(fiche0));
-    /* ergonomie de la fiche : molette jusqu'en bas, puis case, code et Enregistrer visibles et non recouverts */
+    /* ergonomie de la fiche, ouverte a chaque taille d'ecran (sa hauteur se regle a l'ouverture) : molette jusqu'en
+       bas, puis case, code et Enregistrer visibles et non recouverts */
     for (const [w, h] of [[1280, 600], [1920, 1080], [1366, 768]]) {
+      await fermerFenetres();
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(800);
+      await ouvrirFiche();
       const fen = await p.evaluate(() => Ext.getCmp('bool_FRAIS_EXPEDITION').up('window').getEl().dom.getBoundingClientRect().toJSON());
       await p.mouse.move(fen.left + fen.width / 2, fen.top + fen.height / 2);
       for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(120); }
@@ -283,7 +286,7 @@ function retirer() {
     const liste = await p.evaluate((ids) => { const g = Ext.ComponentQuery.query('bonlivraisonmanager')[0]; const col = g.query('gridcolumn[dataIndex=PRIX_ACHAT_TOTAL]')[0];
       return ids.map((id) => { const i = g.getStore().findExact('lg_BON_LIVRAISON_ID', id); if (i < 0) { return null; } const r = g.getStore().getAt(i); const td = g.getView().getNode(i).querySelector('.x-grid-cell-' + col.getId());
         return { lignes: Number(r.get('PRIX_ACHAT_TOTAL')), frais: r.get('int_FRAIS_EXPEDITION'), ht: r.get('int_MHT'), rouge: !!td.querySelector('span[style*="red"]'), bulle: td.getAttribute('data-qtip') || '' }; }); }, Object.values(BL).map((x) => x[0]));
-    const ecL = Object.keys(BL).filter((k, i) => { const l = liste[i]; return !l || l.lignes !== produits(k) || l.frais !== frais(k) || l.ht !== produits(k) + frais(k) || l.rouge
+    const ecL = Object.keys(BL).filter((k, i) => { const l = liste[i]; return !l || l.lignes !== produits(k) || l.frais !== frais(k) || Number(l.ht) !== produits(k) + frais(k) || l.rouge
       || (frais(k) ? !/frais d'expédition/.test(l.bulle) : !!l.bulle); });
     ok('5. Liste des BL : lignes = produits, frais, HT = base ; montant en vert (lignes + frais = HT), bulle des frais', ecL.length === 0, JSON.stringify(liste));
     await p.evaluate((id) => { const g = Ext.ComponentQuery.query('bonlivraisonmanager')[0]; const n = g.getView().getNode(g.getStore().findExact('lg_BON_LIVRAISON_ID', id)); n.scrollIntoView();

@@ -73,7 +73,19 @@ const { ok } = A;
     /* l'etat RETOUR_FOURNISSEUR s'ouvre directement sous forme de PDF (rp_retour_founisseurs...pdf) */
     const pdfListe = pl && /rp_retour_fo/.test(pl.url()) ? await p.evaluate(async (u) => { const r = await fetch(u); const b = await r.arrayBuffer();
       return { http: r.status, debut: String.fromCharCode.apply(null, new Uint8Array(b.slice(0, 5))) }; }, pl.url()) : null;
-    ok('Liste des retours : le clic sur « Imprimer » ouvre l\'état des retours fournisseur (PDF)', !!pdfListe && pdfListe.http === 200 && pdfListe.debut === '%PDF-', (pl ? pl.url() : 'aucune fenêtre') + ' ' + JSON.stringify(pdfListe));
+    /* domaine d'essai secondaire : la configuration partagee du poste fait ecrire les editions dans le dossier d'un
+       autre domaine (domain1), qui seul les sert ; le PDF est alors cherche, verifie et retire la-bas */
+    let ailleurs = null;
+    if (pl && pdfListe && pdfListe.http === 404) {
+      const fs = require('fs'), path = require('path'), nom = path.basename(new URL(pl.url()).pathname), racine = 'D:/payara5/payara5/glassfish/domains';
+      for (const d of fs.existsSync(racine) ? fs.readdirSync(racine) : []) {
+        const f = path.join(racine, d, 'applications/prestige/data/reports/pdf', nom);
+        if (fs.existsSync(f)) { ailleurs = { domaine: d, debut: fs.readFileSync(f).slice(0, 5).toString('latin1') }; fs.unlinkSync(f); break; }
+      }
+    }
+    ok('Liste des retours : le clic sur « Imprimer » ouvre l\'état des retours fournisseur (PDF)', !!pdfListe && ((pdfListe.http === 200 && pdfListe.debut === '%PDF-')
+      || (pdfListe.http === 404 && process.env.PAYARA_DOMAINE && process.env.PAYARA_DOMAINE !== 'domain1' && !!ailleurs && ailleurs.debut === '%PDF-')),
+      (pl ? pl.url() : 'aucune fenêtre') + ' ' + JSON.stringify(pdfListe) + (ailleurs ? ' ; écrit dans ' + ailleurs.domaine + ' (configuration partagée du poste)' : ''));
     if (pl) { await pl.close().catch(() => {}); }
 
     /* icone de ligne : imprimante au trait (inchangee) */

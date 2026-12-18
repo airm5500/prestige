@@ -122,7 +122,7 @@ const TICKET = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+(\?reedition=tru
     A.parametre('KEY_ANNULER_VENTE_LIEE', '1');
     const c1 = await ouvrirMenu(p, ref(p1.vo));
     ok('1. Paramètre à 1 : « Annuler aussi la vente liée n° ' + ref(p1.vno) + ' », non cochée', c1 === 'Annuler aussi la vente liée n° ' + ref(p1.vno)
-      && await p.evaluate(() => Ext.ComponentQuery.query('menu[cls~=prestige-motif-vente]').filter((m) => m.isVisible())[0].down('#avec-liee').checked === false), c1);
+      && await p.evaluate(() => { const c = Ext.ComponentQuery.query('menucheckitem#avec-liee').filter((x) => x.isVisible())[0]; return !!c && c.checked === false; }), c1);
     /* second onglet : la vente liee est annulee seule entre-temps */
     const p2e = await p.context().newPage();
     await p2e.route(TICKET, (x) => x.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));

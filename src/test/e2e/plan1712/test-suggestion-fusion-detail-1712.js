@@ -130,6 +130,15 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
     for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(1000);
+      /* l'ecran est ouvert a cette taille, comme l'utilisateur (sa mise en page se regle a l'ouverture) */
+      await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
+      await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
+      await p.waitForTimeout(1200);
+      await liste('E2E-F17-REF');
+      await p.evaluate((ref) => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; gr.onManageDetailsClick(gr, gr.getStore().findExact('str_REF', ref)); }, R[0]);
+      await p.waitForFunction(() => { const gr = Ext.getCmp('gridpanelSuggestionID'); return gr && gr.isVisible() && !gr.getStore().isLoading() && gr.getStore().getCount() === 3; }, null, { timeout: 30000 });
+      await p.waitForTimeout(1200);
+      await require('../support/question-nettoyage-suggestion').repondre(p);
       const e = await p.evaluate(() => {
         const gr = Ext.getCmp('gridpanelSuggestionID'); const v = gr.getView(); const el = v.getEl().dom;
         el.scrollTop = el.scrollHeight; const nodes = v.getNodes(); const der = nodes[nodes.length - 1].getBoundingClientRect(); const cadre = el.getBoundingClientRect();
