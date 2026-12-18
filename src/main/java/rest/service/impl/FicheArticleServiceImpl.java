@@ -1743,15 +1743,47 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     }
 
     @Override
-    public void updateProduitLiteInfo(UpdateProduit updateProduit, TUser user) {
-        TFamille famille = em.find(TFamille.class, updateProduit.getId());
+    public String refusLiteInfo(UpdateProduit updateProduit) {
+        if (produitLiteInfo(updateProduit) == null) {
+            return PRODUIT_INCONNU;
+        }
+        if (StringUtils.isNotBlank(updateProduit.getRayonId()) && zoneLiteInfo(updateProduit) == null) {
+            return EMPLACEMENT_INCONNU;
+        }
+        return null;
+    }
+
+    /** Demande 84 : produit vise, null s'il n'existe pas (id absent : jamais em.find(null), qui leve une erreur). */
+    private TFamille produitLiteInfo(UpdateProduit updateProduit) {
+        return updateProduit == null || StringUtils.isBlank(updateProduit.getId()) ? null
+                : em.find(TFamille.class, updateProduit.getId());
+    }
+
+    /** Demande 84 : zone geographique demandee, null si aucune ne porte cet identifiant (ALL compris). */
+    private TZoneGeographique zoneLiteInfo(UpdateProduit updateProduit) {
+        return em.find(TZoneGeographique.class, updateProduit.getRayonId());
+    }
+
+    @Override
+    public String updateProduitLiteInfo(UpdateProduit updateProduit, TUser user) {
+        /* demande 84 : tout est verifie avant la premiere ecriture (rien d'ecrit, aucune trace sur un refus) */
+        TFamille famille = produitLiteInfo(updateProduit);
+        if (famille == null) {
+            return PRODUIT_INCONNU;
+        }
+        TZoneGeographique geographique = null;
+        /* rayonId absent, vide ou blanc : emplacement inchange */
+        if (StringUtils.isNotBlank(updateProduit.getRayonId())) {
+            geographique = zoneLiteInfo(updateProduit);
+            if (geographique == null) {
+                return EMPLACEMENT_INCONNU;
+            }
+        }
         java.util.Map<String, String> avant = rest.service.impl.journal.ModificationFiche.photo(famille);
         if (StringUtils.isNotEmpty(updateProduit.getCodeEanFabriquant())) {
             famille.setCodeEanFabriquant(updateProduit.getCodeEanFabriquant());
         }
-        if (StringUtils.isNotEmpty(updateProduit.getRayonId())) {
-            TZoneGeographique geographique = em.find(TZoneGeographique.class, updateProduit.getRayonId());
-            famille.setLgZONEGEOID(geographique);
+        if (geographique != null) {
             famille.setLgZONEGEOID(geographique);
         }
         // Code Geo article (localisation fine - socle ABC Lot 0).
@@ -1783,6 +1815,7 @@ public class FicheArticleServiceImpl implements FicheArticleService {
                     TypeLog.MODIFICATION_FICHE_PRODUIT, famille,
                     rest.service.impl.achats.ModificationBl.detail(champs));
         }
+        return null;
     }
 
     /** Plan du 29/11, point 6 : colonnes controlees (liste fermee : jamais de nom de colonne venu de l'ecran). */

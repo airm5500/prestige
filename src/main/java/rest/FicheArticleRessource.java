@@ -815,13 +815,52 @@ public class FicheArticleRessource {
     @POST
     @Path("produit/update-lite-info")
     public Response updateProduit(UpdateProduit updateProduit) {
+        /*
+         * Demande 84 : session (401), puis droit de changer l'emplacement (403), puis produit (404) et emplacement
+         * (400), tous verifies avant la moindre ecriture. Le droit ne porte que sur rayonId : la fiche article web
+         * n'envoie que les codes geo et le colisage, sans emplacement.
+         */
+        TUser utilisateur = Droits.utilisateur(servletRequest);
+        if (utilisateur == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        if (updateProduit == null) {
+            updateProduit = new UpdateProduit();
+        }
+        if (org.apache.commons.lang3.StringUtils.isNotBlank(updateProduit.getRayonId())
+                && privilegesEnBase.actif(P_MAJ_EMPLACEMENT) && !Droits.a(servletRequest, P_MAJ_EMPLACEMENT)) {
+            return refusLiteInfo(Response.Status.FORBIDDEN, MSG_SANS_DROIT_EMPLACEMENT);
+        }
+        String refus = ficheArticleService.refusLiteInfo(updateProduit);
+        if (refus != null) {
+            return refusLiteInfo(FicheArticleService.PRODUIT_INCONNU.equals(refus) ? Response.Status.NOT_FOUND
+                    : Response.Status.BAD_REQUEST, refus);
+        }
         /* plan du 29/11, point 6 : codes geo deja pris signales dans la reponse (et non enregistres) */
         JSONObject controle = ficheArticleService.controlerCodesGeo(updateProduit.getId(),
                 updateProduit.getCodeGeoArticle(), updateProduit.getCodeGeoReserve());
         // retours du 23/11 : la modification est tracee au nom de l'utilisateur connecte
-        ficheArticleService.updateProduitLiteInfo(updateProduit,
-                (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER));
+        refus = ficheArticleService.updateProduitLiteInfo(updateProduit, utilisateur);
+        if (refus != null) {
+            /* produit supprime ou emplacement retire entre le controle et l'ecriture : rien n'a ete ecrit */
+            return refusLiteInfo(FicheArticleService.PRODUIT_INCONNU.equals(refus) ? Response.Status.NOT_FOUND
+                    : Response.Status.BAD_REQUEST, refus);
+        }
         return Response.accepted().entity(controle.toString()).build();
+    }
+
+    /** Demande 84 : droit de changer l'emplacement d'un produit (route update-lite-info, web et mobile). */
+    public static final String P_MAJ_EMPLACEMENT = "P_MAJ_EMPLACEMENT";
+    static final String MSG_SANS_DROIT_EMPLACEMENT = "Vous n'avez pas le droit de modifier l'emplacement des produits.";
+
+    @EJB
+    private rest.service.impl.PrivilegesEnBase privilegesEnBase;
+
+    private static Response refusLiteInfo(Response.Status statut, String msg) {
+        return Response.status(statut).type("application/json")
+                .entity(new JSONObject().put("success", false).put("msg", msg).toString()).build();
     }
 
     /** Plan du 29/11, point 6 : controle des codes geo avant l'enregistrement de la fiche (id vide en creation). */

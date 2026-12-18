@@ -180,8 +180,20 @@ public interface FicheArticleService {
 
     void updateProduitLiteInfo(UpdateProduit updateProduit);
 
-    /** Retours du 23/11 : meme mise a jour, tracee dans le journal au nom de l'utilisateur (null : sans trace). */
-    void updateProduitLiteInfo(UpdateProduit updateProduit, dal.TUser user);
+    /**
+     * Retours du 23/11 : meme mise a jour, tracee dans le journal au nom de l'utilisateur (null : sans trace). Demande
+     * 84 : rend null si la mise a jour est faite, sinon le refus ({@link #PRODUIT_INCONNU},
+     * {@link #EMPLACEMENT_INCONNU}) et rien n'est ecrit.
+     */
+    String updateProduitLiteInfo(UpdateProduit updateProduit, dal.TUser user);
+
+    /** Demande 84 : message du 404 (produit inconnu ou supprime). */
+    String PRODUIT_INCONNU = "Ce produit n'existe plus.";
+    /** Demande 84 : message du 400 (rayonId fourni qui ne designe aucune zone geographique, dont ALL). */
+    String EMPLACEMENT_INCONNU = "Emplacement inconnu.";
+
+    /** Demande 84 : refus de la mise a jour, sans rien ecrire (null : elle peut se faire). */
+    String refusLiteInfo(UpdateProduit updateProduit);
 
     /**
      * Plan du 29/11, point 6 : un code geo rayon ou reserve n'appartient qu'a un produit. Rend {success, conflits:

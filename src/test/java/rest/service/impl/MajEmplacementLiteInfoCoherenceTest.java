@@ -1,0 +1,198 @@
+package rest.service.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dal.TFamille;
+import dal.TUser;
+import dal.TZoneGeographique;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
+import javax.persistence.EntityManager;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import rest.service.FicheArticleService;
+import rest.service.LogService;
+import rest.service.dto.UpdateProduit;
+
+/**
+ * Demande 84 (equipe mobile, 17/12) : POST v1/fichearticle/produit/update-lite-info, regles de la mise a jour vues
+ * depuis le service, sur 5 000 cas tires au hasard (graine fixe).
+ * <ul>
+ * <li>produit absent (id inconnu, vide, blanc ou null) : refus « Ce produit n'existe plus. », aucune ecriture, aucune
+ * ligne de journal (avant : NullPointerException, erreur 500) ;</li>
+ * <li>rayonId fourni mais inconnu (dont ALL) : refus « Emplacement inconnu. », RIEN d'ecrit, pas meme l'EAN ou le
+ * colisage envoyes avec (avant : emplacement vide et 202) ;</li>
+ * <li>rayonId absent, vide ou blanc : emplacement inchange ;</li>
+ * <li>rayonId connu : emplacement = cette zone ; autres champs selon leurs regles (EAN si non vide, colisage : null =
+ * inchange, 0 ou moins = efface) ;</li>
+ * <li>refusLiteInfo (controle de la ressource) donne toujours le meme verdict que la mise a jour ;</li>
+ * <li>journal : exactement une ligne si quelque chose a change et l'utilisateur est connu, aucune sinon.</li>
+ * </ul>
+ * Le service est appele tel quel, avec un EntityManager et un journal d'essai (aucune base).
+ */
+public class MajEmplacementLiteInfoCoherenceTest {
+
+    private static final String[] ZONES = { "Z-A", "Z-B", "Z-C", "1", "11126191448891128894" };
+    private static final String[] ZONES_INCONNUES = { "ALL", "all", "Z-INCONNUE", "0", " Z-A", "Z-A " };
+
+    /** Etat lisible d'un produit, pour comparer avant / apres. */
+    private static String etat(TFamille f) {
+        return f.getCodeEanFabriquant() + "|" + f.getIntCOLISAGE() + "|"
+                + (f.getLgZONEGEOID() == null ? "null" : f.getLgZONEGEOID().getLgZONEGEOID());
+    }
+
+    @Test
+    @DisplayName("Demande 84 : produit inconnu, emplacement inconnu ou absent, sur 5 000 cas tires au hasard")
+    public void reglesSurCasTiresAuHasard() throws Exception {
+        Random r = new Random(84_1712L);
+        int refusProduit = 0;
+        int refusEmplacement = 0;
+        int changes = 0;
+        int inchanges = 0;
+        for (int cas = 0; cas < 5000; cas++) {
+            final int numero = cas;
+            /* le monde : 5 zones, 6 produits, chacun dans une zone ou sans zone */
+            Map<String, TZoneGeographique> zones = new HashMap<>();
+            for (String z : ZONES) {
+                TZoneGeographique zg = new TZoneGeographique(z);
+                zg.setStrLIBELLEE("RAYON " + z);
+                zones.put(z, zg);
+            }
+            Map<String, TFamille> produits = new HashMap<>();
+            for (int i = 0; i < 6; i++) {
+                TFamille f = new TFamille("P" + i);
+                f.setIntCIP("100000" + i);
+                f.setStrNAME("PRODUIT " + i);
+                f.setLgZONEGEOID(r.nextInt(5) == 0 ? null : zones.get(ZONES[r.nextInt(ZONES.length)]));
+                f.setCodeEanFabriquant(r.nextBoolean() ? null : "EAN" + r.nextInt(1000));
+                f.setIntCOLISAGE(r.nextBoolean() ? null : 1 + r.nextInt(48));
+                produits.put(f.getLgFAMILLEID(), f);
+            }
+            List<String> merges = new ArrayList<>();
+            List<String> journal = new ArrayList<>();
+            FicheArticleServiceImpl service = service(produits, zones, merges, journal);
+
+            /* la demande */
+            UpdateProduit u = new UpdateProduit();
+            int p = r.nextInt(10);
+            String id = p < 6 ? "P" + p : new String[] { "P-INCONNU", "", "  ", null }[p - 6];
+            u.setId(id);
+            int z = r.nextInt(16);
+            String rayon = z < 5 ? ZONES[z]
+                    : z < 11 ? ZONES_INCONNUES[z - 5] : new String[] { null, "", " ", "\t", null }[z - 11];
+            u.setRayonId(rayon);
+            u.setCodeEanFabriquant(r.nextInt(3) == 0 ? null : r.nextBoolean() ? "" : "NEW" + r.nextInt(1000));
+            u.setColisage(r.nextInt(3) == 0 ? null : r.nextInt(30) - 5);
+            TUser user = r.nextInt(4) == 0 ? null : new TUser("U1", "e2e", "e2e");
+            if (user != null) {
+                user.setStrFIRSTNAME("Essai");
+                user.setStrLASTNAME("E2E");
+            }
+
+            Map<String, String> avant = new HashMap<>();
+            produits.forEach((k, f) -> avant.put(k, etat(f)));
+            String verdictControle = service.refusLiteInfo(u);
+            assertEquals(0, merges.size(), "le controle n'ecrit rien");
+            String verdict = service.updateProduitLiteInfo(u, user);
+            assertEquals(verdictControle, verdict, "controle et mise a jour d'accord, cas " + numero);
+
+            TFamille cible = id == null ? null : produits.get(id);
+            boolean rayonFourni = rayon != null && !rayon.trim().isEmpty();
+            if (cible == null) {
+                assertEquals(FicheArticleService.PRODUIT_INCONNU, verdict, "cas " + numero);
+                refusProduit++;
+            } else if (rayonFourni && !zones.containsKey(rayon)) {
+                assertEquals(FicheArticleService.EMPLACEMENT_INCONNU, verdict, "cas " + numero + " rayon=" + rayon);
+                refusEmplacement++;
+            } else {
+                assertNull(verdict, "cas " + numero);
+            }
+            if (verdict != null) {
+                /* rien d'ecrit, sur aucun produit, aucune trace */
+                assertEquals(0, merges.size(), "aucune ecriture sur un refus, cas " + numero);
+                assertEquals(0, journal.size(), "aucune ligne de journal sur un refus, cas " + numero);
+                produits.forEach(
+                        (k, f) -> assertEquals(avant.get(k), etat(f), "produit " + k + " intact, cas " + numero));
+                continue;
+            }
+            /* succes : une ecriture, sur le produit vise seulement */
+            assertEquals(List.of(id), merges, "une seule ecriture, sur le produit vise, cas " + numero);
+            String[] a = avant.get(id).split("\\|", -1);
+            String eanAttendu = u.getCodeEanFabriquant() != null && !u.getCodeEanFabriquant().isEmpty()
+                    ? u.getCodeEanFabriquant() : a[0];
+            String colisageAttendu = u.getColisage() == null ? a[1]
+                    : u.getColisage() > 0 ? String.valueOf(u.getColisage()) : "null";
+            String zoneAttendue = rayonFourni ? rayon : a[2];
+            assertEquals(eanAttendu + "|" + colisageAttendu + "|" + zoneAttendue, etat(cible), "cas " + numero);
+            produits.forEach((k, f) -> {
+                if (!k.equals(id)) {
+                    assertEquals(avant.get(k), etat(f), "autre produit " + k + " intact");
+                }
+            });
+            boolean change = !Objects.equals(avant.get(id), etat(cible));
+            /* EAN fabricant, colisage et emplacement sont des champs suivis du journal (ModificationFiche) */
+            assertEquals(change && user != null ? 1 : 0, journal.size(),
+                    "journal, cas " + numero + " " + avant.get(id) + " -> " + etat(cible) + " " + journal);
+            if (change) {
+                changes++;
+            } else {
+                inchanges++;
+            }
+        }
+        /* le tirage couvre bien chaque branche */
+        assertTrue(refusProduit > 300 && refusEmplacement > 300 && changes > 300 && inchanges > 50,
+                refusProduit + " / " + refusEmplacement + " / " + changes + " / " + inchanges);
+    }
+
+    /** Service reel, branche sur un EntityManager et un journal d'essai. */
+    private static FicheArticleServiceImpl service(Map<String, TFamille> produits, Map<String, TZoneGeographique> zones,
+            List<String> merges, List<String> journal) throws Exception {
+        EntityManager em = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(),
+                new Class<?>[] { EntityManager.class }, (o, m, args) -> {
+                    switch (m.getName()) {
+                    case "find":
+                        if (args[1] == null) {
+                            throw new IllegalArgumentException("id null");
+                        }
+                        if (args[0] == TFamille.class) {
+                            return produits.get(args[1]);
+                        }
+                        if (args[0] == TZoneGeographique.class) {
+                            return zones.get(args[1]);
+                        }
+                        throw new UnsupportedOperationException("find " + args[0]);
+                    case "merge":
+                        merges.add(((TFamille) args[0]).getLgFAMILLEID());
+                        return args[0];
+                    default:
+                        throw new UnsupportedOperationException(m.getName());
+                    }
+                });
+        LogService log = (LogService) Proxy.newProxyInstance(LogService.class.getClassLoader(),
+                new Class<?>[] { LogService.class }, (o, m, args) -> {
+                    if ("journaliser".equals(m.getName())) {
+                        journal.add(String.valueOf(args[1]));
+                        return null;
+                    }
+                    throw new UnsupportedOperationException(m.getName());
+                });
+        FicheArticleServiceImpl s = new FicheArticleServiceImpl();
+        poser(s, "em", em);
+        poser(s, "logService", log);
+        return s;
+    }
+
+    private static void poser(Object cible, String champ, Object valeur) throws Exception {
+        Field f = FicheArticleServiceImpl.class.getDeclaredField(champ);
+        f.setAccessible(true);
+        f.set(cible, valeur);
+    }
+}
