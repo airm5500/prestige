@@ -1,0 +1,1768 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\paquet-1812
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a2891b-573d-7331-9040-27173a958a9e
+--------
+user
+Lis docs/notices/codex-ligne-hors-ca-1812/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes du dossier, puis vérifier les éléments demandés avant de rédiger la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-ligne-hors-ca-1812/CONSIGNES_CODEX.md' -Raw -Encoding UTF8" in D:\projet\p3\paquet-1812
+ succeeded in 333ms:
+# Contre-v�rification : ligne � dont esp�ces hors chiffre d'affaires � retir�e de la balance
+
+Lecture seule. Commit en t�te de la branche PRES-/balance-sans-ligne-hors-ca-1812 (diff avec 0422f57cd).
+Demande de l'utilisateur (18/12) : retirer SEULEMENT la ligne � dont esp�ces hors chiffre d'affaires � ajout�e le 05/12
+(commit 5ed0fb8e4) � l'�cran � Balance Vente/Caisse2 � et � son PDF. Le total esp�ces doit rester inchang� (il garde
+ces esp�ces), le ticket Z ne change pas.
+
+� v�rifier :
+1. La ligne n'appara�t plus nulle part (�cran BalanceSaleCash.js, PDF EditionBalance.java, autre vue ou export de la
+   balance qui l'afficherait encore : cherche horsCa / espHorsCa / � hors chiffre d'affaires �).
+2. Aucun autre chiffre ni aucune autre ligne de la balance ou du ticket Z ne change (total esp�ces, tuile, PDF).
+3. Le test src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js contr�le bien l'absence � l'�cran et au PDF,
+   et ne peut pas passer � tort (ex. PDF vide, p�riode sans hors CA).
+4. Toute r�gression.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-ligne-hors-ca-1812/CONSIGNES_CODEX.md' -Raw -Encoding Default
+Get-ChildItem -Force -Name
+git status --short --branch
+git log -3 --oneline --decorate
+git diff --stat 0422f57cd HEAD
+git show --stat --oneline 5ed0fb8e4
+Get-Command rg" in D:\projet\p3\paquet-1812
+ succeeded in 418ms:
+# Contre-vǸrification : ligne �� dont esp��ces hors chiffre d'affaires �� retirǸe de la balance
+
+Lecture seule. Commit en tǦte de la branche PRES-/balance-sans-ligne-hors-ca-1812 (diff avec 0422f57cd).
+Demande de l'utilisateur (18/12) : retirer SEULEMENT la ligne �� dont esp��ces hors chiffre d'affaires �� ajoutǸe le 05/12
+(commit 5ed0fb8e4) �� l'Ǹcran �� Balance Vente/Caisse2 �� et �� son PDF. Le total esp��ces doit rester inchangǸ (il garde
+ces esp��ces), le ticket Z ne change pas.
+
+�? vǸrifier :
+1. La ligne n'apparaǩt plus nulle part (Ǹcran BalanceSaleCash.js, PDF EditionBalance.java, autre vue ou export de la
+   balance qui l'afficherait encore : cherche horsCa / espHorsCa / �� hors chiffre d'affaires ��).
+2. Aucun autre chiffre ni aucune autre ligne de la balance ou du ticket Z ne change (total esp��ces, tuile, PDF).
+3. Le test src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js contr��le bien l'absence �� l'Ǹcran et au PDF,
+   et ne peut pas passer �� tort (ex. PDF vide, pǸriode sans hors CA).
+4. Toute rǸgression.
+
+RǸponds par point : confirmǸ / suspectǸ / faux positif, avec la ligne citǸe.
+
+.github
+.idea
+.settings
+captures
+docs
+outils
+src
+target
+.factorypath
+.git
+.gitattributes
+.gitignore
+CLAUDE.md
+PAPIERS_PAQUET.md
+pom.xml
+prestige.iml
+## PRES-/balance-sans-ligne-hors-ca-1812...origin/PRES-/balance-sans-ligne-hors-ca-1812
+?? docs/notices/codex-ligne-hors-ca-1812/codex.log
+?? docs/validateur/2026-12-18/
+0009b1d89 (HEAD -> PRES-/balance-sans-ligne-hors-ca-1812, origin/PRES-/balance-sans-ligne-hors-ca-1812) Consignes Codex : ligne hors CA retiree de la balance
+73a942278 Balance vente caisse : ligne dont especes hors chiffre d'affaires retiree de l'ecran et du PDF (non demandee, retour du 18/12) ; total especes inchange ; test plan0512 rouge avant (ligne presente), vert apres
+0422f57cd (origin/paquet-1812, origin/integration/recette-2026-10-29, paquet-1812) Fusion de PRES-/inventaire-create-1712
+ docs/notices/codex-ligne-hors-ca-1812/CONSIGNES_CODEX.md | 16 ++++++++++++++++
+ src/main/java/rest/service/impl/EditionBalance.java      |  7 ++-----
+ .../app/view/caisseManager/balance/BalanceSaleCash.js    |  5 +----
+ .../e2e/plan0512/test-ticketz-balance-especes-0512.js    |  8 +++++---
+ 4 files changed, 24 insertions(+), 12 deletions(-)
+5ed0fb8e4 Retour du 05/12 : ticket Z et balance donnent le meme chiffre d'affaires (produits hors CA exclus du CA du Z, ligne ventes hors chiffre d'affaires) et le meme total especes (especes hors CA comptees dans le total especes de la balance, ligne dont especes hors CA a l'ecran et au PDF) ; tests de rapprochement et de coherence
+ src/main/java/commonTasks/dto/BalanceDTO.java      | 15 +++++
+ src/main/java/commonTasks/dto/SummaryDTO.java      | 10 ++++
+ src/main/java/rest/service/dto/TicketZDTO.java     |  5 ++
+ .../java/rest/service/impl/BalanceServiceImpl.java |  9 ++-
+ .../java/rest/service/impl/EditionBalance.java     |  5 ++
+ .../service/impl/GenerateTicketServiceImpl.java    | 67 ++++++++++++++++++++++
+ .../java/rest/service/impl/TicketZCalculs.java     | 18 ++++++
+ .../java/rest/service/impl/VentilationBalance.java | 18 ++++--
+ .../view/caisseManager/balance/BalanceSaleCash.js  |  6 +-
+ .../plan0512/test-ticketz-balance-especes-0512.js  | 48 +++++++++++-----
+ .../impl/BalanceTotalEspecesCoherenceTest.java     |  7 ++-
+ .../service/impl/TicketZCalculsCoherenceTest.java  | 55 ++++++++++++++++++
+ 12 files changed, 241 insertions(+), 22 deletions(-)
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     rg.exe                                             0.0.0.0    C:\Users\AIRMAN\AppData\Roaming\npm\no...
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; git diff 0422f57cd HEAD -- src
+git ls-files '*AGENTS.md'
+git grep -n -i -I -E \"horsca|hors chiffre d.affaires\" HEAD -- src/main | ForEach-Object { "'$_.Substring(0,[Math]::Min(300,$_.Length)) }' in D:\projet\p3\paquet-1812
+ succeeded in 517ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [Text.Encoding]::UTF8; git diff 0422f57cd ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+diff --git a/src/main/java/rest/service/impl/EditionBalance.java b/src/main/java/rest/service/impl/EditionBalance.java
+index 117d3595a..8a204a9b0 100644
+--- a/src/main/java/rest/service/impl/EditionBalance.java
++++ b/src/main/java/rest/service/impl/EditionBalance.java
+@@ -193,11 +193,8 @@ public final class EditionBalance {
+             if (te != null) {
+                 l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
+                         n(te.optLong("montant"))));
+-                // Retour du 05/12 : la part des produits hors chiffre d'affaires, comme au ticket Z
+-                if (te.optLong("horsCa") != 0) {
+-                    l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "    dont espèces hors chiffre d'affaires", false,
+-                            true, "", n(te.optLong("horsCa"))));
+-                }
++                // retour du 18/12 : pas de ligne « dont especes hors chiffre d'affaires » (non demandee) ; ces especes
++                // restent dans le total
+             }
+         }
+ 
+diff --git a/src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js b/src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js
+index 3c154d252..4f1dee207 100644
+--- a/src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js
++++ b/src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js
+@@ -658,10 +658,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+                 '<tpl if="values.v.caisse.totalEspeces">',
+                 '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+                 '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+-                /* Retour du 05/12 : l'argent des produits hors chiffre d'affaires est dans le tiroir (comme au ticket Z) */
+-                '<tpl if="values.v.caisse.totalEspeces.horsCa">',
+-                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;dont esp&egrave;ces hors chiffre d\'affaires</td><td class="vb-n"></td><td class="vb-n" data-vb="espHorsCa">{[this.n(values.v.caisse.totalEspeces.horsCa)]}</td></tr>',
+-                '</tpl>',
++                /* retour du 18/12 : pas de ligne « dont espèces hors chiffre d'affaires » (non demandée) ; ces espèces restent dans le total */
+                 '</tpl>',
+                 '</table>',
+                 '</div>',
+diff --git a/src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js b/src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
+index b0f9032d4..f3271b804 100644
+--- a/src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
++++ b/src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
+@@ -195,7 +195,9 @@ async function lireBalance(p, ctx, avecPdf) {
+     ok('Balance écran : ligne « TOTAL ESPÈCES (ventes + mouvements) » et tuile « Total espèces » = réponse', n(bC.ecran.ligne) === te.montant && n(bC.ecran.kpi) === te.montant
+       && /TOTAL ESP/.test(bC.ecran.libelle) && Number(bC.j.metaData.totalEspeces) === te.montant, JSON.stringify(bC.ecran));
+     ok('Rapprochement : TOTAL ESP du Z = TOTAL ESPÈCES de la balance (même jour)', val(totC, 'TOTAL ESP') === te.montant, val(totC, 'TOTAL ESP') + ' / ' + te.montant);
+-    ok('Balance écran : ligne « dont espèces hors chiffre d\'affaires » = réponse = base', n(bC.ecran.horsCa) === ehca && te.horsCa === ehca, JSON.stringify(bC.ecran));
++    /* retour du 18/12 : la ligne « dont espèces hors chiffre d'affaires » n'avait pas été demandée ; retirée de l'écran et du PDF,
++       le total espèces garde ces espèces (inchangé) */
++    ok('Balance écran : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12), alors que la période en a', bC.ecran.horsCa === null && ehca > 0, JSON.stringify(bC.ecran) + ' ; hors CA en base ' + ehca);
+     ok('Rapprochement : variation du total espèces identique au Z et à la balance (+2 750 des deux côtés)',
+       te.montant - teA.montant === val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP'), (te.montant - teA.montant) + ' / ' + (val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP')));
+     const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+@@ -203,8 +205,8 @@ async function lireBalance(p, ctx, avecPdf) {
+     const kPdf = (bC.pdf || '').split('\n').find((l) => /Total esp.ces/.test(l)) || '';
+     ok('PDF de la balance : ligne « TOTAL ESPÈCES (ventes + mouvements) » et « Total espèces » du résumé = écran', lPdf.indexOf(fmt(te.montant)) >= 0 && kPdf.indexOf(fmt(te.montant)) >= 0,
+       JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
+-    const hPdf = (bC.pdf || '').split('\n').find((l) => /dont esp.ces hors chiffre d.affaires/.test(l)) || '';
+-    ok('PDF de la balance : ligne « dont espèces hors chiffre d\'affaires » = base', ehca > 0 && hPdf.indexOf(fmt(ehca)) >= 0, hPdf.trim() + ' / ' + fmt(ehca));
++    const hPdf = (bC.pdf || '').split('\n').find((l) => /hors chiffre d.affaires/i.test(l)) || '';
++    ok('PDF de la balance : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12)', ehca > 0 && hPdf === '' && (bC.pdf || '').length > 0, hPdf.trim() || 'absente');
+     /* ergonomie */
+     ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
+     ok('Délais : Z et balance affichés sous 15 s', zC.ms < 15000 && bC.ms < 15000, zC.ms + ' / ' + bC.ms + ' ms');
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:4 : 91
++ ... /main | ForEach-Object { $_.Substring(0,[Math]::Min(300,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -i -I -E \"horsca|hors chiffre d.{0,4}affaires\" HEAD -- src/main 
+git grep -n -e '"'^'"' HEAD -- src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js | ForEach-Object { "'$_ -replace '"'"'^HEAD:.*?js:'"', '' }" in D:\projet\p3\paquet-1812
+ succeeded in 369ms:
+HEAD:src/main/java/bll/userManagement/user.java:442:        long horsCatalogue = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM t_role_privelege rp"
+HEAD:src/main/java/bll/userManagement/user.java:453:        return horsCatalogue > 0 ? "Ce profil donne des droits que vous ne pouvez pas accorder." : null;
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:373:     * Retour du 05/12 : especes encaissees pour des produits « hors chiffre d'affaires » (amount_non_ca des reglements
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:377:    private long montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:379:    public long getMontantEspHorsCa() {
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:380:        return montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:383:    public void setMontantEspHorsCa(long montantEspHorsCa) {
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:384:        this.montantEspHorsCa = montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:192:    /** Retour du 05/12 : especes des produits hors chiffre d'affaires (dans le tiroir, hors CA). */
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:193:    long montantEspHorsCa = 0;
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:195:    public long getMontantEspHorsCa() {
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:196:        return montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:199:    public void setMontantEspHorsCa(long montantEspHorsCa) {
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:200:        this.montantEspHorsCa = montantEspHorsCa;
+HEAD:src/main/java/rest/service/dto/TicketZDTO.java:53:     * Retour du 05/12 : ventes de produits « hors chiffre d'affaires » (lignes bool_ACCOUNT = 0) de la caisse. Retirees
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:871:        BigDecimal montantHorsCa0 = tuple.get("montantTTCDetatilToRemove", BigDecimal.class);
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:877:        long montantHorsCa = Objects.nonNull(montantHorsCa0) ? montantHorsCa0.longValue() : 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:890:                .montantRegle(Objects.nonNull(montantRegle) ? montantRegle.subtract(BigDecimal.valueOf(montantHorsCa))
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:892:                .montantPaye(Objects.nonNull(montantPaye) ? montantPaye.subtract(BigDecimal.valueOf(montantHorsCa))
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1012:        long especesHorsCa = 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1031:            especesHorsCa += balance.getMontantEspHorsCa();
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1091:        summary.setMontantEspHorsCa(especesHorsCa);
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1092:        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesHorsCa, especesMouvements));
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1900:        // Retour du 05/12 : especes des produits hors chiffre d'affaires (dans le tiroir, hors CA)
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1901:        long montantEspHorsCa = 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1941:                montantEspHorsCa += reglementReport.getAmountNonCa();
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:2019:        balance.setMontantEspHorsCa(montantEspHorsCa);
+HEAD:src/main/java/rest/service/impl/EditionBalance.java:196:                // retour du 18/12 : pas de ligne « dont especes hors chiffre d'affaires » (non demandee) ; ces especes
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4185:     * exclut les produits « hors chiffre d'affaires » (lignes bool_ACCOUNT = 0). Une requete pour tout le ticket, sur
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4221:                long horsCa = montant == null ? 0L : montant.longValue();
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4224:                        ticket.setHorsChiffreAffaires(horsCa);
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4226:                                TicketZCalculs.chiffreAffairesCaisse(ticket.getChiffreAffaires(), horsCa));
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4233:            LOG.log(Level.WARNING, "ventes hors chiffre d'affaires du ticket Z", e);
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4490:        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4491:        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4492:        if (horsCaGlobal != 0) {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4493:            lstData.add(TicketZCalculs.LIBELLE_HORS_CA + ": ; " + NumberUtils.formatLongToString(horsCaGlobal)
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:5085:        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:5086:        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:5087:        if (horsCaGlobal != 0) {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:5089:                    NumberUtils.formatLongToString(horsCaGlobal)));
+HEAD:src/main/java/rest/service/impl/TicketZCalculs.java:25:    public static final String LIBELLE_HORS_CA = "VENTES HORS CHIFFRE D'AFFAIRES";
+HEAD:src/main/java/rest/service/impl/TicketZCalculs.java:62:     * Retour du 05/12 : chiffre d'affaires d'une caisse = net des ventes - ventes de produits hors chiffre d'affaires
+HEAD:src/main/java/rest/service/impl/TicketZCalculs.java:69:    /** Ventes de produits hors chiffre d'affaires, toutes caisses. */
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:161:        // Retour du 05/12 : les especes des produits hors chiffre d'affaires sont dans le tiroir (comme au ticket Z)
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:162:        long especesHorsCa = summary == null ? 0 : summary.getMontantEspHorsCa();
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:164:                new JSONObject().put("ventes", especesVentes).put("horsCa", especesHorsCa)
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:166:                        .put("montant", totalEspeces(especesVentes, especesHorsCa, especesMouvements)));
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:250:    public static long totalEspeces(long especesVentes, long especesHorsCa, long especesMouvements) {
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:251:        return especesVentes + especesHorsCa + especesMouvements;
+HEAD:src/main/java/rest/service/vente/LigneComptant.java:202:    /** Remise des lignes hors chiffre d'affaires (int_REMISE_PARA de la vente). */
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:659:                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:661:                /* retour du 18/12 : pas de ligne « dont espèces hors chiffre d'affaires » (non demandée) ; ces espèces restent dans le total */
+1:/* DEMANDE DU 04/12 (CAPITALE), POINTS 3 ET 4 : balance vente caisse (total especes) et ticket Z (chiffre d'affaires
+2: * total global, point caissiere reel distinct du solde du ticket monnaie, monnaies dues et remboursees, libelles).
+3: * Vrai chemin : ecran « Ticket Z » (periode, « Afficher »), ecran « Balance Vente/Caisse » (periode, « rechercher »,
+4: * « Imprimer » -> PDF). Jour d'essai : un jour passe charge de la base d'essai (plusieurs caissiers, comptant et credit).
+5: * Jeu pose pour la caisse d'essai ce jour-la (marque ZZE2E-ZB-), varie : deux monnaies gardees (450, 300), un
+6: * remboursement (-200), une sortie de caisse (-1 000), une entree (700), un reglement tiers payant en especes (2 500) et
+7: * un en cheque (7 000, hors especes).
+8: *  A. lecture « avant » (Z, balance) ; B. jeu pose ; C. lecture « apres ».
+9: *  Bilan : Z total especes +2 750 (= 450 + 300 - 200 - 1 000 + 700 + 2 500) ; TOTAL CH +7 000 ; balance total especes
+10: *  +2 750 ; chiffre d'affaires global inchange ; autres caissiers inchanges.
+11: *  Caisse d'essai : especes hors ticket monnaie, solde ticket monnaie (550), point caissiere reel = somme ; ancien
+12: *  « Total espèce » = point reel.
+13: *  Rapprochements : CA global du Z = base (net des ventes pointees du jour) ; TOTAL ESP du Z = somme des points des
+14: *  caissiers ; balance TOTAL ESPECES : ecran = reponse = PDF = especes des ventes + especes des mouvements (base) ;
+15: *  meme variation au Z et a la balance.
+16: *  Retour du 05/12 (« oui, les mêmes valeurs ») : le Z et la balance donnent le MEME chiffre d'affaires et le MEME total
+17: *  especes. Seule cause d'ecart mesuree (09/10, et capitale) : les produits « hors chiffre d'affaires »
+18: *  (bool_ACCOUNT = 0). Regle commune : le chiffre d'affaires les exclut (Z comme balance) ; le total especes les compte,
+19: *  car leur argent est dans le tiroir (balance comme Z). Controles : CA du Z = CA de la balance ; ligne « VENTES HORS
+20: *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; ligne « dont especes hors
+21: *  chiffre d'affaires » de la balance = base (ecran, reponse, PDF) ;
+22: *  monnaies dues 750 / remboursees 200 = base.
+23: *  Libelles : « Espèce(COMPT/CRED) », « Crédit(ASS/CARN) », plus de « (vno/vo) » sur ces lignes.
+24: *  Ergonomie : cartes du Z sans debordement a 1 280 x 600 ; balance et Z affiches sous 15 s.
+25: * Tout ce qui est pose est retire.
+26: * Lancement seul : node src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
+27: */
+28:const { chromium } = require('playwright-core');
+29:const ENV_E2E = require('../outils/poste');
+30:const vues = require('../outils/vues');
+31:const { execFileSync } = require('child_process');
+32:const fs = require('fs');
+33:const os = require('os');
+34:const path = require('path');
+35:
+36:const res = [];
+37:function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+38:const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+39:const MARQUE = 'ZZE2E-ZB-' + String(Date.now()).slice(-6);
+40:const U = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
+41:const E = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
+42:const NOM_U = q("SELECT CONCAT(UPPER(LEFT(str_FIRST_NAME, 1)), '.', UPPER(str_LAST_NAME)) FROM t_user WHERE lg_USER_ID = '" + U + "'");
+43:const D = q("SELECT mvtdate FROM mvttransaction WHERE typeTransaction IN (0,1) AND checked = 1 AND lg_EMPLACEMENT_ID = '" + E + "'"
+44:  + " AND mvtdate BETWEEN CURDATE() - INTERVAL 120 DAY AND CURDATE() - INTERVAL 1 DAY GROUP BY mvtdate"
+45:  + " HAVING SUM(typeTransaction = 1) > 0 ORDER BY COUNT(DISTINCT caisse) DESC, COUNT(*) DESC LIMIT 1");
+46:const JJ = D.split('-').reverse().join('/');
+47:const n = (s) => Number(String(s === undefined || s === null ? '' : s).replace(/[^\d-]/g, '')) || 0;
+48:const SEMIS = [['3', '11', '1', 450], ['3', '11', '1', 300], ['4', '12', '1', -200], ['4', '4', '1', -1000], ['3', '5', '1', 700],
+49:  ['3', '3', '1', 2500], ['3', '3', '2', 7000]];
+50:
+51:function poserSemis() {
+52:  SEMIS.forEach(([tt, tm, rg, mt], i) => {
+53:    const id = MARQUE + '-' + i;
+54:    q("INSERT INTO mvttransaction (uuid, categorie, checked, createdAt, montant, montantNet, montantRegle, mvtdate, pkey, reference, typeTransaction,"
+55:      + " caisse, lg_EMPLACEMENT_ID, typeReglementId, typeMvtCaisseId, lg_USER_ID) VALUES ('" + id + "', " + (tt === '3' ? 1 : 0) + ", 1, '" + D + " 10:0" + i + ":00', "
+56:      + mt + ", " + mt + ", " + mt + ", '" + D + "', '" + id + "', '" + id + "', " + tt + ", '" + U + "', '" + E + "', '" + rg + "', '" + tm + "', '" + U + "')");
+57:  });
+58:}
+59:const retirerSemis = () => q("DELETE FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "%'");
+60:
+61:/* base : chiffre d'affaires du jour (memes regles que le Z : ventes pointees du jour, avec lignes) et especes des mouvements */
+62:const ventesZ = " FROM mvttransaction o WHERE o.createdAt BETWEEN '" + D + " 00:00:00' AND '" + D + " 23:59:59'"
+63:  + " AND o.checked = 1 AND o.lg_EMPLACEMENT_ID = '" + E + "' AND o.typeTransaction IN (0, 1)";
+64:/* ventes du Z : lignes des produits « hors chiffre d'affaires » (bool_ACCOUNT = 0) */
+65:const horsCaBase = () => n(q("SELECT IFNULL(SUM(d.int_PRICE), 0) FROM t_preenregistrement_detail d WHERE d.bool_ACCOUNT = 0"
+66:  + " AND d.lg_PREENREGISTREMENT_ID IN (SELECT o.pkey" + ventesZ + ")"));
+67:const caBase = () => n(q("SELECT IFNULL(SUM(o.montantNet), 0)" + ventesZ
+68:  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = o.pkey)")) - horsCaBase();
+69:/* especes des produits hors chiffre d'affaires (reglements des ventes de la balance) */
+70:const espHorsCaBase = () => n(q("SELECT IFNULL(SUM(vr.amount_non_ca), 0) FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id"
+71:  + " JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID WHERE p.dt_UPDATED >= '" + D + "' AND p.dt_UPDATED < DATE_ADD('" + D + "', INTERVAL 1 DAY)"
+72:  + " AND p.str_STATUT = 'is_Closed' AND p.lg_TYPE_VENTE_ID <> '5' AND m.lg_EMPLACEMENT_ID = '" + E + "' AND p.imported = 0 AND vr.type_regelement = '1'"));
+73:const espMvtsBase = () => n(q("SELECT IFNULL(SUM(montant), 0) FROM mvttransaction WHERE mvtdate = '" + D + "' AND typeTransaction > 2"
+74:  + " AND lg_EMPLACEMENT_ID = '" + E + "' AND typeReglementId = '1'"));
+75:
+76:const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ticketz-carte')).map((c) => ({
+77:  titre: c.querySelector('h6').textContent.trim(),
+78:  lignes: Array.from(c.querySelectorAll('tr')).map((tr) => [tr.children[0].textContent.trim(), tr.children[1].textContent.trim()]),
+79:  deborde: c.scrollWidth > c.clientWidth + 1
+80:})));
+81:const val = (carte, libelle) => { const l = carte && carte.lignes.find((x) => x[0] === libelle); return l ? n(l[1]) : null; };
+82:
+83:async function lireZ(p) {
+84:  await vues.saisir(p, 'ticketzmanager #dtStart', JJ);
+85:  await vues.saisir(p, 'ticketzmanager #dtEnd', JJ);
+86:  const rep = p.waitForResponse((r) => /\/caisse\/fetch-tickez/.test(r.url()), { timeout: 60000 });
+87:  const t0 = Date.now();
+88:  await p.click('.ticketz .x-btn:has-text("Afficher")');
+89:  const j = await (await rep).json();
+90:  await p.waitForTimeout(800);
+91:  return { j: j.data, c: await cartes(p), ms: Date.now() - t0 };
+92:}
+93:async function lireBalance(p, ctx, avecPdf) {
+94:  await vues.saisir(p, 'balancesalecahs #dtStart', JJ);
+95:  await vues.saisir(p, 'balancesalecahs #dtEnd', JJ);
+96:  const rep = p.waitForResponse((r) => /balancesalecash/.test(r.url()) && !/pdf/.test(r.url()) && r.request().method() === 'GET', { timeout: 180000 });
+97:  const t0 = Date.now();
+98:  await vues.cliquer(p, 'balancesalecahs #rechercher');
+99:  const j = await (await rep).json();
+100:  await p.waitForFunction(() => { const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0]; return v && v.getEl() && v.getEl().dom.querySelector('[data-vb="totalEspeces"]'); }, null, { timeout: 60000 }).catch(() => {});
+101:  const ms = Date.now() - t0;
+102:  const ecran = await p.evaluate(() => { const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].getEl().dom;
+103:    const c = v.querySelector('[data-vb="totalEspeces"]');
+104:    const kpi = Array.from(v.querySelectorAll('.vb-kpi')).find((k) => /^Total esp/i.test(k.querySelector('.vb-kpi-lib').textContent));
+105:    const h = v.querySelector('[data-vb="espHorsCa"]');
+106:    return { ligne: c ? c.textContent : null, libelle: c ? c.parentNode.querySelector('.vb-lib').textContent : null, kpi: kpi ? kpi.querySelector('.vb-kpi-val').textContent : null,
+107:      horsCa: h ? h.textContent : null }; });
+108:  let pdf = null;
+109:  if (avecPdf) {
+110:    const popup = ctx.waitForEvent('page', { timeout: 60000 });
+111:    await vues.cliquer(p, 'balancesalecahs #imprimer');
+112:    const fen = await popup;
+113:    await fen.waitForLoadState('domcontentloaded').catch(() => {});
+114:    const url = fen.url();
+115:    await fen.close().catch(() => {});
+116:    const b = await p.evaluate(async (u) => { const r = await fetch(u); const a = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i++) { s += String.fromCharCode(a[i]); } return btoa(s); }, url);
+117:    const f = path.join(os.tmpdir(), MARQUE + '.pdf');
+118:    fs.writeFileSync(f, Buffer.from(b, 'base64'));
+119:    pdf = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).replace(/\r/g, '');
+120:    fs.unlinkSync(f);
+121:  }
+122:  return { j, ecran, pdf, ms };
+123:}
+124:
+125:(async () => {
+126:  const b = await ENV_E2E.lancer(chromium);
+127:  try {
+128:    ok('Précondition : jour d\'essai passé avec ventes comptant et crédit (' + D + ')', !!D && !!U);
+129:    const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
+130:    const p = await ctx.newPage();
+131:    const erreurs = [];
+132:    p.on('pageerror', (e) => erreurs.push(String(e.message)));
+133:    await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+134:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+135:    await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
+136:    const zA = await lireZ(p);
+137:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+138:    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
+139:    const bA = await lireBalance(p, ctx, false);
+140:
+141:    poserSemis();
+142:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+143:    await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
+144:    const zC = await lireZ(p);
+145:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+146:    const bC = await lireBalance(p, ctx, true);
+147:
+148:    const totA = zA.c.find((x) => x.titre === 'Total général'), totC = zC.c.find((x) => x.titre === 'Total général');
+149:    const moi = zC.c.find((x) => x.titre === 'Récapitulatif de ' + NOM_U);
+150:    const moiA = zA.c.find((x) => x.titre === 'Récapitulatif de ' + NOM_U);
+151:    const CA = "CHIFFRE D'AFFAIRES TOTAL GLOBAL";
+152:    /* libelles */
+153:    const toutes = zC.c.reduce((a, x) => a.concat(x.lignes.map((l) => l[0])), []);
+154:    ok('Z : libellés « Espèce(COMPT/CRED) » et « Crédit(ASS/CARN) », plus de « Espèce(vno/vo) » ni « Crédit(vno/vo) »',
+155:      toutes.includes('Espèce(COMPT/CRED)') && toutes.includes('Crédit(ASS/CARN)') && !toutes.some((l) => /^(Espèce|Crédit)\(vno\/vo\)/.test(l)), toutes.filter((l) => /vno|COMPT|ASS/.test(l)).slice(0, 6).join(' ; '));
+156:    /* CA global */
+157:    const ca = caBase();
+158:    ok('Z : « CHIFFRE D\'AFFAIRES TOTAL GLOBAL » en tête des totaux, = base (net TTC des ventes du jour, sans les produits hors CA)', totC && totC.lignes[0][0] === CA && val(totC, CA) === ca, JSON.stringify({ ecran: val(totC, CA), base: ca }));
+159:    ok('Z : chiffre d\'affaires global inchangé par les mouvements de caisse (bilan)', val(totA, CA) === val(totC, CA), val(totA, CA) + ' / ' + val(totC, CA));
+160:    /* Retour du 05/12 : memes valeurs au Z et a la balance */
+161:    const hca = horsCaBase();
+162:    ok('Jeu varié : le jour d\'essai a des ventes de produits hors chiffre d\'affaires (sinon le contrôle ne prouve rien)', hca > 0, hca);
+163:    ok('Rapprochement : CA du Z = CA de la balance (même jour)', val(totC, CA) === Number(bC.j.metaData.montantNet), val(totC, CA) + ' / ' + bC.j.metaData.montantNet);
+164:    ok('Z : ligne « VENTES HORS CHIFFRE D\'AFFAIRES » = base, juste après le CA', val(totC, "VENTES HORS CHIFFRE D'AFFAIRES") === hca && totC.lignes[1][0] === "VENTES HORS CHIFFRE D'AFFAIRES",
+165:      JSON.stringify(totC.lignes.slice(0, 3)));
+166:    /* caisse d'essai */
+167:    const hors = val(moi, 'Total espèce hors ticket monnaie'), solde = val(moi, 'Solde ticket monnaie'), point = val(moi, 'POINT CAISSIÈRE RÉEL');
+168:    const avantU = moiA ? (val(moiA, 'Total espèce') || 0) : 0;
+169:    ok('Z caisse d\'essai : solde ticket monnaie = 450 + 300 - 200 = 550', solde === 550, JSON.stringify(moi && moi.lignes));
+170:    ok('Z caisse d\'essai : point caissière réel = espèces hors ticket monnaie + solde', point !== null && point === hors + solde, hors + ' + ' + solde + ' = ' + point);
+171:    ok('Z caisse d\'essai (bilan) : point réel = total espèce d\'avant + 2 750 ; hors ticket monnaie = avant + 2 200', point === avantU + 2750 && hors === avantU + 2200, avantU + ' -> ' + hors + ' / ' + point);
+172:    ok('Z caisse d\'essai : lignes du ticket monnaie à part (gardée 750, remboursée -200)', val(moi, 'Monnaie conservée (ticket)') === 750 || moi.lignes.some((l) => n(l[1]) === 750),
+173:      JSON.stringify(moi.lignes.filter((l) => /onnaie|ticket/i.test(l[0]))));
+174:    /* autres caissiers inchanges */
+175:    const autresA = JSON.stringify(zA.c.filter((x) => x.titre !== 'Total général' && x.titre !== 'Récapitulatif de ' + NOM_U).map((x) => [x.titre, x.lignes]));
+176:    const autresC = JSON.stringify(zC.c.filter((x) => x.titre !== 'Total général' && x.titre !== 'Récapitulatif de ' + NOM_U).map((x) => [x.titre, x.lignes]));
+177:    ok('Z (bilan) : cartes des autres caissiers inchangées', autresA === autresC && zC.c.length >= 3, (zC.c.length - 1) + ' caissier(s)');
+178:    /* totaux */
+179:    const pts = zC.c.filter((x) => x.titre !== 'Total général').reduce((s, x) => s + (val(x, 'POINT CAISSIÈRE RÉEL') !== null ? val(x, 'POINT CAISSIÈRE RÉEL') : (val(x, 'Total espèce') || 0)), 0);
+180:    ok('Z : TOTAL ESP = somme des points caissière (ou total espèce) des caisses', val(totC, 'TOTAL ESP') === pts, val(totC, 'TOTAL ESP') + ' / ' + pts);
+181:    ok('Z (bilan) : TOTAL ESP +2 750, TOTAL CH +7 000', val(totC, 'TOTAL ESP') - (val(totA, 'TOTAL ESP') || 0) === 2750 && val(totC, 'TOTAL CH') - (val(totA, 'TOTAL CH') || 0) === 7000,
+182:      (val(totA, 'TOTAL ESP')) + ' -> ' + val(totC, 'TOTAL ESP') + ' ; CH ' + val(totA, 'TOTAL CH') + ' -> ' + val(totC, 'TOTAL CH'));
+183:    const dues = n(q("SELECT IFNULL(SUM(montant), 0) FROM mvttransaction WHERE createdAt BETWEEN '" + D + " 00:00:00' AND '" + D + " 23:59:59' AND checked = 1 AND lg_EMPLACEMENT_ID = '" + E + "' AND typeMvtCaisseId = '11' AND typeReglementId = '1'"));
+184:    const remb = -n(q("SELECT IFNULL(SUM(montant), 0) FROM mvttransaction WHERE createdAt BETWEEN '" + D + " 00:00:00' AND '" + D + " 23:59:59' AND checked = 1 AND lg_EMPLACEMENT_ID = '" + E + "' AND typeMvtCaisseId = '12' AND typeReglementId = '1'"));
+185:    ok('Z : TOTAL MONNAIES DUES = base (750) et TOTAL MONNAIES REMBOURSÉES = base (200)', val(totC, 'TOTAL MONNAIES DUES (TICKET)') === dues && dues === 750
+186:      && val(totC, 'TOTAL MONNAIES REMBOURSÉES') === remb && remb === 200, JSON.stringify({ dues, remb, lignes: totC.lignes.slice(-3) }));
+187:    ok('Z : totaux sans ticket monnaie avant le jeu (pas de ligne de monnaies)', !totA.lignes.some((l) => /MONNAIES/.test(l[0])), JSON.stringify(totA.lignes.map((l) => l[0])));
+188:    ok('Z : écran = réponse du serveur (totaux)', JSON.stringify(totC.lignes.map((l) => l[0])) === JSON.stringify(zC.j.totaux.map((l) => l.modeLibelle)), '');
+189:    /* balance */
+190:    const te = bC.j.ventilation.caisse.totalEspeces, teA = bA.j.ventilation.caisse.totalEspeces;
+191:    const ehca = espHorsCaBase();
+192:    ok('Balance : total espèces = espèces des ventes + espèces hors CA + espèces des mouvements (base)', te.montant === Number(bC.j.metaData.montantEsp) + ehca + espMvtsBase()
+193:      && te.mouvements === espMvtsBase() && te.horsCa === ehca && ehca > 0, JSON.stringify(te) + ' base mvts ' + espMvtsBase() + ' hors CA ' + ehca);
+194:    ok('Balance (bilan) : total espèces +2 750 (le chèque n\'y entre pas)', te.montant - teA.montant === 2750, teA.montant + ' -> ' + te.montant);
+195:    ok('Balance écran : ligne « TOTAL ESPÈCES (ventes + mouvements) » et tuile « Total espèces » = réponse', n(bC.ecran.ligne) === te.montant && n(bC.ecran.kpi) === te.montant
+196:      && /TOTAL ESP/.test(bC.ecran.libelle) && Number(bC.j.metaData.totalEspeces) === te.montant, JSON.stringify(bC.ecran));
+197:    ok('Rapprochement : TOTAL ESP du Z = TOTAL ESPÈCES de la balance (même jour)', val(totC, 'TOTAL ESP') === te.montant, val(totC, 'TOTAL ESP') + ' / ' + te.montant);
+198:    /* retour du 18/12 : la ligne « dont espèces hors chiffre d'affaires » n'avait pas été demandée ; retirée de l'écran et du PDF,
+199:       le total espèces garde ces espèces (inchangé) */
+200:    ok('Balance écran : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12), alors que la période en a', bC.ecran.horsCa === null && ehca > 0, JSON.stringify(bC.ecran) + ' ; hors CA en base ' + ehca);
+201:    ok('Rapprochement : variation du total espèces identique au Z et à la balance (+2 750 des deux côtés)',
+202:      te.montant - teA.montant === val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP'), (te.montant - teA.montant) + ' / ' + (val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP')));
+203:    const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+204:    const lPdf = (bC.pdf || '').split('\n').find((l) => /TOTAL ESP.CES \(ventes \+ mouvements\)/.test(l)) || '';
+205:    const kPdf = (bC.pdf || '').split('\n').find((l) => /Total esp.ces/.test(l)) || '';
+206:    ok('PDF de la balance : ligne « TOTAL ESPÈCES (ventes + mouvements) » et « Total espèces » du résumé = écran', lPdf.indexOf(fmt(te.montant)) >= 0 && kPdf.indexOf(fmt(te.montant)) >= 0,
+207:      JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
+208:    const hPdf = (bC.pdf || '').split('\n').find((l) => /hors chiffre d.affaires/i.test(l)) || '';
+209:    ok('PDF de la balance : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12)', ehca > 0 && hPdf === '' && (bC.pdf || '').length > 0, hPdf.trim() || 'absente');
+210:    /* ergonomie */
+211:    ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
+212:    ok('Délais : Z et balance affichés sous 15 s', zC.ms < 15000 && bC.ms < 15000, zC.ms + ' / ' + bC.ms + ' ms');
+213:    ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
+214:  } catch (err) {
+215:    ok('Déroulé sans exception', false, err.stack);
+216:  } finally {
+217:    await b.close().catch(() => {});
+218:    retirerSemis();
+219:    ok('Jeu d\'essai retiré', q("SELECT COUNT(*) FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "%'") === '0');
+220:    const ko = res.filter((x) => !x.c).length;
+221:    console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' — ' + ko + ' en échec' : ' OK'));
+222:    process.exit(ko ? 1 : 0);
+223:  }
+224:})();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -i -I -E 'totalEspeces|total esp.ces|total esp&egrave;ces|EditionBalance\\.|balancesalecash' HEAD -- src/main | rg -v 'min.js|locale' --max-columns 400
+git ls-files | rg -i \"balance.*(jrxml|jasper|xlsx|js|jsp|java)"'$" | rg -v "src/test"
+git diff --check 0422f57cd HEAD
+Get-ChildItem -LiteralPath '"'docs/validateur/2026-12-18' -Name
+Get-ChildItem -LiteralPath 'docs/notices/codex-ligne-hors-ca-1812' -Name" in D:\projet\p3\paquet-1812
+ succeeded in 1035ms:
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:191:    long montantEspMouvements = 0, totalEspeces = 0;
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:211:    public long getTotalEspeces() {
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:212:        return totalEspeces;
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:215:    public void setTotalEspeces(long totalEspeces) {
+HEAD:src/main/java/commonTasks/dto/SummaryDTO.java:216:        this.totalEspeces = totalEspeces;
+HEAD:src/main/java/rest/BalanceVenteRessource.java:56:    @Path("/balancesalecash")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:79:    @Path("/balancesalecash/privileges")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:115:    @Path("/balancesalecash/pdf")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:132:        parametres.put("P_ENTETES", rest.service.impl.EditionBalance.entetes());
+HEAD:src/main/java/rest/BalanceVenteRessource.java:133:        parametres.putAll(rest.service.impl.EditionBalance.indicateurs(vue));
+HEAD:src/main/java/rest/BalanceVenteRessource.java:135:                rest.service.impl.EditionBalance.lignes(vue));
+HEAD:src/main/java/rest/BalanceVenteRessource.java:179:    @Path("/balancesalecash/analyse")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:354:    @Path("/balancesalecash/panier")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:442:    @Path("/balancesalecash/panier/pdf")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:491:    @Path("/balancesalecash/panier/excel")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:622:    @Path("/balancesalecash/analyse/pdf")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:690:    @Path("/balancesalecash/analyse/modes/excel")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:746:    @Path("/balancesalecash/analyse/excel")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:788:    @Path("/balancesalecash/carnet")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:803:    @Path("/balancesalecash/carnet-depot")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:829:    @Path("/balancesalecashdepot")
+HEAD:src/main/java/rest/BalanceVenteRessource.java:854:    @Path("/print-balancesalecashdepot")
+HEAD:src/main/java/rest/CaisseRessource.java:180:    @Path("balancesalecash")
+HEAD:src/main/java/rest/CaisseRessource.java:606:    @Path("balancesalecash/carnet")
+HEAD:src/main/java/rest/CaisseRessource.java:621:    @Path("balancesalecash/carnet-depot")
+HEAD:src/main/java/rest/DepotExtensionRessource.java:110:     * {@code v1/balance/balancesalecashdepot}, partage avec l'ecran ?? Balance Depot ??, dont on ne peut pas resserrer le
+HEAD:src/main/java/rest/service/dto/AnalyseBalanceLigneDTO.java:11: * traduction, champ pour champ, de la ligne JSON de {@code /balancesalecash/analyse} : ce que le PDF imprime est ce que
+HEAD:src/main/java/rest/service/dto/BalanceVenteItemDTO.java:55:     * Demande du 04/12 (balance, total especes) : part de la ligne de mouvements de caisse reglee en especes (meme
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1092:        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesHorsCa, especesMouvements));
+HEAD:src/main/java/rest/service/impl/DepotExtensionService.java:397:     * Les chiffres viennent de la balance - {@code v1/balance/balancesalecashdepot}, dont le perimetre a ete corrige
+HEAD:src/main/java/rest/service/impl/EditionBalance.java:106:                { "Sorties", "montantSortie" }, { "Esp??ces", "montantEsp" }, { "Total esp??ces", "totalEspeces" },
+HEAD:src/main/java/rest/service/impl/EditionBalance.java:192:            JSONObject te = caisse.optJSONObject("totalEspeces");
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:4188:     * total especes).
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:163:        caisse.put("totalEspeces",
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:166:                        .put("montant", totalEspeces(especesVentes, especesHorsCa, especesMouvements)));
+HEAD:src/main/java/rest/service/impl/VentilationBalance.java:250:    public static long totalEspeces(long especesVentes, long especesHorsCa, long especesMouvements) {
+HEAD:src/main/java/rest/service/ticket/ReglagesTicket.java:256:     * Retour du 03/11 : cadre autour du net a payer (montant, regle, total especes) ; sans lui, le net reste en grand.
+HEAD:src/main/resources/db/migration/V5.7.3__Sous_Menu_Balance_Depot.sql:8:	VALUES ('20250709', 'Balance Depot', NULL, 'Balance Depot', 'balancesalecashdepot', '7', 5, NULL, 'enable', 'P_SM_BALANCE_SALECASHDEPOT', NULL, NULL, '');
+HEAD:src/main/resources/reports/depot_chiffre_affaires.jrxml:51:    <variable name="totalEspeces" class="java.lang.Long" calculation="Sum">
+HEAD:src/main/resources/reports/depot_chiffre_affaires.jrxml:196:                    <textFieldExpression><![CDATA[$V{totalEspeces}]]></textFieldExpression>
+HEAD:src/main/webapp/general/app.js:937:        'BalanceSaleCashDepotController',
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:4:Ext.define('testextjs.controller.BalanceSaleCashDepotController', {
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:6:    views: ['caisseManager.balance.BalanceSaleCashDepot'],
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:7:    stores: ['BalanceSaleCashDepotStore'],
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:8:    models: ['BalanceSaleCashDepotModel'],
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:15:        selector: 'balancesalecashdepot'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:18:        selector: 'balancesalecashdepot #gridBalance'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:21:        selector: 'balancesalecashdepot #summaryPanel'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:24:        selector: 'balancesalecashdepot #depot'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:27:        selector: 'balancesalecashdepot #dtStart'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:30:        selector: 'balancesalecashdepot #dtEnd'
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:38:            'balancesalecashdepot #searchBtn': {
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:41:            'balancesalecashdepot #printBtn': {
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:44:            'balancesalecashdepot #depot': {
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:47:            'balancesalecashdepot': {
+HEAD:src/main/webapp/general/app/controller/BalanceSaleCashDepotController.js:119:        const link = '../api/v1/balance/print-balancesalecashdepot?emplacementId=' + depotId +
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCarnetCtr.js:5:    views: ['testextjs.view.caisseManager.balance.BalanceSaleCashCarnet'],
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCarnetCtr.js:144:            myProxy.url = '../api/v1/caisse/balancesalecash/carnet';
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCarnetCtr.js:161:            store.getProxy().url = '../api/v1/caisse/balancesalecash/carnet';
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:13:    views: ['testextjs.view.caisseManager.balance.BalanceSaleCash'],
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:89:            url: '../api/v1/balance/balancesalecash/privileges',
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:121:        window.open('../api/v1/balance/balancesalecash/pdf?' + Ext.Object.toQueryString({
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:278:            url: '../api/v1/balance/balancesalecash/analyse',
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:373:            url: '../api/v1/balance/balancesalecash/panier',
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:420:            window.open('../api/v1/balance/balancesalecash/panier/pdf?' + Ext.Object.toQueryString(params));
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:427:            window.open('../api/v1/balance/balancesalecash/panier/excel?' + Ext.Object.toQueryString(params));
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:690:        window.open('../api/v1/balance/balancesalecash/analyse/pdf?' + Ext.Object.toQueryString(params));
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:697:            window.open('../api/v1/balance/balancesalecash/analyse/excel?' + Ext.Object.toQueryString(params));
+HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js:870:            window.open('../api/v1/balance/balancesalecash/analyse/modes/excel?' + Ext.Object.toQueryString(params));
+HEAD:src/main/webapp/general/app/controller/DepotExtensionCtr.js:540:             * Service propre ?? cet ??cran, et non le v1/balance/balancesalecashdepot partag?? avec l'??cran
+HEAD:src/main/webapp/general/app/model/BalanceSaleCashDepotModel.js:2:Ext.define('testextjs.model.BalanceSaleCashDepotModel', {
+HEAD:src/main/webapp/general/app/store/BalanceSaleCashDepotStore.js:2:Ext.define('testextjs.store.BalanceSaleCashDepotStore', {
+HEAD:src/main/webapp/general/app/store/BalanceSaleCashDepotStore.js:4:    model: 'testextjs.model.BalanceSaleCashDepotModel',
+HEAD:src/main/webapp/general/app/store/BalanceSaleCashDepotStore.js:8:        url: '../api/v1/balance/balancesalecashdepot',
+HEAD:src/main/webapp/general/app/view/Dashboard/CompteExploitation.js:125:                                            fieldLabel: 'TOTAL ESPECES',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:3:Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:110:                url: '../api/v1/balance/balancesalecash',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:137:                url: '../api/v1/balance/balancesalecash',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:658:                '<tpl if="values.v.caisse.totalEspeces">',
+[Omitted long matching line]
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:660:                '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:734:                '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashCarnet.js:3:Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashCarnet', {
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashCarnet.js:85:                url: '../api/v1/balance/balancesalecash/carnet-depot',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashDepot.js:4:Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashDepot', {
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashDepot.js:6:    xtype: 'balancesalecashdepot',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashDepot.js:7:    id: 'balanceSaleCashDepotID',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCashDepot.js:93:                    store: Ext.create('testextjs.store.BalanceSaleCashDepotStore'),
+HEAD:src/main/webapp/general/app/view/stockmanagement/depotextension/DepotExtensionCa.js:6: * Il lit la m??me ressource que l'??cran ?? Balance D??p??t ?? (v1/balance/balancesalecashdepot), dont le p??rim??tre a
+HEAD:src/main/webapp/general/app/view/stockmanagement/depotextension/DepotExtensionCa.js:98:                        // Champs du BalanceDTO servi par v1/balance/balancesalecashdepot. ?? reglement ?? n'est
+HEAD:src/main/webapp/general/metro/metro-icones.js:55:    "balancesalecashdepot": "scale", // Balance Depot
+CAHIER_RECETTE.md
+resultats.json
+TABLEAU_DE_BORD.html
+codex.log
+CONSIGNES_CODEX.md
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -e '"'^'"' HEAD -- src/main/java/rest/service/impl/EditionBalance.java | ForEach-Object { "'$_ -replace '"'"'^HEAD:.*?java:'"', '' } | Select-Object -First 224
+git grep -n -e '"'^'"' HEAD -- src/main/java/rest/BalanceVenteRessource.java | ForEach-Object { "'$_ -replace '"'"'^HEAD:.*?java:'"', '' } | Select-Object -Skip 113 -First 34
+rg -ni -m 15 'ticketz-balance-especes|hors chiffre d.affaires|ligne-hors-ca|73a942278' docs/validateur/2026-12-18 -g '*.md' -g '*.json' --max-columns 400
+git grep -n -i -E 'espHorsCa|dont esp.{0,12}ces hors' HEAD -- src/test | Select-Object -First 50
+node --check src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
+node --check src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js" in D:\projet\p3\paquet-1812
+ succeeded in 617ms:
+1:package rest.service.impl;
+2:
+3:import java.text.NumberFormat;
+4:import java.util.ArrayList;
+5:import java.util.HashMap;
+6:import java.util.List;
+7:import java.util.Locale;
+8:import java.util.Map;
+9:import org.json.JSONArray;
+10:import org.json.JSONObject;
+11:import rest.service.dto.BalanceEditionLigneDTO;
+12:
+13:/**
+14: * L'edition de la balance vente / caisse dans sa nouvelle presentation (retour des tests du 09/09) : les memes blocs
+15: * que l'ecran, construits a partir de la MEME reponse JSON que l'ecran (lignes, resume, ventilation). Ce que le PDF
+16: * imprime est ce que l'ecran affiche.
+17: */
+18:public final class EditionBalance {
+19:
+20:    public static final String S_BALANCE = "BALANCE VENTE / CAISSE";
+21:    public static final String S_RESUME = "RÉSUMÉ";
+22:    public static final String S_CLIENTS = "CLIENTS ET VENTES";
+23:    public static final String S_PART = "PART DANS LE CHIFFRE D'AFFAIRES";
+24:    public static final String S_CAISSE = "CAISSE";
+25:    public static final String S_TVA = "RÉPARTITION PAR TAUX DE TVA";
+26:
+27:    // libelles courts : la colonne du PDF coupe au-dela d'une quarantaine de caracteres
+28:    public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit";
+29:    public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE";
+30:    public static final String LIBELLE_DIFFERE_CLIENT = "Différé clients (ventes à crédit)";
+31:
+32:    private EditionBalance() {
+33:    }
+34:
+35:    /** Les en-tetes de colonnes de chaque section, dans l'ordre des six valeurs. */
+36:    public static Map<String, String[]> entetes() {
+37:        Map<String, String[]> e = new HashMap<>();
+38:        e.put(S_BALANCE, new String[] { "Ventes", "Brut TTC", "Remise", "Net TTC", "Espèces", "Mobile" });
+39:        e.put(S_RESUME, new String[] { "Montant", "", "", "", "", "Montant" });
+40:        e.put(S_CLIENTS, new String[] { "Clients", "% clients", "Montant net", "% ventes", "", "" });
+41:        e.put(S_PART, new String[] { "Montant", "% du CA", "Ventes", "% ventes", "", "" });
+42:        e.put(S_CAISSE, new String[] { "Nombre", "Montant", "", "", "", "" });
+43:        e.put(S_TVA, new String[] { "HT", "TVA", "TTC", "% TTC", "", "" });
+44:        return e;
+45:    }
+46:
+47:    /**
+48:     * Les indicateurs du bandeau de tete de l'edition (retours du 12/09, point 10) : chiffre d'affaires net, marge,
+49:     * nombre de ventes, panier moyen, especes, lus dans le resume de la vue.
+50:     */
+51:    public static Map<String, Object> indicateurs(JSONObject vue) {
+52:        JSONObject resume = vue == null ? null : vue.optJSONObject("metaData");
+53:        resume = resume == null ? new JSONObject() : resume;
+54:        Map<String, Object> m = new HashMap<>();
+55:        m.put("P_KPI_CA", n(resume.optLong("montantNet", resume.optLong("montantTTC"))));
+56:        m.put("P_KPI_MARGE", n(resume.optLong("marge")));
+57:        m.put("P_KPI_VENTES", n(resume.optLong("nbreVente")));
+58:        m.put("P_KPI_PANIER", n(resume.optLong("panierMoyen")));
+59:        m.put("P_KPI_ESPECES", n(resume.optLong("montantEsp")));
+60:        // retours du 12/09 : mobile money et ventes a credit a la suite des especes
+61:        m.put("P_KPI_MOBILE", n(resume.optLong("montantMobilePayment")));
+62:        JSONObject ventilation = vue == null ? null : vue.optJSONObject("ventilation");
+63:        JSONObject credit = ventilation == null ? null : ventilation.optJSONObject("credit");
+64:        m.put("P_KPI_CREDIT", n(credit == null ? 0L : credit.optLong("montant")));
+65:        return m;
+66:    }
+67:
+68:    public static List<BalanceEditionLigneDTO> lignes(JSONObject vue) {
+69:        List<BalanceEditionLigneDTO> l = new ArrayList<>();
+70:        JSONArray balances = vue.optJSONArray("data");
+71:        JSONObject resume = vue.optJSONObject("metaData");
+72:        JSONObject v = vue.optJSONObject("ventilation");
+73:        resume = resume == null ? new JSONObject() : resume;
+74:        v = v == null ? new JSONObject() : v;
+75:
+76:        // 1. la balance : COMPTANT, CREDIT (part des organismes), part client des ventes a credit, TOTAL
+77:        for (int i = 0; balances != null && i < balances.length(); i++) {
+78:            JSONObject b = balances.getJSONObject(i);
+79:            if ("VO".equals(b.optString("typeVente"))) {
+80:                // Retour du 15/12 : la ligne CREDIT ne porte que la part des organismes, comme l'indicateur CREDIT
+81:                // du bandeau ; la part du client (remise, especes, mobile money) a sa propre ligne, le total reste.
+82:                long tp = b.optLong("montantTp");
+83:                long netClient = b.optLong("montantNet") - tp;
+84:                l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "CRÉDIT", false, false, n(b.optLong("nbreVente")), n(tp),
+85:                        n(0), n(tp), n(0), n(0)));
+86:                if (netClient != 0 || b.optLong("montantRemise") != 0 || b.optLong("montantEsp") != 0
+87:                        || b.optLong("montantMobilePayment") != 0) {
+88:                    l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, LIBELLE_PART_CLIENT, false, true, "",
+89:                            n(b.optLong("montantTTC") - tp), n(b.optLong("montantRemise")), n(netClient),
+90:                            n(b.optLong("montantEsp")), n(b.optLong("montantMobilePayment"))));
+91:                }
+92:                continue;
+93:            }
+94:            l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, typeVente(b.optString("typeVente")), false, false,
+95:                    n(b.optLong("nbreVente")), n(b.optLong("montantTTC")), n(b.optLong("montantRemise")),
+96:                    n(b.optLong("montantNet")), n(b.optLong("montantEsp")), n(b.optLong("montantMobilePayment"))));
+97:        }
+98:        l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "TOTAL", true, false, n(resume.optLong("nbreVente")),
+99:                n(resume.optLong("montantTTC")), n(resume.optLong("montantRemise")), n(resume.optLong("montantNet")),
+100:                n(resume.optLong("montantEsp")), n(resume.optLong("montantMobilePayment"))));
+101:
+102:        // 2. le resume
+103:        String[][] kpis = { { "Montant vente", "montantTTC" }, { "Montant achat", "montantAchat" },
+104:                { "Marge", "marge" }, { "Fonds de caisse", "fondCaisse" }, { "Règlements différés", "montantRegDiff" },
+105:                { "Règlements tiers payant", "montantRegleTp" }, { "Entrées", "montantEntre" },
+106:                { "Sorties", "montantSortie" }, { "Espèces", "montantEsp" }, { "Total espèces", "totalEspeces" },
+107:                { "Mobile", "montantMobilePayment" }, { "Points fidélité", "montantPointsFidelite" },
+108:                { "Ticket monnaie", "montantTicketMonnaieUtilise" }, { "Chèques", "montantCheque" },
+109:                { "Virements", "montantVirement" }, { "Carte bancaire", "montantCB" }, { "Tiers payant", "montantTp" },
+110:                { "Panier moyen", "panierMoyen" }, { "Nombre de ventes", "nbreVente" } };
+111:        // Retours du 12/09 : le resume sur deux colonnes (libelle, montant | libelle, montant) pour occuper la page
+112:        List<String[]> elements = new ArrayList<>(java.util.Arrays.asList(kpis));
+113:        elements.add(new String[] { "Ratio V/A", null });
+114:        int moitie = (elements.size() + 1) / 2;
+115:        for (int i = 0; i < moitie; i++) {
+116:            String[] gauche = elements.get(i);
+117:            String[] droite = i + moitie < elements.size() ? elements.get(i + moitie) : null;
+118:            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, gauche[0], false, false, valeurResume(resume, gauche), "",
+119:                    droite == null ? "" : droite[0], droite == null ? "" : valeurResume(resume, droite)));
+120:        }
+121:
+122:        // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques.
+123:        // Precision du 10/12 : differe laisse par les clients sur les ventes a credit. Demande du 11/12 : le differe
+124:        // en face du total caisse, sur la meme ligne (une seule ligne au lieu de deux).
+125:        JSONObject totalCaisse = v.optJSONObject("totalCaisse");
+126:        JSONObject differeClient = v.optJSONObject("differeClientCredit");
+127:        String differe = differeClient == null ? null : n(differeClient.optLong("montant"));
+128:        if (totalCaisse != null) {
+129:            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_TOTAL_CAISSE, true, false,
+130:                    n(totalCaisse.optLong("montant")), "", differe == null ? "" : LIBELLE_DIFFERE_CLIENT,
+131:                    differe == null ? "" : differe));
+132:        } else if (differe != null) {
+133:            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_DIFFERE_CLIENT, false, false, differe, "", "", ""));
+134:        }
+135:
+136:        // 3. clients et ventes
+137:        JSONObject comptant = v.optJSONObject("comptant"), credit = v.optJSONObject("credit");
+138:        if (comptant != null && credit != null) {
+139:            l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, "COMPTANT", false, false, n(comptant.optLong("ventes")),
+140:                    p(comptant.optDouble("partVentes")), n(comptant.optLong("montant")),
+141:                    p(comptant.optDouble("partMontant"))));
+142:            l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, "CRÉDIT", false, false, n(credit.optLong("ventes")),
+143:                    p(credit.optDouble("partVentes")), n(credit.optLong("montant")),
+144:                    p(credit.optDouble("partMontant"))));
+145:            // Demande du 10/12 : le credit est la part des organismes ; la part du client a sa ligne
+146:            JSONObject partClient = v.optJSONObject("partClientCredit");
+147:            if (partClient != null) {
+148:                l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, LIBELLE_PART_CLIENT, false, true, "", "",
+149:                        n(partClient.optLong("montant")), p(partClient.optDouble("partMontant"))));
+150:            }
+151:            l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, "TOTAL", true, false, n(v.optLong("totalVentes")), "100 %",
+152:                    n(v.optLong("chiffreAffaires")), "100 %"));
+153:        }
+154:
+155:        // 4. part dans le chiffre d'affaires
+156:        JSONObject especes = v.optJSONObject("especes"), mobile = v.optJSONObject("mobile"),
+157:                creditCa = v.optJSONObject("creditCa");
+158:        if (especes != null) {
+159:            l.add(part("Espèces", especes, false));
+160:        }
+161:        if (mobile != null) {
+162:            l.add(part("Mobile money", mobile, false));
+163:            JSONArray operateurs = mobile.optJSONArray("operateurs");
+164:            for (int i = 0; operateurs != null && i < operateurs.length(); i++) {
+165:                JSONObject o = operateurs.getJSONObject(i);
+166:                l.add(part("    " + o.optString("libelle"), o, true));
+167:            }
+168:        }
+169:        JSONArray modes = v.optJSONArray("modes");
+170:        for (int i = 0; modes != null && i < modes.length(); i++) {
+171:            JSONObject m = modes.getJSONObject(i);
+172:            if (!m.optBoolean("mobile") && !"1".equals(m.optString("modeId"))) {
+173:                l.add(part(m.optString("libelle"), m, false));
+174:            }
+175:        }
+176:        if (creditCa != null && credit != null) {
+177:            l.add(new BalanceEditionLigneDTO(S_PART, 4, "Part tiers payant (sur ventes à crédit)", false, false,
+178:                    n(creditCa.optLong("montant")), p(creditCa.optDouble("part")), n(credit.optLong("ventes")),
+179:                    p(credit.optDouble("partVentes"))));
+180:        }
+181:
+182:        // 5. caisse
+183:        JSONObject caisse = v.optJSONObject("caisse");
+184:        if (caisse != null) {
+185:            l.add(mvt("Mouvements de caisse", caisse.optJSONObject("mouvements"), false));
+186:            l.add(mvt("    Entrées", caisse.optJSONObject("entrees"), true));
+187:            l.add(mvt("    Sorties", caisse.optJSONObject("sorties"), true));
+188:            l.add(mvt("Règlements tiers payant", caisse.optJSONObject("reglementsTp"), false));
+189:            l.add(mvt("Règlements différés", caisse.optJSONObject("reglementsDifferes"), false));
+190:            l.add(mvt("Ventes à crédit", caisse.optJSONObject("ventesCredit"), false));
+191:            // Demande du 04/12 : total des especes (ventes + mouvements de caisse en especes)
+192:            JSONObject te = caisse.optJSONObject("totalEspeces");
+193:            if (te != null) {
+194:                l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
+195:                        n(te.optLong("montant"))));
+196:                // retour du 18/12 : pas de ligne « dont especes hors chiffre d'affaires » (non demandee) ; ces especes
+197:                // restent dans le total
+198:            }
+199:        }
+200:
+201:        // 6. TVA
+202:        JSONArray tva = v.optJSONArray("tva");
+203:        for (int i = 0; tva != null && i < tva.length(); i++) {
+204:            JSONObject t = tva.getJSONObject(i);
+205:            l.add(new BalanceEditionLigneDTO(S_TVA, 6, t.optInt("taux") + " %", false, false, n(t.optLong("montantHt")),
+206:                    n(t.optLong("montantTva")), n(t.optLong("montantTtc")), p(t.optDouble("part"))));
+207:        }
+208:        return l;
+209:    }
+210:
+211:    private static String valeurResume(JSONObject resume, String[] element) {
+212:        return element[1] == null ? String.valueOf(resume.opt("ratioVA")) : n(resume.optLong(element[1]));
+213:    }
+214:
+215:    private static BalanceEditionLigneDTO part(String libelle, JSONObject o, boolean secondaire) {
+216:        return new BalanceEditionLigneDTO(S_PART, 4, libelle, false, secondaire, n(o.optLong("montant")),
+217:                p(o.optDouble("part")), n(o.optLong("ventes")), p(o.optDouble("partVentes")));
+218:    }
+219:
+220:    private static BalanceEditionLigneDTO mvt(String libelle, JSONObject o, boolean secondaire) {
+221:        JSONObject x = o == null ? new JSONObject() : o;
+222:        return new BalanceEditionLigneDTO(S_CAISSE, 5, libelle, false, secondaire, n(x.optLong("nombre")),
+223:                n(x.optLong("montant")));
+224:    }
+114:    @GET
+115:    @Path("/balancesalecash/pdf")
+116:    @Produces("application/pdf")
+117:    public Response imprimerBalance(@QueryParam(value = "dtStart") String dtStart,
+118:            @QueryParam(value = "dtEnd") String dtEnd) {
+119:        HttpSession hs = servletRequest.getSession();
+120:        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+121:        if (tu == null) {
+122:            return Response.status(Response.Status.UNAUTHORIZED).build();
+123:        }
+124:        String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+125:        JSONObject vue = CacheEtats.edition(
+126:                hs.getId(), ETAT_BALANCE, () -> balanceService.getBalanceVenteCaisseDataView(BalanceParamsDTO.builder()
+127:                        .dtStart(dtStart).dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).build()),
+128:                emplacement, dtStart, dtEnd);
+129:        boolean repris = CacheEtats.repris();
+130:        java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
+131:        parametres.put("P_PERIODE", "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd));
+132:        parametres.put("P_ENTETES", rest.service.impl.EditionBalance.entetes());
+133:        parametres.putAll(rest.service.impl.EditionBalance.indicateurs(vue));
+134:        String url = reportUtil.buildReport(parametres, "balance_vente_caisse",
+135:                rest.service.impl.EditionBalance.lignes(vue));
+136:        java.io.File fichier = reportUtil.editionEcrite(url)
+137:                ? new java.io.File(reportUtil.getReportDirectory(url.substring(url.lastIndexOf('/') + 1))) : null;
+138:        if (fichier == null || !fichier.exists()) {
+139:            return Response.ok(
+140:                    "<html><head><meta charset=\"UTF-8\"></head>"
+141:                            + "<body style=\"font-family:Arial,sans-serif;padding:30px;\">"
+142:                            + "<h3 style=\"color:#C00000;\">L'édition n'a pas pu être générée.</h3></body></html>",
+143:                    "text/html;charset=UTF-8").build();
+144:        }
+145:        return Response.ok(fichier, "application/pdf").header(CacheEtats.ENTETE, repris ? "1" : "0")
+146:                .header("Content-Disposition", "inline; filename=balance_vente_caisse_"
+147:                        + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_H_mm_ss")) + ".pdf")
+docs/validateur/2026-12-18\resultats.json:1693:  "plan0512/test-ticketz-balance-especes-0512.js": {
+docs/validateur/2026-12-18\resultats.json:1694:   "fichier": "plan0512/test-ticketz-balance-especes-0512.js",
+docs/validateur/2026-12-18\resultats.json:1719:     "texte": "Jeu varié : le jour d'essai a des ventes de produits hors chiffre d'affaires (sinon le contrôle ne prouve rien)  [0]"
+docs/validateur/2026-12-18\resultats.json:1727:     "texte": "Z : ligne « VENTES HORS CHIFFRE D'AFFAIRES » = base, juste après le CA  [[[\"CHIFFRE D'AFFAIRES TOTAL GLOBAL\",\"3 708 880\"],[\"TOTAL ESP\",\"2 508 606\"],[\"TOTAL OM\",\"44 405\"]]]"
+docs/validateur/2026-12-18\resultats.json:1787:     "texte": "Balance écran : ligne « dont espèces hors chiffre d'affaires » = réponse = base  [{\"ligne\":\"2.108.606\",\"libelle\":\"TOTAL ESPÈCES (ventes + mouvements)\",\"kpi\":\"2.108.606\",\"horsCa\":null}]"
+docs/validateur/2026-12-18\resultats.json:1799:     "texte": "PDF de la balance : ligne « dont espèces hors chiffre d'affaires » = base  [ / 0]"
+docs/validateur/2026-12-18\resultats.json:1821:   "journal": "D:\\projet\\p3\\validateur-journaux\\2026-12-18\\plan0512_test-ticketz-balance-especes-0512.js.log"
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:20: *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; ligne « dont especes hors
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:70:const espHorsCaBase = () => n(q("SELECT IFNULL(SUM(vr.amount_non_ca), 0) FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id"
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:105:    const h = v.querySelector('[data-vb="espHorsCa"]');
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:191:    const ehca = espHorsCaBase();
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:198:    /* retour du 18/12 : la ligne « dont espèces hors chiffre d'affaires » n'avait pas été demandée ; retirée de l'écran et du PDF,
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:200:    ok('Balance écran : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12), alors que la période en a', bC.ecran.horsCa === null && ehca > 0, JSON.stringify(bC.ecran) + ' ; hors CA en base ' + ehca);
+HEAD:src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:209:    ok('PDF de la balance : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12)', ehca > 0 && hPdf === '' && (bC.pdf || '').length > 0, hPdf.trim() || 'absente');
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:32:            s.setMontantEspHorsCa(horsCa);
+HEAD:src/test/java/rest/service/impl/TicketZCalculsCoherenceTest.java:85:            long caBalance = 0, espVentesBalance = 0, espHorsCaBalance = 0, espMouvements = 0, espZ = 0, horsCaZ = 0;
+HEAD:src/test/java/rest/service/impl/TicketZCalculsCoherenceTest.java:108:                        espHorsCaBalance += venteHorsCa; // amount_non_ca
+HEAD:src/test/java/rest/service/impl/TicketZCalculsCoherenceTest.java:122:            assertEquals(espZ, VentilationBalance.totalEspeces(espVentesBalance, espHorsCaBalance, espMouvements),
+
+codex
+Le diff retire bien la sous-ligne à l’écran et dans le PDF. L’infobulle du total conserve le détail hors CA. Je vais maintenant vérifier si le test détecte une ligne réintroduite avec un autre balisage ou un libellé coupé dans le PDF.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -e '"'^'"' HEAD -- src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java
+git grep -n -e '"'^'"' 0422f57cd -- src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js | Select-Object -Skip 657 -First 10
+git grep -n -e '"'^'"' 0422f57cd -- src/main/java/rest/service/impl/EditionBalance.java | Select-Object -Skip 192 -First 11 
+git grep -n -i -E 'hors[ _-]*(ca\\b|chiffre)|espHorsCa' HEAD -- 'src/main/**/[Bb]alance*' 'src/main/**/reports/**' | Select-Object -First 70
+git grep -n -E 'libelle|[Ll]ibelle|[Ss]econdaire' HEAD -- '*balance_vente_caisse.jrxml' | Select-Object -First 20
+git diff --check 0422f57cd HEAD -- src
+node --version" in D:\projet\p3\paquet-1812
+ succeeded in 562ms:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:1:package rest.service.impl;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:2:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:3:import static org.junit.jupiter.api.Assertions.assertEquals;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:4:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:5:import commonTasks.dto.SummaryDTO;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:6:import java.math.BigDecimal;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:7:import java.util.ArrayList;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:8:import java.util.List;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:9:import java.util.Random;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:10:import org.json.JSONObject;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:11:import org.junit.jupiter.api.Test;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:12:import rest.service.dto.BalanceVenteItemDTO;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:13:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:14:/**
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:15: * Demande du 04/12 (balance vente caisse) : total des especes = especes des ventes + especes de TOUS les mouvements de
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:16: * caisse (entrees, sorties negatives, reglements tiers payant et differes, ticket monnaie garde et rembourse), meme
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:17: * regle que le « Total espèce » du ticket Z ; les mouvements regles par un autre mode n'y entrent pas. 5 000 tirages,
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:18: * graine fixe.
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:19: */
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:20:class BalanceTotalEspecesCoherenceTest {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:21:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:22:    private static final String[] TYPES = { "1", "2", "3", "4", "5", "11", "12" };
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:23:
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:24:    @Test
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:25:    void totalEspecesDeLaVentilation() {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:26:        Random r = new Random(4122026L);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:27:        for (int i = 0; i < 5000; i++) {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:28:            SummaryDTO s = new SummaryDTO();
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:29:            long ventes = r.nextInt(3) == 0 ? 0 : r.nextInt(3_000_000);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:30:            s.setMontantEsp(ventes);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:31:            long horsCa = r.nextInt(3) == 0 ? 0 : r.nextInt(200_000);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:32:            s.setMontantEspHorsCa(horsCa);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:33:            List<BalanceVenteItemDTO> mvts = new ArrayList<>();
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:34:            long esp = 0;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:35:            for (String t : TYPES) {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:36:                if (r.nextBoolean()) {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:37:                    continue;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:38:                }
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:39:                long signe = "4".equals(t) || "12".equals(t) ? -1 : 1;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:40:                long total = signe * r.nextInt(400_000);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:41:                long especes = total == 0 ? 0 : signe * (long) (Math.abs(total) * r.nextDouble());
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:42:                esp += especes;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:43:                mvts.add(BalanceVenteItemDTO.builder().typeMvtCaisse(t).montantTTC(BigDecimal.valueOf(total))
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:44:                        .montantEspeces(r.nextInt(10) == 0 && especes == 0 ? null : BigDecimal.valueOf(especes))
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:45:                        .nombre(1 + r.nextInt(9)).build());
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:46:            }
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:47:            JSONObject v = VentilationBalance.construire(new ArrayList<>(), s, new ArrayList<>(), mvts);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:48:            JSONObject te = v.getJSONObject("caisse").getJSONObject("totalEspeces");
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:49:            assertEquals(ventes, te.getLong("ventes"), "tirage " + i);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:50:            assertEquals(esp, te.getLong("mouvements"), "tirage " + i);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:51:            assertEquals(horsCa, te.getLong("horsCa"), "tirage " + i);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:52:            assertEquals(ventes + horsCa + esp, te.getLong("montant"), "tirage " + i);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:53:            assertEquals(te.getLong("montant"), VentilationBalance.totalEspeces(ventes, horsCa, esp));
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:54:            long parLigne = 0;
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:55:            for (BalanceVenteItemDTO m : mvts) {
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:56:                parLigne += BalanceServiceImpl.especesDuMouvement(m);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:57:            }
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:58:            assertEquals(esp, parLigne);
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:59:        }
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:60:    }
+HEAD:src/test/java/rest/service/impl/BalanceTotalEspecesCoherenceTest.java:61:}
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:658:                '<tpl if="values.v.caisse.totalEspeces">',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:659:                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:660:                '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:661:                /* Retour du 05/12 : l'argent des produits hors chiffre d'affaires est dans le tiroir (comme au ticket Z) */
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:662:                '<tpl if="values.v.caisse.totalEspeces.horsCa">',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:663:                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;dont esp&egrave;ces hors chiffre d\'affaires</td><td class="vb-n"></td><td class="vb-n" data-vb="espHorsCa">{[this.n(values.v.caisse.totalEspeces.horsCa)]}</td></tr>',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:664:                '</tpl>',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:665:                '</tpl>',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:666:                '</table>',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:667:                '</div>',
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:193:            if (te != null) {
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:194:                l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:195:                        n(te.optLong("montant"))));
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:196:                // Retour du 05/12 : la part des produits hors chiffre d'affaires, comme au ticket Z
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:197:                if (te.optLong("horsCa") != 0) {
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:198:                    l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "    dont espèces hors chiffre d'affaires", false,
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:199:                            true, "", n(te.optLong("horsCa"))));
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:200:                }
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:201:            }
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:202:        }
+0422f57cd:src/main/java/rest/service/impl/EditionBalance.java:203:
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:373:     * Retour du 05/12 : especes encaissees pour des produits « hors chiffre d'affaires » (amount_non_ca des reglements
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:377:    private long montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:379:    public long getMontantEspHorsCa() {
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:380:        return montantEspHorsCa;
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:383:    public void setMontantEspHorsCa(long montantEspHorsCa) {
+HEAD:src/main/java/commonTasks/dto/BalanceDTO.java:384:        this.montantEspHorsCa = montantEspHorsCa;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:358:     * balance (montant attendu, moins la part signalee, moins les UG quand ils sont exclus, moins le hors CA). La regle
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:877:        long montantHorsCa = Objects.nonNull(montantHorsCa0) ? montantHorsCa0.longValue() : 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:890:                .montantRegle(Objects.nonNull(montantRegle) ? montantRegle.subtract(BigDecimal.valueOf(montantHorsCa))
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:892:                .montantPaye(Objects.nonNull(montantPaye) ? montantPaye.subtract(BigDecimal.valueOf(montantHorsCa))
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1012:        long especesHorsCa = 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1031:            especesHorsCa += balance.getMontantEspHorsCa();
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1091:        summary.setMontantEspHorsCa(especesHorsCa);
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1092:        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesHorsCa, especesMouvements));
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1900:        // Retour du 05/12 : especes des produits hors chiffre d'affaires (dans le tiroir, hors CA)
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1901:        long montantEspHorsCa = 0;
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:1941:                montantEspHorsCa += reglementReport.getAmountNonCa();
+HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java:2019:        balance.setMontantEspHorsCa(montantEspHorsCa);
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:659:                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:661:                /* retour du 18/12 : pas de ligne « dont espèces hors chiffre d'affaires » (non demandée) ; ces espèces restent dans le total */
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:24:            <conditionExpression><![CDATA[$F{secondaire}]]></conditionExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:44:    <field name="libelle" class="java.lang.String"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:46:    <field name="secondaire" class="java.lang.Boolean"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:54:        <variableExpression><![CDATA[$F{libelle}]]></variableExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:258:                    <textFieldExpression><![CDATA[$F{libelle}]]></textFieldExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:284:                <!-- Resume sur deux colonnes (retours du 12/09) : libelle et montant de droite -->
+v22.23.4
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "@'
+const fs=require('fs');
+const lines=fs.readFileSync('src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js','utf8').split(/\\r?\\n/);
+const code=(a,b)=>lines.slice(a-1,b).join('\\n');
+const pdfCheck=new Function('bC','te','ehca','ok',code(203,209));
+const screenCheck=new Function('bC','ehca','ok',code(200,200));
+const base=\"Total esp\\u00e8ces  12 345\\nTOTAL ESP\\u00c8CES (ventes + mouvements)  12 345\\n\";
+const old=\"dont esp\\u00e8ces hors chiffre d'affaires   500\";
+for(const [name,pdf,amt] of [['removed',base,500],['old',base+old,500],['empty','',500],['blank',' \\n\\f',500],['no outside',base,0],['wrapped',base+old.replace('hors chiffre','hors\\nchiffre'),500],['doubled space',base+old.replace('hors chiffre','hors  chiffre'),500],['wrong total',base.replaceAll('12 345','112 345'),500]]) {
+ let checks=[];pdfCheck({pdf},{montant:12345},amt,(n,c)=>checks.push(c));console.log(name,checks,'overall',checks.every(Boolean));
+}
+const screenExtract=new Function('v',code(105,105)+'return {horsCa:h?h.textContent:null};');
+for(const key of ['espHorsCa','other',null]){
+ const v={textContent:key?old:'',querySelector:s=>key&&s.includes(key)?{textContent:'500'}:null};
+ screenCheck({ecran:screenExtract(v)},500,(n,c)=>console.log('row attribute',key,'passes',c));
+}
+'@ | node
+git grep -n -E 'espHorsCa|horsCa' 0422f57cd -- '*BalanceSaleCash.js'
+git grep -n -e '"'^'"' HEAD -- '*balance_vente_caisse.jrxml' | Select-Object -Skip 250 -First 24
+git grep -n -e '"'^'"' HEAD -- 'src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js' | Select-Object -Skip 646 -First 21" in D:\projet\p3\paquet-1812
+ exited 1 in 389ms:
+removed [ true, true ] overall true
+old [ true, false ] overall false
+empty [ false, false ] overall false
+blank [ false, true ] overall false
+no outside [ true, false ] overall false
+wrapped [ true, true ] overall true
+doubled space [ true, true ] overall true
+wrong total [ true, true ] overall true
+row attribute espHorsCa passes false
+row attribute other passes true
+row attribute null passes true
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:659:                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:662:                '<tpl if="values.v.caisse.totalEspeces.horsCa">',
+0422f57cd:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:663:                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;dont esp&egrave;ces hors chiffre d\'affaires</td><td class="vb-n"></td><td class="vb-n" data-vb="espHorsCa">{[this.n(values.v.caisse.totalEspeces.horsCa)]}</td></tr>',
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:251:                <reportElement style="ligne" x="0" y="0" width="555" height="13"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:252:                <line>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:253:                    <reportElement positionType="FixRelativeToBottom" x="0" y="12" width="555" height="1" forecolor="#E4EAF0"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:254:                </line>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:255:                <textField isBlankWhenNull="true">
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:256:                    <reportElement style="ligne" x="4" y="0" width="180" height="13"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:257:                    <textElement verticalAlignment="Middle"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:258:                    <textFieldExpression><![CDATA[$F{libelle}]]></textFieldExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:259:                </textField>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:260:                <textField isBlankWhenNull="true">
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:261:                    <reportElement style="ligne" x="185" y="0" width="60" height="13"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:262:                    <textElement textAlignment="Right" verticalAlignment="Middle"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:263:                    <textFieldExpression><![CDATA[$F{c1}]]></textFieldExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:264:                </textField>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:265:                <textField isBlankWhenNull="true">
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:266:                    <reportElement style="ligne" x="247" y="0" width="60" height="13"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:267:                    <textElement textAlignment="Right" verticalAlignment="Middle"/>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:268:                    <textFieldExpression><![CDATA[$F{c2}]]></textFieldExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:269:                </textField>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:270:                <textField isBlankWhenNull="true">
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:271:                    <reportElement style="ligne" x="309" y="0" width="60" height="13">
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:272:                        <printWhenExpression><![CDATA[!$F{cleSection}.startsWith("02|")]]></printWhenExpression>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:273:                    </reportElement>
+HEAD:src/main/resources/reports/balance_vente_caisse.jrxml:274:                    <textElement textAlignment="Right" verticalAlignment="Middle"/>
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:647:                '<tpl if="values.v.caisse.ticketMonnaieConserve &amp;&amp; values.v.caisse.ticketMonnaieConserve.nombre">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:648:                '<tr class="vb-ticket-monnaie"><td class="vb-lib">Monnaie conserv&eacute;e (ticket)</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieConserve.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieConserve.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:649:                '</tpl>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:650:                '<tpl if="values.v.caisse.ticketMonnaieRembourse &amp;&amp; values.v.caisse.ticketMonnaieRembourse.nombre">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:651:                '<tr class="vb-ticket-monnaie"><td class="vb-lib">Ticket monnaie rembours&eacute;</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieRembourse.nombre)]}</td><td class="vb-n vb-rouge">{[this.n(values.v.caisse.ticketMonnaieRembourse.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:652:                '</tpl>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:653:                '<tr><td class="vb-lib">R&egrave;glements tiers payant</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:654:                '<tr><td class="vb-lib">R&egrave;glements diff&eacute;r&eacute;s</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:655:                '<tr><td class="vb-lib">Ventes &agrave; cr&eacute;dit</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:656:                /* Demande du 04/12 : total des especes = especes des ventes + especes des mouvements de caisse
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:657:                   (entrees, sorties, reglements tiers payant et differes, ticket monnaie), meme regle que le ticket Z */
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:658:                '<tpl if="values.v.caisse.totalEspeces">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:659:                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:660:                '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:661:                /* retour du 18/12 : pas de ligne « dont espèces hors chiffre d'affaires » (non demandée) ; ces espèces restent dans le total */
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:662:                '</tpl>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:663:                '</table>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:664:                '</div>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:665:                '</div>',
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:666:                // ---------------------------------------------------------------- rangee 2
+HEAD:src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js:667:                '<div class="vb-rangee">',
+
+codex
+# Contre-vérification — Balance Vente/Caisse2
+
+**Verdict global : modification fonctionnelle conforme, avec deux faiblesses confirmées dans le test de non-régression.**
+
+- Branche vérifiée `PRES-/balance-sans-ligne-hors-ca-1812`
+- HEAD `0009b1d89`
+- Commit fonctionnel `73a942278`
+- Référence de comparaison `0422f57cd`
+
+## 1. Suppression de la ligne hors chiffre d’affaires
+
+| Contrôle | Verdict | Référence |
+|---|---|---|
+| Suppression à l’écran | **Confirmé** | `BalanceSaleCash.js:658-663` |
+| Suppression au PDF | **Confirmé** | `EditionBalance.java:192-199` |
+| Absence dans les autres vues et exports de la balance | **Confirmé** | Recherche globale dans `src/main`, notamment `BalanceVenteRessource.java:115-135` et `balance_vente_caisse.jrxml:255-258` |
+| Présence persistante de `horsCa` dans l’infobulle | **Faux positif** | `BalanceSaleCash.js:659` |
+| Présence persistante du libellé dans les commentaires | **Faux positif** | `BalanceSaleCash.js:661`, `EditionBalance.java:196-197` |
+
+À l’écran, l’ancien bloc conditionnel et sa ligne `data-vb="espHorsCa"` ont bien été supprimés. Dans le PDF, l’ajout conditionnel de la ligne correspondante a également disparu.
+
+L’infobulle du total conserve volontairement la décomposition des espèces, y compris celles hors chiffre d’affaires. C’est conforme à la demande de retirer **seulement la ligne**.
+
+## 2. Conservation des chiffres et du ticket Z
+
+**Confirmé.** Le diff de production touche uniquement les deux fichiers de présentation concernés.
+
+| Élément | Verdict | Référence |
+|---|---|---|
+| Calcul du total espèces | Confirmé inchangé | `VentilationBalance.java:250-251` |
+| Inclusion des espèces hors CA | Confirmé inchangé | `VentilationBalance.java:161-166` |
+| Total espèces du résumé | Confirmé inchangé | `BalanceServiceImpl.java:1091-1092` |
+| Ligne TOTAL ESPÈCES à l’écran | Confirmé inchangé | `BalanceSaleCash.js:660` |
+| Tuile Total espèces | Confirmé inchangé | `BalanceSaleCash.js:734` |
+| Total espèces du résumé PDF | Confirmé inchangé | `EditionBalance.java:106` |
+| Ligne TOTAL ESPÈCES du PDF | Confirmé inchangé | `EditionBalance.java:194-195` |
+| Ticket Z | Confirmé inchangé | `GenerateTicketServiceImpl.java:4490-4494` et `5085-5089` |
+
+La formule reste exactement celle attendue, dans `VentilationBalance.java:251`.
+
+```java
+return especesVentes + especesHorsCa + especesMouvements;
+```
+
+La ligne « VENTES HORS CHIFFRE D'AFFAIRES » du ticket Z demeure présente, conformément à la demande.
+
+**Aucune autre ligne ni aucun autre calcul modifié dans le diff.**
+
+## 3. Fiabilité du test E2E
+
+Fichier `src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js`.
+
+### 3.1. Protections existantes — Confirmé
+
+| Scénario | Résultat | Lignes |
+|---|---|---|
+| Période sans ventes hors CA | Échec attendu | 161-164 |
+| Période sans espèces hors CA | Échec attendu | 191-193, 200, 209 |
+| Ancienne ligne écran rétablie à l’identique | Échec attendu | 105-107, 200 |
+| Ancienne ligne PDF rétablie à l’identique | Échec attendu | 208-209 |
+| PDF vide | Échec attendu | 204-209 |
+| PDF contenant uniquement des espaces | Échec global attendu | 204-207 |
+| Total espèces excluant le hors CA | Échec attendu | 192-193 |
+| Écart entre total écran, tuile et réponse | Échec attendu | 195-197 |
+
+Les erreurs sont correctement comptabilisées et provoquent un code de sortie non nul aux lignes 220-222.
+
+### 3.2. Détection écran dépendante du balisage — Confirmé
+
+**Lignes 105-107 et 200.**
+
+```javascript
+const h = v.querySelector('[data-vb="espHorsCa"]');
+```
+
+Le test vérifie uniquement l’absence de cet attribut technique.
+
+Si la ligne réapparaît avec le même libellé et le même montant, mais sans cet attribut ou avec un attribut renommé, le contrôle passe à tort.
+
+J’ai reproduit ce comportement en exécutant isolément les assertions sur des données simulées.
+
+**Correction recommandée** — Vérifier également le texte des cellules `.vb-lib` après normalisation des espaces et des accents, en excluant les attributs `title` pour préserver l’infobulle.
+
+### 3.3. Détection PDF sensible aux espaces et aux sauts de ligne — Confirmé
+
+**Lignes 208-209.**
+
+```javascript
+const hPdf = (bC.pdf || '').split('\n')
+    .find((l) => /hors chiffre d.affaires/i.test(l)) || '';
+```
+
+La recherche exige que les mots soient sur une même ligne et séparés par un seul espace.
+
+Résultats obtenus en exécutant les assertions PDF isolément avec des totaux valides.
+
+| Texte simulé dans le PDF | Résultat du test |
+|---|---|
+| Ligne absente | PASS attendu |
+| `dont espèces hors chiffre d'affaires` | FAIL attendu |
+| `dont espèces hors  chiffre d'affaires` avec deux espaces | **PASS à tort** |
+| Saut de ligne entre « hors » et « chiffre » | **PASS à tort** |
+| PDF vide | FAIL attendu |
+| Espèces hors CA égales à zéro | FAIL attendu |
+
+**Correction recommandée** — Normaliser tout le texte extrait avant la recherche.
+
+```javascript
+const textePdf = (bC.pdf || '').replace(/\s+/g, ' ').trim();
+const ligneHorsCa = /hors chiffre d['’]affaires/i.test(textePdf);
+
+ok('PDF balance : absence de la ligne hors CA',
+   ehca > 0 && textePdf.length > 0 && !ligneHorsCa,
+   ligneHorsCa ? 'ligne présente' : 'ligne absente');
+```
+
+Conserver également les contrôles positifs des totaux aux lignes 204-207.
+
+### 3.4. Autres limites préexistantes
+
+- **Confirmé — lignes 204-206.** La comparaison des montants PDF utilise `indexOf`. Un montant attendu de `12 345` est accepté dans `112 345`. Cas reproduit sur données simulées.
+- **Confirmé — lignes 43-45.** Le choix du jour d’essai ne garantit pas la présence d’espèces hors CA. Les assertions ultérieures empêchent un succès injustifié, mais le test peut échouer faute de données adaptées.
+- **Confirmé — lignes 19-21.** Le commentaire d’en-tête décrit encore l’ancien comportement et annonce la vérification de la ligne désormais supprimée.
+
+## 4. Régressions
+
+**Aucune régression fonctionnelle identifiée dans le diff.**
+
+Les deux faiblesses principales concernent la capacité du nouveau test à détecter une réapparition future de la ligne.
+
+Les contrôles syntaxiques `node --check` des deux fichiers JavaScript et `git diff --check` sont passés sans erreur.
+
+La vérification a été réalisée en lecture seule. Je n’ai pas exécuté le scénario E2E complet, car il insère et supprime des mouvements en base aux lignes 51-59 et écrit un PDF temporaire aux lignes 117-120. Les assertions sensibles ont été exécutées isolément sur des données simulées. Le rendu réel après déploiement reste donc à confirmer.
+
+## Conclusion
+
+**Correction fonctionnelle validée sur le code.** La sous-ligne est supprimée à l’écran et au PDF, les espèces hors CA restent incluses dans le total, et le ticket Z est intact.
+
+**Réserve sur la robustesse du test E2E.** Il protège correctement contre un PDF vide, une période sans hors CA et le retour exact de l’ancienne ligne. Il peut toutefois laisser passer une réapparition avec un balisage différent ou des espaces modifiés dans le PDF.
+
+Aucun fichier modifié.
+tokens used
+38 742
+# Contre-vérification — Balance Vente/Caisse2
+
+**Verdict global : modification fonctionnelle conforme, avec deux faiblesses confirmées dans le test de non-régression.**
+
+- Branche vérifiée `PRES-/balance-sans-ligne-hors-ca-1812`
+- HEAD `0009b1d89`
+- Commit fonctionnel `73a942278`
+- Référence de comparaison `0422f57cd`
+
+## 1. Suppression de la ligne hors chiffre d’affaires
+
+| Contrôle | Verdict | Référence |
+|---|---|---|
+| Suppression à l’écran | **Confirmé** | `BalanceSaleCash.js:658-663` |
+| Suppression au PDF | **Confirmé** | `EditionBalance.java:192-199` |
+| Absence dans les autres vues et exports de la balance | **Confirmé** | Recherche globale dans `src/main`, notamment `BalanceVenteRessource.java:115-135` et `balance_vente_caisse.jrxml:255-258` |
+| Présence persistante de `horsCa` dans l’infobulle | **Faux positif** | `BalanceSaleCash.js:659` |
+| Présence persistante du libellé dans les commentaires | **Faux positif** | `BalanceSaleCash.js:661`, `EditionBalance.java:196-197` |
+
+À l’écran, l’ancien bloc conditionnel et sa ligne `data-vb="espHorsCa"` ont bien été supprimés. Dans le PDF, l’ajout conditionnel de la ligne correspondante a également disparu.
+
+L’infobulle du total conserve volontairement la décomposition des espèces, y compris celles hors chiffre d’affaires. C’est conforme à la demande de retirer **seulement la ligne**.
+
+## 2. Conservation des chiffres et du ticket Z
+
+**Confirmé.** Le diff de production touche uniquement les deux fichiers de présentation concernés.
+
+| Élément | Verdict | Référence |
+|---|---|---|
+| Calcul du total espèces | Confirmé inchangé | `VentilationBalance.java:250-251` |
+| Inclusion des espèces hors CA | Confirmé inchangé | `VentilationBalance.java:161-166` |
+| Total espèces du résumé | Confirmé inchangé | `BalanceServiceImpl.java:1091-1092` |
+| Ligne TOTAL ESPÈCES à l’écran | Confirmé inchangé | `BalanceSaleCash.js:660` |
+| Tuile Total espèces | Confirmé inchangé | `BalanceSaleCash.js:734` |
+| Total espèces du résumé PDF | Confirmé inchangé | `EditionBalance.java:106` |
+| Ligne TOTAL ESPÈCES du PDF | Confirmé inchangé | `EditionBalance.java:194-195` |
+| Ticket Z | Confirmé inchangé | `GenerateTicketServiceImpl.java:4490-4494` et `5085-5089` |
+
+La formule reste exactement celle attendue, dans `VentilationBalance.java:251`.
+
+```java
+return especesVentes + especesHorsCa + especesMouvements;
+```
+
+La ligne « VENTES HORS CHIFFRE D'AFFAIRES » du ticket Z demeure présente, conformément à la demande.
+
+**Aucune autre ligne ni aucun autre calcul modifié dans le diff.**
+
+## 3. Fiabilité du test E2E
+
+Fichier `src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js`.
+
+### 3.1. Protections existantes — Confirmé
+
+| Scénario | Résultat | Lignes |
+|---|---|---|
+| Période sans ventes hors CA | Échec attendu | 161-164 |
+| Période sans espèces hors CA | Échec attendu | 191-193, 200, 209 |
+| Ancienne ligne écran rétablie à l’identique | Échec attendu | 105-107, 200 |
+| Ancienne ligne PDF rétablie à l’identique | Échec attendu | 208-209 |
+| PDF vide | Échec attendu | 204-209 |
+| PDF contenant uniquement des espaces | Échec global attendu | 204-207 |
+| Total espèces excluant le hors CA | Échec attendu | 192-193 |
+| Écart entre total écran, tuile et réponse | Échec attendu | 195-197 |
+
+Les erreurs sont correctement comptabilisées et provoquent un code de sortie non nul aux lignes 220-222.
+
+### 3.2. Détection écran dépendante du balisage — Confirmé
+
+**Lignes 105-107 et 200.**
+
+```javascript
+const h = v.querySelector('[data-vb="espHorsCa"]');
+```
+
+Le test vérifie uniquement l’absence de cet attribut technique.
+
+Si la ligne réapparaît avec le même libellé et le même montant, mais sans cet attribut ou avec un attribut renommé, le contrôle passe à tort.
+
+J’ai reproduit ce comportement en exécutant isolément les assertions sur des données simulées.
+
+**Correction recommandée** — Vérifier également le texte des cellules `.vb-lib` après normalisation des espaces et des accents, en excluant les attributs `title` pour préserver l’infobulle.
+
+### 3.3. Détection PDF sensible aux espaces et aux sauts de ligne — Confirmé
+
+**Lignes 208-209.**
+
+```javascript
+const hPdf = (bC.pdf || '').split('\n')
+    .find((l) => /hors chiffre d.affaires/i.test(l)) || '';
+```
+
+La recherche exige que les mots soient sur une même ligne et séparés par un seul espace.
+
+Résultats obtenus en exécutant les assertions PDF isolément avec des totaux valides.
+
+| Texte simulé dans le PDF | Résultat du test |
+|---|---|
+| Ligne absente | PASS attendu |
+| `dont espèces hors chiffre d'affaires` | FAIL attendu |
+| `dont espèces hors  chiffre d'affaires` avec deux espaces | **PASS à tort** |
+| Saut de ligne entre « hors » et « chiffre » | **PASS à tort** |
+| PDF vide | FAIL attendu |
+| Espèces hors CA égales à zéro | FAIL attendu |
+
+**Correction recommandée** — Normaliser tout le texte extrait avant la recherche.
+
+```javascript
+const textePdf = (bC.pdf || '').replace(/\s+/g, ' ').trim();
+const ligneHorsCa = /hors chiffre d['’]affaires/i.test(textePdf);
+
+ok('PDF balance : absence de la ligne hors CA',
+   ehca > 0 && textePdf.length > 0 && !ligneHorsCa,
+   ligneHorsCa ? 'ligne présente' : 'ligne absente');
+```
+
+Conserver également les contrôles positifs des totaux aux lignes 204-207.
+
+### 3.4. Autres limites préexistantes
+
+- **Confirmé — lignes 204-206.** La comparaison des montants PDF utilise `indexOf`. Un montant attendu de `12 345` est accepté dans `112 345`. Cas reproduit sur données simulées.
+- **Confirmé — lignes 43-45.** Le choix du jour d’essai ne garantit pas la présence d’espèces hors CA. Les assertions ultérieures empêchent un succès injustifié, mais le test peut échouer faute de données adaptées.
+- **Confirmé — lignes 19-21.** Le commentaire d’en-tête décrit encore l’ancien comportement et annonce la vérification de la ligne désormais supprimée.
+
+## 4. Régressions
+
+**Aucune régression fonctionnelle identifiée dans le diff.**
+
+Les deux faiblesses principales concernent la capacité du nouveau test à détecter une réapparition future de la ligne.
+
+Les contrôles syntaxiques `node --check` des deux fichiers JavaScript et `git diff --check` sont passés sans erreur.
+
+La vérification a été réalisée en lecture seule. Je n’ai pas exécuté le scénario E2E complet, car il insère et supprime des mouvements en base aux lignes 51-59 et écrit un PDF temporaire aux lignes 117-120. Les assertions sensibles ont été exécutées isolément sur des données simulées. Le rendu réel après déploiement reste donc à confirmer.
+
+## Conclusion
+
+**Correction fonctionnelle validée sur le code.** La sous-ligne est supprimée à l’écran et au PDF, les espèces hors CA restent incluses dans le total, et le ticket Z est intact.
+
+**Réserve sur la robustesse du test E2E.** Il protège correctement contre un PDF vide, une période sans hors CA et le retour exact de l’ancienne ligne. Il peut toutefois laisser passer une réapparition avec un balisage différent ou des espaces modifiés dans le PDF.
+
+Aucun fichier modifié.
