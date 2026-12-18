@@ -123,13 +123,13 @@ function retirer() {
       const nErr = erreurs.length;
       await p.click('[data-e2e=modifier-cmd]');
       await p.waitForTimeout(4000);
-      const ouvert = await p.evaluate(() => { const g = Ext.ComponentQuery.query('gridpanel').filter((x) => x.isVisible(true) && x.id !== 'OderGrid' && /order|detail|commande/i.test(x.id + ' ' + (x.itemId || '') + ' ' + x.$className))[0];
+      const ouvert = await p.evaluate(() => { const g = Ext.ComponentQuery.query('gridpanel').filter((x) => x.isVisible(true) && x.id !== 'OderGrid' && /order|detail|commande|gridpanelID/i.test(x.id + ' ' + (x.itemId || '') + ' ' + x.$className))[0];
         return g ? { classe: g.$className, lignes: g.getStore().getCount(), charge: !g.getStore().isLoading() } : null; });
       const msg = await messages();
       const ecran = await p.evaluate(() => ({ fenetres: Ext.ComponentQuery.query('window').filter((w) => w.isVisible()).map((w) => w.title || w.xtype),
         grilles: Ext.ComponentQuery.query('gridpanel').filter((x) => x.isVisible(true)).map((x) => x.id + ':' + x.$className + ':' + x.getStore().getCount()) }));
       await p.screenshot({ path: path.join(process.env.E2E_CAPTURES || os.tmpdir(), 'tedis-modifier-' + nom + '.png') }).catch(() => {});
-      ok(`${nom} : « Modifier » ouvre la commande (détail affiché, aucun message d'erreur, aucune erreur JavaScript)`, !!ouvert && ouvert.charge && !/impossible|erreur/i.test(msg) && erreurs.length === nErr,
+      ok(`${nom} : « Modifier » ouvre la commande (détail affiché, aucun message d'erreur, aucune erreur JavaScript)`, !!ouvert && ouvert.charge && ouvert.lignes === nb && !/impossible|erreur/i.test(msg) && erreurs.length === nErr,
         JSON.stringify(ouvert) + ' / ' + JSON.stringify(ecran) + ' / ' + msg + ' / ' + erreurs.slice(nErr).join(' | ') + ' / ' + reponses.slice(-3).join(' | '));
       await p.evaluate(() => { Ext.ComponentQuery.query('messagebox').forEach((m) => { if (m.isVisible()) { m.hide(); } }); });
     }

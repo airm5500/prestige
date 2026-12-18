@@ -6604,6 +6604,29 @@ public class SalesServiceImpl implements SalesService {
         return l.isEmpty() ? null : l.get(0);
     }
 
+    /**
+     * Plan du 17/12, point 6 : apres « Modifier info » du client pendant une modification de vente, seul le taux du
+     * tiers payant principal suivait la fiche ; les complementaires gardaient l'ancien taux (30 / 70 corrige en 20 / 80
+     * donnait 20 / 70, part client 10 %). Chaque autre ligne de la vente reprend le lien actif du client pour la meme
+     * assurance et son taux, comme le principal.
+     */
+    private void alignerComplementaires(String venteId, String clientId,
+            TPreenregistrementCompteClientTiersPayent principal) {
+        for (TPreenregistrementCompteClientTiersPayent l : getTPreenregistrementCompteClientTiersPayent(venteId)) {
+            TCompteClientTiersPayant lien = l.getLgCOMPTECLIENTTIERSPAYANTID();
+            if (l == principal || lien == null || lien.getLgTIERSPAYANTID() == null) {
+                continue;
+            }
+            TCompteClientTiersPayant actif = lienActifClient(clientId, lien.getLgTIERSPAYANTID().getLgTIERSPAYANTID());
+            if (actif != null
+                    && (actif != lien || !java.util.Objects.equals(actif.getIntPOURCENTAGE(), l.getIntPERCENT()))) {
+                l.setLgCOMPTECLIENTTIERSPAYANTID(actif);
+                l.setIntPERCENT(actif.getIntPOURCENTAGE());
+                getEm().merge(l);
+            }
+        }
+    }
+
     @Override
     public JSONObject modificationVentetierpayantprincipal(String venteId, ClotureVenteParams params)
             throws JSONException {
@@ -6624,6 +6647,7 @@ public class SalesServiceImpl implements SalesService {
                 clientTiersPayent.setLgCOMPTECLIENTTIERSPAYANTID(lienActif);
                 clientTiersPayent.setIntPERCENT(lienActif.getIntPOURCENTAGE());
                 getEm().merge(clientTiersPayent);
+                alignerComplementaires(venteId, clientId, clientTiersPayent);
             } else {
                 LOG.log(Level.WARNING, "vente/tp {0} : ligne de la vente {1}, lien actif {2}", new Object[] { venteId,
                         clientTiersPayent != null ? "trouvee" : "absente", lienActif != null ? "trouve" : "absent" });
