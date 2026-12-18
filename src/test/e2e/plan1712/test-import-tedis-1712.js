@@ -9,6 +9,8 @@
  *   - lignes de la commande = lignes du fichier reconnues (+ lignes a reconcilier), quantites et prix = fichier ;
  *   - « Modifier » ouvre le detail de la commande (aucun message d'erreur, aucune erreur JavaScript, grille chargee).
  * Les commandes et leurs lignes sont retirees a la fin.
+ * Base ou les produits existent vraiment (capitale) : TEDIS_BASE_REELLE=1, aucune fiche d'essai n'est creee, les
+ * fiches de la base sont prises telles quelles (codes reconnus ou non : constate, sans arreter le parcours).
  * Lancement seul : node src/test/e2e/plan1712/test-import-tedis-1712.js
  */
 const { chromium } = require('playwright-core');
@@ -66,9 +68,14 @@ function retirer() {
     const presents = NOMS.filter((n) => fs.existsSync(path.join(SOURCE, n)));
     ok('Précondition : grossiste TEDIS et les 3 fichiers de l\'officine', !!G && presents.length === 3, LIB_G + ' ' + presents.join(','));
     if (!G || presents.length !== 3) { throw new Error('précondition'); }
+    const REELLE = process.env.TEDIS_BASE_REELLE === '1';
     retirerProduits();
-    creerProduits();
-    ok('Jeu d\'essai : les 4 codes des fichiers reconnus (fiche existante ou fiche d\'essai ' + MARQ + ')', CODES.every(connu), CODES.map((c) => c + '=' + connu(c)).join(' '));
+    if (REELLE) {
+      ok('Base réelle : fiches de la base prises telles quelles (codes reconnus : constat)', true, CODES.map((c) => c + '=' + connu(c)).join(' '));
+    } else {
+      creerProduits();
+      ok('Jeu d\'essai : les 4 codes des fichiers reconnus (fiche existante ou fiche d\'essai ' + MARQ + ')', CODES.every(connu), CODES.map((c) => c + '=' + connu(c)).join(' '));
+    }
     b = await chromium.launch({ headless: true });
     const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));

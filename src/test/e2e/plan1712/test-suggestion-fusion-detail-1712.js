@@ -142,9 +142,14 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
       const e = await p.evaluate(() => {
         const gr = Ext.getCmp('gridpanelSuggestionID'); const v = gr.getView(); const el = v.getEl().dom;
         el.scrollTop = el.scrollHeight; const nodes = v.getNodes(); const der = nodes[nodes.length - 1].getBoundingClientRect(); const cadre = el.getBoundingClientRect();
-        /* icone « i » d'une ligne visible dans le cadre une fois la grille descendue */
-        const ic = Array.from(el.querySelectorAll('.sugg-stock-detail')).filter((x) => { const y = x.getBoundingClientRect(); return y.top >= cadre.top && y.bottom <= cadre.bottom; })[0]; const r = ic && ic.getBoundingClientRect();
-        const icVisible = !!r && r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === ic;
+        /* icone « i » : seule la ligne fusionnee en porte une ; une fois la grille descendue elle peut etre sortie du
+           cadre, ce qui n'est pas un defaut : la ligne est ramenee au centre (molette de l'utilisateur) avant de juger
+           l'icone (contre-verification Codex du 18/12) */
+        const ic = el.querySelector('.sugg-stock-detail');
+        if (ic) { const y = ic.getBoundingClientRect(); el.scrollTop += (y.top + y.height / 2) - (cadre.top + cadre.height / 2); }
+        const r = ic && ic.getBoundingClientRect();
+        const dansCadre = !!r && r.top >= cadre.top && r.bottom <= cadre.bottom;
+        const icVisible = dansCadre && r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === ic;
         const b = Ext.getCmp('btn_export_csv'); const rb = b && b.getEl().dom.getBoundingClientRect();
         const bVisible = !!rb && rb.bottom <= window.innerHeight && rb.right <= window.innerWidth && b.getEl().dom.contains(document.elementFromPoint(rb.left + rb.width / 2, rb.top + rb.height / 2));
         return { derniere: der.bottom <= cadre.bottom + 1, icVisible, bVisible };

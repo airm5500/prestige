@@ -208,6 +208,20 @@ function creer() {
       && traceBase(4, 'Activation').split(' · ').length === 3 && traceBase(4, 'Activation').split(' · ')[2] !== '', statut(4) + ' ' + liens(4) + ' ' + traceBase(4, 'Activation'));
     await ouvrir(p);
 
+    /* lot 3 : E (reactivee, stock 0) est desactivee de nouveau ; annuler le lot 1 ne doit pas defaire cette decision
+       (contre-verification Codex du 18/12) */
+    grille = await chercher();
+    const ap3 = p.waitForResponse((x) => /invendus-desactivation\/apercu/.test(x.url()), { timeout: 120000 });
+    await vues.cliquer(p, btnD);
+    await ap3;
+    await p.waitForFunction(() => Ext.ComponentQuery.query('stockmort #btnDesactiverInvendus')[0].hasCls('prestige-confirmer-bouton'), null, { timeout: 10000 });
+    const texte3 = await p.evaluate(() => Ext.ComponentQuery.query('stockmort #btnDesactiverInvendus')[0].getText());
+    await p.waitForTimeout(450);
+    const fait3 = p.waitForResponse((x) => /invendus-desactivation\/desactiver/.test(x.url()), { timeout: 120000 });
+    await vues.cliquer(p, btnD);
+    const rep3 = await (await fait3).json();
+    ok('Troisième lot : E seule de nouveau désactivée', /^Désactiver 1 produit \?/.test(texte3) && rep3.success && rep3.desactives === 1 && statut(4) === 'disable', texte3 + ' ' + JSON.stringify(rep3));
+
     /* annulation du lot 1 (le plus ancien) par la liste sous le bouton */
     const l2 = lots();
     const ouvrirListe = async () => {
@@ -220,28 +234,28 @@ function creer() {
     };
     let liste = await ouvrirListe();
     const nomMoi = q(`SELECT CONCAT_WS(' ', str_FIRST_NAME, str_LAST_NAME) FROM t_user WHERE lg_USER_ID = '${MOI}'`);
-    ok('Liste des désactivations : lot 2 puis lot 1, nombres et auteur = base', liste.length === 2 && liste[0].id === l2[1] && liste[1].id === l2[0]
-      && liste[1].desactives === 3 && liste[1].encore === 2 && liste[0].desactives === 1 && liste[0].encore === 1 && liste.every((x) => x.par === nomMoi && !x.inactif)
-      && /2 encore désactivé\(s\)/.test(liste[1].texte) && liste.every((x) => x.poste !== '' && x.texte.includes(x.poste)), JSON.stringify(liste));
+    ok('Liste des désactivations : lot 3, lot 2 puis lot 1, nombres et auteur = base', liste.length === 3 && liste[0].id === l2[2] && liste[1].id === l2[1] && liste[2].id === l2[0]
+      && liste[2].desactives === 3 && liste[2].encore === 2 && liste[1].desactives === 1 && liste[1].encore === 1 && liste[0].desactives === 1 && liste[0].encore === 1
+      && liste.every((x) => x.par === nomMoi && !x.inactif) && /2 encore désactivé\(s\)/.test(liste[2].texte) && liste.every((x) => x.poste !== '' && x.texte.includes(x.poste)), JSON.stringify(liste));
     const ligne = async (id) => p.evaluate((i) => { const m = Ext.ComponentQuery.query('menu#invendusLots').filter((x) => x.isVisible())[0];
       const it = m.query('menuitem').filter((x) => x.lot.id === i)[0]; it.getEl().dom.id = it.getEl().dom.id || 'e2e-lot'; return '#' + it.getEl().dom.id; }, id);
     let sel = await ligne(l2[0]);
     await p.click(sel);
     await p.waitForTimeout(300);
     const arme = await p.evaluate((s) => document.querySelector(s).innerText, sel);
-    ok('Ligne armée : « Confirmer : réactiver 2 produits ? »', /Confirmer : réactiver 2 produits \?/.test(arme), arme);
+    ok('Ligne armée : « Confirmer : réactiver 2 produits ? » (E reprise par le lot 3 ne compte plus)', /Confirmer : réactiver 2 produits \?/.test(arme), arme);
     await p.waitForTimeout(450);
     const ann = p.waitForResponse((x) => /\/annuler$/.test(x.url()), { timeout: 120000 });
     await p.click(sel);
     const repA = await (await ann).json();
-    ok('Annulation du lot 1 : 2 réactivés, 1 déjà réactivé entre-temps', repA.success && repA.reactives === 2 && repA.ignores === 1
-      && repA.msg === '2 produit(s) réactivé(s), 1 déjà réactivé(s) ou supprimé(s) entre-temps.', JSON.stringify(repA));
-    ok('A et B réactivés (fiche, liens, stock) ; C reste désactivée (lot 2) ; F inchangée', [0, 1].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable')
-      && statut(2) === 'disable' && statut(5) === 'disable');
+    ok('Annulation du lot 1 : A et B réactivés, E gardée (désactivée depuis par le lot 3)', repA.success && repA.reactives === 2 && repA.ignores === 1
+      && repA.msg === '2 produit(s) réactivé(s), 1 déjà réactivé(s), supprimé(s) ou désactivé(s) depuis par une désactivation plus récente.', JSON.stringify(repA));
+    ok('A et B réactivés (fiche, liens, stock) ; C (lot 2) et E (lot 3) restent désactivées ; F inchangée', [0, 1].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable')
+      && statut(2) === 'disable' && statut(4) === 'disable' && liens(4) === 'disable|disable' && statut(5) === 'disable');
     ok('Base : lot 1 annulé (date, auteur, poste, 2 réactivés)', q(`SELECT CONCAT_WS('|', dt_annule IS NOT NULL, annule_par, IFNULL(annule_poste, '') <> '', nb_reactives) FROM t_desactivation_invendus_lot WHERE id = '${l2[0]}'`) === `1|${MOI}|1|2`);
     await p.waitForTimeout(1200);
     liste = await ouvrirListe();
-    ok('Lot 1 grisé, « annulée le … » ; une seconde annulation est refusée par le serveur', liste[1].inactif && /annulée le/.test(liste[1].texte)
+    ok('Lot 1 grisé, « annulée le … » ; une seconde annulation est refusée par le serveur', liste[2].inactif && /annulée le/.test(liste[2].texte)
       && (await p.evaluate(async (i) => (await (await fetch('../api/v1/invendus-desactivation/lots/' + i + '/annuler', { method: 'POST' })).json()).msg, l2[0])) === 'Cette désactivation a déjà été annulée.');
     sel = await ligne(l2[1]);
     await p.click(sel);
@@ -250,15 +264,24 @@ function creer() {
     await p.click(sel);
     const repB = await (await ann2).json();
     ok('Annulation du lot 2 : C réactivée', repB.success && repB.reactives === 1 && statut(2) === 'enable');
+    await p.waitForTimeout(1200);
+    await ouvrirListe();
+    sel = await ligne(l2[2]);
+    await p.click(sel);
+    await p.waitForTimeout(450);
+    const ann3 = p.waitForResponse((x) => /\/annuler$/.test(x.url()), { timeout: 120000 });
+    await p.click(sel);
+    const repC = await (await ann3).json();
+    ok('Annulation du lot 3 : E réactivée', repC.success && repC.reactives === 1 && statut(4) === 'enable' && liens(4) === 'enable|enable', JSON.stringify(repC));
     exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 7, int_NUMBER = 7 WHERE lg_FAMILLE_ID = '${ID[2]}'`);
 
     /* bilan avant / apres */
     ok('Bilan : statuts (fiches, stocks, liens) identiques au départ', statuts() === depart, statuts() + ' // ' + depart);
-    ok('Bilan : exactement 2 lots, 3 + 1 lignes de lot, aucun mouvement de stock', lots().length === 2
-      && q(`SELECT COUNT(*) FROM t_desactivation_invendus_produit WHERE famille_id IN (${LISTE})`) === '4' && mvts() === mvtDepart);
-    ok('Bilan : journal = 4 désactivations + 4 activations (A, B, C par les lots, E à l\'écran)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'D_sactivation%${MARQUE}%'`) === '4'
-      && q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Activation%${MARQUE}%'`) === '4'
-      && String(Number(journal0) + 8) === q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${MARQUE}%'`));
+    ok('Bilan : exactement 3 lots, 3 + 1 + 1 lignes de lot, aucun mouvement de stock', lots().length === 3
+      && q(`SELECT COUNT(*) FROM t_desactivation_invendus_produit WHERE famille_id IN (${LISTE})`) === '5' && mvts() === mvtDepart);
+    ok('Bilan : journal = 5 désactivations + 5 activations (A, B, C, E par les lots, E à l\'écran)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'D_sactivation%${MARQUE}%'`) === '5'
+      && q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Activation%${MARQUE}%'`) === '5'
+      && String(Number(journal0) + 10) === q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${MARQUE}%'`));
 
     /* ergonomie de l'ecran complet (liste generale, sans filtre de nom) */
     await vues.cliquer(p, 'stockmort #query');

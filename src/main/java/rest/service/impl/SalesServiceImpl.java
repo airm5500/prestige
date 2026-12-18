@@ -6632,6 +6632,14 @@ public class SalesServiceImpl implements SalesService {
             throws JSONException {
         try {
             TPreenregistrement tp = getEm().find(TPreenregistrement.class, venteId);
+            /*
+             * plan du 17/12, point 6 (decision du 18/12 : « Garder le refus ») : une vente facturee (ou un differe deja
+             * regle) ne change plus d'organisme ni de taux, meme par l'appel direct ; meme motif que « Modifier ».
+             */
+            String refus = refusModification(tp);
+            if (refus != null) {
+                return new JSONObject().put("success", false).put("code", "REFUS_MODIFICATION").put("msg", refus);
+            }
             String clientId = tp.getClient().getLgCLIENTID();
             /*
              * journal appaul du 29/11 (A29-3) : un client garde souvent un ancien lien desactive vers la meme assurance

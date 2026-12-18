@@ -25,7 +25,11 @@ public final class DesactivationInvendus {
     private DesactivationInvendus() {
     }
 
-    /** Produit candidat : identifiant, statut de la fiche, stock total (tous emplacements). */
+    /**
+     * Produit candidat : identifiant, statut de la fiche, stock « hors compensation » : somme des valeurs absolues des
+     * stocks par emplacement, nulle seulement si chaque emplacement est a 0 (contre-verification Codex du 18/12 : +5 et
+     * -5 ne font pas un stock nul).
+     */
     public static final class Candidat {
         final String id;
         final String statut;
@@ -35,6 +39,15 @@ public final class DesactivationInvendus {
             this.id = id;
             this.statut = statut;
             this.stock = stock;
+        }
+
+        /** Candidat a partir des stocks de chaque emplacement. */
+        public static Candidat parEmplacements(String id, String statut, long... stocks) {
+            long s = 0;
+            for (long v : stocks) {
+                s += Math.abs(v);
+            }
+            return new Candidat(id, statut, s);
         }
     }
 
@@ -66,11 +79,17 @@ public final class DesactivationInvendus {
         return p;
     }
 
-    /** Produits du lot a reactiver : ceux encore desactives (statut actuel « disable »). */
-    public static List<String> aReactiver(Collection<String> lot, Map<String, String> statutsActuels) {
+    /**
+     * Produits du lot a reactiver : ceux encore desactives (statut actuel « disable ») dont ce lot est la derniere
+     * desactivation non annulee (contre-verification Codex du 18/12 : un produit reactive puis desactive par un lot
+     * plus recent reste desactive quand on annule l'ancien lot).
+     */
+    public static List<String> aReactiver(String lotId, Collection<String> lot, Map<String, String> statutsActuels,
+            Map<String, String> dernierLot) {
         List<String> l = new ArrayList<>();
         for (String id : lot) {
-            if (INACTIF.equalsIgnoreCase(statutsActuels.get(id))) {
+            if (INACTIF.equalsIgnoreCase(statutsActuels.get(id))
+                    && (dernierLot.get(id) == null || lotId.equals(dernierLot.get(id)))) {
                 l.add(id);
             }
         }

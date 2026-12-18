@@ -41,11 +41,16 @@ class DesactivationInvendusCoherenceTest {
             int n = 20 + r.nextInt(120);
             Map<String, String> statut = new LinkedHashMap<>();
             Map<String, Long> stock = new HashMap<>();
+            Set<String> compense = new HashSet<>();
             for (int i = 0; i < n; i++) {
                 String id = "P" + i;
                 statut.put(id, r.nextInt(6) == 0 ? "disable" : r.nextInt(30) == 0 ? "delete" : "enable");
                 int t = r.nextInt(10);
                 stock.put(id, t < 5 ? 0L : t < 9 ? 1L + r.nextInt(40) : -1L - r.nextInt(3));
+                /* un produit sur dix a deux emplacements dont les stocks se compensent (+k / -k) */
+                if (stock.get(id) == 0L && r.nextInt(10) == 0) {
+                    compense.add(id);
+                }
             }
             Map<String, String> depart = new HashMap<>(statut);
             List<List<String>> lots = new ArrayList<>();
@@ -55,9 +60,13 @@ class DesactivationInvendusCoherenceTest {
                 for (int i = 0; i < n; i++) {
                     if (r.nextInt(3) == 0) {
                         String id = "P" + i;
-                        res.add(new DesactivationInvendus.Candidat(id, statut.get(id), stock.get(id)));
+                        long dk = 1 + r.nextInt(9);
+                        DesactivationInvendus.Candidat c = compense.contains(id)
+                                ? DesactivationInvendus.Candidat.parEmplacements(id, statut.get(id), dk, -dk)
+                                : DesactivationInvendus.Candidat.parEmplacements(id, statut.get(id), stock.get(id));
+                        res.add(c);
                         if (r.nextInt(15) == 0) {
-                            res.add(new DesactivationInvendus.Candidat(id, statut.get(id), stock.get(id)));
+                            res.add(c);
                         }
                     }
                 }
@@ -72,10 +81,11 @@ class DesactivationInvendusCoherenceTest {
                         "aucun recouvrement, aucun doublon");
                 for (String id : p.aDesactiver) {
                     assertEquals(0L, stock.get(id), "jamais un produit avec stock");
+                    assertFalse(compense.contains(id), "jamais un produit dont les stocks se compensent");
                     assertEquals("enable", statut.get(id), "jamais un produit deja inactif");
                 }
                 for (String id : p.avecStock) {
-                    assertTrue(stock.get(id) != 0);
+                    assertTrue(stock.get(id) != 0 || compense.contains(id));
                 }
                 p.aDesactiver.forEach(id -> statut.put(id, "disable"));
                 lots.add(new ArrayList<>(p.aDesactiver));
@@ -91,12 +101,24 @@ class DesactivationInvendusCoherenceTest {
                 ordre.add(i);
             }
             java.util.Collections.shuffle(ordre, r);
+            Set<Integer> annules = new HashSet<>();
             for (int i : ordre) {
                 Map<String, String> avant = new HashMap<>(statut);
-                List<String> re = DesactivationInvendus.aReactiver(lots.get(i), statut);
+                /* dernier lot non annule de chaque produit */
+                Map<String, String> dernier = new HashMap<>();
+                for (int j = 0; j < lots.size(); j++) {
+                    if (!annules.contains(j)) {
+                        for (String id : lots.get(j)) {
+                            dernier.put(id, "L" + j);
+                        }
+                    }
+                }
+                List<String> re = DesactivationInvendus.aReactiver("L" + i, lots.get(i), statut, dernier);
+                annules.add(i);
                 for (String id : re) {
                     assertTrue(lots.get(i).contains(id));
                     assertEquals("disable", statut.get(id));
+                    assertEquals("L" + i, dernier.get(id), "jamais la decision d'un lot plus recent");
                     statut.put(id, "enable");
                 }
                 for (String id : statut.keySet()) {
@@ -112,6 +134,42 @@ class DesactivationInvendusCoherenceTest {
                 }
             }
         }
+    }
+
+    /*
+     * contre-verification Codex du 18/12 : stocks +5 et -5 sur deux emplacements, total 0 : produit desactive alors que
+     * 5 boites sont en rayon
+     */
+    @Test
+    @DisplayName("Stock par emplacement : des stocks qui se compensent ne font pas un stock nul")
+    void stocksQuiSeCompensent() {
+        DesactivationInvendus.Partage p = DesactivationInvendus
+                .partager(java.util.Arrays.asList(DesactivationInvendus.Candidat.parEmplacements("P", "enable", 5, -5),
+                        DesactivationInvendus.Candidat.parEmplacements("Q", "enable", 0, 0),
+                        DesactivationInvendus.Candidat.parEmplacements("R", "enable", -2),
+                        DesactivationInvendus.Candidat.parEmplacements("S", "enable"),
+                        DesactivationInvendus.Candidat.parEmplacements("T", "enable", 0, 3, -3, 0)));
+        assertEquals(java.util.Arrays.asList("P", "R", "T"), p.avecStock, "avec stock sur au moins un emplacement");
+        assertEquals(java.util.Arrays.asList("Q", "S"), p.aDesactiver, "nul partout (ou sans emplacement)");
+    }
+
+    /*
+     * contre-verification Codex du 18/12 : X dans le lot 1, reactive a la main, desactive de nouveau par le lot 2 ;
+     * annuler le lot 1 ne doit pas defaire la decision du lot 2
+     */
+    @Test
+    @DisplayName("Annuler un lot ne defait pas un lot plus recent")
+    void lotPlusRecent() {
+        Map<String, String> statuts = new HashMap<>();
+        statuts.put("X", "disable");
+        statuts.put("Y", "disable");
+        Map<String, String> dernier = new HashMap<>();
+        dernier.put("X", "L2");
+        dernier.put("Y", "L1");
+        assertEquals(java.util.Arrays.asList("Y"),
+                DesactivationInvendus.aReactiver("L1", java.util.Arrays.asList("X", "Y"), statuts, dernier));
+        assertEquals(java.util.Arrays.asList("X"),
+                DesactivationInvendus.aReactiver("L2", java.util.Arrays.asList("X"), statuts, dernier));
     }
 
     @Test

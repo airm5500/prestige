@@ -41,8 +41,12 @@ const venteDuBon = (bon, tps) => {
   });
   return { n: ids.length, id: ids[0], montant: Number(montant), partClient: Number(partClient), lignes, orgs };
 };
-/* traces d'encaissement liees aux ventes du test (bilan) */
-const encaissements = (clients) => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mvt_caisse WHERE dt_CREATED >= '" + DEBUT + "'),"
+/* traces d'encaissement liees aux ventes du test (bilan) ; contre-verification Codex du 18/12 : le compteur global de
+   t_mvt_caisse etait ignore, remplace par les mouvements et transactions de caisse rattaches aux ventes des clients du
+   test (montant encaisse non nul) */
+const encaissements = (clients) => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM MvtTransaction m JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey"
+  + " WHERE p.lg_CLIENT_ID IN (" + clients + ") AND m.montantPaye <> 0) + (SELECT COUNT(*) FROM t_cash_transaction c JOIN t_preenregistrement p"
+  + " ON p.lg_PREENREGISTREMENT_ID = c.str_RESSOURCE_REF WHERE p.lg_CLIENT_ID IN (" + clients + ") AND c.int_AMOUNT <> 0),"
   + " (SELECT COUNT(*) FROM vente_reglement r JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = r.vente_id WHERE p.lg_CLIENT_ID IN (" + clients + ") AND r.montant <> 0),"
   + " (SELECT COALESCE(SUM(p.int_CUST_PART), 0) FROM t_preenregistrement p WHERE p.lg_CLIENT_ID IN (" + clients + ") AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0))");
 const DEBUT = q('SELECT NOW()');
@@ -218,7 +222,7 @@ const regle = (v, attendus) => v.n === 1 && v.partClient === 0 && v.orgs.every((
       JSON.stringify({ fiche: fiche && { taux: fiche.taux, part: fiche.part }, base: attendu }));
     ok('Rapprochement ' + cas[0].bon + ' : ligne de la liste du pointage porte la part enregistrée', !!ligneListe && !!attendu && ligneListe.includes(String(attendu.part)), ligneListe);
     const enc1 = encaissements(clients);
-    ok('Bilan : aucun encaissement, règlement ni part client nouveaux (part client totale 0)', enc1.split('|')[2] === '0' && enc0.split('|')[1] === enc1.split('|')[1], enc0 + ' -> ' + enc1);
+    ok('Bilan : aucun mouvement de caisse encaissé, règlement ni part client nouveaux sur les ventes du test (part client totale 0)', enc1.split('|')[2] === '0' && enc0.split('|')[0] === enc1.split('|')[0] && enc0.split('|')[1] === enc1.split('|')[1], enc0 + ' -> ' + enc1);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);

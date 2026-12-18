@@ -158,7 +158,11 @@ public class DesactivationInvendusService {
                         + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), l.filtres, l.nb_desactives, l.nb_avec_stock,"
                         + " DATE_FORMAT(l.dt_annule, '%d/%m/%Y %H:%i'), l.nb_reactives,"
                         + " (SELECT COUNT(*) FROM t_desactivation_invendus_produit p JOIN t_famille f ON f.lg_FAMILLE_ID = p.famille_id"
-                        + " WHERE p.lot_id = l.id AND f.str_STATUT = 'disable'), l.poste, l.annule_poste,"
+                        /* encore desactives par CE lot : un produit repris par un lot plus recent n'y compte plus */
+                        + " WHERE p.lot_id = l.id AND f.str_STATUT = 'disable' AND p.lot_id = (SELECT p2.lot_id"
+                        + " FROM t_desactivation_invendus_produit p2 JOIN t_desactivation_invendus_lot l2 ON l2.id = p2.lot_id"
+                        + " WHERE p2.famille_id = p.famille_id AND (l2.dt_annule IS NULL OR l2.id = l.id)"
+                        + " ORDER BY l2.dt_created DESC, l2.id = l.id DESC LIMIT 1)), l.poste, l.annule_poste,"
                         + " CONCAT_WS(' ', ua.str_FIRST_NAME, ua.str_LAST_NAME)"
                         + " FROM t_desactivation_invendus_lot l LEFT JOIN t_user u ON u.lg_USER_ID = l.user_id"
                         + " LEFT JOIN t_user ua ON ua.lg_USER_ID = l.annule_par"
@@ -194,12 +198,20 @@ public class DesactivationInvendusService {
             return new JSONObject().put("success", false).put("msg", "Cette désactivation a déjà été annulée.");
         }
         Map<String, String> statuts = new LinkedHashMap<>();
-        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT p.famille_id, f.str_STATUT"
+        Map<String, String> dernierLot = new HashMap<>();
+        /* derniere desactivation non annulee de chaque produit du lot (un lot plus recent garde sa decision) */
+        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT p.famille_id, f.str_STATUT,"
+                + " (SELECT p2.lot_id FROM t_desactivation_invendus_produit p2 JOIN t_desactivation_invendus_lot l2"
+                + " ON l2.id = p2.lot_id WHERE p2.famille_id = p.famille_id AND l2.dt_annule IS NULL"
+                + " ORDER BY l2.dt_created DESC, l2.id = ?1 DESC LIMIT 1)"
                 + " FROM t_desactivation_invendus_produit p LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = p.famille_id"
                 + " WHERE p.lot_id = ?1").setParameter(1, lotId).getResultList()) {
             statuts.put((String) r[0], (String) r[1]);
+            if (r[2] != null) {
+                dernierLot.put((String) r[0], (String) r[2]);
+            }
         }
-        List<String> ids = DesactivationInvendus.aReactiver(statuts.keySet(), statuts);
+        List<String> ids = DesactivationInvendus.aReactiver(lotId, statuts.keySet(), statuts, dernierLot);
         for (String id : ids) {
             JSONObject r = produitService.activerProduitDesactive(id, u);
             if (!r.optBoolean("success")) {
@@ -213,8 +225,9 @@ public class DesactivationInvendusService {
                 .setParameter(2, u.getLgUSERID()).setParameter(3, ids.size()).setParameter(4, poste()).executeUpdate();
         int restes = statuts.size() - ids.size();
         return new JSONObject().put("success", true).put("reactives", ids.size()).put("ignores", restes).put("msg",
-                ids.size() + " produit(s) réactivé(s)"
-                        + (restes > 0 ? ", " + restes + " déjà réactivé(s) ou supprimé(s) entre-temps" : "") + ".");
+                ids.size() + " produit(s) réactivé(s)" + (restes > 0 ? ", " + restes
+                        + " déjà réactivé(s), supprimé(s) ou désactivé(s) depuis par une désactivation plus récente"
+                        : "") + ".");
     }
 
     /** Resultat de la recherche partage selon le statut et le stock total ; noms (CIP, libelle) si demandes. */
@@ -232,7 +245,8 @@ public class DesactivationInvendusService {
         for (int i = 0; i < ids.size(); i += 500) {
             List<String> tranche = ids.subList(i, Math.min(ids.size(), i + 500));
             for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT f.lg_FAMILLE_ID, f.str_STATUT,"
-                    + " (SELECT IFNULL(SUM(s.int_NUMBER_AVAILABLE), 0) FROM t_famille_stock s"
+                    /* stock hors compensation : nul seulement si chaque emplacement est a 0 (Codex, 18/12) */
+                    + " (SELECT IFNULL(SUM(ABS(s.int_NUMBER_AVAILABLE)), 0) FROM t_famille_stock s"
                     + " WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID), f.int_CIP, f.str_NAME FROM t_famille f"
                     + " WHERE f.lg_FAMILLE_ID IN (?1)").setParameter(1, tranche).getResultList()) {
                 parId.put((String) r[0],
