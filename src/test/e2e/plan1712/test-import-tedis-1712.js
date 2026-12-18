@@ -71,7 +71,9 @@ function retirer() {
     const REELLE = process.env.TEDIS_BASE_REELLE === '1';
     retirerProduits();
     if (REELLE) {
-      ok('Base réelle : fiches de la base prises telles quelles (codes reconnus : constat)', true, CODES.map((c) => c + '=' + connu(c)).join(' '));
+      /* constat hors score (contre-verification Codex, tour 2) : un code inconnu ne doit pas compter comme un succes ;
+         les controles qui suivent echouent d'eux-memes sur une commande vide */
+      console.log('INFO  Base réelle : fiches de la base prises telles quelles ; codes reconnus : ' + CODES.map((c) => c + '=' + connu(c)).join(' '));
     } else {
       creerProduits();
       ok('Jeu d\'essai : les 4 codes des fichiers reconnus (fiche existante ou fiche d\'essai ' + MARQ + ')', CODES.every(connu), CODES.map((c) => c + '=' + connu(c)).join(' '));
