@@ -17,11 +17,14 @@
  *  especes. Seule cause d'ecart mesuree (09/10, et capitale) : les produits « hors chiffre d'affaires »
  *  (bool_ACCOUNT = 0). Regle commune : le chiffre d'affaires les exclut (Z comme balance) ; le total especes les compte,
  *  car leur argent est dans le tiroir (balance comme Z). Controles : CA du Z = CA de la balance ; ligne « VENTES HORS
- *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; retour du 18/12 : PAS de
+ *  CHIFFRE D'AFFAIRES » du Z = base [menus par paire du 18/12 : ligne retiree, controle inverse] ; TOTAL ESP du Z =
+ *  TOTAL ESPECES de la balance ; retour du 18/12 : PAS de
  *  ligne « dont especes hors chiffre d'affaires » a la balance (ecran, PDF), le total especes garde ces especes ;
  *  monnaies dues 750 / remboursees 200 = base.
  *  Libelles : « Espèce(COMPT/CRED) », « Crédit(ASS/CARN) », plus de « (vno/vo) » sur ces lignes.
  *  Ergonomie : cartes du Z sans debordement a 1 280 x 600 ; balance et Z affiches sous 15 s.
+ *  Menus par paire du 18/12 : « Ticket Z » et « Balance Vente/Caisse2 » donnent desormais le chiffre tout compris ; ce
+ *  test, qui porte sur le chiffre sans les produits hors CA, passe par les copies « … sans produits cochés ».
  * Tout ce qui est pose est retire.
  * Lancement seul : node src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
  */
@@ -133,18 +136,18 @@ async function lireBalance(p, ctx, avecPdf) {
     const erreurs = [];
     p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
     await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
     const zA = await lireZ(p);
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
     const bA = await lireBalance(p, ctx, false);
 
     poserSemis();
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
     await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
     const zC = await lireZ(p);
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
     const bC = await lireBalance(p, ctx, true);
 
     const totA = zA.c.find((x) => x.titre === 'Total général'), totC = zC.c.find((x) => x.titre === 'Total général');
@@ -163,8 +166,9 @@ async function lireBalance(p, ctx, avecPdf) {
     const hca = horsCaBase();
     ok('Jeu varié : le jour d\'essai a des ventes de produits hors chiffre d\'affaires (sinon le contrôle ne prouve rien)', hca > 0, hca);
     ok('Rapprochement : CA du Z = CA de la balance (même jour)', val(totC, CA) === Number(bC.j.metaData.montantNet), val(totC, CA) + ' / ' + bC.j.metaData.montantNet);
-    ok('Z : ligne « VENTES HORS CHIFFRE D\'AFFAIRES » = base, juste après le CA', val(totC, "VENTES HORS CHIFFRE D'AFFAIRES") === hca && totC.lignes[1][0] === "VENTES HORS CHIFFRE D'AFFAIRES",
-      JSON.stringify(totC.lignes.slice(0, 3)));
+    /* menus par paire du 18/12 : la rubrique « VENTES HORS CHIFFRE D'AFFAIRES » (05/12, non demandee) est retiree du Z */
+    ok('Z : plus de ligne « VENTES HORS CHIFFRE D\'AFFAIRES » (18/12), alors que le jour en a', val(totC, "VENTES HORS CHIFFRE D'AFFAIRES") === null
+      && !totC.lignes.some((l) => /HORS CHIFFRE/i.test(l[0])) && hca > 0, JSON.stringify(totC.lignes.slice(0, 3)));
     /* caisse d'essai */
     const hors = val(moi, 'Total espèce hors ticket monnaie'), solde = val(moi, 'Solde ticket monnaie'), point = val(moi, 'POINT CAISSIÈRE RÉEL');
     const avantU = moiA ? (val(moiA, 'Total espèce') || 0) : 0;

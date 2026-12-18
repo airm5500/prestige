@@ -7,8 +7,8 @@
  * Lecture seule, sur les ventes deja en base (rien n'est ecrit). Periode : le dernier mois complet qui contient a la fois
  * des ventes mixtes, des ventes entierement hors CA et des lignes hors CA en vente carnet (choisi en base).
  * Par les clics (compte e2e) :
- *  1. ecran « Balance Vente/Caisse2 » (periode, « rechercher ») : CA (montantTTC) et nombre de ventes ;
- *  2. ecran du tableau de bord (periode, par jour, « rechercher ») : colonnes « C.A Net » et « Nbre Clients », jour par
+ *  1. ecran « Balance Vente/Caisse2 sans produits cochés » (periode, « rechercher ») : CA (montantTTC) et nombre de ventes ;
+ *  2. ecran « Tableau bord pharmacien sans produits cochés » (periode, par jour, « rechercher ») : colonnes « C.A Net » et « Nbre Clients », jour par
  *     jour et au total ;
  *  3. base : somme des lignes comptees (bool_ACCOUNT = 1) moins leurs remises, par jour, memes filtres que la balance.
  * Rapprochements : balance = base ; tableau de bord = base, jour par jour ; nombre de ventes tableau de bord = balance.
@@ -72,12 +72,12 @@ function caBase() {
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
 
     /* 1. balance */
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
-    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 60000 });
-    await vues.saisir(p, 'balancesalecahs #dtStart', fr(DU));
-    await vues.saisir(p, 'balancesalecahs #dtEnd', fr(AU));
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahssanscoches #balanceGrid').length > 0, null, { timeout: 60000 });
+    await vues.saisir(p, 'balancesalecahssanscoches #dtStart', fr(DU));
+    await vues.saisir(p, 'balancesalecahssanscoches #dtEnd', fr(AU));
     const repB = p.waitForResponse((r) => /balancesalecash/.test(r.url()) && !/pdf/.test(r.url()) && r.request().method() === 'GET', { timeout: 300000 });
-    await vues.cliquer(p, 'balancesalecahs #rechercher');
+    await vues.cliquer(p, 'balancesalecahssanscoches #rechercher');
     const rb = await repB;
     const jb = await rb.json();
     const bal = { ca: (jb.metaData || {}).montantTTC, ventes: (jb.metaData || {}).nbreVente };
@@ -85,19 +85,19 @@ function caBase() {
     ok('Rapprochement balance = base : CA sans les lignes hors CA', bal.ca === caTotal, `balance ${bal.ca} / base ${caTotal}`);
 
     /* 2. tableau de bord, par jour */
-    const menu = await p.evaluate(() => { let t = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === 'tableauPhama') { t = [n.parentNode.get('text'), n.get('text')]; } }); return t; });
+    const menu = await p.evaluate(() => { let t = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === 'tableauPhamaSansCoches') { t = [n.parentNode.get('text'), n.get('text')]; } }); return t; });
     ok('Menu du tableau de bord trouvé', !!menu, JSON.stringify(menu));
     await vues.ouvrirMenu(p, menu[0], menu[1]);
-    await p.waitForFunction(() => { const f = Ext.ComponentQuery.query('tableauPhama #dtEnd')[0]; return f && f.champPeriode && f.champPeriode.isVisible(true); }, null, { timeout: 60000 });
+    await p.waitForFunction(() => { const f = Ext.ComponentQuery.query('tableauPhamaSansCoches #dtEnd')[0]; return f && f.champPeriode && f.champPeriode.isVisible(true); }, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
-    await vues.saisirPeriode(p, 'tableauPhama #dtEnd', fr(DU), fr(AU));
-    if (await p.evaluate(() => Ext.ComponentQuery.query('tableauPhama #monthly')[0].getValue())) { await vues.cliquer(p, 'tableauPhama #monthly'); }
+    await vues.saisirPeriode(p, 'tableauPhamaSansCoches #dtEnd', fr(DU), fr(AU));
+    if (await p.evaluate(() => Ext.ComponentQuery.query('tableauPhamaSansCoches #monthly')[0].getValue())) { await vues.cliquer(p, 'tableauPhamaSansCoches #monthly'); }
     const repT = p.waitForResponse((r) => r.url().includes('/api/v1/tableau-board/tableau') && r.url().includes('dtStart=' + DU), { timeout: 300000 });
-    await vues.cliquer(p, 'tableauPhama #rechercher');
+    await vues.cliquer(p, 'tableauPhamaSansCoches #rechercher');
     const rt = await repT;
     ok('Tableau de bord : la demande porte sur le mois choisi, par jour', rt.url().includes('dtEnd=' + AU) && !/monthly=true/.test(rt.url()), rt.url().replace(/^.*\?/, ''));
     await p.waitForTimeout(1000);
-    const ecran = await p.evaluate(() => Ext.ComponentQuery.query('tableauPhama #tableauBoardGrid')[0].getStore().getRange()
+    const ecran = await p.evaluate(() => Ext.ComponentQuery.query('tableauPhamaSansCoches #tableauBoardGrid')[0].getStore().getRange()
       .map((x) => ({ jour: x.get('dateOperation'), ca: x.get('Ca net'), clients: x.get('Nbre Clients') })));
     const ecranCa = ecran.reduce((s, x) => s + (x.ca || 0), 0);
     const ecranClients = ecran.reduce((s, x) => s + (x.clients || 0), 0);
