@@ -21,9 +21,12 @@
  *    (v1/produit-search/fiche : lg_ZONE_GEO_ID_REEL et libelle) et son filtre par emplacement, et le detail du journal ;
  *  jeu varie : 3 produits de 3 emplacements differents, deplacements vers 2 autres emplacements, colisage 6, 12, 0
  *    (efface), rayonId identique a l'actuel (aucune trace), appels refuses melant plusieurs champs.
- * Bilan : produits remis tels quels (ligne t_famille entiere identique), lignes de journal du test supprimees
- * (references des produits du test, posees apres le debut), droit du role remis ; CHECKSUM de t_famille,
- * t_role_privelege, t_privilege et t_zone_geographique identiques avant / apres ; aucun autre produit touche.
+ * Declencheurs de t_famille : chaque ecriture date dt_UPDATED (NOW), ajoute une ligne t_famille_history et, si
+ * l'emplacement change, un marqueur « * » dans t_journal_mois_modifie. Un refus ne laisse donc AUCUNE de ces traces
+ * (ligne t_famille entiere, dt_UPDATED compris, identique) ; un deplacement en laisse exactement une de chaque.
+ * Bilan : produits remis (toutes les colonnes sauf dt_UPDATED, que le declencheur repose a NOW), lignes de journal,
+ * d'historique et marqueurs du test supprimes, droit du role remis ; CHECKSUM de t_role_privelege, t_privilege et
+ * t_zone_geographique identiques avant / apres ; aucun autre produit ecrit pendant le test (dt_UPDATED).
  * Lancement seul : node src/test/e2e/mobile/test-demande84-1712.js
  */
 const fs = require('fs');
@@ -48,7 +51,7 @@ const TYPES = (() => {
 })();
 const T_FICHE = TYPES.indexOf('MODIFICATION_FICHE_PRODUIT');
 
-const EMPREINTE = () => q('CHECKSUM TABLE t_famille, t_role_privelege, t_privilege, t_zone_geographique')
+const EMPREINTE = () => q('CHECKSUM TABLE t_role_privelege, t_privilege, t_zone_geographique')
   .split('\n').map((l) => l.split('\t')[1]).join(',');
 const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
 const ROLE = q(`SELECT ru.lg_ROLE_ID FROM t_role_user ru WHERE ru.lg_USER_ID = '${USER}' LIMIT 1`);
@@ -75,6 +78,13 @@ const PRODUITS = ZONES.slice(0, 3).map((z) => q(`SELECT lg_FAMILLE_ID FROM t_fam
 const [Z1, Z2, Z3, ZA, ZB] = ZONES;
 const [PA, PB, PC] = PRODUITS;
 const ligne = (id) => q(`SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
+/* ligne sans dt_UPDATED (repose a NOW par le declencheur a chaque UPDATE, meme de remise en etat) */
+const COLS_SANS_DATE = q(`SELECT GROUP_CONCAT(CONCAT('IFNULL(', COLUMN_NAME, ', ''NULL'')') ORDER BY ORDINAL_POSITION SEPARATOR ', ')
+  FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_famille' AND COLUMN_NAME <> 'dt_UPDATED'`);
+const ligneSansDate = (id) => q(`SELECT CONCAT_WS('|', ${COLS_SANS_DATE}) FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
+const historique = () => Number(q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID IN ('${PRODUITS.join("','")}') AND dt_CREATED >= '${DEBUT}'`));
+const MARQUE0 = q('SELECT IFNULL(MAX(id), 0) FROM t_journal_mois_modifie');
+const marqueurs = () => Number(q(`SELECT COUNT(*) FROM t_journal_mois_modifie WHERE id > ${MARQUE0}`));
 const zone = (id) => q(`SELECT IFNULL(lg_ZONE_GEO_ID, 'NULL') FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
 const colisage = (id) => q(`SELECT IFNULL(int_COLISAGE, 'NULL') FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
 const libelle = (z) => q(`SELECT str_LIBELLEE FROM t_zone_geographique WHERE lg_ZONE_GEO_ID = '${z}'`);
@@ -87,6 +97,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 const COLONNES = ['lg_ZONE_GEO_ID', 'int_COLISAGE', 'code_ean_fabriquant', 'version', 'dt_UPDATED', 'str_CODE_GEO_ARTICLE', 'str_CODE_GEO_ARTICLE_RESERVE'];
 const ORIGINE = {};
 const ETAT_ORIGINE = {};
+const SANS_DATE_ORIGINE = {};
 
 (async () => {
   let cookie = '';
@@ -112,11 +123,15 @@ const ETAT_ORIGINE = {};
   const refuse = async (nom, corps, http, msg) => {
     const avant = PRODUITS.map(ligne);
     const jAvant = PRODUITS.map((p) => journal(p).length);
+    const hAvant = historique();
+    const mAvant = marqueurs();
     const r = await appel(corps);
     ok(nom + ' : HTTP ' + http + ', {success:false, msg}', r.http === http && r.j && r.j.success === false && r.j.msg === msg, r.http + ' ' + r.brut.slice(0, 200));
-    ok(nom + ' : rien d\'écrit (lignes t_famille identiques), aucune ligne de journal',
-      PRODUITS.every((p, i) => ligne(p) === avant[i]) && PRODUITS.every((p, i) => journal(p).length === jAvant[i]),
-      PRODUITS.map((p, i) => (ligne(p) === avant[i] ? '=' : '≠') + journal(p).length + '/' + jAvant[i]).join(' '));
+    ok(nom + ' : rien d\'écrit (lignes t_famille identiques, dt_UPDATED compris), ni journal, ni historique, ni marqueur de mois',
+      PRODUITS.every((p, i) => ligne(p) === avant[i]) && PRODUITS.every((p, i) => journal(p).length === jAvant[i])
+      && historique() === hAvant && marqueurs() === mAvant,
+      PRODUITS.map((p, i) => (ligne(p) === avant[i] ? '=' : '≠') + journal(p).length + '/' + jAvant[i]).join(' ')
+      + ' historique ' + hAvant + '→' + historique() + ' marqueurs ' + mAvant + '→' + marqueurs());
   };
   /* succes attendu : contrat inchange */
   const accepte = async (nom, corps) => {
@@ -145,13 +160,14 @@ const ETAT_ORIGINE = {};
     if (res.some((r) => !r.c)) { throw new Error('préconditions non remplies : arrêt avant toute écriture'); }
     PRODUITS.forEach((p) => {
       ETAT_ORIGINE[p] = ligne(p);
+      SANS_DATE_ORIGINE[p] = ligneSansDate(p);
       ORIGINE[p] = q(`SELECT CONCAT_WS('\t', ${COLONNES.map((c) => `IFNULL(${c}, 'NULL')`).join(', ')}) FROM t_famille WHERE lg_FAMILLE_ID = '${p}'`).split('\t');
     });
 
     /* ---------------- 84.1 : session, migration, droits */
     const s0 = await appel({ id: PA, rayonId: ZA }, true);
     ok('Sans session : 401', s0.http === 401, s0.http + ' ' + s0.brut.slice(0, 120));
-    ok('Sans session : rien d\'écrit', ligne(PA) === ETAT_ORIGINE[PA] && journal(PA).length === 0);
+    ok('Sans session : rien d\'écrit', ligne(PA) === ETAT_ORIGINE[PA] && journal(PA).length === 0 && historique() === 0 && marqueurs() === 0);
     ok('Migration : P_MAJ_EMPLACEMENT existe et est actif', !!PRIV);
     const sansDroit = q(`SELECT COUNT(*) FROM t_role r WHERE NOT EXISTS (SELECT 1 FROM t_role_privelege rp JOIN t_privilege p
       ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID = r.lg_ROLE_ID AND p.str_NAME = '${DROIT}')`);
@@ -174,6 +190,8 @@ const ETAT_ORIGINE = {};
     await rapprocher('B', PB, ZB);
     ok('B : colisage 12, une ligne de journal (emplacement et colisage)', colisage(PB) === '12' && journal(PB).length === 1
       && journal(PB)[0][3].includes('Colisage') && journal(PB)[0][3].includes('Emplacement'), colisage(PB) + ' ' + JSON.stringify(journal(PB)));
+    ok('Traces des déplacements A et B : exactement 2 marqueurs de mois et 2 lignes d\'historique (A et B ; A renvoyé au même emplacement : aucune écriture)',
+      marqueurs() === 2 && historique() === 2, marqueurs() + ' marqueur(s), ' + historique() + ' ligne(s) d\'historique');
     await accepte('C : rayonId absent, colisage 6', { id: PC, colisage: 6 });
     ok('C : rayonId absent : emplacement inchangé, colisage 6', zone(PC) === Z3 && colisage(PC) === '6', zone(PC) + ' ' + colisage(PC));
     await accepte('C : rayonId vide, colisage 0 (efface)', { id: PC, rayonId: '', colisage: 0 });
@@ -218,9 +236,15 @@ const ETAT_ORIGINE = {};
         q(`UPDATE t_famille SET ${COLONNES.map((c, i) => `${c} = ${sqlv(ORIGINE[p][i])}`).join(', ')} WHERE lg_FAMILLE_ID = '${p}'`);
         q(`DELETE FROM t_event_log WHERE str_TYPE_LOG = '${p}' AND dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${USER}' AND typeLog = ${T_FICHE}`);
       });
+      /* lignes d'historique et marqueurs de mois poses par le declencheur pendant le test (ecritures et remise) */
+      q(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN ('${PRODUITS.join("','")}') AND dt_CREATED >= '${DEBUT}'`);
+      q(`DELETE FROM t_journal_mois_modifie WHERE id > ${MARQUE0} AND mois = '*' AND dt_MODIF >= '${DEBUT}'`);
     } catch (e) { ok('Remise des produits', false, e.message); }
-    ok('Bilan : produits remis tels quels (ligne t_famille entière)', PRODUITS.every((p) => !ETAT_ORIGINE[p] || ligne(p) === ETAT_ORIGINE[p]));
-    ok('Bilan : aucune ligne de journal du test restante', PRODUITS.every((p) => journal(p).length === 0));
+    ok('Bilan : produits remis tels quels (toutes les colonnes de t_famille sauf dt_UPDATED)', PRODUITS.every((p) => !SANS_DATE_ORIGINE[p] || ligneSansDate(p) === SANS_DATE_ORIGINE[p]));
+    ok('Bilan : aucune ligne de journal, d\'historique ni marqueur de mois du test restants', PRODUITS.every((p) => journal(p).length === 0) && historique() === 0 && marqueurs() === 0,
+      historique() + ' / ' + marqueurs());
+    const autres = q(`SELECT COUNT(*) FROM t_famille WHERE dt_UPDATED >= '${DEBUT}' AND lg_FAMILLE_ID NOT IN ('${PRODUITS.join("','")}')`);
+    ok('Bilan : aucun autre produit écrit pendant le test', autres === '0', autres);
     const apres = EMPREINTE();
     ok('Bilan : t_famille, t_role_privelege, t_privilege, t_zone_geographique identiques avant / après (CHECKSUM)', apres === avant, avant + ' / ' + apres);
     const nok = res.filter((r) => !r.c).length;
