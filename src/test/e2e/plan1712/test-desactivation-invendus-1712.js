@@ -162,6 +162,12 @@ function creer() {
     ok('A, B, E : fiche, liens grossiste et stock « disable » ; C, D, F inchangés', [0, 1, 4].every((i) => statut(i) === 'disable' && liens(i) === 'disable|disable')
       && [2, 3].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable') && statut(5) === 'disable', [0, 1, 2, 3, 4, 5].map((i) => statut(i) + '/' + liens(i)).join(' '));
     ok('Journal : une trace « Désactivation » par produit désactivé (3)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Désactivation%${MARQUE}%'`) === '3');
+    /* Q4 bis : date-heure, utilisateur et poste, en base et a l'ecran */
+    const traceBase = (i, type) => q(`SELECT CONCAT_WS(' · ', DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), TRIM(CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)), COALESCE(NULLIF(l.remote_host, ''), l.remote_addr))`
+      + ` FROM t_event_log l LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID WHERE l.dt_CREATED >= '${debut}' AND l.str_DESCRIPTION LIKE '${type}%${MARQUE} ${NOMS[i]}%' ORDER BY l.dt_CREATED DESC LIMIT 1`);
+    const posteLot = q(`SELECT IFNULL(poste, '') FROM t_desactivation_invendus_lot WHERE id = '${l1[0]}'`);
+    ok('Q4 bis : le lot garde son poste ; chaque désactivation au journal a date-heure, utilisateur et poste', posteLot !== ''
+      && [0, 1, 4].every((i) => traceBase(i, 'Désactivation').split(' · ').length === 3 && traceBase(i, 'Désactivation').split(' · ')[2] !== ''), posteLot + ' / ' + [0, 1, 4].map((i) => traceBase(i, 'Désactivation')).join(' / '));
     ok('Aucun mouvement de stock, quantités inchangées', mvts() === mvtDepart && q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE})`) === STOCKS.join(','));
 
     /* lot 2 : C passe a 0, nouvelle desactivation ; puis E est reactivee a la main entre-temps */
@@ -177,7 +183,30 @@ function creer() {
     await vues.cliquer(p, btnD);
     const rep2 = await (await fait2).json();
     ok('Second lot : « Désactiver 1 produit ? (1 avec stock gardé) », C seule', texte2 === 'Désactiver 1 produit ? (1 avec stock gardé)' && rep2.success && rep2.desactives === 1 && statut(2) === 'disable', texte2 + ' ' + JSON.stringify(rep2));
-    exec(`UPDATE t_famille SET str_STATUT = 'enable' WHERE lg_FAMILLE_ID = '${ID[4]}'; UPDATE t_famille_stock SET str_STATUT = 'enable' WHERE lg_FAMILLE_ID = '${ID[4]}'; UPDATE t_famille_grossiste SET str_STATUT = 'enable' WHERE lg_FAMILLE_ID = '${ID[4]}';`);
+    /* « Produits désactivés » : lecteur de la date, de l'utilisateur et du poste ; E réactivée produit par produit */
+    const lib = await p.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'familledisablemanager', true); return n ? [n.parentNode.get('text'), n.get('text')] : null; });
+    if (lib) { await vues.ouvrirMenu(p, lib[0], lib[1]); } else { await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('familledisablemanager', {})); }
+    await p.waitForFunction(() => { const v = Ext.ComponentQuery.query('familledisablemanager')[0]; return v && v.isVisible(true); }, null, { timeout: 60000 });
+    await p.waitForTimeout(1000);
+    await vues.cliquer(p, 'familledisablemanager #query');
+    await p.keyboard.type(MARQUE, { delay: 15 });
+    const lpd = p.waitForResponse((x) => /produit\/produit-desactives/.test(x.url()), { timeout: 60000 });
+    await p.keyboard.press('Enter');
+    await lpd;
+    await p.waitForTimeout(1000);
+    const pd = await p.evaluate(() => { const g = Ext.ComponentQuery.query('familledisablemanager gridpanel')[0];
+      return g.getStore().getRange().map((r) => r.get('strNAME') + '=' + r.get('desactivation')).sort(); });
+    const pdBase = [0, 1, 2, 4, 5].map((i) => MARQUE + ' ' + NOMS[i] + '=' + (i === 5 ? '' : traceBase(i, 'Désactivation'))).sort();
+    ok('Produits désactivés : A, B, C, E, F ; « Désactivé le · par · poste » = journal, ligne par ligne (F : désactivée hors Prestige, vide)', JSON.stringify(pd) === JSON.stringify(pdBase), JSON.stringify(pd) + ' // ' + JSON.stringify(pdBase));
+    await p.evaluate((nom) => { const g = Ext.ComponentQuery.query('familledisablemanager gridpanel')[0]; const i = g.getStore().findExact('strNAME', nom);
+      const n = g.getView().getNode(i); n.querySelector('img[data-qtip="Activer le produit"], img.x-action-col-icon').setAttribute('data-e2e', 'activer-e'); }, MARQUE + ' E');
+    const act = p.waitForResponse((x) => /enable-desactives/.test(x.url()), { timeout: 60000 });
+    await p.click('[data-e2e=activer-e]');
+    await act;
+    await p.waitForTimeout(1200);
+    ok('E réactivée produit par produit : fiche, liens et stock « enable » ; activation au journal avec date-heure, utilisateur et poste', statut(4) === 'enable' && liens(4) === 'enable|enable'
+      && traceBase(4, 'Activation').split(' · ').length === 3 && traceBase(4, 'Activation').split(' · ')[2] !== '', statut(4) + ' ' + liens(4) + ' ' + traceBase(4, 'Activation'));
+    await ouvrir(p);
 
     /* annulation du lot 1 (le plus ancien) par la liste sous le bouton */
     const l2 = lots();
@@ -187,13 +216,13 @@ function creer() {
       await lu;
       await p.waitForFunction(() => Ext.ComponentQuery.query('menu#invendusLots').some((m) => m.isVisible()), null, { timeout: 10000 });
       return p.evaluate((ids) => { const m = Ext.ComponentQuery.query('menu#invendusLots').filter((x) => x.isVisible())[0];
-        return m.query('menuitem').filter((i) => ids.includes(i.lot.id)).map((i) => ({ id: i.lot.id, texte: i.text, inactif: i.disabled, desactives: i.lot.desactives, encore: i.lot.encoreDesactives, par: i.lot.par })); }, l2);
+        return m.query('menuitem').filter((i) => ids.includes(i.lot.id)).map((i) => ({ id: i.lot.id, texte: i.text, inactif: i.disabled, desactives: i.lot.desactives, encore: i.lot.encoreDesactives, par: i.lot.par, poste: i.lot.poste || '' })); }, l2);
     };
     let liste = await ouvrirListe();
     const nomMoi = q(`SELECT CONCAT_WS(' ', str_FIRST_NAME, str_LAST_NAME) FROM t_user WHERE lg_USER_ID = '${MOI}'`);
     ok('Liste des désactivations : lot 2 puis lot 1, nombres et auteur = base', liste.length === 2 && liste[0].id === l2[1] && liste[1].id === l2[0]
       && liste[1].desactives === 3 && liste[1].encore === 2 && liste[0].desactives === 1 && liste[0].encore === 1 && liste.every((x) => x.par === nomMoi && !x.inactif)
-      && /2 encore désactivé\(s\)/.test(liste[1].texte), JSON.stringify(liste));
+      && /2 encore désactivé\(s\)/.test(liste[1].texte) && liste.every((x) => x.poste !== '' && x.texte.includes(x.poste)), JSON.stringify(liste));
     const ligne = async (id) => p.evaluate((i) => { const m = Ext.ComponentQuery.query('menu#invendusLots').filter((x) => x.isVisible())[0];
       const it = m.query('menuitem').filter((x) => x.lot.id === i)[0]; it.getEl().dom.id = it.getEl().dom.id || 'e2e-lot'; return '#' + it.getEl().dom.id; }, id);
     let sel = await ligne(l2[0]);
@@ -209,7 +238,7 @@ function creer() {
       && repA.msg === '2 produit(s) réactivé(s), 1 déjà réactivé(s) ou supprimé(s) entre-temps.', JSON.stringify(repA));
     ok('A et B réactivés (fiche, liens, stock) ; C reste désactivée (lot 2) ; F inchangée', [0, 1].every((i) => statut(i) === 'enable' && liens(i) === 'enable|enable')
       && statut(2) === 'disable' && statut(5) === 'disable');
-    ok('Base : lot 1 annulé (date, auteur, 2 réactivés)', q(`SELECT CONCAT_WS('|', dt_annule IS NOT NULL, annule_par, nb_reactives) FROM t_desactivation_invendus_lot WHERE id = '${l2[0]}'`) === `1|${MOI}|2`);
+    ok('Base : lot 1 annulé (date, auteur, poste, 2 réactivés)', q(`SELECT CONCAT_WS('|', dt_annule IS NOT NULL, annule_par, IFNULL(annule_poste, '') <> '', nb_reactives) FROM t_desactivation_invendus_lot WHERE id = '${l2[0]}'`) === `1|${MOI}|1|2`);
     await p.waitForTimeout(1200);
     liste = await ouvrirListe();
     ok('Lot 1 grisé, « annulée le … » ; une seconde annulation est refusée par le serveur', liste[1].inactif && /annulée le/.test(liste[1].texte)
@@ -227,9 +256,9 @@ function creer() {
     ok('Bilan : statuts (fiches, stocks, liens) identiques au départ', statuts() === depart, statuts() + ' // ' + depart);
     ok('Bilan : exactement 2 lots, 3 + 1 lignes de lot, aucun mouvement de stock', lots().length === 2
       && q(`SELECT COUNT(*) FROM t_desactivation_invendus_produit WHERE famille_id IN (${LISTE})`) === '4' && mvts() === mvtDepart);
-    ok('Bilan : journal = 4 désactivations + 3 activations', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Désactivation%${MARQUE}%'`) === '4'
-      && q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Activation%${MARQUE}%'`) === '3'
-      && String(Number(journal0) + 7) === q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${MARQUE}%'`));
+    ok('Bilan : journal = 4 désactivations + 4 activations (A, B, C par les lots, E à l\'écran)', q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Désactivation%${MARQUE}%'`) === '4'
+      && q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE 'Activation%${MARQUE}%'`) === '4'
+      && String(Number(journal0) + 8) === q(`SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${MARQUE}%'`));
 
     /* ergonomie de l'ecran complet (liste generale, sans filtre de nom) */
     await vues.cliquer(p, 'stockmort #query');

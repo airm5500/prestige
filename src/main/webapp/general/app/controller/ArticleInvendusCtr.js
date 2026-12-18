@@ -326,7 +326,8 @@ Ext.define('testextjs.controller.ArticleInvendusCtr', {
                         style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
                 Ext.Array.each(o.data, function (l) {
                     var libelle = l.date + ' · ' + l.desactives + ' désactivé' + (l.desactives > 1 ? 's' : '') + ' · ' + l.par
-                            + (l.annuleLe ? ' · annulée le ' + l.annuleLe : (l.encoreDesactives !== l.desactives ? ' · ' + l.encoreDesactives + ' encore désactivé(s)' : ''));
+                            + (l.poste ? ' · ' + l.poste : '')
+                            + (l.annuleLe ? ' · annulée le ' + l.annuleLe + (l.annulePar ? ' par ' + l.annulePar : '') + (l.annulePoste ? ' (' + l.annulePoste + ')' : '') : (l.encoreDesactives !== l.desactives ? ' · ' + l.encoreDesactives + ' encore désactivé(s)' : ''));
                     items.push({text: Ext.String.htmlEncode(libelle), cls: 'invendus-lot', lot: l, disabled: !!l.annuleLe || !l.encoreDesactives,
                         tooltip: Ext.String.htmlEncode(l.filtres), hideOnClick: false,
                         handler: function (item) {

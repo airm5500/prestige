@@ -33,9 +33,13 @@ const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NU
 
 (async () => {
   nettoyer();
-  const arts = q("SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID SEPARATOR '|') FROM (SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
+  /* l'export ne prend que les produits lies au grossiste de la suggestion (t_famille_grossiste) : grossiste choisi
+     d'abord, produits lies ensuite */
+  const g = q("SELECT g.lg_GROSSISTE_ID FROM t_grossiste g JOIN t_famille_grossiste fg ON fg.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID WHERE g.str_STATUT = 'enable'"
+    + " GROUP BY g.lg_GROSSISTE_ID ORDER BY COUNT(*) DESC LIMIT 1");
+  const arts = q("SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID SEPARATOR '|') FROM (SELECT DISTINCT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
+    + " JOIN t_famille_grossiste fg ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND fg.lg_GROSSISTE_ID = '" + g + "'"
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP REGEXP '^[0-9]{6,13}$' ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'x17')) LIMIT 4) x").split('|');
-  const g = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' LIMIT 1");
   const moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
   exec("INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_MODE_COMMANDE, dt_COMMANDEE) VALUES"
     + ` ('${S[0]}', '${R[0]}', '${g}', 'is_Process', NOW(), NOW(), NULL, NULL), ('${S[1]}', '${R[1]}', '${g}', 'auto', NOW(), NOW(), NULL, NULL),`

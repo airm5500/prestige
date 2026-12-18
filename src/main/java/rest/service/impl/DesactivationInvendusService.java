@@ -120,10 +120,11 @@ public class DesactivationInvendusService {
         }
         String lot = UUID.randomUUID().toString();
         em.createNativeQuery(
-                "INSERT INTO t_desactivation_invendus_lot (id, dt_created, user_id, filtres, nb_desactives,"
-                        + " nb_avec_stock) VALUES (?1, NOW(), ?2, ?3, ?4, ?5)")
-                .setParameter(1, lot).setParameter(2, u.getLgUSERID()).setParameter(3, f.texte())
-                .setParameter(4, p.aDesactiver.size()).setParameter(5, p.avecStock.size()).executeUpdate();
+                "INSERT INTO t_desactivation_invendus_lot (id, dt_created, user_id, poste, filtres, nb_desactives,"
+                        + " nb_avec_stock) VALUES (?1, NOW(), ?2, ?3, ?4, ?5, ?6)")
+                .setParameter(1, lot).setParameter(2, u.getLgUSERID()).setParameter(3, poste())
+                .setParameter(4, f.texte()).setParameter(5, p.aDesactiver.size()).setParameter(6, p.avecStock.size())
+                .executeUpdate();
         for (String id : p.aDesactiver) {
             JSONObject r = produitService.desactiverProduitDesactive(id, u);
             if (!r.optBoolean("success")) {
@@ -157,8 +158,10 @@ public class DesactivationInvendusService {
                         + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), l.filtres, l.nb_desactives, l.nb_avec_stock,"
                         + " DATE_FORMAT(l.dt_annule, '%d/%m/%Y %H:%i'), l.nb_reactives,"
                         + " (SELECT COUNT(*) FROM t_desactivation_invendus_produit p JOIN t_famille f ON f.lg_FAMILLE_ID = p.famille_id"
-                        + " WHERE p.lot_id = l.id AND f.str_STATUT = 'disable')"
+                        + " WHERE p.lot_id = l.id AND f.str_STATUT = 'disable'), l.poste, l.annule_poste,"
+                        + " CONCAT_WS(' ', ua.str_FIRST_NAME, ua.str_LAST_NAME)"
                         + " FROM t_desactivation_invendus_lot l LEFT JOIN t_user u ON u.lg_USER_ID = l.user_id"
+                        + " LEFT JOIN t_user ua ON ua.lg_USER_ID = l.annule_par"
                         + " ORDER BY l.dt_created DESC LIMIT 50")
                 .getResultList()) {
             l.put(new JSONObject().put("id", r[0]).put("date", r[1])
@@ -166,7 +169,9 @@ public class DesactivationInvendusService {
                     .put("filtres", StringUtils.defaultString((String) r[3])).put("desactives", nombre(r[4]))
                     .put("avecStock", nombre(r[5])).put("annuleLe", r[6] == null ? JSONObject.NULL : r[6])
                     .put("reactives", r[7] == null ? JSONObject.NULL : nombre(r[7]))
-                    .put("encoreDesactives", nombre(r[8])));
+                    .put("encoreDesactives", nombre(r[8])).put("poste", StringUtils.defaultString((String) r[9]))
+                    .put("annulePoste", StringUtils.defaultString((String) r[10]))
+                    .put("annulePar", StringUtils.defaultString((String) r[11]).trim()));
         }
         return new JSONObject().put("success", true).put("data", l);
     }
@@ -204,8 +209,8 @@ public class DesactivationInvendusService {
             }
         }
         em.createNativeQuery("UPDATE t_desactivation_invendus_lot SET dt_annule = NOW(), annule_par = ?2,"
-                + " nb_reactives = ?3 WHERE id = ?1").setParameter(1, lotId).setParameter(2, u.getLgUSERID())
-                .setParameter(3, ids.size()).executeUpdate();
+                + " nb_reactives = ?3, annule_poste = ?4 WHERE id = ?1").setParameter(1, lotId)
+                .setParameter(2, u.getLgUSERID()).setParameter(3, ids.size()).setParameter(4, poste()).executeUpdate();
         int restes = statuts.size() - ids.size();
         return new JSONObject().put("success", true).put("reactives", ids.size()).put("ignores", restes).put("msg",
                 ids.size() + " produit(s) réactivé(s)"
@@ -244,6 +249,12 @@ public class DesactivationInvendusService {
             }
         }
         return DesactivationInvendus.partager(candidats);
+    }
+
+    /** Q4 bis : poste de la demande (nom declare ou resolu, sinon adresse), 100 caracteres au plus. */
+    private static String poste() {
+        String p = StringUtils.defaultIfBlank(util.ContexteRequete.poste(), util.ContexteRequete.ip());
+        return StringUtils.left(p, 100);
     }
 
     private static String nom(Map<String, String[]> noms, String id) {
