@@ -70,8 +70,12 @@ function remettreFiches() {
 /* inventaire du scenario : nouveau par rapport a avant, cree par le compte du test, au nom de l'evaluation ; plusieurs
    candidats : aucun n'est retire automatiquement */
 const NOM_EVALUATION = /^Inventaire évaluation des ventes du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/;
-function inventaireDuScenario(avant) {
-  const nouveaux = lignesQ(`SELECT lg_INVENTAIRE_ID, str_NAME FROM t_inventaire WHERE lg_USER_ID = '${USER}' ORDER BY lg_INVENTAIRE_ID`)
+function inventaireDuScenario(avant, clic) {
+  /* cree apres le clic sur « Créer inventaire » (dt_CREATED a la seconde, l'en-tete est date par le serveur) */
+  const depuis = new Date(clic - 1000);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const borne = `${depuis.getFullYear()}-${p2(depuis.getMonth() + 1)}-${p2(depuis.getDate())} ${p2(depuis.getHours())}:${p2(depuis.getMinutes())}:${p2(depuis.getSeconds())}`;
+  const nouveaux = lignesQ(`SELECT lg_INVENTAIRE_ID, str_NAME FROM t_inventaire WHERE lg_USER_ID = '${USER}' AND dt_CREATED >= '${borne}' ORDER BY lg_INVENTAIRE_ID`)
     .filter((x) => !avant.includes(x[0]) && NOM_EVALUATION.test(x[1])).map((x) => x[0]);
   return { nouveaux, inv: nouveaux.length === 1 ? nouveaux[0] : null };
 }
@@ -96,6 +100,7 @@ function signature(inv, produits) {
   let b;
   let inv = null;
   let avantInv = null;
+  let clic = null;
   const err = [], dialogues = [];
   try {
     /* produits ayant plusieurs fiches actives a l'emplacement : la fiche retenue serait indeterminee (ancien et nouveau
@@ -174,13 +179,13 @@ function signature(inv, produits) {
       }
       sonde.stdin.end();
     };
-    const sondeFinie = new Promise((f) => sonde.on('close', f));
+    const sondeFinie = new Promise((f) => sonde.on('close', (c) => f(c)));
     nourrirSonde();
     await p.waitForTimeout(500);
     const etalon0 = Date.now();
-    await new Promise((fin) => {
+    const codeEtalon = await new Promise((fin) => {
       const verrou = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN']);
-      verrou.on('close', fin);
+      verrou.on('close', (c) => fin(c));
       verrou.stdin.end(`START TRANSACTION; SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' LOCK IN SHARE MODE; DO SLEEP(1.5); COMMIT;\n`);
     });
     const etalon1 = Date.now();
@@ -191,6 +196,7 @@ function signature(inv, produits) {
     let finCreation = null;
     reponse.then(() => { finCreation = Date.now(); }, () => {});
     const t0 = Date.now();
+    clic = t0;
     await V.cliquer(p, 'evaluationventemoyenne button[text="Créer inventaire"]');
 
     /* pendant la creation, une connexion toutes les 400 ms (lecture des fiches puis ecriture des lignes) */
@@ -206,7 +212,7 @@ function signature(inv, produits) {
     const r = await reponse;
     await p.waitForTimeout(500);
     sondeActive = false;
-    await sondeFinie;
+    const codeSonde = await sondeFinie;
     /* attente de chaque sonde (de « a » a « b », secondes depuis 1970) ; une sonde en echec (Lock wait timeout)
        compte 2 s et plus ; toute erreur de la sonde est relevee */
     const marques = sortieSonde.replace(/\r/g, '').split('\n').map((l) => l.split('\t'));
@@ -221,14 +227,18 @@ function signature(inv, produits) {
     const attentesEtalon = dans(etalon0, etalon1);
     const attentes = dans(t0, finCreation);
     const attenteMax = Math.max(0, ...attentes);
+    /* regularite de la sonde pendant la creation : ecart entre la fin d'une sonde et le debut de la suivante */
+    const pendantCreation = sondes.filter((x) => x.fin >= t0 && x.debut <= finCreation);
+    const ecartMax = Math.max(0, ...pendantCreation.slice(1).map((x, i) => (x.debut - pendantCreation[i].fin) / 1000));
     const dureeCreation = (finCreation - t0) / 1000;
     const corps = await r.json().catch(() => ({}));
     const message = await V.attendreMessage(p, 'Nombre de produits en compte', 30000);
     ok(`Délai de création sous ${PLAFOND_S} s (${produits.length} produits)`, dureeCreation <= PLAFOND_S, dureeCreation.toFixed(1) + ' s, de ' + new Date(t0).toISOString() + ' a ' + new Date(finCreation).toISOString());
-    ok('Étalonnage : la sonde voit un verrou partagé de 1,5 s tenu par une autre connexion', Math.max(0, ...attentesEtalon) >= 1.0,
-      JSON.stringify({ attentesEtalon: attentesEtalon.map((x) => x.toFixed(3)) }));
-    ok(`Ligne t_user du créateur jamais verrouillée plus de ${PLAFOND_VERROU_S} s pendant la création (sonde toutes les 50 ms)`,
-      attentes.length >= 5 && erreursSonde.length === 0 && attenteMax <= PLAFOND_VERROU_S, JSON.stringify({ sondes: attentes.length, attenteMax, erreursSonde: erreursSonde.slice(0, 3) }));
+    ok('Étalonnage : la sonde voit un verrou partagé de 1,5 s tenu par une autre connexion', codeEtalon === 0 && Math.max(0, ...attentesEtalon) >= 1.0,
+      JSON.stringify({ codeEtalon, attentesEtalon: attentesEtalon.map((x) => x.toFixed(3)) }));
+    ok(`Ligne t_user du créateur : attente maximale observée sous ${PLAFOND_VERROU_S} s pendant la création (sonde sans trou de plus de 0,2 s)`,
+      codeSonde === 0 && attentes.length >= 5 && ecartMax <= 0.2 && erreursSonde.length === 0 && attenteMax <= PLAFOND_VERROU_S,
+      JSON.stringify({ codeSonde, sondes: attentes.length, ecartMax, attenteMax, erreursSonde: erreursSonde.slice(0, 3) }));
     /* connexion « pendant la creation » : requete d'authentification envoyee apres le clic et avant la reponse de la
        creation (horodatages reseau) */
     const pendant = connexions.filter((c) => c.envoi !== null && c.envoi >= t0 && c.envoi < finCreation);
@@ -239,7 +249,7 @@ function signature(inv, produits) {
       connexions.length > 0 && connexions.every((c) => c.statut === 200 && c.versAppli && c.duree !== null && c.duree <= plafond && !/Lock wait/i.test(c.corps)), JSON.stringify({ dureeReference, connexions }));
 
     /* bilan */
-    const scenario = inventaireDuScenario(avantInv);
+    const scenario = inventaireDuScenario(avantInv, clic);
     const nouveaux = scenario.nouveaux;
     inv = scenario.inv;
     const totalApres = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)');
@@ -285,12 +295,15 @@ function signature(inv, produits) {
     /* nettoyages separes : l'echec de l'un n'empeche pas l'autre */
     let candidats = [];
     try {
-      if (!inv && avantInv) { const s2 = inventaireDuScenario(avantInv); inv = s2.inv; candidats = s2.nouveaux; }
+      /* apres une exception : seulement si le clic a eu lieu, et un seul inventaire de l'evaluation cree depuis */
+      if (!inv && avantInv && clic) { const s2 = inventaireDuScenario(avantInv, clic); inv = s2.inv; candidats = s2.nouveaux; }
       if (inv) { q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`); }
     } catch (e) { console.log('nettoyage de l\'inventaire : ' + e.message); }
     try { remettreFiches(); } catch (e) { console.log('remise des fiches : ' + e.message); }
     const reste = inv ? q(`SELECT (SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}') + (SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}')`) : '0';
-    const fiches = fichesDesactivees ? q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT <> 'enable'`) : '0';
+    /* remise verifiee positivement : les trois fiches existent et sont « enable » */
+    let fiches = '0';
+    try { fiches = fichesDesactivees ? String(A_ECARTER.length - Number(q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT = 'enable'`))) : '0'; } catch (e) { fiches = 'erreur : ' + e.message; }
     if (fiches === '0') { try { fs.unlinkSync(SAUVEGARDE_FICHES); } catch (e) { /* jamais ecrit */ } }
     ok('Nettoyage : inventaire de test retiré (aucun inventaire ambigu laissé de côté), fiches remises actives', reste === '0' && fiches === '0' && candidats.length <= 1,
       JSON.stringify({ reste, fiches, candidatsNonRetires: candidats.length > 1 ? candidats : [], sauvegarde: fiches === '0' ? null : SAUVEGARDE_FICHES }));

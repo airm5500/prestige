@@ -47,3 +47,27 @@ Chaque point a été reconfirmé dans le code avant d'agir. Seul un point prouv�
 | Signature comparée à celle de l'ancien code | — | identique |
 | Total | 15/18 | 19/19 |
 | Test d'identifiant (API des prévisions) | 6/6 | 6/6 (3/6 avant le correctif 4.4) |
+
+## Seconde relecture (`CONSIGNES_CODEX_2.md`, `codex-2.log`)
+
+Codex garde le correctif Java en l'état. Il valide le comptage, le dédoublonnage, la sonde en transaction explicite,
+l'étalonnage, les horodatages réseau et les dates de la signature.
+
+Ses réserves portent sur les tests. Elles ont été reconfirmées puis corrigées, sans changer le code de production :
+
+| Point | Avis | Correction |
+|---|---|---|
+| 3.1 Inventaire retiré après une exception | un inventaire d'un tiers, seul candidat, pouvait être retiré | recherche seulement si le clic a eu lieu, et parmi les inventaires créés depuis ce clic (`dt_CREATED`) |
+| 3.2 Remise des fiches | contrôle négatif (`<> 'enable'`) | contrôle positif : les trois fiches existent et sont « enable », sinon le fichier de sauvegarde est gardé |
+| 2.4 Sonde | attente « maximale observée », pas une borne absolue | libellé corrigé ; écart entre deux sondes au plus 0,2 s ; codes de sortie de la sonde et de l'étalonnage contrôlés |
+| 5.1 Test d'identifiant | nom fixe, nettoyage global | nom propre au lancement ; seul l'inventaire créé est retiré ; contrôle des lignes restantes |
+| 5.2 Libellé du bilan | « rien d'autre » trop large | libellé ramené aux compteurs |
+| 1.3 Journal | un produit reçu sous deux formes est signalé « sans fiche » | remarque, hors du parcours réel : aucune correction |
+| 4.2 Connexion pendant la seule lecture | limite admise | la sonde couvre le verrou |
+
+Résultats après corrections (nouveau code, domain11) :
+- test d'écran : 19/19 ;
+  - création en 1,4 s ;
+  - attente maximale observée 0,13 s, écart maximal entre sondes 0,064 s ;
+  - signature identique à l'ancien code ;
+- test d'identifiant : 6/6.

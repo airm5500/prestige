@@ -1,0 +1,2366 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a286e2-85cb-7162-8315-3eb8ea53f326
+--------
+user
+Lis docs/notices/codex-inventaire-create-1712/CONSIGNES_CODEX_2.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes et les fichiers qu’elles désignent, puis fournir la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-inventaire-create-1712/CONSIGNES_CODEX_2.md' -Raw -Encoding UTF8" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 414ms:
+# Seconde relecture Codex : corrections apr�s la premi�re contre-v�rification (18/12)
+
+Lecture seule : aucune modification, aucun commit, aucune �criture en base, aucun test lanc�, aucune commande asadmin.
+Ne pas ouvrir D:\CONF\LABOREX\CONF.
+
+Contexte :
+- premi�re consigne : `CONSIGNES_CODEX.md` ;
+- ton avis pr�c�dent : `codex.log` ;
+- reconfirmation point par point et r�sultats : `RETOUR_CODEX.md`.
+
+� relire : `git diff bacd65cd2..HEAD`.
+- `InventaireServiceImpl.create` : les lignes sont construites depuis `stocks.values()`, et non plus par
+  `stocks.get(produitId)` (ton point 4.4, prouv� par `test-inventaire-creation-identifiant-1712.js`).
+- `test-inventaire-creation-evaluation-1712.js` : tes points 6.1 et 6.3 � 6.6.
+
+V�rifier :
+1. Le service :
+   - le nombre retourn� est-il toujours �gal aux lignes ins�r�es ?
+   - l'ordre des lignes change-t-il quelque chose pour un appelant ?
+   - un produit re�u deux fois sous des formes que SQL confond (� X � et � X �) donne-t-il une seule ligne ?
+2. La sonde :
+   - la transaction explicite (`START TRANSACTION` ; `FOR UPDATE` ; `COMMIT`) mesure-t-elle bien l'attente ?
+   - l'�talonnage (verrou partag� de 1,5 s, lanc� de fa�on asynchrone) prouve-t-il que la sonde voit un verrou ?
+   - le calcul des fen�tres est-il juste (`UNIX_TIMESTAMP(NOW(6))` contre `Date.now()` du m�me poste) ?
+3. Le nettoyage :
+   - un inventaire qui n'est pas celui du sc�nario peut-il encore �tre retir� ?
+   - les fiches d�sactiv�es sont-elles remises dans tous les cas, sauf un arr�t brutal ?
+   - en cas d'arr�t brutal, le fichier de sauvegarde reste-t-il ?
+4. Les connexions : l'horodatage r�seau de `user/auth` ferme-t-il le faux succ�s signal� ?
+5. Le test d'identifiant :
+   - son nettoyage, son bilan ;
+   - �choue-t-il pour la bonne raison sur le code d'avant le correctif ?
+
+Pour chaque point, donner :
+- le constat ;
+- la gravit� ;
+- le fichier et la ligne ;
+- � confirm� � ou � suspect� �.
+
+R�ponse en fran�ais, concise.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ChildItem 'docs/notices/codex-inventaire-create-1712' | Select-Object Name,Length; git rev-parse --short HEAD; git diff --stat bacd65cd2..HEAD; Get-Content -LiteralPath 'docs/notices/codex-inventaire-create-1712/CONSIGNES_CODEX_2.md' -Raw -Encoding UTF8" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 511ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ChildIt ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+
+0ce9660b4
+ .../CONSIGNES_CODEX.md                             |   80 +
+ .../codex-inventaire-create-1712/RETOUR_CODEX.md   |   49 +
+ .../notices/codex-inventaire-create-1712/codex.log | 3847 ++++++++++++++++++++
+ .../rest/service/impl/InventaireServiceImpl.java   |   14 +-
+ .../test-inventaire-creation-evaluation-1712.js    |  134 +-
+ .../test-inventaire-creation-identifiant-1712.js   |   73 +
+ 6 files changed, 4147 insertions(+), 50 deletions(-)
+Name                 Length
+----                 ------
+codex-2.log            2907
+codex.log            255274
+CONSIGNES_CODEX.md     5336
+CONSIGNES_CODEX_2.md   2015
+RETOUR_CODEX.md        4985
+# Seconde relecture Codex : corrections apr�s la premi�re contre-v�rification (18/12)
+
+Lecture seule : aucune modification, aucun commit, aucune �criture en base, aucun test lanc�, aucune commande asadmin.
+Ne pas ouvrir D:\CONF\LABOREX\CONF.
+
+Contexte :
+- premi�re consigne : `CONSIGNES_CODEX.md` ;
+- ton avis pr�c�dent : `codex.log` ;
+- reconfirmation point par point et r�sultats : `RETOUR_CODEX.md`.
+
+� relire : `git diff bacd65cd2..HEAD`.
+- `InventaireServiceImpl.create` : les lignes sont construites depuis `stocks.values()`, et non plus par
+  `stocks.get(produitId)` (ton point 4.4, prouv� par `test-inventaire-creation-identifiant-1712.js`).
+- `test-inventaire-creation-evaluation-1712.js` : tes points 6.1 et 6.3 � 6.6.
+
+V�rifier :
+1. Le service :
+   - le nombre retourn� est-il toujours �gal aux lignes ins�r�es ?
+   - l'ordre des lignes change-t-il quelque chose pour un appelant ?
+   - un produit re�u deux fois sous des formes que SQL confond (� X � et � X �) donne-t-il une seule ligne ?
+2. La sonde :
+   - la transaction explicite (`START TRANSACTION` ; `FOR UPDATE` ; `COMMIT`) mesure-t-elle bien l'attente ?
+   - l'�talonnage (verrou partag� de 1,5 s, lanc� de fa�on asynchrone) prouve-t-il que la sonde voit un verrou ?
+   - le calcul des fen�tres est-il juste (`UNIX_TIMESTAMP(NOW(6))` contre `Date.now()` du m�me poste) ?
+3. Le nettoyage :
+   - un inventaire qui n'est pas celui du sc�nario peut-il encore �tre retir� ?
+   - les fiches d�sactiv�es sont-elles remises dans tous les cas, sauf un arr�t brutal ?
+   - en cas d'arr�t brutal, le fichier de sauvegarde reste-t-il ?
+4. Les connexions : l'horodatage r�seau de `user/auth` ferme-t-il le faux succ�s signal� ?
+5. Le test d'identifiant :
+   - son nettoyage, son bilan ;
+   - �choue-t-il pour la bonne raison sur le code d'avant le correctif ?
+
+Pour chaque point, donner :
+- le constat ;
+- la gravit� ;
+- le fichier et la ligne ;
+- � confirm� � ou � suspect� �.
+
+R�ponse en fran�ais, concise.
+
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff bacd65cd2..HEAD -- '*.java' '*.js'; git show HEAD:docs/notices/codex-inventaire-create-1712/RETOUR_CODEX.md; git show HEAD:docs/notices/codex-inventaire-create-1712/CONSIGNES_CODEX.md" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 132ms:
+diff --git a/src/main/java/rest/service/impl/InventaireServiceImpl.java b/src/main/java/rest/service/impl/InventaireServiceImpl.java
+index 793f56221..901e824d1 100644
+--- a/src/main/java/rest/service/impl/InventaireServiceImpl.java
++++ b/src/main/java/rest/service/impl/InventaireServiceImpl.java
+@@ -1528,14 +1528,12 @@ public class InventaireServiceImpl implements InventaireService {
+         }
+         em.persist(oTInventaire);
+         em.flush();
+-        List<Object[]> lignes = new ArrayList<>(ajoutes);
+-        for (String produitId : produitIds) {
+-            Object[] fiche = stocks.get(produitId);
+-            if (fiche != null) {
+-                lignes.add(fiche);
+-            }
+-        }
+-        insererLignes(oTInventaire, lignes);
++        /*
++         * lignes construites depuis les fiches retenues, et non en retrouvant chaque identifiant recu : la comparaison
++         * SQL (collation insensible a la casse et aux espaces finales) peut retenir une fiche que l'identifiant recu ne
++         * retrouverait pas a l'identique ; le nombre annonce doit rester celui des lignes creees
++         */
++        insererLignes(oTInventaire, new ArrayList<>(stocks.values()));
+         return ajoutes;
+     }
+ 
+diff --git a/src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js b/src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js
+index d3228474d..0993644fe 100644
+--- a/src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js
++++ b/src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js
+@@ -11,7 +11,8 @@
+  *
+  * Controles :
+  *  - delai : la creation repond sous PLAFOND_S (defaut 20 s) ; sur l'ancien code, plusieurs minutes ;
+- *  - verrou de la ligne t_user du createur : une sonde (SELECT ... FOR UPDATE, sans ecriture) toutes les 50 ms pendant
++ *  - verrou de la ligne t_user du createur : une sonde (transaction SELECT ... FOR UPDATE, sans ecriture, etalonnee par
++ *    un verrou partage de 1,5 s tenu expres) toutes les 50 ms pendant
+  *    la creation n'attend jamais plus de PLAFOND_VERROU_S (defaut 0,5 s) ;
+  *  - connexions du meme utilisateur lancees pendant la creation (une toutes les 400 ms) : reussies, au plus la duree
+  *    de deux connexions de reference (sans creation) + 1 s, et jamais plus de PLAFOND_CONNEXION_S (defaut 5 s) ;
+@@ -57,22 +58,34 @@ const A_ECARTER = lignesQ(`SELECT s.lg_FAMILLE_STOCK_ID, s.lg_FAMILLE_ID FROM t_
+   WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.lg_FAMILLE_ID IN (${PRODUITS_SQL})
+   AND (SELECT COUNT(*) FROM t_famille_stock t WHERE t.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID AND t.str_STATUT = 'enable') = 1
+   ORDER BY s.lg_FAMILLE_ID LIMIT 3`);
+-const SAUVEGARDE_FICHES = (ENV_E2E.TMP || require('os').tmpdir()) + '/zze2e-inventaire-evaluation-1712-fiches.txt';
++/* fiches desactivees : gardees dans un fichier propre a ce lancement jusqu'a leur remise verifiee (arret brutal : le
++   fichier reste et permet la remise a la main) */
++const SAUVEGARDE_FICHES = (ENV_E2E.TMP || require('os').tmpdir()) + `/zze2e-inventaire-evaluation-1712-fiches-${process.pid}-${Date.now()}.txt`;
++const FICHES_IN = () => `('${A_ECARTER.map((x) => x[0]).join("','")}')`;
++let fichesDesactivees = false;
+ function remettreFiches() {
+-  if (!A_ECARTER.length) { return; }
+-  q(`UPDATE t_famille_stock SET str_STATUT = 'enable' WHERE lg_FAMILLE_STOCK_ID IN ('${A_ECARTER.map((x) => x[0]).join("','")}') AND str_STATUT = 'disable'`);
+-  try { fs.unlinkSync(SAUVEGARDE_FICHES); } catch (e) { /* deja retire */ }
++  if (!fichesDesactivees) { return; }
++  q(`UPDATE t_famille_stock SET str_STATUT = 'enable' WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT = 'disable'`);
++}
++/* inventaire du scenario : nouveau par rapport a avant, cree par le compte du test, au nom de l'evaluation ; plusieurs
++   candidats : aucun n'est retire automatiquement */
++const NOM_EVALUATION = /^Inventaire évaluation des ventes du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/;
++function inventaireDuScenario(avant) {
++  const nouveaux = lignesQ(`SELECT lg_INVENTAIRE_ID, str_NAME FROM t_inventaire WHERE lg_USER_ID = '${USER}' ORDER BY lg_INVENTAIRE_ID`)
++    .filter((x) => !avant.includes(x[0]) && NOM_EVALUATION.test(x[1])).map((x) => x[0]);
++  return { nouveaux, inv: nouveaux.length === 1 ? nouveaux[0] : null };
+ }
+ 
+ const inventairesE2e = () => q(`SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE lg_USER_ID = '${USER}' ORDER BY lg_INVENTAIRE_ID`).split('\n').filter(Boolean);
+-const empreinteStocks = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, int_NUMBER_AVAILABLE, int_NUMBER, str_STATUT))), 0)) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND lg_FAMILLE_STOCK_ID NOT IN ('${A_ECARTER.map((x) => x[0]).join("','")}')`);
++const empreinteStocks = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, int_NUMBER_AVAILABLE, int_NUMBER, str_STATUT))), 0)) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND lg_FAMILLE_STOCK_ID NOT IN ${FICHES_IN()}`);
+ const COLS_LIGNE = q("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_inventaire_famille' AND COLUMN_NAME NOT IN ('lg_INVENTAIRE_FAMILLE_ID', 'lg_INVENTAIRE_ID')").split(',');
+ 
+-/* signature sans identifiants : en-tete (dates rapportees a dt_CREATED), lignes triees par produit (dates des lignes
+-   comparees a celle de l'en-tete), produits ecartes */
++/* signature sans identifiants : en-tete (dates rapportees a dt_CREATED), lignes triees par produit, produits ecartes ;
++   chaque date vaut « NULL », « = » (egale a dt_CREATED de l'en-tete) ou « autre » */
++const DATE_SIG = (c, ref) => `CASE WHEN ${c} IS NULL THEN 'NULL' WHEN ${c} = ${ref} THEN '=' ELSE 'autre' END`;
+ function signature(inv, produits) {
+-  const [entete] = lignesQ(`SELECT str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, lg_USER_ID, lg_EMPLACEMENT_ID, dt_UPDATED <=> dt_CREATED FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`);
+-  const expr = COLS_LIGNE.map((c) => (/^dt_/.test(c) ? `IFNULL(${c} <=> (SELECT dt_CREATED FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'), 'NULL')` : `IFNULL(${c}, 'NULL')`));
++  const [entete] = lignesQ(`SELECT str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, lg_USER_ID, lg_EMPLACEMENT_ID, ${DATE_SIG('dt_UPDATED', 'dt_CREATED')}, IF(dt_CREATED IS NULL, 'NULL', 'date') FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`);
++  const expr = COLS_LIGNE.map((c) => (/^dt_/.test(c) ? DATE_SIG(c, `(SELECT dt_CREATED FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}')`) : `IFNULL(${c}, 'NULL')`));
+   const lignes = q(`SELECT CONCAT_WS('|', ${expr.join(', ')}) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}' ORDER BY lg_FAMILLE_ID`).split('\n').filter(Boolean);
+   const presents = new Set(q(`SELECT lg_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'`).split('\n').filter(Boolean));
+   const ecartes = produits.filter((f) => !presents.has(f)).sort();
+@@ -82,18 +95,26 @@ function signature(inv, produits) {
+ (async () => {
+   let b;
+   let inv = null;
++  let avantInv = null;
+   const err = [], dialogues = [];
+   try {
+-    ok('Jeu d\'essai : compte de test et trois produits vendus à écarter', USER && EMPL && A_ECARTER.length === 3, JSON.stringify({ USER, EMPL, n: A_ECARTER.length }));
++    /* produits ayant plusieurs fiches actives a l'emplacement : la fiche retenue serait indeterminee (ancien et nouveau
++       code prennent « la premiere lue ») ; le jeu d'essai n'en veut aucune */
++    const multiples = Number(q(`SELECT COUNT(*) FROM (SELECT lg_FAMILLE_ID FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND str_STATUT = 'enable' GROUP BY lg_FAMILLE_ID HAVING COUNT(*) > 1) x`));
++    const pret = USER && EMPL && A_ECARTER.length === 3 && multiples === 0;
++    ok('Jeu d\'essai : compte de test, trois produits vendus à écarter, aucune fiche active en double', pret, JSON.stringify({ USER, EMPL, n: A_ECARTER.length, multiples }));
++    if (!pret) { throw new Error('jeu d\'essai incomplet : scénario arrêté avant toute écriture'); }
+     fs.writeFileSync(SAUVEGARDE_FICHES, A_ECARTER.map((x) => x[0]).join('\n'));
+-    q(`UPDATE t_famille_stock SET str_STATUT = 'disable' WHERE lg_FAMILLE_STOCK_ID IN ('${A_ECARTER.map((x) => x[0]).join("','")}')`);
++    console.log('Fiches désactivées le temps du test (à remettre « enable » si le test est interrompu) : ' + SAUVEGARDE_FICHES);
++    fichesDesactivees = true;
++    q(`UPDATE t_famille_stock SET str_STATUT = 'disable' WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()}`);
+ 
+     const produits = q(PRODUITS_SQL).split('\n').filter(Boolean);
+     /* attendu : une ligne par produit vendu ayant une fiche active a l'emplacement, quantite de la fiche */
+     const attendu = new Map(lignesQ(`SELECT s.lg_FAMILLE_ID, s.lg_FAMILLE_STOCK_ID, s.int_NUMBER_AVAILABLE FROM t_famille_stock s
+       WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.lg_FAMILLE_ID IN (${PRODUITS_SQL})`).map((x) => [x[0], x]));
+     ok('Plusieurs milliers de produits vendus sur la période', produits.length >= 2000, produits.length);
+-    const avantInv = inventairesE2e();
++    avantInv = inventairesE2e();
+     const stocksAvant = empreinteStocks();
+     const totalAvant = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)');
+ 
+@@ -115,17 +136,18 @@ function signature(inv, produits) {
+       await p2.fill('#str_login', LOGIN); await p2.fill('#str_password', 'e2etest');
+       return { c2, p2 };
+     };
+-    const seConnecter = async ({ c2, p2 }, enCreation) => {
+-      const auth = p2.waitForResponse((r) => /api\/v1\/user\/auth$/.test(r.url().split('?')[0]), { timeout: 120000 });
+-      const debut = Date.now();
+-      const enCours = enCreation ? enCreation() : null;
++    /* duree d'une connexion : de l'envoi de la requete api/v1/user/auth (horodatage reseau) a sa reponse */
++    const seConnecter = async ({ c2, p2 }) => {
++      let envoi = null;
++      p2.on('request', (x) => { if (envoi === null && /api\/v1\/user\/auth$/.test(x.url().split('?')[0])) { envoi = Date.now(); } });
++      const auth = p2.waitForResponse((x) => /api\/v1\/user\/auth$/.test(x.url().split('?')[0]), { timeout: 120000 });
+       await p2.click('#login');
+       let statut = null, corps = '';
+-      try { const r = await auth; statut = r.status(); corps = await r.text().catch(() => ''); } catch (e) { corps = e.message; }
+-      const fin = Date.now();
++      try { const x = await auth; statut = x.status(); corps = await x.text().catch(() => ''); } catch (e) { corps = e.message; }
++      const reponseAuth = Date.now();
+       const versAppli = await p2.waitForURL('**/general/**', { timeout: 30000 }).then(() => true, () => false);
+       await c2.close();
+-      return { enCours, finieAvantCreation: enCreation ? enCreation() : null, duree: (fin - debut) / 1000, statut, versAppli, corps: corps.slice(0, 120) };
++      return { envoi, reponse: reponseAuth, duree: envoi ? (reponseAuth - envoi) / 1000 : null, statut, versAppli, corps: corps.slice(0, 120) };
+     };
+     /* reference : deux connexions sans creation en cours */
+     const reference = [];
+@@ -135,8 +157,10 @@ function signature(inv, produits) {
+     const pretes = [];
+     for (let i = 0; i < 8; i++) { pretes.push(await preparer()); }
+ 
+-    /* sonde du verrou de la ligne t_user du createur, pendant toute la creation : SELECT ... FOR UPDATE (aucune
+-       ecriture, validee aussitot) toutes les 50 ms ; une attente de plus de 2 s finit en « Lock wait timeout » */
++    /* sonde du verrou de la ligne t_user du createur, pendant toute la creation : toutes les 50 ms, une transaction
++       explicite START TRANSACTION ; SELECT ... FOR UPDATE ; COMMIT (aucune ecriture) ; une attente de plus de 2 s finit
++       en « Lock wait timeout ». Etalonnage d'abord : un verrou partage (comme celui de la cle etrangere) tenu 1,5 s par
++       une autre connexion doit etre vu par la sonde. */
+     const sonde = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '--raw', '--force'], { stdio: ['pipe', 'pipe', 'pipe'] });
+     let sortieSonde = '';
+     sonde.stdout.on('data', (x) => { sortieSonde += x; });
+@@ -145,7 +169,7 @@ function signature(inv, produits) {
+     let sondeActive = true;
+     const nourrirSonde = async () => {
+       while (sondeActive) {
+-        sonde.stdin.write(`SELECT 'a', NOW(6); SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' FOR UPDATE; SELECT 'b', NOW(6); DO SLEEP(0.05);\n`);
++        sonde.stdin.write(`START TRANSACTION; SELECT 'a', UNIX_TIMESTAMP(NOW(6)); SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' FOR UPDATE; SELECT 'b', UNIX_TIMESTAMP(NOW(6)); COMMIT; DO SLEEP(0.05);\n`);
+         await new Promise((f) => setTimeout(f, 50));
+       }
+       sonde.stdin.end();
+@@ -153,12 +177,19 @@ function signature(inv, produits) {
+     const sondeFinie = new Promise((f) => sonde.on('close', f));
+     nourrirSonde();
+     await p.waitForTimeout(500);
++    const etalon0 = Date.now();
++    await new Promise((fin) => {
++      const verrou = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN']);
++      verrou.on('close', fin);
++      verrou.stdin.end(`START TRANSACTION; SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' LOCK IN SHARE MODE; DO SLEEP(1.5); COMMIT;\n`);
++    });
++    const etalon1 = Date.now();
++    await p.waitForTimeout(500);
+ 
+     /* clic sur « Créer inventaire » ; la reponse est attendue jusqu'a ATTENTE_MAX_S */
+     const reponse = p.waitForResponse((r) => /evaluation-vente\/create-inventaire/.test(r.url()), { timeout: ATTENTE_MAX_S * 1000 });
+     let finCreation = null;
+     reponse.then(() => { finCreation = Date.now(); }, () => {});
+-    const enCreation = () => finCreation === null;
+     const t0 = Date.now();
+     await V.cliquer(p, 'evaluationventemoyenne button[text="Créer inventaire"]');
+ 
+@@ -166,7 +197,7 @@ function signature(inv, produits) {
+     const lancees = [];
+     await p.waitForTimeout(200);
+     while (finCreation === null && pretes.length) {
+-      lancees.push(seConnecter(pretes.shift(), enCreation));
++      lancees.push(seConnecter(pretes.shift()));
+       await p.waitForTimeout(400);
+     }
+     const connexions = await Promise.all(lancees);
+@@ -176,32 +207,41 @@ function signature(inv, produits) {
+     await p.waitForTimeout(500);
+     sondeActive = false;
+     await sondeFinie;
+-    /* attente de chaque sonde (de « a » a « b ») ; une sonde en echec (Lock wait timeout) compte 2 s et plus */
++    /* attente de chaque sonde (de « a » a « b », secondes depuis 1970) ; une sonde en echec (Lock wait timeout)
++       compte 2 s et plus ; toute erreur de la sonde est relevee */
+     const marques = sortieSonde.replace(/\r/g, '').split('\n').map((l) => l.split('\t'));
+-    const attentes = [];
++    const sondes = [];
+     let debutSonde = null;
+     for (const m of marques) {
+-      if (m[0] === 'a') { debutSonde = Date.parse(m[1].replace(' ', 'T') + 'Z'); }
+-      if (m[0] === 'b' && debutSonde !== null) { attentes.push((Date.parse(m[1].replace(' ', 'T') + 'Z') - debutSonde) / 1000); debutSonde = null; }
++      if (m[0] === 'a') { debutSonde = Number(m[1]) * 1000; }
++      if (m[0] === 'b' && debutSonde !== null) { sondes.push({ debut: debutSonde, fin: Number(m[1]) * 1000 }); debutSonde = null; }
+     }
+-    const echecsSonde = marques.filter((m) => m[0] === 'ERREUR' && /Lock wait/i.test(m[1] || '')).length;
++    const erreursSonde = marques.filter((m) => m[0] === 'ERREUR').map((m) => (m[1] || '').trim().slice(0, 100));
++    const dans = (a, z) => sondes.filter((x) => x.fin >= a && x.debut <= z).map((x) => (x.fin - x.debut) / 1000);
++    const attentesEtalon = dans(etalon0, etalon1);
++    const attentes = dans(t0, finCreation);
+     const attenteMax = Math.max(0, ...attentes);
+     const dureeCreation = (finCreation - t0) / 1000;
+     const corps = await r.json().catch(() => ({}));
+     const message = await V.attendreMessage(p, 'Nombre de produits en compte', 30000);
+     ok(`Délai de création sous ${PLAFOND_S} s (${produits.length} produits)`, dureeCreation <= PLAFOND_S, dureeCreation.toFixed(1) + ' s, de ' + new Date(t0).toISOString() + ' a ' + new Date(finCreation).toISOString());
++    ok('Étalonnage : la sonde voit un verrou partagé de 1,5 s tenu par une autre connexion', Math.max(0, ...attentesEtalon) >= 1.0,
++      JSON.stringify({ attentesEtalon: attentesEtalon.map((x) => x.toFixed(3)) }));
+     ok(`Ligne t_user du créateur jamais verrouillée plus de ${PLAFOND_VERROU_S} s pendant la création (sonde toutes les 50 ms)`,
+-      attentes.length >= 10 && echecsSonde === 0 && attenteMax <= PLAFOND_VERROU_S, JSON.stringify({ sondes: attentes.length, attenteMax, echecsSonde }));
+-    const pendant = connexions.filter((c) => c.enCours);
+-    ok('Au moins une connexion du même utilisateur lancée pendant la création', pendant.length > 0, JSON.stringify({ dureeCreation, connexions }));
++      attentes.length >= 5 && erreursSonde.length === 0 && attenteMax <= PLAFOND_VERROU_S, JSON.stringify({ sondes: attentes.length, attenteMax, erreursSonde: erreursSonde.slice(0, 3) }));
++    /* connexion « pendant la creation » : requete d'authentification envoyee apres le clic et avant la reponse de la
++       creation (horodatages reseau) */
++    const pendant = connexions.filter((c) => c.envoi !== null && c.envoi >= t0 && c.envoi < finCreation);
++    ok('Au moins une connexion du même utilisateur envoyée pendant la création', pendant.length > 0,
++      JSON.stringify({ dureeCreation, connexions: connexions.map((c) => ({ envoi: c.envoi - t0, reponse: c.reponse - t0, duree: c.duree })) }));
+     const plafond = Math.min(PLAFOND_CONNEXION_S, dureeReference + 1);
+     ok(`Connexions pendant la création réussies, sans attente de verrou (au plus la référence + 1 s : ${plafond.toFixed(1)} s)`,
+-      connexions.length > 0 && connexions.every((c) => c.statut === 200 && c.versAppli && c.duree <= plafond && !/Lock wait/i.test(c.corps)), JSON.stringify({ dureeReference, connexions }));
++      connexions.length > 0 && connexions.every((c) => c.statut === 200 && c.versAppli && c.duree !== null && c.duree <= plafond && !/Lock wait/i.test(c.corps)), JSON.stringify({ dureeReference, connexions }));
+ 
+     /* bilan */
+-    const apresInv = inventairesE2e();
+-    const nouveaux = apresInv.filter((x) => !avantInv.includes(x));
+-    inv = nouveaux[0] || null;
++    const scenario = inventaireDuScenario(avantInv);
++    const nouveaux = scenario.nouveaux;
++    inv = scenario.inv;
+     const totalApres = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)');
+     ok('Bilan : un seul inventaire créé par le test', nouveaux.length === 1, JSON.stringify(nouveaux));
+     if (inv) {
+@@ -221,9 +261,14 @@ function signature(inv, produits) {
+         JSON.stringify({ ecartes: sig.ecartes.length, attendus: ecartesAttendus.length }));
+       const nom = sig.entete[0];
+       ok('En-tête : nom et description de l\'évaluation, type emplacement, actif, créateur et emplacement du compte, dates égales',
+-        /^Inventaire évaluation des ventes du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/.test(nom) && sig.entete[1] === nom && sig.entete[2] === 'emplacement' && sig.entete[3] === 'enable' && sig.entete[4] === USER && sig.entete[5] === EMPL && sig.entete[6] === '1',
++        NOM_EVALUATION.test(nom) && sig.entete[1] === nom && sig.entete[2] === 'emplacement' && sig.entete[3] === 'enable' && sig.entete[4] === USER && sig.entete[5] === EMPL && sig.entete[6] === '=' && sig.entete[7] === 'date',
+         JSON.stringify(sig.entete));
+       ok('Bilan : stock des fiches de l\'emplacement inchangé', empreinteStocks() === stocksAvant);
++      /* colonnes des lignes : dt_CREATED egale a l'en-tete, dt_UPDATED et les colonnes de mise a jour rapide vides */
++      const iDate = (c) => COLS_LIGNE.indexOf(c);
++      const datesFausses = sig.lignes.map((l) => l.split('|')).filter((l) => l[iDate('dt_CREATED')] !== '=' || l[iDate('dt_UPDATED')] !== 'NULL' || l[iDate('dt_MAJ')] !== 'NULL'
++        || ['str_COMMENTAIRE', 'int_MAJ_QTE', 'int_MAJ_RAYON_VU', 'int_MAJ_RESERVE_VU', 'int_RESERVE_COMPTEE', 'int_ECART_RESERVE', 'lg_USER_MAJ'].some((c) => iDate(c) >= 0 && l[iDate(c)] !== 'NULL'));
++      ok('Lignes : date de création de l\'en-tête, dates de mise à jour et colonnes de saisie vides', datesFausses.length === 0, JSON.stringify(datesFausses.slice(0, 3)));
+       if (process.env.SIGNATURE_SORTIE) { fs.writeFileSync(process.env.SIGNATURE_SORTIE, JSON.stringify(sig, null, 1)); }
+       if (process.env.SIGNATURE_REFERENCE) {
+         const ref = JSON.parse(fs.readFileSync(process.env.SIGNATURE_REFERENCE, 'utf8'));
+@@ -237,13 +282,18 @@ function signature(inv, produits) {
+     ok('Exécution sans exception', false, e.stack || e.message);
+   } finally {
+     if (b) { await b.close().catch(() => {}); }
++    /* nettoyages separes : l'echec de l'un n'empeche pas l'autre */
++    let candidats = [];
+     try {
++      if (!inv && avantInv) { const s2 = inventaireDuScenario(avantInv); inv = s2.inv; candidats = s2.nouveaux; }
+       if (inv) { q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`); }
+-      remettreFiches();
+-    } catch (e) { console.log('nettoyage : ' + e.message); }
++    } catch (e) { console.log('nettoyage de l\'inventaire : ' + e.message); }
++    try { remettreFiches(); } catch (e) { console.log('remise des fiches : ' + e.message); }
+     const reste = inv ? q(`SELECT (SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}') + (SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}')`) : '0';
+-    const fiches = A_ECARTER.length ? q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID IN ('${A_ECARTER.map((x) => x[0]).join("','")}') AND str_STATUT <> 'enable'`) : '0';
+-    ok('Nettoyage : inventaire de test retiré, fiches remises actives', reste === '0' && fiches === '0', JSON.stringify({ reste, fiches }));
++    const fiches = fichesDesactivees ? q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT <> 'enable'`) : '0';
++    if (fiches === '0') { try { fs.unlinkSync(SAUVEGARDE_FICHES); } catch (e) { /* jamais ecrit */ } }
++    ok('Nettoyage : inventaire de test retiré (aucun inventaire ambigu laissé de côté), fiches remises actives', reste === '0' && fiches === '0' && candidats.length <= 1,
++      JSON.stringify({ reste, fiches, candidatsNonRetires: candidats.length > 1 ? candidats : [], sauvegarde: fiches === '0' ? null : SAUVEGARDE_FICHES }));
+     const echecs = res.filter((x) => !x.c).length;
+     console.log(`\n${res.length - echecs}/${res.length} controles reussis`);
+     process.exit(echecs ? 1 : 0);
+diff --git a/src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js b/src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js
+new file mode 100644
+index 000000000..1ae293055
+--- /dev/null
++++ b/src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js
+@@ -0,0 +1,73 @@
++/* CREATION D'INVENTAIRE : NOMBRE ANNONCE = LIGNES CREEES, MEME POUR UN IDENTIFIANT ENVOYE TEL QUEL PAR LE CLIENT.
++ *
++ * Contre-verification du 18/12 (creation d'inventaire acceleree, InventaireServiceImpl.create) : les fiches de stock
++ * sont lues par lots puis retrouvees par identifiant dans une table Java. La comparaison SQL (collation utf8_general_ci,
++ * espaces finales ignorees, casse ignoree) peut retrouver une fiche que la table Java, exacte, ne retrouve pas :
++ * l'inventaire etait alors annonce avec une ligne, et cree vide.
++ *
++ * Parcours : connexion par l'ecran, puis appel de l'API des previsions (api/v1/analyse-commande/previsions/inventaire,
++ * produits coches envoyes par le client) avec l'identifiant d'un produit suivi d'une espace. Aucun ecran ne fabrique un
++ * tel identifiant : le test passe donc par l'API, avec la session de l'ecran.
++ * Controles : nombre annonce = nombre de lignes en base ; la ligne porte le produit, sa fiche et son stock ; pas
++ * d'en-tete sans ligne. Nettoyage : inventaire au nom ZZE2E cree par le test.
++ */
++const { chromium } = require('playwright-core');
++const ENV_E2E = require('../outils/poste');
++const V = require('../outils/vues');
++const { execFileSync } = require('child_process');
++const res = [];
++function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
++const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
++const lignesQ = (s) => q(s).split('\n').filter(Boolean).map((x) => x.split('\t'));
++const NOM = 'ZZE2E identifiant 1712';
++const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
++const EMPL = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '${USER}'`);
++const inventaires = () => lignesQ(`SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME = '${NOM}' AND lg_USER_ID = '${USER}'`).map((x) => x[0]);
++function nettoyer() {
++  for (const id of inventaires()) {
++    q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${id}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${id}'`);
++  }
++}
++
++(async () => {
++  let b;
++  try {
++    nettoyer();
++    /* produit actif avec une seule fiche active a l'emplacement, stock superieur a 1 */
++    const [produit] = lignesQ(`SELECT s.lg_FAMILLE_ID, s.lg_FAMILLE_STOCK_ID, s.int_NUMBER_AVAILABLE FROM t_famille_stock s
++      JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND f.str_STATUT = 'enable'
++      WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 1
++      AND (SELECT COUNT(*) FROM t_famille_stock t WHERE t.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID AND t.str_STATUT = 'enable') = 1
++      ORDER BY s.lg_FAMILLE_ID LIMIT 1`);
++    ok('Jeu d\'essai : un produit à une seule fiche active', !!produit, JSON.stringify(produit));
++    if (!produit) { throw new Error('jeu d\'essai introuvable'); }
++    const totalAvant = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)').split('\t').map(Number);
++
++    b = await ENV_E2E.lancer(chromium);
++    const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
++    await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
++    const reponse = await p.evaluate(async ([id, nom]) => {
++      const r = await fetch('../api/v1/analyse-commande/previsions/inventaire', { method: 'POST', credentials: 'same-origin',
++        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id + ' '], nom }) });
++      return { statut: r.status, corps: await r.text() };
++    }, [produit[0], NOM]);
++    const json = (() => { try { return JSON.parse(reponse.corps); } catch (e) { return {}; } })();
++    const crees = inventaires();
++    const lignes = crees.length ? lignesQ(`SELECT lg_FAMILLE_ID, lg_FAMILLE_STOCK_ID, int_NUMBER, int_NUMBER_INIT FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN ('${crees.join("','")}')`) : [];
++    const totalApres = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)').split('\t').map(Number);
++    ok('Réponse : inventaire annoncé avec une ligne', reponse.statut === 200 && json.count === 1, reponse.corps.slice(0, 200));
++    ok('Nombre annoncé = lignes créées en base, aucun en-tête vide', crees.length === 1 && lignes.length === json.count, JSON.stringify({ count: json.count, inventaires: crees.length, lignes: lignes.length }));
++    ok('La ligne porte le produit, sa fiche et son stock', lignes.length === 1 && lignes[0][0] === produit[0] && lignes[0][1] === produit[1] && lignes[0][2] === produit[2] && lignes[0][3] === produit[2], JSON.stringify(lignes));
++    ok('Bilan : un inventaire et une ligne de plus, rien d\'autre', totalApres[0] - totalAvant[0] === crees.length && totalApres[1] - totalAvant[1] === lignes.length && crees.length === 1 && lignes.length === 1,
++      JSON.stringify({ totalAvant, totalApres }));
++  } catch (e) {
++    ok('Exécution sans exception', false, e.stack || e.message);
++  } finally {
++    if (b) { await b.close().catch(() => {}); }
++    try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
++    ok('Nettoyage : inventaire ZZE2E retiré', inventaires().length === 0);
++    const echecs = res.filter((x) => !x.c).length;
++    console.log(`\n${res.length - echecs}/${res.length} controles reussis`);
++    process.exit(echecs ? 1 : 0);
++  }
++})();
+# Retour de la contre-vérification Codex : création d'inventaire depuis « Évaluation des ventes » (18/12)
+
+Avis complet de Codex : `codex.log` (lecture seule, aucun test lancé).
+
+Conclusion de Codex : avis favorable sur l'optimisation. Elle supprime le traitement quadratique et reporte l'écriture
+de l'en-tête après la lecture des stocks. Les réserves portent sur un cas limite du service et sur la solidité du test.
+
+Chaque point a été reconfirmé dans le code avant d'agir. Seul un point prouvé par un test qui échoue est corrigé.
+
+## Service (`InventaireServiceImpl.create`)
+
+| Point | Avis de Codex | Reconfirmation | Test et correction |
+|---|---|---|---|
+| 1.1 Colonnes | équivalentes | confirmé : mêmes colonnes, NULL explicites, colonnes de mise à jour non insérables | signature identique (toutes colonnes) entre ancien et nouveau code |
+| 1.2 Date | même liaison ; `new Date()` désormais après la lecture | confirmé : écart de l'ordre de la seconde, sans effet métier | aucune correction |
+| 1.3 Stock NULL | suspecté | aucune fiche active à stock NULL dans capitale, laborex_v1_db et providence (colonne à défaut 0) | non reproductible : aucune correction |
+| 1.4 Paramètre répété | valide | confirmé (Hibernate 5.4.3) | lignes `int_NUMBER` = `int_NUMBER_INIT` vérifiées sur 6 858 lignes |
+| 2.1 Auto-flush | conservé en mode AUTO | confirmé : réglage de flush laissé par défaut sur la lecture | — |
+| 2.2 Appelants | 33 appels, seul le nombre retourné est utilisé | confirmé | — |
+| 3 Cache | invalidation ciblée, pas de cache activé | confirmé | — |
+| 4.1 Tailles | dans les limites | 7 lectures (dont une partielle) et 14 insertions (dont une partielle) dans le test | — |
+| 4.3 Plusieurs fiches actives | règle « première lue » préexistante | aucune fiche active en double dans les trois bases | le test exige désormais zéro doublon dans son jeu d'essai |
+| **4.4 Identifiant reçu / table Java** | à corriger | **confirmé** : avec un identifiant suivi d'une espace, SQL retient la fiche, la table Java non ; l'inventaire était annoncé avec 1 ligne et créé vide | `test-inventaire-creation-identifiant-1712.js` (API des prévisions) : ancien code 6/6, nouveau code avant correction **3/6** (1 ligne annoncée, inventaire vide), après correction **6/6**. Correction : lignes construites depuis les fiches retenues |
+| 5.1 Verrous, évaluation | aucune écriture anticipée | confirmé ; mesuré par la sonde | — |
+| 5.2 Suggestions de réserve | deux inventaires dans une même transaction | préexistant, hors périmètre ; chaque création est maintenant courte | suite possible |
+
+## Test d'écran (`test-inventaire-creation-evaluation-1712.js`)
+
+| Point | Avis de Codex | Reconfirmation | Correction |
+|---|---|---|---|
+| 6.1 Sonde | `FOR UPDATE` en autocommit : preuve insuffisante | admis : la sonde n'était ni étalonnée, ni bornée à la fenêtre de création | sonde en transaction explicite ; étalonnage par un verrou partagé de 1,5 s tenu exprès, qui doit être vu ; mesures bornées à la fenêtre de création ; toute erreur relevée |
+| 6.2 Échec sur l'ancien code | à rejouer | — | rejoué avec la version finale (ci-dessous) |
+| 6.3 Restauration des fiches | fragile | confirmé | arrêt avant toute écriture si le jeu d'essai est incomplet ; nettoyages séparés ; fichier de sauvegarde propre au lancement, gardé jusqu'à la remise vérifiée |
+| 6.4 Suppression d'un inventaire étranger | risque | confirmé | inventaire retenu seulement s'il est unique, nouveau, du compte du test et au nom de l'évaluation ; sinon rien n'est retiré et les identifiants sont signalés ; recherche refaite dans le nettoyage après une exception |
+| 6.5 Chevauchement des connexions | relevé avant le clic | confirmé | horodatages réseau de la requête `user/auth` (envoi, réponse) comparés au clic et à la réponse de la création |
+| 6.6 Dates de la signature | NULL et date différente confondus | confirmé | chaque date vaut « NULL », « = » ou « autre » ; contrôle direct des dates et colonnes de saisie des lignes |
+
+## Résultats finaux (domain11, base capitale, 6 861 produits vendus, version finale des deux tests)
+
+| Contrôle | Ancien code | Nouveau code |
+|---|---|---|
+| Durée de la création | 414 s (FAIL) | 1,7 s |
+| Étalonnage de la sonde (verrou de 1,5 s tenu exprès) | vu : 1,498 s | vu : 1,469 s |
+| Verrou de la ligne `t_user` pendant la création | « Lock wait timeout » à 2 s, en continu (FAIL) | 0,22 s au plus (25 sondes) |
+| Connexions du même utilisateur envoyées pendant la création | 50 s puis refus (FAIL) | 0,07 s, réussies |
+| Bilan : un inventaire, 6 858 lignes, 3 produits écartés, stock inchangé, dates et colonnes de saisie | PASS | PASS |
+| Signature comparée à celle de l'ancien code | — | identique |
+| Total | 15/18 | 19/19 |
+| Test d'identifiant (API des prévisions) | 6/6 | 6/6 (3/6 avant le correctif 4.4) |
+# Contre-vérification Codex : création d'inventaire depuis « Évaluation des ventes » (17/12)
+
+Lecture seule : aucune modification de fichier, aucun commit, aucune écriture en base, aucune commande asadmin, aucun
+test lancé. Ne pas ouvrir D:\CONF\LABOREX\CONF.
+
+## Constat (production, 17/12)
+- Bouton « Créer inventaire » de l'écran Évaluation des ventes (`api/v1/evaluation-vente/create-inventaire`) :
+  5 min 38 s.
+- Pile du relevé de blocage : `InventaireServiceImpl.create` -> `findByProduitId` -> auto-flush Hibernate
+  (`IdentityMap.entryArray`) à chaque produit. Le coût est quadratique.
+- Pendant toute la transaction, l'insertion de `t_inventaire` (clé étrangère vers `t_user`) gardait la ligne
+  `t_user` du créateur verrouillée. Ses 4 tentatives de connexion ont attendu 50 s puis échoué (`Lock wait timeout`,
+  update `t_user` dans `UserServiceImpl.ouvrir`).
+
+## Changement (diff `fusion-1712..HEAD`, `InventaireServiceImpl.create(Set, String, String)`)
+- Les fiches de stock actives à l'emplacement sont lues avant toute écriture.
+  - Lecture par lots de 1000 identifiants (JPQL, projection scalaire : produit, fiche, stock disponible).
+  - Aucune entité n'est chargée.
+  - Même règle qu'avant : une fiche par produit, la première lue.
+- Aucun produit retenu : rien n'est créé, retour 0. Avant : persist puis remove.
+- Sinon :
+  - `persist` de l'en-tête puis `flush` ;
+  - lignes insérées par `INSERT` natif à plusieurs lignes, par lots de 500 ;
+  - mêmes colonnes et valeurs que `saveInventaireFamille` : `dt_UPDATED` et `str_COMMENTAIRE` à NULL,
+    `str_UPDATED_ID` vide, `bool_INVENTAIRE` vrai, `int_NUMBER` = `int_NUMBER_INIT` = stock disponible,
+    `dt_CREATED` = celle de l'en-tête ;
+  - `addSynchronizedEntityClass(TInventaireFamille.class)`.
+- Nouveau test d'écran `src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js`.
+
+## Résultats (domain11, base capitale, 6 861 produits vendus, 3 fiches désactivées le temps du test)
+| Mesure | Ancien code | Nouveau code |
+|---|---|---|
+| Durée de la création | 439 s | 1,2 à 6,2 s selon les passages, 1,7 s au dernier |
+| Connexions du même utilisateur pendant la création | 3 attentes de 50 s, puis refus | réussies |
+| Verrou de la ligne `t_user` (sonde `FOR UPDATE` toutes les 50 ms) | — | 0,256 s au plus |
+| Résultat du test final | (rejeu en cours) | 17/17 |
+
+- Une première version (entités chargées, une insertion par ligne) laissait encore les connexions attendre 3 s :
+  le flush de fin passait en revue les milliers d'entités chargées.
+- Signature sans identifiants (en-tête, lignes triées toutes colonnes, produits écartés) : identique entre l'ancien et
+  le nouveau code (6 858 lignes, 3 écartés).
+
+## Points à vérifier
+1. **Équivalence des lignes** :
+   - colonnes insérées par Hibernate pour `TInventaireFamille` (entité `dal/TInventaireFamille.java`) contre l'`INSERT`
+     natif : manque-t-il une colonne, une valeur par défaut de la base qui différerait (voir `SHOW CREATE TABLE` dans
+     le test ou les migrations Flyway) ?
+   - arrondi de `dt_CREATED` (paramètre TIMESTAMP contre `@Temporal`) ;
+   - `int_NUMBER_AVAILABLE` NULL ;
+   - paramètre ordinal `?p+1` répété deux fois dans la même ligne : accepté par Hibernate 5.4 ?
+2. **Sémantique** :
+   - avant, chaque recherche faisait un auto-flush. Un appelant qui modifie une fiche de stock dans la même
+     transaction avant `create` voit-il encore sa modification ? La projection JPQL fait-elle toujours l'auto-flush ?
+   - liste des appelants de `create(Set...)` : `EvaluationVenteServiceImpl` et une dizaine de ressources (grep
+     `inventaireService.create`).
+3. **Cache de second niveau** :
+   - `executeUpdate` natif avec `addSynchronizedEntityClass` : quelles régions sont invalidées ?
+   - une lecture ultérieure de `TInventaireFamille` dans la même transaction ou par cache pourrait-elle manquer les
+     lignes ? Aucune entité ligne n'est plus dans le contexte de persistance : un appelant s'en servait-il ?
+4. **Limites** :
+   - taille des requêtes : 1000 identifiants dans `IN`, 500 lignes × 3 paramètres + 2 ; `max_allowed_packet` ;
+   - Set vide, identifiant NULL, produit en double, plusieurs fiches actives pour un produit (la première lue).
+5. **Verrous** : l'en-tête est maintenant inséré juste avant les lignes. Reste-t-il une autre écriture tôt dans la
+   transaction (appelant) qui tiendrait `t_user` ?
+6. **Tests** :
+   - le test échoue-t-il sur l'ancien code pour les bonnes raisons (délai, sonde, connexions) ?
+   - les produits écartés sont-ils bien couverts (3 fiches désactivées puis remises, même en cas d'échec ; fichier de
+     sauvegarde des identifiants) ?
+   - le nettoyage ne retire-t-il que l'inventaire créé par le test (différence avant / après sur le créateur e2e) ?
+   - la sonde `SELECT ... FOR UPDATE` en autocommit n'écrit-elle vraiment rien ?
+   - risques de faux succès : la création est-elle trop courte pour qu'une connexion la chevauche ?
+
+Pour chaque point, donner :
+- le constat ;
+- la gravité (bloquant / à corriger / remarque) ;
+- le fichier et la ligne ;
+- préexistant ou introduit ;
+- un test qui le prouverait.
+
+Distinguer « confirmé » (preuve lue dans le code) de « suspecté ». Réponse en français, concise.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 1 -and $n -le 5000) { '"'{0,4} {1}' -f "'$n,$_ } }' in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 227ms:
+   1 /* PRODUCTION DU 17/12 : CREATION D'INVENTAIRE DEPUIS « EVALUATION DES VENTES » (GESTION DU STOCK).
+   2  *
+   3  * Constat : 5 min 38 s pour le bouton « Créer inventaire » (api/v1/evaluation-vente/create-inventaire). Chaque produit
+   4  * etait cherche par une requete qui declenchait un auto-flush de tout le contexte de persistance (cout quadratique) ;
+   5  * pendant ce temps, l'inventaire deja insere gardait la ligne t_user du createur verrouillee (cle etrangere) : ses
+   6  * connexions attendaient 50 s puis echouaient (Lock wait timeout).
+   7  *
+   8  * Parcours par l'ecran reel : connexion, menu GESTION DU STOCK > Evaluation des ventes, aucun filtre (plusieurs milliers
+   9  * de produits vendus sur la periode), clic sur « Créer inventaire », message « Nombre de produits en compte : N ».
+  10  * Pendant la creation, le meme utilisateur se connecte sur un autre navigateur, par le formulaire de connexion.
+  11  *
+  12  * Controles :
+  13  *  - delai : la creation repond sous PLAFOND_S (defaut 20 s) ; sur l'ancien code, plusieurs minutes ;
+  14  *  - verrou de la ligne t_user du createur : une sonde (transaction SELECT ... FOR UPDATE, sans ecriture, etalonnee par
+  15  *    un verrou partage de 1,5 s tenu expres) toutes les 50 ms pendant
+  16  *    la creation n'attend jamais plus de PLAFOND_VERROU_S (defaut 0,5 s) ;
+  17  *  - connexions du meme utilisateur lancees pendant la creation (une toutes les 400 ms) : reussies, au plus la duree
+  18  *    de deux connexions de reference (sans creation) + 1 s, et jamais plus de PLAFOND_CONNEXION_S (defaut 5 s) ;
+  19  *  - bilan avant / apres : un seul inventaire de plus (en-tete : nom, description, type, statut, utilisateur,
+  20  *    emplacement, dates) ; une ligne par produit vendu ayant une fiche de stock active a l'emplacement, avec la
+  21  *    quantite de la fiche ; les produits sans fiche active ecartes (trois fiches desactivees le temps du test,
+  22  *    remises ensuite) ; le nombre annonce a l'ecran egal au nombre de lignes ; stock des fiches inchange ;
+  23  *  - signature (en-tete et lignes sans identifiants) ecrite dans SIGNATURE_SORTIE ; si SIGNATURE_REFERENCE est donnee
+  24  *    (signature obtenue sur l'ancien code), elle doit etre identique : meme inventaire, memes lignes, memes produits
+  25  *    ecartes.
+  26  * Nettoyage : l'inventaire cree par le test (identifie par difference avant / apres, createur e2e) et ses lignes
+  27  * sont retires ; les fiches desactivees sont remises.
+  28  */
+  29 const { chromium } = require('playwright-core');
+  30 const ENV_E2E = require('../outils/poste');
+  31 const V = require('../outils/vues');
+  32 const { execFileSync, spawn } = require('child_process');
+  33 const fs = require('fs');
+  34 const res = [];
+  35 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
+  36 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw'], { input: s, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).replace(/\r/g, '').trim();
+  37 const lignesQ = (s) => q(s).split('\n').filter(Boolean).map((x) => x.split('\t'));
+  38 const PLAFOND_S = Number(process.env.PLAFOND_S || 20);
+  39 const PLAFOND_CONNEXION_S = Number(process.env.PLAFOND_CONNEXION_S || 5);
+  40 /* verrou de la ligne t_user du createur pendant la creation (production : 5 min 38 s) */
+  41 const PLAFOND_VERROU_S = Number(process.env.PLAFOND_VERROU_S || 0.5);
+  42 /* attente maximale de la reponse (l'ancien code met plusieurs minutes : la signature est quand meme relevee) */
+  43 const ATTENTE_MAX_S = Number(process.env.ATTENTE_MAX_S || 1200);
+  44 const LOGIN = ENV_E2E.LOGIN;
+  45 const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${LOGIN}'`);
+  46 const EMPL = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '${USER}'`);
+  47 
+  48 /* produits de l'evaluation sans filtre : meme requete que le service (vendus, non annules, depuis le 1er du mois
+  49    M-3, fiche article active) */
+  50 const PERIODE = "DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 3 MONTH), '%Y-%m-01')";
+  51 const PRODUITS_SQL = `SELECT DISTINCT p.lg_FAMILLE_ID FROM t_famille p JOIN (SELECT DISTINCT d.lg_FAMILLE_ID AS produitId
+  52   FROM t_preenregistrement_detail d JOIN t_preenregistrement v ON d.lg_PREENREGISTREMENT_ID = v.lg_PREENREGISTREMENT_ID
+  53   WHERE v.b_IS_CANCEL = 0 AND v.str_STATUT = 'is_Closed' AND v.int_PRICE > 0 AND v.dt_UPDATED >= ${PERIODE}
+  54   AND v.dt_UPDATED < DATE_ADD(CURDATE(), INTERVAL 1 DAY)) x ON p.lg_FAMILLE_ID = x.produitId WHERE p.str_STATUT = 'enable'`;
+  55 
+  56 /* trois produits vendus dont la seule fiche active a l'emplacement est desactivee le temps du test : produits ecartes */
+  57 const A_ECARTER = lignesQ(`SELECT s.lg_FAMILLE_STOCK_ID, s.lg_FAMILLE_ID FROM t_famille_stock s
+  58   WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.lg_FAMILLE_ID IN (${PRODUITS_SQL})
+  59   AND (SELECT COUNT(*) FROM t_famille_stock t WHERE t.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID AND t.str_STATUT = 'enable') = 1
+  60   ORDER BY s.lg_FAMILLE_ID LIMIT 3`);
+  61 /* fiches desactivees : gardees dans un fichier propre a ce lancement jusqu'a leur remise verifiee (arret brutal : le
+  62    fichier reste et permet la remise a la main) */
+  63 const SAUVEGARDE_FICHES = (ENV_E2E.TMP || require('os').tmpdir()) + `/zze2e-inventaire-evaluation-1712-fiches-${process.pid}-${Date.now()}.txt`;
+  64 const FICHES_IN = () => `('${A_ECARTER.map((x) => x[0]).join("','")}')`;
+  65 let fichesDesactivees = false;
+  66 function remettreFiches() {
+  67   if (!fichesDesactivees) { return; }
+  68   q(`UPDATE t_famille_stock SET str_STATUT = 'enable' WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT = 'disable'`);
+  69 }
+  70 /* inventaire du scenario : nouveau par rapport a avant, cree par le compte du test, au nom de l'evaluation ; plusieurs
+  71    candidats : aucun n'est retire automatiquement */
+  72 const NOM_EVALUATION = /^Inventaire évaluation des ventes du \d\d\/\d\d\/\d{4} au \d\d\/\d\d\/\d{4}$/;
+  73 function inventaireDuScenario(avant) {
+  74   const nouveaux = lignesQ(`SELECT lg_INVENTAIRE_ID, str_NAME FROM t_inventaire WHERE lg_USER_ID = '${USER}' ORDER BY lg_INVENTAIRE_ID`)
+  75     .filter((x) => !avant.includes(x[0]) && NOM_EVALUATION.test(x[1])).map((x) => x[0]);
+  76   return { nouveaux, inv: nouveaux.length === 1 ? nouveaux[0] : null };
+  77 }
+  78 
+  79 const inventairesE2e = () => q(`SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE lg_USER_ID = '${USER}' ORDER BY lg_INVENTAIRE_ID`).split('\n').filter(Boolean);
+  80 const empreinteStocks = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, int_NUMBER_AVAILABLE, int_NUMBER, str_STATUT))), 0)) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND lg_FAMILLE_STOCK_ID NOT IN ${FICHES_IN()}`);
+  81 const COLS_LIGNE = q("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_inventaire_famille' AND COLUMN_NAME NOT IN ('lg_INVENTAIRE_FAMILLE_ID', 'lg_INVENTAIRE_ID')").split(',');
+  82 
+  83 /* signature sans identifiants : en-tete (dates rapportees a dt_CREATED), lignes triees par produit, produits ecartes ;
+  84    chaque date vaut « NULL », « = » (egale a dt_CREATED de l'en-tete) ou « autre » */
+  85 const DATE_SIG = (c, ref) => `CASE WHEN ${c} IS NULL THEN 'NULL' WHEN ${c} = ${ref} THEN '=' ELSE 'autre' END`;
+  86 function signature(inv, produits) {
+  87   const [entete] = lignesQ(`SELECT str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, lg_USER_ID, lg_EMPLACEMENT_ID, ${DATE_SIG('dt_UPDATED', 'dt_CREATED')}, IF(dt_CREATED IS NULL, 'NULL', 'date') FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`);
+  88   const expr = COLS_LIGNE.map((c) => (/^dt_/.test(c) ? DATE_SIG(c, `(SELECT dt_CREATED FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}')`) : `IFNULL(${c}, 'NULL')`));
+  89   const lignes = q(`SELECT CONCAT_WS('|', ${expr.join(', ')}) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}' ORDER BY lg_FAMILLE_ID`).split('\n').filter(Boolean);
+  90   const presents = new Set(q(`SELECT lg_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'`).split('\n').filter(Boolean));
+  91   const ecartes = produits.filter((f) => !presents.has(f)).sort();
+  92   return { entete, colonnes: COLS_LIGNE, lignes, ecartes };
+  93 }
+  94 
+  95 (async () => {
+  96   let b;
+  97   let inv = null;
+  98   let avantInv = null;
+  99   const err = [], dialogues = [];
+ 100   try {
+ 101     /* produits ayant plusieurs fiches actives a l'emplacement : la fiche retenue serait indeterminee (ancien et nouveau
+ 102        code prennent « la premiere lue ») ; le jeu d'essai n'en veut aucune */
+ 103     const multiples = Number(q(`SELECT COUNT(*) FROM (SELECT lg_FAMILLE_ID FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND str_STATUT = 'enable' GROUP BY lg_FAMILLE_ID HAVING COUNT(*) > 1) x`));
+ 104     const pret = USER && EMPL && A_ECARTER.length === 3 && multiples === 0;
+ 105     ok('Jeu d\'essai : compte de test, trois produits vendus à écarter, aucune fiche active en double', pret, JSON.stringify({ USER, EMPL, n: A_ECARTER.length, multiples }));
+ 106     if (!pret) { throw new Error('jeu d\'essai incomplet : scénario arrêté avant toute écriture'); }
+ 107     fs.writeFileSync(SAUVEGARDE_FICHES, A_ECARTER.map((x) => x[0]).join('\n'));
+ 108     console.log('Fiches désactivées le temps du test (à remettre « enable » si le test est interrompu) : ' + SAUVEGARDE_FICHES);
+ 109     fichesDesactivees = true;
+ 110     q(`UPDATE t_famille_stock SET str_STATUT = 'disable' WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()}`);
+ 111 
+ 112     const produits = q(PRODUITS_SQL).split('\n').filter(Boolean);
+ 113     /* attendu : une ligne par produit vendu ayant une fiche active a l'emplacement, quantite de la fiche */
+ 114     const attendu = new Map(lignesQ(`SELECT s.lg_FAMILLE_ID, s.lg_FAMILLE_STOCK_ID, s.int_NUMBER_AVAILABLE FROM t_famille_stock s
+ 115       WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.lg_FAMILLE_ID IN (${PRODUITS_SQL})`).map((x) => [x[0], x]));
+ 116     ok('Plusieurs milliers de produits vendus sur la période', produits.length >= 2000, produits.length);
+ 117     avantInv = inventairesE2e();
+ 118     const stocksAvant = empreinteStocks();
+ 119     const totalAvant = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)');
+ 120 
+ 121     b = await ENV_E2E.lancer(chromium);
+ 122     const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
+ 123     const p = await ctx.newPage();
+ 124     p.on('pageerror', (e) => err.push(e.message));
+ 125     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
+ 126     await V.connexion(p, LOGIN, 'e2etest');
+ 127     await V.ouvrirEcran(p, 'GESTION DU STOCK', 'Evaluation des ventes', 'evaluationventemoyenne');
+ 128     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('evaluationventemoyenne')[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 180000 });
+ 129 
+ 130     /* connexion du meme utilisateur par le formulaire, sur un autre navigateur : page preparee (identifiants saisis),
+ 131        puis clic sur « Connexion » ; duree = reponse de api/v1/user/auth */
+ 132     const preparer = async () => {
+ 133       const c2 = await b.newContext({ viewport: { width: 1366, height: 768 } });
+ 134       const p2 = await c2.newPage();
+ 135       await p2.goto(V.BASE + '/security/index.html', { waitUntil: 'domcontentloaded' });
+ 136       await p2.fill('#str_login', LOGIN); await p2.fill('#str_password', 'e2etest');
+ 137       return { c2, p2 };
+ 138     };
+ 139     /* duree d'une connexion : de l'envoi de la requete api/v1/user/auth (horodatage reseau) a sa reponse */
+ 140     const seConnecter = async ({ c2, p2 }) => {
+ 141       let envoi = null;
+ 142       p2.on('request', (x) => { if (envoi === null && /api\/v1\/user\/auth$/.test(x.url().split('?')[0])) { envoi = Date.now(); } });
+ 143       const auth = p2.waitForResponse((x) => /api\/v1\/user\/auth$/.test(x.url().split('?')[0]), { timeout: 120000 });
+ 144       await p2.click('#login');
+ 145       let statut = null, corps = '';
+ 146       try { const x = await auth; statut = x.status(); corps = await x.text().catch(() => ''); } catch (e) { corps = e.message; }
+ 147       const reponseAuth = Date.now();
+ 148       const versAppli = await p2.waitForURL('**/general/**', { timeout: 30000 }).then(() => true, () => false);
+ 149       await c2.close();
+ 150       return { envoi, reponse: reponseAuth, duree: envoi ? (reponseAuth - envoi) / 1000 : null, statut, versAppli, corps: corps.slice(0, 120) };
+ 151     };
+ 152     /* reference : deux connexions sans creation en cours */
+ 153     const reference = [];
+ 154     for (let i = 0; i < 2; i++) { reference.push(await seConnecter(await preparer())); }
+ 155     const dureeReference = Math.max(...reference.map((c) => c.duree));
+ 156     ok('Connexions de référence réussies (sans création en cours)', reference.every((c) => c.statut === 200 && c.versAppli), JSON.stringify(reference));
+ 157     const pretes = [];
+ 158     for (let i = 0; i < 8; i++) { pretes.push(await preparer()); }
+ 159 
+ 160     /* sonde du verrou de la ligne t_user du createur, pendant toute la creation : toutes les 50 ms, une transaction
+ 161        explicite START TRANSACTION ; SELECT ... FOR UPDATE ; COMMIT (aucune ecriture) ; une attente de plus de 2 s finit
+ 162        en « Lock wait timeout ». Etalonnage d'abord : un verrou partage (comme celui de la cle etrangere) tenu 1,5 s par
+ 163        une autre connexion doit etre vu par la sonde. */
+ 164     const sonde = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '--raw', '--force'], { stdio: ['pipe', 'pipe', 'pipe'] });
+ 165     let sortieSonde = '';
+ 166     sonde.stdout.on('data', (x) => { sortieSonde += x; });
+ 167     sonde.stderr.on('data', (x) => { sortieSonde += 'ERREUR\t' + x; });
+ 168     sonde.stdin.write('SET SESSION innodb_lock_wait_timeout = 2;\n');
+ 169     let sondeActive = true;
+ 170     const nourrirSonde = async () => {
+ 171       while (sondeActive) {
+ 172         sonde.stdin.write(`START TRANSACTION; SELECT 'a', UNIX_TIMESTAMP(NOW(6)); SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' FOR UPDATE; SELECT 'b', UNIX_TIMESTAMP(NOW(6)); COMMIT; DO SLEEP(0.05);\n`);
+ 173         await new Promise((f) => setTimeout(f, 50));
+ 174       }
+ 175       sonde.stdin.end();
+ 176     };
+ 177     const sondeFinie = new Promise((f) => sonde.on('close', f));
+ 178     nourrirSonde();
+ 179     await p.waitForTimeout(500);
+ 180     const etalon0 = Date.now();
+ 181     await new Promise((fin) => {
+ 182       const verrou = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN']);
+ 183       verrou.on('close', fin);
+ 184       verrou.stdin.end(`START TRANSACTION; SELECT 1 FROM t_user WHERE lg_USER_ID = '${USER}' LOCK IN SHARE MODE; DO SLEEP(1.5); COMMIT;\n`);
+ 185     });
+ 186     const etalon1 = Date.now();
+ 187     await p.waitForTimeout(500);
+ 188 
+ 189     /* clic sur « Créer inventaire » ; la reponse est attendue jusqu'a ATTENTE_MAX_S */
+ 190     const reponse = p.waitForResponse((r) => /evaluation-vente\/create-inventaire/.test(r.url()), { timeout: ATTENTE_MAX_S * 1000 });
+ 191     let finCreation = null;
+ 192     reponse.then(() => { finCreation = Date.now(); }, () => {});
+ 193     const t0 = Date.now();
+ 194     await V.cliquer(p, 'evaluationventemoyenne button[text="Créer inventaire"]');
+ 195 
+ 196     /* pendant la creation, une connexion toutes les 400 ms (lecture des fiches puis ecriture des lignes) */
+ 197     const lancees = [];
+ 198     await p.waitForTimeout(200);
+ 199     while (finCreation === null && pretes.length) {
+ 200       lancees.push(seConnecter(pretes.shift()));
+ 201       await p.waitForTimeout(400);
+ 202     }
+ 203     const connexions = await Promise.all(lancees);
+ 204     for (const x of pretes) { await x.c2.close(); }
+ 205 
+ 206     const r = await reponse;
+ 207     await p.waitForTimeout(500);
+ 208     sondeActive = false;
+ 209     await sondeFinie;
+ 210     /* attente de chaque sonde (de « a » a « b », secondes depuis 1970) ; une sonde en echec (Lock wait timeout)
+ 211        compte 2 s et plus ; toute erreur de la sonde est relevee */
+ 212     const marques = sortieSonde.replace(/\r/g, '').split('\n').map((l) => l.split('\t'));
+ 213     const sondes = [];
+ 214     let debutSonde = null;
+ 215     for (const m of marques) {
+ 216       if (m[0] === 'a') { debutSonde = Number(m[1]) * 1000; }
+ 217       if (m[0] === 'b' && debutSonde !== null) { sondes.push({ debut: debutSonde, fin: Number(m[1]) * 1000 }); debutSonde = null; }
+ 218     }
+ 219     const erreursSonde = marques.filter((m) => m[0] === 'ERREUR').map((m) => (m[1] || '').trim().slice(0, 100));
+ 220     const dans = (a, z) => sondes.filter((x) => x.fin >= a && x.debut <= z).map((x) => (x.fin - x.debut) / 1000);
+ 221     const attentesEtalon = dans(etalon0, etalon1);
+ 222     const attentes = dans(t0, finCreation);
+ 223     const attenteMax = Math.max(0, ...attentes);
+ 224     const dureeCreation = (finCreation - t0) / 1000;
+ 225     const corps = await r.json().catch(() => ({}));
+ 226     const message = await V.attendreMessage(p, 'Nombre de produits en compte', 30000);
+ 227     ok(`Délai de création sous ${PLAFOND_S} s (${produits.length} produits)`, dureeCreation <= PLAFOND_S, dureeCreation.toFixed(1) + ' s, de ' + new Date(t0).toISOString() + ' a ' + new Date(finCreation).toISOString());
+ 228     ok('Étalonnage : la sonde voit un verrou partagé de 1,5 s tenu par une autre connexion', Math.max(0, ...attentesEtalon) >= 1.0,
+ 229       JSON.stringify({ attentesEtalon: attentesEtalon.map((x) => x.toFixed(3)) }));
+ 230     ok(`Ligne t_user du créateur jamais verrouillée plus de ${PLAFOND_VERROU_S} s pendant la création (sonde toutes les 50 ms)`,
+ 231       attentes.length >= 5 && erreursSonde.length === 0 && attenteMax <= PLAFOND_VERROU_S, JSON.stringify({ sondes: attentes.length, attenteMax, erreursSonde: erreursSonde.slice(0, 3) }));
+ 232     /* connexion « pendant la creation » : requete d'authentification envoyee apres le clic et avant la reponse de la
+ 233        creation (horodatages reseau) */
+ 234     const pendant = connexions.filter((c) => c.envoi !== null && c.envoi >= t0 && c.envoi < finCreation);
+ 235     ok('Au moins une connexion du même utilisateur envoyée pendant la création', pendant.length > 0,
+ 236       JSON.stringify({ dureeCreation, connexions: connexions.map((c) => ({ envoi: c.envoi - t0, reponse: c.reponse - t0, duree: c.duree })) }));
+ 237     const plafond = Math.min(PLAFOND_CONNEXION_S, dureeReference + 1);
+ 238     ok(`Connexions pendant la création réussies, sans attente de verrou (au plus la référence + 1 s : ${plafond.toFixed(1)} s)`,
+ 239       connexions.length > 0 && connexions.every((c) => c.statut === 200 && c.versAppli && c.duree !== null && c.duree <= plafond && !/Lock wait/i.test(c.corps)), JSON.stringify({ dureeReference, connexions }));
+ 240 
+ 241     /* bilan */
+ 242     const scenario = inventaireDuScenario(avantInv);
+ 243     const nouveaux = scenario.nouveaux;
+ 244     inv = scenario.inv;
+ 245     const totalApres = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)');
+ 246     ok('Bilan : un seul inventaire créé par le test', nouveaux.length === 1, JSON.stringify(nouveaux));
+ 247     if (inv) {
+ 248       const sig = signature(inv, produits);
+ 249       const lignes = lignesQ(`SELECT lg_FAMILLE_ID, lg_FAMILLE_STOCK_ID, int_NUMBER, int_NUMBER_INIT, str_STATUT, bool_INVENTAIRE, CONCAT('[', IFNULL(str_UPDATED_ID, 'NULL'), ']') FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'`);
+ 250       const nLignes = lignes.length;
+ 251       ok('Message à l\'écran = nombre de lignes = réponse du serveur', message && message.indexOf('Nombre de produits en compte : ' + nLignes) >= 0 && corps.count === nLignes, JSON.stringify({ message, count: corps.count, nLignes }));
+ 252       const [ta, tl] = totalAvant.split('\t').map(Number);
+ 253       const [pa, pl] = totalApres.split('\t').map(Number);
+ 254       ok('Bilan : rien d\'autre dans t_inventaire et t_inventaire_famille', pa - ta === 1 && pl - tl === nLignes, JSON.stringify({ totalAvant, totalApres, nLignes }));
+ 255       const fausses = lignes.filter((l) => { const a = attendu.get(l[0]); return !a || a[1] !== l[1] || a[2] !== l[2] || l[3] !== l[2] || l[4] !== 'enable' || l[5] !== '1' || l[6] !== '[]'; });
+ 256       const doubles = nLignes - new Set(lignes.map((l) => l[0])).size;
+ 257       ok('Lignes : une par produit vendu ayant une fiche active, quantité de la fiche, ni plus ni moins', nLignes === attendu.size && fausses.length === 0 && doubles === 0,
+ 258         JSON.stringify({ nLignes, attendus: attendu.size, fausses: fausses.slice(0, 5), doubles }));
+ 259       const ecartesAttendus = produits.filter((f) => !attendu.has(f)).sort();
+ 260       ok('Produits écartés : exactement ceux sans fiche active (dont les trois désactivées)', JSON.stringify(sig.ecartes) === JSON.stringify(ecartesAttendus) && A_ECARTER.every((x) => sig.ecartes.includes(x[1])),
+ 261         JSON.stringify({ ecartes: sig.ecartes.length, attendus: ecartesAttendus.length }));
+ 262       const nom = sig.entete[0];
+ 263       ok('En-tête : nom et description de l\'évaluation, type emplacement, actif, créateur et emplacement du compte, dates égales',
+ 264         NOM_EVALUATION.test(nom) && sig.entete[1] === nom && sig.entete[2] === 'emplacement' && sig.entete[3] === 'enable' && sig.entete[4] === USER && sig.entete[5] === EMPL && sig.entete[6] === '=' && sig.entete[7] === 'date',
+ 265         JSON.stringify(sig.entete));
+ 266       ok('Bilan : stock des fiches de l\'emplacement inchangé', empreinteStocks() === stocksAvant);
+ 267       /* colonnes des lignes : dt_CREATED egale a l'en-tete, dt_UPDATED et les colonnes de mise a jour rapide vides */
+ 268       const iDate = (c) => COLS_LIGNE.indexOf(c);
+ 269       const datesFausses = sig.lignes.map((l) => l.split('|')).filter((l) => l[iDate('dt_CREATED')] !== '=' || l[iDate('dt_UPDATED')] !== 'NULL' || l[iDate('dt_MAJ')] !== 'NULL'
+ 270         || ['str_COMMENTAIRE', 'int_MAJ_QTE', 'int_MAJ_RAYON_VU', 'int_MAJ_RESERVE_VU', 'int_RESERVE_COMPTEE', 'int_ECART_RESERVE', 'lg_USER_MAJ'].some((c) => iDate(c) >= 0 && l[iDate(c)] !== 'NULL'));
+ 271       ok('Lignes : date de création de l\'en-tête, dates de mise à jour et colonnes de saisie vides', datesFausses.length === 0, JSON.stringify(datesFausses.slice(0, 3)));
+ 272       if (process.env.SIGNATURE_SORTIE) { fs.writeFileSync(process.env.SIGNATURE_SORTIE, JSON.stringify(sig, null, 1)); }
+ 273       if (process.env.SIGNATURE_REFERENCE) {
+ 274         const ref = JSON.parse(fs.readFileSync(process.env.SIGNATURE_REFERENCE, 'utf8'));
+ 275         const diff = ['entete', 'colonnes', 'lignes', 'ecartes'].filter((k) => JSON.stringify(ref[k]) !== JSON.stringify(sig[k]));
+ 276         ok('Même inventaire, mêmes lignes, mêmes produits écartés que la référence (ancien code)', diff.length === 0,
+ 277           JSON.stringify({ diff, lignes: [ref.lignes.length, sig.lignes.length], ecartes: [ref.ecartes.length, sig.ecartes.length] }));
+ 278       }
+ 279     }
+ 280     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', err.length === 0 && dialogues.length === 0, JSON.stringify({ err, dialogues }));
+ 281   } catch (e) {
+ 282     ok('Exécution sans exception', false, e.stack || e.message);
+ 283   } finally {
+ 284     if (b) { await b.close().catch(() => {}); }
+ 285     /* nettoyages separes : l'echec de l'un n'empeche pas l'autre */
+ 286     let candidats = [];
+ 287     try {
+ 288       if (!inv && avantInv) { const s2 = inventaireDuScenario(avantInv); inv = s2.inv; candidats = s2.nouveaux; }
+ 289       if (inv) { q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}'`); }
+ 290     } catch (e) { console.log('nettoyage de l\'inventaire : ' + e.message); }
+ 291     try { remettreFiches(); } catch (e) { console.log('remise des fiches : ' + e.message); }
+ 292     const reste = inv ? q(`SELECT (SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${inv}') + (SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${inv}')`) : '0';
+ 293     const fiches = fichesDesactivees ? q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID IN ${FICHES_IN()} AND str_STATUT <> 'enable'`) : '0';
+ 294     if (fiches === '0') { try { fs.unlinkSync(SAUVEGARDE_FICHES); } catch (e) { /* jamais ecrit */ } }
+ 295     ok('Nettoyage : inventaire de test retiré (aucun inventaire ambigu laissé de côté), fiches remises actives', reste === '0' && fiches === '0' && candidats.length <= 1,
+ 296       JSON.stringify({ reste, fiches, candidatsNonRetires: candidats.length > 1 ? candidats : [], sauvegarde: fiches === '0' ? null : SAUVEGARDE_FICHES }));
+ 297     const echecs = res.filter((x) => !x.c).length;
+ 298     console.log(`\n${res.length - echecs}/${res.length} controles reussis`);
+ 299     process.exit(echecs ? 1 : 0);
+ 300   }
+ 301 })();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 1480 -and $n -le 1620) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 1 -and $n -le 5000) { '"'{0,4} {1}' -f "'$n,$_ } }; git grep -n -i '"'inventaireService\\.create(' HEAD -- 'src/main/java/*.java' ; git show HEAD:docs/notices/codex-inventaire-create-1712/codex.log | Select-Object -Last 55" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 587ms:
+1480         }
+1481         em.createNativeQuery(query).setParameter(1, inventaireId).executeUpdate();
+1482         return true;
+1483     }
+1484 
+1485     @Override
+1486     public int create(Set<String> produitIds, String description) {
+1487         return create(produitIds, description, description);
+1488     }
+1489 
+1490     @Override
+1491     public int create(Set<String> produitIds, String name, String description) {
+1492         if (CollectionUtils.isEmpty(produitIds)) {
+1493             return 0;
+1494         }
+1495         TUser tUser = sessionHelperService.getCurrentUser();
+1496         TEmplacement emplacement = tUser.getLgEMPLACEMENTID();
+1497         /*
+1498          * production du 17/12 : une recherche par produit, apres l'insertion de l'inventaire, declenchait a chaque fois
+1499          * un auto-flush de tout le contexte de persistance (cout quadratique : 5 min 38 s), et l'inventaire insere des
+1500          * le debut gardait la ligne t_user du createur verrouillee (cle etrangere) : ses connexions attendaient 50 s.
+1501          * Les fiches de stock sont lues d'abord, par lots et sans charger d'entites (un contexte de persistance garni
+1502          * de milliers de fiches rendait chaque flush couteux), avant toute ecriture ; l'inventaire et ses lignes sont
+1503          * ensuite inseres d'un trait.
+1504          */
+1505         Map<String, Object[]> stocks = findByProduitIds(produitIds, emplacement.getLgEMPLACEMENTID());
+1506         TInventaire oTInventaire = new TInventaire(IdGenerator.getComplexId());
+1507         oTInventaire.setStrNAME(name);
+1508         oTInventaire.setStrDESCRIPTION(description);
+1509         oTInventaire.setLgUSERID(tUser);
+1510         oTInventaire.setStrTYPE("emplacement");
+1511         oTInventaire.setStrSTATUT(Constant.STATUT_ENABLE);
+1512         oTInventaire.setDtCREATED(new Date());
+1513         oTInventaire.setDtUPDATED(oTInventaire.getDtCREATED());
+1514         oTInventaire.setLgEMPLACEMENTID(emplacement);
+1515 
+1516         /*
+1517          * retours du 08/10 : un produit sans fiche de stock active a l'emplacement (produit desactive, vendu ailleurs)
+1518          * faisait echouer toute la creation ; il est ecarte, les autres sont inventories. Aucun produit retenu : rien
+1519          * n'est cree.
+1520          */
+1521         int ajoutes = stocks.size();
+1522         if (ajoutes < produitIds.size()) {
+1523             LOG.log(Level.INFO, "Inventaire {0} : {1} produit(s) sans fiche de stock a l''emplacement ecarte(s)",
+1524                     new Object[] { name, produitIds.size() - ajoutes });
+1525         }
+1526         if (ajoutes == 0) {
+1527             return 0;
+1528         }
+1529         em.persist(oTInventaire);
+1530         em.flush();
+1531         /*
+1532          * lignes construites depuis les fiches retenues, et non en retrouvant chaque identifiant recu : la comparaison
+1533          * SQL (collation insensible a la casse et aux espaces finales) peut retenir une fiche que l'identifiant recu ne
+1534          * retrouverait pas a l'identique ; le nombre annonce doit rester celui des lignes creees
+1535          */
+1536         insererLignes(oTInventaire, new ArrayList<>(stocks.values()));
+1537         return ajoutes;
+1538     }
+1539 
+1540     /* taille des lots d'insertion des lignes (une requete INSERT a plusieurs lignes par lot) */
+1541     private static final int LOT_LIGNES = 500;
+1542 
+1543     /*
+1544      * lignes de l'inventaire inserees par lots, memes valeurs que saveInventaireFamille (colonnes inserees par
+1545      * Hibernate, dt_UPDATED et str_COMMENTAIRE a NULL) : une insertion par ligne (cle IDENTITY, pas de lot possible
+1546      * avec Hibernate) tenait la transaction, donc le verrou de la ligne t_user du createur, plusieurs secondes de plus.
+1547      */
+1548     private void insererLignes(TInventaire oTInventaire, List<Object[]> lignes) {
+1549         for (int debut = 0; debut < lignes.size(); debut += LOT_LIGNES) {
+1550             List<Object[]> lot = lignes.subList(debut, Math.min(debut + LOT_LIGNES, lignes.size()));
+1551             StringBuilder sql = new StringBuilder(
+1552                     "INSERT INTO t_inventaire_famille (lg_FAMILLE_STOCK_ID, int_NUMBER, int_NUMBER_INIT, str_STATUT, dt_CREATED, dt_UPDATED, bool_INVENTAIRE, str_UPDATED_ID, str_COMMENTAIRE, lg_FAMILLE_ID, lg_INVENTAIRE_ID) VALUES ");
+1553             for (int i = 0; i < lot.size(); i++) {
+1554                 int p = 3 + i * 3;
+1555                 sql.append(i == 0 ? "" : ",").append("(?").append(p).append(",?").append(p + 1).append(",?")
+1556                         .append(p + 1).append(",'").append(Constant.STATUT_ENABLE).append("',?1,NULL,TRUE,'',NULL,?")
+1557                         .append(p + 2).append(",?2)");
+1558             }
+1559             Query insertion = em.createNativeQuery(sql.toString());
+1560             insertion.unwrap(org.hibernate.query.NativeQuery.class)
+1561                     .addSynchronizedEntityClass(TInventaireFamille.class);
+1562             insertion.setParameter(1, oTInventaire.getDtCREATED(), javax.persistence.TemporalType.TIMESTAMP);
+1563             insertion.setParameter(2, oTInventaire.getLgINVENTAIREID());
+1564             for (int i = 0; i < lot.size(); i++) {
+1565                 Object[] fiche = lot.get(i);
+1566                 int p = 3 + i * 3;
+1567                 insertion.setParameter(p, fiche[1]);
+1568                 insertion.setParameter(p + 1, fiche[2]);
+1569                 insertion.setParameter(p + 2, fiche[0]);
+1570             }
+1571             insertion.executeUpdate();
+1572         }
+1573     }
+1574 
+1575     /* taille des lots de la lecture groupee des fiches de stock (liste IN bornee) */
+1576     private static final int LOT_FICHES_STOCK = 1000;
+1577 
+1578     /*
+1579      * fiches de stock actives des produits a l'emplacement, lues par lots : produit -> [produit, fiche, stock
+1580      * disponible], sans entite chargee ; un produit sans fiche est absent du resultat. Meme regle que findByProduitId :
+1581      * une seule fiche par produit (la premiere lue).
+1582      */
+1583     private Map<String, Object[]> findByProduitIds(Set<String> produitIds, String emplId) {
+1584         Map<String, Object[]> stocks = new java.util.LinkedHashMap<>();
+1585         List<String> ids = new ArrayList<>(new LinkedHashSet<>(produitIds));
+1586         ids.removeIf(Objects::isNull);
+1587         for (int debut = 0; debut < ids.size(); debut += LOT_FICHES_STOCK) {
+1588             List<String> lot = ids.subList(debut, Math.min(debut + LOT_FICHES_STOCK, ids.size()));
+1589             TypedQuery<Object[]> tp = em.createQuery(
+1590                     "SELECT o.lgFAMILLEID.lgFAMILLEID, o.lgFAMILLESTOCKID, o.intNUMBERAVAILABLE FROM TFamilleStock o WHERE o.lgFAMILLEID.lgFAMILLEID IN :ids AND o.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND o.strSTATUT = 'enable'",
+1591                     Object[].class);
+1592             tp.setParameter("ids", lot);
+1593             tp.setParameter("empl", emplId);
+1594             for (Object[] fiche : tp.getResultList()) {
+1595                 stocks.putIfAbsent((String) fiche[0], fiche);
+1596             }
+1597         }
+1598         return stocks;
+1599     }
+1600 
+1601     /*
+1602      * cree un nouvel inventaire a partir des lignes en ecart d'un inventaire source (y compris cloture). Les produits
+1603      * sont repris mais le stock initial est RECALCULE depuis le stock courant de l'emplacement, pour ne pas creer
+1604      * d'ecarts artificiels si le stock a evolue depuis. Methode EJB : la creation entete + lignes est atomique
+1605      * (transaction conteneur).
+1606      */
+1607     @Override
+1608     public JSONObject createInventaireFromEcarts(String sourceInventaireId, TUser tUser) {
+1609         JSONObject json = new JSONObject();
+1610         TInventaire source = em.find(TInventaire.class, sourceInventaireId);
+1611         if (source == null) {
+1612             return json.put("success", false).put("count", 0).put("message", "Inventaire source introuvable.");
+1613         }
+1614         TypedQuery<TFamille> q = em.createQuery(
+1615                 "SELECT DISTINCT o.lgFAMILLEID FROM TInventaireFamille o WHERE o.lgINVENTAIREID.lgINVENTAIREID = ?1 AND o.boolINVENTAIRE = TRUE AND COALESCE(o.intNUMBER, 0) <> COALESCE(o.intNUMBERINIT, 0)",
+1616                 TFamille.class);
+1617         q.setParameter(1, sourceInventaireId);
+1618         List<TFamille> familles = q.getResultList();
+1619         if (familles.isEmpty()) {
+1620             return json.put("success", false).put("count", 0).put("message",
+   1 /* CREATION D'INVENTAIRE : NOMBRE ANNONCE = LIGNES CREEES, MEME POUR UN IDENTIFIANT ENVOYE TEL QUEL PAR LE CLIENT.
+   2  *
+   3  * Contre-verification du 18/12 (creation d'inventaire acceleree, InventaireServiceImpl.create) : les fiches de stock
+   4  * sont lues par lots puis retrouvees par identifiant dans une table Java. La comparaison SQL (collation utf8_general_ci,
+   5  * espaces finales ignorees, casse ignoree) peut retrouver une fiche que la table Java, exacte, ne retrouve pas :
+   6  * l'inventaire etait alors annonce avec une ligne, et cree vide.
+   7  *
+   8  * Parcours : connexion par l'ecran, puis appel de l'API des previsions (api/v1/analyse-commande/previsions/inventaire,
+   9  * produits coches envoyes par le client) avec l'identifiant d'un produit suivi d'une espace. Aucun ecran ne fabrique un
+  10  * tel identifiant : le test passe donc par l'API, avec la session de l'ecran.
+  11  * Controles : nombre annonce = nombre de lignes en base ; la ligne porte le produit, sa fiche et son stock ; pas
+  12  * d'en-tete sans ligne. Nettoyage : inventaire au nom ZZE2E cree par le test.
+  13  */
+  14 const { chromium } = require('playwright-core');
+  15 const ENV_E2E = require('../outils/poste');
+  16 const V = require('../outils/vues');
+  17 const { execFileSync } = require('child_process');
+  18 const res = [];
+  19 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
+  20 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+  21 const lignesQ = (s) => q(s).split('\n').filter(Boolean).map((x) => x.split('\t'));
+  22 const NOM = 'ZZE2E identifiant 1712';
+  23 const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
+  24 const EMPL = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '${USER}'`);
+  25 const inventaires = () => lignesQ(`SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME = '${NOM}' AND lg_USER_ID = '${USER}'`).map((x) => x[0]);
+  26 function nettoyer() {
+  27   for (const id of inventaires()) {
+  28     q(`DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${id}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${id}'`);
+  29   }
+  30 }
+  31 
+  32 (async () => {
+  33   let b;
+  34   try {
+  35     nettoyer();
+  36     /* produit actif avec une seule fiche active a l'emplacement, stock superieur a 1 */
+  37     const [produit] = lignesQ(`SELECT s.lg_FAMILLE_ID, s.lg_FAMILLE_STOCK_ID, s.int_NUMBER_AVAILABLE FROM t_famille_stock s
+  38       JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND f.str_STATUT = 'enable'
+  39       WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 1
+  40       AND (SELECT COUNT(*) FROM t_famille_stock t WHERE t.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID AND t.str_STATUT = 'enable') = 1
+  41       ORDER BY s.lg_FAMILLE_ID LIMIT 1`);
+  42     ok('Jeu d\'essai : un produit à une seule fiche active', !!produit, JSON.stringify(produit));
+  43     if (!produit) { throw new Error('jeu d\'essai introuvable'); }
+  44     const totalAvant = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)').split('\t').map(Number);
+  45 
+  46     b = await ENV_E2E.lancer(chromium);
+  47     const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+  48     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+  49     const reponse = await p.evaluate(async ([id, nom]) => {
+  50       const r = await fetch('../api/v1/analyse-commande/previsions/inventaire', { method: 'POST', credentials: 'same-origin',
+  51         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id + ' '], nom }) });
+  52       return { statut: r.status, corps: await r.text() };
+  53     }, [produit[0], NOM]);
+  54     const json = (() => { try { return JSON.parse(reponse.corps); } catch (e) { return {}; } })();
+  55     const crees = inventaires();
+  56     const lignes = crees.length ? lignesQ(`SELECT lg_FAMILLE_ID, lg_FAMILLE_STOCK_ID, int_NUMBER, int_NUMBER_INIT FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN ('${crees.join("','")}')`) : [];
+  57     const totalApres = q('SELECT (SELECT COUNT(*) FROM t_inventaire), (SELECT COUNT(*) FROM t_inventaire_famille)').split('\t').map(Number);
+  58     ok('Réponse : inventaire annoncé avec une ligne', reponse.statut === 200 && json.count === 1, reponse.corps.slice(0, 200));
+  59     ok('Nombre annoncé = lignes créées en base, aucun en-tête vide', crees.length === 1 && lignes.length === json.count, JSON.stringify({ count: json.count, inventaires: crees.length, lignes: lignes.length }));
+  60     ok('La ligne porte le produit, sa fiche et son stock', lignes.length === 1 && lignes[0][0] === produit[0] && lignes[0][1] === produit[1] && lignes[0][2] === produit[2] && lignes[0][3] === produit[2], JSON.stringify(lignes));
+  61     ok('Bilan : un inventaire et une ligne de plus, rien d\'autre', totalApres[0] - totalAvant[0] === crees.length && totalApres[1] - totalAvant[1] === lignes.length && crees.length === 1 && lignes.length === 1,
+  62       JSON.stringify({ totalAvant, totalApres }));
+  63   } catch (e) {
+  64     ok('Exécution sans exception', false, e.stack || e.message);
+  65   } finally {
+  66     if (b) { await b.close().catch(() => {}); }
+  67     try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
+  68     ok('Nettoyage : inventaire ZZE2E retiré', inventaires().length === 0);
+  69     const echecs = res.filter((x) => !x.c).length;
+  70     console.log(`\n${res.length - echecs}/${res.length} controles reussis`);
+  71     process.exit(echecs ? 1 : 0);
+  72   }
+  73 })();
+HEAD:src/main/java/rest/AnalyseArticleRessource.java:449:            int nombre = inventaireService.create(new LinkedHashSet<>(produits), nom,
+HEAD:src/main/java/rest/DataReporingRessource.java:154:            int nombre = inventaireService.create(produits, nom, nom + " - période " + periodeLisible(dtStart, dtEnd));
+HEAD:src/main/java/rest/DetailsRessource.java:270:        int count = inventaireService.create(ids, nom);
+HEAD:src/main/java/rest/DetailsRessource.java:313:        int count = inventaireService.create(ids, nom);
+HEAD:src/main/java/rest/EtatControlBonResource.java:346:        int compte = inventaireService.create(produits, nom, nom);
+HEAD:src/main/java/rest/EtatStockRessource.java:227:            int count = inventaireService.create(ids, nom, nom);
+HEAD:src/main/java/rest/GardeRessource.java:600:            int nombre = inventaireService.create(new java.util.LinkedHashSet<>(produits), nom, nom + " - du "
+HEAD:src/main/java/rest/InventaireRessource.java:102:        int count = inventaireService.create(produitIds, name, name);
+HEAD:src/main/java/rest/PrevisionCommandeRessource.java:304:        int n = inventaireService.create(ids, nom, nom);
+HEAD:src/main/java/rest/RetourFournisseurRessource.java:243:        int count = inventaireService.create(ids, name, name);
+HEAD:src/main/java/rest/SalesStatsRessource.java:315:        int count = inventaireService.create(produitIds, name, name);
+HEAD:src/main/java/rest/SalesStatsRessource.java:801:            int compte = inventaireService.create(produitIds, nom, nom);
+HEAD:src/main/java/rest/SalesStatsRessource.java:1399:        int compte = inventaireService.create(produitIds, nom, nom);
+HEAD:src/main/java/rest/SearchProduitServcieRessource.java:111:                : this.inventaireService.create(ids, name);
+HEAD:src/main/java/rest/StockMovementRessource.java:122:        int count = inventaireService.create(produitIds, description);
+HEAD:src/main/java/rest/SurstockRessource.java:131:        int count = inventaireService.create(produitIds, name, name);
+HEAD:src/main/java/rest/VenteModifieeRessource.java:88:        int count = inventaireService.create(produitIds, name,
+HEAD:src/main/java/rest/VenteSaisieRessource.java:670:        int n = inventaireService.create(produits, nom,
+HEAD:src/main/java/rest/VenteSaisieRessource.java:799:        int n = inventaireService.create(produits, nom, nom);
+HEAD:src/main/java/rest/VenteSuppressionRessource.java:90:        int count = inventaireService.create(produitIds, name,
+HEAD:src/main/java/rest/service/impl/AbcAnalysisServiceImpl.java:913:        int count = inventaireService.create(ids, title);
+HEAD:src/main/java/rest/service/impl/AjustementAnalyseServiceImpl.java:325:            int count = inventaireService.create(ids,
+HEAD:src/main/java/rest/service/impl/ArticleMvtServiceImpl.java:221:        int count = inventaireService.create(famillesIds, libelle);
+HEAD:src/main/java/rest/service/impl/ClientConsommationServiceImpl.java:590:            int count = inventaireService.create(ids, libelle, libelle);
+HEAD:src/main/java/rest/service/impl/DataReporingServiceImpl.java:1183:        int count = inventaireService.create(Set.copyOf(ids), title);
+HEAD:src/main/java/rest/service/impl/EvaluationVenteServiceImpl.java:383:        int count = inventaireService.create(ids, title);
+HEAD:src/main/java/rest/service/impl/FamilleArticleServiceImpl.java:1495:        int count = inventaireService.create(ids, title);
+HEAD:src/main/java/rest/service/impl/FicheArticleServiceImpl.java:374:        int count = inventaireService.create(ids, name, name);
+HEAD:src/main/java/rest/service/impl/FicheArticleServiceImpl.java:2463:        int count = inventaireService.create(ids, title);
+HEAD:src/main/java/rest/service/impl/FicheArticleServiceImpl.java:2587:        int count = inventaireService.create(ids, title);
+HEAD:src/main/java/rest/service/impl/SalesStatsServiceImpl.java:3821:        int count = inventaireService.create(Set.copyOf(data), title);
+HEAD:src/main/java/rest/service/impl/SalesStatsServiceImpl.java:3837:            int count = inventaireService.create(Set.copyOf(famillesIds), libelle);
+HEAD:src/main/java/rest/service/impl/SuggestionReserveServiceImpl.java:1879:                n = inventaireService.create(g.getValue(), nom, desc);
+Le test sélectionne `nouveaux[0]` avant de vérifier qu’un seul inventaire a été créé. L’échec de cette vérification n’empêche pas la suppression dans le `finally`.
+
+Si deux inventaires apparaissent pour le même utilisateur, le premier peut appartenir à une autre opération. Le compte est également configurable et peut être `admin`.
+
+Inversement, une exception après création mais avant la ligne 204 laisse `inv` à NULL. L’inventaire peut rester en base tandis que le contrôle de nettoyage considère le résidu comme nul.
+
+**Test probant** — Créer deux inventaires concurrents avec le même compte, puis provoquer une exception avant le bilan.
+
+**Correction conseillée** — Identifier de manière certaine l’inventaire du scénario. En cas d’ambiguïté, interdire toute suppression automatique et signaler les identifiants concernés.
+
+### 6.5 Chevauchement des connexions — Confirmé, à corriger
+
+**Origine** — Introduit.
+
+**Références** — `E2E:118-129,159-172,195-199`.
+
+Le contrôle impose au moins une tentative lancée pendant la création. Une création terminée avant 200 ms provoquera donc un échec, même si elle est parfaitement performante.
+
+Le faux succès reste possible dans un autre cas. `enCours` est relevé avant le clic de connexion. La requête HTTP d’authentification peut partir après la fin réelle de la création. Elle peut également se terminer pendant la lecture des stocks, avant toute prise de verrou.
+
+La propriété `finieAvantCreation` est enregistrée mais jamais exploitée.
+
+**Test probant** — Comparer les horodatages réseau réels des requêtes `user/auth` et `create-inventaire`, puis les rapprocher de la période effective d’écriture.
+
+### 6.6 Signature et contrôles des dates — Confirmé, à corriger
+
+**Origine** — Introduit.
+
+**Références** — `E2E:69-79,209-215,227-233`.
+
+La comparaison couvre largement les colonnes et les produits écartés. Elle présente toutefois deux limites.
+
+- La comparaison à l’ancien code est facultative, conditionnée par `SIGNATURE_REFERENCE`.
+- Pour les colonnes de date, `<=>` produit 0 ou 1. Une date NULL et une date non NULL différente de celle de l’en-tête peuvent donc produire la même signature.
+
+Une régression sur `dt_UPDATED` ou `dt_MAJ` pourrait ainsi passer inaperçue.
+
+**Test probant** — Remplacer volontairement un `dt_UPDATED` NULL par une date distincte de `dt_CREATED` sur le jeu d’essai et vérifier que la comparaison échoue.
+
+**Correction conseillée** — Distinguer explicitement les dates NULL, égales à l’en-tête et différentes. Ajouter les assertions directes sur les colonnes attendues à NULL.
+
+## Conclusion
+
+| Priorité | Décision |
+|---|---|
+| **Bloquant** | Fiabiliser la sonde avant de valider la durée maximale du verrou. |
+| **Bloquant** | Sécuriser la suppression de l’inventaire dans le test partagé. |
+| **À corriger** | Garantir la restauration indépendante des trois fiches. |
+| **À corriger** | Garantir la correspondance entre nombre annoncé et lignes insérées, y compris pour les variantes d’identifiants. |
+| **À corriger** | Renforcer les contrôles de chevauchement, de dates et de fiches multiples. |
+| **Validé par lecture** | Projection scalaire, auto-flush AUTO, colonnes, paramètres répétés, lots et synchronisation Hibernate. |
+
+Le gain de performance annoncé est cohérent avec la transformation du code. La suppression du traitement quadratique et le déplacement de l’écriture de l’en-tête sont justifiés. Je conserverais cette optimisation, sous réserve du cas de correspondance des identifiants et des corrections du dispositif de validation.
+
+**Aucun fichier modifié, aucun commit, aucun test exécuté, aucune écriture en base, aucune commande asadmin et aucun accès au répertoire de configuration interdit.**
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/main/java/rest/PrevisionCommandeRessource.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 273 -and $n -le 314) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:src/main/java/rest/service/impl/EvaluationVenteServiceImpl.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 355 -and $n -le 392) { '"'{0,4} {1}' -f "'$n,$_ } }; git show bacd65cd2:src/main/java/rest/service/impl/InventaireServiceImpl.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 1517 -and $n -le 1542) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:docs/notices/codex-inventaire-create-1712/RETOUR_CODEX.md | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 18 -and $n -le 49) { '"'{0,4} {1}' -f "'$n,$_ } }; git grep -inE '"'(order by|sort\\(|asc\\(|desc\\().*(lg_INVENTAIRE_FAMILLE_ID|lgINVENTAIREFAMILLEID)' HEAD -- 'src/main/java/*' 'src/main/webapp/*.js' | Select-Object -First 45; git grep -n 'create-inventaire' HEAD -- '*valuation*js' '*valuation*java'; git grep -n -A 12 'function cliquer(' HEAD -- 'src/test/e2e/outils/vues.js'" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/main/java/rest/service/impl/journal/JournalInventaireService.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 34 -and $n -le 122) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:src/main/java/rest/InventaireRessource.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 210 -and $n -le 271) { '"'{0,4} {1}' -f "'$n,$_ } }; git grep -n -A 12 '"'function cliquer(' HEAD -- 'src/test/e2e/outils/vues.js'; git grep -n 'create-inventaire' HEAD -- '*valuation*js' '*valuation*java'; git grep -n -i 'strstatut' HEAD -- src/main/java/dal/TFamilleStock.java; git grep -in 'lgINVENTAIREFAMILLEID' HEAD -- src/main/java/rest/service/impl/InventaireServiceImpl.java | Select-Object -First 35" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 1186ms:
+  34     private static final Logger LOG = Logger.getLogger(JournalInventaireService.class.getName());
+  35     private static final int PAQUET = 200;
+  36     static final String TABLE = "dal.TInventaire";
+  37 
+  38     @PersistenceContext(unitName = "JTA_UNIT")
+  39     private EntityManager em;
+  40 
+  41     /** Apres la cloture validee : ecriture differee, dans sa propre transaction ; un echec ne touche pas la cloture. */
+  42     @Asynchronous
+  43     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+  44     public void journaliserApresCloture(String inventaireId, String userId, String login) {
+  45         try {
+  46             int n = ecrire(inventaireId, userId, login);
+  47             LOG.log(Level.INFO, "Historique des fiches : inventaire {0}, {1} ligne(s) ecrite(s)",
+  48                     new Object[] { inventaireId, String.valueOf(n) });
+  49         } catch (RuntimeException e) {
+  50             LOG.log(Level.WARNING, "Historique des fiches : inventaire " + inventaireId + " non journalise", e);
+  51         }
+  52     }
+  53 
+  54     @SuppressWarnings("unchecked")
+  55     int ecrire(String inventaireId, String userId, String login) {
+  56         List<Object[]> l = em.createNativeQuery("SELECT i.lg_FAMILLE_ID, IFNULL(i.int_NUMBER_INIT, 0),"
+  57                 + " IFNULL(i.int_NUMBER, 0), inv.str_NAME, inv.str_TYPE FROM t_inventaire_famille i"
+  58                 + " JOIN t_inventaire inv ON inv.lg_INVENTAIRE_ID = i.lg_INVENTAIRE_ID"
+  59                 + " WHERE i.lg_INVENTAIRE_ID = ?1 AND i.bool_INVENTAIRE = 1 AND inv.str_STATUT = 'is_Closed'"
+  60                 + " AND NOT EXISTS (SELECT 1 FROM t_event_log e WHERE e.str_MODULE_CONCERN = ?1 AND e.typeLog = ?2"
+  61                 + " AND e.str_TABLE_CONCERN = ?3) ORDER BY i.lg_INVENTAIRE_FAMILLE_ID").setParameter(1, inventaireId)
+  62                 .setParameter(2, TypeLog.IVENTAIRE.ordinal()).setParameter(3, TABLE).getResultList();
+  63         List<Object[]> lignes = new ArrayList<>();
+  64         for (Object[] r : l) {
+  65             int theorique = ((Number) r[1]).intValue();
+  66             int compte = ((Number) r[2]).intValue();
+  67             boolean reserve = "reserve".equals(r[4]);
+  68             lignes.add(new Object[] { UUID.randomUUID().toString(), String.valueOf(r[0]),
+  69                     JournalInventaire.description(inventaireId, (String) r[3], reserve, theorique, compte),
+  70                     JournalInventaire.detail(reserve, theorique, compte) });
+  71         }
+  72         int n = 0;
+  73         for (int i = 0; i < lignes.size(); i += PAQUET) {
+  74             List<Object[]> paquet = lignes.subList(i, Math.min(lignes.size(), i + PAQUET));
+  75             StringBuilder sql = new StringBuilder("INSERT INTO t_event_log (lg_EVENT_LOG_ID, lg_USER_ID, dt_CREATED,"
+  76                     + " dt_UPDATED, str_CREATED_BY, str_STATUT, str_TABLE_CONCERN, str_MODULE_CONCERN, typeLog,"
+  77                     + " str_TYPE_LOG, str_DESCRIPTION, str_DETAIL) VALUES ");
+  78             for (int k = 0; k < paquet.size(); k++) {
+  79                 int b = k * 4;
+  80                 sql.append(k == 0 ? "" : ", ").append("(?").append(b + 1)
+  81                         .append(", ?u, NOW(), NOW(), ?l, 'enable', ?t, ?m, ?y, ?").append(b + 2).append(", ?")
+  82                         .append(b + 3).append(", ?").append(b + 4).append(")");
+  83             }
+  84             Query q = em.createNativeQuery(sql.toString().replace("?u", "?" + (paquet.size() * 4 + 1))
+  85                     .replace("?l", "?" + (paquet.size() * 4 + 2)).replace("?t", "?" + (paquet.size() * 4 + 3))
+  86                     .replace("?m", "?" + (paquet.size() * 4 + 4)).replace("?y", "?" + (paquet.size() * 4 + 5)));
+  87             for (int k = 0; k < paquet.size(); k++) {
+  88                 Object[] x = paquet.get(k);
+  89                 for (int c = 0; c < 4; c++) {
+  90                     q.setParameter(k * 4 + c + 1, x[c]);
+  91                 }
+  92             }
+  93             q.setParameter(paquet.size() * 4 + 1, userId);
+  94             q.setParameter(paquet.size() * 4 + 2, StringUtils.defaultString(login));
+  95             q.setParameter(paquet.size() * 4 + 3, TABLE);
+  96             q.setParameter(paquet.size() * 4 + 4, inventaireId);
+  97             q.setParameter(paquet.size() * 4 + 5, TypeLog.IVENTAIRE.ordinal());
+  98             n += q.executeUpdate();
+  99         }
+ 100         return n;
+ 101     }
+ 102 }
+ 210             }
+ 211             java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> lignes = lignesRapportMajReserve(
+ 212                     odm.getEm(), inv.getLgINVENTAIREID());
+ 213             rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+ 214             Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
+ 215             e.officine = officine == null ? "" : officine.toString();
+ 216             e.titre = "MAJ RAPIDES DE LA RÉSERVE PENDANT L'INVENTAIRE";
+ 217             e.sousTitre = StringUtils.defaultString(inv.getStrNAME())
+ 218                     + ("is_Closed".equals(inv.getStrSTATUT()) ? " · clôturé, valeurs appliquées"
+ 219                             : " · en cours, rien n'est encore appliqué en stock")
+ 220                     + " · " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date());
+ 221             e.imprimePar = (StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
+ 222                     + StringUtils.defaultString(user.getStrLASTNAME())).trim();
+ 223             byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+ 224                     rest.service.impl.MajReserveInventaire.sectionsRapport(lignes));
+ 225             String nom = rest.service.impl.EcartsInventaire.nettoyerNomFichier(inv.getStrNAME());
+ 226             return Response.ok(pdf, "application/pdf")
+ 227                     .header("Content-Disposition",
+ 228                             "inline; filename=maj_reserve_" + (nom.length() > 60 ? nom.substring(0, 60) : nom) + ".pdf")
+ 229                     .build();
+ 230         } finally {
+ 231             odm.closeEntityManager();
+ 232         }
+ 233     }
+ 234 
+ 235     /** Lignes du rapport des MAJ de la reserve, dans l'ordre des emplacements puis des designations. */
+ 236     static java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> lignesRapportMajReserve(
+ 237             javax.persistence.EntityManager em, String inventaireId) {
+ 238         @SuppressWarnings("unchecked")
+ 239         java.util.List<Object[]> res = em.createNativeQuery("SELECT f.int_CIP, f.str_DESCRIPTION, i.int_MAJ_QTE,"
+ 240                 + " i.int_MAJ_RAYON_VU, i.int_MAJ_RESERVE_VU, i.int_RESERVE_COMPTEE, i.int_ECART_RESERVE,"
+ 241                 + " TRIM(CONCAT(IFNULL(u.str_FIRST_NAME, ''), ' ', IFNULL(u.str_LAST_NAME, ''))), i.dt_MAJ,"
+ 242                 + " ml.int_RAYON_VU, ml.int_RESERVE_VU, ml.int_RAYON, ml.int_RESERVE,"
+ 243                 + " (SELECT t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+ 244                 + " AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable' AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID"
+ 245                 + " LIMIT 1), i.int_NUMBER_INIT FROM t_inventaire_famille i JOIN t_famille f ON f.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+ 246                 + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID"
+ 247                 + " LEFT JOIN t_user u ON u.lg_USER_ID = i.lg_USER_MAJ"
+ 248                 + " LEFT JOIN maj_rapide_reserve_ligne ml ON ml.lg_INVENTAIRE_FAMILLE_ID = i.lg_INVENTAIRE_FAMILLE_ID"
+ 249                 + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+ 250                 + " WHERE i.lg_INVENTAIRE_ID = ?1 AND i.bool_INVENTAIRE = 1 AND i.int_MAJ_QTE IS NOT NULL"
+ 251                 + " ORDER BY z.str_LIBELLEE, f.str_DESCRIPTION, i.lg_INVENTAIRE_FAMILLE_ID")
+ 252                 .setParameter(1, inventaireId).getResultList();
+ 253         java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> out = new java.util.ArrayList<>();
+ 254         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
+ 255         for (Object[] r : res) {
+ 256             int q = r[2] == null ? 0 : ((Number) r[2]).intValue();
+ 257             Integer comptee = r[5] == null ? null : ((Number) r[5]).intValue();
+ 258             Integer ecartFige = r[6] == null ? null : ((Number) r[6]).intValue();
+ 259             int rayonAvant, reserveAvant, rayonApres, deduite;
+ 260             if (r[9] != null) {
+ 261                 /* MAJ appliquee a la cloture : valeurs ecrites */
+ 262                 rayonAvant = ((Number) r[9]).intValue();
+ 263                 reserveAvant = ((Number) r[10]).intValue();
+ 264                 rayonApres = ((Number) r[11]).intValue();
+ 265                 deduite = ((Number) r[12]).intValue();
+ 266             } else if (ecartFige != null && comptee != null) {
+ 267                 /* cloture sans transfert (reserve comptee seule) */
+ 268                 rayonAvant = r[3] == null ? 0 : ((Number) r[3]).intValue();
+ 269                 rayonApres = rayonAvant + q;
+ 270                 deduite = comptee - ecartFige;
+ 271                 reserveAvant = deduite + q;
+HEAD:src/test/e2e/outils/vues.js:49:async function cliquer(p, requete, options) {
+HEAD:src/test/e2e/outils/vues.js-50-  const id = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; return c ? c.getId() : null; }, requete);
+HEAD:src/test/e2e/outils/vues.js-51-  if (!id) { throw new Error('Composant absent ou masqué : ' + requete); }
+HEAD:src/test/e2e/outils/vues.js-52-  await p.click('#' + id, options);
+HEAD:src/test/e2e/outils/vues.js-53-}
+HEAD:src/test/e2e/outils/vues.js-54-
+HEAD:src/test/e2e/outils/vues.js-55-/* liste deroulante : clic sur sa fleche, puis clic sur l'element de rang donne (ou de libelle donne) de la liste */
+HEAD:src/test/e2e/outils/vues.js-56-async function choisir(p, requete, element) {
+HEAD:src/test/e2e/outils/vues.js-57-  const ids = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; if (!c) { return null; }
+HEAD:src/test/e2e/outils/vues.js-58-    const t = c.triggerEl && (c.triggerEl.first ? c.triggerEl.first() : c.triggerEl.item(0)); return { trigger: t && t.dom.id, picker: c.getPicker().getId() }; }, requete);
+HEAD:src/test/e2e/outils/vues.js-59-  if (!ids || !ids.trigger) { throw new Error('Liste déroulante absente ou masquée : ' + requete); }
+HEAD:src/test/e2e/outils/vues.js-60-  await p.click('#' + ids.trigger);
+HEAD:src/test/e2e/outils/vues.js-61-  const items = p.locator('#' + ids.picker + ' .x-boundlist-item');
+HEAD:src/main/java/rest/EvaluationVenteRessource.java:172:    @Path("/create-inventaire")
+HEAD:src/main/webapp/general/app/view/stockmanagement/suivistockvente/EvaluationVenteMoyenneManager.js:511:        url: '../api/v1/evaluation-vente/create-inventaire',
+HEAD:src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js:3: * Constat : 5 min 38 s pour le bouton « Créer inventaire » (api/v1/evaluation-vente/create-inventaire). Chaque produit
+HEAD:src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js:190:    const reponse = p.waitForResponse((r) => /evaluation-vente\/create-inventaire/.test(r.url()), { timeout: ATTENTE_MAX_S * 1000 });
+HEAD:src/main/java/dal/TFamilleStock.java:36:        @NamedQuery(name = "TFamilleStock.findFamilleStockByProduitAndEmplacement", query = "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID =:lgFAMILLEID AND t.lgEMPLACEMENTID.lgEMPLACEMENTID =:lgEMPLACEMENTID AND t.strSTATUT ='enable' "),
+HEAD:src/main/java/dal/TFamilleStock.java:38:        @NamedQuery(name = "TFamilleStock.findStock", query = "SELECT t.intNUMBERAVAILABLE FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID =:lgFAMILLEID AND t.lgEMPLACEMENTID.lgEMPLACEMENTID =:lgEMPLACEMENTID AND t.strSTATUT ='enable' "),
+HEAD:src/main/java/dal/TFamilleStock.java:39:        @NamedQuery(name = "TFamilleStock.findStockUg", query = "SELECT t.intUG FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID =:lgFAMILLEID AND t.lgEMPLACEMENTID.lgEMPLACEMENTID =:lgEMPLACEMENTID AND t.strSTATUT ='enable' ") })
+HEAD:src/main/java/dal/TFamilleStock.java:64:    private String strSTATUT = Constant.STATUT_ENABLE;
+HEAD:src/main/java/dal/TFamilleStock.java:129:    public String getStrSTATUT() {
+HEAD:src/main/java/dal/TFamilleStock.java:130:        return strSTATUT;
+HEAD:src/main/java/dal/TFamilleStock.java:133:    public void setStrSTATUT(String strSTATUT) {
+HEAD:src/main/java/dal/TFamilleStock.java:134:        this.strSTATUT = strSTATUT;
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:357:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:402:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:447:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:492:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:535:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:582:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:630:                    "SELECT DISTINCT new rest.service.inventaire.dto.DetailInventaireDTO(" + " o.lgINVENTAIREFAMILLEID,"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:1081:                    .createQuery("SELECT t.lgINVENTAIREFAMILLEID FROM TInventaireFamille t"
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:1174:                row.put("lg_INVENTAIRE_FAMILLE_ID", l.getLgINVENTAIREFAMILLEID());
+
+codex
+Le correctif Java aligne le nombre annoncé sur les fiches transmises à l’insertion. J’ai aussi repéré deux cas où les tests peuvent supprimer un inventaire étranger. Je vérifie les chemins d’exception et les limites de la mesure des verrous.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/main/webapp/general/app/view/stockmanagement/suivistockvente/EvaluationVenteMoyenneManager.js | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 484 -and $n -le 537) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:src/main/java/dal/TFamilleStock.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 45 -and $n -le 82) { '"'{0,4} {1}' -f "'$n,$_ } }; git show HEAD:src/main/java/dal/TInventaireFamille.java | ForEach-Object -Begin { $n=0 } -Process { $n++; if ($n -ge 47 -and $n -le 70) { '"'{0,4} {1}' -f "'$n,$_ } }; git grep -n -i '"'order by' HEAD -- 'src/main/java/rest/service/impl/InventaireServiceImpl.java' | Select-Object -First 30; git show HEAD:docs/notices/codex-inventaire-create-1712/codex.log | Select-Object -Last 157 | Select-Object -First 108" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 971ms:
+ 484                 msg: "Aucun filtre appliqué",
+ 485                 buttons: Ext.MessageBox.OK,
+ 486                 icon: Ext.MessageBox.ERROR
+ 487 
+ 488             });
+ 489         }
+ 490 
+ 491 
+ 492     },
+ 493     onExportExcelClick: function () {
+ 494     var params = this.buildFiltersParams();
+ 495     var qs = Ext.Object.toQueryString(params);
+ 496     window.location = '../api/v1/evaluation-vente/excel?' + qs;
+ 497 },
+ 498 
+ 499 onExportCsvClick: function () {
+ 500     var params = this.buildFiltersParams();
+ 501     var qs = Ext.Object.toQueryString(params);
+ 502     window.location = '../api/v1/evaluation-vente/csv?' + qs;
+ 503 },
+ 504 
+ 505 onCreateInventaireClick: function () {
+ 506     var me = this,
+ 507         params = this.buildFiltersParams(),
+ 508         progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+ 509 
+ 510     Ext.Ajax.request({
+ 511         url: '../api/v1/evaluation-vente/create-inventaire',
+ 512         method: 'GET',
+ 513         params: params,
+ 514         timeout: 2400000,
+ 515         success: function (response) {
+ 516             progress.hide();
+ 517             var result = Ext.JSON.decode(response.responseText, true);
+ 518             Ext.MessageBox.show({
+ 519                 title: 'Message',
+ 520                 width: 320,
+ 521                 msg: 'Nombre de produits en compte : ' + result.count,
+ 522                 buttons: Ext.MessageBox.OK,
+ 523                 icon: Ext.MessageBox.INFO
+ 524             });
+ 525         },
+ 526         failure: function () {
+ 527             progress.hide();
+ 528             Ext.MessageBox.show({
+ 529                 title: 'Message d\'erreur',
+ 530                 width: 320,
+ 531                 msg: "L'opération n'a pas abouti",
+ 532                 buttons: Ext.MessageBox.OK,
+ 533                 icon: Ext.MessageBox.ERROR
+ 534             });
+ 535         }
+ 536     });
+ 537 }
+  45     @Basic(optional = false)
+  46     @Column(name = "lg_FAMILLE_STOCK_ID", nullable = false, length = 40)
+  47     private String lgFAMILLESTOCKID;
+  48 
+  49     @OneToMany(mappedBy = "lgFAMILLESTOCKID")
+  50     private Collection<TInventaireFamille> tInventaireFamilleCollection;
+  51     @Column(name = "int_UG")
+  52     private Integer intUG = 0;
+  53     @Column(name = "int_NUMBER")
+  54     private Integer intNUMBER;
+  55     @Column(name = "int_NUMBER_AVAILABLE")
+  56     private Integer intNUMBERAVAILABLE;
+  57     @Column(name = "dt_CREATED")
+  58     @Temporal(TemporalType.TIMESTAMP)
+  59     private Date dtCREATED = new Date();
+  60     @Column(name = "dt_UPDATED")
+  61     @Temporal(TemporalType.TIMESTAMP)
+  62     private Date dtUPDATED = new Date();
+  63     @Column(name = "str_STATUT", length = 20)
+  64     private String strSTATUT = Constant.STATUT_ENABLE;
+  65     @JoinColumn(name = "lg_FAMILLE_ID", referencedColumnName = "lg_FAMILLE_ID", nullable = false)
+  66     @ManyToOne(optional = false)
+  67     private TFamille lgFAMILLEID;
+  68     @JoinColumn(name = "lg_EMPLACEMENT_ID", referencedColumnName = "lg_EMPLACEMENT_ID")
+  69     @ManyToOne
+  70     private TEmplacement lgEMPLACEMENTID;
+  71     @Version
+  72     private int version;
+  73 
+  74     public int getVersion() {
+  75         return version;
+  76     }
+  77 
+  78     public void setVersion(int version) {
+  79         this.version = version;
+  80     }
+  81 
+  82     public TFamilleStock() {
+  47     @Id
+  48     @GeneratedValue(strategy = GenerationType.IDENTITY)
+  49     @Basic(optional = false)
+  50     @Column(name = "lg_INVENTAIRE_FAMILLE_ID", nullable = false)
+  51     private Long lgINVENTAIREFAMILLEID;
+  52     @Column(name = "int_NUMBER")
+  53     private Integer intNUMBER;
+  54     @Column(name = "int_NUMBER_INIT")
+  55     private Integer intNUMBERINIT;
+  56     @Column(name = "str_STATUT", length = 20)
+  57     private String strSTATUT;
+  58     @Column(name = "dt_CREATED")
+  59     @Temporal(TemporalType.TIMESTAMP)
+  60     private Date dtCREATED;
+  61     @Column(name = "dt_UPDATED")
+  62     @Temporal(TemporalType.TIMESTAMP)
+  63     private Date dtUPDATED;
+  64     @Column(name = "bool_INVENTAIRE")
+  65     private Boolean boolINVENTAIRE;
+  66     @Column(name = "str_UPDATED_ID", length = 40)
+  67     private String strUPDATEDID;
+  68     /** Commentaire facultatif de la ligne (retour du 13/12, V8.5.9). */
+  69     @Column(name = "str_COMMENTAIRE", length = 255)
+  70     private String strCOMMENTAIRE;
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:86:                    "SELECT new rest.service.inventaire.dto.InventaireDTO( o.lgINVENTAIREID,o.strNAME ) FROM TInventaire o WHERE o.strSTATUT ='enable' ORDER BY  o.dtCREATED DESC",
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:103:                    "SELECT new rest.service.inventaire.dto.RayonDTO( o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID,o.lgFAMILLEID.lgZONEGEOID.strCODE,o.lgFAMILLEID.lgZONEGEOID.strLIBELLEE ) FROM TInventaireFamille o   WHERE o.lgINVENTAIREID.lgINVENTAIREID=?1 AND o.boolINVENTAIRE = true  GROUP BY  o.lgFAMILLEID.lgZONEGEOID.lgZONEGEOID ORDER BY  o.lgFAMILLEID.lgZONEGEOID.strLIBELLEE ASC",
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:137:                            + " ORDER BY u.str_LOGIN SEPARATOR ',')" : " ''")
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:144:                    + " ORDER BY z.str_LIBELLEE ASC").setParameter(1, idInventaire).getResultList();
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:373:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:418:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:463:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:507:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:554:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:602:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:646:            jpql.append(" ORDER BY o.lgFAMILLEID.strNAME ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:853:                + " LIKE ?2 OR c." + code + " LIKE ?2)" + " ORDER BY c." + libelle;
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:882:                        + " AND (u.strFIRSTNAME LIKE ?2 OR u.strLASTNAME LIKE ?2) ORDER BY u.strFIRSTNAME")
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:888:                            + " AND (u.strFIRSTNAME LIKE ?2 OR u.strLASTNAME LIKE ?2) ORDER BY u.strFIRSTNAME")
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:1149:                    + " ORDER BY t.lgFAMILLEID.lgZONEGEOID.strCODE ASC, t.lgFAMILLEID.strDESCRIPTION ASC");
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:1981:                        + " WHERE t.lg_INVENTAIRE_ID = ?1 ORDER BY z.str_CODE ASC, f.str_NAME ASC")
+**Correction conseillée** — Construire les lignes depuis les fiches réellement retenues et calculer le résultat à partir de cette liste avant de persister l’en-tête.
+
+## 5. Verrous
+
+### 5.1 Parcours Évaluation des ventes — Confirmé, remarque
+
+**Origine** — Amélioration introduite.
+
+**Références** — `EvaluationVenteRessource.java:171-193`, `EvaluationVenteServiceImpl.java:109-111,134-146,366-385`, `SessionHelperServiceImpl.java:25-26`, `I:1495-1530`.
+
+Je n’ai trouvé aucune écriture anticipée sur ce parcours.
+
+1. Lecture des ventes par requête native.
+2. Construction des DTO et des identifiants.
+3. Récupération de l’utilisateur depuis le `ThreadLocal`.
+4. Lecture groupée des stocks.
+5. Persistance et flush de l’en-tête.
+6. Insertion groupée des lignes.
+
+Le verrou partagé lié à la clé étrangère vers `t_user` reste possible à partir de l’insertion de l’en-tête, jusqu’à la fin de la transaction. Ce comportement correspond au [fonctionnement des verrous de clé étrangère InnoDB](https://dev.mysql.com/doc/refman/8.0/en/innodb-locks-set.html).
+
+L’authentification concurrente effectue toujours une modification de l’utilisateur suivie d’un flush dans `UserServiceImpl.java:144-163`.
+
+**Test probant** — Tracer les ordres SQL et les verrous détenus pendant une création complète avec authentification concurrente.
+
+### 5.2 Autres appelants transactionnels — Confirmé, remarque
+
+**Origine** — Préexistant.
+
+**Références** — `SuggestionReserveServiceImpl.java:1820,1873-1886`, `InventaireParSens.java:61-64`.
+
+Les inventaires rayon et réserve peuvent être créés dans une transaction commune. Le rayon passe en premier. Son verrou peut donc subsister pendant la création de la réserve.
+
+L’amélioration mesurée sur Évaluation des ventes ne garantit pas la même durée de verrou sur ce parcours.
+
+**Test probant** — Créer simultanément un inventaire rayon et un inventaire réserve volumineux depuis les suggestions, avec connexion concurrente.
+
+## 6. Vérification du test E2E
+
+### 6.1 Sonde de verrouillage — Confirmé, bloquant pour la validation de la mesure
+
+**Origine** — Introduit.
+
+**Références** — `E2E:138-155,177-194`.
+
+La sonde exécute `SELECT ... FOR UPDATE` sans transaction explicite. Elle ne modifie aucune donnée métier.
+
+Toutefois, la [documentation MariaDB de FOR UPDATE](https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/for-update) précise qu’en autocommit, cette clause est sans effet pour InnoDB.
+
+Le test ne vérifie ni `@@autocommit`, ni la capacité effective de sa sonde à détecter un verrou connu. Il ignore également les erreurs SQL autres que celles contenant `Lock wait`.
+
+**La valeur de 0,256 s ne constitue donc pas une preuve suffisante de la durée maximale du verrou.**
+
+Les dix mesures minimales peuvent par ailleurs provenir des périodes précédant et suivant la création.
+
+**Test probant** — Maintenir volontairement un verrou incompatible pendant trois secondes dans une autre connexion. La sonde doit détecter ce blocage et faire échouer le contrôle.
+
+**Correction conseillée** — Encadrer chaque lecture verrouillante par une transaction explicite immédiatement terminée, contrôler toutes les erreurs et ne retenir que les mesures correspondant à la création.
+
+### 6.2 Échec attendu sur l’ancien code — Confirmé statiquement, remarque
+
+**Origine** — Nouveau test.
+
+**Références** — `E2E:37-42,158-199`.
+
+Avec les mesures communiquées, l’ancien code doit échouer sur deux contrôles indépendants.
+
+- Création de 439 s pour un plafond de 20 s.
+- Connexions bloquées pendant 50 s ou refusées pour un plafond maximal de 5 s.
+
+L’attente maximale de 1 200 s permet normalement de récupérer ensuite la signature.
+
+L’échec de la sonde reste incertain pour les raisons précédentes. Le rejeu effectif de l’ancien code n’est pas confirmé par cette revue.
+
+**Test probant** — Exécuter le même scénario sur `fusion-1712` et conserver le détail des contrôles échoués ainsi que la signature.
+
+### 6.3 Produits écartés et restauration — Confirmé, à corriger
+
+**Origine** — Introduit.
+
+**Références** — `E2E:55-65,87-94,219-221,238-246`.
+
+La sélection de trois produits ayant une seule fiche active est correcte. La sauvegarde intervient avant désactivation et les produits écartés sont effectivement contrôlés.
+
+La restauration reste fragile.
+
+- `ok()` enregistre un échec sans interrompre l’exécution si les préconditions sont absentes.
+- La suppression de l’inventaire et la restauration des fiches partagent le même `try`. Une erreur de suppression empêche la restauration.
+- Le fichier de sauvegarde est supprimé avant la vérification finale.
+- Son nom fixe permet son écrasement lors d’un autre lancement.
+- Un arrêt brutal du processus empêche le `finally`.
+
+**Test probant** — Provoquer successivement une exception après désactivation, une erreur de suppression et une interruption du processus. Vérifier les trois statuts et la disponibilité du fichier de récupération.
+
+**Correction conseillée** — Séparer les nettoyages, interrompre le scénario si les préconditions échouent et conserver une sauvegarde unique jusqu’à la vérification des trois restaurations.
+
+### 6.4 Suppression d’un inventaire étranger — Confirmé, bloquant pour un environnement partagé
+
+**Origine** — Introduit.
+
+**Références** — `E2E:67,96,202-206,238-246`, `outils/poste.js:90`.
+
+Le test sélectionne `nouveaux[0]` avant de vérifier qu’un seul inventaire a été créé. L’échec de cette vérification n’empêche pas la suppression dans le `finally`.
+
+Si deux inventaires apparaissent pour le même utilisateur, le premier peut appartenir à une autre opération. Le compte est également configurable et peut être `admin`.
+
+Inversement, une exception après création mais avant la ligne 204 laisse `inv` à NULL. L’inventaire peut rester en base tandis que le contrôle de nettoyage considère le résidu comme nul.
+
+
+ succeeded in 41648ms:
+ 273     /**
+ 274      * Retours du 10/10 : inventaire des produits coches (ids) ou, a defaut, de toute la liste filtree.
+ 275      */
+ 276     @POST
+ 277     @Path("previsions/inventaire")
+ 278     public Response inventaire(String corps) {
+ 279         Response r = controle();
+ 280         if (r != null) {
+ 281             return r;
+ 282         }
+ 283         JSONObject in = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
+ 284         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+ 285         org.json.JSONArray coches = in.optJSONArray("ids");
+ 286         if (coches != null && coches.length() > 0) {
+ 287             for (int i = 0; i < coches.length(); i++) {
+ 288                 ids.add(coches.getString(i));
+ 289             }
+ 290         } else {
+ 291             for (JSONObject l : service.toutes(emplacement(), criteres(in.optJSONObject("criteres")))) {
+ 292                 ids.add(l.getString("id"));
+ 293             }
+ 294         }
+ 295         if (ids.isEmpty()) {
+ 296             return refus("Aucun produit à inventorier.");
+ 297         }
+ 298         String nom = in.optString("nom", "").trim();
+ 299         if (nom.isEmpty()) {
+ 300             nom = "Prévisions "
+ 301                     + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+ 302         }
+ 303         nom = nom.length() > 100 ? nom.substring(0, 100) : nom;
+ 304         int n = inventaireService.create(ids, nom, nom);
+ 305         return reponse(new JSONObject().put("success", n > 0).put("count", n).put("nom", nom).put("msg",
+ 306                 n > 0 ? "" : "L'inventaire n'a pas pu être créé."));
+ 307     }
+ 308 
+ 309     /**
+ 310      * Retours du 10/10 (Q3) : une suggestion par grossiste habituel a partir de TOUTE la liste filtree ; quantite =
+ 311      * recommande ; lignes a 0 exclues ; produits retires (ids) exclus ; produits sans grossiste rendus a part.
+ 312      */
+ 313     @POST
+ 314     @Path("previsions/suggestion")
+ 355             row.createCell(col++).setCellValue(dto.getMoyenne());
+ 356             row.createCell(col++).setCellValue(dto.getQuantiteVendue());
+ 357             row.createCell(col++).setCellValue(dto.getTotalvente());
+ 358             row.createCell(col++).setCellValue(dto.getQuantiteVendueCurrentMonth());
+ 359             row.createCell(col++).setCellValue(dto.getQuantiteVendueMonthMinusOne());
+ 360             row.createCell(col++).setCellValue(dto.getQuantiteVendueMonthMinusTwo());
+ 361             row.createCell(col++).setCellValue(dto.getQuantiteVendueMonthMinusThree());
+ 362         });
+ 363     }
+ 364 
+ 365     @Override
+ 366     public JSONObject createInventaire(EvaluationVenteFiltre evaluationVenteFiltre) {
+ 367         List<EvaluationVenteDto> data = getEvaluationVentesAll(evaluationVenteFiltre);
+ 368 
+ 369         if (data.isEmpty()) {
+ 370             return new JSONObject().put("count", 0);
+ 371         }
+ 372 
+ 373         java.util.Set<String> ids = data.stream().map(EvaluationVenteDto::getId).filter(Objects::nonNull)
+ 374                 .collect(Collectors.toSet());
+ 375 
+ 376         LocalDate start = getDateParams();
+ 377         LocalDate end = LocalDate.now();
+ 378 
+ 379         String title = "Inventaire évaluation des ventes du "
+ 380                 + start.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " au "
+ 381                 + end.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+ 382 
+ 383         int count = inventaireService.create(ids, title);
+ 384 
+ 385         return new JSONObject().put("count", count);
+ 386     }
+ 387 
+ 388 }
+1517          * retours du 08/10 : un produit sans fiche de stock active a l'emplacement (produit desactive, vendu ailleurs)
+1518          * faisait echouer toute la creation ; il est ecarte, les autres sont inventories. Aucun produit retenu : rien
+1519          * n'est cree.
+1520          */
+1521         int ajoutes = stocks.size();
+1522         if (ajoutes < produitIds.size()) {
+1523             LOG.log(Level.INFO, "Inventaire {0} : {1} produit(s) sans fiche de stock a l''emplacement ecarte(s)",
+1524                     new Object[] { name, produitIds.size() - ajoutes });
+1525         }
+1526         if (ajoutes == 0) {
+1527             return 0;
+1528         }
+1529         em.persist(oTInventaire);
+1530         em.flush();
+1531         List<Object[]> lignes = new ArrayList<>(ajoutes);
+1532         for (String produitId : produitIds) {
+1533             Object[] fiche = stocks.get(produitId);
+1534             if (fiche != null) {
+1535                 lignes.add(fiche);
+1536             }
+1537         }
+1538         insererLignes(oTInventaire, lignes);
+1539         return ajoutes;
+1540     }
+1541 
+1542     /* taille des lots d'insertion des lignes (une requete INSERT a plusieurs lignes par lot) */
+  18 | 2.1 Auto-flush | conservé en mode AUTO | confirmé : réglage de flush laissé par défaut sur la lecture | — |
+  19 | 2.2 Appelants | 33 appels, seul le nombre retourné est utilisé | confirmé | — |
+  20 | 3 Cache | invalidation ciblée, pas de cache activé | confirmé | — |
+  21 | 4.1 Tailles | dans les limites | 7 lectures (dont une partielle) et 14 insertions (dont une partielle) dans le test | — |
+  22 | 4.3 Plusieurs fiches actives | règle « première lue » préexistante | aucune fiche active en double dans les trois bases | le test exige désormais zéro doublon dans son jeu d'essai |
+  23 | **4.4 Identifiant reçu / table Java** | à corriger | **confirmé** : avec un identifiant suivi d'une espace, SQL retient la fiche, la table Java non ; l'inventaire était annoncé avec 1 ligne et créé vide | `test-inventaire-creation-identifiant-1712.js` (API des prévisions) : ancien code 6/6, nouveau code avant correction **3/6** (1 ligne annoncée, inventaire vide), après correction **6/6**. Correction : lignes construites depuis les fiches retenues |
+  24 | 5.1 Verrous, évaluation | aucune écriture anticipée | confirmé ; mesuré par la sonde | — |
+  25 | 5.2 Suggestions de réserve | deux inventaires dans une même transaction | préexistant, hors périmètre ; chaque création est maintenant courte | suite possible |
+  26 
+  27 ## Test d'écran (`test-inventaire-creation-evaluation-1712.js`)
+  28 
+  29 | Point | Avis de Codex | Reconfirmation | Correction |
+  30 |---|---|---|---|
+  31 | 6.1 Sonde | `FOR UPDATE` en autocommit : preuve insuffisante | admis : la sonde n'était ni étalonnée, ni bornée à la fenêtre de création | sonde en transaction explicite ; étalonnage par un verrou partagé de 1,5 s tenu exprès, qui doit être vu ; mesures bornées à la fenêtre de création ; toute erreur relevée |
+  32 | 6.2 Échec sur l'ancien code | à rejouer | — | rejoué avec la version finale (ci-dessous) |
+  33 | 6.3 Restauration des fiches | fragile | confirmé | arrêt avant toute écriture si le jeu d'essai est incomplet ; nettoyages séparés ; fichier de sauvegarde propre au lancement, gardé jusqu'à la remise vérifiée |
+  34 | 6.4 Suppression d'un inventaire étranger | risque | confirmé | inventaire retenu seulement s'il est unique, nouveau, du compte du test et au nom de l'évaluation ; sinon rien n'est retiré et les identifiants sont signalés ; recherche refaite dans le nettoyage après une exception |
+  35 | 6.5 Chevauchement des connexions | relevé avant le clic | confirmé | horodatages réseau de la requête `user/auth` (envoi, réponse) comparés au clic et à la réponse de la création |
+  36 | 6.6 Dates de la signature | NULL et date différente confondus | confirmé | chaque date vaut « NULL », « = » ou « autre » ; contrôle direct des dates et colonnes de saisie des lignes |
+  37 
+  38 ## Résultats finaux (domain11, base capitale, 6 861 produits vendus, version finale des deux tests)
+  39 
+  40 | Contrôle | Ancien code | Nouveau code |
+  41 |---|---|---|
+  42 | Durée de la création | 414 s (FAIL) | 1,7 s |
+  43 | Étalonnage de la sonde (verrou de 1,5 s tenu exprès) | vu : 1,498 s | vu : 1,469 s |
+  44 | Verrou de la ligne `t_user` pendant la création | « Lock wait timeout » à 2 s, en continu (FAIL) | 0,22 s au plus (25 sondes) |
+  45 | Connexions du même utilisateur envoyées pendant la création | 50 s puis refus (FAIL) | 0,07 s, réussies |
+  46 | Bilan : un inventaire, 6 858 lignes, 3 produits écartés, stock inchangé, dates et colonnes de saisie | PASS | PASS |
+  47 | Signature comparée à celle de l'ancien code | — | identique |
+  48 | Total | 15/18 | 19/19 |
+  49 | Test d'identifiant (API des prévisions) | 6/6 | 6/6 (3/6 avant le correctif 4.4) |
+HEAD:src/main/java/rest/InventaireRessource.java:251:                + " ORDER BY z.str_LIBELLEE, f.str_DESCRIPTION, i.lg_INVENTAIRE_FAMILLE_ID")
+HEAD:src/main/java/rest/service/impl/journal/JournalInventaireService.java:61:                + " AND e.str_TABLE_CONCERN = ?3) ORDER BY i.lg_INVENTAIRE_FAMILLE_ID").setParameter(1, inventaireId)
+HEAD:src/main/java/rest/EvaluationVenteRessource.java:172:    @Path("/create-inventaire")
+HEAD:src/main/webapp/general/app/view/stockmanagement/suivistockvente/EvaluationVenteMoyenneManager.js:511:        url: '../api/v1/evaluation-vente/create-inventaire',
+HEAD:src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js:3: * Constat : 5 min 38 s pour le bouton « Créer inventaire » (api/v1/evaluation-vente/create-inventaire). Chaque produit
+HEAD:src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js:190:    const reponse = p.waitForResponse((r) => /evaluation-vente\/create-inventaire/.test(r.url()), { timeout: ATTENTE_MAX_S * 1000 });
+HEAD:src/test/e2e/outils/vues.js:49:async function cliquer(p, requete, options) {
+HEAD:src/test/e2e/outils/vues.js-50-  const id = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; return c ? c.getId() : null; }, requete);
+HEAD:src/test/e2e/outils/vues.js-51-  if (!id) { throw new Error('Composant absent ou masqué : ' + requete); }
+HEAD:src/test/e2e/outils/vues.js-52-  await p.click('#' + id, options);
+HEAD:src/test/e2e/outils/vues.js-53-}
+HEAD:src/test/e2e/outils/vues.js-54-
+HEAD:src/test/e2e/outils/vues.js-55-/* liste deroulante : clic sur sa fleche, puis clic sur l'element de rang donne (ou de libelle donne) de la liste */
+HEAD:src/test/e2e/outils/vues.js-56-async function choisir(p, requete, element) {
+HEAD:src/test/e2e/outils/vues.js-57-  const ids = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; if (!c) { return null; }
+HEAD:src/test/e2e/outils/vues.js-58-    const t = c.triggerEl && (c.triggerEl.first ? c.triggerEl.first() : c.triggerEl.item(0)); return { trigger: t && t.dom.id, picker: c.getPicker().getId() }; }, requete);
+HEAD:src/test/e2e/outils/vues.js-59-  if (!ids || !ids.trigger) { throw new Error('Liste déroulante absente ou masquée : ' + requete); }
+HEAD:src/test/e2e/outils/vues.js-60-  await p.click('#' + ids.trigger);
+HEAD:src/test/e2e/outils/vues.js-61-  const items = p.locator('#' + ids.picker + ' .x-boundlist-item');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git log --oneline bacd65cd2..HEAD; git show 'bacd65cd2"'^:src/main/java/rest/service/impl/InventaireServiceImpl.java'"' | Select-String -SimpleMatch 'public int create(Set<String> produitIds, String name' -Context 0,43; git grep -n -e 'create(ids' -e 'create(produitIds' HEAD -- 'src/main/java/rest/service/impl/InventaireServiceImpl.java'; git grep -n -E 'LOGIN[ :]+.*(env|e2e)' HEAD -- 'src/test/e2e/outils/poste.js'" in D:\projet\p3\prestige\.claude\worktrees\recursing-perlman-94fe99
+ succeeded in 620ms:
+0ce9660b4 Inventaire depuis l'evaluation : consignes et retour de la contre-verification Codex
+04cb887f1 Inventaire depuis l'evaluation, retour de Codex : lignes construites depuis les fiches retenues (un identifiant recu avec une espace finale donnait un inventaire annonce avec 1 ligne et cree vide, prouve par test-inventaire-creation-identifiant-1712 : 3/6 puis 6/6). Test d'ecran : sonde du verrou t_user en transaction explicite et etalonnee, bornee a la creation ; inventaire retire seulement s'il est unique ; nettoyages separes ; dates NULL / egale / autre ; horodatages reseau des connexions. Ancien code 15/18 (414 s, verrou, connexions 50 s), nouveau 19/19 (1,7 s, verrou 0,22 s)
+
+>     public int create(Set<String> produitIds, String name, String description) {
+          if (CollectionUtils.isEmpty(produitIds)) {
+              return 0;
+          }
+          TInventaire oTInventaire = new TInventaire(IdGenerator.getComplexId());
+          TUser tUser = sessionHelperService.getCurrentUser();
+          TEmplacement emplacement = tUser.getLgEMPLACEMENTID();
+          oTInventaire.setStrNAME(name);
+          oTInventaire.setStrDESCRIPTION(description);
+          oTInventaire.setLgUSERID(tUser);
+          oTInventaire.setStrTYPE("emplacement");
+          oTInventaire.setStrSTATUT(Constant.STATUT_ENABLE);
+          oTInventaire.setDtCREATED(new Date());
+          oTInventaire.setDtUPDATED(oTInventaire.getDtCREATED());
+          oTInventaire.setLgEMPLACEMENTID(emplacement);
+  
+          em.persist(oTInventaire);
+  
+          /*
+           * retours du 08/10 : un produit sans fiche de stock active a l'emplacement (produit desactive, vendu 
+ailleurs)
+           * faisait echouer toute la creation ; il est ecarte, les autres sont inventories
+           */
+          int ajoutes = 0;
+          for (String produitId : produitIds) {
+              TFamilleStock familleStock = findByProduitId(produitId, emplacement.getLgEMPLACEMENTID());
+              if (familleStock == null) {
+                  continue;
+              }
+              saveInventaireFamille(oTInventaire, familleStock);
+              ajoutes++;
+          }
+          if (ajoutes < produitIds.size()) {
+              LOG.log(Level.INFO, "Inventaire {0} : {1} produit(s) sans fiche de stock a l''emplacement ecarte(s)",
+                      new Object[] { name, produitIds.size() - ajoutes });
+          }
+          if (ajoutes == 0) {
+              em.remove(oTInventaire);
+          }
+          return ajoutes;
+      }
+  
+      /*
+       * cree un nouvel inventaire a partir des lignes en ecart d'un inventaire source (y compris cloture). Les 
+produits
+       * sont repris mais le stock initial est RECALCULE depuis le stock courant de l'emplacement, pour ne pas creer
+HEAD:src/main/java/rest/service/impl/InventaireServiceImpl.java:1487:        return create(produitIds, description, description);
+HEAD:src/test/e2e/outils/poste.js:9: *   E2E_LOGIN        compte de connexion des tests, mot de passe e2etest (defaut : e2e sous Windows, cree par
+HEAD:src/test/e2e/outils/poste.js:90:const LOGIN = process.env.E2E_LOGIN || (WINDOWS ? 'e2e' : 'admin');
+
+
+
+codex
+# Seconde contre-vérification Codex — 18/12
+
+**Avis favorable sur le correctif du service.** Le défaut de correspondance des identifiants est corrigé. La sonde est désormais pertinente. Les principales réserves concernent la sécurité du nettoyage des deux tests en environnement partagé.
+
+Diff relu : `bacd65cd2..0ce9660b4`.
+
+Abréviations utilisées pour les références :
+
+- **S** — `src/main/java/rest/service/impl/InventaireServiceImpl.java`
+- **E** — `src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js`
+- **I** — `src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js`
+
+## 1. Service
+
+### 1.1 Nombre annoncé et lignes insérées — Confirmé, remarque
+
+**Références** — `S:1521-1537,1548-1572`.
+
+Le correctif est valide. `ajoutes` vaut `stocks.size()` et la liste transmise à `insererLignes` contient exactement `stocks.values()`.
+
+Chaque élément produit une ligne dans un `INSERT` ordinaire, sans `IGNORE` ni gestion silencieuse des doublons. Une erreur d'insertion interrompt la méthode.
+
+En cas de succès transactionnel, le nombre retourné correspond donc aux lignes insérées. Le cas zéro reste correctement traité.
+
+Aucune correction nécessaire.
+
+### 1.2 Ordre des lignes — Confirmé, remarque
+
+**Références** — `S:1536,1583-1598`, `EvaluationVenteServiceImpl.java:373-385`, `JournalInventaireService.java:56-61`, `InventaireRessource.java:251`.
+
+L'ordre change effectivement. Il dépend désormais de l'ordre de lecture SQL des fiches, conservé par la `LinkedHashMap`. La requête ne comporte aucun `ORDER BY`.
+
+Les 33 appels directs examinés exploitent uniquement le nombre retourné. Aucun ne dépend de l'ordre d'insertion.
+
+Deux effets indirects existent :
+
+- l'attribution des identifiants auto-incrémentés aux produits peut changer ;
+- la journalisation après clôture et le départage de certaines lignes de rapport utilisent cet identifiant pour leur tri.
+
+Aucune conséquence métier défavorable identifiée. Il n'est pas nécessaire de rétablir l'ordre précédent.
+
+### 1.3 Deux identifiants SQL équivalents — Confirmé, remarque
+
+**Références** — `S:1521-1525,1583-1598`.
+
+Pour deux valeurs Java distinctes comme `"X"` et `"X "`, la requête retrouve la même fiche. La clé de `stocks` provient du résultat SQL et `putIfAbsent` conserve une seule occurrence, même si les deux valeurs figurent dans des lots différents.
+
+Résultat attendu : **une ligne créée et un produit annoncé**.
+
+Le journal signalera toutefois à tort un produit sans fiche, puisque `produitIds.size() - ajoutes` vaut 1.
+
+**Test complémentaire conseillé** — Envoyer simultanément les deux variantes, puis les répartir entre deux lots de lecture.
+
+## 2. Sonde de verrouillage
+
+### 2.1 Transaction explicite — Confirmé, remarque
+
+**Références** — `E:164-178,212-231`.
+
+La transaction explicite corrige le défaut précédent. Le `FOR UPDATE` demande réellement un verrou exclusif incompatible avec le verrou partagé de l'autre transaction.
+
+Les marques `a` et `b` encadrent la lecture verrouillante. Leur différence comprend l'attente du verrou et le faible coût d'exécution des instructions intermédiaires.
+
+Le `COMMIT` libère le verrou avant le `SLEEP`. Aucune donnée métier n'est modifiée.
+
+La mesure est valable pour l'attente observée par la sonde.
+
+### 2.2 Étalonnage — Confirmé, remarque
+
+**Références** — `E:179-187,221,228-229`, `RETOUR_CODEX.md:43-44`.
+
+Le processus MariaDB d'étalonnage est lancé de façon asynchrone. La boucle alimentant la sonde continue pendant les 1,5 seconde de verrou partagé.
+
+Les mesures communiquées de **1,498 s et 1,469 s** sont cohérentes avec le verrou imposé. Elles démontrent que le dispositif détecte effectivement un blocage sur les exécutions rapportées.
+
+Réserve mineure : le code de sortie du processus d'étalonnage et le résultat de sa lecture ne sont pas contrôlés. Une attente étrangère supérieure à une seconde pourrait exceptionnellement valider cet étalonnage.
+
+### 2.3 Calcul des fenêtres — Confirmé, remarque
+
+**Références** — `E:172,180-186,190-194,215-224`.
+
+`UNIX_TIMESTAMP(NOW(6)) * 1000` et `Date.now()` expriment tous deux des millisecondes depuis l'époque Unix. Sur le même poste, les valeurs sont directement comparables.
+
+Le prédicat suivant identifie correctement les intervalles qui chevauchent la fenêtre :
+
+```javascript
+x.fin >= a && x.debut <= z
+```
+
+La durée entière d'une sonde chevauchante est retenue. Cette approche est conservatrice lorsqu'une attente commence avant le clic ou se termine après la réponse.
+
+Le précédent problème de conversion artificielle en UTC est corrigé.
+
+### 2.4 Limite de la durée maximale — Confirmé, à corriger
+
+**Références** — `E:170-175,220-231`.
+
+La sonde fonctionne par échantillonnage. Entre deux lectures, elle dort 50 ms. Le contrôle exige seulement cinq mesures, sans vérifier leur répartition sur toute la création.
+
+Un verrou de 0,53 s commençant juste après une lecture peut produire une attente observée de 0,48 s et satisfaire le plafond de 0,5 s.
+
+La valeur de **0,22 s** rapportée constitue donc une attente maximale observée. Elle ne garantit pas une borne absolue de la durée du verrou.
+
+**Correction conseillée** — Contrôler les intervalles entre sondes et reformuler le libellé pour indiquer « attente maximale observée ». Contrôler également le code de sortie du processus de sonde.
+
+## 3. Nettoyage du test d'évaluation
+
+### 3.1 Suppression d'un inventaire étranger — Confirmé, bloquant en environnement partagé
+
+**Références** — `E:72-76,117,242-246,286-290`, `EvaluationVenteServiceImpl.java:376-385`.
+
+Le nouveau filtrage protège correctement contre plusieurs candidats simultanés et contre les inventaires portant un nom différent.
+
+Un cas dangereux subsiste :
+
+1. Le test mémorise les inventaires existants.
+2. Une autre opération crée un inventaire d'évaluation avec le même compte.
+3. Le scénario échoue avant sa propre création.
+4. Le `finally` retrouve un seul inventaire correspondant et le supprime.
+
+Le filtre accepte même une période différente. L'unicité du candidat ne prouve pas son appartenance au scénario.
+
+**Correction conseillée** — Disposer d'un identifiant de création corrélé au scénario ou garantir l'exclusivité du compte de test. En l'absence de preuve suffisante après une exception, conserver le candidat et signaler son identifiant.
+
+### 3.2 Restauration des fiches — Confirmé, à corriger
+
+**Références** — `E:65-69,103-110,283-296`.
+
+Les principales corrections sont bonnes :
+
+- arrêt avant écriture si les préconditions échouent ;
+- sauvegarde avant désactivation ;
+- restauration indépendante de la suppression de l'inventaire ;
+- tentative de restauration dans le `finally`.
+
+La remise est donc tentée lors des exceptions ordinaires, y compris après un échec de suppression.
+
+Deux limites subsistent :
+
+- une erreur SQL pendant la restauration peut laisser les fiches désactivées ;
+- `str_STATUT <> 'enable'` ne détecte ni une fiche disparue ni un statut SQL `NULL`. Le contrôle peut alors réussir et supprimer la sauvegarde à tort.
+
+**Correction conseillée** — Vérifier que les trois identifiants sauvegardés existent et possèdent tous le statut `enable`. Conserver le fichier dans tous les autres cas.
+
+### 3.3 Arrêt brutal et sauvegarde — Confirmé, remarque
+
+**Références** — `E:61-64,107-110,293-294`.
+
+Le fichier porte un nom propre au lancement, composé du PID et de l'horodatage. Son écriture synchrone précède la désactivation.
+
+En cas d'interruption brutale du processus après désactivation, le fichier reste disponible pour une restauration manuelle, sous réserve de la conservation du répertoire temporaire.
+
+Le défaut d'écrasement entre lancements est corrigé.
+
+## 4. Connexions concurrentes
+
+### 4.1 Horodatage de `user/auth` — Confirmé, remarque
+
+**Références** — `E:139-150,189-203,232-239`.
+
+Le faux succès précis signalé précédemment est corrigé. L'horodatage est désormais pris lors de l'événement réseau `request` de l'authentification.
+
+Une tentative lancée avant la fin de création, mais dont la requête part après `finCreation`, ne peut plus satisfaire le contrôle de chevauchement.
+
+Le test exige également au moins une requête admissible et vérifie le statut HTTP, l'accès à l'application et la durée des connexions.
+
+### 4.2 Chevauchement avec l'écriture effective — Confirmé, remarque
+
+**Références** — `E:190-200,234-239`, `S:1505,1529-1536`.
+
+La fenêtre de création commence encore avant le clic et se termine à la réception de la réponse HTTP.
+
+Une authentification peut réussir entièrement pendant la lecture des stocks, avant l'insertion de l'en-tête. Le test ne démontre donc pas qu'une connexion a rencontré la phase effective de verrouillage.
+
+Cette limite est acceptable pour vérifier l'expérience utilisateur pendant la création. La sonde apporte le contrôle complémentaire sur les verrous.
+
+## 5. Test d'identifiant
+
+### 5.1 Nettoyage — Confirmé, bloquant en environnement partagé
+
+**Références** — `I:22-35,65-68`.
+
+Le nom `ZZE2E identifiant 1712` est fixe. `nettoyer()` supprime tous les inventaires de ce nom appartenant au compte concerné, avant et après le scénario.
+
+Un inventaire préexistant ou créé par un lancement concurrent peut ainsi être supprimé. Le nettoyage initial intervient même avant la validation du jeu d'essai et avant le bilan de référence.
+
+**Correction conseillée** — Utiliser un nom unique par lancement, supprimer le nettoyage initial global et limiter la suppression à l'identifiant effectivement créé. Vérifier également l'absence de lignes résiduelles.
+
+### 5.2 Bilan — Confirmé, remarque
+
+**Références** — `I:37-44,55-62`.
+
+Le test vérifie correctement :
+
+- une réponse HTTP 200 avec `count === 1` ;
+- un seul en-tête et une seule ligne ;
+- l'identifiant du produit et celui de sa fiche ;
+- les deux quantités ;
+- une augmentation globale d'un en-tête et d'une ligne.
+
+Le bilan est suffisant pour la régression recherchée.
+
+La mention « rien d'autre » est néanmoins trop large. Les différences de compteurs ne détectent pas les modifications de lignes existantes ni les opérations qui se compensent.
+
+### 5.3 Échec avant le correctif — Confirmé, remarque
+
+**Références** — `I:49-61`, `PrevisionCommandeRessource.java:283-305`, `S:1521-1539` dans `bacd65cd2`, `RETOUR_CODEX.md:23,49`.
+
+L'API conserve l'espace finale de l'identifiant reçu. Avant le correctif, SQL retrouvait la fiche, `stocks.size()` valait 1, puis `stocks.get(produitId)` échouait sur la comparaison Java exacte.
+
+L'en-tête était créé sans ligne, avec une réponse annonçant un produit.
+
+Les six contrôles donnent logiquement le résultat suivant sur cette version :
+
+| Contrôle | Résultat attendu |
+|---|---|
+| Jeu d'essai | PASS |
+| Réponse annonçant une ligne | PASS |
+| Nombre annoncé égal aux lignes | FAIL |
+| Produit, fiche et quantités | FAIL |
+| Bilan global | FAIL |
+| Nettoyage | PASS |
+
+Le **3/6 avant correction**, puis **6/6 après correction**, correspond exactement au défaut identifié. Le 6/6 de la version antérieure à l'optimisation est également cohérent.
+
+## 6. Signature des dates
+
+**Confirmé, remarque — `E:83-92,263-275`.**
+
+Le nouveau `CASE` distingue correctement les dates NULL, égales et différentes. Les assertions directes sur `dt_CREATED`, `dt_UPDATED`, `dt_MAJ` et les colonnes de saisie complètent utilement la comparaison.
+
+Le défaut 6.6 est corrigé.
+
+## Conclusion
+
+| Priorité | Décision |
+|---|---|
+| **Bloquant en base partagée** | Sécuriser l'identification de l'inventaire supprimé dans les deux tests. |
+| **À corriger** | Vérifier positivement la présence des trois fiches réactivées avant suppression de la sauvegarde. |
+| **À corriger** | Distinguer l'attente maximale observée de la durée maximale réelle du verrou. |
+| **Validé** | Construction des lignes depuis `stocks.values()`, comptage et dédoublonnage. |
+| **Validé** | Transaction explicite, étalonnage, conversion temporelle et horodatage des authentifications. |
+| **Validé** | Pertinence du test de régression de l'identifiant et correction des signatures de dates. |
+
+**Je conserverais le correctif Java en l'état.** Les réserves restantes portent sur le dispositif de validation, principalement sur ses suppressions en environnement partagé. Les résultats communiqués de 414 s contre 1,7 s sont cohérents avec le code relu.
+
+Relecture exclusivement statique. Aucun fichier modifié, aucun commit, aucun test exécuté, aucune écriture en base, aucune commande asadmin et aucun accès au répertoire de configuration interdit. Les mesures d'exécution proviennent de `RETOUR_CODEX.md`.
+tokens used
+46 240
+# Seconde contre-vérification Codex — 18/12
+
+**Avis favorable sur le correctif du service.** Le défaut de correspondance des identifiants est corrigé. La sonde est désormais pertinente. Les principales réserves concernent la sécurité du nettoyage des deux tests en environnement partagé.
+
+Diff relu : `bacd65cd2..0ce9660b4`.
+
+Abréviations utilisées pour les références :
+
+- **S** — `src/main/java/rest/service/impl/InventaireServiceImpl.java`
+- **E** — `src/test/e2e/inventaire/test-inventaire-creation-evaluation-1712.js`
+- **I** — `src/test/e2e/inventaire/test-inventaire-creation-identifiant-1712.js`
+
+## 1. Service
+
+### 1.1 Nombre annoncé et lignes insérées — Confirmé, remarque
+
+**Références** — `S:1521-1537,1548-1572`.
+
+Le correctif est valide. `ajoutes` vaut `stocks.size()` et la liste transmise à `insererLignes` contient exactement `stocks.values()`.
+
+Chaque élément produit une ligne dans un `INSERT` ordinaire, sans `IGNORE` ni gestion silencieuse des doublons. Une erreur d'insertion interrompt la méthode.
+
+En cas de succès transactionnel, le nombre retourné correspond donc aux lignes insérées. Le cas zéro reste correctement traité.
+
+Aucune correction nécessaire.
+
+### 1.2 Ordre des lignes — Confirmé, remarque
+
+**Références** — `S:1536,1583-1598`, `EvaluationVenteServiceImpl.java:373-385`, `JournalInventaireService.java:56-61`, `InventaireRessource.java:251`.
+
+L'ordre change effectivement. Il dépend désormais de l'ordre de lecture SQL des fiches, conservé par la `LinkedHashMap`. La requête ne comporte aucun `ORDER BY`.
+
+Les 33 appels directs examinés exploitent uniquement le nombre retourné. Aucun ne dépend de l'ordre d'insertion.
+
+Deux effets indirects existent :
+
+- l'attribution des identifiants auto-incrémentés aux produits peut changer ;
+- la journalisation après clôture et le départage de certaines lignes de rapport utilisent cet identifiant pour leur tri.
+
+Aucune conséquence métier défavorable identifiée. Il n'est pas nécessaire de rétablir l'ordre précédent.
+
+### 1.3 Deux identifiants SQL équivalents — Confirmé, remarque
+
+**Références** — `S:1521-1525,1583-1598`.
+
+Pour deux valeurs Java distinctes comme `"X"` et `"X "`, la requête retrouve la même fiche. La clé de `stocks` provient du résultat SQL et `putIfAbsent` conserve une seule occurrence, même si les deux valeurs figurent dans des lots différents.
+
+Résultat attendu : **une ligne créée et un produit annoncé**.
+
+Le journal signalera toutefois à tort un produit sans fiche, puisque `produitIds.size() - ajoutes` vaut 1.
+
+**Test complémentaire conseillé** — Envoyer simultanément les deux variantes, puis les répartir entre deux lots de lecture.
+
+## 2. Sonde de verrouillage
+
+### 2.1 Transaction explicite — Confirmé, remarque
+
+**Références** — `E:164-178,212-231`.
+
+La transaction explicite corrige le défaut précédent. Le `FOR UPDATE` demande réellement un verrou exclusif incompatible avec le verrou partagé de l'autre transaction.
+
+Les marques `a` et `b` encadrent la lecture verrouillante. Leur différence comprend l'attente du verrou et le faible coût d'exécution des instructions intermédiaires.
+
+Le `COMMIT` libère le verrou avant le `SLEEP`. Aucune donnée métier n'est modifiée.
+
+La mesure est valable pour l'attente observée par la sonde.
+
+### 2.2 Étalonnage — Confirmé, remarque
+
+**Références** — `E:179-187,221,228-229`, `RETOUR_CODEX.md:43-44`.
+
+Le processus MariaDB d'étalonnage est lancé de façon asynchrone. La boucle alimentant la sonde continue pendant les 1,5 seconde de verrou partagé.
+
+Les mesures communiquées de **1,498 s et 1,469 s** sont cohérentes avec le verrou imposé. Elles démontrent que le dispositif détecte effectivement un blocage sur les exécutions rapportées.
+
+Réserve mineure : le code de sortie du processus d'étalonnage et le résultat de sa lecture ne sont pas contrôlés. Une attente étrangère supérieure à une seconde pourrait exceptionnellement valider cet étalonnage.
+
+### 2.3 Calcul des fenêtres — Confirmé, remarque
+
+**Références** — `E:172,180-186,190-194,215-224`.
+
+`UNIX_TIMESTAMP(NOW(6)) * 1000` et `Date.now()` expriment tous deux des millisecondes depuis l'époque Unix. Sur le même poste, les valeurs sont directement comparables.
+
+Le prédicat suivant identifie correctement les intervalles qui chevauchent la fenêtre :
+
+```javascript
+x.fin >= a && x.debut <= z
+```
+
+La durée entière d'une sonde chevauchante est retenue. Cette approche est conservatrice lorsqu'une attente commence avant le clic ou se termine après la réponse.
+
+Le précédent problème de conversion artificielle en UTC est corrigé.
+
+### 2.4 Limite de la durée maximale — Confirmé, à corriger
+
+**Références** — `E:170-175,220-231`.
+
+La sonde fonctionne par échantillonnage. Entre deux lectures, elle dort 50 ms. Le contrôle exige seulement cinq mesures, sans vérifier leur répartition sur toute la création.
+
+Un verrou de 0,53 s commençant juste après une lecture peut produire une attente observée de 0,48 s et satisfaire le plafond de 0,5 s.
+
+La valeur de **0,22 s** rapportée constitue donc une attente maximale observée. Elle ne garantit pas une borne absolue de la durée du verrou.
+
+**Correction conseillée** — Contrôler les intervalles entre sondes et reformuler le libellé pour indiquer « attente maximale observée ». Contrôler également le code de sortie du processus de sonde.
+
+## 3. Nettoyage du test d'évaluation
+
+### 3.1 Suppression d'un inventaire étranger — Confirmé, bloquant en environnement partagé
+
+**Références** — `E:72-76,117,242-246,286-290`, `EvaluationVenteServiceImpl.java:376-385`.
+
+Le nouveau filtrage protège correctement contre plusieurs candidats simultanés et contre les inventaires portant un nom différent.
+
+Un cas dangereux subsiste :
+
+1. Le test mémorise les inventaires existants.
+2. Une autre opération crée un inventaire d'évaluation avec le même compte.
+3. Le scénario échoue avant sa propre création.
+4. Le `finally` retrouve un seul inventaire correspondant et le supprime.
+
+Le filtre accepte même une période différente. L'unicité du candidat ne prouve pas son appartenance au scénario.
+
+**Correction conseillée** — Disposer d'un identifiant de création corrélé au scénario ou garantir l'exclusivité du compte de test. En l'absence de preuve suffisante après une exception, conserver le candidat et signaler son identifiant.
+
+### 3.2 Restauration des fiches — Confirmé, à corriger
+
+**Références** — `E:65-69,103-110,283-296`.
+
+Les principales corrections sont bonnes :
+
+- arrêt avant écriture si les préconditions échouent ;
+- sauvegarde avant désactivation ;
+- restauration indépendante de la suppression de l'inventaire ;
+- tentative de restauration dans le `finally`.
+
+La remise est donc tentée lors des exceptions ordinaires, y compris après un échec de suppression.
+
+Deux limites subsistent :
+
+- une erreur SQL pendant la restauration peut laisser les fiches désactivées ;
+- `str_STATUT <> 'enable'` ne détecte ni une fiche disparue ni un statut SQL `NULL`. Le contrôle peut alors réussir et supprimer la sauvegarde à tort.
+
+**Correction conseillée** — Vérifier que les trois identifiants sauvegardés existent et possèdent tous le statut `enable`. Conserver le fichier dans tous les autres cas.
+
+### 3.3 Arrêt brutal et sauvegarde — Confirmé, remarque
+
+**Références** — `E:61-64,107-110,293-294`.
+
+Le fichier porte un nom propre au lancement, composé du PID et de l'horodatage. Son écriture synchrone précède la désactivation.
+
+En cas d'interruption brutale du processus après désactivation, le fichier reste disponible pour une restauration manuelle, sous réserve de la conservation du répertoire temporaire.
+
+Le défaut d'écrasement entre lancements est corrigé.
+
+## 4. Connexions concurrentes
+
+### 4.1 Horodatage de `user/auth` — Confirmé, remarque
+
+**Références** — `E:139-150,189-203,232-239`.
+
+Le faux succès précis signalé précédemment est corrigé. L'horodatage est désormais pris lors de l'événement réseau `request` de l'authentification.
+
+Une tentative lancée avant la fin de création, mais dont la requête part après `finCreation`, ne peut plus satisfaire le contrôle de chevauchement.
+
+Le test exige également au moins une requête admissible et vérifie le statut HTTP, l'accès à l'application et la durée des connexions.
+
+### 4.2 Chevauchement avec l'écriture effective — Confirmé, remarque
+
+**Références** — `E:190-200,234-239`, `S:1505,1529-1536`.
+
+La fenêtre de création commence encore avant le clic et se termine à la réception de la réponse HTTP.
+
+Une authentification peut réussir entièrement pendant la lecture des stocks, avant l'insertion de l'en-tête. Le test ne démontre donc pas qu'une connexion a rencontré la phase effective de verrouillage.
+
+Cette limite est acceptable pour vérifier l'expérience utilisateur pendant la création. La sonde apporte le contrôle complémentaire sur les verrous.
+
+## 5. Test d'identifiant
+
+### 5.1 Nettoyage — Confirmé, bloquant en environnement partagé
+
+**Références** — `I:22-35,65-68`.
+
+Le nom `ZZE2E identifiant 1712` est fixe. `nettoyer()` supprime tous les inventaires de ce nom appartenant au compte concerné, avant et après le scénario.
+
+Un inventaire préexistant ou créé par un lancement concurrent peut ainsi être supprimé. Le nettoyage initial intervient même avant la validation du jeu d'essai et avant le bilan de référence.
+
+**Correction conseillée** — Utiliser un nom unique par lancement, supprimer le nettoyage initial global et limiter la suppression à l'identifiant effectivement créé. Vérifier également l'absence de lignes résiduelles.
+
+### 5.2 Bilan — Confirmé, remarque
+
+**Références** — `I:37-44,55-62`.
+
+Le test vérifie correctement :
+
+- une réponse HTTP 200 avec `count === 1` ;
+- un seul en-tête et une seule ligne ;
+- l'identifiant du produit et celui de sa fiche ;
+- les deux quantités ;
+- une augmentation globale d'un en-tête et d'une ligne.
+
+Le bilan est suffisant pour la régression recherchée.
+
+La mention « rien d'autre » est néanmoins trop large. Les différences de compteurs ne détectent pas les modifications de lignes existantes ni les opérations qui se compensent.
+
+### 5.3 Échec avant le correctif — Confirmé, remarque
+
+**Références** — `I:49-61`, `PrevisionCommandeRessource.java:283-305`, `S:1521-1539` dans `bacd65cd2`, `RETOUR_CODEX.md:23,49`.
+
+L'API conserve l'espace finale de l'identifiant reçu. Avant le correctif, SQL retrouvait la fiche, `stocks.size()` valait 1, puis `stocks.get(produitId)` échouait sur la comparaison Java exacte.
+
+L'en-tête était créé sans ligne, avec une réponse annonçant un produit.
+
+Les six contrôles donnent logiquement le résultat suivant sur cette version :
+
+| Contrôle | Résultat attendu |
+|---|---|
+| Jeu d'essai | PASS |
+| Réponse annonçant une ligne | PASS |
+| Nombre annoncé égal aux lignes | FAIL |
+| Produit, fiche et quantités | FAIL |
+| Bilan global | FAIL |
+| Nettoyage | PASS |
+
+Le **3/6 avant correction**, puis **6/6 après correction**, correspond exactement au défaut identifié. Le 6/6 de la version antérieure à l'optimisation est également cohérent.
+
+## 6. Signature des dates
+
+**Confirmé, remarque — `E:83-92,263-275`.**
+
+Le nouveau `CASE` distingue correctement les dates NULL, égales et différentes. Les assertions directes sur `dt_CREATED`, `dt_UPDATED`, `dt_MAJ` et les colonnes de saisie complètent utilement la comparaison.
+
+Le défaut 6.6 est corrigé.
+
+## Conclusion
+
+| Priorité | Décision |
+|---|---|
+| **Bloquant en base partagée** | Sécuriser l'identification de l'inventaire supprimé dans les deux tests. |
+| **À corriger** | Vérifier positivement la présence des trois fiches réactivées avant suppression de la sauvegarde. |
+| **À corriger** | Distinguer l'attente maximale observée de la durée maximale réelle du verrou. |
+| **Validé** | Construction des lignes depuis `stocks.values()`, comptage et dédoublonnage. |
+| **Validé** | Transaction explicite, étalonnage, conversion temporelle et horodatage des authentifications. |
+| **Validé** | Pertinence du test de régression de l'identifiant et correction des signatures de dates. |
+
+**Je conserverais le correctif Java en l'état.** Les réserves restantes portent sur le dispositif de validation, principalement sur ses suppressions en environnement partagé. Les résultats communiqués de 414 s contre 1,7 s sont cohérents avec le code relu.
+
+Relecture exclusivement statique. Aucun fichier modifié, aucun commit, aucun test exécuté, aucune écriture en base, aucune commande asadmin et aucun accès au répertoire de configuration interdit. Les mesures d'exécution proviennent de `RETOUR_CODEX.md`.
