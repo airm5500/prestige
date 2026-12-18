@@ -164,10 +164,11 @@ function choisirMorceau() {
     const pdf = await popup;
     let typePdf = '';
     if (pdf) {
-      const rep = await pdf.waitForResponse((r) => /pointage-bl\/pdf/.test(r.url()), { timeout: 30000 }).catch(() => null);
-      typePdf = rep ? rep.status() + ' ' + (rep.headers()['content-type'] || '') : 'aucune réponse';
+      /* la reponse de la fenetre arrive souvent avant l'ecoute : la meme adresse est relue par la page */
+      typePdf = await p.evaluate(async (u) => { const r = await fetch(u); const b = await r.arrayBuffer();
+        return r.status + ' ' + (r.headers.get('content-type') || '') + ' ' + String.fromCharCode.apply(null, new Uint8Array(b.slice(0, 5))); }, pdf.url()).catch((e) => 'aucune réponse ' + e.message);
     }
-    ok('6. « Imprimer » : l\'édition PDF part avec le numéro (réponse PDF)', !!pdf && decodeURIComponent(pdf.url()).includes('numero=' + S) && /^200 application\/pdf/.test(typePdf), (pdf ? pdf.url() : 'aucune fenêtre') + ' ' + typePdf);
+    ok('6. « Imprimer » : l\'édition PDF part avec le numéro (réponse PDF)', !!pdf && decodeURIComponent(pdf.url()).includes('numero=' + S) && /^200 application\/pdf.* %PDF-$/.test(typePdf), (pdf ? pdf.url() : 'aucune fenêtre') + ' ' + typePdf);
     if (pdf) { await pdf.close().catch(() => {}); }
 
     /* 8. ergonomie */

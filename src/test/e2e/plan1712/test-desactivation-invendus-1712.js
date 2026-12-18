@@ -57,7 +57,7 @@ function statuts() {
 const statut = (i) => q(`SELECT str_STATUT FROM t_famille WHERE lg_FAMILLE_ID = '${ID[i]}'`);
 const liens = (i) => q(`SELECT CONCAT((SELECT GROUP_CONCAT(DISTINCT str_STATUT) FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '${ID[i]}'), '|', (SELECT GROUP_CONCAT(DISTINCT str_STATUT) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${ID[i]}'))`);
 const lots = () => q(`SELECT id FROM t_desactivation_invendus_lot WHERE id IN (SELECT lot_id FROM t_desactivation_invendus_produit WHERE famille_id IN (${LISTE})) ORDER BY dt_created`).split('\n').filter(Boolean);
-const mvts = () => q(`SELECT (SELECT COUNT(*) FROM HMvtProduit WHERE famille_id IN (${LISTE})) + (SELECT COUNT(*) FROM mvtproduit WHERE lg_FAMILLE_ID IN (${LISTE}))`);
+const mvts = () => q(`SELECT (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE}))`);
 
 function retirer() {
   const ids = lots().map((x) => `'${x}'`).join(',') || "''";
