@@ -117,9 +117,34 @@ frappe au-delà d'1 s sur aucun poste.
   - mise en veille de la carte réseau (Gestionnaire de périphériques → carte → Gestion de l'alimentation : décocher
     « Autoriser l'ordinateur à éteindre ce périphérique ») ;
   - pare-feu ou antivirus qui coupe les connexions inactives.
-- **Piste de réglage, à prouver avant d'agir :** fermer plus tôt les connexions inactives du pool (par exemple
-  `idle-timeout-in-seconds` à 120), pour qu'aucune ne reste assez longtemps pour être coupée. Je ne change rien
-  sans un test qui reproduit la coupure.
+- **Réglage ajouté (19/12, branche `PRES-/pool-idle-timeout-1912`, pas encore fusionné) :** « Fermeture des
+  connexions inactives » dans l'écran des réglages Payara. 120 s conseillés sur une caisse : en temps normal, aucune
+  connexion ne reste au repos plus de 4 min, contre 10 min aujourd'hui.
+
+### Première mesure du script réseau (caisse11, 19/12 de 22:36 à 23:30, soir, hors ouverture)
+
+| Mesure | Résultat | Lecture |
+|---|---|---|
+| Ping du serveur | 3 200 pings environ, 0 perdu ; 4 ms en moyenne, 10 ms au plus | Liaison stable pendant la mesure, mais lente : sur un réseau local sain, moins de 1 ms. |
+| Port de la base (3306) | Aucune ligne | Le script n'écrit que les échecs et les connexions de plus d'1 s : aucun pendant l'heure. |
+| Carte réseau | « Ethernet 2 » Realtek, **Up à 10 Mbps** ; la carte intégrée « Ethernet » est débranchée | **Anomalie.** Une carte gigabit liée à 10 Mbps, c'est presque toujours un câble abîmé ou mal serti, une prise murale ou un port du commutateur défaillant, ou l'économie d'énergie de la carte. |
+| Mise en veille des cartes | « veille autorisée = Enabled » sur les deux cartes | Windows peut éteindre la carte pour économiser l'énergie : à interdire. |
+| Connexions inactives | **Non mesurées** : « echo absent » | Le mode Echo ne tournait pas sur le SERVEUR, ou le port 3399 y était fermé par le pare-feu. C'est la mesure qui dit si les connexions au repos sont coupées. |
+
+À faire sur caisse11, dans cet ordre :
+1. Réparer la liaison à 10 Mbps :
+   - changer le câble entre caisse11 et le commutateur ;
+   - essayer un autre port du commutateur ;
+   - vérifier que la vitesse de la carte est « Négociation automatique » (Gestionnaire de périphériques → carte →
+     Avancé), et désactiver « Green Ethernet », « Energy Efficient Ethernet » ou « Économie d'énergie » ;
+   - après coup, le script doit indiquer « Up 1 Gbps » ou « Up 100 Mbps ».
+2. Interdire la mise en veille des deux cartes : Gestionnaire de périphériques → carte → Gestion de l'alimentation,
+   décocher « Autoriser l'ordinateur à éteindre ce périphérique ».
+3. Relancer la mesure pendant une journée d'ouverture :
+   - sur le SERVEUR, `lancer-echo.bat`, après avoir ouvert le port 3399 au réseau local (commande `netsh` du
+     LISEZMOI) ;
+   - sur caisse11, `lancer-poste.bat`, en administrateur pour lire l'état de veille ;
+   - la ligne de départ ne doit plus dire « echo absent ».
 
 ## 3. Création d'inventaire du 17/12 (déjà corrigée)
 
