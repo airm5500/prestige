@@ -11,8 +11,6 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -46,14 +44,8 @@ public class RapportCaissesService {
     public static final String ROUTE = "/prestige/api/v1/support/rapport-caisse/";
     static final int CONNEXION_S = 2;
     static final int REPONSE_S = 8;
-    /** Fils des appels sortants : bornes, partages par tous les appels (jamais un fil par caisse et par clic). */
-    private static final ExecutorService FILS = Executors.newFixedThreadPool(8, r -> {
-        Thread t = new Thread(r, "rapports-caisses");
-        t.setDaemon(true);
-        return t;
-    });
     private static final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNEXION_S))
-            .executor(FILS).followRedirects(HttpClient.Redirect.NEVER).build();
+            .followRedirects(HttpClient.Redirect.NEVER).build();
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -107,7 +99,7 @@ public class RapportCaissesService {
         int i = 0;
         for (Caisse c : l) {
             em.createNativeQuery("INSERT INTO t_rapport_caisse (ordre, adresse, port, libelle) VALUES (?1, ?2, ?3, ?4)")
-                    .setParameter(1, ++i).setParameter(2, c.adresse).setParameter(3, c.port).setParameter(4, c.libelle)
+                    .setParameter(1, ++i).setParameter(2, c.adresse).setParameter(3, c.port).setParameter(4, c.nom)
                     .executeUpdate();
         }
     }
@@ -144,59 +136,75 @@ public class RapportCaissesService {
         return !parametre(CLE_JETON).isEmpty();
     }
 
-    private Reponse appeler(Caisse c, String route, String cle) {
+    private static HttpRequest requete(Caisse c, String route, String cle) {
         long h = System.currentTimeMillis() / 1000;
+        return HttpRequest.newBuilder(URI.create("http://" + c.adresse + ":" + c.port + ROUTE + route))
+                .timeout(Duration.ofSeconds(REPONSE_S)).header("Accept", "application/json")
+                .header("X-Prestige-Heure", String.valueOf(h))
+                .header("X-Prestige-Signature", RapportCaisses.signature(cle, route, h)).GET().build();
+    }
+
+    private static final String DELAI = "Pas de réponse en " + REPONSE_S + " s.";
+
+    static Reponse interpreter(Caisse c, String route, HttpResponse<String> r, Throwable e) {
+        if (e != null) {
+            Throwable x = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause()
+                    : e;
+            return new Reponse(c, Etat.INJOIGNABLE, null, x instanceof java.net.http.HttpTimeoutException ? DELAI
+                    : "Caisse éteinte, Payara arrêté ou adresse fausse.");
+        }
+        if (r.statusCode() == 404) {
+            return new Reponse(c, Etat.ANCIENNE, null,
+                    "Prestige de cette caisse trop ancien : mettre la caisse à jour pour lire son rapport ici.");
+        }
+        if (r.statusCode() == 403) {
+            return new Reponse(c, Etat.REFUSEE, null,
+                    "La caisse refuse la clé : vérifier qu'elle partage la base du serveur et que son heure est juste.");
+        }
+        if (r.statusCode() != 200) {
+            return new Reponse(c, Etat.ERREUR, null, "La caisse répond " + r.statusCode() + ".");
+        }
         try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create("http://" + c.adresse + ":" + c.port + ROUTE + route))
-                    .timeout(Duration.ofSeconds(REPONSE_S)).header("Accept", "application/json")
-                    .header("X-Prestige-Heure", String.valueOf(h))
-                    .header("X-Prestige-Signature", RapportCaisses.signature(cle, route, h)).GET().build();
-            HttpResponse<String> r = CLIENT.sendAsync(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-                    .get(REPONSE_S + 1L, java.util.concurrent.TimeUnit.SECONDS);
-            if (r.statusCode() == 404) {
-                return new Reponse(c, Etat.ANCIENNE, null,
-                        "Prestige de cette caisse trop ancien : mettre la caisse à jour pour lire son rapport ici.");
-            }
-            if (r.statusCode() == 403) {
-                return new Reponse(c, Etat.REFUSEE, null,
-                        "La caisse refuse la clé : vérifier qu'elle partage la base du serveur et que son heure est juste.");
-            }
-            if (r.statusCode() != 200) {
-                return new Reponse(c, Etat.ERREUR, null, "La caisse répond " + r.statusCode() + ".");
-            }
             JSONObject o = new JSONObject(r.body());
-            if (!o.optBoolean("success")) {
+            if (!RapportCaisses.complete(route, o)) {
                 return new Reponse(c, Etat.ERREUR, null, "La caisse n'a pas produit son rapport.");
             }
             return new Reponse(c, Etat.OK, o, "");
-        } catch (java.util.concurrent.TimeoutException e) {
-            return new Reponse(c, Etat.INJOIGNABLE, null, "Pas de réponse en " + REPONSE_S + " s.");
-        } catch (java.util.concurrent.ExecutionException e) {
-            return new Reponse(c, Etat.INJOIGNABLE, null, e.getCause() instanceof java.net.http.HttpTimeoutException
-                    ? "Pas de réponse en " + REPONSE_S + " s." : "Caisse éteinte, Payara arrêté ou adresse fausse.");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Reponse(c, Etat.INJOIGNABLE, null, "Appel interrompu.");
-        } catch (RuntimeException e) {
+        } catch (RuntimeException x) {
             return new Reponse(c, Etat.ERREUR, null, "Réponse illisible.");
         }
     }
 
-    /** Appels en parallele ; l'ordre des reponses suit celui de la liste. */
-    List<Reponse> appelerToutes(List<Caisse> caisses, String route) {
-        if (caisses.isEmpty()) {
-            return new ArrayList<>();
-        }
-        String cle = jeton();
+    private static Reponse appeler(Caisse c, String route, String cle) {
+        return appelerToutes(java.util.Collections.singletonList(c), route, cle).get(0);
+    }
+
+    /**
+     * Appels en parallele, sans fil bloque par caisse (retour de Codex du 19/12 : 30 caisses muettes retenaient l'ecran
+     * 35 s) ; chaque appel a son delai, et une borne commune de {@link #REPONSE_S} + 1 s ; l'ordre suit la liste.
+     */
+    static List<Reponse> appelerToutes(List<Caisse> caisses, String route, String cle) {
         List<CompletableFuture<Reponse>> f = new ArrayList<>();
         for (Caisse c : caisses) {
-            f.add(CompletableFuture.supplyAsync(() -> appeler(c, route, cle), FILS));
+            CompletableFuture<Reponse> x;
+            try {
+                x = CLIENT.sendAsync(requete(c, route, cle), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                        .handle((r, e) -> interpreter(c, route, r, e));
+            } catch (RuntimeException e) {
+                x = CompletableFuture.completedFuture(new Reponse(c, Etat.ERREUR, null, "Adresse illisible."));
+            }
+            f.add(x.completeOnTimeout(new Reponse(c, Etat.INJOIGNABLE, null, DELAI), REPONSE_S + 1L,
+                    java.util.concurrent.TimeUnit.SECONDS));
         }
         List<Reponse> l = new ArrayList<>();
         for (CompletableFuture<Reponse> x : f) {
             l.add(x.join());
         }
         return l;
+    }
+
+    List<Reponse> appelerToutes(List<Caisse> caisses, String route) {
+        return caisses.isEmpty() ? new ArrayList<>() : appelerToutes(caisses, route, jeton());
     }
 
     static String routePeriode(LocalDate du, LocalDate au) {

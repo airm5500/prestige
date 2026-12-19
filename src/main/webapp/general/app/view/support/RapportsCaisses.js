@@ -53,7 +53,7 @@ Ext.define('testextjs.view.support.RapportsCaisses', {
         return {
             title: 'Caisses à interroger', itemId: 'ongletListeCaisses', iconCls: 'fa fa-desktop', layout: {type: 'vbox', align: 'stretch'},
             tbar: [{text: 'Ajouter une caisse', itemId: 'rcAjouter', iconCls: 'fa fa-plus', handler: function () {
-                        var g = me.down('#rcListe'), r = g.getStore().add({adresse: '', port: 8080, libelle: ''})[0];
+                        var g = me.down('#rcListe'), r = g.getStore().add({adresse: '', port: 8080, nom: ''})[0];
                         g.getPlugin('rcEdition').startEdit(r, 0);
                     }},
                 {text: 'Enregistrer la liste', itemId: 'rcEnregistrer', iconCls: 'fa fa-save', handler: function (b) {
@@ -69,14 +69,14 @@ Ext.define('testextjs.view.support.RapportsCaisses', {
                             + 'Un clic sur une cellule la modifie ; « Retirer » enlève la ligne de la liste à enregistrer.</div>'},
                 {xtype: 'gridpanel', itemId: 'rcListe', flex: 1, columnLines: true, border: false,
                     plugins: [{ptype: 'cellediting', pluginId: 'rcEdition', clicksToEdit: 1}],
-                    store: Ext.create('Ext.data.Store', {fields: ['adresse', {name: 'port', type: 'int'}, 'libelle'], data: []}),
+                    store: Ext.create('Ext.data.Store', {fields: ['adresse', {name: 'port', type: 'int'}, 'nom'], data: []}),
                     viewConfig: {emptyText: '<div style="padding:14px;color:#7f8c8d">Aucune caisse déclarée.</div>', deferEmptyText: false},
                     columns: [
                         {text: 'Adresse', dataIndex: 'adresse', flex: 1, editor: {xtype: 'textfield', maxLength: 100}, renderer: function (v) {
                                 return me.esc(v);
                             }},
                         {text: 'Port', dataIndex: 'port', width: 90, align: 'right', editor: {xtype: 'numberfield', minValue: 1, maxValue: 65535, allowDecimals: false}},
-                        {text: 'Nom affiché', dataIndex: 'libelle', flex: 1, editor: {xtype: 'textfield', maxLength: 40}, renderer: function (v) {
+                        {text: 'Nom affiché', dataIndex: 'nom', flex: 1, editor: {xtype: 'textfield', maxLength: 40}, renderer: function (v) {
                                 return me.esc(v);
                             }},
                         {xtype: 'actioncolumn', width: 90, text: '', items: [{iconCls: 'fa fa-times', tooltip: 'Retirer de la liste', handler: function (g, i) {
@@ -105,7 +105,7 @@ Ext.define('testextjs.view.support.RapportsCaisses', {
     enregistrerListeCaisses: function () {
         var me = this, l = [];
         me.down('#rcListe').getStore().each(function (x) {
-            l.push({adresse: Ext.String.trim(String(x.get('adresse') || '')), port: x.get('port'), libelle: Ext.String.trim(String(x.get('libelle') || ''))});
+            l.push({adresse: Ext.String.trim(String(x.get('adresse') || '')), port: x.get('port'), libelle: Ext.String.trim(String(x.get('nom') || ''))});
         });
         me.appel('POST', 'rapports-caisses/liste', {caisses: l}, function (r) {
             if (me.isDestroyed) {

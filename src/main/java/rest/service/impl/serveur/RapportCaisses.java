@@ -53,11 +53,14 @@ public final class RapportCaisses {
         public final String adresse;
         public final int port;
         public final String libelle;
+        /** Nom saisi (vide si aucun) : c'est lui qui est garde en base et renvoye a la grille de la liste. */
+        public final String nom;
 
         public Caisse(String adresse, int port, String libelle) {
             this.adresse = adresse;
             this.port = port;
-            this.libelle = libelle == null || libelle.trim().isEmpty() ? adresse + ":" + port : libelle.trim();
+            this.nom = libelle == null ? "" : libelle.trim();
+            this.libelle = nom.isEmpty() ? adresse + ":" + port : nom;
         }
 
         public String source() {
@@ -65,8 +68,8 @@ public final class RapportCaisses {
         }
 
         JSONObject json() {
-            return new JSONObject().put("adresse", adresse).put("port", port).put("libelle", libelle).put("source",
-                    source());
+            return new JSONObject().put("adresse", adresse).put("port", port).put("libelle", libelle).put("nom", nom)
+                    .put("source", source());
         }
     }
 
@@ -103,7 +106,8 @@ public final class RapportCaisses {
             }
             String adr = o.optString("adresse", "").trim();
             int port = o.optInt("port", -1);
-            String lib = o.optString("libelle", "").trim();
+            /* « nom » (relu de la liste) prime sur « libelle » (affiche, ou saisi par un ancien ecran) */
+            String lib = (o.has("nom") ? o.optString("nom", "") : o.optString("libelle", "")).trim();
             if (!ADRESSE.matcher(adr).matches() || adr.contains("..")) {
                 throw new IllegalArgumentException(
                         "Ligne " + (i + 1) + " : adresse incorrecte (nom de machine ou IP).");
@@ -124,6 +128,49 @@ public final class RapportCaisses {
             throw new IllegalArgumentException(CAISSES_MAX + " caisses au plus.");
         }
         return l;
+    }
+
+    /** Corps de l'enregistrement : {"caisses": [...]} obligatoire (un corps sans liste n'efface rien). */
+    public static List<Caisse> listeDuCorps(String corps) {
+        JSONObject o;
+        try {
+            o = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("Liste des caisses illisible.");
+        }
+        JSONArray a = o.optJSONArray("caisses");
+        if (a == null) {
+            throw new IllegalArgumentException("Liste des caisses absente : rien n'est changé.");
+        }
+        return lireListe(a);
+    }
+
+    /**
+     * Ce qui passe d'un poste a l'autre (retour de Codex du 19/12) : le compte de l'utilisateur des requetes lentes est
+     * retire ; postes, routes avec {id}, nombres et heures restent.
+     */
+    public static JSONObject sansNominatif(JSONObject o) {
+        JSONObject r = o.optJSONObject("rapport");
+        JSONObject rl = r == null ? null : r.optJSONObject("requetesLentes");
+        JSONArray l = rl == null ? null : rl.optJSONArray("liste");
+        for (int i = 0; l != null && i < l.length(); i++) {
+            JSONObject x = l.optJSONObject(i);
+            if (x != null) {
+                x.remove("utilisateur");
+            }
+        }
+        return o;
+    }
+
+    /** Reponse d'une caisse exploitable : periode (machine, postes, jours) ou jour (rapport). */
+    static boolean complete(String route, JSONObject o) {
+        if (o == null || !o.optBoolean("success")) {
+            return false;
+        }
+        if (route.startsWith("jour")) {
+            return o.optJSONObject("rapport") != null;
+        }
+        return o.has("machine") && o.optJSONArray("postes") != null && o.optJSONArray("jours") != null;
     }
 
     public static JSONArray versJson(List<Caisse> l) {

@@ -122,8 +122,9 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
   const empreinte = (f) => f("SELECT CONCAT((SELECT COUNT(*) FROM t_application_event), '|', (SELECT COUNT(*) FROM t_role_privelege), '|', (SELECT COUNT(*) FROM t_parameters))");
   try {
     droit.remettre();
-    avant = { serveur: params(q), caisse: params(qc), empS: empreinte(q), empC: empreinte(qc), debut: q('SELECT NOW()') };
+    /* fichier lu AVANT de marquer le test commence : une lecture en echec ne fait rien supprimer */
     fichierAvant = fs.existsSync(FICHIER) ? fs.readFileSync(FICHIER) : null;
+    avant = { serveur: params(q), caisse: params(qc), empS: empreinte(q), empC: empreinte(qc), debut: q('SELECT NOW()') };
     droit.accorder();
     const R = rapportCaisse();
     fs.writeFileSync(FICHIER, JSON.stringify(R));
@@ -169,7 +170,8 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     const etatListe = await p.evaluate(() => Ext.ComponentQuery.query('rapportscaisses #rcEtat')[0].el.dom.textContent);
     ok('A. 1er clic : le bouton demande confirmation (aucune fenetre)', armé === 1);
     ok('A. adresse fausse : refus dit dans l\'ecran', Rl.success === false && /adresse incorrecte/.test(etatListe), etatListe);
-    ok('A. adresse fausse : rien d\'enregistre', params(q) === avant.serveur, params(q));
+    /* jamais la cle en clair dans la sortie du test (retour de Codex du 19/12) */
+    ok('A. adresse fausse : rien d\'enregistre', params(q) === avant.serveur);
     await p.locator(ecran + ' #' + await p.evaluate(() => Ext.ComponentQuery.query('rapportscaisses #rcListe')[0].getView().getEl().id) + ' .fa-times').first().click();
     await saisir('127.0.0.1', CAISSE_PORT, LIBELLE);
     await saisir('127.0.0.1', faux404.address().port, 'Caisse ancienne');
@@ -230,7 +232,7 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
       ok('B. grille (donnees) = fichier de la caisse : ' + x.poste, g.length === 1 && champs.every((c) => g[0][c] === x[c]) && g[0].sourceLibelle === LIBELLE,
         g.length + ' ' + (g[0] ? champs.filter((c) => g[0][c] !== x[c]).join(',') : ''));
     });
-    ok('B. grille : aucune ligne de la caisse en double, aucune du serveur en double', lignesG.filter((l) => l.source === 'c:localhost:' + SERVEUR_PORT).length === 0
+    ok('B. grille : aucune ligne de la caisse en double, aucune du serveur en double', lignesG.some((l) => l.source === source) && lignesG.some((l) => l.source === 'serveur') && lignesG.filter((l) => l.source === 'c:localhost:' + SERVEUR_PORT).length === 0
       && new Set(lignesG.map((l) => l.jour + l.poste + l.source)).size === lignesG.length);
     const vue = await p.evaluate(() => Ext.ComponentQuery.query('rapportscaisses #rjPostes')[0].getView().getEl().id);
     const texte = await p.locator('#' + vue + ' .x-grid-row').filter({ hasText: MARQUE + ' ' }).or(p.locator('#' + vue + ' .x-grid-row').filter({ hasText: 'Payara de la caisse' })).first()
@@ -249,7 +251,9 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     const D = await (await detail).json();
     const trier = (o) => Array.isArray(o) ? o.map(trier) : o && typeof o === 'object' ? Object.keys(o).sort().reduce((a, k) => { a[k] = trier(o[k]); return a; }, {}) : o;
     const sansGarde = (o) => { const c = trier(o); delete c.garde; return c; };
-    ok('B. detail (reponse) = fichier de la caisse, entierement', D.success && JSON.stringify(sansGarde(D.rapport)) === JSON.stringify(trier(R)), JSON.stringify(D).slice(0, 200));
+    const sansCompte = (o) => { const c = JSON.parse(JSON.stringify(o)); c.requetesLentes.liste.forEach((x) => { delete x.utilisateur; }); return c; };
+    ok('B. detail (reponse) = fichier de la caisse, entierement, hors compte des utilisateurs', D.success && JSON.stringify(sansGarde(D.rapport)) === JSON.stringify(trier(sansCompte(R))), JSON.stringify(D).slice(0, 200));
+    ok('D. le compte des utilisateurs ne passe pas d\'un poste a l\'autre', JSON.stringify(D).indexOf('e2e-caisse') < 0);
     await p.waitForTimeout(500);
     const det = await p.evaluate(() => { const o = Ext.ComponentQuery.query('rapportscaisses #ongletRapportJour')[0];
       return { resume: o.down('#rjResume').el.dom.textContent, req: o.down('#rjRequetes').getStore().getRange().map((r) => r.data), gels: o.down('#rjGels').getStore().getCount(),
@@ -270,14 +274,15 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     const lignesHtml = R.requetesLentes.liste.filter((x) => (partie.match(/<tr>[\s\S]*?<\/tr>/g) || []).some((t) => t.indexOf('>' + x.sondeId + '<') >= 0
       && t.indexOf('>' + x.route + '<') >= 0 && t.indexOf('>' + x.ms + '<') >= 0 && t.indexOf('>' + x.poste + '<') >= 0));
     ok('B. page : chaque requete lente du fichier, avec route, duree, poste', lignesHtml.length === R.requetesLentes.liste.length, lignesHtml.length);
+    ok('B. page : aucun compte d\'utilisateur de la caisse', partie.indexOf('e2e-caisse') < 0);
     ok('B. page : totaux du fichier', partie.indexOf('Gels : 7 ; opérations lentes de la vente : 5 ; requêtes lentes de Payara (plus d\'1 s) : 4') >= 0);
     ok('B. page : caisses non lues nommees, serveur en double non repete', /Caisses non lues :[^<]*Caisse ancienne[^<]*Caisse muette[^<]*Caisse eteinte[^<]*Serveur en double/.test(html)
       && html.indexOf('<h1 class="source">Serveur en double</h1>') < 0, (html.match(/Caisses non lues :[^<]*/) || [''])[0]);
 
     /* ---------- D. la cle ne sort pas ---------- */
     ok('D. cle absente de toute reponse vue par le navigateur', reponses.length > 5 && reponses.every((t) => t.indexOf(cle) < 0), reponses.length);
-    const journaux = [ENV_E2E.PAYARA_DOMAINE, CAISSE_DOMAINE].map((d) => { try { return fs.readFileSync(path.join(d, 'logs', 'server.log'), 'utf8'); } catch (e) { return ''; } });
-    ok('D. cle absente du journal des deux Payara', journaux.every((t) => t.indexOf(cle) < 0));
+    const journaux = [ENV_E2E.PAYARA_DOMAINE, CAISSE_DOMAINE].map((d) => { try { return fs.readFileSync(path.join(d, 'logs', 'server.log'), 'utf8'); } catch (e) { return null; } });
+    ok('D. cle absente du journal des deux Payara (journaux lus)', journaux.every((t) => t !== null && t.length > 0 && t.indexOf(cle) < 0));
 
     /* ---------- E. ergonomie, trois tailles ---------- */
     for (const [w, hh] of [[1280, 600], [1366, 768], [1920, 1080]]) {
@@ -293,7 +298,7 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
         const dessus = (el) => { const x = el.getBoundingClientRect(); const e = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return el.contains(e) || e === el; };
         return { afficher: r(o.down('#rjAfficher')).right, telB: r(o.down('#rjTelecharger')).bottom, telR: r(o.down('#rjTelecharger')).right,
           cliquables: dessus(o.down('#rjAfficher').el.dom) && dessus(o.down('#rjTelecharger').el.dom),
-          derniere: last ? last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1 : true,
+          derniere: !!last && last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1,
           coupes: Ext.ComponentQuery.query('rapportscaisses #rjPostes gridcolumn').filter((c) => !c.hidden).filter((c) => { const t = c.el.down('.x-column-header-text').dom; return t.scrollWidth > t.parentNode.clientWidth + 1; }).map((c) => c.text),
           detail: o.down('#rjDetail').getHeight(), largeur: document.documentElement.scrollWidth };
       });
@@ -312,14 +317,16 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     if (b) { await b.close().catch(() => {}); }
     [faux404, fauxMuet].forEach((s) => { if (s) { s.closeAllConnections && s.closeAllConnections(); s.close(); } });
     const net = [];
-    const remettre = (f, v) => {
+    const remettre = (f, v, liste) => {
       const [l, j] = v.split('|');
+      if (j === '<absent>') { f("DELETE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); }
+      if (!liste) { if (j !== '<absent>') { f("UPDATE t_parameters SET str_VALUE='" + j.replace(/'/g, "''") + "' WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); } return; }
       f('DELETE FROM t_rapport_caisse');
       l.split(';').filter(Boolean).forEach((x) => { const c = x.split(','); f("INSERT INTO t_rapport_caisse (ordre, adresse, port, libelle) VALUES (" + Number(c[0]) + ", '"
         + c[1].replace(/'/g, "''") + "', " + Number(c[2]) + ", '" + c.slice(3).join(',').replace(/'/g, "''") + "')"); });
       if (j !== '<absent>') { f("UPDATE t_parameters SET str_VALUE='" + j.replace(/'/g, "''") + "' WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); }
     };
-    try { if (avant) { remettre(q, avant.serveur); remettre(qc, avant.caisse); } } catch (e) { net.push('parametres : ' + e.message); }
+    try { if (avant) { remettre(q, avant.serveur, true); remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres : ' + e.message); }
     try { if (fichierAvant) { fs.writeFileSync(FICHIER, fichierAvant); } else if (avant) { fs.rmSync(FICHIER, { force: true }); } } catch (e) { net.push('fichier : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
     try { if (avant) { exec("DELETE FROM t_application_event WHERE created_at >= '" + avant.debut + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"); } } catch (e) { net.push('evenements : ' + e.message); }

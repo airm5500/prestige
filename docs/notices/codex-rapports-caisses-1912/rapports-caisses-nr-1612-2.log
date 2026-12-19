@@ -1,0 +1,40 @@
+PASS  rapport du jour affiche a l'ouverture de l'onglet  [2026-12-19]
+PASS  aucun rapport garde pour aujourd'hui (seuls les jours passes)
+PASS  A. appel de l'ecran de plus d'une seconde  [1811 ms]
+PASS  A. la sonde marque l'appel (X-Sonde-Id)  [mxu7njsuu0j3-30]
+PASS  E. exactement une ligne au journal pour l'appel provoque  [[{"date":"2026-12-19T09:24:31","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1766,"posteSource":"machine","domaine":"domain8","poste":"RM","sondeId":"mxu7njsuu0j3-30","statut":200,"serveur":"RM"}]]
+PASS  B. journal : route avec la forme des routes, duree, statut, compte  [{"date":"2026-12-19T09:24:31","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1766,"posteSource":"machine","domaine":"domain8","poste":"RM","sondeId":"mxu7njsuu0j3-30","statut":200,"serveur":"RM"}]
+PASS  B. journal : identifiant de la sonde = en-tete envoye par le navigateur  [mxu7njsuu0j3-30 / mxu7njsuu0j3-30]
+PASS  B. journal : poste renseigne, jamais une adresse  [RM]
+PASS  C. periode saisie : la requete porte du = au = aujourd'hui  [2026-12-19 2026-12-19]
+PASS  C. grille du haut : ce jour seulement  [2026-12-19 RM]
+PASS  B. rapport : une ligne pour l'appel  [[{"date":"2026-12-19T09:24:31","methode":"GET","route":"api/v1/support/serveur/historique","utilisateur":"e2e-sa","ms":1766,"coupure":false,"poste":"RM","sondeId":"mxu7njsuu0j3-30","statut":200}]]
+PASS  B. rapport = journal, champ par champ
+PASS  E. rapport = journal du jour, ligne a ligne (hors appels du rapport)  [12 / 12]
+PASS  E. rapport : une ligne de plus qu'avant, celle de l'appel  [11 -> 12]
+PASS  B. grille du haut : requetes lentes du poste = lignes du journal du poste  [12 / 12]
+PASS  B. grille : une ligne pour l'appel  [{"date":"2026-12-19T09:24:31","poste":"RM","utilisateur":"e2e-sa","methode":"GET","route":"api/v1/support/serveur/historique","ms":1766,"statut":200,"sondeId":"mxu7njsuu0j3-30","coupure":false}]
+PASS  B. grille (donnees) = journal
+PASS  B. grille (texte affiche) = journal : heure, poste, compte, route, duree, identifiant  [09:24:31 | RM | e2e-sa | GET api/v1/support/serveur/historique | 1 766 ms | 200 |  | mxu7njsuu0j3-30]
+PASS  B. page telechargee : nom avec le jour  [rapport-du-jour-RM-2026-12-19.html]
+PASS  B. page telechargee : une ligne de l'appel, avec sa route, sa duree, son poste et son compte  [<tr><td>2026-12-19T09:24:31</td><td>RM</td><td>e2e-sa</td><td>GET</td><td>api/v1/support/serveur/historique</td><td>1766</td><td>200</td><td>mxu7njsuu0j3-30</td></tr>]
+PASS  B. page telechargee : aucun texte SQL
+PASS  C. minutes difficiles : heure affichee, celle de l'appel comprise  [09:04, 09:24, 09:05, 08:58]
+PASS  C. periode de deux jours : une ligne pour hier (journaux du domaine)
+PASS  C. reponse d'hier arrivee apres : le detail reste celui d'aujourd'hui  [{"jour":"2026-12-19","resume":"19/12/2026 : 0 gel(s), 12 requête(s) de plus d'une seconde (pire 8 082 ms), 0 requête(s) lente(s) MariaDB, 0 pause(s) notable(s), 0 minute(s) de coupure, 7 redémarrage(s).Machine : processeur au plus 99.8 %, mémoire libre au moins 278 Mo, disque libre au moins 9 261 Mo]
+PASS  C. plus de 31 jours : refus dit dans l'ecran  [Période refusée : du ... au ..., 31 jours au plus.]
+PASS  C. plus de 31 jours : plus rien de l'ancienne consultation  [0,0,0]
+PASS  C. telechargement d'une periode refusee : rien n'est telecharge, refus dit dans l'ecran  [Période refusée : 31 jours au plus.]
+PASS  D. Afficher et Télécharger visibles sans defiler a droite  [[{"g":304,"d":381.5,"h":179,"b":203},{"g":390,"d":489.046875,"h":179,"b":203}]]
+PASS  D. champ « Période » visible  [{"g":57,"d":296,"h":179,"b":203}]
+PASS  D. en-tetes de la grille du haut lisibles en entier
+PASS  D. detail d'au moins 150 px  [200]
+PASS  D. aucune fenetre ni boite de message, a aucun moment
+PASS  D. aucune erreur JavaScript
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-rapport-jour-1612\2026-12-19_09h24m27s
+PASS  E. nettoyage sans erreur
+PASS  E. nettoyage : la ligne du test retiree, et elle seule  [1]
+PASS  E. bilan : rien en base (evenements du support, droits, parametres)  [58|1918|268 / 58|1918|268]
+PASS  E. bilan : parametre SONDE_GELS_ACTIF remis
+
+37/37 verifications

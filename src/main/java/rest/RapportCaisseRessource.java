@@ -16,7 +16,8 @@ import rest.service.impl.serveur.RapportJourService;
  * Cote caisse (demande du 19/12) : le serveur lit ici le rapport du jour de ce Payara. Pas de session : chaque appel
  * porte l'heure et la signature HMAC de sa route avec la cle partagee {@code SUPPORT_RAPPORT_JETON} (lue dans la base
  * commune ; vide = route fermee). Une signature fausse ou de plus de 5 minutes recoit 403. Le contenu est celui du
- * rapport du jour (postes, routes avec {id}, nombres et heures) : rien de nominatif.
+ * rapport du jour sans le compte des utilisateurs ({@link RapportCaisses#sansNominatif}) : postes, routes avec {id},
+ * nombres et heures.
  */
 @Path("v1/support/rapport-caisse")
 @Produces("application/json")
@@ -49,7 +50,9 @@ public class RapportCaisseRessource {
             return Response.ok(new JSONObject().put("success", false).put("message", "Période refusée.").toString())
                     .build();
         }
-        return Response.ok(rapportJour.periode(p[0], p[1]).put("success", true).toString()).build();
+        return Response
+                .ok(RapportCaisses.sansNominatif(rapportJour.periode(p[0], p[1]).put("success", true)).toString())
+                .build();
     }
 
     @GET
@@ -64,7 +67,8 @@ public class RapportCaisseRessource {
             return Response.ok(new JSONObject().put("success", false).put("message", "Jour refusé.").toString())
                     .build();
         }
-        return Response.ok(new JSONObject().put("success", true).put("rapport", rapportJour.rapport(p[0])).toString())
-                .build();
+        return Response.ok(RapportCaisses
+                .sansNominatif(new JSONObject().put("success", true).put("rapport", rapportJour.rapport(p[0])))
+                .toString()).build();
     }
 }

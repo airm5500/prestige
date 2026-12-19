@@ -451,11 +451,13 @@ public class SupportServeurRessource {
             return c;
         }
         try {
-            JSONArray a = new JSONObject(StringUtils.defaultIfBlank(corps, "{}")).optJSONArray("caisses");
-            /* controle ici : une erreur de saisie levee dans l'EJB arriverait enveloppee (EJBException) */
-            rest.service.impl.serveur.RapportCaisses.lireListe(a);
+            /*
+             * controle ici : une erreur de saisie levee dans l'EJB arriverait enveloppee (EJBException) ; un corps sans
+             * liste est refuse (retour de Codex du 19/12 : « {} » effacait la liste)
+             */
+            rest.service.impl.serveur.RapportCaisses.listeDuCorps(corps);
             java.util.List<rest.service.impl.serveur.RapportCaisses.Caisse> l = rapportsCaisses
-                    .enregistrerCaisses(a == null ? new JSONArray() : a);
+                    .enregistrerCaisses(new JSONObject(corps).getJSONArray("caisses"));
             LOG.log(Level.INFO, "Liste des caisses des rapports du jour : {0} caisse(s), par {1}",
                     new Object[] { l.size(), utilisateur() == null ? "?" : utilisateur().getStrLOGIN() });
             return ok(new JSONObject().put("caisses", rest.service.impl.serveur.RapportCaisses.versJson(l))
