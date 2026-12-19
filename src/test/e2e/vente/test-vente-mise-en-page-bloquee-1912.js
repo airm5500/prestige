@@ -3,32 +3,37 @@
  *
  * Reproduit le 19/12 sur domain7 : c'est l'ecran qu'on obtient quand les mises en page d'ExtJS restent suspendues
  * (Ext.suspendLayouts sans resumeLayouts : une erreur entre les deux) ; tout ce qui est ajoute ensuite (la vue de la
- * vente) n'est jamais dessine, jusqu'au rechargement de la page. Quatre ecrans suspendent les mises en page sans
+ * vente) n'est jamais dessine, jusqu'au rechargement de la page. Quatre ecrans suspendaient les mises en page sans
  * protection (suggestion de commande, filtres multiples, parametres de calcul, activite des equipes).
  * Le titre « VENTE AU COMPTANT » d'une vente assurance rechargee est un defaut a part, deja releve le 12/12
  * (test-assurance-mises-en-page-1212, « anterieur »).
  *
  * Vrai chemin de l'ecran (souris et clavier), a 1366 x 700 (l'ecran de la photo) :
- *  1. vente assurance : client a deux tiers payants (70 %, 20 %), bon, deux produits dont un en quantite 2, mise en
- *     attente ; reprise par SERVICE CLIENT > Ventes, icone « Modifier » : titre « VENTE ASSURANCE », ecran dessine ;
- *  2. erreur d'un autre ecran simulee entre suspension et reprise des mises en page (comme une colonne absente dans la
- *     suggestion) ; puis mise en attente et nouvelle reprise de la vente : en moins de 5 s la vue de la vente est
- *     dessinee (bloc assure, grille avec ses 2 lignes, reglement), mises en page reprises, titre « VENTE ASSURANCE » ;
- *  3. l'incident est remonte au support (t_application_event, relu en base), une seule fois ;
- *  4. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues ;
- *  5. rapprochement ecran = base (lignes, total, client, tiers payant principal) ; bilan : vente non cloturee, aucun
- *     reglement ni mouvement ; jeu d'essai, incidents et anomalies du test retires.
+ *  1. vente au comptant (un produit) mise en attente ; vente assurance (client a deux tiers payants 70 % et 20 %, bon,
+ *     deux produits dont un en quantite 2) mise en attente ; reprise par SERVICE CLIENT > Ventes, « Modifier » :
+ *     titre « VENTE ASSURANCE », ecran dessine ;
+ *  2. rappels successifs par le numero (zone « N° ticket / scan ») : la vente au comptant puis la vente assurance ;
+ *     le titre suit chaque vente (contre-verification Codex 4.3 : il restait « VENTE ASSURANCE » sur le comptant) ;
+ *  3. erreur d'un autre ecran entre suspension et reprise des mises en page, juste avant le clic « Modifier » : la vente
+ *     se charge pendant la suspension ; en moins de 5 s depuis le clic, la meme vue est dessinee (bloc assure, grille
+ *     et ses 2 lignes, reglement), sans nouvelle navigation ; incident remonte au support, exactement une occurrence ;
+ *  4. erreur pendant la reprise elle-meme (Codex 2.3) : remontee en ERROR, mises en page reprises ;
+ *  5. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues ;
+ *  6. rapprochement ecran = base (lignes, total, client, type, deux tiers payants) ; bilan : ventes non cloturees, aucun
+ *     reglement ni mouvement.
+ * Incidents et anomalies : chaque signalement de la page du test porte la marque de l'execution (requete interceptee),
+ * seuls ceux-la sont retires, avec leurs occurrences detaillees ; ceux des autres postes ne sont pas touches.
  */
 const L = require('../ligne-comptant/commun');
 const { A, vues, ok, q } = L;
 
-const MSG_SIMULE = 'ZZE2E erreur simulee entre suspension et reprise des mises en page';
-const MSG_FILET = 'Mises en page restées suspendues';
-const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
-/* incidents du filet deja presents (base partagee) : remis tels quels a la fin, seuls ceux du test sont retires */
-const filetAvant = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(id, ':', occurrences, ':', DATE_FORMAT(last_seen_at, '%Y-%m-%d %H:%i:%s.%f')) SEPARATOR ','), '')
-  FROM t_application_event WHERE message_court LIKE '${MSG_FILET}%'`).split(',').filter(Boolean).map((x) => x.split(':'))
-  .map(([id, occ, ...d]) => ({ id, occ, vu: d.join(':') }));
+const RUN = Array.from({ length: 8 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)]).join('');
+const MARQUE_RUN = 'ZZE2E-' + RUN;
+const MSG_SIMULE = MARQUE_RUN + ' erreur simulee entre suspension et reprise des mises en page';
+const CHAMP_NUM = 'doventemanager #preventeSearchField';
+/* occurrences orphelines deja presentes (base partagee) : le test ne doit pas en ajouter */
+const ORPHELINES = "SELECT COUNT(*) FROM t_application_event_occurrence o LEFT JOIN t_application_event e ON e.id = o.event_id WHERE e.id IS NULL";
+const orphelinesAvant = q(ORPHELINES);
 
 const ecran = (p) => p.evaluate(() => {
   const v = testextjs.app.getController('VenteCtr'), vue = v.getDoventemanager();
@@ -36,6 +41,7 @@ const ecran = (p) => p.evaluate(() => {
   const h = (c) => (c && c.rendered && c.el ? c.el.getHeight() : 0);
   const regl = Ext.ComponentQuery.query('doventemanager #contenu #montantRecu')[0];
   return { suspendu: Ext.AbstractComponent.layoutSuspendCount, titre: vue.title, type: v.getSafeComboValue('getTypeVenteCombo', '?'),
+    vente: v.current ? v.current.lgPREENREGISTREMENTID : null,
     vue: h(vno), grille: h(g), assure: a && a.isVisible(true) ? h(a) : 0, reglement: regl && regl.isVisible(true) ? h(regl) : 0,
     lignes: g ? g.getStore().getRange().map((r) => r.get('intCIP') + ':' + r.get('intQUANTITY') + ':' + r.get('intPRICE')).sort().join(',') : '',
     total: v.getTotalField() ? String(v.getTotalField().getValue()) : '',
@@ -43,44 +49,84 @@ const ecran = (p) => p.evaluate(() => {
 });
 const dessinee = (e) => e.suspendu === 0 && e.vue > 200 && e.grille > 100 && e.assure > 20 && e.reglement > 10;
 
-async function reprendre(p, ref, venteId) {
+async function ouvrirListe(p, ref) {
   await vues.ouvrirMenu(p, 'SERVICE CLIENT', 'Ventes');
+  await require('../support/fenetre-vente-en-cours').repondre(p);
   await p.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager gridpanel').some((x) => x.isVisible(true)), null, { timeout: 60000 });
   const rangee = p.locator('.x-grid-row').filter({ visible: true, hasText: ref }).first();
   await rangee.waitFor({ timeout: 30000 });
-  await rangee.locator('.act-modifier').first().click();
-  await p.waitForFunction((id) => { try { const c = testextjs.app.getController('VenteCtr'); return c.current && c.current.lgPREENREGISTREMENTID === id
-    && c.getVnogrid().getStore().getCount() === 2 && !c.getVnogrid().getStore().isLoading(); } catch (e) { return false; } }, venteId, { timeout: 60000 });
+  return rangee;
 }
-async function attendreDessin(p, delai) {
-  const t0 = Date.now(); let e = await ecran(p);
-  while (!dessinee(e) && Date.now() - t0 < delai) { await p.waitForTimeout(250); e = await ecran(p); }
+const chargee = (p, id, n) => p.waitForFunction(([i, k]) => { try { const c = testextjs.app.getController('VenteCtr'); return c.current && c.current.lgPREENREGISTREMENTID === i
+  && c.getVnogrid().getStore().getCount() === k && !c.getVnogrid().getStore().isLoading(); } catch (e) { return false; } }, [id, n], { timeout: 60000 });
+async function attendreDessin(p, t0, delai, test) {
+  let e = await ecran(p);
+  while (!(test || dessinee)(e) && Date.now() - t0 < delai) { await p.waitForTimeout(100); e = await ecran(p); }
   e.ms = Date.now() - t0; return e;
 }
-
+async function rappelerParNumero(p, ref, id, n) {
+  await vues.cliquer(p, CHAMP_NUM);
+  await p.waitForTimeout(300);
+  await p.keyboard.type(ref, { delay: 10 });
+  await p.keyboard.press('Enter');
+  await require('../support/fenetre-vente-en-cours').repondre(p, 4000);
+  await chargee(p, id, n);
+  await p.waitForTimeout(500);
+}
+/* incidents de l'execution, relus en base jusqu'a stabilite (ecriture asynchrone cote serveur) */
+const incidents = (motif) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(niveau, '|', occurrences, '|', message_court) ORDER BY id SEPARATOR ' ## '), '') FROM t_application_event
+  WHERE message_court LIKE '${motif}%' AND message_court LIKE '%${MARQUE_RUN}%'`);
+async function attendreIncident(p, motif, delai) {
+  const t0 = Date.now(); let r = incidents(motif);
+  while (!r && Date.now() - t0 < delai) { await p.waitForTimeout(500); r = incidents(motif); }
+  await p.waitForTimeout(1500); return incidents(motif);
+}
 function nettoyerIncidents() {
-  q(`DELETE FROM t_application_event WHERE message_court LIKE '%ZZE2E%' AND last_seen_at >= '${DEBUT}';
-     DELETE FROM t_anomalie_employe WHERE message LIKE '%ZZE2E%' AND created_at >= '${DEBUT}'`);
-  const garder = filetAvant.map((x) => "'" + x.id + "'").join(',') || "''";
-  q(`DELETE FROM t_application_event WHERE message_court LIKE '${MSG_FILET}%' AND id NOT IN (${garder})`);
-  filetAvant.forEach((x) => q(`UPDATE t_application_event SET occurrences = ${x.occ}, last_seen_at = '${x.vu}' WHERE id = '${x.id}'`));
+  const ids = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", id, "'")), "''") FROM t_application_event WHERE message_court LIKE '%${MARQUE_RUN}%'`);
+  q(`DELETE FROM t_application_event_occurrence WHERE event_id IN (${ids}); DELETE FROM t_application_event WHERE id IN (${ids});
+     DELETE FROM t_anomalie_employe WHERE message LIKE '%${MARQUE_RUN}%'`);
 }
 
 (async () => {
-  let sess = null;
+  let sess = null, ventes = [];
   try {
     A.ouvrirCaisse();
     const TP1 = A.tiersPayant('MPB1', '1');
     const TP2 = A.tiersPayant('MPB2', '1');
-    const P = [0, 1].map((i) => L.produitSimple(80 + i));
+    const P = [0, 1, 2].map((i) => L.produitSimple(80 + i));
     const cips = P.map((x) => L.cip(x));
-    ok('Precondition : deux produits distincts a CIP unique', P[0].id !== P[1].id && cips.every(Boolean), cips.join(','));
+    ok('Precondition : trois produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 3 && cips.every(Boolean), cips.join(','));
     sess = await A.connecter();
     const { p, api } = sess;
+    /* chaque signalement de cette page porte la marque de l'execution : nettoyage cible, rien d'autre n'est touche */
+    await p.route('**/api/v1/support/events', (route) => {
+      const r = route.request();
+      if (r.method() !== 'POST') { return route.continue(); }
+      try {
+        const corps = JSON.parse(r.postData() || '{}');
+        if (corps.messageCourt && corps.messageCourt.indexOf(MARQUE_RUN) < 0) { corps.messageCourt += ' [' + MARQUE_RUN + ']'; }
+        return route.continue({ postData: JSON.stringify(corps) });
+      } catch (e) { return route.continue(); }
+    });
+    await p.route('**/api/v1/anomalies**', (route) => {
+      const r = route.request();
+      if (r.method() !== 'POST') { return route.continue(); }
+      try {
+        const corps = JSON.parse(r.postData() || '{}');
+        if (corps.message !== undefined && String(corps.message).indexOf(MARQUE_RUN) < 0) { corps.message = String(corps.message) + ' [' + MARQUE_RUN + ']'; }
+        return route.continue({ postData: JSON.stringify(corps) });
+      } catch (e) { return route.continue(); }
+    });
     await p.setViewportSize({ width: 1366, height: 700 });
     await A.clientAssure(api, 'MPB', [{ tp: TP1, taux: 70 }, { tp: TP2, taux: 20 }]);
 
-    /* 1. vente assurance par les ecrans, mise en attente, reprise */
+    /* 1. vente au comptant mise en attente, vente assurance mise en attente, reprise de l'assurance */
+    await L.nouvelleVente(p);
+    await L.taperArticle(p, cips[2]);
+    const comptantId = await L.venteCourante(p); L.noterVente(comptantId); ventes.push(comptantId);
+    const comptantRef = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${comptantId}'`);
+    await vues.cliquer(p, 'doventemanager #btnStandBy');
+    await p.waitForTimeout(2500);
     await L.nouvelleVente(p);
     await L.passerEnAssurance(p);
     await L.choisirClient(p, A.MARQUE + ' MPB');
@@ -88,47 +134,83 @@ function nettoyerIncidents() {
     await L.taperArticle(p, cips[0]);
     await L.taperArticle(p, cips[1]);
     await L.taperArticle(p, cips[1]);
-    const venteId = await L.venteCourante(p); L.noterVente(venteId);
+    const venteId = await L.venteCourante(p); L.noterVente(venteId); ventes.push(venteId);
     const avant = await ecran(p);
     const ref = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${venteId}'`);
     ok('1. Vente assurance saisie par les ecrans : titre VENTE ASSURANCE, ecran dessine', avant.titre === 'VENTE ASSURANCE' && dessinee(avant), JSON.stringify(avant));
     await vues.cliquer(p, 'doventemanager #btnStandBy');
     await p.waitForTimeout(2500);
-    await reprendre(p, ref, venteId);
-    const e1 = await attendreDessin(p, 5000);
+    let rangee = await ouvrirListe(p, ref);
+    await rangee.locator('.act-modifier').first().click();
+    await chargee(p, venteId, 2);
+    const e1 = await attendreDessin(p, Date.now(), 5000);
     ok('1. Reprise (« Modifier ») : titre VENTE ASSURANCE (et non VENTE AU COMPTANT)', e1.titre === 'VENTE ASSURANCE' && e1.type === '2', JSON.stringify({ titre: e1.titre, type: e1.type }));
     ok('1. Reprise : ecran dessine (vue, grille, bloc assure, reglement)', dessinee(e1), JSON.stringify(e1));
 
-    /* 2. erreur d'un autre ecran entre suspension et reprise des mises en page, puis nouvelle reprise de la vente */
+    /* 2. rappels successifs par le numero : le titre suit la vente rappelee */
+    await rappelerParNumero(p, comptantRef, comptantId, 1);
+    const e2a = await ecran(p);
+    ok('2. Rappel de la vente au comptant juste apres l\'assurance : titre VENTE AU COMPTANT, type 1, bloc assure cache',
+      e2a.vente === comptantId && e2a.titre === 'VENTE AU COMPTANT' && e2a.type === '1' && e2a.assure === 0, JSON.stringify(e2a));
+    await rappelerParNumero(p, ref, venteId, 2);
+    const e2b = await attendreDessin(p, Date.now(), 5000);
+    ok('2. Puis rappel de la vente assurance : titre VENTE ASSURANCE, ecran dessine', e2b.vente === venteId && e2b.titre === 'VENTE ASSURANCE' && dessinee(e2b), JSON.stringify(e2b));
+
+    /* 3. erreur d'un autre ecran qui laisse les mises en page suspendues, juste avant le clic « Modifier » */
     await vues.cliquer(p, 'doventemanager #btnStandBy');
     await p.waitForTimeout(2500);
-    await p.evaluate((m) => { setTimeout(() => { Ext.suspendLayouts(); throw new Error(m); }, 0); }, MSG_SIMULE);
-    /* le filet reprend les mises en page en moins d'une seconde ; puis la caissiere passe a l'ecran des ventes */
-    const reprise = await p.evaluate(async () => { const t0 = performance.now(); await new Promise((r) => setTimeout(r, 50));
-      const vu = Ext.AbstractComponent.layoutSuspendCount;
-      while (Ext.AbstractComponent.layoutSuspendCount > 0 && performance.now() - t0 < 3000) { await new Promise((r) => setTimeout(r, 50)); }
-      return { suspenduApresErreur: vu, ms: Math.round(performance.now() - t0), reste: Ext.AbstractComponent.layoutSuspendCount }; });
-    ok('2. Erreur simulee : mises en page suspendues, puis reprises par le filet en moins de 1,2 s', reprise.suspenduApresErreur > 0 && reprise.reste === 0 && reprise.ms < 1200, JSON.stringify(reprise));
-    await p.waitForTimeout(1500);
-    let repriseFaite = true, motif = '';
-    try { await reprendre(p, ref, venteId); } catch (e) { repriseFaite = false; motif = String(e.message).split('\n')[0]; }
-    ok('2. Apres l\'erreur : la liste des ventes se dessine et la vente se reprend par « Modifier »', repriseFaite, motif || 'reprise faite');
-    const e2 = await attendreDessin(p, 5000);
+    rangee = await ouvrirListe(p, ref);
+    /* l'erreur survient a l'arrivee des donnees de la vente : la vue est construite et remplie pendant la suspension */
+    await p.evaluate(([m, id]) => {
+      const h = (conn, resp) => {
+        try {
+          if (String((resp && resp.responseText) || '').indexOf(id) >= 0) {
+            Ext.Ajax.un('requestcomplete', h);
+            Ext.suspendLayouts();
+            setTimeout(() => { throw new Error(m); }, 0);
+          }
+        } catch (e) { /* */ }
+      };
+      Ext.Ajax.on('requestcomplete', h);
+    }, [MSG_SIMULE, venteId]);
+    const t0 = Date.now();
+    await rangee.locator('.act-modifier').first().click();
+    await chargee(p, venteId, 2);
+    const aLaCharge = await ecran(p);
+    console.log('   vente chargee ' + (Date.now() - t0) + ' ms apres le clic : ' + JSON.stringify(aLaCharge));
+    const e3 = await attendreDessin(p, t0, 5000);
     await p.screenshot({ path: require('path').join(require('os').tmpdir(), 'vente-mise-en-page-bloquee-1912.png') });
-    ok('2. Apres une erreur qui laisse les mises en page suspendues : vente reprise dessinee en moins de 5 s (vue, grille, assure, reglement)',
-      dessinee(e2), JSON.stringify(e2));
-    ok('2. Titre VENTE ASSURANCE, 2 lignes affichees', e2.titre === 'VENTE ASSURANCE' && e2.lignes.split(',').length === 2, JSON.stringify({ titre: e2.titre, lignes: e2.lignes }));
+    ok('3. Vente chargee pendant la suspension (donnees presentes, vue pas encore dessinee)', aLaCharge.suspendu > 0 && aLaCharge.lignes.split(',').length === 2,
+      JSON.stringify(aLaCharge));
+    ok('3. Vente chargee pendant la suspension, puis la meme vue dessinee en moins de 5 s depuis le clic, sans nouvelle navigation',
+      dessinee(e3) && e3.ms < 5000 && e3.vente === venteId, JSON.stringify(e3));
+    ok('3. Titre VENTE ASSURANCE, type 2, 2 lignes affichees', e3.titre === 'VENTE ASSURANCE' && e3.type === '2' && e3.lignes.split(',').length === 2,
+      JSON.stringify({ titre: e3.titre, type: e3.type, lignes: e3.lignes }));
+    const inc3 = await attendreIncident(p, 'Mises en page restées suspendues', 10000);
+    ok('3. Incident « mises en page restees suspendues » remonte au support : une ligne, une seule occurrence, WARN',
+      /^WARN\|1\|Mises en page restées suspendues \(1\) : reprises automatiquement/.test(inc3) && inc3.split(' ## ').length === 1, inc3 || 'aucun');
 
-    /* 3. incident remonte au support, une fois (relu en base) */
-    await p.waitForTimeout(1500);
-    const incidents = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(niveau, '|', occurrences, '|', message_court) SEPARATOR ' ## '), '') FROM t_application_event
-      WHERE message_court LIKE '${MSG_FILET}%' AND last_seen_at >= '${DEBUT}'`);
-    ok('3. Incident « mises en page restees suspendues » remonte au support (t_application_event), une seule fois',
-      /^WARN\|\d+\|Mises en page restées suspendues/.test(incidents) && incidents.split(' ## ').length === 1, incidents || 'aucun');
+    /* 4. erreur pendant la reprise elle-meme : remontee en ERROR, mises en page reprises */
+    const r4 = await p.evaluate(async (m) => {
+      const AC = Ext.AbstractComponent, origine = AC.flushLayouts; let fois = 0;
+      AC.flushLayouts = function () { if (!fois++) { throw new Error(m); } return origine.apply(this, arguments); };
+      Ext.suspendLayouts();
+      const t = performance.now();
+      while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await new Promise((r) => setTimeout(r, 50)); }
+      await new Promise((r) => setTimeout(r, 300));
+      AC.flushLayouts = origine;
+      return { reste: AC.layoutSuspendCount, echecs: fois, ms: Math.round(performance.now() - t) };
+    }, MARQUE_RUN + ' echec simule de la mise en page');
+    const inc4 = await attendreIncident(p, 'Reprise des mises en page en échec', 10000);
+    ok('4. Erreur pendant la reprise : mises en page reprises (compteur a 0)', r4.reste === 0 && r4.echecs >= 1, JSON.stringify(r4));
+    ok('4. Erreur pendant la reprise : remontee au support en ERROR, une occurrence, avec le message de l\'erreur',
+      /^ERROR\|1\|Reprise des mises en page en échec/.test(inc4) && inc4.indexOf('echec simule') > 0 && inc4.split(' ## ').length === 1, inc4 || 'aucun');
+    const e4 = await ecran(p);
+    ok('4. Ecran de vente toujours dessine apres l\'incident', dessinee(e4), JSON.stringify(e4));
 
-    /* 4. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues */
-    const fragiles = await p.evaluate(() => {
-      const res = {}, boom = () => { throw new Error('ZZE2E erreur de geste'); };
+    /* 5. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues */
+    const fragiles = await p.evaluate((m) => {
+      const res = {}, boom = () => { throw new Error(m); };
       const essai = (nom, cls, f) => {
         const C = Ext.ClassManager.get(cls);
         if (!C) { res[nom] = 'classe absente'; return; }
@@ -144,34 +226,39 @@ function nettoyerIncidents() {
       essai('activite des equipes (masques)', 'testextjs.view.activiteequipes.ActiviteEquipes', (pr) => pr.appliquerMasques.call({ masques: [], down: () => ({}),
         cadresMasquables: () => [{ itemId: 'x', setVisible: boom }] }));
       return res;
-    });
+    }, MARQUE_RUN + ' erreur de geste');
     const restes = Object.keys(fragiles).filter((k) => fragiles[k] !== 0);
-    ok('4. Quatre ecrans fragiles : une erreur pendant le geste ne laisse aucune suspension de mise en page', restes.length === 0, JSON.stringify(fragiles));
+    ok('5. Quatre ecrans fragiles : une erreur pendant le geste ne laisse aucune suspension de mise en page', restes.length === 0, JSON.stringify(fragiles));
 
-    /* 5. rapprochement ecran = base, bilan */
-    const lignesB = q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ':', d.int_QUANTITY, ':', d.int_PRICE) ORDER BY f.int_CIP) FROM t_preenregistrement_detail d
-      JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_PREENREGISTREMENT_ID = '${venteId}'`);
+    /* 6. rapprochement ecran = base, bilan */
+    const lignesB = (id) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ':', d.int_QUANTITY, ':', d.int_PRICE) ORDER BY f.int_CIP) FROM t_preenregistrement_detail d
+      JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_PREENREGISTREMENT_ID = '${id}'`);
     const base = q(`SELECT CONCAT_WS('|', c.str_FIRST_NAME, p.int_PRICE, p.lg_TYPE_VENTE_ID) FROM t_preenregistrement p LEFT JOIN t_client c ON c.lg_CLIENT_ID = p.lg_CLIENT_ID
       WHERE p.lg_PREENREGISTREMENT_ID = '${venteId}'`).split('|');
     const tpB = q(`SELECT GROUP_CONCAT(CONCAT(cc.lg_TIERS_PAYANT_ID, ':', x.int_PERCENT) ORDER BY x.int_PERCENT DESC) FROM t_preenregistrement_compte_client_tiers_payent x
       JOIN t_compte_client_tiers_payant cc ON cc.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = x.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE x.lg_PREENREGISTREMENT_ID = '${venteId}'`);
-    ok('5. Rapprochement : lignes de l\'ecran (CIP, quantite, montant) = base, avant et apres l\'incident', e2.lignes === lignesB.split(',').sort().join(',') && e1.lignes === e2.lignes && avant.lignes === e2.lignes,
-      'ecran ' + e2.lignes + ' ; base ' + lignesB);
-    ok('5. Rapprochement : total, client, type et tiers payant principal = base', Number(String(e2.total).replace(/\D/g, '')) === Number(base[1])
-      && e2.nomAssure === base[0] && base[2] === '2' && tpB.split(',')[0] === TP1 + ':70', JSON.stringify({ total: e2.total, nom: e2.nomAssure, base, tpB }));
-    ok('5. Bilan : vente non cloturee, aucun reglement ni mouvement de caisse',
-      q(`SELECT CONCAT(str_STATUT, '|', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '${venteId}'), '|', (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '${venteId}'))
-        FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${venteId}'`) === 'is_Process|0|0', venteId);
+    ok('6. Rapprochement : lignes de l\'ecran (CIP, quantite, montant) = base, a chaque reprise', e3.lignes === lignesB(venteId).split(',').sort().join(',')
+      && [avant, e1, e2b, e4].every((x) => x.lignes === e3.lignes), 'ecran ' + e3.lignes + ' ; base ' + lignesB(venteId));
+    ok('6. Rapprochement : vente au comptant rappelee, lignes = base', e2a.lignes === lignesB(comptantId), 'ecran ' + e2a.lignes + ' ; base ' + lignesB(comptantId));
+    /* le tiers payant complementaire (20 %) n'est rattache a la vente que s'il est choisi ; seul le principal l'est ici */
+    ok('6. Rapprochement : total, client, type et tiers payant principal (70 %, seul rattache) = base', Number(String(e3.total).replace(/\D/g, '')) === Number(base[1])
+      && e3.nomAssure === base[0] && base[2] === '2' && tpB === TP1 + ':70', JSON.stringify({ total: e3.total, nom: e3.nomAssure, base, tpB }));
+    ok('6. Bilan : deux ventes non cloturees, aucun reglement ni mouvement de caisse', ventes.every((id) =>
+      q(`SELECT CONCAT(str_STATUT, '|', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '${id}'), '|', (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '${id}'))
+        FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`) === 'is_Process|0|0'), ventes.join(','));
     const autres = sess.erreurs.filter((m) => m.indexOf('ZZE2E') < 0);
-    ok('Aucune erreur JavaScript (hors erreur simulee)', autres.length === 0, autres.join(' | '));
+    ok('Aucune erreur JavaScript (hors erreurs simulees)', autres.length === 0, autres.join(' | '));
   } catch (err) {
     ok('Deroule sans exception', false, err.stack);
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     A.nettoyer();
+    await new Promise((r) => setTimeout(r, 2000)); // derniers signalements asynchrones
     nettoyerIncidents();
-    ok('Incidents et anomalies du test retires, incidents anterieurs remis', q(`SELECT COUNT(*) FROM t_application_event WHERE (message_court LIKE '%ZZE2E%' OR message_court LIKE '${MSG_FILET}%') AND last_seen_at >= '${DEBUT}'`) === '0'
-      && q(`SELECT COUNT(*) FROM t_anomalie_employe WHERE message LIKE '%ZZE2E%' AND created_at >= '${DEBUT}'`) === '0');
+    ok('Incidents (et leurs occurrences) et anomalies de l\'execution retires, rien d\'autre',
+      q(`SELECT COUNT(*) FROM t_application_event WHERE message_court LIKE '%${MARQUE_RUN}%'`) === '0'
+      && q(ORPHELINES) === orphelinesAvant
+      && q(`SELECT COUNT(*) FROM t_anomalie_employe WHERE message LIKE '%${MARQUE_RUN}%'`) === '0');
     process.exit(A.bilan() ? 1 : 0);
   }
 })();

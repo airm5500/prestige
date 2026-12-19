@@ -1683,35 +1683,55 @@ Ext.define('Prestige.override.GrilleLigneActive', {
     // ajoute ensuite n'est dessine, jusqu'au rechargement de la page. Les suspensions de l'application sont toutes
     // synchrones : entre deux taches du navigateur, le compteur vaut zero. Releve toutes les demi-secondes ; vu deux fois
     // de suite au-dessus de zero, il est remis a zero (les mises en page reprennent, en moins d'une seconde) et
-    // l'incident est remonte au support.
+    // l'incident est remonte au support : WARN si la reprise a abouti, ERROR (avec la pile) si elle a leve une erreur,
+    // ERROR aussi si le compteur reste au-dessus de zero. Apres 10 echecs de suite, le filet s'arrete (pas de boucle).
     (function () {
-        var vuSuspendu = 0;
-        window.setInterval(function () {
-            try {
-                var AC = window.Ext && Ext.AbstractComponent;
-                var n = AC ? AC.layoutSuspendCount : 0;
-                if (!n) {
-                    vuSuspendu = 0;
-                    return;
-                }
-                if (++vuSuspendu < 2) {
-                    return;
-                }
+        var vuSuspendu = 0, echecs = 0;
+        var ecran = function () {
+            return String(ecranCourant || window.location.pathname || '').substring(0, 255);
+        };
+        var minuterie = window.setInterval(function () {
+            var AC = window.Ext && Ext.AbstractComponent;
+            var n = AC ? AC.layoutSuspendCount : 0;
+            if (!n) {
                 vuSuspendu = 0;
-                var garde = n;
-                while (AC.layoutSuspendCount > 0 && garde-- > 0) {
+                return;
+            }
+            if (++vuSuspendu < 2) {
+                return;
+            }
+            vuSuspendu = 0;
+            var erreur = null, tours = n;
+            while (AC.layoutSuspendCount > 0 && tours-- > 0) {
+                try {
                     Ext.resumeLayouts(true);
+                } catch (e) {
+                    erreur = e || new Error('erreur inconnue');
+                    break;
                 }
+            }
+            var reste = AC.layoutSuspendCount;
+            if (erreur) {
                 reportError({
-                    type: 'JS',
-                    niveau: 'WARN',
-                    module: 'FRONTEND',
-                    messageCourt: 'Mises en page restées suspendues (' + n + ') : reprises automatiquement',
-                    urlOuEcran: String(ecranCourant || window.location.pathname || '').substring(0, 255),
-                    stack: null
+                    type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran(),
+                    messageCourt: ('Reprise des mises en page en échec (' + n + ', reste ' + reste + ') : '
+                            + String(erreur.message || erreur)).substring(0, 480),
+                    stack: erreur.stack ? String(erreur.stack).substring(0, 4000) : null
                 });
-            } catch (ignore) {
-                // reprise silencieuse : le releve suivant reessaie
+            } else if (reste > 0) {
+                reportError({
+                    type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran(), stack: null,
+                    messageCourt: 'Mises en page toujours suspendues après reprise (' + n + ', reste ' + reste + ')'
+                });
+            } else {
+                reportError({
+                    type: 'JS', niveau: 'WARN', module: 'FRONTEND', urlOuEcran: ecran(), stack: null,
+                    messageCourt: 'Mises en page restées suspendues (' + n + ') : reprises automatiquement'
+                });
+            }
+            echecs = erreur || reste > 0 ? echecs + 1 : 0;
+            if (echecs >= 10) {
+                window.clearInterval(minuterie);
             }
         }, 500);
     })();
