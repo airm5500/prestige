@@ -1760,6 +1760,9 @@ Ext.define('Prestige.override.GrilleLigneActive', {
     // rapproches ; WARN seulement si la remise en page a abouti, sinon ERROR ; plus de 3 remises en page en 60 s sans
     // periode saine : pause de 30 s (defaut qui revient apres chaque reparation) ; pauses en temps reel ; messages sans
     // chiffres (un seul signalement de chaque sorte par page, quota du support preserve), mesures dans la pile.
+    // Seconde contre-verification (19/12) : l'etat est porte par l'ecran lui-meme (un onglet masque puis reaffiche garde
+    // sa pause et ses tentatives ; il disparait avec l'ecran) ; 10 releves sains de suite remettent les tentatives a zero
+    // (regle : 3 remises en page sans periode saine, puis pause de 30 s ; la serie reprend apres la pause).
     (function () {
         var suivi = null;
         var mesurer = function (v) {
@@ -1797,12 +1800,19 @@ Ext.define('Prestige.override.GrilleLigneActive', {
                 }
             });
             if (!v) {
+                if (suivi) {
+                    suivi.vu = 0;
+                }
                 suivi = null;
                 return;
             }
-            if (!suivi || suivi.id !== v.id) {
-                suivi = {id: v.id, vu: 0, sansEffet: false, pauseJusqua: 0, tentatives: []};
+            if (!v.filetEntete) {
+                v.filetEntete = {vu: 0, sains: 0, sansEffet: false, pauseJusqua: 0, tentatives: []};
             }
+            if (suivi && suivi !== v.filetEntete) {
+                suivi.vu = 0;
+            }
+            suivi = v.filetEntete;
             var maintenant = Date.now();
             if (maintenant < suivi.pauseJusqua) {
                 return;
@@ -1815,11 +1825,12 @@ Ext.define('Prestige.override.GrilleLigneActive', {
             if (!m) {
                 suivi.vu = 0;
                 suivi.sansEffet = false;
-                if (suivi.tentatives.length && maintenant - suivi.tentatives[suivi.tentatives.length - 1] > 60000) {
+                if (++suivi.sains >= 10) {
                     suivi.tentatives = [];
                 }
                 return;
             }
+            suivi.sains = 0;
             if (++suivi.vu < 2) {
                 return;
             }

@@ -53,19 +53,28 @@ const ecran = (p, x) => p.evaluate((sel) => {
     if (r.width < 20 || r.height < 10 || r.top < 0 || r.bottom > window.innerHeight || r.right > window.innerWidth) { return false; }
     const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && (c.el.dom === e || c.el.dom.contains(e)); };
   return { id: v.id, bandeau: hd.el.getHeight(), haut: Math.round(hd.el.dom.getBoundingClientRect().top), deborde: maxi - bas, titre: v.title,
-    produit: auPoint(sel + ' #contenu #produit'), suspendu: Ext.AbstractComponent.layoutSuspendCount, appels: v.__appels || 0 };
+    produit: auPoint(sel + ' #contenu #produit'), suspendu: Ext.AbstractComponent.layoutSuspendCount, appels: (window.__niv || {}).v || 0 };
 }, x || 'doventemanager');
 const saine = (e) => e.deborde <= 0 && e.bandeau >= 40 && e.produit && e.suspendu === 0;
 /* mise en page calculee ecran masque puis reaffiche ; compteur des remises en page sur l'instance */
 const desorganiser = (p, x) => p.evaluate((sel) => { const v = Ext.ComponentQuery.query(sel).filter((c) => c.isVisible(true))[0];
   v.el.dom.style.display = 'none'; Ext.Component.prototype.updateLayout.call(v); v.el.dom.style.display = ''; }, x || 'doventemanager');
-const compter = (p, mode) => p.evaluate((m) => { const v = Ext.ComponentQuery.query('doventemanager').filter((c) => c.isVisible(true))[0];
-  const neutre = function () { return this; };
-  [v.header, (() => { let r = v; while (r.ownerCt) { r = r.ownerCt; } return r; })()].forEach((c) => { if (m === 'sansEffet') { c.updateLayout = neutre; } else { delete c.updateLayout; } });
-  v.__appels = 0; v.updateLayout = function () { v.__appels++; if (m === 'sansEffet') { return this; }
-    const r = Ext.Component.prototype.updateLayout.apply(this, arguments);
-    if (m === 'revient') { setTimeout(() => { v.el.dom.style.display = 'none'; Ext.Component.prototype.updateLayout.call(v); v.el.dom.style.display = ''; }, 200); }
-    return r; }; }, mode);
+/* remises en page comptees sur les trois niveaux (ecran, en-tete, racine) ; « sansEffet » les neutralise, « revient »
+   redesorganise l'ecran 200 ms apres chaque remise en page de l'ecran, « normal » laisse faire et compte */
+const compter = (p, mode, x) => p.evaluate(([m, sel]) => {
+  const v = Ext.ComponentQuery.query(sel).filter((c) => c.isVisible(true))[0];
+  let racine = v; while (racine.ownerCt) { racine = racine.ownerCt; }
+  window.__niv = { v: 0, h: 0, r: 0, msRacine: 0 };
+  const poser = (c, cle) => { c.updateLayout = function () { window.__niv[cle]++; if (m === 'sansEffet') { return this; }
+    const t0 = performance.now(); const res = Ext.Component.prototype.updateLayout.apply(this, arguments);
+    if (cle === 'r') { window.__niv.msRacine = Math.max(window.__niv.msRacine, performance.now() - t0); }
+    if (m === 'revient' && cle === 'v') { setTimeout(() => { v.el.dom.style.display = 'none'; Ext.Component.prototype.updateLayout.call(v); v.el.dom.style.display = ''; }, 200); }
+    return res; }; };
+  poser(v, 'v'); poser(v.header, 'h'); poser(racine, 'r');
+}, [mode, x || 'doventemanager']);
+const retirer = (p, x) => p.evaluate((sel) => { const v = Ext.ComponentQuery.query(sel).filter((c) => c.isVisible(true))[0];
+  let racine = v; while (racine.ownerCt) { racine = racine.ownerCt; } delete v.updateLayout; delete v.header.updateLayout; delete racine.updateLayout; }, x || 'doventemanager');
+const niveaux = (p) => p.evaluate(() => window.__niv || {});
 async function attendreSaine(p, t0, delai, x, test) {
   const t = test || saine;
   let e = await ecran(p, x);
@@ -109,12 +118,13 @@ async function attendreSaine(p, t0, delai, x, test) {
     await p.setViewportSize({ width: 1312, height: 420 });
     await p.waitForTimeout(1000);
     await p.mouse.move(500, 380);
-    for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, 200); await p.waitForTimeout(100); }
+    for (let i = 0; i < 20 && (await ecran(p)).haut >= 0; i++) { await p.mouse.wheel(0, 200); await p.waitForTimeout(150); }
     await p.waitForTimeout(4500);
     const s4 = await ecran(p);
+    ok('1. Precondition : bandeau passe au-dessus de la fenetre par le defilement', s4.haut < 0, JSON.stringify(s4));
     ok('1. Apres defilement a la molette (bandeau au-dessus de la fenetre) : aucune alerte, aucune remise en page (Codex 1.1)',
       s4.haut < 0 && s4.deborde <= 0 && envois.length === 0, JSON.stringify(s4) + ' ; ' + envois.join(' / '));
-    for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, -200); await p.waitForTimeout(100); }
+    for (let i = 0; i < 20; i++) { await p.mouse.wheel(0, -200); await p.waitForTimeout(50); }
     await p.setViewportSize({ width: 1312, height: 675 });
     await p.waitForTimeout(1500);
     ok('1. Aucune fausse alerte sur l\'ecran sain', envois.length === 0 && incidents() === '', envois.join(' / ') + ' ; ' + incidents());
@@ -134,7 +144,7 @@ async function attendreSaine(p, t0, delai, x, test) {
     ok('2. Pause : aucune nouvelle tentative ni signalement pendant 8 s', e2b.appels === appels2 && envois.length === 1, JSON.stringify(e2b) + ' ; ' + envois.join(' / '));
 
     /* 3. nouvelle vente pendant la pause de la precedente */
-    await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; delete v.updateLayout; delete v.header.updateLayout; Ext.ComponentQuery.query('viewport').forEach((r) => { delete r.updateLayout; }); });
+    await retirer(p);
     await L.nouvelleVente(p);
     const idB = (await ecran(p)).id;
     await desorganiser(p);
@@ -143,26 +153,50 @@ async function attendreSaine(p, t0, delai, x, test) {
       JSON.stringify({ idA, idB, e3 }));
     ok('3. Un WARN de reparation envoye', envoisDe(/^WARN\|Écran de vente désorganisé : remis en page automatiquement$/).length === 1, envois.join(' / '));
 
-    /* 4. defaut qui revient apres chaque remise en page */
+    /* 4. defaut qui revient apres chaque remise en page (apres 11 s saines : la reparation du cas 3 ne compte plus) */
+    await p.waitForTimeout(11000);
     await compter(p, 'revient');
     await desorganiser(p);
     await p.waitForTimeout(20000);
     const e4 = await ecran(p);
     ok('4. Defaut qui revient : au plus 3 remises en page en 20 s, puis ERROR « à nouveau après chaque remise en page » (Codex 1.4)',
-      e4.appels <= 3 && envoisDe(/^ERROR\|Écran de vente désorganisé à nouveau après chaque remise en page/).length === 1, JSON.stringify(e4) + ' ; ' + envois.join(' / '));
-    await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; delete v.updateLayout; delete v.__appels; });
+      e4.appels === 3 && envoisDe(/^ERROR\|Écran de vente désorganisé à nouveau après chaque remise en page/).length === 1, JSON.stringify(e4) + ' ; ' + envois.join(' / '));
+    await retirer(p);
     /* fin de la pause engagee par l'ERROR (30 s) avant la suite, pour que les cas suivants ne la subissent pas */
     const finPause = (instants[envois.length - 1] || Date.now()) + 31000;
     const e4b = await attendreSaine(p, Date.now(), 40000);
     ok('4. Repare une fois le defaut disparu', saine(e4b), JSON.stringify(e4b));
     while (Date.now() < finPause) { await p.waitForTimeout(500); }
 
+    /* 4 bis. quatre desorganisations espacees de periodes saines (12 s) : chacune reparee (Codex 2, 1.4.2) */
+    await p.waitForTimeout(11000);
+    const espacees = [];
+    for (let i = 0; i < 4; i++) {
+      await desorganiser(p);
+      const r = await attendreSaine(p, Date.now(), 3000);
+      espacees.push(saine(r) ? r.ms : 'KO');
+      await p.waitForTimeout(12000);
+    }
+    ok('4 bis. Quatre desorganisations espacees de periodes saines : toutes reparees en moins de 3 s (Codex 2, 1.4.2)',
+      espacees.every((t) => t !== 'KO' && t < 3000), JSON.stringify(espacees) + ' ; ' + envois.join(' / '));
+
     /* 6. quota : mesures differentes, une seule demande WARN ; vente en depot */
     await p.setViewportSize({ width: 1000, height: 675 });
     await p.waitForTimeout(1500);
+    await vues.cliquer(p, 'doventemanager #contenu #produit');
+    await p.keyboard.type('ZQX', { delay: 30 });
+    await p.waitForTimeout(300);
     await compter(p, 'normal');
     await desorganiser(p);
     const e6 = await attendreSaine(p, Date.now(), 3000);
+    const n6 = await niveaux(p);
+    const saisie6 = await p.evaluate(() => { const c = Ext.ComponentQuery.query('doventemanager #contenu #produit')[0];
+      return { texte: c.inputEl.dom.value, focus: document.activeElement === c.inputEl.dom }; });
+    console.log('   niveaux 6 : ' + JSON.stringify(n6));
+    ok('6. A 1000 px : reparee par la racine apres l\'ecran et l\'en-tete (en-tete et racine une fois chacun), en moins de 100 ms pour la racine (Codex 2, 3.3 et 2.2)',
+      saine(e6) && n6.v >= 1 && n6.h === 1 && n6.r === 1 && n6.msRacine < 100, JSON.stringify(n6));
+    ok('6. Saisie en cours conservee : texte tape et focus dans le champ produit (Codex 2, 2.3)', saisie6.texte === 'ZQX' && saisie6.focus, JSON.stringify(saisie6));
+    await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace'); await p.keyboard.press('Escape');
     await p.setViewportSize({ width: 1312, height: 675 });
     ok('6. Reparations aux mesures differentes : reparee, une seule demande WARN envoyee par la page (Codex 4.1)',
       saine(e6) && envoisDe(/^WARN/).length === 1, JSON.stringify(e6) + ' ; ' + envois.join(' / '));
@@ -178,7 +212,7 @@ async function attendreSaine(p, t0, delai, x, test) {
     const e5b = await attendreSaine(p, Date.now(), 4000);
     ok('5. Suspension locale : aucune tentative pendant la suspension (Codex 1.5), reparee a sa fin', e5.appels === 0 && e5.deborde > 0 && saine(e5b),
       JSON.stringify({ e5, e5b }));
-    await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; delete v.updateLayout; delete v.__appels; });
+    await retirer(p);
 
     /* 7. saisie apres reparation ; bilan */
     await L.choisirType(p, 'Au comptant', '1');
@@ -207,13 +241,32 @@ async function attendreSaine(p, t0, delai, x, test) {
       const d0 = await ecran(p, 'doventeendepot');
       const d1 = await attendreSaine(p, Date.now(), 3000, 'doventeendepot', (e) => e.deborde <= 0 && e.bandeau >= 40);
       ok('6. Vente en depot desorganisee : reparee en moins de 3 s', d0.deborde > 0 && d1.deborde <= 0 && d1.bandeau >= 40 && d1.ms < 3000, JSON.stringify({ d0, d1 }));
+      /* pause conservee quand l'onglet est quitte puis repris (Codex 2, 1.2) */
+      await p.waitForTimeout(11000);
+      await desorganiser(p, 'doventeendepot');
+      await compter(p, 'sansEffet', 'doventeendepot');
+      const nErr = envoisDe(/^ERROR\|Écran de vente toujours/).length;
+      const tErr = Date.now();
+      while (envoisDe(/^ERROR\|Écran de vente toujours/).length === nErr && Date.now() - tErr < 10000) { await p.waitForTimeout(250); }
+      const tPause = Date.now();
+      const avantOnglet = (await niveaux(p)).v;
+      await p.locator('.x-tab').filter({ visible: true }).nth(1).click();
+      await p.waitForTimeout(2000);
+      await p.locator('.x-tab').filter({ visible: true, hasText: 'Saisir vente' }).first().click();
+      await p.waitForTimeout(8000);
+      const apresOnglet = (await niveaux(p)).v;
+      ok('6. Vente en depot : pause conservee apres un passage par un autre onglet, aucune tentative avant sa fin (Codex 2, 1.2)',
+        envoisDe(/^ERROR\|Écran de vente toujours/).length === nErr + 1 && avantOnglet === 1 && apresOnglet === 1, JSON.stringify({ avantOnglet, apresOnglet, s: Math.round((Date.now() - tPause) / 1000) }));
+      await retirer(p, 'doventeendepot');
+      const d2 = await attendreSaine(p, Date.now(), 35000, 'doventeendepot', (e) => e.deborde <= 0 && e.bandeau >= 40);
+      ok('6. Vente en depot : reparee a la fin de la pause', d2.deborde <= 0 && d2.bandeau >= 40, JSON.stringify(d2));
     } else { ok('6. Vente en depot ouverte par le menu', false); }
 
     await p.waitForTimeout(4000);
     const fin = incidents();
     /* un WARN par ecran (vente, puis vente en depot) : le serveur les distingue par l'ecran */
-    ok('7. Bilan en base : exactement ERROR « à nouveau », ERROR « toujours », un WARN « remis en page » par écran (vente, dépôt), rien de plus',
-      /^ERROR\|1\|Écran de vente désorganisé à nouveau après chaque remise en page ## ERROR\|1\|Écran de vente toujours désorganisé après remise en page ## WARN\|1\|Écran de vente désorganisé : remis en page automatiquement ## WARN\|1\|Écran de vente désorganisé : remis en page automatiquement$/.test(fin)
+    ok('7. Bilan en base : exactement ERROR « à nouveau », ERROR « toujours » et WARN « remis en page » par écran (vente, dépôt), rien de plus',
+      /^ERROR\|1\|Écran de vente désorganisé à nouveau après chaque remise en page ## ERROR\|1\|Écran de vente toujours désorganisé après remise en page ## ERROR\|1\|Écran de vente toujours désorganisé après remise en page ## WARN\|1\|Écran de vente désorganisé : remis en page automatiquement ## WARN\|1\|Écran de vente désorganisé : remis en page automatiquement$/.test(fin)
       && q(`SELECT COUNT(DISTINCT url_ou_ecran) FROM t_application_event WHERE message_court = '${PREFIXE}Écran de vente désorganisé : remis en page automatiquement'`) === '2', fin);
     const autres = sess.erreurs.filter((m) => m.indexOf('ZZE2E') < 0);
     ok('Aucune erreur JavaScript', autres.length === 0, autres.join(' | '));
