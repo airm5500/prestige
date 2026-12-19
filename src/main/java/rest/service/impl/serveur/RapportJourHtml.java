@@ -130,6 +130,24 @@ public final class RapportJourHtml {
                 b.append("<p>Postes sans relevé de la sonde ce jour : ").append(e(String.join(", ", liste(sans))))
                         .append("</p>");
             }
+            JSONArray rn = r.optJSONArray("postesRenouveles");
+            if (rn != null && rn.length() > 0) {
+                java.util.List<String> l = new java.util.ArrayList<>();
+                for (int i = 0; i < rn.length(); i++) {
+                    JSONObject x = rn.getJSONObject(i);
+                    l.add(x.optString("poste") + " (" + x.optString("adresse") + ", désormais "
+                            + String.join(", ", liste(x.optJSONArray("nouveaux"))) + ")");
+                }
+                b.append("<p>Identifiants renouvelés : ").append(e(String.join(" ; ", l))).append("</p>");
+            }
+            JSONArray ps = r.optJSONArray("postes");
+            for (int i = 0; ps != null && i < ps.length(); i++) {
+                JSONObject x = ps.getJSONObject(i);
+                if (x.has("regroupes")) {
+                    b.append("<p class=\"regroupe\">").append(e(x.optString("poste"))).append(" regroupe : ")
+                            .append(e(String.join(", ", liste(x.getJSONArray("regroupes"))))).append("</p>");
+                }
+            }
             tableau(b, "Par poste", r.optJSONArray("postes"),
                     new String[] { "poste", "gels", "pireGelMs", "operationsLentes", "requetesLentes",
                             "requetesLentesPireMs", "mariadbLentes", "pausesNotables", "minutesCoupure",

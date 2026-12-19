@@ -128,9 +128,15 @@ public class RapportJourService {
         for (int i = 1; i <= 7; i++) {
             for (String l : JournalJour.lire(dossier, "sonde-gels", jour.minusDays(i))) {
                 try {
-                    String p = new JSONObject(l).optString("poste", "");
+                    JSONObject o = new JSONObject(l);
+                    String p = o.optString("poste", "");
                     if (!p.isEmpty()) {
                         s.postesConnus.add(p);
+                    }
+                    /* adresse la plus recente d'un « auto- » : identifiant renouvele (19/12) */
+                    String a = RapportJour.adresseRegroupable(o.optString("adresse", ""));
+                    if ("auto".equals(o.optString("posteSource")) && !a.isEmpty()) {
+                        s.adressesConnues.putIfAbsent(p, a);
                     }
                 } catch (RuntimeException e) {
                     /* ligne illisible */

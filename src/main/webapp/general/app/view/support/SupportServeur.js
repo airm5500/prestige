@@ -94,7 +94,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 + '.srv-lex-groupe{margin:16px 0 6px;color:#1f6fb2;font-size:15px}'
                 + '.srv-lex{border:1px solid #d5dbe1;border-radius:8px;background:#fff;padding:10px 12px;margin-bottom:10px;line-height:1.55}'
                 + '.srv-lex>div{margin-top:3px}.srv-lex-terme{font-weight:bold;font-size:14px;color:#1b2631}'
-                + '.srv-lex-ici{background:#f4f6f8;border-radius:4px;padding:1px 6px;margin-left:6px}'
+                + '.srv-lex-ici{background:#f4f6f8;border-radius:4px;padding:1px 6px;margin-left:6px}' + '.rj-regroupes{color:#5d6d7e;font-size:11px;margin-left:6px}'
                 + '.srv-confirmer,.srv-confirmer .x-btn-inner{background:#c0392b !important;color:#fff !important}'
                 /* retours du 30/11 : bouton dans une ligne de grille (confirmation dans le bouton), poste ancien grise */
                 + '.srv-ligne-btn{display:inline-block;padding:1px 8px;border:1px solid #1f6fb2;border-radius:4px;color:#1f6fb2;background:#fff;cursor:pointer;white-space:nowrap}'
@@ -1024,8 +1024,11 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste'
                             + (me.caisses ? ', pour ce serveur et pour chaque caisse qui a son propre Payara. ' : '. ')
                             + 'Un clic sur une ligne affiche le détail du jour en dessous. Requêtes lentes : plus d\'une seconde sur ce serveur. '
-                            + 'Le rapport d\'un jour passé est gardé 30 jours.</div>'},
-                Ext.apply(grille('rjPostes', ['jour', 'source', 'sourceLibelle', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
+                            + 'Le rapport d\'un jour passé est gardé 30 jours. '
+                            + 'Une caisse sans nom reçoit un identifiant « auto- » qui change avec l\'adresse tapée, le navigateur ou l\'effacement des données : '
+                            + 'ses identifiants d\'une même adresse sont réunis sur une ligne « Caisse adresse (auto) », mais une adresse qui change (DHCP) la sépare. '
+                            + 'Pour la suivre sûrement, nommer la caisse dans « Ce poste ».</div>'},
+                Ext.apply(grille('rjPostes', ['jour', 'source', 'sourceLibelle', 'poste', 'regroupes', 'adresse', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
                     'requetesLentesPireMs', 'operationsLentes', 'mariadbLentes', 'mariadbPireS', 'pausesNotables', 'minutesCoupure', 'redemarrages'], [
                     {text: 'Jour', dataIndex: 'jour', width: 90, renderer: function (v) {
                             return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) : '';
@@ -1034,7 +1037,13 @@ Ext.define('testextjs.view.support.SupportServeur', {
                     {text: 'Source', dataIndex: 'sourceLibelle', width: 130, hidden: !me.caisses, hideable: false, renderer: txt},
                     {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 120, renderer: function (v, m, r) {
                             var ici = r.get('payara') ? (r.get('source') && r.get('source') !== 'serveur' ? 'Payara de la caisse' : 'ce serveur') : '';
-                            return me.esc(v) + (ici ? ' <span class="srv-lex-ici">' + ici + '</span>' : '');
+                            /* postes « auto- » d'une meme adresse, regroupes (19/12) */
+                            var reg = r.get('regroupes');
+                            if (reg && reg.length) {
+                                m.tdAttr = 'data-qtip="' + me.esc('Identifiants regroupés : ' + reg.join(', ')) + '"';
+                            }
+                            return me.esc(v) + (reg && reg.length ? ' <span class="rj-regroupes">' + me.esc(reg.join(', ')) + '</span>' : '')
+                                    + (ici ? ' <span class="srv-lex-ici">' + ici + '</span>' : '');
                         }},
                     {text: 'Relevés', tooltip: 'Relevés envoyés par la sonde des gels', dataIndex: 'releves', width: 75, align: 'right', renderer: zero},
                     {text: 'Gels', dataIndex: 'gels', width: 55, align: 'right', renderer: zero},
@@ -1233,6 +1242,11 @@ Ext.define('testextjs.view.support.SupportServeur', {
             }
             if (!gc.disponible) {
                 lignes.push('Ramasse-miettes : ' + gc.raison);
+            }
+            if ((d.postesRenouveles || []).length) {
+                lignes.push('Identifiants renouvelés : ' + Ext.Array.map(d.postesRenouveles, function (x) {
+                    return x.poste + ' (' + x.adresse + ', désormais ' + (x.nouveaux || []).join(', ') + ')';
+                }).join(' ; ') + '. Nommer la caisse dans « Ce poste » pour garder le même nom.');
             }
             if ((d.postesSansReleve || []).length) {
                 lignes.push('Postes sans relevé ce jour : ' + d.postesSansReleve.join(', ') + '.');
