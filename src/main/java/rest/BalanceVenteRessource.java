@@ -133,8 +133,8 @@ public class BalanceVenteRessource {
                 emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
         boolean repris = CacheEtats.repris();
         java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
-        parametres.put("P_PERIODE", "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd)
-                + (sansCoches ? " (sans produits cochés)" : ""));
+        parametres.put("P_PERIODE",
+                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)"));
         parametres.put("P_ENTETES", rest.service.impl.EditionBalance.entetes());
         parametres.putAll(rest.service.impl.EditionBalance.indicateurs(vue));
         String url = reportUtil.buildReport(parametres, "balance_vente_caisse",

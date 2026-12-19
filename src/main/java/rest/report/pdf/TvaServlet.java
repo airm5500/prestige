@@ -220,9 +220,10 @@ public class TvaServlet extends HttpServlet {
             P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
 
         }
-        // menus par paire du 18/12 : la version du chiffre est dite sur l'edition
+        // menus par paire du 18/12 (decision du 19/12) : seule la copie « tout compris » le dit sur l'edition ; le menu
+        // d'origine garde son titre
         parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE
-                + (balanceParams.isSansCoches() ? " (sans produits cochés)" : " (tout compris)"));
+                + (balanceParams.isSansCoches() ? "" : " (tout compris)"));
 
         List<TvaDTO> datas = this.balanceService.statistiqueTva(balanceParams);
 

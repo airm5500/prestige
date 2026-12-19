@@ -565,7 +565,7 @@ public class Balance {
             P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
         parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
-                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
+                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
 
         List<TableauBaordPhDTO> datas = new ArrayList<>();
 
@@ -742,7 +742,7 @@ public class Balance {
             periode += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
         parameters.put("P_H_CLT_INFOS",
-                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? " (SANS PRODUITS COCHÉS)" : ""));
+                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)"));
         String reportgeneratefile = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH_mm_ss")) + ".pdf";
 
         List<RecapActiviteReglementDTO> totaux = new ArrayList<>();

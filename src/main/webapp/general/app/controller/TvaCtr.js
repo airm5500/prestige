@@ -119,7 +119,7 @@ Ext.define('testextjs.controller.TvaCtr', {
     /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
     sansCoches: function () {
         var ecran = this.getTvastat();
-        return !!(ecran && ecran.sansCoches === true);
+        return !(ecran && ecran.sansCoches === false);
     },
 
     doInitStore: function () {

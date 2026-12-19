@@ -13,9 +13,9 @@ Ext.define('testextjs.view.ticketzrecap', {
     extend: 'Ext.panel.Panel',
     xtype: 'ticketzmanager',
     title: 'TICKET Z',
-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
-    sansCoches: false,
+    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
+       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
+    sansCoches: true,
     cls: 'ticketz',
     frame: true,
     width: '98%',
@@ -139,7 +139,7 @@ Ext.define('testextjs.view.ticketzrecap', {
             description: me.down('#description').getValue(), userId: me.down('#userId').getValue(),
             dtStart: Ext.Date.format(me.down('#dtStart').getValue(), 'Y-m-d'), hrStart: h('hrStart'),
             dtEnd: Ext.Date.format(me.down('#dtEnd').getValue(), 'Y-m-d'), hrEnd: h('hrEnd'),
-            sansCoches: me.sansCoches === true
+            sansCoches: me.sansCoches !== false
         };
     },
 
@@ -300,11 +300,11 @@ Ext.define('testextjs.view.ticketzrecap', {
     }
 });
 
-/* Menus par paire du 18/12 : copie exacte du ticket Z, sans les produits cochés hors chiffre d'affaires (menu
-   « produits ») dans le chiffre d'affaires. Déclarée dans correctifs-affichage.js. */
-Ext.define('testextjs.view.ticketzrecapSansCoches', {
+/* Menus par paire du 18/12 (decision du 19/12) : copie exacte du ticket Z, « tout compris » : les produits cochés hors
+   chiffre d'affaires (menu « produits ») comptent dans son chiffre d'affaires. Déclarée dans correctifs-affichage.js. */
+Ext.define('testextjs.view.ticketzrecapToutCompris', {
     extend: 'testextjs.view.ticketzrecap',
-    xtype: 'ticketzmanagersanscoches',
-    title: 'TICKET Z sans produits cochés',
-    sansCoches: true
+    xtype: 'ticketzmanagertoutcompris',
+    title: 'TICKET Z tout compris',
+    sansCoches: false
 });

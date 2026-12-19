@@ -93,7 +93,7 @@ Ext.define('testextjs.view.Dashboard.EvolutionCa', {
         Ext.Ajax.request({
             // menus par paire du 18/12 : meme version du chiffre que le tableau de bord qui l'ouvre
             url: '../api/v1/tableau-board/evolution-ca', method: 'GET',
-            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches === true}), timeout: 600000,
+            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches !== false}), timeout: 600000,
             success: function (response) {
                 me.setLoading(false);
                 var r = Ext.JSON.decode(response.responseText, true) || {};

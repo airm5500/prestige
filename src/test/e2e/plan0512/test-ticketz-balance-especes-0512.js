@@ -23,8 +23,8 @@
  *  monnaies dues 750 / remboursees 200 = base.
  *  Libelles : « Espèce(COMPT/CRED) », « Crédit(ASS/CARN) », plus de « (vno/vo) » sur ces lignes.
  *  Ergonomie : cartes du Z sans debordement a 1 280 x 600 ; balance et Z affiches sous 15 s.
- *  Menus par paire du 18/12 : « Ticket Z » et « Balance Vente/Caisse2 » donnent desormais le chiffre tout compris ; ce
- *  test, qui porte sur le chiffre sans les produits hors CA, passe par les copies « … sans produits cochés ».
+ *  Menus par paire du 18/12 (decision du 19/12) : « Ticket Z » et « Balance Vente/Caisse2 » gardent le chiffre sans les
+ *  produits hors CA ; leurs copies « … tout compris » sont controlees par balance/test-menus-tout-compris-rapprochement-1812.js.
  * Tout ce qui est pose est retire.
  * Lancement seul : node src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
  */
@@ -136,18 +136,18 @@ async function lireBalance(p, ctx, avecPdf) {
     const erreurs = [];
     p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
     await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
     const zA = await lireZ(p);
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
     const bA = await lireBalance(p, ctx, false);
 
     poserSemis();
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
     await p.waitForSelector('.ticketz-carte, .ticketz-vide', { timeout: 60000 });
     const zC = await lireZ(p);
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
     const bC = await lireBalance(p, ctx, true);
 
     const totA = zA.c.find((x) => x.titre === 'Total général'), totC = zC.c.find((x) => x.titre === 'Total général');

@@ -4,9 +4,9 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
     extend: 'Ext.tab.Panel',
     xtype: 'tableauPhama',
     requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
-    sansCoches: false,
+    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
+       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
+    sansCoches: true,
     titreTableau: 'Tableau de Bord du Pharmacien',
     frame: true,
     width: '97%',
@@ -170,7 +170,7 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
                             iconCls: 'chart',
                             tooltip: 'CA net et clients par jour de la semaine, compar&eacute;s &agrave; la semaine pr&eacute;c&eacute;dente',
                             handler: function () {
-                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches === true}).show();
+                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches !== false}).show();
                             }
                         }
                     ]
@@ -678,11 +678,12 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
     }
 });
 
-/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
-   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
-Ext.define('testextjs.view.Dashboard.TableauPhamaSansCoches', {
+/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
+   chiffre d'affaires (menu « produits ») y comptent. Seul le traitement de ces produits change. Déclarée dans
+   correctifs-affichage.js. */
+Ext.define('testextjs.view.Dashboard.TableauPhamaToutCompris', {
     extend: 'testextjs.view.Dashboard.TableauPhama',
-    xtype: 'tableauPhamaSansCoches',
-    titreTableau: 'Tableau de Bord du Pharmacien sans produits cochés',
-    sansCoches: true
+    xtype: 'tableauPhamaToutCompris',
+    titreTableau: 'Tableau de Bord du Pharmacien tout compris',
+    sansCoches: false
 });

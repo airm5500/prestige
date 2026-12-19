@@ -1,8 +1,11 @@
-/* MENUS PAR PAIRE « TOUT COMPRIS » / « ... SANS PRODUITS COCHES » (demande du 18/12, rapprochement sur capitale).
+/* MENUS PAR PAIRE : ECRAN D'ORIGINE (SANS PRODUITS COCHES) / COPIE « ... TOUT COMPRIS » (demande du 18/12, decision du
+ * 19/12 : les ecrans d'origine restent sans produits cochés, pour ne pas perdre les utilisateurs ; rapprochement sur
+ * capitale).
  *
  * Menu « produits » : un article coche (t_famille.bool_ACCOUNT = 0, recopie sur t_preenregistrement_detail.bool_ACCOUNT)
- * est hors chiffre d'affaires. Cinq ecrans ont desormais deux menus : l'ecran d'origine, qui compte tout, et sa copie
- * « ... sans produits cochés », qui retire ces lignes. Aucune ligne « dont hors CA » dans l'un ou l'autre.
+ * est hors chiffre d'affaires. Cinq ecrans ont desormais deux menus : l'ecran d'origine, inchange, qui retire ces
+ * lignes, et sa copie « ... tout compris », qui les compte. Aucune ligne « dont hors CA » dans l'un ou l'autre ;
+ * seule la copie dit « tout compris » dans ses titres.
  *
  * Lecture seule, sur les ventes deja en base (rien n'est ecrit). Periode : le dernier mois complet qui contient a la fois
  * des ventes mixtes, des ventes entierement hors CA et des lignes hors CA en vente carnet (choisi en base), plus deux
@@ -16,9 +19,9 @@
  * Rapprochements : « sans » = base comptee ; « tout compris » = « sans » + lignes cochees de la base (memes filtres que
  * l'ecran), jour par jour pour le tableau de bord ; nombre de ventes / clients identique dans les deux versions ;
  * chaque demande porte bien sansCoches=true ou false ; aucune ligne « hors chiffre d'affaires » affichee.
- * Ergonomie : les cinq ecrans « sans » a 1280 x 600, 1366 x 768 et 1920 x 1080 (outils/ergonomie-ecran.js).
+ * Ergonomie : les cinq copies « tout compris » a 1280 x 600, 1366 x 768 et 1920 x 1080 (outils/ergonomie-ecran.js).
  * Bilan : aucune ecriture (aucune vente creee, aucune requete d'ecriture vers l'API).
- * Lancement seul : DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=... node src/test/e2e/balance/test-menus-sans-coches-rapprochement-1812.js
+ * Lancement seul : DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=... node src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -164,7 +167,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
 
     /* ------------------------------------------------------------------ 1. balance */
     const balance = {};
-    for (const [mode, xtype, libelle] of [['tout', 'balancesalecahs', 'Balance Vente/Caisse2'], ['sans', 'balancesalecahssanscoches', 'Balance Vente/Caisse2 sans produits cochés']]) {
+    for (const [mode, xtype, libelle] of [['tout', 'balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris'], ['sans', 'balancesalecahs', 'Balance Vente/Caisse2']]) {
       await ouvrir(xtype, libelle, '#rechercher');
       await vues.saisir(p, xtype + ' #dtStart', fr(DU));
       await vues.saisir(p, xtype + ' #dtEnd', fr(AU));
@@ -183,7 +186,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       const nt = nombres(lt);
       ok(`Balance (${mode}) : PDF = écran, ligne TOTAL : ventes ${balance[mode].ventes}, brut TTC ${balance[mode].ca}, net TTC ${balance[mode].net} ; sans ligne hors CA`,
         d.texte.trim().length > 0 && nt[0] === balance[mode].ventes && nt[1] === balance[mode].ca && nt[3] === balance[mode].net && sansLigneHorsCa(d.texte), lt.replace(/\s+/g, ' '));
-      if (mode === 'sans') { ok('Balance (sans) : PDF titré « sans produits cochés »', /sans produits coch/i.test(d.texte), d.texte.split('\n').slice(0, 6).join(' | ')); }
+      ok(`Balance (${mode}) : période du PDF`, mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte), d.texte.split('\n').filter((l) => /Du \d/.test(l)).slice(0, 2).join(' | '));
     }
     /* brut TTC compare au brut, net TTC au net (contre-verification Codex A9) */
     ok('Rapprochement balance « sans » = base comptée (brut TTC et net TTC)', balance.sans.ca === brutCompte && balance.sans.net === caCompte,
@@ -200,7 +203,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
 
     /* ------------------------------------------------------------------ 2. tableau de bord, par jour */
     const tableau = {};
-    for (const [mode, xtype, libelle] of [['tout', 'tableauPhama', 'Tableau bord pharmacien'], ['sans', 'tableauPhamaSansCoches', 'Tableau bord pharmacien sans produits cochés']]) {
+    for (const [mode, xtype, libelle] of [['tout', 'tableauPhamaToutCompris', 'Tableau bord pharmacien tout compris'], ['sans', 'tableauPhama', 'Tableau bord pharmacien']]) {
       await ouvrir(xtype, libelle, '#rechercher');
       await p.waitForFunction((x) => { const f = Ext.ComponentQuery.query(x + ' #dtEnd')[0]; return f && f.champPeriode && f.champPeriode.isVisible(true); }, xtype, { timeout: 60000 });
       await periode(xtype);
@@ -214,12 +217,12 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
         .map((y) => ({ jour: y.get('dateOperation'), ca: y.get('Ca net'), clients: y.get('Nbre Clients') })), xtype);
       const titre = await p.evaluate((x) => Ext.ComponentQuery.query(x + ' #tableauBoardGrid')[0].title || '', xtype);
       tableau[mode] = { lignes: lignesEcran, ca: lignesEcran.reduce((s, x) => s + N(x.ca), 0), clients: lignesEcran.reduce((s, x) => s + N(x.clients), 0) };
-      ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
+      ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
       const d = await pdf(xtype + ' #imprimer', 'tableau-' + mode);
       okPdf(d, `Tableau de bord (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut);
       const manquants = d.texte.trim() ? lignesEcran.filter((x) => N(x.ca) > 0 && !d.nombres.includes(N(x.ca))).map((x) => x.jour + ' ' + x.ca) : ['PDF vide'];
       okPdf(d, `Tableau de bord (${mode}) : PDF = écran, « C.A Net » de chaque jour`, manquants.length === 0 && lignesEcran.length > 0, manquants.slice(0, 6).join(' | '));
-      okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, mode === 'sans' ? /SANS PRODUITS COCH/i.test(d.texte) : !/SANS PRODUITS COCH/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+      okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
     }
     const ecartsJours = [];
     for (const [j, v] of Object.entries(base)) {
@@ -241,7 +244,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
     /* ------------------------------------------------------------------ 3. TVA */
     const tva = {};
     const tvaC = tvaBase(true), tvaH = tvaBase(false);
-    for (const [mode, xtype, libelle] of [['tout', 'tvastat', 'Statistique sur TVA2'], ['sans', 'tvastatsanscoches', 'Statistique sur TVA2 sans produits cochés']]) {
+    for (const [mode, xtype, libelle] of [['tout', 'tvastattoutcompris', 'Statistique sur TVA2 tout compris'], ['sans', 'tvastat', 'Statistique sur TVA2']]) {
       await ouvrir(xtype, libelle, '#rechercher');
       await periode(xtype);
       const rep = p.waitForResponse((r) => r.url().includes('/api/v3/tvas') && r.url().includes('dtStart=' + DU), { timeout: 300000 });
@@ -255,12 +258,12 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       const titre = await p.evaluate((x) => Ext.ComponentQuery.query(x + ' #tvaGrid')[0].title || '', xtype);
       tva[mode] = ecran.reduce((o, x) => { o[N(x.taux)] = N(x.ttc); return o; }, {});
       ok(`TVA (${mode}) : écran = réponse, HT + TVA = TTC, jamais négatif`, ecran.length > 0 && JSON.stringify(ecran) === JSON.stringify(serveur) && ecran.every((x) => x.ht + x.tva === x.ttc && x.ttc >= 0), JSON.stringify(ecran));
-      ok(`TVA (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
+      ok(`TVA (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
       const d = await pdf(xtype + ' #imprimer', 'tva-' + mode);
       const manq = d.texte.trim() ? ecran.filter((x) => N(x.ttc) > 0 && !d.nombres.includes(N(x.ttc))).map((x) => x.taux + '% ' + x.ttc) : ['PDF vide'];
       okPdf(d, `TVA (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, « Total TTC » de chaque taux = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')) && manq.length === 0,
         d.url.replace(/^.*\?/, '') + ' ; manquants : ' + manq.join(' | '));
-      okPdf(d, `TVA (${mode}) : titre du PDF`, mode === 'sans' ? /sans produits coch/i.test(d.texte) : /tout compris/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+      okPdf(d, `TVA (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
     }
     const taux = Array.from(new Set(Object.keys(tvaC).concat(Object.keys(tvaH), Object.keys(tva.tout), Object.keys(tva.sans))));
     const ecartsTva = taux.filter((t) => (tva.sans[t] || 0) !== (tvaC[t] || 0) || (tva.tout[t] || 0) !== (tva.sans[t] || 0) + (tvaH[t] || 0))
@@ -272,7 +275,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
 
     /* ------------------------------------------------------------------ 4. rapport d'activite */
     const recap = {};
-    for (const [mode, xtype, libelle] of [['tout', 'recap', 'Rapport activité'], ['sans', 'recapsanscoches', 'Rapport activité sans produits cochés']]) {
+    for (const [mode, xtype, libelle] of [['tout', 'recaptoutcompris', 'Rapport activité tout compris'], ['sans', 'recap', 'Rapport activité']]) {
       await ouvrir(xtype, libelle, '#rechercher');
       await periode(xtype);
       const rep = p.waitForResponse((r) => r.url().includes('/api/v1/recap/dashboard'), { timeout: 300000 });
@@ -288,7 +291,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       const d = await pdf(xtype + ' #imprimer', 'recap-' + mode);
       okPdf(d, `Rapport d'activité (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, Montant TTC et net = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans'))
         && d.nombres.includes(recap[mode].ttc) && d.nombres.includes(recap[mode].net), d.url.replace(/^.*\?/, '') + ' ' + d.statut);
-      okPdf(d, `Rapport d'activité (${mode}) : titre du PDF`, mode === 'sans' ? /SANS PRODUITS COCH/i.test(d.texte) : !/SANS PRODUITS COCH/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+      okPdf(d, `Rapport d'activité (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
     }
     ok('Rapprochement rapport d\'activité = balance (Montant TTC et net), dans les deux versions', recap.sans.ttc === balance.sans.ca && recap.tout.ttc === balance.tout.ca
       && recap.sans.net === balance.sans.net && recap.tout.net === balance.tout.net, JSON.stringify({ recap, balance: { sans: [balance.sans.ca, balance.sans.net], tout: [balance.tout.ca, balance.tout.net] } }));
@@ -315,7 +318,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       return { url: r.url(), body: r.request().postData() || '', ca: l ? N(l[1].replace(/[^\d-]/g, '')) : null, texte };
     };
     const z = { tout: [], sans: [] };
-    for (const [mode, xtype, libelle] of [['tout', 'ticketzmanager', 'Ticket Z'], ['sans', 'ticketzmanagersanscoches', 'Ticket Z sans produits cochés']]) {
+    for (const [mode, xtype, libelle] of [['tout', 'ticketzmanagertoutcompris', 'Ticket Z tout compris'], ['sans', 'ticketzmanager', 'Ticket Z']]) {
       await ouvrir(xtype, libelle, '#afficher');
       for (const [d, f] of periodesZ) {
         const x = await lireZ(xtype, d, f);
@@ -332,17 +335,17 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
 
     /* ------------------------------------------------------------------ ergonomie des cinq ecrans « sans » */
     const ergoRecap = {};
-    for (const [xtype, libelle, temoin] of [['balancesalecahssanscoches', 'Balance Vente/Caisse2 sans produits cochés', '#rechercher'],
-      ['tableauPhamaSansCoches', 'Tableau bord pharmacien sans produits cochés', '#rechercher'], ['tvastatsanscoches', 'Statistique sur TVA2 sans produits cochés', '#rechercher'],
-      ['recapsanscoches', 'Rapport activité sans produits cochés', '#rechercher'], ['recap', 'Rapport activité', '#rechercher'], ['ticketzmanagersanscoches', 'Ticket Z sans produits cochés', '#afficher']]) {
+    for (const [xtype, libelle, temoin] of [['balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris', '#rechercher'],
+      ['tableauPhamaToutCompris', 'Tableau bord pharmacien tout compris', '#rechercher'], ['tvastattoutcompris', 'Statistique sur TVA2 tout compris', '#rechercher'],
+      ['recaptoutcompris', 'Rapport activité tout compris', '#rechercher'], ['recap', 'Rapport activité', '#rechercher'], ['ticketzmanagertoutcompris', 'Ticket Z tout compris', '#afficher']]) {
       await ouvrir(xtype, libelle, temoin);
-      if (xtype === 'ticketzmanagersanscoches') { await lireZ(xtype, jourCarnet, jourCarnet); }
-      if (xtype === 'tableauPhamaSansCoches' || xtype === 'tvastatsanscoches' || xtype === 'recapsanscoches' || xtype === 'recap') {
+      if (xtype === 'ticketzmanagertoutcompris') { await lireZ(xtype, jourCarnet, jourCarnet); }
+      if (xtype === 'tableauPhamaToutCompris' || xtype === 'tvastattoutcompris' || xtype === 'recaptoutcompris' || xtype === 'recap') {
         await periode(xtype);
         await vues.cliquer(p, xtype + ' #rechercher');
         await p.waitForTimeout(/recap/.test(xtype) ? 8000 : 3000);
       }
-      if (xtype === 'balancesalecahssanscoches') {
+      if (xtype === 'balancesalecahstoutcompris') {
         await vues.cliquer(p, xtype + ' #rechercher');
         await p.waitForTimeout(4000);
       }
@@ -358,9 +361,9 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       }
     }
 
-    const a = ergoRecap.recapsanscoches || [], o = ergoRecap.recap || [];
+    const a = ergoRecap.recaptoutcompris || [], o = ergoRecap.recap || [];
     a.filter((x) => !x.c).forEach((x) => console.log('CONNU  ' + x.n + ' (défaut préexistant, identique sur l\'écran d\'origine)  [' + String(x.d).slice(0, 200) + ']'));
-    ok('[1280x600] Rapport activité sans produits cochés = écran d\'origine : mêmes contrôles, mêmes résultats (défauts préexistants marqués CONNU)',
+    ok('[1280x600] Rapport activité tout compris = écran d\'origine : mêmes contrôles, mêmes résultats (défauts préexistants marqués CONNU)',
       a.length > 0 && JSON.stringify(a.map((x) => [x.n, x.c])) === JSON.stringify(o.map((x) => [x.n, x.c])), JSON.stringify({ sans: a.map((x) => [x.n, x.c]), origine: o.map((x) => [x.n, x.c]) }));
     ok('Bilan : lecture seule, aucune vente écrite pendant le test', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= NOW() - INTERVAL 30 MINUTE AND lg_USER_ID = '${U}'`) === '0');
     ok('Bilan : aucune requête d\'écriture vers l\'API', ecritures.length === 0, ecritures.slice(0, 5).join(' | '));

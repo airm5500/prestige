@@ -109,7 +109,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         }
         let checkug = me.getCheckUg();
         window.open('../BalancePdfServlet?mode=BALANCE&dtStart=' + du.getSubmitValue() + '&dtEnd=' + au.getSubmitValue()
-                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches === true));
+                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches !== false));
     },
 
     /** L'edition de la nouvelle presentation, sur son propre modele, en flux dans le clic. */
@@ -121,7 +121,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         window.open('../api/v1/balance/balancesalecash/pdf?' + Ext.Object.toQueryString({
             dtStart: me.getDtStart().getSubmitValue(),
             dtEnd: me.getDtEnd().getSubmitValue(),
-            sansCoches: me.getBalancesalecahs().sansCoches === true
+            sansCoches: me.getBalancesalecahs().sansCoches !== false
         }));
     },
 
@@ -252,7 +252,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             dtStart: du.getSubmitValue(),
             dtEnd: au.getSubmitValue(),
             // menus par paire du 18/12 : version du chiffre de l'ecran (tout compris ou sans produits coches)
-            sansCoches: ecran.sansCoches === true
+            sansCoches: ecran.sansCoches !== false
         };
     },
 
@@ -375,7 +375,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         Ext.Ajax.request({
             url: '../api/v1/balance/balancesalecash/panier',
             method: 'GET',
-            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches === true}, ecran.etenduePanier),
+            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches !== false}, ecran.etenduePanier),
             timeout: 600000,
             callback: function () {
                 if (!onglet.isDestroyed) {

@@ -211,7 +211,7 @@ Ext.define('testextjs.controller.RecapCtr', {
     /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
     sansCoches: function () {
         const ecran = this.getRecap();
-        return !!(ecran && ecran.sansCoches === true);
+        return !(ecran && ecran.sansCoches === false);
     },
     buildSummary: function () {
         const me = this, achatGrid = me.getAchatGrid();

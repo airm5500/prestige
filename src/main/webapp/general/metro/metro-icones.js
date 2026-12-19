@@ -45,7 +45,7 @@ window.PrestigeMetroIcones = {
     "synchroterminaux": "refresh-cw", // Synchronisations des terminaux (05/12/2026)
     "kitsmanager": "package", // Kits (vente par kit, 05/12/2026)
     "ticketzmanager": "ticket", // Ticket Z
-    "ticketzmanagersanscoches": "ticket", // Ticket Z sans produits cochés (18/12)
+    "ticketzmanagertoutcompris": "ticket", // Ticket Z tout compris (18/12)
     "facturesubrogatoireother": "building-2", // Bons par organisme
     "mvtcaissemanager": "arrow-left-right", // Mouvements de Caisse
     "visualisercaissemanager": "monitor", // Visualiser la caisse
@@ -55,7 +55,7 @@ window.PrestigeMetroIcones = {
     "pointcaisseview": "map-pin-check", // Point Caisse Depot
     "balancesalecashdepot": "scale", // Balance Depot
     "balancesalecahs": "scale-3d", // Balance Vente/Caisse
-    "balancesalecahssanscoches": "scale-3d", // Balance Vente/Caisse sans produits cochés (18/12)
+    "balancesalecahstoutcompris": "scale-3d", // Balance Vente/Caisse tout compris (18/12)
     "cashmovements": "arrow-down-up", // Liste des mouvements
     "balancepara": "leaf", // Balance para
     "facturesubrogatoire": "files", // Liste des bons
@@ -206,7 +206,7 @@ window.PrestigeMetroIcones = {
     "reprisehistorique": "history", // Reprise de l historique (plan du 14/12, point 10)
     "statfamilleartcl": "folder-tree", // Statistique famille
     "recap": "file-chart-column", // Rapport activité
-    "recapsanscoches": "file-chart-column", // Rapport activité sans produits cochés (18/12)
+    "recaptoutcompris": "file-chart-column", // Rapport activité tout compris (18/12)
     "compteExploitation": "calculator", // Compte d'exploitation
     "vingtquatrevingt": "chart-pie", // Chiffre d'Affaires 20/80
     "analysetierspayant": "shield-check", // Analyse tiers payants
@@ -218,7 +218,7 @@ window.PrestigeMetroIcones = {
     "RuptureStockManager": "package-x", // Ruptures de stock
     "comparaisonChiffreAffaireManager": "git-compare-arrows", // Comparaison CA familles
     "tableauPhama": "layout-dashboard", // Tableau de bord
-    "tableauPhamaSansCoches": "layout-dashboard", // Tableau de bord sans produits cochés (18/12)
+    "tableauPhamaToutCompris": "layout-dashboard", // Tableau de bord tout compris (18/12)
     "statActiviteOperateurManager": "user-cog", // Activité opérateurs
     "analyseFrequentationOffManager": "footprints", // Fréquentation officine
     "statistiqueuniteventemanager": "hash", // Unités vendues
@@ -238,7 +238,7 @@ window.PrestigeMetroIcones = {
     "orderstatscmp": "shopping-bag", // Statistique des achats
     "activitiessummary": "clipboard-list", // Récapitulatif activité
     "tvastat": "receipt-euro", // Statistique sur TVA
-    "tvastatsanscoches": "receipt-euro", // Statistique sur TVA sans produits cochés (18/12)
+    "tvastattoutcompris": "receipt-euro", // Statistique sur TVA tout compris (18/12)
     "analyseventemanager": "scale", // Vente / stock famille
     "venteavoirclientkmanager": "user-round", // Ventes mensuelles client
     "achatproduitManager": "calendar-days", // Achats Mensuels Produits

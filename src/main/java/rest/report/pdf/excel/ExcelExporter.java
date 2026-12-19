@@ -187,7 +187,7 @@ public class ExcelExporter extends HttpServlet {
             P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         }
         parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
-                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
+                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
         String report_generate_file = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy_MM_dd_HH_mm_ss"))
                 + ".xlsx";
         List<TableauBaordPhDTO> datas = new ArrayList<>();
