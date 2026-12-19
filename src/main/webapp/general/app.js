@@ -1684,20 +1684,29 @@ Ext.define('Prestige.override.GrilleLigneActive', {
     // synchrones : entre deux taches du navigateur, le compteur vaut zero. Releve toutes les demi-secondes ; vu deux fois
     // de suite au-dessus de zero, il est remis a zero (les mises en page reprennent, en moins d'une seconde) et
     // l'incident est remonte au support : WARN si la reprise a abouti, ERROR (avec la pile) si elle a leve une erreur,
-    // ERROR aussi si le compteur reste au-dessus de zero. Apres 10 echecs de suite, le filet s'arrete (pas de boucle).
+    // ERROR aussi si le compteur reste au-dessus de zero. Apres 10 echecs de suite (sans releve sain entre eux), les
+    // tentatives s'espacent (une toutes les 30 s) ; un releve sain remet le compte a zero : le filet ne s'arrete jamais.
+    // (Une erreur au milieu d'une mise en page, qui laisserait le contexte d'ExtJS « en cours », est deja traitee par
+    // correctifs-affichage.js, point 4 : contexte libere, mise en page relancee, incident remonte.)
     (function () {
-        var vuSuspendu = 0, echecs = 0;
+        var vuSuspendu = 0, echecs = 0, attente = 0;
         var ecran = function () {
             return String(ecranCourant || window.location.pathname || '').substring(0, 255);
         };
-        var minuterie = window.setInterval(function () {
+        window.setInterval(function () {
             var AC = window.Ext && Ext.AbstractComponent;
             var n = AC ? AC.layoutSuspendCount : 0;
             if (!n) {
                 vuSuspendu = 0;
+                echecs = 0;
+                attente = 0;
                 return;
             }
             if (++vuSuspendu < 2) {
+                return;
+            }
+            if (attente > 0) {
+                attente--;
                 return;
             }
             vuSuspendu = 0;
@@ -1731,7 +1740,7 @@ Ext.define('Prestige.override.GrilleLigneActive', {
             }
             echecs = erreur || reste > 0 ? echecs + 1 : 0;
             if (echecs >= 10) {
-                window.clearInterval(minuterie);
+                attente = 60;
             }
         }, 500);
     })();

@@ -21,8 +21,12 @@
  *  5. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues ;
  *  6. rapprochement ecran = base (lignes, total, client, type, deux tiers payants) ; bilan : ventes non cloturees, aucun
  *     reglement ni mouvement.
- * Incidents et anomalies : chaque signalement de la page du test porte la marque de l'execution (requete interceptee),
- * seuls ceux-la sont retires, avec leurs occurrences detaillees ; ceux des autres postes ne sont pas touches.
+ *  7. erreur au milieu d'une mise en page : le correctif existant (correctifs-affichage.js, point 4) libere le contexte
+ *     d'ExtJS et remonte l'incident ; controle de non-regression (Codex 2.5, simule sans ce correctif) ;
+ *  8. dix echecs de reprise espaces, puis une suspension ordinaire : toujours reprise (le filet ne s'arrete pas).
+ * Incidents et anomalies : chaque signalement de la page du test porte en tete la marque de l'execution (requete
+ * interceptee), seuls ceux-la sont retires, avec leurs occurrences detaillees ; ceux des autres postes ne sont pas
+ * touches. Les signalements anterieurs a l'interception (chargement de la page) ne sont pas marques.
  */
 const L = require('../ligne-comptant/commun');
 const { A, vues, ok, q } = L;
@@ -36,12 +40,13 @@ const ORPHELINES = "SELECT COUNT(*) FROM t_application_event_occurrence o LEFT J
 const orphelinesAvant = q(ORPHELINES);
 
 const ecran = (p) => p.evaluate(() => {
+  const vnoId = (Ext.ComponentQuery.query('doventemanager #contenu ventevno')[0] || {}).id || null;
   const v = testextjs.app.getController('VenteCtr'), vue = v.getDoventemanager();
   const vno = Ext.ComponentQuery.query('doventemanager #contenu ventevno')[0], g = v.getVnogrid(), a = v.getAssureContainer();
   const h = (c) => (c && c.rendered && c.el ? c.el.getHeight() : 0);
   const regl = Ext.ComponentQuery.query('doventemanager #contenu #montantRecu')[0];
   return { suspendu: Ext.AbstractComponent.layoutSuspendCount, titre: vue.title, type: v.getSafeComboValue('getTypeVenteCombo', '?'),
-    vente: v.current ? v.current.lgPREENREGISTREMENTID : null,
+    vente: v.current ? v.current.lgPREENREGISTREMENTID : null, vnoId,
     vue: h(vno), grille: h(g), assure: a && a.isVisible(true) ? h(a) : 0, reglement: regl && regl.isVisible(true) ? h(regl) : 0,
     lignes: g ? g.getStore().getRange().map((r) => r.get('intCIP') + ':' + r.get('intQUANTITY') + ':' + r.get('intPRICE')).sort().join(',') : '',
     total: v.getTotalField() ? String(v.getTotalField().getValue()) : '',
@@ -74,17 +79,20 @@ async function rappelerParNumero(p, ref, id, n) {
   await p.waitForTimeout(500);
 }
 /* incidents de l'execution, relus en base jusqu'a stabilite (ecriture asynchrone cote serveur) */
-const incidents = (motif) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(niveau, '|', occurrences, '|', message_court) ORDER BY id SEPARATOR ' ## '), '') FROM t_application_event
-  WHERE message_court LIKE '${motif}%' AND message_court LIKE '%${MARQUE_RUN}%'`);
+const incidents = (motif) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(niveau, '|', occurrences, '|', REPLACE(message_court, '[${MARQUE_RUN}] ', ''), '|', IF(IFNULL(stack_extrait, '') = '', 'sans pile', 'pile'))
+  ORDER BY id SEPARATOR ' ## '), '') FROM t_application_event WHERE message_court LIKE '[${MARQUE_RUN}] ${motif}%'`);
+/* relu jusqu'a deux lectures identiques a 1,5 s d'intervalle (ecriture asynchrone cote serveur) */
 async function attendreIncident(p, motif, delai) {
-  const t0 = Date.now(); let r = incidents(motif);
-  while (!r && Date.now() - t0 < delai) { await p.waitForTimeout(500); r = incidents(motif); }
-  await p.waitForTimeout(1500); return incidents(motif);
+  const t0 = Date.now(); let r = incidents(motif), prec = null;
+  while (Date.now() - t0 < delai && (!r || r !== prec)) { prec = r; await p.waitForTimeout(1500); r = incidents(motif); }
+  return r;
 }
+const idsRun = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", id, "'")), "''") FROM t_application_event WHERE message_court LIKE '%${MARQUE_RUN}%'`);
 function nettoyerIncidents() {
-  const ids = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", id, "'")), "''") FROM t_application_event WHERE message_court LIKE '%${MARQUE_RUN}%'`);
+  const ids = idsRun();
   q(`DELETE FROM t_application_event_occurrence WHERE event_id IN (${ids}); DELETE FROM t_application_event WHERE id IN (${ids});
      DELETE FROM t_anomalie_employe WHERE message LIKE '%${MARQUE_RUN}%'`);
+  return ids;
 }
 
 (async () => {
@@ -93,8 +101,12 @@ function nettoyerIncidents() {
     A.ouvrirCaisse();
     const TP1 = A.tiersPayant('MPB1', '1');
     const TP2 = A.tiersPayant('MPB2', '1');
-    const P = [0, 1, 2].map((i) => L.produitSimple(80 + i));
-    const cips = P.map((x) => L.cip(x));
+    /* trois produits a CIP unique, pris a partir du rang 80 (un rang dont le CIP manque est saute) */
+    const P = [], cips = [];
+    for (let r = 80; P.length < 3 && r < 100; r++) {
+      const x = L.produitSimple(r), c = L.cip(x);
+      if (c && !cips.includes(c) && !P.some((y) => y.id === x.id)) { P.push(x); cips.push(c); }
+    }
     ok('Precondition : trois produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 3 && cips.every(Boolean), cips.join(','));
     sess = await A.connecter();
     const { p, api } = sess;
@@ -104,7 +116,7 @@ function nettoyerIncidents() {
       if (r.method() !== 'POST') { return route.continue(); }
       try {
         const corps = JSON.parse(r.postData() || '{}');
-        if (corps.messageCourt && corps.messageCourt.indexOf(MARQUE_RUN) < 0) { corps.messageCourt += ' [' + MARQUE_RUN + ']'; }
+        if (corps.messageCourt && corps.messageCourt.indexOf(MARQUE_RUN) < 0) { corps.messageCourt = '[' + MARQUE_RUN + '] ' + corps.messageCourt; }
         return route.continue({ postData: JSON.stringify(corps) });
       } catch (e) { return route.continue(); }
     });
@@ -113,7 +125,7 @@ function nettoyerIncidents() {
       if (r.method() !== 'POST') { return route.continue(); }
       try {
         const corps = JSON.parse(r.postData() || '{}');
-        if (corps.message !== undefined && String(corps.message).indexOf(MARQUE_RUN) < 0) { corps.message = String(corps.message) + ' [' + MARQUE_RUN + ']'; }
+        if (corps.message !== undefined && String(corps.message).indexOf(MARQUE_RUN) < 0) { corps.message = '[' + MARQUE_RUN + '] ' + String(corps.message); }
         return route.continue({ postData: JSON.stringify(corps) });
       } catch (e) { return route.continue(); }
     });
@@ -160,11 +172,13 @@ function nettoyerIncidents() {
     await vues.cliquer(p, 'doventemanager #btnStandBy');
     await p.waitForTimeout(2500);
     rangee = await ouvrirListe(p, ref);
-    /* l'erreur survient a l'arrivee des donnees de la vente : la vue est construite et remplie pendant la suspension */
+    /* l'erreur survient a l'arrivee des donnees de la vente (reponse de ventestats/<id>) : la vue, deja creee, est
+       remplie pendant la suspension */
     await p.evaluate(([m, id]) => {
       const h = (conn, resp) => {
         try {
-          if (String((resp && resp.responseText) || '').indexOf(id) >= 0) {
+          if (/ventestats\//.test(String((resp && resp.request && resp.request.options && resp.request.options.url) || (resp && resp.responseURL) || ''))
+            || String((resp && resp.responseText) || '').indexOf('"lgPREENREGISTREMENTID":"' + id + '"') >= 0) {
             Ext.Ajax.un('requestcomplete', h);
             Ext.suspendLayouts();
             setTimeout(() => { throw new Error(m); }, 0);
@@ -180,10 +194,10 @@ function nettoyerIncidents() {
     console.log('   vente chargee ' + (Date.now() - t0) + ' ms apres le clic : ' + JSON.stringify(aLaCharge));
     const e3 = await attendreDessin(p, t0, 5000);
     await p.screenshot({ path: require('path').join(require('os').tmpdir(), 'vente-mise-en-page-bloquee-1912.png') });
-    ok('3. Vente chargee pendant la suspension (donnees presentes, vue pas encore dessinee)', aLaCharge.suspendu > 0 && aLaCharge.lignes.split(',').length === 2,
-      JSON.stringify(aLaCharge));
+    ok('3. Vente remplie pendant la suspension (donnees presentes, bloc assure pas encore dessine)', aLaCharge.suspendu > 0 && aLaCharge.lignes.split(',').length === 2
+      && aLaCharge.assure === 0, JSON.stringify(aLaCharge));
     ok('3. Vente chargee pendant la suspension, puis la meme vue dessinee en moins de 5 s depuis le clic, sans nouvelle navigation',
-      dessinee(e3) && e3.ms < 5000 && e3.vente === venteId, JSON.stringify(e3));
+      dessinee(e3) && e3.ms < 5000 && e3.vente === venteId && e3.vnoId === aLaCharge.vnoId, JSON.stringify(e3));
     ok('3. Titre VENTE ASSURANCE, type 2, 2 lignes affichees', e3.titre === 'VENTE ASSURANCE' && e3.type === '2' && e3.lignes.split(',').length === 2,
       JSON.stringify({ titre: e3.titre, type: e3.type, lignes: e3.lignes }));
     const inc3 = await attendreIncident(p, 'Mises en page restées suspendues', 10000);
@@ -192,31 +206,33 @@ function nettoyerIncidents() {
 
     /* 4. erreur pendant la reprise elle-meme : remontee en ERROR, mises en page reprises */
     const r4 = await p.evaluate(async (m) => {
-      const AC = Ext.AbstractComponent, origine = AC.flushLayouts; let fois = 0;
-      AC.flushLayouts = function () { if (!fois++) { throw new Error(m); } return origine.apply(this, arguments); };
-      Ext.suspendLayouts();
-      const t = performance.now();
-      while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await new Promise((r) => setTimeout(r, 50)); }
-      await new Promise((r) => setTimeout(r, 300));
-      AC.flushLayouts = origine;
-      return { reste: AC.layoutSuspendCount, echecs: fois, ms: Math.round(performance.now() - t) };
-    }, MARQUE_RUN + ' echec simule de la mise en page');
+      const AC = Ext.AbstractComponent, origine = AC.flushLayouts; let leve = 0;
+      try {
+        AC.flushLayouts = function () { if (!leve) { leve++; throw new Error(m); } return origine.apply(this, arguments); };
+        Ext.suspendLayouts();
+        const t = performance.now();
+        while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await new Promise((r) => setTimeout(r, 50)); }
+        await new Promise((r) => setTimeout(r, 300));
+        return { reste: AC.layoutSuspendCount, erreursLevees: leve, ms: Math.round(performance.now() - t) };
+      } finally { AC.flushLayouts = origine; }
+    }, 'ZZE2E echec simule de la mise en page');
     const inc4 = await attendreIncident(p, 'Reprise des mises en page en échec', 10000);
-    ok('4. Erreur pendant la reprise : mises en page reprises (compteur a 0)', r4.reste === 0 && r4.echecs >= 1, JSON.stringify(r4));
-    ok('4. Erreur pendant la reprise : remontee au support en ERROR, une occurrence, avec le message de l\'erreur',
-      /^ERROR\|1\|Reprise des mises en page en échec/.test(inc4) && inc4.indexOf('echec simule') > 0 && inc4.split(' ## ').length === 1, inc4 || 'aucun');
+    ok('4. Erreur pendant la reprise : erreur levee une fois, compteur a 0', r4.reste === 0 && r4.erreursLevees === 1, JSON.stringify(r4));
+    ok('4. Erreur pendant la reprise : remontee au support en ERROR, une occurrence, message et pile enregistres en base',
+      /^ERROR\|1\|Reprise des mises en page en échec/.test(inc4) && inc4.indexOf('echec simule') > 0 && /\|pile$/.test(inc4) && inc4.split(' ## ').length === 1, inc4 || 'aucun');
     const e4 = await ecran(p);
     ok('4. Ecran de vente toujours dessine apres l\'incident', dessinee(e4), JSON.stringify(e4));
 
     /* 5. les quatre ecrans fragiles : une erreur pendant leur geste ne laisse plus les mises en page suspendues */
     const fragiles = await p.evaluate((m) => {
-      const res = {}, boom = () => { throw new Error(m); };
+      const res = {}; let atteint = 0; const boom = () => { atteint++; throw new Error(m); };
       const essai = (nom, cls, f) => {
         const C = Ext.ClassManager.get(cls);
         if (!C) { res[nom] = 'classe absente'; return; }
-        const avant = Ext.AbstractComponent.layoutSuspendCount;
-        try { f(C.prototype); } catch (e) { /* attendue */ }
-        res[nom] = Ext.AbstractComponent.layoutSuspendCount - avant;
+        const avant = Ext.AbstractComponent.layoutSuspendCount, a0 = atteint;
+        let levee = false;
+        try { f(C.prototype); } catch (e) { levee = true; }
+        res[nom] = levee && (atteint > a0 || nom.indexOf('suggestion') === 0) ? Ext.AbstractComponent.layoutSuspendCount - avant : 'geste non atteint';
         while (Ext.AbstractComponent.layoutSuspendCount > avant) { Ext.resumeLayouts(true); }
       };
       essai('suggestion (colonnes extranet)', 'testextjs.view.sm_user.suggerercde.SuggerercdeManager', (pr) => pr.majColonnesExtranet.call({},
@@ -229,6 +245,51 @@ function nettoyerIncidents() {
     }, MARQUE_RUN + ' erreur de geste');
     const restes = Object.keys(fragiles).filter((k) => fragiles[k] !== 0);
     ok('5. Quatre ecrans fragiles : une erreur pendant le geste ne laisse aucune suspension de mise en page', restes.length === 0, JSON.stringify(fragiles));
+
+    /* 7. erreur au milieu d'une mise en page : contexte libere par le correctif existant, incident remonte */
+    const r7 = await p.evaluate(async () => {
+      const AC = Ext.AbstractComponent, Ctx = Ext.layout.Context.prototype, origine = Ctx.run; let leve = 0;
+      try {
+        Ctx.run = function () { if (!leve) { leve++; throw new Error('ZZE2E erreur au milieu de la mise en page'); } return origine.apply(this, arguments); };
+        Ext.suspendLayouts();
+        Ext.ComponentQuery.query('doventemanager')[0].updateLayout();
+        const t = performance.now();
+        while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await new Promise((r) => setTimeout(r, 50)); }
+        await new Promise((r) => setTimeout(r, 1500));
+        return { leve, reste: AC.layoutSuspendCount, contexteBloque: !!AC.runningLayoutContext };
+      } finally { Ctx.run = origine; }
+    });
+    const inc7 = await attendreIncident(p, 'Mise en page bloquée puis rétablie', 10000);
+    ok('7. Erreur au milieu d\'une mise en page : contexte ExtJS libere, compteur a 0', r7.leve === 1 && !r7.contexteBloque && r7.reste === 0, JSON.stringify(r7));
+    ok('7. Incident « mise en page bloquee puis retablie » remonte en ERROR, une occurrence', /^ERROR\|1\|Mise en page bloquée puis rétablie/.test(inc7) && inc7.split(' ## ').length === 1, inc7 || 'aucun');
+    const e7 = await ecran(p);
+    ok('7. Ecran de vente toujours dessine', dessinee(e7), JSON.stringify(e7));
+
+    /* 8. dix echecs de reprise espaces par des periodes saines, puis une suspension ordinaire : reprise */
+    const r8 = await p.evaluate(async () => {
+      const AC = Ext.AbstractComponent, origine = AC.flushLayouts, pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      let echecs = 0;
+      try {
+        for (let i = 0; i < 10; i++) {
+          AC.flushLayouts = function () { throw new Error('ZZE2E echec repete'); };
+          Ext.suspendLayouts();
+          const t = performance.now();
+          while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await pause(50); }
+          if (AC.layoutSuspendCount === 0) { echecs++; }
+          AC.flushLayouts = origine;
+          await pause(1200);
+        }
+      } finally { AC.flushLayouts = origine; }
+      Ext.suspendLayouts();
+      const t = performance.now();
+      while (AC.layoutSuspendCount > 0 && performance.now() - t < 3000) { await pause(50); }
+      const reste = AC.layoutSuspendCount;
+      while (AC.layoutSuspendCount > 0) { Ext.resumeLayouts(true); }
+      return { echecs, reste, ms: Math.round(performance.now() - t) };
+    });
+    ok('8. Apres dix echecs de reprise espaces, une suspension ordinaire est encore reprise en moins de 1,5 s', r8.echecs === 10 && r8.reste === 0 && r8.ms < 1500, JSON.stringify(r8));
+    const e8 = await ecran(p);
+    ok('8. Ecran de vente toujours dessine', dessinee(e8), JSON.stringify(e8));
 
     /* 6. rapprochement ecran = base, bilan */
     const lignesB = (id) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ':', d.int_QUANTITY, ':', d.int_PRICE) ORDER BY f.int_CIP) FROM t_preenregistrement_detail d
@@ -254,10 +315,10 @@ function nettoyerIncidents() {
     if (sess) { await sess.b.close().catch(() => {}); }
     A.nettoyer();
     await new Promise((r) => setTimeout(r, 2000)); // derniers signalements asynchrones
-    nettoyerIncidents();
+    const ids = nettoyerIncidents();
     ok('Incidents (et leurs occurrences) et anomalies de l\'execution retires, rien d\'autre',
       q(`SELECT COUNT(*) FROM t_application_event WHERE message_court LIKE '%${MARQUE_RUN}%'`) === '0'
-      && q(ORPHELINES) === orphelinesAvant
+      && q(`SELECT COUNT(*) FROM t_application_event_occurrence WHERE event_id IN (${ids})`) === '0' && q(ORPHELINES) === orphelinesAvant
       && q(`SELECT COUNT(*) FROM t_anomalie_employe WHERE message LIKE '%${MARQUE_RUN}%'`) === '0');
     process.exit(A.bilan() ? 1 : 0);
   }

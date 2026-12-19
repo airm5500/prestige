@@ -23,3 +23,24 @@ Résultats : nouveau test 21/21 sur la correction (build 09:48) ; sur 8ce91be3a 
 Ancien code 0422f57cd : titre, écran vide, quatre écrans fragiles en échec.
 `gels-vente/test-assurance-mises-en-page-1212.js` : 1 échec (rafraichirColonnesReferenceTp, 4 mises en page) identique
 sur 0422f57cd, préexistant.
+
+## Seconde relecture (codex-2.log)
+
+| Point Codex 2 | Avis Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|---|
+| 1.1 / 1.2 titre après relecture | confirmé corrigé | — | cas 1, 2 | — |
+| 1.3 / 1.4 / 1.6 prévente, devis, différé | faux positif | d'accord | — | — |
+| 1.5 titre des ventes en dépôt (VenteEnDepotCtr) | confirmé, préexistant | contrôleur distinct, hors du défaut constaté ; signalé à l'utilisateur, non corrigé ici | — | aucune |
+| 1.7 réponses réseau inversées | suspecté, préexistant | non reproduit | — | aucune |
+| 1.8 double application des libellés | mineur | sans effet visible (une mise en page) | — | aucune |
+| 2.1 / 2.2 exception, compteur final | confirmé corrigé | — | cas 4 | — |
+| 2.4 arrêt définitif après dix échecs | confirmé | défaut introduit en 41469d89a : reproduit (cas 8 rouge : 8 échecs, puis suspension non reprise) | cas 8 | compte remis à zéro par un relevé sain ; après 10 échecs de suite, une tentative toutes les 30 s ; plus d'arrêt |
+| 2.5 contexte ExtJS resté « en cours » | confirmé (simulation) | FAUX POSITIF dans l'application : correctifs-affichage.js (point 4) libère déjà le contexte, relance la mise en page et remonte « Mise en page bloquée puis rétablie » ; vérifié dans le navigateur (contexte libre, incident en base) ; la détection ajoutée un temps a été retirée (doublon) | cas 7 (non-régression) | aucune |
+| 3.3 marque coupée par la troncature | confirmé | marque placée en tête du message | — | test |
+| 3.4 a/b écritures asynchrones, orphelines | suspecté | relecture jusqu'à stabilité ; occurrences vérifiées par identifiants des incidents du test | fin | test |
+| 3.4 c interceptions après le chargement | confirmé, portée | noté dans l'en-tête du test | — | — |
+| 3.6 filtre large, assure 0, même composant | suspecté | filtre sur ventestats/ ou lgPREENREGISTREMENTID exact ; assure = 0 exigé ; même id de composant exigé | cas 3 | test |
+| 3.9 pile non vérifiée, try/finally | confirmé | stack_extrait vérifié en base ; try/finally | cas 4 | test |
+| 3.10 point d'injection atteint | confirmé | exception et point d'injection exigés | cas 5 | test |
+
+Résultat : 27/27 sur la build 10:10. Cas 8 rouge sur 41469d89a.
