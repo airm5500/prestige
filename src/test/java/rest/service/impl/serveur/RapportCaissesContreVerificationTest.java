@@ -105,10 +105,12 @@ class RapportCaissesContreVerificationTest {
             List<Reponse> rm = RapportCaissesService.appelerToutes(m, "periode?du=2026-12-19&au=2026-12-19", "k");
             long d = System.currentTimeMillis() - t0;
             assertTrue(d < 12000, "trente muettes : " + d + " ms");
+            assertEquals(30, rm.size());
             assertTrue(rm.stream().allMatch(x -> x.etat == Etat.INJOIGNABLE));
             t0 = System.currentTimeMillis();
             List<Reponse> rr = RapportCaissesService.appelerToutes(r, "periode?du=2026-12-19&au=2026-12-19", "k");
             d = System.currentTimeMillis() - t0;
+            assertEquals(30, rr.size());
             assertTrue(rr.stream().allMatch(x -> x.etat == Etat.OK), "trente rapides toutes OK");
             assertTrue(d < 5000, "trente rapides : " + d + " ms");
         } finally {

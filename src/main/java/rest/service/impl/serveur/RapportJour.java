@@ -313,7 +313,10 @@ public final class RapportJour {
     }
 
     /** Prefixe de l'adresse IPv4 vue a travers une socket IPv6. */
-    private static final String IPV4_DANS_IPV6 = "::ffff:";
+    private static final java.util.regex.Pattern IPV4_ENCAPSULEE = java.util.regex.Pattern
+            .compile("(?:::|(?:0{1,4}:){5})ffff:(.+)");
+    private static final java.util.regex.Pattern HEXA = java.util.regex.Pattern
+            .compile("([0-9a-f]{1,4}):([0-9a-f]{1,4})");
 
     /**
      * Adresse sur laquelle des postes « auto- » peuvent etre regroupes (19/12) : IPv4 seulement, ni vide, ni IPv6 (de
@@ -324,8 +327,15 @@ public final class RapportJour {
             return "";
         }
         String x = a.trim().toLowerCase(java.util.Locale.ROOT);
-        if (x.startsWith(IPV4_DANS_IPV6)) {
-            x = x.substring(IPV4_DANS_IPV6.length());
+        /* IPv4 dans IPv6 sous toutes ses formes : ::ffff:, 0:0:0:0:0:ffff:, zeros complets, partie basse en hexa */
+        java.util.regex.Matcher m = IPV4_ENCAPSULEE.matcher(x);
+        if (m.matches()) {
+            x = m.group(1);
+            java.util.regex.Matcher h = HEXA.matcher(x);
+            if (h.matches()) {
+                int hi = Integer.parseInt(h.group(1), 16), lo = Integer.parseInt(h.group(2), 16);
+                x = (hi >> 8) + "." + (hi & 255) + "." + (lo >> 8) + "." + (lo & 255);
+            }
         }
         if (!x.matches("(\\d{1,3}\\.){3}\\d{1,3}") || x.startsWith("127.") || x.startsWith("0.")) {
             return "";
@@ -336,24 +346,6 @@ public final class RapportJour {
             }
         }
         return x;
-    }
-
-    /** Identifiants « auto- » vus a une adresse ce jour. */
-    private static List<String> nouveaux(List<String> sonde, LocalDate jour, String adresse) {
-        Set<String> n = new TreeSet<>();
-        for (String x : sonde) {
-            try {
-                JSONObject o = new JSONObject(x);
-                LocalDateTime t = date(o.optString("date", ""));
-                if (t != null && t.toLocalDate().equals(jour) && "auto".equals(o.optString("posteSource"))
-                        && adresse.equals(adresseRegroupable(o.optString("adresse", "")))) {
-                    n.add(o.optString("poste", ""));
-                }
-            } catch (RuntimeException e) {
-                /* ligne illisible */
-            }
-        }
-        return new ArrayList<>(n);
     }
 
     /** Nom de la ligne d'une caisse regroupee : jamais un nom saisi (les parentheses n'y sont pas permises). */
@@ -369,6 +361,15 @@ public final class RapportJour {
      * @return identifiant -> nom de la ligne regroupee ; adressesAuto recoit les adresses ou un « auto- » a envoye
      */
     static Map<String, String> regroupements(List<String> sonde, LocalDate jour, Set<String> adressesAuto) {
+        Map<String, Set<String>> idsParAdresse = new HashMap<>();
+        Map<String, String> m = regroupements(sonde, jour, idsParAdresse);
+        adressesAuto.addAll(idsParAdresse.keySet());
+        return m;
+    }
+
+    /** Idem ; idsParAdresse recoit, par adresse regroupable, les identifiants « auto- » vus ce jour (tries). */
+    static Map<String, String> regroupements(List<String> sonde, LocalDate jour,
+            Map<String, Set<String>> idsParAdresse) {
         Map<String, Set<String>> ips = new HashMap<>();
         for (String x : sonde) {
             JSONObject o;
@@ -384,7 +385,7 @@ public final class RapportJour {
             String a = adresseRegroupable(o.optString("adresse", ""));
             ips.computeIfAbsent(o.optString("poste", ""), k -> new HashSet<>()).add(a);
             if (!a.isEmpty()) {
-                adressesAuto.add(a);
+                idsParAdresse.computeIfAbsent(a, k -> new TreeSet<>()).add(o.optString("poste", ""));
             }
         }
         Map<String, Set<String>> parAdresse = new HashMap<>();
@@ -407,8 +408,9 @@ public final class RapportJour {
     /** Rapport d'une journee. */
     public static JSONObject construire(LocalDate jour, Sources s, LocalDateTime produitLe) {
         Map<String, Poste> postes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        Set<String> adressesAuto = new HashSet<>();
-        Map<String, String> regroupes = regroupements(s.sonde, jour, adressesAuto);
+        Map<String, Set<String>> idsParAdresse = new HashMap<>();
+        Map<String, String> regroupes = regroupements(s.sonde, jour, idsParAdresse);
+        Set<String> adressesAuto = idsParAdresse.keySet();
         Map<String, Set<String>> membres = new TreeMap<>();
         regroupes.forEach((id, g) -> membres.computeIfAbsent(g, k -> new TreeSet<>()).add(id));
 
@@ -572,11 +574,17 @@ public final class RapportJour {
             JSONObject ch = o.optJSONObject("chargement");
             String chId = ch == null ? "" : ch.optString("id", "");
             long seq = o.optLong("sequence", 0);
-            String ident = !chId.isEmpty() && seq > 0 ? o.optString("onglet", "") + "|" + chId + "|" + seq : x;
+            /* poste et source dans la cle : deux postes au meme triplet gardent chacun leur releve (Codex B.3) */
+            String ident = !chId.isEmpty() && seq > 0 ? o.optString("posteSource", "") + "|" + o.optString("poste", "")
+                    + "|" + o.optString("onglet", "") + "|" + chId + "|" + seq : x;
             if (!deja.add(ident)) {
                 continue;
             }
             String nomPoste = o.optString("poste", ""), posteOrigine = nomPoste;
+            /* nom saisi qui imite un « auto- » : jamais sur la ligne d'un vrai auto (Codex B.4) */
+            if (!"auto".equals(o.optString("posteSource")) && nomPoste.regionMatches(true, 0, "auto-", 0, 5)) {
+                nomPoste = nomPoste + " (saisi)";
+            }
             if ("auto".equals(o.optString("posteSource")) && regroupes.containsKey(nomPoste)) {
                 nomPoste = regroupes.get(nomPoste);
             }
@@ -763,7 +771,7 @@ public final class RapportJour {
             String a = adresseRegroupable(s.adressesConnues.get(c));
             if (!a.isEmpty() && adressesAuto.contains(a)) {
                 renouveles.put(new JSONObject().put("poste", c).put("adresse", a).put("nouveaux",
-                        new JSONArray(nouveaux(s.sonde, jour, a))));
+                        new JSONArray(idsParAdresse.get(a))));
             } else {
                 sans.add(c);
             }

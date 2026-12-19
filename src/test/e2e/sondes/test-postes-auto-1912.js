@@ -69,10 +69,9 @@ let AVANT = null;
   try {
     droit.remettre();
     AVANT = { jour: lire(F_JOUR), hier: lire(F_HIER) };
-    empreinte = q("SELECT CONCAT((SELECT COUNT(*) FROM t_role_privelege), '|', (SELECT COUNT(*) FROM t_parameters))");
+    /* empreinte du contenu (pas seulement du nombre de lignes) des tables touchees par le droit d'essai */
+    empreinte = q('CHECKSUM TABLE t_role_privelege, t_parameters');
     droit.accorder();
-    fs.appendFileSync(F_JOUR, LIGNES_JOUR.join('\n') + '\n');
-    fs.appendFileSync(F_HIER, LIGNES_HIER.join('\n') + '\n');
 
     b = await ENV_E2E.lancer(chromium);
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 }, acceptDownloads: true });
@@ -87,6 +86,13 @@ let AVANT = null;
     await p.waitForTimeout(1500);
     await saisirPeriode(p, 'supportserveur #rjAu', FR, FR);
     await p.waitForTimeout(300);
+    /* etat initial independant : rapport affiche AVANT l'ajout des lignes d'essai (Codex C.2) */
+    const per0 = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
+    await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
+    const P0 = await (await per0).json();
+    await p.waitForTimeout(800);
+    fs.appendFileSync(F_JOUR, LIGNES_JOUR.join('\n') + '\n');
+    fs.appendFileSync(F_HIER, LIGNES_HIER.join('\n') + '\n');
     const per = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
     const det = p.waitForResponse((r) => r.url().indexOf('/support/serveur/rapport-jour/' + JOUR) >= 0, { timeout: 120000 });
     await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
@@ -97,7 +103,7 @@ let AVANT = null;
     /* ---------- A. journal = grille ---------- */
     const ligne = (nom) => (P.postes || []).find((x) => x.poste === nom);
     const g = ligne(GROUPE);
-    ok('A. une ligne « Caisse 192.0.2.50 (auto) »', !!g, (P.postes || []).map((x) => x.poste).join(', '));
+    ok('A. une seule ligne « Caisse 192.0.2.50 (auto) »', (P.postes || []).filter((x) => x.poste === GROUPE).length === 1, (P.postes || []).map((x) => x.poste).join(', '));
     ok('A. ligne regroupee : adresse et identifiants', g && g.adresse === '192.0.2.50' && JSON.stringify(g.regroupes) === JSON.stringify([ID.a, ID.b]), JSON.stringify(g));
     ok('A. ligne regroupee : gels = 2 + 3, releve vu deux fois compte une fois (2 releves)', g && g.gels === 5 && g.releves === 2 && g.pireGelMs === 900, g && [g.gels, g.releves, g.pireGelMs].join('/'));
     ok('A. identifiants regroupes absents comme lignes seules', !ligne(ID.a) && !ligne(ID.b));
@@ -111,8 +117,16 @@ let AVANT = null;
     const ip = tg.findIndex((c) => c.indexOf(GROUPE) === 0);
     ok('A. grille (texte) : nom, identifiants regroupes et gels', ip >= 0 && tg[ip].indexOf(ID.a + ', ' + ID.b) > 0 && tg[ip + 2] === '5', tg.join(' | '));
     const totalJournal = 2 + 3 + 1 + 1 + 1 + 2 + 1 + 1 + 1;
-    const avantGels = (P.postes || []).filter((x) => [GROUPE, SAISI].concat(Object.values(ID)).indexOf(x.poste) < 0).reduce((a, x) => a + x.gels, 0);
-    ok('A. totaux du jour = somme des lignes (lignes d\'essai : ' + totalJournal + ' gels)', P.jours[0].totaux.gels === avantGels + totalJournal, P.jours[0].totaux.gels + ' / ' + avantGels + '+' + totalJournal);
+    const essai = [GROUPE, SAISI].concat(Object.values(ID));
+    const attendues = [GROUPE, SAISI, ID.seul, ID.v6a, ID.v6b, ID.dhcp, ID.voisin];
+    ok('A. lignes d\'essai exactes : chacune une fois, rien d\'autre', attendues.every((n) => (P.postes || []).filter((x) => x.poste === n).length === 1)
+      && (P.postes || []).filter((x) => essai.indexOf(x.poste) >= 0).length === attendues.length, (P.postes || []).map((x) => x.poste).join(', '));
+    const etrangeres0 = (P0.postes || []).filter((x) => essai.indexOf(x.poste) < 0);
+    const delta = etrangeres0.reduce((a, x) => { const y = ligne(x.poste); return a + (y ? y.gels - x.gels : -x.gels); }, 0);
+    const nouvellesEtrangeres = (P.postes || []).filter((x) => essai.indexOf(x.poste) < 0 && !etrangeres0.some((y) => y.poste === x.poste)).reduce((a, x) => a + x.gels, 0);
+    ok('A. lignes etrangeres de l\'etat initial toutes presentes, jamais diminuees', etrangeres0.every((x) => ligne(x.poste) && ligne(x.poste).gels >= x.gels));
+    const t0 = P0.jours && P0.jours[0] ? P0.jours[0].totaux.gels : 0;
+    ok('A. totaux du jour = etat initial + ' + totalJournal + ' gels d\'essai', P.jours[0].totaux.gels === t0 + totalJournal + delta + nouvellesEtrangeres, P.jours[0].totaux.gels + ' / ' + t0 + '+' + totalJournal + '+' + (delta + nouvellesEtrangeres));
 
     /* ---------- A. detail ---------- */
     ok('A. detail : gels de la caisse sous le nom regroupe', (D.gels || []).filter((x) => x.poste === GROUPE).length === 5 && !(D.gels || []).some((x) => x.poste === ID.a || x.poste === ID.b));
@@ -146,10 +160,12 @@ let AVANT = null;
       for (let i = 0; i < 15; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(40); }
       const E = await p.evaluate(() => {
         const o = Ext.ComponentQuery.query('supportserveur #ongletRapportJour')[0], v = o.down('#rjPostes').getView().getEl().dom;
-        const rows = v.querySelectorAll('.x-grid-row'), last = rows[rows.length - 1];
+        const gr = o.down('#rjPostes'), st = gr.getStore(), rows = v.querySelectorAll('.x-grid-row'), last = rows[rows.length - 1];
+        /* la derniere ligne visible est le dernier enregistrement du magasin (Codex C.2) */
+        const dernierNoeud = st.getCount() ? gr.getView().getNode(st.getAt(st.getCount() - 1)) : null;
         const dessus = (el) => { const x = el.getBoundingClientRect(); const e = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return !!e && (el.contains(e) || e === el); };
         return { boutons: dessus(o.down('#rjAfficher').el.dom) && dessus(o.down('#rjTelecharger').el.dom), bas: o.down('#rjTelecharger').el.dom.getBoundingClientRect().bottom,
-          derniere: !!last && last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1, grille: v.getBoundingClientRect().height,
+          derniere: !!last && last === dernierNoeud && last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1, grille: v.getBoundingClientRect().height,
           detail: o.down('#rjDetail').getHeight(), aide: o.down('#rjAide').getHeight() };
       });
       ok('B. ' + w + 'x' + h + ' : Afficher et Télécharger visibles et cliquables', E.boutons && E.bas <= h, JSON.stringify(E));
@@ -197,7 +213,7 @@ let AVANT = null;
       j = j || ''; hh = hh || '';
       ok('C. bilan : journaux sans aucune ligne d\'essai', lu && j.indexOf('zze2ech') < 0 && hh.indexOf('zze2ech') < 0);
       ok('C. bilan : debut des journaux intact', (AVANT.jour === null || j.startsWith(AVANT.jour.replace(/\n$/, ''))) && (AVANT.hier === null || hh.startsWith(AVANT.hier.replace(/\n$/, ''))));
-      ok('C. bilan : rien en base (droits, parametres)', q("SELECT CONCAT((SELECT COUNT(*) FROM t_role_privelege), '|', (SELECT COUNT(*) FROM t_parameters))") === empreinte);
+      ok('C. bilan : rien en base (droits, parametres)', q('CHECKSUM TABLE t_role_privelege, t_parameters') === empreinte);
     }
     leverVerrous();
     const ko = res.filter((x) => !x.c).length;

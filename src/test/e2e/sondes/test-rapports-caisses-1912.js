@@ -128,7 +128,9 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     droit.remettre();
     /* fichier lu AVANT de marquer le test commence : une lecture en echec ne fait rien supprimer */
     fichierAvant = fs.existsSync(FICHIER) ? fs.readFileSync(FICHIER) : null;
-    avant = { serveur: params(q), caisse: params(qc), empS: empreinte(q), empC: empreinte(qc), debut: q('SELECT NOW()') };
+    avant = { serveur: params(q), caisse: params(qc), empS: empreinte(q), empC: empreinte(qc), debut: q('SELECT NOW()'),
+      /* evenements du compte d'essai deja presents : jamais retires (Codex 6.4) */
+      evenements: q("SELECT id FROM t_application_event WHERE utilisateur LIKE '%(" + LOGIN + ")%'").split('\n').filter(Boolean) };
     droit.accorder();
     const R = rapportCaisse();
     fs.writeFileSync(FICHIER, JSON.stringify(R));
@@ -299,11 +301,13 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
       const E = await p.evaluate(() => {
         const o = Ext.ComponentQuery.query('rapportscaisses #ongletRapportJour')[0], g = o.down('#rjPostes'), v = g.getView().getEl().dom;
         const r = (c) => c.el.dom.getBoundingClientRect();
-        const rows = v.querySelectorAll('.x-grid-row'), last = rows[rows.length - 1];
+        const rows = v.querySelectorAll('.x-grid-row'), last = rows[rows.length - 1], st = g.getStore();
+        /* la derniere ligne visible est le dernier enregistrement du magasin (Codex 6.3) */
+        const dernierNoeud = st.getCount() ? g.getView().getNode(st.getAt(st.getCount() - 1)) : null;
         const dessus = (el) => { const x = el.getBoundingClientRect(); const e = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return el.contains(e) || e === el; };
         return { afficher: r(o.down('#rjAfficher')).right, telB: r(o.down('#rjTelecharger')).bottom, telR: r(o.down('#rjTelecharger')).right,
           cliquables: dessus(o.down('#rjAfficher').el.dom) && dessus(o.down('#rjTelecharger').el.dom),
-          derniere: !!last && last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1,
+          derniere: !!last && last === dernierNoeud && last.getBoundingClientRect().bottom <= v.getBoundingClientRect().bottom + 1,
           coupes: Ext.ComponentQuery.query('rapportscaisses #rjPostes gridcolumn').filter((c) => !c.hidden).filter((c) => { const t = c.el.down('.x-column-header-text').dom; return t.scrollWidth > t.parentNode.clientWidth + 1; }).map((c) => c.text),
           detail: o.down('#rjDetail').getHeight(), largeur: document.documentElement.scrollWidth };
       });
@@ -339,7 +343,8 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     try { if (avant) { remettre(q, avant.serveur, true); remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres : ' + masquer(e.message)); }
     try { if (fichierAvant) { fs.writeFileSync(FICHIER, fichierAvant); } else if (avant) { fs.rmSync(FICHIER, { force: true }); } } catch (e) { net.push('fichier : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
-    try { if (avant) { exec("DELETE FROM t_application_event WHERE created_at >= '" + avant.debut + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"); } } catch (e) { net.push('evenements : ' + e.message); }
+    try { if (avant) { exec("DELETE FROM t_application_event WHERE created_at >= '" + avant.debut + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"
+      + (avant.evenements.length ? " AND id NOT IN (" + avant.evenements.map((x) => "'" + x.replace(/'/g, "''") + "'").join(',') + ')' : '')); } } catch (e) { net.push('evenements : ' + e.message); }
     ok('F. nettoyage sans erreur', net.length === 0, net.join(' | '));
     if (avant) {
       ok('F. bilan : parametres du serveur et de la caisse remis', params(q) === avant.serveur && params(qc) === avant.caisse);
