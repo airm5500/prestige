@@ -1677,6 +1677,45 @@ Ext.define('Prestige.override.GrilleLigneActive', {
         };
     })();
 
+    // Ecran de vente vide (photo du 19/12) : vente rechargee, ligne « Type / Nature / Vendeur » remplie, rien dessous.
+    // C'est l'ecran obtenu quand les mises en page d'ExtJS restent suspendues : une erreur entre Ext.suspendLayouts et
+    // Ext.resumeLayouts (dans n'importe quel ecran) laisse le compteur au-dessus de zero, et plus rien de ce qui est
+    // ajoute ensuite n'est dessine, jusqu'au rechargement de la page. Les suspensions de l'application sont toutes
+    // synchrones : entre deux taches du navigateur, le compteur vaut zero. Releve toutes les demi-secondes ; vu deux fois
+    // de suite au-dessus de zero, il est remis a zero (les mises en page reprennent, en moins d'une seconde) et
+    // l'incident est remonte au support.
+    (function () {
+        var vuSuspendu = 0;
+        window.setInterval(function () {
+            try {
+                var AC = window.Ext && Ext.AbstractComponent;
+                var n = AC ? AC.layoutSuspendCount : 0;
+                if (!n) {
+                    vuSuspendu = 0;
+                    return;
+                }
+                if (++vuSuspendu < 2) {
+                    return;
+                }
+                vuSuspendu = 0;
+                var garde = n;
+                while (AC.layoutSuspendCount > 0 && garde-- > 0) {
+                    Ext.resumeLayouts(true);
+                }
+                reportError({
+                    type: 'JS',
+                    niveau: 'WARN',
+                    module: 'FRONTEND',
+                    messageCourt: 'Mises en page restées suspendues (' + n + ') : reprises automatiquement',
+                    urlOuEcran: String(ecranCourant || window.location.pathname || '').substring(0, 255),
+                    stack: null
+                });
+            } catch (ignore) {
+                // reprise silencieuse : le releve suivant reessaie
+            }
+        }, 500);
+    })();
+
     Ext.onReady(function () {
         /* retour du 24/10 : refus affiches (boites de message et notifications d'alerte) -> anomalie REFUS */
         try {

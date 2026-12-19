@@ -1334,7 +1334,9 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getBtnClientComptant() && me.getBtnClientComptant().hide();
         // "Vente sans bon" retiré de l'écran (le paramètre reste à false)
         me.setGridFillHeight(false);
-        me.appliquerLibellesTiersPayant(typevente);
+        /* photo du 19/12 (et constat du 12/12) : une vente assurance rechargee gardait le titre « VENTE AU COMPTANT » ;
+           le titre suit le type passe en parametre (resetTitle pose aussi les libelles assurance / carnet) */
+        me.resetTitle(typevente);
         me.updateAssurerResetCmp();
         me.updateAyantDroitResetCmp();
         if (typevente === "2") {
