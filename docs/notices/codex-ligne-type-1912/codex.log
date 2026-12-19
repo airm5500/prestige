@@ -1,0 +1,3572 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\paquet-1812
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a28bb8-349b-7700-b036-c2b76d5ea193
+--------
+user
+Lis docs/notices/codex-ligne-type-1912/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes du dépôt, puis consulter les fichiers qu’elles indiquent pour fournir la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-ligne-type-1912/CONSIGNES_CODEX.md' -Raw -Encoding UTF8" in D:\projet\p3\paquet-1812
+ succeeded in 284ms:
+# Contre-v�rification : ligne Type / Nature de l'�cran de vente
+
+Lecture seule. Branche PRES-/ligne-type-largeur-1912, diff avec 0422f57cd :
+`src/main/webapp/general/app/view/vente/Segments.js` et `src/test/e2e/vente/test-ligne-type-largeur-1912.js`.
+
+Constat (capture du 19/12) : � Nature � et les boutons de nature pos�s sur � Au comptant �, Assurance et Carnet cach�s.
+Cause reproduite : boutons mesur�s pendant que la ligne est masqu�e (largeur 0), le combo type garde 10 px.
+Correction : mesure seulement si tous les boutons sont affich�s ; sinon remesure au prochain `afterlayout` du parent.
+
+� v�rifier :
+1. Le d�faut ne peut-il pas revenir par un autre chemin (parent qui ne refait pas sa mise en page � l'affichage,
+   �cran devis `DoDevis.js` qui utilise aussi le plugin, combo dont le parent change) ?
+2. Risque de boucle de mise en page (afterlayout  setWidth  updateLayout) ou de co�t � chaque mise en page.
+3. Aucune r�gression : confirmation dans le bouton (armer / d�sarmer), lecture seule, exclure, pastille.
+4. Le test est-il assez fort, reproduit-il un chemin r�el ?
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content -LiteralPath 'docs/notices/codex-ligne-type-1912/CONSIGNES_CODEX.md' -Raw -Encoding UTF8; git status --short --branch; git branch --all --list '*ligne-type*'; git log -1 --oneline; Get-ChildItem -LiteralPath 'docs/notices/codex-ligne-type-1912'; git diff 0422f57cd HEAD -- src/main/webapp/general/app/view/vente/Segments.js src/test/e2e/vente/test-ligne-type-largeur-1912.js; rg --files -g 'DoDevis.js' -g 'AGENTS.md' -g 'ext-all-debug*.js'" in D:\projet\p3\paquet-1812
+ succeeded in 579ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : ligne Type / Nature de l'�cran de vente
+
+Lecture seule. Branche PRES-/ligne-type-largeur-1912, diff avec 0422f57cd :
+`src/main/webapp/general/app/view/vente/Segments.js` et `src/test/e2e/vente/test-ligne-type-largeur-1912.js`.
+
+Constat (capture du 19/12) : � Nature � et les boutons de nature pos�s sur � Au comptant �, Assurance et Carnet cach�s.
+Cause reproduite : boutons mesur�s pendant que la ligne est masqu�e (largeur 0), le combo type garde 10 px.
+Correction : mesure seulement si tous les boutons sont affich�s ; sinon remesure au prochain `afterlayout` du parent.
+
+� v�rifier :
+1. Le d�faut ne peut-il pas revenir par un autre chemin (parent qui ne refait pas sa mise en page � l'affichage,
+   �cran devis `DoDevis.js` qui utilise aussi le plugin, combo dont le parent change) ?
+2. Risque de boucle de mise en page (afterlayout  setWidth  updateLayout) ou de co�t � chaque mise en page.
+3. Aucune r�gression : confirmation dans le bouton (armer / d�sarmer), lecture seule, exclure, pastille.
+4. Le test est-il assez fort, reproduit-il un chemin r�el ?
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+## PRES-/ligne-type-largeur-1912...origin/PRES-/ligne-type-largeur-1912
+?? docs/notices/codex-ligne-type-1912/codex.log
+?? docs/validateur/2026-12-18/
+* PRES-/ligne-type-largeur-1912
+  remotes/origin/PRES-/ligne-type-largeur-1912
+c04f5e8bc Consignes Codex : ligne Type / Nature
+
+
+    R�pertoire�: D:\projet\p3\paquet-1812\docs\notices\codex-ligne-type-1912
+
+
+Mode                 LastWriteTime         Length Name                                                                 
+----                 -------------         ------ ----                                                                 
+-a----        19/12/2026     00:33              0 codex.log                                                            
+-a----        19/12/2026     00:33           1195 CONSIGNES_CODEX.md                                                   
+diff --git a/src/main/webapp/general/app/view/vente/Segments.js b/src/main/webapp/general/app/view/vente/Segments.js
+index 8065bd095..dcaf14786 100644
+--- a/src/main/webapp/general/app/view/vente/Segments.js
++++ b/src/main/webapp/general/app/view/vente/Segments.js
+@@ -39,6 +39,14 @@ Ext.define('testextjs.view.vente.Segments', {
+     monter: function () {
+         var me = this, combo = me.combo, store = combo.getStore();
+         me.zone = Ext.DomHelper.append(combo.bodyEl, {tag: 'div', cls: 'seg-groupe', role: 'radiogroup'}, true);
++        /* mesure reportee (ligne masquee) : reprise a la mise en page suivante du parent, hors de la mise en page en cours */
++        if (combo.ownerCt) {
++            combo.mon(combo.ownerCt, 'afterlayout', function () {
++                if (me.aMesurer) {
++                    Ext.defer(me.ajuster, 1, me);
++                }
++            });
++        }
+         combo.bodyEl.setStyle('width', 'auto');
+         me.zone.on('click', function (e) {
+             var bouton = e.getTarget('button.seg-bouton');
+@@ -82,12 +90,31 @@ Ext.define('testextjs.view.vente.Segments', {
+                     + Ext.String.htmlEncode(arme ? me.texteArme : me.libelle(rec)) + '</button>');
+         });
+         me.zone.update(html.join(''));
+-        /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge. */
+-        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0;
++        me.ajuster();
++    },
++
++    /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge.
++       Retour du 19/12 : mesure faite ligne masquee (boutons de largeur 0), le combo gardait 10 px et « Nature » passait
++       sur les boutons. On ne mesure que des boutons affiches ; sinon on remesure a la prochaine mise en page du parent
++       (ligne de nouveau affichee). */
++    ajuster: function () {
++        var me = this, combo = me.combo;
++        if (!me.zone || combo.isDestroyed || !combo.rendered) {
++            return;
++        }
++        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
+         Ext.each(boutons, function (b) {
++            if (!b.offsetWidth) {
++                masque = true;
++            }
+             largeur += b.offsetWidth;
+         });
+-        if (combo.rendered && largeur && Math.abs(combo.getWidth() - largeur) > 1) {
++        if (masque || !boutons.length) {
++            me.aMesurer = boutons.length > 0;
++            return;
++        }
++        me.aMesurer = false;
++        if (Math.abs(combo.getWidth() - largeur) > 1) {
+             combo.setWidth(largeur);
+             if (combo.ownerCt) {
+                 combo.ownerCt.updateLayout();
+diff --git a/src/test/e2e/vente/test-ligne-type-largeur-1912.js b/src/test/e2e/vente/test-ligne-type-largeur-1912.js
+new file mode 100644
+index 000000000..b7e49b1c4
+--- /dev/null
++++ b/src/test/e2e/vente/test-ligne-type-largeur-1912.js
+@@ -0,0 +1,90 @@
++/* ECRAN DE VENTE : la ligne « Type / Nature » ne doit jamais se chevaucher (retour du 19/12, capture : « Nature » et les
++ * boutons de nature poses sur « Au comptant », Assurance et Carnet caches).
++ *
++ * Cause : le plugin des boutons segmentes mesure la largeur des boutons pour fixer celle du combo. Mesure faite alors
++ * que la ligne n'est pas affichee (boutons de largeur 0) : le combo garde 10 px et la suite de la ligne passe dessus,
++ * jusqu'au prochain rechargement.
++ *
++ * Le test rejoue le vrai chemin : l'ecran de vente ouvert par le menu, puis les stores type et nature recharges par le
++ * controleur pendant que la ligne est masquee (comme a la reprise d'une vente), puis la ligne de nouveau affichee.
++ * Controles : aucun chevauchement entre Type, Nature, Vendeur et Conseil ; les trois boutons de type visibles en
++ * entier ; meme verification apres 5 ouvertures successives et a 1280 x 600. Aucune ecriture en base.
++ */
++const { chromium } = require('playwright-core');
++const ENV_E2E = require('../outils/poste');
++
++const res = [];
++function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 500) + ']' : '')); }
++
++const mesure = () => {
++  const v = Ext.ComponentQuery.query('doventemanager')[0];
++  const r = (el) => { const b = el.getBoundingClientRect(); return { g: Math.round(b.left), d: Math.round(b.right), l: Math.round(b.width) }; };
++  const t = v.down('#typeVente'), ligne = v.down('#ligneTypeVente').getEl().dom;
++  const libs = [...ligne.querySelectorAll('.seg-lib')];
++  const boutons = [...t.bodyEl.dom.querySelectorAll('.seg-bouton')].map((b) => ({ texte: b.textContent, ...r(b) }));
++  const combo = r(t.getEl().dom);
++  const blocs = [libs[0], t.getEl().dom, libs[1], v.down('#nature').getEl().dom, libs[2], v.down('#user').getEl().dom, libs[3], v.down('#conseil').getEl().dom].map(r);
++  let chevauche = [];
++  for (let i = 1; i < blocs.length; i++) { if (blocs[i].g < blocs[i - 1].d - 1) chevauche.push(i); }
++  const debordeType = boutons.some((b) => b.d > combo.d + 1 || b.l === 0);
++  return { combo, boutons: boutons.map((b) => b.texte + ':' + b.g + '-' + b.d), chevauche, debordeType, libNature: blocs[2] };
++};
++
++(async () => {
++  const b = await ENV_E2E.lancer(chromium);
++  const p = await b.newPage({ viewport: { width: 1600, height: 950 } });
++  const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
++  try {
++    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
++    await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
++    await p.waitForURL('**/general/**', { timeout: 60000 });
++    await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
++    await p.waitForTimeout(2000);
++    const ouvrir = async () => {
++      await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', { isEdit: false, record: {} }));
++      await p.waitForFunction(() => document.querySelectorAll('.seg-groupe .seg-actif').length === 2, null, { timeout: 30000 });
++      await p.waitForTimeout(600);
++    };
++    await ouvrir();
++    const m0 = await p.evaluate(mesure);
++    ok('Ouverture normale : Type, Nature, Vendeur, Conseil sans chevauchement, trois boutons de type entiers',
++      !m0.chevauche.length && !m0.debordeType && m0.boutons.length === 3, JSON.stringify(m0));
++
++    /* Rechargement des stores pendant que la ligne est masquee (chemin du controleur a la reprise d'une vente). */
++    await p.evaluate(() => new Promise((fin) => {
++      const v = Ext.ComponentQuery.query('doventemanager')[0], ligne = v.down('#ligneTypeVente');
++      ligne.getEl().dom.style.display = 'none';
++      let n = 0; const fait = () => { if (++n === 2) fin(); };
++      const t = v.down('#typeVente'), na = v.down('#nature');
++      t.getStore().load({ callback: () => { t.setValue('1'); fait(); } });
++      na.getStore().load({ callback: () => { na.setValue('1'); fait(); } });
++    }));
++    await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; v.down('#ligneTypeVente').getEl().dom.style.display = ''; v.updateLayout(); });
++    await p.waitForTimeout(800);
++    const m1 = await p.evaluate(mesure);
++    ok('Stores recharges ligne masquee puis ligne reaffichee : aucun chevauchement, « Nature » apres les trois boutons de type',
++      !m1.chevauche.length && !m1.debordeType, JSON.stringify(m1));
++
++    let pires = [];
++    for (let i = 0; i < 5; i++) {
++      await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('famillemanager', {}));
++      await p.waitForTimeout(400);
++      await ouvrir();
++      const m = await p.evaluate(mesure);
++      if (m.chevauche.length || m.debordeType) pires.push(m);
++    }
++    ok('Cinq ouvertures successives : la ligne reste en ordre a chaque fois', !pires.length, JSON.stringify(pires[0] || {}));
++
++    await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(800);
++    const m2 = await p.evaluate(mesure);
++    ok('Ecran 1280 x 600 : aucun chevauchement entre Type et Nature', !m2.chevauche.filter((i) => i <= 3).length && !m2.debordeType, JSON.stringify(m2));
++    ok('Aucune erreur JavaScript', !err.length, err.join(' | '));
++  } catch (e) {
++    ok('Deroulement du test', false, e.stack || e);
++  } finally {
++    await b.close();
++    const f = res.filter((r) => !r.c).length;
++    console.log(`\nBILAN : ${res.length - f}/${res.length}`);
++    process.exit(f ? 1 : 0);
++  }
++})();
+src\main\webapp\general\ext\ext-all-debug-w-comments.js
+src\main\webapp\general\ext\ext-all-debug.js
+src\main\webapp\general\app\view\devis\DoDevis.js
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; Show-Lines "$app/view/vente/Segments.js"; rg -n "ligneTypeVente|plugin'"\\.segments|ptype: *'segments'|vente\\.Segments|seg-groupe|seg-bouton|seg-lib\" "'$app; rg -n '"'afterlayout|afterLayout: function|afterComponentLayout: function|onShow: function|onAdded: function' "'$ext | Select-Object -First 75; git log --oneline 0422f57cd..HEAD' in D:\projet\p3\paquet-1812
+ succeeded in 464ms:
+     1 /* global Ext */
+     2 
+     3 /*
+     4  * Boutons segmentes pour un combo court (theme commun, maquette validee le 30/09) : type et nature de vente.
+     5  *
+     6  * Le combo reste le composant de reference : les controleurs lisent getValue(), posent setValue() et ecoutent 'select'
+     7  * comme avant. Le plugin cache seulement sa zone de saisie et dessine a la place un bouton par ligne du store ; un clic
+     8  * pose la valeur et emet 'select' exactement comme un choix dans la liste. Les changements venus du code (setValue)
+     9  * sont repris a l'ecran, et un combo en lecture seule ou desactive rend les boutons inactifs.
+    10  *
+    11  * Options : libelles (valeur -> texte affiche), exclure (valeurs a ne pas proposer), pastille (point clignotant sur le
+    12  * bouton actif), confirmer (demande du 14/11) : fonction (valeur visee, valeur courante) qui rend le texte de
+    13  * confirmation quand le choix a des consequences, ou rien. Le premier clic ne change rien : le bouton vise affiche ce
+    14  * texte (aucune fenetre) ; un second clic dans les 6 secondes confirme. Le combo porte alors confirmationDonnee
+    15  * (= la valeur) pendant le 'select', pour que le controleur sache que l'operateur a confirme.
+    16  */
+    17 Ext.define('testextjs.view.vente.Segments', {
+    18     extend: 'Ext.AbstractPlugin',
+    19     alias: 'plugin.segments',
+    20     libelles: null,
+    21     exclure: null,
+    22     pastille: false,
+    23     confirmer: null,
+    24     arme: null,
+    25 
+    26     init: function (combo) {
+    27         var me = this;
+    28         me.combo = combo;
+    29         combo.addCls('seg-combo');
+    30         combo.on('afterrender', me.monter, me, {single: true});
+    31         combo.on('change', me.dessiner, me);
+    32         combo.on('enable', me.dessiner, me);
+    33         combo.on('disable', me.dessiner, me);
+    34         combo.on('writeablechange', me.dessiner, me);
+    35         /* Ecoute geree par le combo : retiree avec lui (a sa destruction, son store est deja detache). */
+    36         combo.mon(combo.getStore(), 'load', me.dessiner, me);
+    37     },
+    38 
+    39     monter: function () {
+    40         var me = this, combo = me.combo, store = combo.getStore();
+    41         me.zone = Ext.DomHelper.append(combo.bodyEl, {tag: 'div', cls: 'seg-groupe', role: 'radiogroup'}, true);
+    42         /* mesure reportee (ligne masquee) : reprise a la mise en page suivante du parent, hors de la mise en page en cours */
+    43         if (combo.ownerCt) {
+    44             combo.mon(combo.ownerCt, 'afterlayout', function () {
+    45                 if (me.aMesurer) {
+    46                     Ext.defer(me.ajuster, 1, me);
+    47                 }
+    48             });
+    49         }
+    50         combo.bodyEl.setStyle('width', 'auto');
+    51         me.zone.on('click', function (e) {
+    52             var bouton = e.getTarget('button.seg-bouton');
+    53             if (bouton) {
+    54                 me.choisir(bouton.getAttribute('data-valeur'));
+    55             }
+    56         });
+    57         if (!store.getCount() && !store.isLoading()) {
+    58             store.load();
+    59         }
+    60         me.dessiner();
+    61     },
+    62 
+    63     libelle: function (rec) {
+    64         var me = this, v = String(rec.get(me.combo.valueField));
+    65         if (me.libelles && me.libelles[v]) {
+    66             return me.libelles[v];
+    67         }
+    68         var t = String(rec.get(me.combo.displayField) || '').replace(/_/g, ' ').toLowerCase();
+    69         return t.charAt(0).toUpperCase() + t.slice(1);
+    70     },
+    71 
+    72     dessiner: function () {
+    73         var me = this, combo = me.combo;
+    74         if (!me.zone || combo.isDestroyed) {
+    75             return;
+    76         }
+    77         var courant = combo.getValue() === null || combo.getValue() === undefined ? '' : String(combo.getValue());
+    78         var inactif = combo.disabled || combo.readOnly;
+    79         var html = [];
+    80         combo.getStore().each(function (rec) {
+    81             var v = String(rec.get(combo.valueField));
+    82             if (me.exclure && me.exclure.indexOf(v) >= 0 && v !== courant) {
+    83                 return;
+    84             }
+    85             var actif = v === courant, arme = v === me.arme;
+    86             html.push('<button type="button" class="seg-bouton' + (actif ? ' seg-actif' : '') + (arme ? ' seg-confirmer' : '')
+    87                     + '" role="radio" aria-checked="' + actif + '" data-valeur="' + Ext.String.htmlEncode(v) + '"'
+    88                     + (inactif ? ' disabled' : '') + '>'
+    89                     + (actif && me.pastille ? '<span class="seg-point"></span>' : '')
+    90                     + Ext.String.htmlEncode(arme ? me.texteArme : me.libelle(rec)) + '</button>');
+    91         });
+    92         me.zone.update(html.join(''));
+    93         me.ajuster();
+    94     },
+    95 
+    96     /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge.
+    97        Retour du 19/12 : mesure faite ligne masquee (boutons de largeur 0), le combo gardait 10 px et � Nature � passait
+    98        sur les boutons. On ne mesure que des boutons affiches ; sinon on remesure a la prochaine mise en page du parent
+    99        (ligne de nouveau affichee). */
+   100     ajuster: function () {
+   101         var me = this, combo = me.combo;
+   102         if (!me.zone || combo.isDestroyed || !combo.rendered) {
+   103             return;
+   104         }
+   105         var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
+   106         Ext.each(boutons, function (b) {
+   107             if (!b.offsetWidth) {
+   108                 masque = true;
+   109             }
+   110             largeur += b.offsetWidth;
+   111         });
+   112         if (masque || !boutons.length) {
+   113             me.aMesurer = boutons.length > 0;
+   114             return;
+   115         }
+   116         me.aMesurer = false;
+   117         if (Math.abs(combo.getWidth() - largeur) > 1) {
+   118             combo.setWidth(largeur);
+   119             if (combo.ownerCt) {
+   120                 combo.ownerCt.updateLayout();
+   121             }
+   122         }
+   123     },
+   124 
+   125     choisir: function (valeur) {
+   126         var me = this, combo = me.combo;
+   127         if (combo.disabled || combo.readOnly || String(combo.getValue()) === valeur) {
+   128             return;
+   129         }
+   130         var rec = combo.getStore().findRecord(combo.valueField, valeur, 0, false, false, true);
+   131         if (!rec) {
+   132             return;
+   133         }
+   134         // second clic sur un bouton arme (par le premier clic ou par le controleur) : c'est la confirmation
+   135         var confirme = me.arme === valeur;
+   136         var texte = !confirme && me.confirmer ? me.confirmer(valeur, String(combo.getValue())) : null;
+   137         if (texte) {
+   138             me.armer(valeur, texte);
+   139             return;
+   140         }
+   141         me.desarmer(true);
+   142         combo.confirmationDonnee = confirme ? valeur : null;
+   143         try {
+   144             combo.setValue(rec.get(combo.valueField));
+   145             combo.fireEvent('select', combo, [rec]);
+   146         } finally {
+   147             combo.confirmationDonnee = null;
+   148         }
+   149     },
+   150 
+   151     /* premier clic d'un choix a consequences : le bouton affiche la question, un second clic confirme */
+   152     armer: function (valeur, texte) {
+   153         var me = this;
+   154         me.arme = valeur;
+   155         me.texteArme = texte;
+   156         clearTimeout(me.minuteur);
+   157         me.minuteur = setTimeout(function () {
+   158             me.desarmer();
+   159         }, 6000);
+   160         me.dessiner();
+   161     },
+   162 
+   163     desarmer: function (sansDessin) {
+   164         var me = this;
+   165         clearTimeout(me.minuteur);
+   166         if (me.arme === null) {
+   167             return;
+   168         }
+   169         me.arme = null;
+   170         if (!sansDessin) {
+   171             me.dessiner();
+   172         }
+   173     }
+   174 });
+src/main/webapp/general/app\view\devis\DoDevis.js:7:        'testextjs.model.caisse.Vente', 'testextjs.view.vente.Segments'
+src/main/webapp/general/app\view\devis\DoDevis.js:139:                    itemId: 'ligneTypeVente',
+src/main/webapp/general/app\view\devis\DoDevis.js:145:                        {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+src/main/webapp/general/app\view\devis\DoDevis.js:156:                            plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'}}],
+src/main/webapp/general/app\view\devis\DoDevis.js:170:                        {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\VenteView.js:7:        'testextjs.view.vente.VenteVNO', 'testextjs.view.vente.Segments'
+src/main/webapp/general/app\view\vente\VenteView.js:346:                    itemId: 'ligneTypeVente',
+src/main/webapp/general/app\view\vente\VenteView.js:352:                        {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+src/main/webapp/general/app\view\vente\VenteView.js:363:                            plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'},
+src/main/webapp/general/app\view\vente\VenteView.js:372:                        {xtype: 'component', cls: 'seg-lib', html: 'Nature', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\VenteView.js:383:                            plugins: [{ptype: 'segments', libelles: {'3': 'Dépôt'}}],
+src/main/webapp/general/app\view\vente\VenteView.js:386:                        {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\VenteView.js:403:                        {xtype: 'component', cls: 'seg-lib', html: 'Conseil', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\Segments.js:17:Ext.define('testextjs.view.vente.Segments', {
+src/main/webapp/general/app\view\vente\Segments.js:19:    alias: 'plugin.segments',
+src/main/webapp/general/app\view\vente\Segments.js:41:        me.zone = Ext.DomHelper.append(combo.bodyEl, {tag: 'div', cls: 'seg-groupe', role: 'radiogroup'}, true);
+src/main/webapp/general/app\view\vente\Segments.js:52:            var bouton = e.getTarget('button.seg-bouton');
+src/main/webapp/general/app\view\vente\Segments.js:86:            html.push('<button type="button" class="seg-bouton' + (actif ? ' seg-actif' : '') + (arme ? ' seg-confirmer' : '')
+src/main/webapp/general/app\view\vente\Segments.js:105:        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
+29268:                        if (Ext.globalEvents.hasListeners.afterlayout) {                            
+29269:                            Ext.globalEvents.fireEvent('afterlayout');
+31347:    afterComponentLayout: function(width, height, oldWidth, oldHeight) {
+33689:    afterComponentLayout: function(){
+34036:    onShow: function() {
+34435:    onAdded: function() {
+37841:            'afterlayout',
+37918:    afterComponentLayout: function() {
+38006:        if (me.hasListeners.afterlayout) {
+38007:            me.fireEvent('afterlayout', me, layout);
+40404:            me.mon(owner, 'afterlayout', me.sizeMask, me, {single: true});
+40417:            me.mun(floatOwner, 'afterlayout', me.sizeMask, me);
+40577:    onShow: function() {
+44822:    onShow: function(m) {
+51978:    afterLayout: function() {
+54708:    onShow: function() {
+56467:    onShow: function() {
+60376:    afterComponentLayout: function(width, height, oldWidth, oldHeight) {
+60696:    onShow: function(){
+85306:    onShow: function() {
+87838:    afterComponentLayout: function() {
+88941:    onShow: function() {
+97425:    onAdded: function() {
+99225:    onShow: function() {
+99809:    onShow: function(){
+102065:    onShow: function() {
+103328:            me.headerCt.on('afterlayout', me.onRestoreHorzScroll, me);
+106710:                afterlayout: Ext.Function.bind(me.syncFieldWidth, me, [column]),
+107479:    onShow: function() {
+108886:    onShow: function() {
+109797:    afterComponentLayout: function(width, height, oldWidth, oldHeight) {
+112641:                afterlayout: me.onStoreUpdate,
+113442:                afterlayout: me.afterLockedViewLayout,
+114327:    afterComponentLayout: function() {
+128095:    afterLayout: function() {
+c04f5e8bc Consignes Codex : ligne Type / Nature
+9bbddddb9 Ecran de vente : la ligne Type / Nature ne se chevauche plus (retour du 19/12) ; les boutons segmentes ne mesurent que des boutons affiches et remesurent a la mise en page suivante du parent ; test d'ecran rouge avant (combo type a 10 px, Nature sur les boutons), 5/5 apres ; tests existants ligne type 12/12 et bascule 23/23
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; Show-Lines "$app/view/vente/VenteView.js" 303 437; Show-Lines "$app/view/devis/DoDevis.js" 104 207; rg -l "doventemanager|#typeVente|#ligneTypeVente" "$app/controller"; rg -n '"'\\.seg-(groupe|bouton|combo|confirmer|point)' src/main/webapp -g '*.css' -M 250; rg --files src/test/e2e | rg 'bascule|ligne-type|segment|devis'" in D:\projet\p3\paquet-1812
+ succeeded in 508ms:
+   303         var typeventeStore = new Ext.data.Store({
+   304             model: 'testextjs.model.caisse.TypeVente',
+   305             pageSize: null,
+   306             autoLoad: false,
+   307             proxy: {
+   308                 type: 'ajax',
+   309                 url: '../api/v1/common/typeventes',
+   310                 reader: {
+   311                     type: 'json',
+   312                     root: 'data',
+   313                     totalProperty: 'total'
+   314                 }
+   315             }
+   316         });
+   317         var storeUser = new Ext.data.Store({
+   318             model: 'testextjs.model.caisse.User',
+   319             pageSize: 100,
+   320             autoLoad: false,
+   321             proxy: {
+   322                 type: 'ajax',
+   323                 url: '../api/v1/common/users',
+   324                 extraParams: {excludeAdmin: true},
+   325                 reader: {
+   326                     type: 'json',
+   327                     root: 'data',
+   328                     totalProperty: 'total'
+   329                 }
+   330             }
+   331         });
+   332         var me = this;
+   333         var data = me.getData();
+   334         if (data.isEdit) {
+   335             var record = data.record;
+   336         } else {
+   337             me.title = 'VENTE AU COMPTANT';
+   338         }
+   339         Ext.applyIf(me, {
+   340 
+   341             items: [
+   342                 {
+   343                     /* Ligne type / nature / vendeur (maquette validee le 30/09) : type et nature en boutons segmentes
+   344                        poses sur les combos d'origine (plugin segments : memes itemId, meme 'select'), vendeur en combo. */
+   345                     xtype: 'container',
+   346                     itemId: 'ligneTypeVente',
+   347                     cls: 'seg-ligne',
+   348                     layout: {type: 'hbox', align: 'middle'},
+   349                     padding: '8 12',
+   350                     margin: '0 0 6 0',
+   351                     items: [
+   352                         {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+   353                         {
+   354                             xtype: 'combobox',
+   355                             itemId: 'typeVente',
+   356                             store: typeventeStore,
+   357                             editable: false,
+   358                             margin: '0 32 0 0',
+   359                             valueField: 'lgTYPEVENTEID',
+   360                             displayField: 'strNAME',
+   361                             typeAhead: false,
+   362                             queryMode: 'remote',
+   363                             plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'},
+   364                                     /* demande du 14/11 : passer au comptant une vente assurance ou carnet se confirme
+   365                                        dans le bouton (le client et ses tiers-payants sont retires) */
+   366                                     confirmer: function (valeur, courant) {
+   367                                         var c = testextjs.app.getController('VenteCtr');
+   368                                         return c && c.confirmationTypeVente ? c.confirmationTypeVente(valeur, courant) : null;
+   369                                     }}],
+   370                             emptyText: 'Choisir un type de vente...'
+   371                         },
+   372                         {xtype: 'component', cls: 'seg-lib', html: 'Nature', margin: '0 10 0 16'},
+   373                         {
+   374                             xtype: 'combobox',
+   375                             itemId: 'nature',
+   376                             store: natureventeStore,
+   377                             editable: false,
+   378                             margin: '0 32 0 0',
+   379                             valueField: 'lgNATUREVENTEID',
+   380                             displayField: 'strLIBELLE',
+   381                             typeAhead: false,
+   382                             queryMode: 'remote',
+   383                             plugins: [{ptype: 'segments', libelles: {'3': 'D�p�t'}}],
+   384                             emptyText: 'Selectionner la nature ...'
+   385                         },
+   386                         {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+   387                         {
+   388                             xtype: 'combobox',
+   389                             itemId: 'user',
+   390                             store: storeUser,
+   391                             pageSize: null,
+   392                             valueField: 'lgUSERID',
+   393                             displayField: 'fullName',
+   394                             typeAhead: false,
+   395                             width: 300,
+   396                             height: 30,
+   397                             minChars: 2,
+   398                             queryMode: 'remote',
+   399                             emptyText: 'Choisir un vendeur...'
+   400                         },
+   401                         /* retours du 13/10 (point 11) : la personne qui a conseille le client, facultatif ; reprise dans les
+   402                            statistiques d'activite par operateur */
+   403                         {xtype: 'component', cls: 'seg-lib', html: 'Conseil', margin: '0 10 0 16'},
+   404                         {
+   405                             xtype: 'combobox',
+   406                             itemId: 'conseil',
+   407                             store: Ext.create('Ext.data.Store', {model: 'testextjs.model.caisse.User', pageSize: 100, autoLoad: false,
+   408                                 proxy: {type: 'ajax', url: '../api/v1/common/users', extraParams: {excludeAdmin: true},
+   409                                     reader: {type: 'json', root: 'data', totalProperty: 'total'}}}),
+   410                             pageSize: null,
+   411                             valueField: 'lgUSERID',
+   412                             displayField: 'fullName',
+   413                             typeAhead: false,
+   414                             flex: 1,
+   415                             minWidth: 135,
+   416                             maxWidth: 220,
+   417                             height: 30,
+   418                             minChars: 2,
+   419                             queryMode: 'remote',
+   420                             emptyText: 'Facultatif',
+   421                             tooltip: 'Personne qui a conseill� le client (facultatif)'
+   422                         }
+   423                     ]
+   424                 },
+   425 
+   426                 {
+   427                     xtype: 'container',
+   428                     layout: 'anchor',
+   429                     itemId: 'contenu'
+   430 
+   431                 }
+   432 
+   433             ]
+   434 
+   435         });
+   436         me.callParent(arguments);
+   437     }
+   104                     type: 'json',
+   105                     root: 'data',
+   106                     totalProperty: 'total'
+   107                 }
+   108             }
+   109         });
+   110 
+   111 
+   112 
+   113 
+   114         var storeUser = new Ext.data.Store({
+   115             model: 'testextjs.model.caisse.User',
+   116             pageSize: 100,
+   117             autoLoad: false,
+   118             proxy: {
+   119                 type: 'ajax',
+   120                 url: '../api/v1/common/users',
+   121                 reader: {
+   122                     type: 'json',
+   123                     root: 'data',
+   124                     totalProperty: 'total'
+   125                 }
+   126             }
+   127         });
+   128         var me = this;
+   129         me.title = 'PROFORMA';
+   130         Ext.applyIf(me, {
+   131 
+   132             items: [
+   133                 {
+   134                     /* Ligne type / vendeur de l'ecran de vente : type en boutons segmentes poses sur le combo d'origine
+   135                        (plugin segments : meme itemId, meme 'select'). La nature n'est plus proposee (decision du 19/11) :
+   136                        son combo reste, cache, et garde la valeur que DevisCtr y pose (PRESCRIPTION par defaut), qui
+   137                        part toujours avec chaque article (natureVenteId). */
+   138                     xtype: 'container',
+   139                     itemId: 'ligneTypeVente',
+   140                     cls: 'seg-ligne',
+   141                     layout: {type: 'hbox', align: 'middle'},
+   142                     padding: '8 12',
+   143                     margin: '0 0 6 0',
+   144                     items: [
+   145                         {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+   146                         {
+   147                             xtype: 'combobox',
+   148                             itemId: 'typeVente',
+   149                             store: typeventeStore,
+   150                             editable: false,
+   151                             margin: '0 32 0 0',
+   152                             valueField: 'lgTYPEVENTEID',
+   153                             displayField: 'strNAME',
+   154                             typeAhead: false,
+   155                             queryMode: 'remote',
+   156                             plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'}}],
+   157                             emptyText: 'Choisir un type de vente...'
+   158                         },
+   159                         {
+   160                             xtype: 'combobox',
+   161                             itemId: 'nature',
+   162                             hidden: true,
+   163                             store: natureventeStore,
+   164                             editable: false,
+   165                             valueField: 'lgNATUREVENTEID',
+   166                             displayField: 'strLIBELLE',
+   167                             typeAhead: false,
+   168                             queryMode: 'remote'
+   169                         },
+   170                         {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+   171                         {
+   172                             xtype: 'combobox',
+   173                             itemId: 'user',
+   174                             store: storeUser,
+   175                             forceSelection: true,
+   176                             pageSize: null,
+   177                             valueField: 'lgUSERID',
+   178                             displayField: 'fullName',
+   179                             typeAhead: false,
+   180                             width: 300,
+   181                             height: 30,
+   182                             minChars: 2,
+   183                             queryMode: 'remote',
+   184                             emptyText: 'Choisir un vendeur...'
+   185                         }
+   186                     ]
+   187                 },
+   188 
+   189                 {
+   190                     xtype: 'container',
+   191                     layout: 'anchor',
+   192                     itemId: 'contenu',
+   193                     items: [
+   194                         {
+   195                             xtype: 'panel',
+   196                             border: 0,
+   197                             cls: 'custompanel vp-vente',
+   198                             layout: {
+   199                                 type: 'vbox',
+   200                                 align: 'stretch'
+   201                             },
+   202                             dockedItems: [
+   203                                 {
+   204                                     xtype: 'toolbar',
+   205                                     dock: 'bottom',
+   206                                     ui: 'footer',
+   207                                     cls: 'vp-actions vp-actions-ligne',
+src/main/webapp/general/app/controller\App.js
+src/main/webapp/general/app/controller\AvoirCtr.js
+src/main/webapp/general/app/controller\DepotListCtr.js
+src/main/webapp/general/app/controller\DevisCtr.js
+src/main/webapp/general/app/controller\DepotCtr.js
+src/main/webapp/general/app/controller\DevisListCtr.js
+src/main/webapp/general/app/controller\LaborexWorkFlow.js
+src/main/webapp/general/app/controller\ListeAvoirCtr.js
+src/main/webapp/general/app/controller\PendingCtr.js
+src/main/webapp/general/app/controller\PreVentesCtr.js
+src/main/webapp/general/app/controller\ProduitDesactivesCtr.js
+src/main/webapp/general/app/controller\VenteEnDepotCtr.js
+src/main/webapp/general/app/controller\TvaCtr.js
+src/main/webapp/general/app/controller\VenteCtr.js
+src/main/webapp/general/app/controller\SuiviPerimesCtr.js
+src/main/webapp/general/app/controller\StatVenteDepotCtr.js
+src/main/webapp/general/app/controller\VenteFinisCtr.js
+src/main/webapp\general\resources\css\vente-theme.css:2538:.seg-combo .x-form-trigger-wrap { display: none !important; }
+src/main/webapp\general\resources\css\vente-theme.css:2539:.seg-groupe { display: inline-flex; background: #eef2f7; border-radius: 8px; padding: 3px; gap: 2px; white-space: nowrap; }
+src/main/webapp\general\resources\css\vente-theme.css:2540:.seg-bouton { border: 0; background: transparent; border-radius: 6px; padding: 6px 16px; font: bold 13px/18px inherit; font-family: inherit;
+src/main/webapp\general\resources\css\vente-theme.css:2542:.seg-bouton:hover:not([disabled]):not(.seg-actif) { color: #1e3a5f; background: #dde5ee; }
+src/main/webapp\general\resources\css\vente-theme.css:2543:.seg-bouton.seg-actif:hover { color: #fff; background: #26497a; }
+src/main/webapp\general\resources\css\vente-theme.css:2544:.seg-bouton:focus-visible { outline: 2px solid #2E75B6; outline-offset: 1px; }
+src/main/webapp\general\resources\css\vente-theme.css:2545:.seg-bouton.seg-actif { background: #1e3a5f; color: #fff; box-shadow: 0 1px 3px rgba(30, 58, 95, .35); }
+src/main/webapp\general\resources\css\vente-theme.css:2547:.seg-bouton.seg-confirmer, .seg-bouton.seg-confirmer:hover:not([disabled]) { background: #b45309; color: #fff; font-weight: bold; }
+src/main/webapp\general\resources\css\vente-theme.css:2550:.seg-point { display: inline-block; position: relative; width: 8px; height: 8px; border-radius: 50%; background: #2ee6a8; margin-right: 7px;
+src/main/webapp\general\resources\css\vente-theme.css:2552:.seg-point::after { content: ''; position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; opacity: 0;
+src/main/webapp\general\resources\css\vente-theme.css:2556:@media (prefers-reduced-motion: reduce) { .seg-point, .seg-point::after { animation: none; } }
+src/main/webapp\general\resources\css\vente-theme.css:2557:.seg-bouton[disabled] { cursor: default; opacity: .6; }
+src/main/webapp\general\resources\css\vente-theme.css:2558:.seg-bouton.seg-actif[disabled] { opacity: 1; }
+src/main/webapp\general\resources\css\vente-theme.css:2789:.mv-panneau .x-btn-default-small:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton),
+src/main/webapp\general\resources\css\vente-theme.css:2792:.mv-panneau .x-btn-default-small:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) .x-btn-inner,
+src/main/webapp\general\resources\css\vente-theme.css:2799:.mv-panneau .x-btn-default-small.btn-valider-vert:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #2e7d32 !important; border-color: #1b5e20 !important; }
+src/main/webapp\general\resources\css\vente-theme.css:2800:.mv-panneau .x-btn-default-small.btn-valider-vert:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) .x-btn-inner { color: #ffffff !important; }
+src/main/webapp\general\resources\css\vente-theme.css:2801:.mv-panneau .x-btn-default-small.btn-valider-vert.x-btn-over:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #388e3c !important; }
+src/main/webapp\general\resources\css\vente-theme.css:2802:.mv-panneau .x-btn-default-small.btn-valider-vert.x-item-disabled:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #9dbf9f !important; border-color: #9dbf9f !important; }
+src/test/e2e\vente\test-bascule-assurance-comptant-1411.js
+src/test/e2e\vente\test-ligne-type-largeur-1912.js
+src/test/e2e\retours\test-basculement-coches.js
+src/test/e2e\retours\test-gs1-bascule.js
+src/test/e2e\retours\test-vente-ligne-type.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; rg -n "typeVente|TypeVente|[Nn]ature'"\\b|ligneTypeVente|\\.exclure|\\.armer\\(|\\.desarmer\\(|confirmationDonnee|\\.hide\\(|\\.setVisible\\(|\\.setHidden\\(|\\.setDisplayed\\(|\\.updateLayout\\(\" \""'$app/controller/VenteCtr.js" -M 220; rg -n "typeVente|TypeVente|#nature|'"\\.hide\\(|\\.setVisible\\(|\\.updateLayout\\(\" \""'$app/controller/DevisCtr.js" -M 220; rg -n '"'onRedirectTo|removeAll\\(|doventemanager|dodevis|setActiveItem\\(' \""'$app/controller/App.js"; rg -n '"'doventemanager|isEdit *: *true' \""'$app/controller/PendingCtr.js"; rg -n '"'getTypeVente\\(\\)\\.(hide|show|setVisible)|ligneTypeVente|seg-ligne' src/main/webapp/general -g '"'!ext/**'"' -M 200 | Select-Object -First 40" in D:\projet\p3\paquet-1812
+ succeeded in 2653ms:
+183:        'testextjs.model.caisse.Nature',
+187:        'testextjs.model.caisse.TypeVente',
+491:            selector: 'doventemanager #nature'
+494:            ref: 'typeVenteCombo',
+495:            selector: 'doventemanager #typeVente'
+927:                    'doventemanager #typeVente': {
+928:                        select: this.onTypeVenteSelect,
+1153:            assureContainer.hide();
+1157:        montantTp.hide();
+1159:        sansBon.hide();
+1179:            grid.updateLayout();
+1283:                grid.updateLayout();
+1302:            if (me.getSafeComboValue('getTypeVenteCombo', '1') === '1') {
+1334:        me.getBtnClientComptant() && me.getBtnClientComptant().hide();
+1352:                ayantDroyCmp.hide();
+1362:    confirmationTypeVente: function (valeur, courant) {
+1386:    modifierTypeVente: function (newValue, venteId, field) {
+1388:        const viderAssurance = field.confirmationDonnee === newValue;
+1394:            params: Ext.JSON.encode({typeVenteId: newValue, viderAssurance: viderAssurance}),
+1396:                progress.hide();
+1398:                const dataRetour = result.typeVenteId;
+1421:                        segments.armer(newValue, 'Retirer le client et passer au comptant ?');
+1436:                progress.hide();
+1445:    onTypeVenteSelect: function (field) {
+1446:        return this.enUneMiseEnPage(this.onTypeVenteSelectCore, arguments);
+1448:    onTypeVenteSelectCore: function (field) {
+1452:            me.modifierTypeVente(value, me.getCurrent().lgPREENREGISTREMENTID, field);
+1480:        me.getLambdaClientGrid().setVisible(false);
+1481:        me.getClientLambdaform().setVisible(true);
+1603:        let  typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+1604:        if (typeVente !== '1') {
+1782:                typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+1783:        if (typeVente === '1') {
+1802:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+1803:        if (typeVente === '1') {
+1912:        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+1913:        const typeVente = typeVenteCmp ? typeVenteCmp.getValue() : null;
+1915:        if (!code || !typeVente) {
+1922:            params: {code: code, typeVenteId: typeVente},
+1951:        const typeVente = me.getTypeVenteCombo().getValue();
+1954:        }}, 1, typeVente) || {};
+1961:        if (typeVente === '1') {
+1984:                attente.hide();
+2004:                attente.hide();
+2042:        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+2043:        if (!typeVenteCmp) {
+2047:        const typeVente = typeVenteCmp.getValue();
+2049:        const isVno = (typeVente === '1');
+2086:                me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2088:                me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2117:                                            me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2119:                                            me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2173:                            me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2175:                            me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, qtyField, produitCmp);
+2339:        // "me.getTypeVenteCombo() is undefined" qui bloquait la saisie produit)
+2340:        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+2341:        if (!typeVenteCmp) {
+2346:        const typeVente = typeVenteCmp.getValue();
+2347:        if (typeVente !== '1') {
+2638:                const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+2639:                if (!typeVenteCmp) {
+2643:                const typeVente = typeVenteCmp.getValue();
+2645:                const isVno = (typeVente === '1') ? true : false;
+2670:                            me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2672:                            me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2699:                                                            me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2701:                                                            me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2763:                                            me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2765:                                            me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+3173:            bandeau.hide();
+3236:            bandeau.hide();
+3479:                progress.hide();
+3542:                progress.hide();
+3594:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+3595:        if (typeVente !== '1' || !vente) {
+3642:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+3643:        if ((typeVente !== '2' && typeVente !== '3') || !vente) {
+3687:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+3688:        if (typeVente === '1') {
+3690:        } else if (typeVente === '2' || typeVente === '3') {
+3707:                    progress.hide();
+3725:                    progress.hide();
+3758:                if (me.getTypeVenteCombo().getValue() === '1') {
+3771:            const typeVenteCmpC = me.getTypeVenteCombo && me.getTypeVenteCombo();
+3774:            if (!typeVenteCmpC || !natureCmpC || !userCmpC) {
+3779:            let typeVenteCombo = typeVenteCmpC.getValue(),
+3872:                "typeVenteId": typeVenteCombo,
+3923:                    me.closeVenteVno(param, montantRemis, typeVenteCombo);
+3927:                me.closeVenteVno(param, montantRemis, typeVenteCombo);
+3932:    closeVenteVno: function (param, montantRemis, typeVenteCombo) {
+3947:                me.onPrintTicket(param, typeVenteCombo);
+3963:                        me.onPrintTicket(param, typeVenteCombo);
+3988:                progress.hide();
+4030:                progress.hide();
+4033:                            me.closeVenteVno(param, montantRemis, typeVenteCombo);
+4041:        me.getCbContainer().hide();
+4052:        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+4053:        if (typeVenteCmp && (typeVenteCmp.getValue() === '1' || typeVenteCmp.getValue() === '2')) {
+4112:            me.getCbContainer().hide();
+4125:                me.getInfosClientStandard().hide();
+4155:            attente.hide();
+4163:                progress.hide();
+4188:                progress.hide();
+4261:        const typeVenteCourant = me.getSafeComboValue('getTypeVenteCombo', '1');
+4268:            if (typeVenteCourant === '1') {
+4272:            if (typeVenteCourant === '2' || typeVenteCourant === '3') {
+4291:            me.getCbContainer().hide();
+4308:                me.getCbContainer().hide();
+4670:            zone.hide();
+4682:                    zone.hide();
+4724:        if (me.getTypeVenteCombo().getValue() !== '1') {
+4767:        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+4769:                && (typeVente === '1' || typeVente === '2') && monnaie > 0;
+4773:            volet.hide();
+4790:        me.tmCmp('tmOuvrir').hide();
+4824:            m.setVisible(!!texte);
+4851:        panneau.hide();
+4907:        me.tmCmp('tmApprobation').setVisible(visible);
+4911:                c.setVisible(!visible);
+4922:                c.setVisible(!ouvert);
+4927:            dernier.hide();
+4941:            c.hide();
+4958:                    progress.hide();
+4971:                    progress.hide();
+4984:        me.getClientLambdaform().setVisible(false);
+5292:        me.getCbContainer().hide();
+5388:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+5396:        const especes = typeVente === '1' && typeRegle === '1' && !me.extraModeReglementId;
+5398:        btn.setVisible(especes && (!me.client || parBouton));
+5401:            retirer.setVisible(especes && parBouton);
+5454:            zone.hide();
+5466:                    zone.hide();
+5540:        const combo = Ext.ComponentQuery.query('doventemanager #typeVente')[0];
+5544:            b.setVisible(avecClient && !credit);
+5547:            carte.setVisible(avecClient && credit);
+5606:                progress.hide();
+5640:                progress.hide();
+5666:                        progress.hide();
+5679:                    progress.hide();
+5832:                                                progress.hide();
+5853:                                                progress.hide();
+5925:                    progress.hide();
+5970:                    progress.hide();
+6156:        // --- Type vente / Nature vente ---
+6157:        const _typeVenteId = (lgTYPEVENTEID ? lgTYPEVENTEID : '1');
+6160:        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+6161:        if (typeVenteCmp && !typeVenteCmp.destroyed) {
+6162:            typeVenteCmp.getStore().load({
+6165:                    const cmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+6169:                    cmp.setValue(_typeVenteId);
+6308:        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+6309:        const credit = !!me.client && (typeVente === '2' || typeVente === '3');
+6336:        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+6337:        const credit = !!me.client && (typeVente === '2' || typeVente === '3');
+6602:            me.getVnobtnCloture().hide();
+6644:    appliquerLibellesTiersPayant: function (typeVente) {
+6646:        const carnet = (typeVente === '3');
+6663:    resetTitle: function (typeVente) {
+6665:        if (typeVente) {
+6666:            if (typeVente === '1') {
+6668:            } else if (typeVente === '2') {
+6670:            } else if (typeVente === '3') {
+6677:        me.appliquerLibellesTiersPayant(typeVente);
+6752:                me.getVnobtnCloture().hide();
+6760:                me.getVnobtnCloture().hide();
+6792:        typeRegle.hide();
+6793:        encaissement.hide();
+6848:                progress.hide();
+6852:                progress.hide();
+6865:    onPrintTicket: function (params, typeVenteCombo) {
+6867:        let url = (typeVenteCombo === '1' ? '../api/v1/vente/ticket/vno' : '../api/v1/vente/ticket/vo');
+6933:            me.tmCmp('ticketMonnaieVolet').hide();
+7011:        me.getInfosClientStandard().hide();
+7019:        me.getCbContainer().hide();
+7070:    finaliserVenteCaisseOuverte: function (typeVenteCombo, typeRegle) {
+7072:        if (typeVenteCombo === '1') {
+7158:        let typeVenteId = me.getTypeVenteCombo().getValue();
+7160:        if (typeVenteId === '2') {
+7162:        } else if (typeVenteId === '3') {
+7176:        const typeVenteId = me.getTypeVenteCombo().getValue();
+7177:        if (typeVenteId === "1") {
+7183:        if (typeVenteId === '2') {
+7185:        } else if (typeVenteId === '3') {
+7195:                        progress.hide();
+7344:        const typeVenteId = me.getTypeVenteCombo().getValue();
+7354:            if (typeVenteId === '2') {
+7471:        let      typeVenteCombo = me.getTypeVenteCombo().getValue();
+7485:            me.ouvrirModificationClient(typeVenteCombo, client);
+7502:                me.ouvrirModificationClient(typeVenteCombo, client);
+7505:                me.ouvrirModificationClient(typeVenteCombo, client);
+7510:    ouvrirModificationClient: function (typeVenteCombo, client) {
+7514:        if (typeVenteCombo === '2') {
+7522:        } else if (typeVenteCombo === '3') {
+7532:                typeVenteCombo = me.getTypeVenteCombo().getValue();
+7536:        if (typeVenteCombo === '2') {
+7540:        } else if (typeVenteCombo === '3') {
+7654:                        progress.hide();
+7686:                        progress.hide();
+7757:                params: Ext.JSON.encode({"typeVenteId": tpId,
+7825:                        progress.hide();
+7858:                        progress.hide();
+8185:                                                    progress.hide();
+8208:                                                    progress.hide();
+8361:    buildtierspayantContainer: function (typeVente) {
+8375:            var cmp = me.buildCmp(item, typeVente);
+8382:                typeVente = me.getTypeVenteCombo().getValue();
+8383:        if (typeVente === '2') {
+8724:    buildCmp: function (record, typeVenteForce) {
+8726:        // typeVenteForce : fourni par le rechargement d'une vente existante, ou la combo type de
+8728:        let me = this, typeVente = typeVenteForce || me.getTypeVenteCombo().getValue();
+8729:        const carnet = (typeVente === '3');
+8914:                    attente.hide();
+8923:                    attente.hide();
+8946:                progress.hide();
+8966:                progress.hide();
+9196:            attente.hide();
+9303:                attente.hide();
+9539:                typeVenteCombo = me.getTypeVenteCombo().getValue();
+9553:                            if (typeVenteCombo === '1') {
+9564:                    me.finaliserVenteCaisseOuverte(typeVenteCombo, typeRegle);
+9571:                            me.finaliserVenteCaisseOuverte(typeVenteCombo, typeRegle);
+9615:            let typeVenteCombo = me.getTypeVenteCombo().getValue(),
+9677:                "typeVenteId": typeVenteCombo,
+9723:                if (!me.questionTicket(typeVenteCombo)) {
+9724:                    me.onPrintTicket(param, typeVenteCombo);
+9740:                            me.onPrintTicket(param, typeVenteCombo);
+9764:                    progress.hide();
+9809:                    progress.hide();
+9982:                            progress.hide();
+10041:                            progress.hide();
+10052:    buildSaleParams: function (record, qte, typeVente) {
+10067:                    nature = me.getNatureCombo().getValue()
+10070:            if (typeVente === '1') {
+10072:                    "typeVenteId": typeVente,
+10073:                    "natureVenteId": nature,
+10093:                    "typeVenteId": typeVente,
+10094:                    "natureVenteId": nature,
+10166:                progress.hide();
+10226:                progress.hide();
+10247:                    progress.hide();
+10263:                    progress.hide();
+10274:            let data = {"typeVenteId": compteClientId, "qte": taux};
+10281:                    progress.hide();
+10292:                    progress.hide();
+10351:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+10353:            if (typeVente === '1') {
+10363:        me.getMedecinform().setVisible(false);
+10476:        me.getMedecinGrid().setVisible(false);
+10477:        me.getMedecinform().setVisible(true);
+10500:                progress.hide();
+10535:                progress.hide();
+10559:                    progress.hide();
+10596:                    progress.hide();
+10618:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+10619:        if ((typeVente === '2' || typeVente === '3') && !me.getClient()) {
+10700:                progress.hide();
+10710:                progress.hide();
+10765:                progress.hide();
+10776:                progress.hide();
+10998:        const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+11001:        if (typeVente === '2' && grid && grid.getStore().getCount() > 0) {
+11030:        if (!me.prixRefCaisse || !vue || me.getSafeComboValue('getTypeVenteCombo', '1') !== '2') {
+11357:        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+11358:        if (!tps.length || typeVente !== '2') {
+11360:            cible.hide();
+11521:    rafraichirColonneComptant: function (typeVente) {
+11530:        const type = typeVente || me.getSafeComboValue('getTypeVenteCombo', '1');
+11542:        const visible = !!me.ligneComptantVo && me.getSafeComboValue('getTypeVenteCombo', '1') === '2';
+11545:        comptant.setVisible(visible);
+11546:        partClient.setVisible(visible);
+11555:            comptant.hide();
+11559:            partClient.hide();
+11577:        if (!me.ligneComptantVo || !me.getCurrent() || me.getSafeComboValue('getTypeVenteCombo', '1') !== '2') {
+11783:    questionTicket: function (typeVenteId) {
+11784:        return !!this.getTicketCaisse() || String(typeVenteId) === '3';
+12033:        montantExtra.hide();
+12037:        me.getBtnExtraMode()?.hide();
+12078:                montantExtra.hide();
+12216:                && (me.getTypeVenteCombo().getValue() === '1' || me.getTypeVenteCombo().getValue() === '2')) {
+13102:                            preventeData.typeVente?.libelle ||
+13356:                preventeData.typeVente?.libelle ||
+13446:                (preventeData.typeVente && preventeData.typeVente.libelle &&
+13447:                        preventeData.typeVente.libelle.includes('ASSURANCE'));
+13530:        detailContainer.down('#typeField').setValue(preventeData.strTYPEVENTE || preventeData.typeVente?.libelle || 'N/A');
+13666:        const typeVenteId = preventeData.lgTYPEVENTEID;
+13667:        const typeVenteStr = preventeData.strTYPEVENTE;
+13668:        const isCarnet = typeVenteId === '3' || typeVenteStr === 'CARNET';
+13669:        const isVO = typeVenteId === '2' || typeVenteStr === 'VO';
+13670:        const isVNO = typeVenteId === '1' || typeVenteStr === 'VNO';
+13672:        console.log('Détection type:', {typeVenteId, typeVenteStr, isCarnet, isVO, isVNO});
+164:            selector: 'doDevis #nature'
+166:        {ref: 'typeVenteCombo',
+167:            selector: 'doDevis #typeVente'
+329:                    'doDevis #typeVente': {
+330:                        select: this.onTypeVenteSelect
+365:                progress.hide();
+375:                progress.hide();
+388:        var me = this, vente = me.getCurrent(), remiseCombo = me.getVnoremise(), typeVente = me.getTypeVenteCombo();
+391:        if (!vente || !remiseId || (typeVente && typeVente.getValue() && typeVente.getValue() !== '1')) {
+449:            assureContainer.hide();
+458:    onTypeVenteSelect: function (field) {
+478:        me.getLambdaClientGrid().setVisible(false);
+479:        me.getClientLambdaform().setVisible(true);
+614:                var record = produitCmp.findRecord("lgFAMILLEID", produitCmp.getValue()), typeVente = me.getTypeVenteCombo().getValue();
+642:                            me.addVenteDevis(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+654:                                        me.addVenteDevis(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+703:                progress.hide();
+736:                progress.hide();
+824:                progress.hide();
+847:                progress.hide();
+867:                    progress.hide();
+887:                    progress.hide();
+901:        me.getClientLambdaform().setVisible(false);
+1052:                progress.hide();
+1059:                progress.hide();
+1074:                    progress.hide();
+1096:                    progress.hide();
+1130:                progress.hide();
+1142:                progress.hide();
+1266:        var _typeVenteId = (lgTYPEVENTEID ? lgTYPEVENTEID : '1');
+1268:        me.getTypeVenteCombo().getStore().load(function (records, operation, success) {
+1269:            me.getTypeVenteCombo().setValue(_typeVenteId);
+1427:            var me = this, typeVenteId = me.getTypeVenteCombo().getValue();
+1432:                if (typeVenteId === '1') {
+1444:            var me = this, grid = me.getGridClientAss(), typeVenteId = me.getTypeVenteCombo().getValue(), typeClientId = '6';
+1446:            if (typeVenteId === '3') {
+1464:        var typeVenteId = me.getTypeVenteCombo().getValue();
+1465:        if (typeVenteId === "1") {
+1471:        if (typeVenteId === '2') {
+1473:        } else if (typeVenteId === '3') {
+1484:                progress.hide();
+1583:                typeVenteCombo = me.getTypeVenteCombo().getValue();
+1584:        if (typeVenteCombo === '3') {
+1632:                        progress.hide();
+1655:                        progress.hide();
+1749:    buildSaleParams: function (record, qte, typeVente) {
+1770:        if (typeVente === '1') {
+1783:                "typeVenteId": typeVente,
+334:        contentPanel.removeAll(true);
+432:        contentPanel.removeAll(true);
+523:        contentPanel.removeAll(true);
+600:        contentPanel.removeAll(true);
+698:            contentPanel.removeAll(true);
+885:        // L'ecran de vente (doventemanager) se colle en haut a gauche du
+889:        if (item && item.isXType && (item.isXType('doventemanager') || item.isXType('doventeendepot'))) {
+1014:     * @param data           donnees transmises a la vue, comme pour onRedirectTo
+1072:    onRedirectTo: function (ComponentXtype, data) {
+1073:        if (this.venteRetient(ComponentXtype, this.onRedirectTo, arguments)) {
+1093:        contentPanel.removeAll(true);
+127:        var xtype = "doventemanager";
+234:                        testextjs.app.getController('App').onRedirectTo("doventemanager", repris);
+252:                testextjs.app.getController('App').onRedirectTo("doventemanager", data);
+257:                testextjs.app.getController('App').onRedirectTo("doventemanager", data);
+src/main/webapp/general\app\view\vente\VenteView.js:346:                    itemId: 'ligneTypeVente',
+src/main/webapp/general\app\view\vente\VenteView.js:347:                    cls: 'seg-ligne',
+src/main/webapp/general\app\view\devis\DoDevis.js:139:                    itemId: 'ligneTypeVente',
+src/main/webapp/general\app\view\devis\DoDevis.js:140:                    cls: 'seg-ligne',
+src/main/webapp/general\resources\css\vente-theme.css:2536:.seg-ligne { background: #fff; border: 1px solid #e0e7ef; border-radius: 8px; }
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; Show-Lines "$app/controller/App.js" 835 949; Show-Lines "$app/controller/App.js" 1072 1134; Show-Lines "$app/controller/VenteCtr.js" 6143 6204; Show-Lines "$app/controller/PendingCtr.js" 210 260; Show-Lines "$app/view/vente/VenteView.js" 1 45; Show-Lines "$app/view/devis/DoDevis.js" 1 42; rg -n "afterLayout'"\\(|afterLayout :|afterLayout:|notifyOwner:|afterlayout|isLayoutRoot:|isItemLayoutRoot:|isItemShrinkWrap:|invalidate: function|isValidParent:|isVisible: function\\(deep\\)|writeablechange\" "'$ext | Select-Object -First 95; rg -n '"'exclure|pastille|readOnly|[Dd][ée]sarm|[Cc]onfirm|seg-' src/test/e2e/retours/test-vente-ligne-type.js src/test/e2e/vente/test-bascule-assurance-comptant-1411.js" in D:\projet\p3\paquet-1812
+ succeeded in 464ms:
+   835         for (i = 0; i < n; ++i) {
+   836             line = lines[i];
+   837             pos = line.indexOf(text);
+   838             if (pos >= 0) {
+   839                 lines[i] = line.split(text).join(String(value));
+   840             }
+   841         }
+   842     },
+   843     updateCodePreview: function (text) {
+   844         this.getCodePreview().update(
+   845                 '<pre id="code-preview-container" class="prettyprint">' + text + '</pre>'
+   846                 );
+   847         prettyPrint();
+   848     },
+   849     updateCodePreviewAsync: function (clsProto, xtype) {
+   850     // D�sactiv� en production : �vite de recharger inutilement le fichier JS de la vue.
+   851     // Ce chargement bloquait les appels API comme /produit-search/fiche.
+   852     try {
+   853         this.updateCodePreview('');
+   854     } catch (e) {
+   855         // Aucun traitement n�cessaire si le panneau codePreview n'existe pas.
+   856     }
+   857 },
+   858     updateDescription: function (clsProto) {
+   859         let description = clsProto.exampleDescription,
+   860                 descriptionPanel = this.getDescriptionPanel();
+   861 
+   862         if (Ext.isArray(description)) {
+   863             clsProto.exampleDescription = description = description.join('');
+   864         }
+   865         if (description != null && description != undefined) {
+   866             descriptionPanel.update(description);
+   867         }
+   868 
+   869     },
+   870     centerContent: function () {
+   871         var contentPanel = this.getContentPanel(),
+   872                 body = contentPanel.body,
+   873                 item = contentPanel.items.getAt(0),
+   874                 align = 'c-c',
+   875                 overflowX,
+   876                 overflowY,
+   877                 offsets;
+   878 
+   879         // Le metro (mainmenumanager) occupe tout le content panel et gere
+   880         // lui-meme sa taille et sa position : ne pas le recentrer.
+   881         if (item && item.isXType && item.isXType('mainmenumanager')) {
+   882             return;
+   883         }
+   884 
+   885         // L'ecran de vente (doventemanager) se colle en haut a gauche du
+   886         // corps, sans centrage ni decalage : son bandeau VENTE AU COMPTANT
+   887         // touche directement la barre de titre "Ventes" du panneau central.
+   888         // doventeendepot est la duplication � vente en depot � du meme ecran : meme traitement.
+   889         if (item && item.isXType && (item.isXType('doventemanager') || item.isXType('doventeendepot'))) {
+   890             return;
+   891         }
+   892 
+   893         // Ecrans colles a l'entete (PrestigeAffichage.collerAuConteneur, cf.
+   894         // resources/js/correctifs-affichage.js). alignTo() positionne l'ecran en ABSOLU et le
+   895         // CENTRE dans le corps du panneau : sur un ecran plein page, la moitie de la place
+   896         // perdue passait au-dessus, d'ou la grande bande de fond entre la barre de titre du
+   897         // panneau central et l'entete de l'ecran. Ces ecrans-la se placent eux-memes en haut
+   898         // a gauche et prennent toute la place : les centrer les decalerait a nouveau.
+   899         if (item && item.collerEnHaut) {
+   900             return;
+   901         }
+   902 
+   903         if (item) {
+   904             overflowX = (body.getWidth() < (item.getWidth() + 40));
+   905             overflowY = (body.getHeight() < (item.getHeight() + 40));
+   906 
+   907             if (overflowX && overflowY) {
+   908                 align = 'tl-tl';
+   909                 offsets = [20, 20];
+   910             } else if (overflowX) {
+   911                 align = 'l-l';
+   912                 offsets = [20, 0];
+   913             } else if (overflowY) {
+   914                 align = 't-t';
+   915                 offsets = [0, 20];
+   916             }
+   917 
+   918             item.alignTo(contentPanel.body, align, offsets);
+   919         }
+   920     },
+   921     onGeneratePdfFile: function (url_generate) {
+   922         window.open(url_generate);
+   923     },
+   924     onLunchPrinter: function (url_printer) {
+   925         this.ShowWaitingProcess();
+   926         Ext.Ajax.request({
+   927             url: url_printer,
+   928             success: function (response)
+   929             {
+   930                 var object = Ext.JSON.decode(response.responseText, false);
+   931 //                this.StopWaitingProcess();
+   932                 boxWaitingProcess.hide();
+   933                 if (object.success === "0") {
+   934                     Ext.MessageBox.alert('Error Message', object.errors);
+   935                     return;
+   936                 }
+   937 
+   938             },
+   939             failure: function (response)
+   940             {
+   941 
+   942                 var object = Ext.JSON.decode(response.responseText, false);
+   943                 console.log("Bug " + response.responseText);
+   944                 Ext.MessageBox.alert('Error Message', response.responseText);
+   945 
+   946             }
+   947         });
+   948 
+   949     },
+  1072     onRedirectTo: function (ComponentXtype, data) {
+  1073         if (this.venteRetient(ComponentXtype, this.onRedirectTo, arguments)) {
+  1074             return;
+  1075         }
+  1076         var demande = ComponentXtype;
+  1077         ComponentXtype = this.ecranReel(ComponentXtype);
+  1078         // Experience utilisateur (RUM) : debut de l'ouverture de l'ecran.
+  1079         if (window.PrestigeRum) {
+  1080             window.PrestigeRum.debutEcran(ComponentXtype);
+  1081         }
+  1082 
+  1083 
+  1084         var
+  1085                 xtype = ComponentXtype,
+  1086                 alias = 'widget.' + xtype,
+  1087                 contentPanel = this.getContentPanel(),
+  1088                 themeName = Ext.themeName,
+  1089                 cmp;
+  1090 
+  1091 
+  1092 
+  1093         contentPanel.removeAll(true);
+  1094 
+  1095         var className = Ext.ClassManager.getNameByAlias(alias);
+  1096 
+  1097         var ViewClass = Ext.ClassManager.get(className);
+  1098 
+  1099         if (!ViewClass) {
+  1100             /* classe non chargee (cache navigateur, fichier manquant...) :
+  1101              * message clair plutot qu'une erreur JS silencieuse */
+  1102             Ext.MessageBox.show({
+  1103                 title: 'Erreur',
+  1104                 width: 420,
+  1105                 msg: "Impossible d'ouvrir ce menu (vue '" + xtype
+  1106                         + "' introuvable).<br/>Videz le cache du navigateur (Ctrl+F5) puis r�essayez. "
+  1107                         + "Si le probl�me persiste, signalez le nom de ce menu.",
+  1108                 buttons: Ext.MessageBox.OK,
+  1109                 icon: Ext.MessageBox.ERROR
+  1110             });
+  1111             return;
+  1112         }
+  1113 
+  1114         // alert("139");
+  1115         var clsProto = ViewClass.prototype;
+  1116         // alert("141");
+  1117         if (clsProto.themes) {
+  1118             clsProto.themeInfo = clsProto.themes[themeName];
+  1119             if (themeName === 'gray' || themeName === 'access') {
+  1120                 clsProto.themeInfo = Ext.applyIf(clsProto.themeInfo || {}, clsProto.themes.classic);
+  1121             }
+  1122         }
+  1123 
+  1124         cmp = new ViewClass(
+  1125                 {
+  1126 
+  1127                     data: data
+  1128 
+  1129                 });
+  1130         // Ecrans "colles" : meme regle que onLoadNewComponent - ce chemin (menu Metro)
+  1131         // ouvrait les ecrans sans leur appliquer la presentation collee.
+  1132         if (window.PrestigeAffichage) {
+  1133             window.PrestigeAffichage.appliquerSiConcerne(cmp);
+  1134             // Meme point d'accroche pour le selecteur de periodes d'analyse : la liste des
+  6143                     me._appliedTypeReglement = _typeReglementId;
+  6144                     // setValue ne d�clenche pas l'�v�nement select : on
+  6145                     // r�applique l'�tat d'�cran du mode restaur� (montant
+  6146                     // forc�/verrouill�, bloc ch�que/CB, bouton mobile...)
+  6147                     if (_typeReglementId !== '1' && me.getCurrent()) {
+  6148                         me.typeReglementSelectEvent(cmp);
+  6149                     }
+  6150                     // visibilite du bouton � associer un client � alignee sur le mode restaur�
+  6151                     me.refreshBtnClientComptant();
+  6152                 }
+  6153             });
+  6154         }
+  6155 
+  6156         // --- Type vente / Nature vente ---
+  6157         const _typeVenteId = (lgTYPEVENTEID ? lgTYPEVENTEID : '1');
+  6158         const _natureVenteId = (lgNATUREVENTEID ? lgNATUREVENTEID : '1');
+  6159 
+  6160         const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+  6161         if (typeVenteCmp && !typeVenteCmp.destroyed) {
+  6162             typeVenteCmp.getStore().load({
+  6163                 scope: me,
+  6164                 callback: function () {
+  6165                     const cmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+  6166                     if (!cmp || cmp.destroyed) {
+  6167                         return;
+  6168                     }
+  6169                     cmp.setValue(_typeVenteId);
+  6170                 }
+  6171             });
+  6172         }
+  6173 
+  6174         const natureCmp = me.getNatureCombo && me.getNatureCombo();
+  6175         if (natureCmp && !natureCmp.destroyed) {
+  6176             natureCmp.getStore().load({
+  6177                 scope: me,
+  6178                 callback: function () {
+  6179                     const cmp = me.getNatureCombo && me.getNatureCombo();
+  6180                     if (!cmp || cmp.destroyed) {
+  6181                         return;
+  6182                     }
+  6183                     cmp.setValue(_natureVenteId);
+  6184                 }
+  6185             });
+  6186         }
+  6187 
+  6188         // --- Vendeur ---
+  6189         const userCmp = me.getUserCombo && me.getUserCombo();
+  6190         if (lgUSERVENDEURID) {
+  6191             if (userCmp && !userCmp.destroyed) {
+  6192                 userCmp.getStore().load({
+  6193                     scope: me,
+  6194                     callback: function () {
+  6195                         const cmp = me.getUserCombo && me.getUserCombo();
+  6196                         if (!cmp || cmp.destroyed) {
+  6197                             return;
+  6198                         }
+  6199                         cmp.setValue(lgUSERVENDEURID);
+  6200                         /* vendeur repris de la vente : connu meme s'il n'est pas dans la liste (admin exclu) */
+  6201                         cmp.vendeurRepris = lgUSERVENDEURID;
+  6202                     }
+  6203                 });
+  6204             }
+   210         });
+   211     },
+   212 
+   213     /*
+   214      * Rappel d'une vente en attente (lot 3) : on demande d'abord le verrou au
+   215      * serveur. Si une autre caisse detient deja la vente, on previent et on
+   216      * n'ouvre pas ; si elle a ete validee entre temps, on rafraichit la liste.
+   217      * La protection absolue contre la double validation reste cote serveur, a
+   218      * la cloture.
+   219      */
+   220     onEdite: function (rec) {
+   221         var me = this;
+   222         var venteId = rec.get('lgPREENREGISTREMENTID');
+   223         Ext.Ajax.request({
+   224             method: 'POST',
+   225             url: '../api/v1/vente/rappel/' + venteId,
+   226             success: function (response) {
+   227                 var result = Ext.JSON.decode(response.responseText, true) || {};
+   228                 if (!result.success && result.reprendreIci && window.PrestigeSaisieVente
+   229                         && window.PrestigeSaisieVente.reprendreIci) {
+   230                     /* plan du 08/12, point 9 : vente en cours ailleurs, et le droit : � Reprendre ici � dans le
+   231                      * message (confirmation dans le bouton), sans fenetre */
+   232                     window.PrestigeSaisieVente.reprendreIci(venteId, result.msg, function () {
+   233                         var repris = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'VENTE'};
+   234                         testextjs.app.getController('App').onRedirectTo("doventemanager", repris);
+   235                     }, result.tenueVue);
+   236                     return;
+   237                 }
+   238                 if (!result.success) {
+   239                     Ext.MessageBox.show({
+   240                         title: 'Vente d�j� rappel�e',
+   241                         width: 480,
+   242                         msg: result.msg || 'Cette vente est d�j� ouverte sur un autre poste',
+   243                         buttons: Ext.MessageBox.OK,
+   244                         icon: Ext.MessageBox.WARNING
+   245                     });
+   246                     if (result.cloturee) {
+   247                         me.doSearch();
+   248                     }
+   249                     return;
+   250                 }
+   251                 var data = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'VENTE'};
+   252                 testextjs.app.getController('App').onRedirectTo("doventemanager", data);
+   253             },
+   254             failure: function () {
+   255                 // serveur injoignable : on n'empeche pas le travail, la garde de cloture protege
+   256                 var data = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'VENTE'};
+   257                 testextjs.app.getController('App').onRedirectTo("doventemanager", data);
+   258             }
+   259         });
+   260     },
+     1 /* global Ext */
+     2 
+     3 Ext.define('testextjs.view.vente.VenteView', {
+     4     extend: 'Ext.panel.Panel',
+     5     xtype: 'doventemanager',
+     6     requires: [
+     7         'testextjs.view.vente.VenteVNO', 'testextjs.view.vente.Segments'
+     8     ],
+     9     config: {
+    10         data: null
+    11     },
+    12     frame: true,
+    13     /* 99% : �vite le scroll horizontal quand l'ascenseur vertical appara�t ;
+    14      * le fond plat unifi� rend l'�cart invisible */
+    15     width: '99%',
+    16     height: 'auto',
+    17     minHeight: 570,
+    18     cls: 'custompanel vp-shell vp-focus-zone',
+    19     
+    20     title: 'VENTE AU COMPTANT',
+    21     
+    22     header: {
+    23         titlePosition: 0,
+    24         items: [{
+    25             xtype: 'button',
+    26             itemId: 'btnPointMobileMoney',
+    27             text: 'POINT MOBILE MONEY',
+    28             cls: 'btn-primarya',
+    29             iconCls: 'ic7 ic7-mobile', /* plan du 21/11, point 7.1 */
+    30             tooltip: 'Point du jour des encaissements mobile money + carte bancaire de la caissi&egrave;re connect&eacute;e',
+    31             hidden: true,
+    32             margin: '0 5 0 0',
+    33             handler: function (btn) {
+    34                 btn.up('doventemanager').showPointMobileMoney();
+    35             }
+    36         }, {
+    37             /* demande du 28/10 (point 3) : resultat de la recherche sur la meme ligne (vente chargee / introuvable) */
+    38             xtype: 'component',
+    39             itemId: 'preventeStatut',
+    40             cls: 'vp-recherche-statut',
+    41             html: '',
+    42             margin: '0 8 0 0'
+    43         }, {
+    44             xtype: 'textfield',
+    45             itemId: 'preventeSearchField',
+     1 /* global Ext */
+     2 
+     3 Ext.define('testextjs.view.devis.DoDevis', {
+     4     extend: 'Ext.panel.Panel',
+     5     xtype: 'doDevis',
+     6     requires: [
+     7         'testextjs.model.caisse.Vente', 'testextjs.view.vente.Segments'
+     8     ],
+     9     config: {
+    10         data: null
+    11     },
+    12     frame: true,
+    13 //    title: 'VENTE AU COMPTANT',
+    14     width: '97%',
+    15     height: 'auto',
+    16     minHeight: 570,
+    17 
+    18     /* Decision du 19/11 (Tiassale) : l'ecran � Nouvelle proforma � au dessin de l'ecran de vente (enveloppe vp-shell,
+    19        corps vp-vente, cartes, boutons du theme). Dessin seulement : memes itemId, meme structure lue par DevisCtr. */
+    20     cls: 'custompanel vp-shell vp-focus-zone',
+    21     layout: {
+    22         type: 'vbox',
+    23         align: 'stretch',
+    24         padding: 10
+    25     },
+    26     initComponent: function () {
+    27 
+    28         var natureventeStore = new Ext.data.Store({
+    29             model: 'testextjs.model.caisse.Nature',
+    30             pageSize: null,
+    31             autoLoad: false,
+    32             proxy: {
+    33                 type: 'ajax',
+    34                 url: '../api/v1/common/natures',
+    35                 reader: {
+    36                     type: 'json',
+    37                     root: 'data',
+    38                     totalProperty: 'total'
+    39                 }
+    40             }
+    41         });
+    42         var typeventeStore = new Ext.data.Store({
+29268:                        if (Ext.globalEvents.hasListeners.afterlayout) {                            
+29269:                            Ext.globalEvents.fireEvent('afterlayout');
+29452:    _isLayoutRoot: false,
+30728:    isVisible: function(deep) {
+31115:    isLayoutRoot: function() {
+35235:    isItemLayoutRoot: function (item) {
+35250:    isItemShrinkWrap: function (item) {
+35674:    notifyOwner: function() {
+35675:        this.owner.afterLayout(this);
+37342:    notifyOwner: function(ownerContext) {
+37841:            'afterlayout',
+38003:    afterLayout : function(layout) {
+38006:        if (me.hasListeners.afterlayout) {
+38007:            me.fireEvent('afterlayout', me, layout);
+40404:            me.mon(owner, 'afterlayout', me.sizeMask, me, {single: true});
+40417:            me.mun(floatOwner, 'afterlayout', me.sizeMask, me);
+48777:    isItemShrinkWrap: function (item) {
+50194:    isItemShrinkWrap: function (item) {
+51978:    afterLayout: function() {
+54689:    isVisible: function(deep){
+55426:    isLayoutRoot: function() {
+69324:    isValidParent: function(item, target, rowIdx, cellIdx) {
+86793:            'writeablechange'
+87028:        me.fireEvent('writeablechange', me, readOnly);
+90320:    isValidParent: function() {
+95431:    isValidParent: function() {
+102659:    invalidate: function() {
+103328:            me.headerCt.on('afterlayout', me.onRestoreHorzScroll, me);
+106710:                afterlayout: Ext.Function.bind(me.syncFieldWidth, me, [column]),
+108778:    isLayoutRoot: function(){
+112641:                afterlayout: me.onStoreUpdate,
+113111:    isVisible: function(deep) {
+113312:            isLayoutRoot: function() {
+113328:            isLayoutRoot: function() {
+113442:                afterlayout: me.afterLockedViewLayout,
+118994:    invalidate: function (options) {
+119833:    invalidate: function (components, full) {
+120635:    isItemLayoutRoot: function (item) {
+120639:    isItemShrinkWrap: function (item) {
+121841:    isItemShrinkWrap: function (item) {
+122372:    isItemShrinkWrap: function(ownerContext){
+122588:    isValidParent: function(item, target, position) {
+122592:    isItemShrinkWrap: function(item) {
+128095:    afterLayout: function() {
+src/test/e2e/vente/test-bascule-assurance-comptant-1411.js:5: * pose la question dans le bouton (aucune fenetre) ; un second clic confirme, et la vente passe au comptant SANS
+src/test/e2e/vente/test-bascule-assurance-comptant-1411.js:84:    const bouton = (v) => p.evaluate((x) => { const d = Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="' + x + '"]');
+src/test/e2e/vente/test-bascule-assurance-comptant-1411.js:87:      const id = await p.evaluate((x) => { const d = Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="' + x + '"]');
+src/test/e2e/vente/test-bascule-assurance-comptant-1411.js:88:        d.id = 'e2e-seg-' + x; return d.id; }, v);
+src/test/e2e/vente/test-bascule-assurance-comptant-1411.js:167:    /* 3. confirmation */
+src/test/e2e/retours/test-vente-ligne-type.js:24:    await p.waitForFunction(() => document.querySelectorAll('.seg-groupe .seg-actif').length === 2, null, { timeout: 30000 });
+src/test/e2e/retours/test-vente-ligne-type.js:28:        segType: (t.bodyEl.dom.querySelector('.seg-actif') || {}).textContent, segNature: (n.bodyEl.dom.querySelector('.seg-actif') || {}).textContent,
+src/test/e2e/retours/test-vente-ligne-type.js:29:        boutonsType: [...t.bodyEl.dom.querySelectorAll('.seg-bouton')].map((x) => x.textContent), boutonsNature: [...n.bodyEl.dom.querySelectorAll('.seg-bouton')].map((x) => x.textContent),
+src/test/e2e/retours/test-vente-ligne-type.js:30:        listeCachee: !t.triggerWrap.isVisible(), vendeur: v.down('#user').isVisible() && v.down('#user').triggerWrap.isVisible(), point: !!t.bodyEl.dom.querySelector('.seg-actif .seg-point') }; });
+src/test/e2e/retours/test-vente-ligne-type.js:37:      const libs = [...ligne.getEl().dom.querySelectorAll('.seg-lib')];
+src/test/e2e/retours/test-vente-ligne-type.js:38:      const ctrl = [v.down('#typeVente').bodyEl.dom.querySelector('.seg-groupe'), v.down('#nature').bodyEl.dom.querySelector('.seg-groupe'), v.down('#user').inputEl.dom, v.down('#conseil').inputEl.dom];
+src/test/e2e/retours/test-vente-ligne-type.js:39:      const actif = v.down('#typeVente').bodyEl.dom.querySelector('.seg-actif');
+src/test/e2e/retours/test-vente-ligne-type.js:41:        pastilleType: !!actif.querySelector('.seg-point'), pastilleAilleurs: document.querySelectorAll('.seg-point').length, fondActif: getComputedStyle(actif).backgroundColor,
+src/test/e2e/retours/test-vente-ligne-type.js:53:    ok('Type actif : pastille clignotante (seulement sur le type), fond foncé', dessin.pastilleType && dessin.pastilleAilleurs === 1 && dessin.fondActif === 'rgb(30, 58, 95)', JSON.stringify(dessin));
+src/test/e2e/retours/test-vente-ligne-type.js:56:    const sActif = await survol('.seg-bouton.seg-actif[data-valeur="1"]'), sAutre = await survol('.seg-bouton[data-valeur="2"]');
+src/test/e2e/retours/test-vente-ligne-type.js:59:    await p.click('.seg-bouton[data-valeur="2"]'); await p.waitForTimeout(1200);
+src/test/e2e/retours/test-vente-ligne-type.js:64:    await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="1"]').id = 'seg-comptant'));
+src/test/e2e/retours/test-vente-ligne-type.js:68:    await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #nature')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="2"]').id = 'seg-conseil');
+src/test/e2e/retours/test-vente-ligne-type.js:69:    await p.click('#seg-conseil'); await p.waitForTimeout(400);
+src/test/e2e/retours/test-vente-ligne-type.js:75:    ok('Une valeur posée par le code (reprise d\'une vente) est reprise par les boutons, pastille comprise', e4.point && e4.segType === 'Carnet' && e4.segNature === 'Prescription', JSON.stringify(e4));
+src/test/e2e/retours/test-vente-ligne-type.js:78:    const lecture = await p.evaluate(() => { return [...Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelectorAll('.seg-bouton')].every((x) => x.disabled); });
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; rg -n "vp-shell|vp-focus-zone|seg-ligne|#typeVente|ligneTypeVente|doventemanager.*hide'"\\(|\\.exclure\\b\" src/main/webapp/general/resources -g '*.js' -g '*.css' -M 220 | Select-Object -First 85; rg -n -C 5 'onShow: function\\(\\) \\{|this.owner.afterLayout\\(this\\)|me.fireEvent\\(.afterlayout., me, layout\\)|"'^    updateLayout: function'"\\(options\\)' "'$ext | Select-Object -First 100; rg -n '"'isEdit|[Ll]oadStore|[Ll]oadCombo|[Ll]oadData|[Ii]nitStore|[Ii]nitCombo|[Ii]nitData|[Aa]fter[Rr]ender.*[Vv]ente|[Vv]ente.*[Aa]fter[Rr]ender|enUneMiseEnPage:|[Ll]oad.*[Vv]ente: function' \""'$app/controller/VenteCtr.js" | Select-Object -First 80; Show-Lines '"'src/test/e2e/vente/test-ligne-type-largeur-1912.js'; Get-Command node -ErrorAction SilentlyContinue | Select-Object Source; git diff --check 0422f57cd HEAD -- src/main/webapp/general/app/view/vente/Segments.js src/test/e2e/vente/test-ligne-type-largeur-1912.js" in D:\projet\p3\paquet-1812
+ succeeded in 497ms:
+src/main/webapp/general/resources\css\vente-theme.css:4: * présentation. Portée stricte : .vp-shell (enveloppe doventemanager) et
+src/main/webapp/general/resources\css\vente-theme.css:47:.vp-shell.x-panel-default-framed,
+src/main/webapp/general/resources\css\vente-theme.css:48:.vp-shell.x-panel-default {
+src/main/webapp/general/resources\css\vente-theme.css:57:.vp-shell > .x-panel-header,
+src/main/webapp/general/resources\css\vente-theme.css:58:.vp-shell > .x-panel-header-default,
+src/main/webapp/general/resources\css\vente-theme.css:59:.vp-shell > .x-panel-header-default-framed {
+src/main/webapp/general/resources\css\vente-theme.css:71:.vp-shell > .x-panel-header .x-box-inner {
+src/main/webapp/general/resources\css\vente-theme.css:79:.vp-shell > .x-panel-header .x-toolbar-item:last-child,
+src/main/webapp/general/resources\css\vente-theme.css:80:.vp-shell > .x-panel-header .x-box-item:last-child {
+src/main/webapp/general/resources\css\vente-theme.css:84:.vp-shell > .x-panel-header .x-panel-header-text,
+src/main/webapp/general/resources\css\vente-theme.css:85:.vp-shell > .x-panel-header .x-header-text {
+src/main/webapp/general/resources\css\vente-theme.css:93:.vp-shell > .x-panel-body,
+src/main/webapp/general/resources\css\vente-theme.css:94:.vp-shell > .x-panel-body-default,
+src/main/webapp/general/resources\css\vente-theme.css:95:.vp-shell > .x-panel-body-default-framed {
+src/main/webapp/general/resources\css\vente-theme.css:110:.vp-shell > .x-panel-body > .x-fieldset {
+src/main/webapp/general/resources\css\vente-theme.css:120:#content-panel-body:has(> .vp-shell) {
+src/main/webapp/general/resources\css\vente-theme.css:125:#content-panel-body:has(> .vp-shell) > .vp-shell {
+src/main/webapp/general/resources\css\vente-theme.css:146:.vp-shell .x-fieldset-header-text,
+src/main/webapp/general/resources\css\vente-theme.css:147:.vp-shell .x-fieldset legend span,
+src/main/webapp/general/resources\css\vente-theme.css:148:.vp-shell .x-fieldset legend span span {
+src/main/webapp/general/resources\css\vente-theme.css:340: * Pour l'activer sur un écran : ajouter la classe  vp-focus-zone
+src/main/webapp/general/resources\css\vente-theme.css:352:.vp-focus-zone .x-box-inner,
+src/main/webapp/general/resources\css\vente-theme.css:353:.vp-focus-zone .x-form-item-body,
+src/main/webapp/general/resources\css\vente-theme.css:354:.vp-focus-zone .x-fieldset-body,
+src/main/webapp/general/resources\css\vente-theme.css:355:.vp-focus-zone fieldset.x-fieldset,
+src/main/webapp/general/resources\css\vente-theme.css:356:.vp-focus-zone .x-box-layout-ct:not(.x-grid-header-ct) {
+src/main/webapp/general/resources\css\vente-theme.css:386:.vp-focus-zone .x-form-field:not(.x-form-checkbox):focus {
+src/main/webapp/general/resources\css\vente-theme.css:397:    .vp-focus-zone .x-form-field:not(.x-form-checkbox):focus {
+src/main/webapp/general/resources\css\vente-theme.css:2536:.seg-ligne { background: #fff; border: 1px solid #e0e7ef; border-radius: 8px; }
+src/main/webapp/general/resources\js\correctifs-affichage.js:1083:    // decision du 19/11 : « Nouvelle proforma » au dessin de l'ecran de vente (vp-shell / vp-vente, DoDevis.js)
+34031-
+34032-    
+34033-    beforeShow: Ext.emptyFn,
+34034-
+34035-    
+34036:    onShow: function() {
+34037-        var me = this;
+34038-
+34039-        me.el.show();
+34040-        me.callParent(arguments);
+34041-
+--
+35670-        me.finishRenderItems(target, items);
+35671-    },
+35672-
+35673-    
+35674-    notifyOwner: function() {
+35675:        this.owner.afterLayout(this);
+35676-    },
+35677-
+35678-    
+35679-    getContainerSize : function(ownerContext, inDom) {
+35680-        
+--
+38002-    
+38003-    afterLayout : function(layout) {
+38004-        var me = this;
+38005-        ++me.layoutCounter;
+38006-        if (me.hasListeners.afterlayout) {
+38007:            me.fireEvent('afterlayout', me, layout);
+38008-        }
+38009-    },
+38010-
+38011-    
+38012-    prepareItems : function(items, applyDefaults) {
+--
+40572-                zIndex: me.el.getStyle('zIndex') - 2
+40573-            }
+40574-        }, 'before'));
+40575-    },
+40576-
+40577:    onShow: function() {
+40578-        var me = this,
+40579-            msgEl = me.msgEl;
+40580-
+40581-        me.callParent(arguments);
+40582-        me.loading = true;
+--
+54703-            me.callParent(arguments);
+54704-        }
+54705-    },
+54706-
+54707-    
+54708:    onShow: function() {
+54709-        var me = this;
+54710-        if (me.collapsed && me.isPlaceHolderCollapse()) {
+54711-            
+54712-            me.setHiddenState(true);
+54713-            me.placeholderCollapse();
+--
+56462-        me.clearTimer('dismiss');
+56463-        me.clearTimer('hide');
+56464-    },
+56465-
+56466-    
+56467:    onShow: function() {
+56468-        var me = this;
+56469-        me.callParent();
+56470-        me.mon(Ext.getDoc(), 'mousedown', me.onDocMouseDown, me);
+56471-    },
+56472-
+--
+85301-        } else {
+85302-            focusDescendant.focus();
+85303-        }
+85304-    },
+85305-
+85306:    onShow: function() {
+85307-        var me = this;
+85308-
+85309-        me.callParent(arguments);
+85310-        if (me.expandOnShow) {
+85311-            me.expand(false);
+--
+88936-        me.hidden = true;
+88937-        me.callParent();
+88938-        return me;
+88939-    },
+88940-
+88941:    onShow: function() {
+88942-        this.callParent(arguments);
+88943-        this.center();
+88944-    },
+88945-
+88946-    updateText: function(text) {
+--
+99220-        me.callParent();
+99221-    },
+99222-
+99223-    
+863:                        afterrender: this.onVenteGridAfterRender,
+1198:    enUneMiseEnPage: function (fn, args) {
+1290:    onVenteGridAfterRender: function (grid) {
+1794:        remiseCombo.getStore().loadData(record.get('remises'));
+6365:                            testextjs.app.getController('App').onRedirectTo('doventemanager', {isEdit: false, record: {}});
+6736:        me.retourApres = data && data.isEdit && data.categorie === 'COPY' && data.retour ? data.retour : null;
+6738:            const isEdit = data.isEdit;
+6740:            if (isEdit && me.getCategorie() === 'VENTE') {
+6743:            } else if (me.getCategorie() === 'PREVENTE' && !isEdit) {
+6756:            } else if (isEdit && me.getCategorie() === 'PREVENTE') {
+6766:            } else if (isEdit && me.getCategorie() === 'COPY') {
+11830:                me.getAyantdroiGrid().getStore().loadData(result.data);
+12273:    searchAndLoadPrevente: function (value) {
+13006:                        grid.getStore().loadData(uniquePreventes);
+13039:                    grid.getStore().loadData(uniquePreventes);
+13144:                        articlesGrid.getStore().loadData(articlesData);
+13419:            articlesGrid.getStore().loadData(articlesData);
+13553:            articlesGrid.getStore().loadData(preventeData.items);
+13630:            articlesGrid.getStore().loadData(preventeData.items);
+     1 /* ECRAN DE VENTE : la ligne � Type / Nature � ne doit jamais se chevaucher (retour du 19/12, capture : � Nature � et les
+     2  * boutons de nature poses sur � Au comptant �, Assurance et Carnet caches).
+     3  *
+     4  * Cause : le plugin des boutons segmentes mesure la largeur des boutons pour fixer celle du combo. Mesure faite alors
+     5  * que la ligne n'est pas affichee (boutons de largeur 0) : le combo garde 10 px et la suite de la ligne passe dessus,
+     6  * jusqu'au prochain rechargement.
+     7  *
+     8  * Le test rejoue le vrai chemin : l'ecran de vente ouvert par le menu, puis les stores type et nature recharges par le
+     9  * controleur pendant que la ligne est masquee (comme a la reprise d'une vente), puis la ligne de nouveau affichee.
+    10  * Controles : aucun chevauchement entre Type, Nature, Vendeur et Conseil ; les trois boutons de type visibles en
+    11  * entier ; meme verification apres 5 ouvertures successives et a 1280 x 600. Aucune ecriture en base.
+    12  */
+    13 const { chromium } = require('playwright-core');
+    14 const ENV_E2E = require('../outils/poste');
+    15 
+    16 const res = [];
+    17 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 500) + ']' : '')); }
+    18 
+    19 const mesure = () => {
+    20   const v = Ext.ComponentQuery.query('doventemanager')[0];
+    21   const r = (el) => { const b = el.getBoundingClientRect(); return { g: Math.round(b.left), d: Math.round(b.right), l: Math.round(b.width) }; };
+    22   const t = v.down('#typeVente'), ligne = v.down('#ligneTypeVente').getEl().dom;
+    23   const libs = [...ligne.querySelectorAll('.seg-lib')];
+    24   const boutons = [...t.bodyEl.dom.querySelectorAll('.seg-bouton')].map((b) => ({ texte: b.textContent, ...r(b) }));
+    25   const combo = r(t.getEl().dom);
+    26   const blocs = [libs[0], t.getEl().dom, libs[1], v.down('#nature').getEl().dom, libs[2], v.down('#user').getEl().dom, libs[3], v.down('#conseil').getEl().dom].map(r);
+    27   let chevauche = [];
+    28   for (let i = 1; i < blocs.length; i++) { if (blocs[i].g < blocs[i - 1].d - 1) chevauche.push(i); }
+    29   const debordeType = boutons.some((b) => b.d > combo.d + 1 || b.l === 0);
+    30   return { combo, boutons: boutons.map((b) => b.texte + ':' + b.g + '-' + b.d), chevauche, debordeType, libNature: blocs[2] };
+    31 };
+    32 
+    33 (async () => {
+    34   const b = await ENV_E2E.lancer(chromium);
+    35   const p = await b.newPage({ viewport: { width: 1600, height: 950 } });
+    36   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
+    37   try {
+    38     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    39     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+    40     await p.waitForURL('**/general/**', { timeout: 60000 });
+    41     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
+    42     await p.waitForTimeout(2000);
+    43     const ouvrir = async () => {
+    44       await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', { isEdit: false, record: {} }));
+    45       await p.waitForFunction(() => document.querySelectorAll('.seg-groupe .seg-actif').length === 2, null, { timeout: 30000 });
+    46       await p.waitForTimeout(600);
+    47     };
+    48     await ouvrir();
+    49     const m0 = await p.evaluate(mesure);
+    50     ok('Ouverture normale : Type, Nature, Vendeur, Conseil sans chevauchement, trois boutons de type entiers',
+    51       !m0.chevauche.length && !m0.debordeType && m0.boutons.length === 3, JSON.stringify(m0));
+    52 
+    53     /* Rechargement des stores pendant que la ligne est masquee (chemin du controleur a la reprise d'une vente). */
+    54     await p.evaluate(() => new Promise((fin) => {
+    55       const v = Ext.ComponentQuery.query('doventemanager')[0], ligne = v.down('#ligneTypeVente');
+    56       ligne.getEl().dom.style.display = 'none';
+    57       let n = 0; const fait = () => { if (++n === 2) fin(); };
+    58       const t = v.down('#typeVente'), na = v.down('#nature');
+    59       t.getStore().load({ callback: () => { t.setValue('1'); fait(); } });
+    60       na.getStore().load({ callback: () => { na.setValue('1'); fait(); } });
+    61     }));
+    62     await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; v.down('#ligneTypeVente').getEl().dom.style.display = ''; v.updateLayout(); });
+    63     await p.waitForTimeout(800);
+    64     const m1 = await p.evaluate(mesure);
+    65     ok('Stores recharges ligne masquee puis ligne reaffichee : aucun chevauchement, � Nature � apres les trois boutons de type',
+    66       !m1.chevauche.length && !m1.debordeType, JSON.stringify(m1));
+    67 
+    68     let pires = [];
+    69     for (let i = 0; i < 5; i++) {
+    70       await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('famillemanager', {}));
+    71       await p.waitForTimeout(400);
+    72       await ouvrir();
+    73       const m = await p.evaluate(mesure);
+    74       if (m.chevauche.length || m.debordeType) pires.push(m);
+    75     }
+    76     ok('Cinq ouvertures successives : la ligne reste en ordre a chaque fois', !pires.length, JSON.stringify(pires[0] || {}));
+    77 
+    78     await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(800);
+    79     const m2 = await p.evaluate(mesure);
+    80     ok('Ecran 1280 x 600 : aucun chevauchement entre Type et Nature', !m2.chevauche.filter((i) => i <= 3).length && !m2.debordeType, JSON.stringify(m2));
+    81     ok('Aucune erreur JavaScript', !err.length, err.join(' | '));
+    82   } catch (e) {
+    83     ok('Deroulement du test', false, e.stack || e);
+    84   } finally {
+    85     await b.close();
+    86     const f = res.filter((r) => !r.c).length;
+    87     console.log(`\nBILAN : ${res.length - f}/${res.length}`);
+    88     process.exit(f ? 1 : 0);
+    89   }
+    90 })();
+
+Source                          
+------                          
+C:\Program Files\nodejs\node.exe
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; node --check "$app/view/vente/Segments.js"; node --check '"'src/test/e2e/vente/test-ligne-type-largeur-1912.js'; rg -n -C 10 '"'^    onShow *: *function *'"\\(' "'$ext | Select-Object -First 50; rg -n '"'"'^(    (updateLayout|show|onShow|onAdded|onRemoved|setWidth|setSize|afterShow|doAutoRender) *: *function| *me'"\\.(updateLayout\\(|ownerCt = ownerCt))' "'$ext | Where-Object {$_ -match '"'"'^3[01234]'"\\d\\d\\d:'}; Show-Lines \""'$app/controller/VenteCtr.js" 6727 6794; Show-Lines "$app/controller/VenteCtr.js" 1358 1391; Show-Lines "$app/controller/VenteCtr.js" 1406 1425; Show-Lines "$app/controller/VenteCtr.js" 1192 1215; Show-Lines '"'src/test/e2e/vente/test-bascule-assurance-comptant-1411.js' 145 177; Show-Lines 'src/test/e2e/retours/test-vente-ligne-type.js' 72 82; rg -n 'use strict|Ext\\.setVersion\\(.extjs|Ext JS [0-9]' "'$ext | Select-Object -First 3' in D:\projet\p3\paquet-1812
+ succeeded in 623ms:
+29759-        }
+29760-    },
+29761-
+29762-    onHide: function() {
+29763-        
+29764-        if (this.ownerLayout) {
+29765-            this.updateLayout({ isRoot: false });
+29766-        }
+29767-    },
+29768-
+29769:    onShow : function() {
+29770-        this.updateLayout({ isRoot: false });
+29771-    },
+29772-
+29773-    
+29774-    constructPlugin: function(plugin) {
+29775-        var me = this;
+29776-        
+29777-        
+29778-        if (typeof plugin == 'string') {
+29779-            plugin = Ext.PluginManager.create({}, plugin, me);
+--
+34026-        }
+34027-        return me;
+34028-    },
+34029-    
+34030-    onShowVeto: Ext.emptyFn,
+34031-
+34032-    
+34033-    beforeShow: Ext.emptyFn,
+34034-
+34035-    
+34036:    onShow: function() {
+34037-        var me = this;
+34038-
+34039-        me.el.show();
+34040-        me.callParent(arguments);
+34041-
+34042-        
+34043-        if (me.floating) {
+34044-            if (me.maximized) {
+34045-                me.fitContainer();
+34046-            }
+--
+38856-            value = me.getValue();
+38857-            if (me.updateEl && me.boundEl) {
+38858-                me.boundEl.update(value);
+38859-            }
+38860-            me.hideEdit(remainVisible);
+38861-            me.fireEvent('complete', me, value, me.startValue);
+30295:                me.updateLayout();
+30717:            me.updateLayout();
+31029:    onAdded : function(container, pos) {
+31053:    onRemoved : function(destroying) {
+31079:    setSize : function(width, height) {
+31106:            me.updateLayout({
+31157:    updateLayout: function (options) {
+31452:    setWidth : function(width) {
+31527:                me.updateLayout();
+31913:    show : function(){
+33639:        me.updateLayout();
+33661:        me.updateLayout();
+33965:    show: function(animateTarget, cb, scope) {
+34036:    onShow: function() {
+34062:    afterShow: function(animateTarget, cb, scope) {
+34435:    onAdded: function() {
+  6727             }
+  6728         });
+  6729 
+  6730     },
+  6731 
+  6732     goToVenteView: function () {
+  6733         const me = this, view = me.getDoventemanager(), contenu = me.getContenu();
+  6734         const data = view.getData();
+  6735         /* demande du 15/11 : modification lancee depuis le pointage des bons -> retour au pointage ensuite */
+  6736         me.retourApres = data && data.isEdit && data.categorie === 'COPY' && data.retour ? data.retour : null;
+  6737         if (data) {
+  6738             const isEdit = data.isEdit;
+  6739             me.categorie = data.categorie;
+  6740             if (isEdit && me.getCategorie() === 'VENTE') {
+  6741                 const record = data.record;
+  6742                 me.loadExistantSale(record.lgPREENREGISTREMENTID);
+  6743             } else if (me.getCategorie() === 'PREVENTE' && !isEdit) {
+  6744                 me.current = null;
+  6745                 me.netAmountToPay = null;
+  6746                 me.client = null;
+  6747                 contenu.removeAll();
+  6748                 const vno = Ext.create('testextjs.view.vente.VenteVNO');
+  6749                 contenu.add(vno);
+  6750                 me.componentsToHidePresales();
+  6751                 me.updateComboxFields(null, null, null, null, null);
+  6752                 me.getVnobtnCloture().hide();
+  6753                 if (me.getCategorie() === 'PREVENTE') {
+  6754                     me.getBtnClosePrevente().show();
+  6755                 }
+  6756             } else if (isEdit && me.getCategorie() === 'PREVENTE') {
+  6757                 const record = data.record;
+  6758                 me.loadExistantSale(record.lgPREENREGISTREMENTID);
+  6759                 me.componentsToHidePresales();
+  6760                 me.getVnobtnCloture().hide();
+  6761                 if (me.getCategorie() === 'PREVENTE') {
+  6762                     me.getBtnClosePrevente().show();
+  6763                 }
+  6764 
+  6765 
+  6766             } else if (isEdit && me.getCategorie() === 'COPY') {
+  6767                 const record = data.record;
+  6768                 me.chargerCopieDeVenteAmodifier(record.lgPREENREGISTREMENTID);
+  6769 
+  6770 
+  6771             } else {
+  6772                 me.current = null;
+  6773                 me.netAmountToPay = null;
+  6774                 me.client = null;
+  6775                 contenu.removeAll();
+  6776                 const vno = Ext.create('testextjs.view.vente.VenteVNO');
+  6777                 contenu.add(vno);
+  6778                 me.updateComboxFields(null, null, null, null, null);
+  6779             }
+  6780         } else {
+  6781             me.current = null;
+  6782             me.netAmountToPay = null;
+  6783             me.client = null;
+  6784             contenu.removeAll();
+  6785             const vno = Ext.create('testextjs.view.vente.VenteVNO');
+  6786             contenu.add(vno);
+  6787             me.updateComboxFields(null, null, null, null, null);
+  6788         }
+  6789     },
+  6790     componentsToHidePresales: function () {
+  6791         const me = this, typeRegle = me.getVnotypeReglement(), encaissement = me.getEncaissement();
+  6792         typeRegle.hide();
+  6793         encaissement.hide();
+  6794 
+  1358     /**
+  1359      * Demande du 14/11 : texte du bouton � Au comptant � quand il retire le client d'une vente assurance ou carnet en
+  1360      * cours (premier clic) ; rien sinon (le choix s'applique tout de suite, comme avant).
+  1361      */
+  1362     confirmationTypeVente: function (valeur, courant) {
+  1363         const me = this;
+  1364         /* image du 14/11 : sans client sur la vente, rien a retirer : pas de question, la bascule est immediate */
+  1365         if (valeur === '1' && (courant === '2' || courant === '3') && me.getCurrent() && me.getClient()) {
+  1366             return 'Retirer le client et passer au comptant ?';
+  1367         }
+  1368         return null;
+  1369     },
+  1370 
+  1371     /* vente passee au comptant par le serveur : plus aucune donnee du client ni de ses tiers-payants a l'ecran */
+  1372     viderDonneesAssurance: function () {
+  1373         const me = this;
+  1374         me.client = null;
+  1375         me.ayantDroit = null;
+  1376         me.getTpContainerForm().removeAll();
+  1377         me.updateAssurerResetCmp();
+  1378         me.updateAyantDroitResetCmp();
+  1379         me.restetRemiseCmb(null);
+  1380         me.hideAssureContainer();
+  1381         me.getMontantRecu().enable();
+  1382         me.getMontantRecu().setReadOnly(false);
+  1383         me.refresh();
+  1384     },
+  1385 
+  1386     modifierTypeVente: function (newValue, venteId, field) {
+  1387         const me = this;
+  1388         const viderAssurance = field.confirmationDonnee === newValue;
+  1389         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+  1390         Ext.Ajax.request({
+  1391             method: 'PUT',
+  1406                 if (result.success) {
+  1407                     me.showAssureContainer(dataRetour);
+  1408                     // audit 05 PR-01 : lignes en promotion revenues au prix public (pas de promotion en assurance)
+  1409                     if (result.promotionsRetirees > 0 && me.getCurrent()) {
+  1410                         me.getCurrent().intPRICE = result.intPRICE;
+  1411                         me.getTotalField().setValue(result.intPRICE);
+  1412                         me.refresh();
+  1413                     }
+  1414                     me.getClientSearchTextField().focus(true, 50);
+  1415                 } else if (result.code === 'CONFIRMATION_REQUISE') {
+  1416                     /* le serveur voit un client sur la vente (l'ecran n'en montrait pas) : la question passe dans le
+  1417                        bouton, comme d'habitude, au lieu d'une fenetre */
+  1418                     field.setValue(dataRetour);
+  1419                     const segments = field.findPlugin('segments');
+  1420                     if (segments) {
+  1421                         segments.armer(newValue, 'Retirer le client et passer au comptant ?');
+  1422                     }
+  1423                     return;
+  1424                 } else {
+  1425                     Ext.Msg.alert("Message", result.msg);
+  1192      * Gels du 11/12 (sondes de moaye et de capitale) : en vente assurance, chaque geste (type de vente, choix du client,
+  1193      * relecture d'une vente) montrait, cachait et remplissait les blocs un par un, et chaque changement relancait une
+  1194      * mise en page de tout l'ecran (15 a 22 par geste, 0,3 a 0,7 s). Le geste est joue mises en page suspendues, puis
+  1195      * l'ecran est mis en page une fois, comme resetAll ; la hauteur de la grille (comptant) est mesuree ensuite, sur
+  1196      * l'ecran pose. Les appels imbriques ne font qu'une mise en page, a la sortie du plus externe.
+  1197      */
+  1198     enUneMiseEnPage: function (fn, args) {
+  1199         const me = this;
+  1200         me._miseEnPageGroupee = (me._miseEnPageGroupee || 0) + 1;
+  1201         Ext.suspendLayouts();
+  1202         try {
+  1203             return fn.apply(me, args || []);
+  1204         } finally {
+  1205             me._miseEnPageGroupee--;
+  1206             try {
+  1207                 Ext.resumeLayouts(true);
+  1208             } finally {
+  1209                 me.jouerSuitesApresMiseEnPage();
+  1210             }
+  1211             if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
+  1212                 me._ajusterGrilleApres = false;
+  1213                 const grid = me._gridFillMode && me.getVnogrid && me.getVnogrid();
+  1214                 if (grid) {
+  1215                     if (Ext.AbstractComponent.layoutSuspendCount) {
+   145     const ligneB = q(`SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}' AND lg_FAMILLE_ID = '${produits[1].id}'`);
+   146     q(`INSERT INTO t_preenregistrement_compte_client_tiers_payent (lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID, lg_PREENREGISTREMENT_ID,
+   147          lg_COMPTE_CLIENT_TIERS_PAYANT_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PERCENT, int_PRICE, int_PRICE_RESTE, str_REF_BON)
+   148        VALUES ('${P}-PC2', '${id}', '${P}-L2', '${ADMIN}', 'is_Process', NOW(), NOW(), 15, 0, 0, 'BON-E2E-2');
+   149        INSERT INTO prix_reference_saisie (id, vente_id, detail_id, produit_id, tiers_payant_id, type_prix, valeur, utilisateur_id, date_saisie)
+   150        VALUES ('${P}-S', '${id}', '${ligneB}', '${produits[1].id}', '${tp[0]}', 'PRIX', 100, '${ADMIN}', NOW());
+   151        UPDATE t_preenregistrement_detail SET tp_premier_id = '${P}-L1' WHERE lg_PREENREGISTREMENT_DETAIL_ID = '${ligneB}';`);
+   152     const avant = etatBase(id);
+   153     ok('Vente assurance avec client, 2 tiers-payants, produit B, prix saisi et � premier � marqu�',
+   154       avant.client === `${P}-C` && avant.liens === 2 && avant.lignes.length === 2 && avant.saisies === 1 && avant.premiers === 1, JSON.stringify(avant));
+   155 
+   156     /* 1. premier clic : question dans le bouton, rien ne change */
+   157     await cliquerType('1');
+   158     e = await ecran();
+   159     const texte = await bouton('1');
+   160     ok('1. Premier clic sur � Au comptant � : la question est dans le bouton', /retirer le client/i.test(texte || ''), texte);
+   161     ok('1. Aucune fen�tre, rien ne change � l\'�cran ni en base', e.messages.length === 0 && e.type === '2' && e.client === `${P}-C`
+   162       && JSON.stringify(etatBase(id)) === JSON.stringify(avant), JSON.stringify({ messages: e.messages, type: e.type, client: e.client }));
+   163     /* 2. sans second clic : le bouton se remet */
+   164     await p.waitForTimeout(7000);
+   165     ok('2. Sans second clic, le bouton redevient � Au comptant � ; la vente reste en assurance', await bouton('1') === 'Au comptant'
+   166       && JSON.stringify(etatBase(id)) === JSON.stringify(avant), await bouton('1'));
+   167     /* 3. confirmation */
+   168     await cliquerType('1');
+   169     await cliquerType('1');
+   170     await p.waitForTimeout(2000);
+   171     const apres = etatBase(id);
+   172     e = await ecran();
+   173     ok('3. Base : la vente est au comptant (type 1, VNO)', apres.type === '1' && apres.typeVente === 'VNO', JSON.stringify(apres));
+   174     ok('3. Base : ni client, ni ayant droit, ni noms recopi�s, ni bon', apres.client === '-' && apres.ayant === '-' && !apres.noms && apres.bon === '-', JSON.stringify(apres));
+   175     ok('3. Base : plus aucun lien tiers-payant, prix saisi ni � premier � sur ses lignes', apres.liens === 0 && apres.saisies === 0 && apres.premiers === 0, JSON.stringify(apres));
+   176     ok('3. Bilan : les lignes (produits, quantit�s, prix) sont exactement celles d\'avant', JSON.stringify(apres.lignes) === JSON.stringify(avant.lignes), JSON.stringify(apres.lignes));
+   177     ok('3. �cran : comptant, sans client, sans zone assur� ni � Client absent �, aucun message', e.type === '1' && !e.client && !e.assure && !e.absent
+    72     await p.evaluate(() => { Ext.ComponentQuery.query('doventemanager #typeVente')[0].setValue('3'); Ext.ComponentQuery.query('doventemanager #nature')[0].setValue('1'); });
+    73     await p.waitForTimeout(300);
+    74     const e4 = await etat();
+    75     ok('Une valeur pos�e par le code (reprise d\'une vente) est reprise par les boutons, pastille comprise', e4.point && e4.segType === 'Carnet' && e4.segNature === 'Prescription', JSON.stringify(e4));
+    76     await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #typeVente')[0].setReadOnly(true));
+    77     await p.waitForTimeout(200);
+    78     const lecture = await p.evaluate(() => { return [...Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelectorAll('.seg-bouton')].every((x) => x.disabled); });
+    79     ok('Combo en lecture seule : boutons inactifs', lecture);
+    80     ok('Aucune erreur JavaScript', err.length === 0, JSON.stringify(err));
+    81   } catch (e) {
+    82     ok('Parcours sans exception', false, e.message);
+2:This file is part of Ext JS 4.2
+7343:    Ext.setVersion('extjs', '4.2.1.883');
+
+codex
+Le correctif écarte bien le calcul à 10 px. J’ai aussi repéré une limite du test. Il masque une ligne déjà correctement dimensionnée et force ensuite la mise en page. Je vais vérifier si le test pourrait réussir même sans remesure.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; rg -n -A 63 '"'"'^    updateLayout: function '"\\(options\\)' "'$ext | Select-Object -First 65; rg -n -A 38 '"'"'^    onAdded : function'"\\(container, pos\\)|"'^    setSize : function'"\\(width, height\\)' "'$ext | Select-Object -First 86; rg -n -A 6 '"'setWidth : function\\(width\\)' "'$ext | Select-Object -First 23; rg -n '"'loadExistantSale:|updateComboxFields\\(|updateComboxFields:|goToVenteView\\b|on.*[Vv]iew.*: function' \""'$app/controller/VenteCtr.js" | Select-Object -First 50; rg -n '"'ext(-all)?(-debug)?\\.js|ext-all(-dev)?\\.js' src/main/webapp/general -g '*.jsp' -g '*.html' -g '"'!ext/**'"' -M 180 | Select-Object -First 12; git status --short" in D:\projet\p3\paquet-1812
+ succeeded in 478ms:
+31157:    updateLayout: function (options) {
+31158-        var me = this,
+31159-            defer,
+31160-            lastBox = me.lastBox,
+31161-            isRoot = options && options.isRoot;
+31162-
+31163-        if (lastBox) {
+31164-            
+31165-            
+31166-            lastBox.invalid = true;
+31167-        }
+31168-
+31169-        if (!me.rendered || me.layoutSuspendCount || me.suspendLayout) {
+31170-            return;
+31171-        }
+31172-
+31173-        if (me.hidden) {
+31174-            Ext.AbstractComponent.cancelLayout(me);
+31175-        } else if (typeof isRoot != 'boolean') {
+31176-            isRoot = me.isLayoutRoot();
+31177-        }
+31178-
+31179-        
+31180-        if (isRoot || !me.ownerLayout || !me.ownerLayout.onContentChange(me)) {
+31181-            
+31182-            if (!me.isLayoutSuspended()) {
+31183-                
+31184-                defer = (options && options.hasOwnProperty('defer')) ? options.defer : me.deferLayouts;
+31185-                Ext.AbstractComponent.updateLayout(me, defer);
+31186-            }
+31187-        }
+31188-    },
+31189-
+31190-    
+31191-    getSizeModel: function (ownerCtSizeModel) {
+31192-        var me = this,
+31193-            models = Ext.layout.SizeModel,
+31194-            ownerContext = me.componentLayout.ownerContext,
+31195-            width = me.width,
+31196-            height = me.height,
+31197-            typeofWidth, typeofHeight,
+31198-            hasPixelWidth, hasPixelHeight,
+31199-            heightModel, ownerLayout, policy, shrinkWrap, topLevel, widthModel;
+31200-
+31201-        if (ownerContext) {
+31202-            
+31203-            
+31204-            
+31205-            
+31206-            widthModel = ownerContext.widthModel;
+31207-            heightModel = ownerContext.heightModel;
+31208-        }
+31209-
+31210-        if (!widthModel || !heightModel) {
+31211-            hasPixelWidth = ((typeofWidth = typeof width) == 'number');
+31212-            hasPixelHeight = ((typeofHeight = typeof height) == 'number');
+31213-            topLevel = me.floating || !(ownerLayout = me.ownerLayout);
+31214-
+31215-            
+31216-            if (topLevel) {
+31217-                policy = Ext.layout.Layout.prototype.autoSizePolicy;
+31218-                shrinkWrap = me.floating ? 3 : me.shrinkWrap;
+31219-
+31220-                if (hasPixelWidth) {
+31029:    onAdded : function(container, pos) {
+31030-        var me = this;
+31031-
+31032-        me.ownerCt = container;
+31033-
+31034-        if (me.hierarchyState) {
+31035-            
+31036-            
+31037-            
+31038-            me.hierarchyState.invalid = true;
+31039-            
+31040-            
+31041-            
+31042-            
+31043-            
+31044-            delete me.hierarchyState;
+31045-        }
+31046-
+31047-        if (me.hasListeners.added) {
+31048-            me.fireEvent('added', me, container, pos);
+31049-        }
+31050-    },
+31051-
+31052-    
+31053-    onRemoved : function(destroying) {
+31054-        var me = this;
+31055-        if (me.hasListeners.removed) {
+31056-            me.fireEvent('removed', me, me.ownerCt);
+31057-        }
+31058-        delete me.ownerCt;
+31059-        delete me.ownerLayout;
+31060-    },
+31061-
+31062-    
+31063-    beforeDestroy : Ext.emptyFn,
+31064-
+31065-    
+31066-    onResize: function(width, height, oldWidth, oldHeight) {
+31067-        var me = this;
+--
+31079:    setSize : function(width, height) {
+31080-        var me = this;
+31081-
+31082-        
+31083-        if (width && typeof width == 'object') {
+31084-            height = width.height;
+31085-            width  = width.width;
+31086-        }
+31087-
+31088-        
+31089-        if (typeof width == 'number') {
+31090-            me.width = Ext.Number.constrain(width, me.minWidth, me.maxWidth);
+31091-        } else if (width === null) {
+31092-            delete me.width;
+31093-        }
+31094-        
+31095-        if (typeof height == 'number') {
+31096-            me.height = Ext.Number.constrain(height, me.minHeight, me.maxHeight);
+31097-        } else if (height === null) {
+31098-            delete me.height;
+31099-        }
+31100-
+31101-        
+31102-        
+31103-        if (me.rendered && me.isVisible()) {
+31104-
+31105-            
+31106-            me.updateLayout({
+31107-                isRoot: false
+31108-            });
+31109-        }
+31110-
+31111-        return me;
+31112-    },
+31113-
+31114-    
+31115-    isLayoutRoot: function() {
+31116-        var me = this,
+31117-            ownerLayout = me.ownerLayout;
+31452:    setWidth : function(width) {
+31453-        return this.setSize(width);
+31454-    },
+31455-
+31456-    
+31457-    setHeight : function(height) {
+31458-        return this.setSize(undefined, height);
+1073:        me.goToVenteView();
+2295:                me.updateComboxFields(null, null, null, null, null);
+6128:    updateComboxFields: function (lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementId, lgREMISEID) {
+6500:            me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
+6592:    loadExistantSale: function (venteId) {
+6732:    goToVenteView: function () {
+6751:                me.updateComboxFields(null, null, null, null, null);
+6778:                me.updateComboxFields(null, null, null, null, null);
+6787:            me.updateComboxFields(null, null, null, null, null);
+6969:        me.updateComboxFields(null, null, null, null, null);
+src/main/webapp/general\index.html:12:        <script src="ext/ext-all.js"></script>
+src/main/webapp/general\index.jsp:90:        <script src="ext/ext-all.js"></script>
+src/main/webapp/general\index.jsp:99:             apres ext-all.js. -->
+src/main/webapp/general\index.jsp:128:         <%-- ExtJS est deja charge par ext/ext-all.js ci-dessus. Ne pas charger include-ext.js ici :
+src/main/webapp/general\index.jsp:131:         <script type="text/javascript" src="include-ext.js"></script>
+src/main/webapp/general\ext\packages\ext-theme-neptune\build\example\theme.html:14:    <script type="text/javascript" src="../../../../extjs/ext-all-debug.js"></script>
+src/main/webapp/general\ext\packages\ext-theme-neptune\sass\example\theme.html:14:    <script type="text/javascript" src="../../../../ext-all-debug.js"></script>
+src/main/webapp/general\ext\src\ux\event\RecorderManager.html:10:    <script type="text/javascript" src="../../../ext.js"></script>
+?? docs/notices/codex-ligne-type-1912/codex.log
+?? docs/validateur/2026-12-18/
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; git show 0422f57cd:src/main/webapp/general/app/view/vente/Segments.js | node -e @'"'
+const fs=require('fs'), vm=require('vm'), assert=require('assert');
+const before=fs.readFileSync(0,'utf8'), after=fs.readFileSync('src/main/webapp/general/app/view/vente/Segments.js','utf8');
+function make(source,startHidden=false,noRetry=false){
+ let proto, hidden=startHidden,w=150, jobs=[],queries=0,events=[],timer,html='',widths=[110,100,80],writes=[],listeners={};
+ const rows=['1','2','3'].map(id=>({get:()=>id}));
+ const store={getCount:()=>3,each:fn=>rows.forEach(fn),findRecord:(k,id)=>rows.find(r=>r.get()===id)};
+ const zone={on(){},update:s=>html=s,dom:{querySelectorAll(){queries++;return widths.map(n=>({offsetWidth:hidden?0:n}));}}};
+ const Ext={define:(name,p)=>proto=p, DomHelper:{append:()=>zone}, String:{htmlEncode:s=>s}, each:(a,f)=>a.forEach(f),defer:(fn,ms,scope)=>jobs.push(()=>fn.call(scope))};
+ vm.runInNewContext(source,{Ext,clearTimeout:()=>timer=null,setTimeout:(fn,t)=>{assert.equal(t,6000);timer=fn;}});
+ const parent={updateLayout(){if(this.afterlayout&&"'!noRetry)this.afterlayout();}};
+ const combo={ownerCt:parent,rendered:true,addCls(){},on:(name,fn,scope)=>listeners[name]=fn.bind(scope),mon:(o,n,f,s)=>o[n]=f.bind(s),getStore:()=>store,bodyEl:{setStyle(){}},value:'"'2',getValue(){return this.value},setValue(v){this.value=v;listeners.change()},fireEvent(n){events.push([n,this.value,this.confirmationDonnee])},getWidth:()=>w,setWidth(n){writes.push(n);w=n;parent.updateLayout()}};
+ const plugin=Object.assign(Object.create(proto),{pastille:true,confirmer:v=>v==='1'?'Confirm?':null});
+ plugin.init(combo);listeners.afterrender();
+ return {plugin,combo,store,parent,events,writes,listeners,setHidden:v=>hidden=v,changeWidths:ns=>widths=ns,expire:()=>timer(),html:()=>html,width:()=>w,queries:()=>queries,pending:()=>jobs.length,flush(){while(jobs.length)jobs.shift()()}};
+}
+for (const [label,source,stop] of [['before',before,false],['after',after,false],['after-no-retry',after,true]]){
+ const x=make(source,false,stop); const start=x.width(); x.setHidden(true);x.store.load();const hidden=x.width();x.setHidden(false);x.parent.updateLayout();x.flush();const same=x.width();
+ const y=make(source,true,stop);y.setHidden(false);const beforeLayout=y.width();y.parent.updateLayout();y.flush();
+ console.log(label,{start,hidden,same,beforeLayout,afterLayout:y.width()});
+}
+const a=make(after,true);a.parent.updateLayout();a.parent.updateLayout();a.parent.updateLayout();assert.equal(a.pending(),3);a.setHidden(false);a.flush();assert.equal(a.writes.length,1);assert.equal(a.queries(),4);a.parent.updateLayout();assert.equal(a.pending(),0);console.log('3 events while pending => 3 queries after initial query, 1 write, stable');
+const x=make(after);x.changeWidths([110,0,80]);x.store.load();assert.equal(x.width(),300);assert(x.plugin.aMesurer);x.changeWidths([120,100,80]);x.parent.updateLayout();x.flush();assert.equal(x.width(),310);
+x.plugin.choisir('1');assert(x.html().includes('seg-confirmer'));assert.equal(x.events.length,0);x.expire();assert.equal(x.plugin.arme,null);assert("'!x.html().includes('"'seg-confirmer'));x.plugin.choisir('1');x.plugin.choisir('1');assert.deepEqual(x.events,[['select','1','1']]);assert.equal(x.combo.confirmationDonnee,null);
+x.combo.readOnly=true;x.listeners.writeablechange();x.plugin.choisir('3');assert.equal(x.combo.value,'1');assert.equal(x.html().split(' disabled').length,4);x.plugin.exclure=['1','3'];x.plugin.dessiner();assert.equal(x.html().split('<button').length,3);assert.equal(x.html().split('seg-point').length,2);assert(x.html().includes('seg-actif'));console.log('partial width, confirmation, timeout, readOnly, exclusion, active dot OK');
+'@" in D:\projet\p3\paquet-1812
+ succeeded in 357ms:
+before { start: 300, hidden: 10, same: 10, beforeLayout: 10, afterLayout: 10 }
+after {
+  start: 300,
+  hidden: 300,
+  same: 300,
+  beforeLayout: 150,
+  afterLayout: 300
+}
+after-no-retry {
+  start: 300,
+  hidden: 300,
+  same: 300,
+  beforeLayout: 150,
+  afterLayout: 150
+}
+3 events while pending => 3 queries after initial query, 1 write, stable
+partial width, confirmation, timeout, readOnly, exclusion, active dot OK
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; Show-Lines "$app/controller/VenteCtr.js" 6460 6508; Show-Lines "$app/controller/VenteCtr.js" 6592 6631; Show-Lines "$app/controller/App.js" 1134 1156; rg -n -C 2 '"'onContentChange *: function' "'$ext | Select-Object -First 50; rg -n '"'Ext\\.override\\(Ext\\.(layout|container|AbstractComponent)|override: .Ext\\.(layout|container|AbstractComponent)|afterlayout|setDisplayed\\(|\\.style\\.display\\s*=' 'src/main/webapp/general/resources/js' -M 210 | Select-Object -First 50; rg -n 'seg-|\\bexclure\\b' \""'$app" -g '"'*.js' | Select-Object -First 35; git diff 0422f57cd HEAD --stat" in D:\projet\p3\paquet-1812
+ succeeded in 526ms:
+  6460                 /* gels du 11/12 (moaye, reprise d'une vente) : l'ecran rempli en une seule mise en page */
+  6461                 me.enUneMiseEnPage(me.appliquerVenteRelue, [response]);
+  6462             }
+  6463         });
+  6464 
+  6465     },
+  6466     appliquerVenteRelue: function (response) {
+  6467         const me = this;
+  6468         const result = Ext.JSON.decode(response.responseText, true);
+  6469         if (result.success) {
+  6470             let record = result.data;
+  6471             let lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID,
+  6472                     lgUSERVENDEURID = record.lgUSERVENDEURID;
+  6473             let lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICEREMISE = record.intPRICEREMISE,
+  6474                     intPRICE = record.intPRICE,
+  6475                     ayantDroit = record.ayantDroit, client = record.client;
+  6476             const reglements = record.reglements;
+  6477             me.current = {
+  6478                 'intPRICE': record.intPRICE,
+  6479                 'lgPREENREGISTREMENTID': record.lgPREENREGISTREMENTID,
+  6480                 // rappelee en bas de l'ecran, sous la liste des articles
+  6481                 'dateHeureCreation': record.dateHeureCreation
+  6482             };
+  6483             /* retour du 25/11, point 4 : la vente rappelee n'est plus � en attente � : le nombre du bouton
+  6484              * est relu (sans elle) des qu'elle est ouverte */
+  6485             me.majNombreAttente();
+  6486             me.netAmountToPay = null;
+  6487             me.ayantDroit = ayantDroit;
+  6488             /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
+  6489              * vente quittee restait en memoire et cachait � ASSOCIER UN CLIENT � sur une vente sans client */
+  6490             me.client = null;
+  6491             // Vente en attente : pas encore de r�glements en base, on
+  6492             // restaure le mode m�moris� � la mise en attente : d'abord
+  6493             // celui persist� c�t� serveur, sinon celui du poste (localStorage)
+  6494             let typeReglementARestaurer = me.getTypeReglementToDisplay(reglements, record.differe);
+  6495             if ((!reglements || reglements.length === 0) && typeReglementARestaurer === '1') {
+  6496                 typeReglementARestaurer = record.typeReglementAttente
+  6497                         || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
+  6498                         || typeReglementARestaurer;
+  6499             }
+  6500             me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
+  6501             me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
+  6502             if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
+  6503                 me.loadClientAssurance(client, lgTYPEVENTEID, ayantDroit);
+  6504             }
+  6505             if (lgTYPEVENTEID === '1' && client) {
+  6506                 me.client = new testextjs.model.caisse.ClientLambda(record.client);
+  6507                 me.updateClientLambdInfos();
+  6508                 me.showAndHideInfosStandardClient(true);
+  6592     loadExistantSale: function (venteId) {
+  6593         const me = this, contenu = me.getContenu();
+  6594         contenu.removeAll();
+  6595         const vno = Ext.create('testextjs.view.vente.VenteVNO');
+  6596         contenu.add(vno);
+  6597         me.loadVenteData(venteId);
+  6598         /* plan du 09/11, point 11 : sur l'ecran de prevente (scan du QR ou du numero compris), la vente rechargee garde
+  6599          * la vue de prevente (ni encaissement ni cloture, � Fermer la prevente �) ; ce n'est pas une prise en caisse */
+  6600         if (me.getCategorie() === 'PREVENTE') {
+  6601             me.componentsToHidePresales();
+  6602             me.getVnobtnCloture().hide();
+  6603             me.getBtnClosePrevente().show();
+  6604             return;
+  6605         }
+  6606         /* plan du 08/11, point 15.3 : prise en caisse d'une prevente (le serveur ne retient que la premiere ouverture
+  6607          * d'une prevente d'un autre vendeur) ; sans effet sur la vente, une erreur est ignoree */
+  6608         if (venteId) {
+  6609             Ext.Ajax.request({method: 'POST', url: '../api/v1/vente/prise-en-caisse/' + encodeURIComponent(venteId), failure: Ext.emptyFn});
+  6610         }
+  6611     },
+  6612     /**
+  6613      * Nomme le bloc et le montant selon le type de vente : � assurance � en vente assurance, � carnet � en
+  6614      * vente carnet. � Tiers payant � est le terme du modele de donnees, pas celui de la caissiere, et il
+  6615      * designait la meme chose dans les deux cas.
+  6616      *
+  6617      * Appele depuis resetTitle (changement de type par la combo) et depuis showAssureContainer (rappel
+  6618      * d'une vente existante, ou la combo est repositionnee sans evenement select).
+  6619      */
+  6620     /**
+  6621      * Entree sur un numero de bon : on passe au numero de bon de l'assurance SUIVANTE s'il y en a une,
+  6622      * sinon au champ de selection du produit. Une vente peut porter deux ou trois assurances ; il fallait
+  6623      * jusqu'ici viser chaque champ a la souris.
+  6624      *
+  6625      * Les champs sont pris dans leur ordre d'AFFICHAGE, et non par le numero d'ordre porte par leur itemId :
+  6626      * ce numero vient du serveur et peut sauter une valeur quand une assurance a ete retiree de la vente.
+  6627      */
+  6628     bonSuivantOuProduit: function (champCourant) {
+  6629         const me = this;
+  6630         const formulaire = me.getTpContainerForm && me.getTpContainerForm();
+  6631         const bons = formulaire ? formulaire.query('textfield').filter(function (c) {
+  1134             // Meme point d'accroche pour le selecteur de periodes d'analyse : la liste des
+  1135             // ecrans concernes vit dans resources/js/selecteur-periodes.js.
+  1136             if (window.PrestigeAnalyse) {
+  1137                 window.PrestigeAnalyse.appliquerSiConcerne(cmp);
+  1138             }
+  1139         }
+  1140         contentPanel.add(cmp);
+  1141         if (window.PrestigeRum) {
+  1142             window.PrestigeRum.finEcranQuandCalme(xtype);
+  1143         }
+  1144         if (cmp.floating) {
+  1145             cmp.show();
+  1146         } else {
+  1147             this.centerContent();
+  1148         }
+  1149         /* defaut du 15/12 : ce chemin (icones de l'en-tete, pastilles, retours de vente) ne posait pas le titre du
+  1150            panneau central, qui gardait celui de l'ecran precedent (� Gestion des r�serves � a l'ouverture de � T�ches
+  1151            en attente �). Titre : libelle du menu, sinon titre de la vue ; sans l'un ni l'autre, rien ne change. */
+  1152         var titre = this.titreEcran([demande, xtype], '') || (typeof clsProto.title === 'string' ? clsProto.title : '');
+  1153         if (titre && String(titre).replace(/&nbsp;/g, '').trim()) {
+  1154             contentPanel.setTitle(titre);
+  1155             document.title = document.title.split(' - ')[0] + ' - ' + titre;
+  1156         }
+35410-
+35411-    
+35412:    onContentChange: function () {
+35413-        this.owner.updateLayout();
+35414-        return true;
+--
+120659-    },
+120660-
+120661:    onContentChange: function () {
+120662-        if (this.ignoreOnContentChange) {
+120663-            return false;
+src/main/webapp/general/resources/js\barre-horizontale.js:116:            b.style.display = 'none';
+src/main/webapp/general/resources/js\barre-horizontale.js:119:        b.style.display = 'flex';
+src/main/webapp/general/resources/js\saisie-vente.js:58:                b.style.display = 'none';
+src/main/webapp/general/resources/js\saisie-vente.js:124:        b.style.display = 'block';
+src/main/webapp/general/resources/js\correctifs-affichage.js:347:                element.dom.style.display = 'none';
+src/main/webapp/general/resources/js\correctifs-affichage.js:349:                element.dom.style.display = disposition.affichageOrigine || 'table';
+src/main/webapp/general/resources/js\correctifs-affichage.js:413:        fenetre.on('afterlayout', ajuster, null, {single: true, delay: 50});
+src/main/webapp/general/resources/js\correctifs-affichage.js:1355:        barre.on('afterlayout', function () {
+src/main/webapp/general/resources/js\correctifs-affichage.js:1695:        barre.on('afterlayout', function () {
+src/main/webapp/general/resources/js\correctifs-affichage.js:1700:         * pas 'afterlayout' quand la fenetre change de taille : elle est aussi controlee a chaque redimensionnement
+src/main/webapp/general/resources/js\correctifs-affichage.js:2426:                msg.style.display = 'block';
+src/main/webapp/general/resources/js\correctifs-affichage.js:2543:        b.style.display = enCours > 0 ? 'block' : 'none';
+src/main/webapp/general/app\view\campagnes\Campagnes.js:707:                        me.grilleDestinataires(store, {flex: 1, margin: '0 10', title: 'Destinataires (décochez ceux à exclure)', listeners: {cochage: function (g, n) {
+src/main/webapp/general/app\view\Dashboard\TierspExclus.js:61:                    title: 'Tiers-payants à exclure dans le chiffre d\'affaire',
+src/main/webapp/general/app\view\Dashboard\TierspAsDepot.js:143:                                    header: 'exclure du CA ?',
+src/main/webapp/general/app\view\devis\DoDevis.js:140:                    cls: 'seg-ligne',
+src/main/webapp/general/app\view\devis\DoDevis.js:145:                        {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+src/main/webapp/general/app\view\devis\DoDevis.js:170:                        {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+src/main/webapp/general/app\controller\TierspAsDepotCtrl.js:76:        let url='../api/v2/carnet-depot/exclure-inclure/' + record.data.id + '/' + checked;
+src/main/webapp/general/app\controller\TierspExclusCtrl.js:60:            url: '../api/v2/tiers-payant/exclure-inclure/' + record.data.id + '/' + checked,
+src/main/webapp/general/app\view\vente\VenteView.js:347:                    cls: 'seg-ligne',
+src/main/webapp/general/app\view\vente\VenteView.js:352:                        {xtype: 'component', cls: 'seg-lib', html: 'Type', margin: '0 10 0 0'},
+src/main/webapp/general/app\view\vente\VenteView.js:372:                        {xtype: 'component', cls: 'seg-lib', html: 'Nature', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\VenteView.js:386:                        {xtype: 'component', cls: 'seg-lib', html: 'Vendeur', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\VenteView.js:403:                        {xtype: 'component', cls: 'seg-lib', html: 'Conseil', margin: '0 10 0 16'},
+src/main/webapp/general/app\view\vente\Segments.js:11: * Options : libelles (valeur -> texte affiche), exclure (valeurs a ne pas proposer), pastille (point clignotant sur le
+src/main/webapp/general/app\view\vente\Segments.js:21:    exclure: null,
+src/main/webapp/general/app\view\vente\Segments.js:29:        combo.addCls('seg-combo');
+src/main/webapp/general/app\view\vente\Segments.js:41:        me.zone = Ext.DomHelper.append(combo.bodyEl, {tag: 'div', cls: 'seg-groupe', role: 'radiogroup'}, true);
+src/main/webapp/general/app\view\vente\Segments.js:52:            var bouton = e.getTarget('button.seg-bouton');
+src/main/webapp/general/app\view\vente\Segments.js:82:            if (me.exclure && me.exclure.indexOf(v) >= 0 && v !== courant) {
+src/main/webapp/general/app\view\vente\Segments.js:86:            html.push('<button type="button" class="seg-bouton' + (actif ? ' seg-actif' : '') + (arme ? ' seg-confirmer' : '')
+src/main/webapp/general/app\view\vente\Segments.js:89:                    + (actif && me.pastille ? '<span class="seg-point"></span>' : '')
+src/main/webapp/general/app\view\vente\Segments.js:105:        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
+src/main/webapp/general/app\view\configmanagement\client\fidelite\FideliteClients.js:267:                                                        colonneExclue(me.categories, me.exclure),
+src/main/webapp/general/app\view\configmanagement\client\fidelite\FideliteClients.js:558:    exclure: function (rec, coche) {
+src/main/webapp/general/app\view\pilotage\PilotageManager.js:1286:                        return {xtype: 'button', itemId: 'forme-' + f[0], text: f[1], tooltip: f[2], cls: 'seg-courbe',
+src/main/webapp/general/app\view\pilotage\PilotageManager.js:1297:                        return {xtype: 'button', itemId: 'courbe-' + c.champ, text: c.texte, cls: 'seg-courbe',
+src/main/webapp/general/app\view\serviceclient\ContreIndications.js:28:            fields: ['id', 'terrainId', 'terrain', 'categorie', 'typeCible', 'cible', 'exclure', 'libelle',
+src/main/webapp/general/app\view\serviceclient\ContreIndications.js:101:                    {xtype: 'textfield', name: 'exclure', itemId: 'ciExclure', fieldLabel: 'Sauf les formes',
+src/main/webapp/general/app\view\serviceclient\ContreIndications.js:204:            cibleMots: r.get('typeCible') === 'MOT' ? r.get('cible') : '', exclure: r.get('exclure'),
+src/main/webapp/general/app\view\serviceclient\ContreIndications.js:222:            exclure: type === 'MOT' ? v.exclure : '', libelle: v.libelle, gravite: parseInt(v.gravite, 10),
+src/main/webapp/general/app\view\tableaubord\TableauBord.js:691:        poser('achats', '<span class="tb-seg tb-seg-tuile" data-seg="achats"><button class="' + (bl ? '' : 'on') + '" data-v="saisie">saisie</button>'
+ .../codex-ligne-type-1912/CONSIGNES_CODEX.md       | 17 ++++
+ src/main/webapp/general/app/view/vente/Segments.js | 33 +++++++-
+ src/test/e2e/vente/test-ligne-type-largeur-1912.js | 90 ++++++++++++++++++++++
+ 3 files changed, 137 insertions(+), 3 deletions(-)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$app='"'src/main/webapp/general/app'; "'$ext='"'src/main/webapp/general/ext/ext-all-debug.js'; function Show-Lines("'$path, $first=1, $last=999999){$lineNo=$first-1; Get-Content -Encoding UTF8 -LiteralPath $path | Select-Object -Skip ($first-1) -First ($last-$first+1) | ForEach-Object {$lineNo++; '"'{0,6} {1}' -f "'$lineNo,$_}}; rg -n -A 115 '"'"'^    invalidate: function '"\\(components, full\\)' "'$ext | Select-Object -First 113; rg -n '"'layout:|type: .vbox|align: .stretch' \""'$app/view/vente/VenteView.js" | Select-Object -First 10; rg -n -A 12 '"'"'^    onContentChange: function'"' "'$ext | Select-Object -First 30; git show 0422f57cd:src/main/webapp/general/app/view/vente/Segments.js | Select-Object -Skip 83 -First 14; rg -n '"'Ext\\.define\\(.Ext\\.layout\\.container\\.Box.|Ext\\.define\\(.Ext\\.layout\\.container\\.Container.' "'$ext' in D:\projet\p3\paquet-1812
+ succeeded in 388ms:
+119833:    invalidate: function (components, full) {
+119834-        var me = this,
+119835-            isArray = !components.isComponent,
+119836-            containerLayoutDone,
+119837-            firstTime, i, comp, item, items, length, componentLayout, layout,
+119838-            invalidateOptions, token;
+119839-
+119840-        for (i = 0, length = isArray ? components.length : 1; i < length; ++i) {
+119841-            comp = isArray ? components[i] : components;
+119842-
+119843-            if (comp.rendered && !comp.hidden) {
+119844-                item = me.getCmp(comp);
+119845-                
+119846-                
+119847-                
+119848-
+119849-
+119850-
+119851-
+119852-                componentLayout = comp.componentLayout;
+119853-                firstTime = !componentLayout.ownerContext;
+119854-                layout = (comp.isContainer && !comp.collapsed) ? comp.layout : null;
+119855-
+119856-                
+119857-                invalidateOptions = me.invalidateData[item.id];
+119858-                delete me.invalidateData[item.id];
+119859-
+119860-                
+119861-                
+119862-                
+119863-                
+119864-                
+119865-                
+119866-                token = item.init(full, invalidateOptions);
+119867-
+119868-                if (invalidateOptions) {
+119869-                    me.processInvalidate(invalidateOptions, item, 'before');
+119870-                }
+119871-
+119872-                
+119873-                
+119874-                
+119875-                if (componentLayout.beforeLayoutCycle) {
+119876-                    componentLayout.beforeLayoutCycle(item);
+119877-                }
+119878-                
+119879-                if (layout && layout.beforeLayoutCycle) {
+119880-                    
+119881-                    
+119882-                    
+119883-                    
+119884-                    layout.beforeLayoutCycle(item);
+119885-                }
+119886-
+119887-                
+119888-                
+119889-                token = item.initContinue(token);
+119890-
+119891-                
+119892-                
+119893-                containerLayoutDone = true;
+119894-
+119895-                
+119896-                
+119897-                
+119898-                
+119899-                if (componentLayout.getLayoutItems) {
+119900-                    componentLayout.renderChildren();
+119901-
+119902-                    items = componentLayout.getLayoutItems();
+119903-                    if (items.length) {
+119904-                        me.invalidate(items, true);
+119905-                    }
+119906-                }
+119907-
+119908-                if (layout) {
+119909-                    containerLayoutDone = false;
+119910-                    layout.renderChildren();
+119911-
+119912-                    items = layout.getVisibleItems();
+119913-                    if (items.length) {
+119914-                        me.invalidate(items, true);
+119915-                    }
+119916-                }
+119917-
+119918-                
+119919-                
+119920-                item.initDone(containerLayoutDone);
+119921-
+119922-                
+119923-                
+119924-                me.resetLayout(componentLayout, item, firstTime);
+119925-                if (layout) {
+119926-                    me.resetLayout(layout, item, firstTime);
+119927-                }
+119928-
+119929-                
+119930-                
+119931-                
+119932-                item.initAnimation();
+119933-
+119934-                if (invalidateOptions) {
+119935-                    me.processInvalidate(invalidateOptions, item, 'after');
+119936-                }
+119937-            }
+119938-        }
+119939-
+119940-        me.currentLayout = null;
+119941-    },
+119942-
+119943-    layoutDone: function (layout) {
+119944-        var ownerContext = layout.ownerContext;
+119945-
+104:    layout: {
+105:        type: 'vbox',
+106:        align: 'stretch',
+348:                    layout: {type: 'hbox', align: 'middle'},
+428:                    layout: 'anchor',
+35412:    onContentChange: function () {
+35413-        this.owner.updateLayout();
+35414-        return true;
+35415-    },
+35416-
+35417-    
+35418-    initLayout : function() {
+35419-        this.initialized = true;
+35420-    },
+35421-
+35422-    
+35423-    setOwner : function(owner) {
+35424-        this.owner = owner;
+--
+120661:    onContentChange: function () {
+120662-        if (this.ignoreOnContentChange) {
+120663-            return false;
+120664-        }
+120665-        return this.callParent(arguments);
+120666-    },
+120667-
+120668-    calculateContentSize: function (ownerContext, dimensions) {
+120669-        var me = this,
+120670-            containerDimensions = (dimensions || 0) |
+120671-                   ((ownerContext.widthModel.shrinkWrap ? 1 : 0) |
+120672-                    (ownerContext.heightModel.shrinkWrap ? 2 : 0)),
+120673-            calcWidth = (containerDimensions & 1) || undefined,
+        me.zone.update(html.join(''));
+        /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge. */
+        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0;
+        Ext.each(boutons, function (b) {
+            largeur += b.offsetWidth;
+        });
+        if (combo.rendered && largeur && Math.abs(combo.getWidth() - largeur) > 1) {
+            combo.setWidth(largeur);
+            if (combo.ownerCt) {
+                combo.ownerCt.updateLayout();
+            }
+        }
+    },
+
+35503:Ext.define('Ext.layout.container.Container', {
+48576:Ext.define('Ext.layout.container.Box', {
+
+codex
+# Contre-vérification — Ligne Type / Nature du 19/12
+
+**Branche vérifiée** `PRES-/ligne-type-largeur-1912`  
+**Comparaison** `0422f57cd` → `c04f5e8bc`  
+**Correctif** `9bbddddb9`
+
+## Verdict général
+
+**Le correctif traite correctement la cause identifiée du chevauchement.** Je n’ai trouvé aucune régression fonctionnelle avérée ni de boucle de mise en page.
+
+Il reste une faiblesse importante dans le nouveau test. Il peut réussir même si le mécanisme de remesure est supprimé.
+
+| Point vérifié | Verdict | Gravité |
+|---|---|---|
+| Calcul erroné à 10 px | Confirmé corrigé | — |
+| Réaffichage sans nouvelle mise en page | Suspecté | Moyenne |
+| Régression sur l’écran devis | Faux positif | — |
+| Changement de parent du combo | Suspecté, théorique | Faible |
+| Boucle de mise en page | Faux positif | — |
+| Mesures différées multiples | Confirmé | Faible |
+| Confirmation, lecture seule, exclusion, pastille | Faux positif | — |
+| Test insuffisant pour prouver la remesure | Confirmé | Moyenne |
+| Reproduction exacte d’une reprise de vente | Non démontrée | Moyenne |
+
+## 1. Le défaut peut-il revenir par un autre chemin ?
+
+### 1.1. Mesure des boutons masqués — CONFIRMÉ CORRIGÉ
+
+**`Segments.js`, lignes 105 à 116.**
+
+Dans l’ancienne version, lignes 86 à 90, la largeur initiale était calculée ainsi :
+
+```javascript
+6 + 2 * (boutons.length - 1)
+```
+
+Avec trois boutons masqués, chacun de largeur zéro, le résultat était bien de 10 px.
+
+La nouvelle version vérifie chaque bouton :
+
+```javascript
+if (!b.offsetWidth) {
+    masque = true;
+}
+```
+
+Puis abandonne la modification de largeur :
+
+```javascript
+if (masque || !boutons.length) {
+    me.aMesurer = boutons.length > 0;
+    return;
+}
+```
+
+Cette protection fonctionne également lorsqu’un seul des boutons possède une largeur nulle.
+
+La largeur précédente est conservée. Aucun `setWidth(10)` ne peut être produit par les trois boutons masqués.
+
+J’ai vérifié ce comportement en exécutant les deux versions du plugin dans un environnement JavaScript simulé.
+
+| Scénario simulé | Avant | Après |
+|---|---:|---:|
+| Largeur initiale correcte | 300 px | 300 px |
+| Rechargement masqué | 10 px | 300 px |
+| Réaffichage avec mise en page | 10 px | 300 px |
+
+Les valeurs de 300 px correspondent aux dimensions simulées.
+
+### 1.2. Parent sans nouvelle mise en page — SUSPECTÉ
+
+**`Segments.js`, lignes 43 à 49 et 112 à 116.**
+
+La reprise de mesure dépend exclusivement de cet écouteur, en dehors des événements provoquant un nouveau dessin :
+
+```javascript
+combo.mon(combo.ownerCt, 'afterlayout', function () {
+    if (me.aMesurer) {
+        Ext.defer(me.ajuster, 1, me);
+    }
+});
+```
+
+Le scénario résiduel est le suivant :
+
+1. Le combo est dessiné pour la première fois pendant que la ligne est masquée.
+2. Les boutons ont une largeur nulle.
+3. `aMesurer` passe à `true`.
+4. La ligne redevient visible par une modification directe du DOM ou du CSS.
+5. Aucun `afterlayout` du parent ni nouveau `dessiner()` ne survient.
+6. Le combo conserve sa largeur initiale, potentiellement insuffisante.
+
+J’ai reproduit cette limite en simulation avec une largeur initiale de 150 px pour des boutons nécessitant 300 px.
+
+En revanche, **le chemin standard d’affichage Ext JS est rassurant**.
+
+Dans la version Ext JS 4.2.1 du dépôt, `ext-all-debug.js` :
+
+- Lignes 29769-29771, `onShow()` demande une mise en page.
+- Lignes 34036-34040, le composant redevient visible avant l’appel au parent.
+- Lignes 119908-119915, les composants enfants visibles participent à la mise en page.
+- Lignes 35674-35675 et 38003-38008, le conteneur émet `afterlayout`.
+
+Je n’ai trouvé dans les contrôleurs concernés aucun chemin qui masque puis réaffiche directement `#ligneTypeVente` sans mise en page.
+
+**Conclusion :** risque technique réel, mais aucun scénario de production supplémentaire démontré dans les sources examinées.
+
+### 1.3. Écran devis — FAUX POSITIF
+
+**`DoDevis.js`, lignes 138 à 170.**
+
+L’écran devis utilise bien le plugin sur le type de vente :
+
+```javascript
+plugins: [{ptype: 'segments', pastille: true, ...}]
+```
+
+Le combo est directement placé dans une ligne `hbox`, comme sur l’écran de vente.
+
+La nature, volontairement masquée aux lignes 159 à 169, ne possède aucun plugin `segments`. Elle ne peut donc pas maintenir une demande de remesure permanente.
+
+**`DevisCtr.js`, lignes 1266 à 1269**, recharge le store puis positionne la valeur du type. Ce fonctionnement reste compatible avec le correctif.
+
+Aucune régression spécifique au devis identifiée. Une couverture E2E de cet écran serait néanmoins utile.
+
+### 1.4. Combo qui change de parent — SUSPECTÉ, THÉORIQUE
+
+**`Segments.js`, lignes 30 et 43 à 49.**
+
+`monter()` est enregistré une seule fois :
+
+```javascript
+combo.on('afterrender', me.monter, me, {single: true});
+```
+
+L’écouteur `afterlayout` est donc attaché au parent existant lors du premier rendu.
+
+Si le combo est retiré sans destruction puis ajouté à un autre conteneur, cet écouteur ne suit pas le nouveau parent.
+
+Ext JS prévoit effectivement ce changement dans `ext-all-debug.js`, lignes 31029 à 31059, avec les événements `added` et `removed`.
+
+Toutefois, les usages actuels sont fixes :
+
+- `VenteView.js`, lignes 345 à 385.
+- `DoDevis.js`, lignes 138 à 169.
+- `App.js`, lignes 1093, 1124 et 1140, détruit l’ancienne vue puis en crée une nouvelle.
+- `VenteCtr.js`, lignes 6592 à 6597, remplace le contenu de `#contenu`, distinct de la ligne Type.
+
+Je ne recommande pas d’ajouter une gestion du changement de parent pour les usages actuels.
+
+## 2. Risque de boucle ou de coût de mise en page
+
+### 2.1. Boucle infinie — FAUX POSITIF
+
+**`Segments.js`, lignes 112 à 121.**
+
+L’ordre des opérations est correct :
+
+```javascript
+me.aMesurer = false;
+if (Math.abs(combo.getWidth() - largeur) > 1) {
+    combo.setWidth(largeur);
+    if (combo.ownerCt) {
+        combo.ownerCt.updateLayout();
+    }
+}
+```
+
+Trois protections empêchent la boucle :
+
+- `aMesurer` est remis à `false` avant toute modification de largeur.
+- Une différence inférieure ou égale à 1 px ne déclenche aucun redimensionnement.
+- La mesure demandée depuis `afterlayout` est différée avec `Ext.defer`.
+
+Lorsque les boutons restent masqués, la fonction retourne sans appeler `setWidth()` ni `updateLayout()`.
+
+Dans la simulation, une mesure réussie déclenchant une nouvelle mise en page ne programme aucune mesure supplémentaire.
+
+**Aucune boucle autoentretenue identifiée.**
+
+### 2.2. Coût à chaque mise en page — FAUX POSITIF EN RÉGIME NORMAL
+
+**`Segments.js`, lignes 44 à 48.**
+
+Lorsque `aMesurer` vaut `false`, l’écouteur réalise uniquement un contrôle booléen.
+
+Il n’exécute ni `querySelectorAll`, ni lecture de `offsetWidth`, ni modification du DOM.
+
+Le coût supplémentaire permanent est négligeable.
+
+### 2.3. Plusieurs mesures différées simultanées — CONFIRMÉ
+
+**`Segments.js`, lignes 45 à 46.**
+
+Chaque événement `afterlayout` reçu pendant que `aMesurer` vaut `true` programme un nouveau `Ext.defer`.
+
+Aucun indicateur ne signale qu’une mesure est déjà programmée.
+
+J’ai simulé trois événements `afterlayout` successifs avant l’exécution du premier rappel.
+
+Résultat :
+
+- Trois rappels programmés.
+- Trois nouvelles lectures des boutons.
+- Une seule modification effective de largeur.
+- Aucune boucle.
+
+La conséquence est un travail DOM redondant, de gravité faible.
+
+Une amélioration facultative consisterait à regrouper les demandes :
+
+```javascript
+if (me.aMesurer && !me.mesureProgrammee) {
+    me.mesureProgrammee = true;
+    Ext.defer(function () {
+        me.mesureProgrammee = false;
+        if (me.aMesurer) {
+            me.ajuster();
+        }
+    }, 1);
+}
+```
+
+Cette amélioration mérite d’être considérée compte tenu des précédents problèmes de performances documentés dans `VenteCtr.js`, lignes 1192 à 1209.
+
+### 2.4. Double demande de mise en page — CONFIRMÉ, PRÉEXISTANT
+
+**`Segments.js`, lignes 118 à 120.**
+
+`combo.setWidth()` demande déjà une mise en page lorsque le composant est visible.
+
+Voir `ext-all-debug.js` :
+
+- Lignes 31452-31454, `setWidth()` appelle `setSize()`.
+- Lignes 31103-31109, `setSize()` appelle `updateLayout()`.
+- Lignes 35412-35415, le layout peut transmettre cette demande au parent.
+
+L’appel explicite à `combo.ownerCt.updateLayout()` peut donc être redondant.
+
+Ce code existait déjà dans `0422f57cd`, lignes 91 à 94. Il ne constitue pas une régression introduite par ce correctif.
+
+Je conserverais cet appel dans le cadre de cette correction ciblée.
+
+## 3. Absence de régression fonctionnelle
+
+### 3.1. Confirmation dans le bouton — FAUX POSITIF
+
+**`Segments.js`, lignes 125 à 173.**
+
+Le mécanisme de confirmation est inchangé :
+
+- Premier clic, armement sans modification de valeur.
+- Second clic, confirmation et émission de `select`.
+- Désarmement automatique après six secondes.
+- Nettoyage de `confirmationDonnee` dans le `finally`.
+
+Les appels à `dessiner()` lors de l’armement et du désarmement, lignes 160 et 171, déclenchent désormais `ajuster()` par la ligne 93.
+
+Le texte de confirmation, beaucoup plus long que « Au comptant », bénéficie donc toujours d’une nouvelle mesure.
+
+Le contrôleur conserve son fonctionnement aux lignes 1362-1368, 1386-1389 et 1415-1423 de `VenteCtr.js`.
+
+Le test existant `test-bascule-assurance-comptant-1411.js`, lignes 156 à 177, couvre également le premier clic, l’expiration et le second clic.
+
+La simulation du plugin confirme les trois comportements.
+
+### 3.2. Lecture seule et désactivation — FAUX POSITIF
+
+**`Segments.js`, lignes 31 à 34, 78, 88 et 127 à 129.**
+
+Les protections sont conservées :
+
+```javascript
+var inactif = combo.disabled || combo.readOnly;
+```
+
+Les boutons reçoivent toujours l’attribut `disabled`, et `choisir()` refuse indépendamment toute action interdite.
+
+Le test existant `test-vente-ligne-type.js`, lignes 76 à 79, vérifie le passage en lecture seule.
+
+La simulation confirme également le refus de sélection.
+
+### 3.3. Option `exclure` — FAUX POSITIF
+
+**`Segments.js`, lignes 80 à 84 et 105 à 114.**
+
+Une valeur exclue reste absente, sauf lorsqu’elle correspond à la valeur courante.
+
+La mesure porte uniquement sur les boutons effectivement générés dans le DOM.
+
+Lorsque aucun bouton n’est présent :
+
+```javascript
+me.aMesurer = boutons.length > 0;
+```
+
+La demande de remesure est annulée. Cela évite une attente permanente sur un groupe vide.
+
+Le comportement d’exclusion a été vérifié en simulation. Aucune configuration actuelle de `VenteView.js` ou `DoDevis.js` n’utilise cette option.
+
+### 3.4. Pastille — FAUX POSITIF
+
+**`Segments.js`, lignes 85 à 90.**
+
+La pastille est toujours produite uniquement pour le bouton actif lorsque l’option est activée.
+
+Elle est insérée dans le bouton avant la mesure. Sa largeur est donc comprise dans `offsetWidth`.
+
+Le CSS reste cohérent avec le calcul :
+
+- `vente-theme.css`, ligne 2539, padding de 3 px et espacement de 2 px.
+- `vente-theme.css`, lignes 2550 à 2556, pastille et animation.
+
+Le test existant `test-vente-ligne-type.js`, lignes 53 et 75, vérifie la pastille et son déplacement lors d’un changement de valeur.
+
+Aucune régression identifiée.
+
+## 4. Solidité du nouveau test
+
+### 4.1. Détection du défaut historique — CONFIRMÉ
+
+**`test-ligne-type-largeur-1912.js`, lignes 19 à 30 et 53 à 66.**
+
+Le test mesure les dimensions rendues avec `getBoundingClientRect()` et contrôle le débordement des boutons.
+
+Il détecte bien le défaut historique lorsque le combo passe à 10 px.
+
+La comparaison des deux versions du plugin en simulation confirme le mécanisme décrit dans le ticket.
+
+### 4.2. Preuve de la remesure — INSUFFISANCE CONFIRMÉE
+
+**C’est la principale réserve de cette contre-vérification.**
+
+**Lignes 48 à 66.**
+
+Le test commence par afficher normalement la vente et vérifier une largeur correcte.
+
+Ensuite, il masque la ligne, recharge les mêmes données et repositionne les mêmes valeurs.
+
+Avec le correctif, la largeur correcte précédemment obtenue est conservée pendant le masquage.
+
+Le test peut donc réussir même si l’écouteur `afterlayout` des lignes 43 à 49 de `Segments.js` est entièrement supprimé.
+
+J’ai vérifié cette hypothèse en neutralisant cet écouteur dans la simulation.
+
+| Version simulée | Largeur avant masquage | Après réaffichage |
+|---|---:|---:|
+| Ancienne version | 300 px | 10 px |
+| Correctif complet | 300 px | 300 px |
+| Correctif sans remesure | 300 px | 300 px |
+
+En revanche, avec une première mesure effectuée entièrement masquée :
+
+| Version simulée | Largeur initiale | Après réaffichage et mise en page |
+|---|---:|---:|
+| Correctif complet | 150 px | 300 px |
+| Correctif sans remesure | 150 px | 150 px |
+
+**Le test actuel démontre la conservation d’une bonne largeur. Il ne démontre pas que la largeur incorrecte sera réparée.**
+
+Je recommande d’ajouter un scénario qui impose une largeur initiale insuffisante ou qui agrandit réellement les libellés pendant le masquage.
+
+### 4.3. Reproduction d’une véritable reprise de vente — NON DÉMONTRÉE
+
+**`test-ligne-type-largeur-1912.js`, lignes 8 à 9, 44 et 53 à 62.**
+
+Le commentaire annonce une reproduction du véritable chemin de reprise.
+
+Pourtant, l’ouverture utilise :
+
+```javascript
+onRedirectTo('doventemanager', {
+    isEdit: false,
+    record: {}
+})
+```
+
+Le test agit ensuite directement sur le DOM et les stores :
+
+```javascript
+ligne.getEl().dom.style.display = 'none';
+```
+
+Puis impose explicitement :
+
+```javascript
+v.updateLayout();
+```
+
+Le véritable chemin de reprise passe notamment par :
+
+- `PendingCtr.js`, lignes 220 à 252, rappel avec `isEdit: true`.
+- `VenteCtr.js`, lignes 6740 à 6742, appel à `loadExistantSale`.
+- `VenteCtr.js`, lignes 6592 à 6597, reconstruction du contenu.
+- `VenteCtr.js`, lignes 6460 à 6500, application de la vente relue.
+- `VenteCtr.js`, lignes 6160 à 6185, rechargement des stores.
+
+Le rechargement des stores correspond donc bien à une opération réelle du contrôleur.
+
+En revanche, le masquage direct de la ligne et la mise en page explicitement forcée sont artificiels. Je n’ai pas retrouvé leur équivalent exact dans ce chemin du contrôleur.
+
+Le test constitue une bonne reproduction technique du mécanisme défectueux. Sa description devrait être plus précise sur ce point.
+
+### 4.4. Vérification incomplète des boutons — CONFIRMÉ
+
+**Lignes 24 à 30, 51, 66, 74 et 80.**
+
+Plusieurs lacunes subsistent :
+
+- Le nombre de trois boutons est vérifié uniquement à l’ouverture initiale, ligne 51.
+- Après rechargement, un tableau de boutons vide satisfait `!debordeType`, puisque `[].some(...)` retourne `false`.
+- Les boutons de Nature ne sont pas individuellement mesurés.
+- Seul le débordement à droite du combo Type est vérifié.
+- Les libellés attendus ne sont pas contrôlés dans ce nouveau test.
+- Les callbacks des `load()` ne vérifient pas le succès des requêtes.
+
+Il serait préférable de contrôler systématiquement la présence des trois boutons « Au comptant », « Assurance » et « Carnet », leur largeur positive et leur inclusion complète dans le combo.
+
+### 4.5. Cinq ouvertures et résolution 1280 × 600 — COUVERTURE PARTIELLE CONFIRMÉE
+
+**Lignes 68 à 80.**
+
+Les cinq réouvertures vérifient utilement la destruction et la reconstruction de l’écran.
+
+Cependant, elles ne rejouent pas le rechargement masqué.
+
+À 1280 × 600, le test filtre explicitement les chevauchements :
+
+```javascript
+m2.chevauche.filter((i) => i <= 3)
+```
+
+Il contrôle donc uniquement la partie Type / Nature. Les chevauchements concernant Vendeur et Conseil sont ignorés à cette résolution, contrairement à ce que laisse entendre le commentaire général des lignes 10 et 11.
+
+## 5. Recommandations avant intégration
+
+| Priorité | Recommandation |
+|---|---|
+| P1 | Ajouter un test obligeant réellement le plugin à remesurer une largeur initialement incorrecte. |
+| P1 | Vérifier systématiquement les trois boutons après chaque rechargement et chaque réouverture. |
+| P2 | Ajouter un scénario de réaffichage standard Ext JS avec `hide()` puis `show()`, sans `v.updateLayout()` imposé par le test. |
+| P2 | Tester une reprise de vente réelle avec des données de test maîtrisées. |
+| P2 | Ajouter un contrôle de la ligne Type / Vendeur sur `DoDevis.js`. |
+| P3 | Regrouper les demandes de mesure différées simultanées. |
+| P3 | Contrôler également les dimensions pendant l’armement et après le désarmement du bouton de confirmation. |
+
+## 6. Vérifications effectivement réalisées
+
+- Lecture du diff depuis `0422f57cd`.
+- Lecture du plugin, des vues, des contrôleurs, du CSS et des mécanismes de mise en page Ext JS du dépôt.
+- Vérification syntaxique Node.js des deux fichiers concernés, réussie.
+- `git diff --check`, aucune anomalie.
+- Exécution comparative en mémoire des deux versions du plugin avec dimensions et événements simulés.
+- Simulation d’une mesure partiellement masquée, des rappels multiples, de la confirmation, du désarmement, de la lecture seule, de l’exclusion et de la pastille.
+
+Les tests Playwright sur application réelle n’ont pas été réexécutés dans cette contre-vérification en lecture seule. Les résultats 5/5, 12/12 et 23/23 mentionnés dans le commit restent donc ceux de son auteur. Les simulations ne remplacent pas une validation graphique dans le navigateur.
+
+**Aucun fichier modifié.**
+
+## Conclusion
+
+**Avis favorable sur le correctif de `Segments.js`, avec réserve sur la couverture du test.**
+
+La cause du calcul à 10 px est correctement neutralisée. Le mécanisme de remesure est cohérent avec le fonctionnement d’Ext JS et ne présente pas de boucle identifiée.
+
+La priorité est de renforcer le test pour qu’il échoue également lorsqu’on supprime la remesure différée. C’est la condition qui manque aujourd’hui pour démontrer que les deux parties du correctif sont effectivement protégées contre une future régression.
+tokens used
+55 355
+# Contre-vérification — Ligne Type / Nature du 19/12
+
+**Branche vérifiée** `PRES-/ligne-type-largeur-1912`  
+**Comparaison** `0422f57cd` → `c04f5e8bc`  
+**Correctif** `9bbddddb9`
+
+## Verdict général
+
+**Le correctif traite correctement la cause identifiée du chevauchement.** Je n’ai trouvé aucune régression fonctionnelle avérée ni de boucle de mise en page.
+
+Il reste une faiblesse importante dans le nouveau test. Il peut réussir même si le mécanisme de remesure est supprimé.
+
+| Point vérifié | Verdict | Gravité |
+|---|---|---|
+| Calcul erroné à 10 px | Confirmé corrigé | — |
+| Réaffichage sans nouvelle mise en page | Suspecté | Moyenne |
+| Régression sur l’écran devis | Faux positif | — |
+| Changement de parent du combo | Suspecté, théorique | Faible |
+| Boucle de mise en page | Faux positif | — |
+| Mesures différées multiples | Confirmé | Faible |
+| Confirmation, lecture seule, exclusion, pastille | Faux positif | — |
+| Test insuffisant pour prouver la remesure | Confirmé | Moyenne |
+| Reproduction exacte d’une reprise de vente | Non démontrée | Moyenne |
+
+## 1. Le défaut peut-il revenir par un autre chemin ?
+
+### 1.1. Mesure des boutons masqués — CONFIRMÉ CORRIGÉ
+
+**`Segments.js`, lignes 105 à 116.**
+
+Dans l’ancienne version, lignes 86 à 90, la largeur initiale était calculée ainsi :
+
+```javascript
+6 + 2 * (boutons.length - 1)
+```
+
+Avec trois boutons masqués, chacun de largeur zéro, le résultat était bien de 10 px.
+
+La nouvelle version vérifie chaque bouton :
+
+```javascript
+if (!b.offsetWidth) {
+    masque = true;
+}
+```
+
+Puis abandonne la modification de largeur :
+
+```javascript
+if (masque || !boutons.length) {
+    me.aMesurer = boutons.length > 0;
+    return;
+}
+```
+
+Cette protection fonctionne également lorsqu’un seul des boutons possède une largeur nulle.
+
+La largeur précédente est conservée. Aucun `setWidth(10)` ne peut être produit par les trois boutons masqués.
+
+J’ai vérifié ce comportement en exécutant les deux versions du plugin dans un environnement JavaScript simulé.
+
+| Scénario simulé | Avant | Après |
+|---|---:|---:|
+| Largeur initiale correcte | 300 px | 300 px |
+| Rechargement masqué | 10 px | 300 px |
+| Réaffichage avec mise en page | 10 px | 300 px |
+
+Les valeurs de 300 px correspondent aux dimensions simulées.
+
+### 1.2. Parent sans nouvelle mise en page — SUSPECTÉ
+
+**`Segments.js`, lignes 43 à 49 et 112 à 116.**
+
+La reprise de mesure dépend exclusivement de cet écouteur, en dehors des événements provoquant un nouveau dessin :
+
+```javascript
+combo.mon(combo.ownerCt, 'afterlayout', function () {
+    if (me.aMesurer) {
+        Ext.defer(me.ajuster, 1, me);
+    }
+});
+```
+
+Le scénario résiduel est le suivant :
+
+1. Le combo est dessiné pour la première fois pendant que la ligne est masquée.
+2. Les boutons ont une largeur nulle.
+3. `aMesurer` passe à `true`.
+4. La ligne redevient visible par une modification directe du DOM ou du CSS.
+5. Aucun `afterlayout` du parent ni nouveau `dessiner()` ne survient.
+6. Le combo conserve sa largeur initiale, potentiellement insuffisante.
+
+J’ai reproduit cette limite en simulation avec une largeur initiale de 150 px pour des boutons nécessitant 300 px.
+
+En revanche, **le chemin standard d’affichage Ext JS est rassurant**.
+
+Dans la version Ext JS 4.2.1 du dépôt, `ext-all-debug.js` :
+
+- Lignes 29769-29771, `onShow()` demande une mise en page.
+- Lignes 34036-34040, le composant redevient visible avant l’appel au parent.
+- Lignes 119908-119915, les composants enfants visibles participent à la mise en page.
+- Lignes 35674-35675 et 38003-38008, le conteneur émet `afterlayout`.
+
+Je n’ai trouvé dans les contrôleurs concernés aucun chemin qui masque puis réaffiche directement `#ligneTypeVente` sans mise en page.
+
+**Conclusion :** risque technique réel, mais aucun scénario de production supplémentaire démontré dans les sources examinées.
+
+### 1.3. Écran devis — FAUX POSITIF
+
+**`DoDevis.js`, lignes 138 à 170.**
+
+L’écran devis utilise bien le plugin sur le type de vente :
+
+```javascript
+plugins: [{ptype: 'segments', pastille: true, ...}]
+```
+
+Le combo est directement placé dans une ligne `hbox`, comme sur l’écran de vente.
+
+La nature, volontairement masquée aux lignes 159 à 169, ne possède aucun plugin `segments`. Elle ne peut donc pas maintenir une demande de remesure permanente.
+
+**`DevisCtr.js`, lignes 1266 à 1269**, recharge le store puis positionne la valeur du type. Ce fonctionnement reste compatible avec le correctif.
+
+Aucune régression spécifique au devis identifiée. Une couverture E2E de cet écran serait néanmoins utile.
+
+### 1.4. Combo qui change de parent — SUSPECTÉ, THÉORIQUE
+
+**`Segments.js`, lignes 30 et 43 à 49.**
+
+`monter()` est enregistré une seule fois :
+
+```javascript
+combo.on('afterrender', me.monter, me, {single: true});
+```
+
+L’écouteur `afterlayout` est donc attaché au parent existant lors du premier rendu.
+
+Si le combo est retiré sans destruction puis ajouté à un autre conteneur, cet écouteur ne suit pas le nouveau parent.
+
+Ext JS prévoit effectivement ce changement dans `ext-all-debug.js`, lignes 31029 à 31059, avec les événements `added` et `removed`.
+
+Toutefois, les usages actuels sont fixes :
+
+- `VenteView.js`, lignes 345 à 385.
+- `DoDevis.js`, lignes 138 à 169.
+- `App.js`, lignes 1093, 1124 et 1140, détruit l’ancienne vue puis en crée une nouvelle.
+- `VenteCtr.js`, lignes 6592 à 6597, remplace le contenu de `#contenu`, distinct de la ligne Type.
+
+Je ne recommande pas d’ajouter une gestion du changement de parent pour les usages actuels.
+
+## 2. Risque de boucle ou de coût de mise en page
+
+### 2.1. Boucle infinie — FAUX POSITIF
+
+**`Segments.js`, lignes 112 à 121.**
+
+L’ordre des opérations est correct :
+
+```javascript
+me.aMesurer = false;
+if (Math.abs(combo.getWidth() - largeur) > 1) {
+    combo.setWidth(largeur);
+    if (combo.ownerCt) {
+        combo.ownerCt.updateLayout();
+    }
+}
+```
+
+Trois protections empêchent la boucle :
+
+- `aMesurer` est remis à `false` avant toute modification de largeur.
+- Une différence inférieure ou égale à 1 px ne déclenche aucun redimensionnement.
+- La mesure demandée depuis `afterlayout` est différée avec `Ext.defer`.
+
+Lorsque les boutons restent masqués, la fonction retourne sans appeler `setWidth()` ni `updateLayout()`.
+
+Dans la simulation, une mesure réussie déclenchant une nouvelle mise en page ne programme aucune mesure supplémentaire.
+
+**Aucune boucle autoentretenue identifiée.**
+
+### 2.2. Coût à chaque mise en page — FAUX POSITIF EN RÉGIME NORMAL
+
+**`Segments.js`, lignes 44 à 48.**
+
+Lorsque `aMesurer` vaut `false`, l’écouteur réalise uniquement un contrôle booléen.
+
+Il n’exécute ni `querySelectorAll`, ni lecture de `offsetWidth`, ni modification du DOM.
+
+Le coût supplémentaire permanent est négligeable.
+
+### 2.3. Plusieurs mesures différées simultanées — CONFIRMÉ
+
+**`Segments.js`, lignes 45 à 46.**
+
+Chaque événement `afterlayout` reçu pendant que `aMesurer` vaut `true` programme un nouveau `Ext.defer`.
+
+Aucun indicateur ne signale qu’une mesure est déjà programmée.
+
+J’ai simulé trois événements `afterlayout` successifs avant l’exécution du premier rappel.
+
+Résultat :
+
+- Trois rappels programmés.
+- Trois nouvelles lectures des boutons.
+- Une seule modification effective de largeur.
+- Aucune boucle.
+
+La conséquence est un travail DOM redondant, de gravité faible.
+
+Une amélioration facultative consisterait à regrouper les demandes :
+
+```javascript
+if (me.aMesurer && !me.mesureProgrammee) {
+    me.mesureProgrammee = true;
+    Ext.defer(function () {
+        me.mesureProgrammee = false;
+        if (me.aMesurer) {
+            me.ajuster();
+        }
+    }, 1);
+}
+```
+
+Cette amélioration mérite d’être considérée compte tenu des précédents problèmes de performances documentés dans `VenteCtr.js`, lignes 1192 à 1209.
+
+### 2.4. Double demande de mise en page — CONFIRMÉ, PRÉEXISTANT
+
+**`Segments.js`, lignes 118 à 120.**
+
+`combo.setWidth()` demande déjà une mise en page lorsque le composant est visible.
+
+Voir `ext-all-debug.js` :
+
+- Lignes 31452-31454, `setWidth()` appelle `setSize()`.
+- Lignes 31103-31109, `setSize()` appelle `updateLayout()`.
+- Lignes 35412-35415, le layout peut transmettre cette demande au parent.
+
+L’appel explicite à `combo.ownerCt.updateLayout()` peut donc être redondant.
+
+Ce code existait déjà dans `0422f57cd`, lignes 91 à 94. Il ne constitue pas une régression introduite par ce correctif.
+
+Je conserverais cet appel dans le cadre de cette correction ciblée.
+
+## 3. Absence de régression fonctionnelle
+
+### 3.1. Confirmation dans le bouton — FAUX POSITIF
+
+**`Segments.js`, lignes 125 à 173.**
+
+Le mécanisme de confirmation est inchangé :
+
+- Premier clic, armement sans modification de valeur.
+- Second clic, confirmation et émission de `select`.
+- Désarmement automatique après six secondes.
+- Nettoyage de `confirmationDonnee` dans le `finally`.
+
+Les appels à `dessiner()` lors de l’armement et du désarmement, lignes 160 et 171, déclenchent désormais `ajuster()` par la ligne 93.
+
+Le texte de confirmation, beaucoup plus long que « Au comptant », bénéficie donc toujours d’une nouvelle mesure.
+
+Le contrôleur conserve son fonctionnement aux lignes 1362-1368, 1386-1389 et 1415-1423 de `VenteCtr.js`.
+
+Le test existant `test-bascule-assurance-comptant-1411.js`, lignes 156 à 177, couvre également le premier clic, l’expiration et le second clic.
+
+La simulation du plugin confirme les trois comportements.
+
+### 3.2. Lecture seule et désactivation — FAUX POSITIF
+
+**`Segments.js`, lignes 31 à 34, 78, 88 et 127 à 129.**
+
+Les protections sont conservées :
+
+```javascript
+var inactif = combo.disabled || combo.readOnly;
+```
+
+Les boutons reçoivent toujours l’attribut `disabled`, et `choisir()` refuse indépendamment toute action interdite.
+
+Le test existant `test-vente-ligne-type.js`, lignes 76 à 79, vérifie le passage en lecture seule.
+
+La simulation confirme également le refus de sélection.
+
+### 3.3. Option `exclure` — FAUX POSITIF
+
+**`Segments.js`, lignes 80 à 84 et 105 à 114.**
+
+Une valeur exclue reste absente, sauf lorsqu’elle correspond à la valeur courante.
+
+La mesure porte uniquement sur les boutons effectivement générés dans le DOM.
+
+Lorsque aucun bouton n’est présent :
+
+```javascript
+me.aMesurer = boutons.length > 0;
+```
+
+La demande de remesure est annulée. Cela évite une attente permanente sur un groupe vide.
+
+Le comportement d’exclusion a été vérifié en simulation. Aucune configuration actuelle de `VenteView.js` ou `DoDevis.js` n’utilise cette option.
+
+### 3.4. Pastille — FAUX POSITIF
+
+**`Segments.js`, lignes 85 à 90.**
+
+La pastille est toujours produite uniquement pour le bouton actif lorsque l’option est activée.
+
+Elle est insérée dans le bouton avant la mesure. Sa largeur est donc comprise dans `offsetWidth`.
+
+Le CSS reste cohérent avec le calcul :
+
+- `vente-theme.css`, ligne 2539, padding de 3 px et espacement de 2 px.
+- `vente-theme.css`, lignes 2550 à 2556, pastille et animation.
+
+Le test existant `test-vente-ligne-type.js`, lignes 53 et 75, vérifie la pastille et son déplacement lors d’un changement de valeur.
+
+Aucune régression identifiée.
+
+## 4. Solidité du nouveau test
+
+### 4.1. Détection du défaut historique — CONFIRMÉ
+
+**`test-ligne-type-largeur-1912.js`, lignes 19 à 30 et 53 à 66.**
+
+Le test mesure les dimensions rendues avec `getBoundingClientRect()` et contrôle le débordement des boutons.
+
+Il détecte bien le défaut historique lorsque le combo passe à 10 px.
+
+La comparaison des deux versions du plugin en simulation confirme le mécanisme décrit dans le ticket.
+
+### 4.2. Preuve de la remesure — INSUFFISANCE CONFIRMÉE
+
+**C’est la principale réserve de cette contre-vérification.**
+
+**Lignes 48 à 66.**
+
+Le test commence par afficher normalement la vente et vérifier une largeur correcte.
+
+Ensuite, il masque la ligne, recharge les mêmes données et repositionne les mêmes valeurs.
+
+Avec le correctif, la largeur correcte précédemment obtenue est conservée pendant le masquage.
+
+Le test peut donc réussir même si l’écouteur `afterlayout` des lignes 43 à 49 de `Segments.js` est entièrement supprimé.
+
+J’ai vérifié cette hypothèse en neutralisant cet écouteur dans la simulation.
+
+| Version simulée | Largeur avant masquage | Après réaffichage |
+|---|---:|---:|
+| Ancienne version | 300 px | 10 px |
+| Correctif complet | 300 px | 300 px |
+| Correctif sans remesure | 300 px | 300 px |
+
+En revanche, avec une première mesure effectuée entièrement masquée :
+
+| Version simulée | Largeur initiale | Après réaffichage et mise en page |
+|---|---:|---:|
+| Correctif complet | 150 px | 300 px |
+| Correctif sans remesure | 150 px | 150 px |
+
+**Le test actuel démontre la conservation d’une bonne largeur. Il ne démontre pas que la largeur incorrecte sera réparée.**
+
+Je recommande d’ajouter un scénario qui impose une largeur initiale insuffisante ou qui agrandit réellement les libellés pendant le masquage.
+
+### 4.3. Reproduction d’une véritable reprise de vente — NON DÉMONTRÉE
+
+**`test-ligne-type-largeur-1912.js`, lignes 8 à 9, 44 et 53 à 62.**
+
+Le commentaire annonce une reproduction du véritable chemin de reprise.
+
+Pourtant, l’ouverture utilise :
+
+```javascript
+onRedirectTo('doventemanager', {
+    isEdit: false,
+    record: {}
+})
+```
+
+Le test agit ensuite directement sur le DOM et les stores :
+
+```javascript
+ligne.getEl().dom.style.display = 'none';
+```
+
+Puis impose explicitement :
+
+```javascript
+v.updateLayout();
+```
+
+Le véritable chemin de reprise passe notamment par :
+
+- `PendingCtr.js`, lignes 220 à 252, rappel avec `isEdit: true`.
+- `VenteCtr.js`, lignes 6740 à 6742, appel à `loadExistantSale`.
+- `VenteCtr.js`, lignes 6592 à 6597, reconstruction du contenu.
+- `VenteCtr.js`, lignes 6460 à 6500, application de la vente relue.
+- `VenteCtr.js`, lignes 6160 à 6185, rechargement des stores.
+
+Le rechargement des stores correspond donc bien à une opération réelle du contrôleur.
+
+En revanche, le masquage direct de la ligne et la mise en page explicitement forcée sont artificiels. Je n’ai pas retrouvé leur équivalent exact dans ce chemin du contrôleur.
+
+Le test constitue une bonne reproduction technique du mécanisme défectueux. Sa description devrait être plus précise sur ce point.
+
+### 4.4. Vérification incomplète des boutons — CONFIRMÉ
+
+**Lignes 24 à 30, 51, 66, 74 et 80.**
+
+Plusieurs lacunes subsistent :
+
+- Le nombre de trois boutons est vérifié uniquement à l’ouverture initiale, ligne 51.
+- Après rechargement, un tableau de boutons vide satisfait `!debordeType`, puisque `[].some(...)` retourne `false`.
+- Les boutons de Nature ne sont pas individuellement mesurés.
+- Seul le débordement à droite du combo Type est vérifié.
+- Les libellés attendus ne sont pas contrôlés dans ce nouveau test.
+- Les callbacks des `load()` ne vérifient pas le succès des requêtes.
+
+Il serait préférable de contrôler systématiquement la présence des trois boutons « Au comptant », « Assurance » et « Carnet », leur largeur positive et leur inclusion complète dans le combo.
+
+### 4.5. Cinq ouvertures et résolution 1280 × 600 — COUVERTURE PARTIELLE CONFIRMÉE
+
+**Lignes 68 à 80.**
+
+Les cinq réouvertures vérifient utilement la destruction et la reconstruction de l’écran.
+
+Cependant, elles ne rejouent pas le rechargement masqué.
+
+À 1280 × 600, le test filtre explicitement les chevauchements :
+
+```javascript
+m2.chevauche.filter((i) => i <= 3)
+```
+
+Il contrôle donc uniquement la partie Type / Nature. Les chevauchements concernant Vendeur et Conseil sont ignorés à cette résolution, contrairement à ce que laisse entendre le commentaire général des lignes 10 et 11.
+
+## 5. Recommandations avant intégration
+
+| Priorité | Recommandation |
+|---|---|
+| P1 | Ajouter un test obligeant réellement le plugin à remesurer une largeur initialement incorrecte. |
+| P1 | Vérifier systématiquement les trois boutons après chaque rechargement et chaque réouverture. |
+| P2 | Ajouter un scénario de réaffichage standard Ext JS avec `hide()` puis `show()`, sans `v.updateLayout()` imposé par le test. |
+| P2 | Tester une reprise de vente réelle avec des données de test maîtrisées. |
+| P2 | Ajouter un contrôle de la ligne Type / Vendeur sur `DoDevis.js`. |
+| P3 | Regrouper les demandes de mesure différées simultanées. |
+| P3 | Contrôler également les dimensions pendant l’armement et après le désarmement du bouton de confirmation. |
+
+## 6. Vérifications effectivement réalisées
+
+- Lecture du diff depuis `0422f57cd`.
+- Lecture du plugin, des vues, des contrôleurs, du CSS et des mécanismes de mise en page Ext JS du dépôt.
+- Vérification syntaxique Node.js des deux fichiers concernés, réussie.
+- `git diff --check`, aucune anomalie.
+- Exécution comparative en mémoire des deux versions du plugin avec dimensions et événements simulés.
+- Simulation d’une mesure partiellement masquée, des rappels multiples, de la confirmation, du désarmement, de la lecture seule, de l’exclusion et de la pastille.
+
+Les tests Playwright sur application réelle n’ont pas été réexécutés dans cette contre-vérification en lecture seule. Les résultats 5/5, 12/12 et 23/23 mentionnés dans le commit restent donc ceux de son auteur. Les simulations ne remplacent pas une validation graphique dans le navigateur.
+
+**Aucun fichier modifié.**
+
+## Conclusion
+
+**Avis favorable sur le correctif de `Segments.js`, avec réserve sur la couverture du test.**
+
+La cause du calcul à 10 px est correctement neutralisée. Le mécanisme de remesure est cohérent avec le fonctionnement d’Ext JS et ne présente pas de boucle identifiée.
+
+La priorité est de renforcer le test pour qu’il échoue également lorsqu’on supprime la remesure différée. C’est la condition qui manque aujourd’hui pour démontrer que les deux parties du correctif sont effectivement protégées contre une future régression.
