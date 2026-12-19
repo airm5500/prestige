@@ -39,6 +39,14 @@ Ext.define('testextjs.view.vente.Segments', {
     monter: function () {
         var me = this, combo = me.combo, store = combo.getStore();
         me.zone = Ext.DomHelper.append(combo.bodyEl, {tag: 'div', cls: 'seg-groupe', role: 'radiogroup'}, true);
+        /* mesure reportee (ligne masquee) : reprise a la mise en page suivante du parent, hors de la mise en page en cours */
+        if (combo.ownerCt) {
+            combo.mon(combo.ownerCt, 'afterlayout', function () {
+                if (me.aMesurer) {
+                    Ext.defer(me.ajuster, 1, me);
+                }
+            });
+        }
         combo.bodyEl.setStyle('width', 'auto');
         me.zone.on('click', function (e) {
             var bouton = e.getTarget('button.seg-bouton');
@@ -82,12 +90,31 @@ Ext.define('testextjs.view.vente.Segments', {
                     + Ext.String.htmlEncode(arme ? me.texteArme : me.libelle(rec)) + '</button>');
         });
         me.zone.update(html.join(''));
-        /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge. */
-        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0;
+        me.ajuster();
+    },
+
+    /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge.
+       Retour du 19/12 : mesure faite ligne masquee (boutons de largeur 0), le combo gardait 10 px et « Nature » passait
+       sur les boutons. On ne mesure que des boutons affiches ; sinon on remesure a la prochaine mise en page du parent
+       (ligne de nouveau affichee). */
+    ajuster: function () {
+        var me = this, combo = me.combo;
+        if (!me.zone || combo.isDestroyed || !combo.rendered) {
+            return;
+        }
+        var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
         Ext.each(boutons, function (b) {
+            if (!b.offsetWidth) {
+                masque = true;
+            }
             largeur += b.offsetWidth;
         });
-        if (combo.rendered && largeur && Math.abs(combo.getWidth() - largeur) > 1) {
+        if (masque || !boutons.length) {
+            me.aMesurer = boutons.length > 0;
+            return;
+        }
+        me.aMesurer = false;
+        if (Math.abs(combo.getWidth() - largeur) > 1) {
             combo.setWidth(largeur);
             if (combo.ownerCt) {
                 combo.ownerCt.updateLayout();
