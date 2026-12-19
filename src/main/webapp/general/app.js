@@ -1754,27 +1754,40 @@ Ext.define('Prestige.override.GrilleLigneActive', {
     // Releve chaque seconde, seulement sur l'ecran de vente (comptant/assurance et en depot) affiche et page visible ;
     // vu deux fois de suite, l'ecran est remis en page (updateLayout) et l'incident remonte au support (WARN) ; s'il
     // reste desorganise apres la remise en page : ERROR, et nouvelle tentative 30 s plus tard seulement.
+    // Contre-verification (Codex, 19/12) : etat propre a chaque ecran (vu, tentative sans effet, pause), remis a zero
+    // quand l'ecran change ; mesure relative au bandeau (coordonnees negatives apres defilement : pas de fausse alerte) ;
+    // pas de mesure pendant une suspension, meme locale (isLayoutSuspended) ; releves interrompus (page masquee) non
+    // rapproches ; WARN seulement si la remise en page a abouti, sinon ERROR ; plus de 3 remises en page en 60 s sans
+    // periode saine : pause de 30 s (defaut qui revient apres chaque reparation) ; pauses en temps reel ; messages sans
+    // chiffres (un seul signalement de chaque sorte par page, quota du support preserve), mesures dans la pile.
     (function () {
-        var vu = 0, attente = 0, reparee = false;
+        var suivi = null;
         var mesurer = function (v) {
             var hd = v.header;
             if (!hd || !hd.rendered || !hd.el || !hd.items) {
                 return null;
             }
-            var bas = hd.el.getBottom(), maxi = 0;
+            var bas = hd.el.getBottom(), maxi = null;
             hd.items.each(function (i) {
                 if (i.rendered && i.el && i.isVisible()) {
-                    maxi = Math.max(maxi, i.el.getBottom());
+                    var b = i.el.getBottom();
+                    maxi = maxi === null ? b : Math.max(maxi, b);
                 }
             });
-            return maxi > bas + 1 ? {bandeau: hd.el.getHeight(), deborde: maxi - bas} : null;
+            return maxi !== null && maxi > bas + 1 ? {bandeau: hd.el.getHeight(), deborde: maxi - bas} : null;
+        };
+        var signaler = function (niveau, message, m, ecran) {
+            reportError({type: 'JS', niveau: niveau, module: 'FRONTEND', urlOuEcran: ecran, messageCourt: message,
+                stack: m ? 'bandeau ' + m.bandeau + ' px, boutons ' + m.deborde + ' px dessous' : null});
         };
         window.setInterval(function () {
-            if (!window.Ext || !Ext.ComponentQuery || document.hidden || (Ext.AbstractComponent && Ext.AbstractComponent.layoutSuspendCount)) {
+            if (!window.Ext || !Ext.ComponentQuery) {
                 return;
             }
-            if (attente > 0) {
-                attente--;
+            if (document.hidden || (Ext.AbstractComponent && Ext.AbstractComponent.layoutSuspendCount)) {
+                if (suivi) {
+                    suivi.vu = 0;
+                }
                 return;
             }
             var v = null;
@@ -1783,38 +1796,79 @@ Ext.define('Prestige.override.GrilleLigneActive', {
                     v = c;
                 }
             });
-            var m = v ? mesurer(v) : null;
+            if (!v) {
+                suivi = null;
+                return;
+            }
+            if (!suivi || suivi.id !== v.id) {
+                suivi = {id: v.id, vu: 0, sansEffet: false, pauseJusqua: 0, tentatives: []};
+            }
+            var maintenant = Date.now();
+            if (maintenant < suivi.pauseJusqua) {
+                return;
+            }
+            if (v.isLayoutSuspended && v.isLayoutSuspended()) {
+                suivi.vu = 0;
+                return;
+            }
+            var m = mesurer(v);
             if (!m) {
-                vu = 0;
-                reparee = false;
+                suivi.vu = 0;
+                suivi.sansEffet = false;
+                if (suivi.tentatives.length && maintenant - suivi.tentatives[suivi.tentatives.length - 1] > 60000) {
+                    suivi.tentatives = [];
+                }
                 return;
             }
-            if (++vu < 2) {
+            if (++suivi.vu < 2) {
                 return;
             }
-            vu = 0;
+            suivi.vu = 0;
             var ecran = String(ecranCourant || v.xtype || '').substring(0, 255);
-            if (reparee) {
-                reparee = false;
-                attente = 30;
-                reportError({type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran, stack: null,
-                    messageCourt: 'Écran de vente toujours désorganisé après remise en page (bandeau ' + m.bandeau
-                            + ' px, boutons ' + m.deborde + ' px dessous)'});
+            if (suivi.sansEffet) {
+                suivi.sansEffet = false;
+                suivi.pauseJusqua = maintenant + 30000;
+                signaler('ERROR', 'Écran de vente toujours désorganisé après remise en page', m, ecran);
                 return;
             }
+            suivi.tentatives = suivi.tentatives.filter(function (t) {
+                return maintenant - t < 60000;
+            });
+            if (suivi.tentatives.length >= 3) {
+                suivi.tentatives = [];
+                suivi.pauseJusqua = maintenant + 30000;
+                signaler('ERROR', 'Écran de vente désorganisé à nouveau après chaque remise en page', m, ecran);
+                return;
+            }
+            suivi.tentatives.push(maintenant);
             try {
+                // remise en page graduee : l'ecran, puis son en-tete, puis la racine (viewport) ; cas mesure le 19/12 a
+                // 1000 px : corps redessine, bandeau reste ecrase apres l'ecran et l'en-tete, repare par la racine seule
                 v.updateLayout();
+                if (mesurer(v) && v.header && v.header.updateLayout) {
+                    v.header.updateLayout();
+                }
+                if (mesurer(v)) {
+                    var racine = v;
+                    while (racine.ownerCt) {
+                        racine = racine.ownerCt;
+                    }
+                    if (racine !== v && racine.updateLayout) {
+                        racine.updateLayout();
+                    }
+                }
             } catch (e) {
-                attente = 30;
+                suivi.pauseJusqua = maintenant + 30000;
                 reportError({type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran,
                     messageCourt: ('Remise en page de l\'écran de vente en échec : ' + String((e && e.message) || e)).substring(0, 480),
                     stack: e && e.stack ? String(e.stack).substring(0, 4000) : null});
                 return;
             }
-            reparee = !!mesurer(v);
-            reportError({type: 'JS', niveau: 'WARN', module: 'FRONTEND', urlOuEcran: ecran, stack: null,
-                messageCourt: 'Écran de vente désorganisé (bandeau ' + m.bandeau + ' px, boutons ' + m.deborde
-                        + ' px dessous) : remis en page automatiquement'});
+            if (mesurer(v)) {
+                suivi.sansEffet = true;
+            } else {
+                signaler('WARN', 'Écran de vente désorganisé : remis en page automatiquement', m, ecran);
+            }
         }, 1000);
     })();
 
