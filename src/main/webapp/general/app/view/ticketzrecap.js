@@ -267,7 +267,9 @@ Ext.define('testextjs.view.ticketzrecap', {
             var u = me.down('#userId'), enr = u.getStore().findRecord('v', p.userId, 0, false, true, true);
             var filtres = (p.description === 'ALL' ? 'Tous les mouvements' : 'Ventes uniquement') + ' · '
                     + (p.userId === 'ALL' ? 'Tous utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId))
-                    + ' · ' + (p.sansCoches ? 'Sans produits cochés' : 'Tout compris');
+                    /* menus par paire (decision du 19/12, contre-verification Codex) : l'apercu du Z d'origine garde
+                       ses filtres d'avant ; seule la copie dit « Tout compris » */
+                    + (p.sansCoches === false ? ' · Tout compris' : '');
             var styles = Ext.Array.map(['ticketz-styles'], function (id) {
                 var s = document.getElementById(id);
                 return s ? s.innerHTML : '';

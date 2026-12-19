@@ -144,7 +144,9 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
     if (servletHorsService && /Servlet/.test(d.url) && d.statut === 404) {
       nonVerifies.push(nom);
       console.log('NON VÉRIFIÉ  ' + nom + '  [PDF du servlet introuvable (404) sur ce domaine, comme le PDF témoin ; demande : ' + d.url.replace(/^.*\?/, '') + ']');
-      ok(nom.replace(/ :.*$/, '') + ' : demande d\'impression avec le bon paramètre', /sansCoches=(true|false)/.test(d.url), d.url.replace(/^.*\?/, ''));
+      /* contre-verification Codex du 19/12 (A) : le sens attendu, pas seulement la presence du parametre */
+      const attendu = /\(sans\)/.test(nom) ? 'true' : 'false';
+      ok(nom.replace(/ :.*$/, '') + ' : demande d\'impression avec sansCoches=' + attendu, new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url), d.url.replace(/^.*\?/, ''));
       return;
     }
     ok(nom, cond, detail);
@@ -167,6 +169,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
 
     /* ------------------------------------------------------------------ 1. balance */
     const balance = {};
+    const titres = {};
     for (const [mode, xtype, libelle] of [['tout', 'balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris'], ['sans', 'balancesalecahs', 'Balance Vente/Caisse2']]) {
       await ouvrir(xtype, libelle, '#rechercher');
       await vues.saisir(p, xtype + ' #dtStart', fr(DU));
@@ -191,6 +194,11 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
     /* brut TTC compare au brut, net TTC au net (contre-verification Codex A9) */
     ok('Rapprochement balance « sans » = base comptée (brut TTC et net TTC)', balance.sans.ca === brutCompte && balance.sans.net === caCompte,
       `brut ${balance.sans.ca} / base ${brutCompte} ; net ${balance.sans.net} / base ${caCompte}`);
+    /* contre-verification Codex du 19/12 (E) : valeur de reference de la decision (balance d'origine de novembre sur
+       capitale), en plus du rapprochement calcule */
+    if (process.env.DB_TEST === 'capitale' && MOIS === '2026-11') {
+      ok('Référence : balance d\'origine de novembre sur capitale = 180 455 168 (brut et net)', balance.sans.ca === 180455168 && balance.sans.net === 180455168, `brut ${balance.sans.ca} ; net ${balance.sans.net}`);
+    }
     ok('Rapprochement balance « tout compris » = « sans » + produits cochés (base), brut et net', balance.tout.ca === balance.sans.ca + horsBrut && balance.tout.net === balance.sans.net + horsNet,
       `tout ${balance.tout.ca} / sans ${balance.sans.ca} + cochés ${horsBrut} = ${balance.sans.ca + horsBrut}`);
     /* TVA du resume (et donc HT et marge) : celle des lignes comptees en « sans », de toutes les lignes en « tout compris » */
@@ -218,6 +226,9 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       const titre = await p.evaluate((x) => Ext.ComponentQuery.query(x + ' #tableauBoardGrid')[0].title || '', xtype);
       tableau[mode] = { lignes: lignesEcran, ca: lignesEcran.reduce((s, x) => s + N(x.ca), 0), clients: lignesEcran.reduce((s, x) => s + N(x.clients), 0) };
       ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+      /* contre-verification Codex du 19/12 (C) : titre d'origine exact = celui de la copie sans « tout compris » */
+      titres['tb' + mode] = titre;
+      if (mode === 'sans') { ok('Tableau de bord (sans) : titre d\'origine = titre historique', /^Tableau de Bord du Pharmacien/.test(titre) && titres.tbtout.replace(/ tout compris/i, '') === titre, `origine « ${titre} » / copie « ${titres.tbtout} »`); }
       const d = await pdf(xtype + ' #imprimer', 'tableau-' + mode);
       okPdf(d, `Tableau de bord (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut);
       const manquants = d.texte.trim() ? lignesEcran.filter((x) => N(x.ca) > 0 && !d.nombres.includes(N(x.ca))).map((x) => x.jour + ' ' + x.ca) : ['PDF vide'];
@@ -259,6 +270,8 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       tva[mode] = ecran.reduce((o, x) => { o[N(x.taux)] = N(x.ttc); return o; }, {});
       ok(`TVA (${mode}) : écran = réponse, HT + TVA = TTC, jamais négatif`, ecran.length > 0 && JSON.stringify(ecran) === JSON.stringify(serveur) && ecran.every((x) => x.ht + x.tva === x.ttc && x.ttc >= 0), JSON.stringify(ecran));
       ok(`TVA (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+      titres['tva' + mode] = titre;
+      if (mode === 'sans') { ok('TVA (sans) : titre d\'origine = titre historique', /^Résultat par TVA/.test(titre) && titres.tvatout.replace(/ tout compris/i, '') === titre, `origine « ${titre} » / copie « ${titres.tvatout} »`); }
       const d = await pdf(xtype + ' #imprimer', 'tva-' + mode);
       const manq = d.texte.trim() ? ecran.filter((x) => N(x.ttc) > 0 && !d.nombres.includes(N(x.ttc))).map((x) => x.taux + '% ' + x.ttc) : ['PDF vide'];
       okPdf(d, `TVA (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, « Total TTC » de chaque taux = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')) && manq.length === 0,
@@ -323,9 +336,22 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       for (const [d, f] of periodesZ) {
         const x = await lireZ(xtype, d, f);
         z[mode].push(x);
-        ok(`Z (${mode}) ${fr(d)} → ${fr(f)} : demande avec sansCoches=${mode === 'sans'}, aucune ligne hors CA`, (x.url + x.body).includes('sansCoches') && (x.url + x.body).includes(String(mode === 'sans')) && sansLigneHorsCa(x.texte),
+        /* contre-verification Codex du 19/12 (B) : la propriete sansCoches de la demande, decodee */
+        let envoye;
+        try { envoye = JSON.parse(x.body).sansCoches; } catch (e) { envoye = new URL(x.url).searchParams.get('sansCoches'); }
+        ok(`Z (${mode}) ${fr(d)} → ${fr(f)} : demande avec sansCoches=${mode === 'sans'}, aucune ligne hors CA`, String(envoye) === String(mode === 'sans') && sansLigneHorsCa(x.texte),
           x.url.replace(/^.*\?/, '') + ' ' + x.body.slice(0, 200));
       }
+      /* contre-verification Codex du 19/12 (1.4) : l'apercu imprimable du Z d'origine garde ses filtres d'avant ; seule
+         la copie dit « Tout compris » */
+      const fen = p.waitForEvent('popup', { timeout: 60000 });
+      await vues.cliquer(p, xtype + ' #apercu');
+      const w = await fen;
+      await w.waitForFunction(() => document.body && /Période/.test(document.body.innerText), null, { timeout: 60000 });
+      const meta = await w.evaluate(() => Array.from(document.querySelectorAll('.meta')).map((m) => m.innerText).join(' | '));
+      await w.close();
+      ok(`Z (${mode}) : aperçu imprimable, filtres ${mode === 'tout' ? 'avec « Tout compris »' : 'd\'avant (sans mention de la version)'}`,
+        mode === 'tout' ? /Tout compris/.test(meta) : !/Tout compris|Sans produits coch/i.test(meta), meta);
     }
     periodesZ.forEach(([d, f], i) => {
       const bz = zBase(d, f);
@@ -376,6 +402,8 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
   }
   if (nonVerifies.length) { console.log('NON VÉRIFIÉ : ' + nonVerifies.length + ' contrôle(s) de contenu de PDF de servlet (environnement du domaine)'); }
   const ko = res.filter((x) => !x.c).length;
-  console.log(`${res.length - ko}/${res.length} ${ko ? 'ECHEC' : 'OK'}`);
-  process.exit(ko ? 1 : 0);
+  /* contre-verification Codex du 19/12 (A) : un passage avec des controles non verifies n'est pas une reussite
+     complete : « INCOMPLET », code de sortie 3 */
+  console.log(`${res.length - ko}/${res.length} ${ko ? 'ECHEC' : (nonVerifies.length ? 'INCOMPLET (' + nonVerifies.length + ' non vérifiés)' : 'OK')}`);
+  process.exit(ko ? 1 : (nonVerifies.length ? 3 : 0));
 })();

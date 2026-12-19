@@ -1,0 +1,2953 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a28d76-6d92-7043-8694-b7194e11510d
+--------
+user
+Lis docs/notices/codex-menus-tout-compris-1912/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes et les documents qu’elles indiquent, puis fournir ma réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -Encoding UTF8 docs/notices/codex-menus-tout-compris-1912/CONSIGNES_CODEX.md' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 889ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -En ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : inversion des menus par paire (�crans d'origine � sans produits coch�s �)
+
+Lecture seule : ne modifie aucun fichier. Branche PRES-/menus-hors-ca-1812-15af7b ; diff � relire :
+`git diff 1ab839a04..24c68d522` (1ab839a04 = paires dans l'ancien sens, d�j� relues : docs/notices/codex-menus-sans-coches-1812).
+
+## D�cision de l'utilisateur (19/12)
+
+� garder les �crans d'origine sans produits coch�s ; pour ne pas faire perdre les utilisateurs �. Donc :
+- Ticket Z, Balance Vente/Caisse2, Tableau bord pharmacien, Statistique sur TVA2, Rapport activit� gardent nom, droit
+  et chiffre d'avant (sans les produits coch�s hors chiffre d'affaires) ; sur capitale, la balance de novembre reste �
+  180 455 168 ;
+- leurs copies deviennent � . tout compris � (migration V8.9.0 refaite, correctifs-affichage.js, m�me droit et m�me
+  statut que le menu d'origine) ;
+- la ligne � VENTES HORS CHIFFRE D'AFFAIRES � du Z est hors de ce changement (d�cision attendue) ;
+- titres : seule la version � tout compris � le dit (PDF, Excel, TVA, grilles) ; l'origine garde ses titres d'avant.
+
+## � v�rifier, point par point
+
+1. Les cinq �crans d'origine envoient sansCoches=true (ou rien) partout : �cran, PDF, Excel, routes annexes (analyse,
+   panier, �volution du CA), et retrouvent exactement leurs titres d'avant le 18/12 (compare avec c2c29b2a4).
+2. Les cinq copies envoient sansCoches=false partout et disent � tout compris � dans leurs titres.
+3. Contr�leurs : un �cran introuvable doit donner � sans � (comportement d'avant), jamais � tout compris �.
+4. Migration V8.9.0 : rejouable, droit, statut, module et rang repris ; aucune trace de l'ancienne V8.9.0
+   (xtypes *sanscoches) dans le code, les vues, correctifs-affichage.js, metro-icones.js ; V8.9.1 n'est pas prise.
+5. Tests : test-menus-tout-compris-rapprochement-1812.js (paires), test-hors-ca-rapprochement-1812.js,
+   test-ticketz-balance-especes-0512.js, test-ticketz.js, test-evolution-ca-0312.js : bons �crans, bons sens,
+   peuvent-ils passer � tort ?
+6. Toute r�gression par rapport au comportement d'avant le 18/12 pour les utilisateurs des menus d'origine.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec le fichier et la ligne cit�s, et la gravit�.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat 1ab839a04..24c68d522; git rev-parse --short HEAD' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 423ms:
+ src/main/java/rest/BalanceVenteRessource.java      |  4 +-
+ src/main/java/rest/report/pdf/Balance.java         |  4 +-
+ src/main/java/rest/report/pdf/TvaServlet.java      |  5 ++-
+ .../java/rest/report/pdf/excel/ExcelExporter.java  |  2 +-
+ .../V8.9.0__menus_sans_produits_coches.sql         | 19 --------
+ .../db/migration/V8.9.0__menus_tout_compris.sql    | 19 ++++++++
+ .../general/app/controller/BalanceVenteCtr.js      |  8 ++--
+ src/main/webapp/general/app/controller/RecapCtr.js |  2 +-
+ .../general/app/controller/TableauBoardCtr.js      |  2 +-
+ src/main/webapp/general/app/controller/TvaCtr.js   |  2 +-
+ .../general/app/view/Dashboard/EvolutionCa.js      |  2 +-
+ .../webapp/general/app/view/Dashboard/Recap.js     | 17 ++++----
+ .../general/app/view/Dashboard/TableauPhama.js     | 21 ++++-----
+ .../webapp/general/app/view/Dashboard/TvaStat.js   | 19 ++++----
+ .../view/caisseManager/balance/BalanceSaleCash.js  | 23 +++++-----
+ src/main/webapp/general/app/view/ticketzrecap.js   | 20 ++++-----
+ src/main/webapp/general/metro/metro-icones.js      | 10 ++---
+ .../general/resources/js/correctifs-affichage.js   | 13 +++---
+ src/test/e2e/analyse/test-evolution-ca-0312.js     |  5 +--
+ .../e2e/balance/test-hors-ca-rapprochement-1812.js | 26 +++++------
+ ... test-menus-tout-compris-rapprochement-1812.js} | 51 ++++++++++++----------
+ src/test/e2e/caisse/test-ticketz.js                |  3 +-
+ .../plan0512/test-ticketz-balance-especes-0512.js  | 12 ++---
+ 23 files changed, 148 insertions(+), 141 deletions(-)
+24c68d522
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff -U0 1ab839a04..24c68d522 | Where-Object {$_ -notmatch '"'"'^(index|---|diff|deleted|new)'"'}" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 322ms:
++++ b/src/main/java/rest/BalanceVenteRessource.java
+@@ -136,2 +136,2 @@ public class BalanceVenteRessource {
+-        parametres.put("P_PERIODE", "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd)
+-                + (sansCoches ? " (sans produits cochés)" : ""));
++        parametres.put("P_PERIODE",
++                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)"));
++++ b/src/main/java/rest/report/pdf/Balance.java
+@@ -568 +568 @@ public class Balance {
+-                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
++                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
+@@ -745 +745 @@ public class Balance {
+-                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? " (SANS PRODUITS COCHÉS)" : ""));
++                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)"));
++++ b/src/main/java/rest/report/pdf/TvaServlet.java
+@@ -223 +223,2 @@ public class TvaServlet extends HttpServlet {
+-        // menus par paire du 18/12 : la version du chiffre est dite sur l'edition
++        // menus par paire du 18/12 (decision du 19/12) : seule la copie « tout compris » le dit sur l'edition ; le menu
++        // d'origine garde son titre
+@@ -225 +226 @@ public class TvaServlet extends HttpServlet {
+-                + (balanceParams.isSansCoches() ? " (sans produits cochés)" : " (tout compris)"));
++                + (balanceParams.isSansCoches() ? "" : " (tout compris)"));
++++ b/src/main/java/rest/report/pdf/excel/ExcelExporter.java
+@@ -190 +190 @@ public class ExcelExporter extends HttpServlet {
+-                + (Boolean.TRUE.equals(parasm.getSansCoches()) ? " (SANS PRODUITS COCHÉS)" : ""));
++                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
++++ /dev/null
+@@ -1,19 +0,0 @@
+-
+-INSERT INTO t_sous_menu (`lg_SOUS_MENU_ID`, `str_VALUE`, `str_IMAGE_CSS`, `str_DESCRIPTION`, `str_COMPOSANT`, `lg_MENU_ID`,
+-                         `int_PRIORITY`, `str_URL`, `str_Status`, `P_KEY`, `dt_CREATED`, `dt_UPDATED`, `icon_CLASS`)
+-SELECT LEFT(UUID(), 40), CONCAT(o.str_VALUE, ' sans produits cochés'), o.str_IMAGE_CSS,
+-       CONCAT(o.str_DESCRIPTION, ' sans produits cochés'), c.copie, o.lg_MENU_ID, o.int_PRIORITY, NULL, 'enable', o.P_KEY,
+-       NOW(), NOW(), o.icon_CLASS
+-  FROM (SELECT 'ticketzmanager' AS origine, 'ticketzmanagersanscoches' AS copie
+-        UNION ALL SELECT 'balancesalecahs', 'balancesalecahssanscoches'
+-        UNION ALL SELECT 'tableauPhama', 'tableauPhamaSansCoches'
+-        UNION ALL SELECT 'tvastat', 'tvastatsanscoches'
+-        UNION ALL SELECT 'recap', 'recapsanscoches') c
+-  JOIN t_sous_menu o ON o.str_COMPOSANT = c.origine
+- WHERE o.lg_SOUS_MENU_ID = (SELECT MIN(x.lg_SOUS_MENU_ID) FROM t_sous_menu x WHERE x.str_COMPOSANT = c.origine)
+-   AND NOT EXISTS (SELECT 1 FROM t_sous_menu d WHERE d.str_COMPOSANT = c.copie);
++++ b/src/main/resources/db/migration/V8.9.0__menus_tout_compris.sql
+@@ -0,0 +1,19 @@
++-- Menus par paire du 18/12 (decision du 19/12) : pour cinq ecrans, le menu existant garde son nom, son droit et son
++-- chiffre, sans les produits coches hors chiffre d'affaires du menu « produits » (t_famille.bool_ACCOUNT = 0, recopie
++-- sur t_preenregistrement_detail.bool_ACCOUNT) ; une copie « ... tout compris » compte ces produits. Meme module,
++-- meme rang, meme droit et meme statut que le menu d'origine : qui voit l'un voit l'autre. Ecrans declares dans
++-- correctifs-affichage.js. Rejouable.
++
++INSERT INTO t_sous_menu (`lg_SOUS_MENU_ID`, `str_VALUE`, `str_IMAGE_CSS`, `str_DESCRIPTION`, `str_COMPOSANT`, `lg_MENU_ID`,
++                         `int_PRIORITY`, `str_URL`, `str_Status`, `P_KEY`, `dt_CREATED`, `dt_UPDATED`, `icon_CLASS`)
++SELECT LEFT(UUID(), 40), CONCAT(o.str_VALUE, ' tout compris'), o.str_IMAGE_CSS,
++       CONCAT(o.str_DESCRIPTION, ' tout compris'), c.copie, o.lg_MENU_ID, o.int_PRIORITY, NULL, o.str_Status, o.P_KEY,
++       NOW(), NOW(), o.icon_CLASS
++  FROM (SELECT 'ticketzmanager' AS origine, 'ticketzmanagertoutcompris' AS copie
++        UNION ALL SELECT 'balancesalecahs', 'balancesalecahstoutcompris'
++        UNION ALL SELECT 'tableauPhama', 'tableauPhamaToutCompris'
++        UNION ALL SELECT 'tvastat', 'tvastattoutcompris'
++        UNION ALL SELECT 'recap', 'recaptoutcompris') c
++  JOIN t_sous_menu o ON o.str_COMPOSANT = c.origine
++ WHERE o.lg_SOUS_MENU_ID = (SELECT MIN(x.lg_SOUS_MENU_ID) FROM t_sous_menu x WHERE x.str_COMPOSANT = c.origine)
++   AND NOT EXISTS (SELECT 1 FROM t_sous_menu d WHERE d.str_COMPOSANT = c.copie);
++++ b/src/main/webapp/general/app/controller/BalanceVenteCtr.js
+@@ -112 +112 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
+-                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches === true));
++                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches !== false));
+@@ -124 +124 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
+-            sansCoches: me.getBalancesalecahs().sansCoches === true
++            sansCoches: me.getBalancesalecahs().sansCoches !== false
+@@ -255 +255 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
+-            sansCoches: ecran.sansCoches === true
++            sansCoches: ecran.sansCoches !== false
+@@ -378 +378 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
+-            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches === true}, ecran.etenduePanier),
++            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches !== false}, ecran.etenduePanier),
++++ b/src/main/webapp/general/app/controller/RecapCtr.js
+@@ -214 +214 @@ Ext.define('testextjs.controller.RecapCtr', {
+-        return !!(ecran && ecran.sansCoches === true);
++        return !(ecran && ecran.sansCoches === false);
++++ b/src/main/webapp/general/app/controller/TableauBoardCtr.js
+@@ -150 +150 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
+-        return !!(ecran && ecran.sansCoches === true);
++        return !(ecran && ecran.sansCoches === false);
++++ b/src/main/webapp/general/app/controller/TvaCtr.js
+@@ -122 +122 @@ Ext.define('testextjs.controller.TvaCtr', {
+-        return !!(ecran && ecran.sansCoches === true);
++        return !(ecran && ecran.sansCoches === false);
++++ b/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js
+@@ -96 +96 @@ Ext.define('testextjs.view.Dashboard.EvolutionCa', {
+-            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches === true}), timeout: 600000,
++            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches !== false}), timeout: 600000,
++++ b/src/main/webapp/general/app/view/Dashboard/Recap.js
+@@ -6,3 +6,3 @@ Ext.define('testextjs.view.Dashboard.Recap', {
+-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+-    sansCoches: false,
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+@@ -580,3 +580,4 @@ Ext.define('testextjs.view.Dashboard.Recap', {
+-/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+-   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+-Ext.define('testextjs.view.Dashboard.RecapSansCoches', {
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») y comptent. Seul le traitement de ces produits change. Déclarée dans
++   correctifs-affichage.js. */
++Ext.define('testextjs.view.Dashboard.RecapToutCompris', {
+@@ -584,2 +585,2 @@ Ext.define('testextjs.view.Dashboard.RecapSansCoches', {
+-    xtype: 'recapsanscoches',
+-    sansCoches: true
++    xtype: 'recaptoutcompris',
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/Dashboard/TableauPhama.js
+@@ -7,3 +7,3 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
+-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+-    sansCoches: false,
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+@@ -173 +173 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
+-                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches === true}).show();
++                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches !== false}).show();
+@@ -681,3 +681,4 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
+-/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+-   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+-Ext.define('testextjs.view.Dashboard.TableauPhamaSansCoches', {
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») y comptent. Seul le traitement de ces produits change. Déclarée dans
++   correctifs-affichage.js. */
++Ext.define('testextjs.view.Dashboard.TableauPhamaToutCompris', {
+@@ -685,3 +686,3 @@ Ext.define('testextjs.view.Dashboard.TableauPhamaSansCoches', {
+-    xtype: 'tableauPhamaSansCoches',
+-    titreTableau: 'Tableau de Bord du Pharmacien sans produits cochés',
+-    sansCoches: true
++    xtype: 'tableauPhamaToutCompris',
++    titreTableau: 'Tableau de Bord du Pharmacien tout compris',
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/Dashboard/TvaStat.js
+@@ -7,3 +7,3 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
+-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+-    sansCoches: false,
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+@@ -346,3 +346,4 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
+-/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+-   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+-Ext.define('testextjs.view.Dashboard.TvaStatSansCoches', {
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») y comptent. Seul le traitement de ces produits change. Déclarée dans
++   correctifs-affichage.js. */
++Ext.define('testextjs.view.Dashboard.TvaStatToutCompris', {
+@@ -350,3 +351,3 @@ Ext.define('testextjs.view.Dashboard.TvaStatSansCoches', {
+-    xtype: 'tvastatsanscoches',
+-    titreTableau: 'Résultat par TVA sans produits cochés',
+-    sansCoches: true
++    xtype: 'tvastattoutcompris',
++    titreTableau: 'Résultat par TVA tout compris',
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/caisseManager/balance/BalanceSaleCash.js
+@@ -9,3 +9,3 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+-    sansCoches: false,
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+@@ -114 +114 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+-                extraParams: {sansCoches: me.sansCoches === true},
++                extraParams: {sansCoches: me.sansCoches !== false},
+@@ -142 +142 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+-                extraParams: {sansCoches: me.sansCoches === true},
++                extraParams: {sansCoches: me.sansCoches !== false},
+@@ -1127,3 +1127,4 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
+-/* Menus par paire du 18/12 : copie exacte de l'écran, sans les produits cochés hors chiffre d'affaires (menu
+-   « produits »). Seul le traitement de ces produits change. Déclarée dans correctifs-affichage.js. */
+-Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashSansCoches', {
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») y comptent. Seul le traitement de ces produits change. Déclarée dans
++   correctifs-affichage.js. */
++Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashToutCompris', {
+@@ -1131,3 +1132,3 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCashSansCoches', {
+-    xtype: 'balancesalecahssanscoches',
+-    title: 'Balance Vente/Caisse sans produits cochés',
+-    sansCoches: true
++    xtype: 'balancesalecahstoutcompris',
++    title: 'Balance Vente/Caisse tout compris',
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/ticketzrecap.js
+@@ -16,3 +16,3 @@ Ext.define('testextjs.view.ticketzrecap', {
+-    /* menus par paire du 18/12 : ce menu donne le chiffre « tout compris » ; sa copie « sans produits cochés »
+-       (fin du fichier) retire les produits cochés hors chiffre d'affaires du menu « produits » */
+-    sansCoches: false,
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+@@ -142 +142 @@ Ext.define('testextjs.view.ticketzrecap', {
+-            sansCoches: me.sansCoches === true
++            sansCoches: me.sansCoches !== false
+@@ -303,3 +303,3 @@ Ext.define('testextjs.view.ticketzrecap', {
+-/* Menus par paire du 18/12 : copie exacte du ticket Z, sans les produits cochés hors chiffre d'affaires (menu
+-   « produits ») dans le chiffre d'affaires. Déclarée dans correctifs-affichage.js. */
+-Ext.define('testextjs.view.ticketzrecapSansCoches', {
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte du ticket Z, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») comptent dans son chiffre d'affaires. Déclarée dans correctifs-affichage.js. */
++Ext.define('testextjs.view.ticketzrecapToutCompris', {
+@@ -307,3 +307,3 @@ Ext.define('testextjs.view.ticketzrecapSansCoches', {
+-    xtype: 'ticketzmanagersanscoches',
+-    title: 'TICKET Z sans produits cochés',
+-    sansCoches: true
++    xtype: 'ticketzmanagertoutcompris',
++    title: 'TICKET Z tout compris',
++    sansCoches: false
++++ b/src/main/webapp/general/metro/metro-icones.js
+@@ -48 +48 @@ window.PrestigeMetroIcones = {
+-    "ticketzmanagersanscoches": "ticket", // Ticket Z sans produits cochés (18/12)
++    "ticketzmanagertoutcompris": "ticket", // Ticket Z tout compris (18/12)
+@@ -58 +58 @@ window.PrestigeMetroIcones = {
+-    "balancesalecahssanscoches": "scale-3d", // Balance Vente/Caisse sans produits cochés (18/12)
++    "balancesalecahstoutcompris": "scale-3d", // Balance Vente/Caisse tout compris (18/12)
+@@ -209 +209 @@ window.PrestigeMetroIcones = {
+-    "recapsanscoches": "file-chart-column", // Rapport activité sans produits cochés (18/12)
++    "recaptoutcompris": "file-chart-column", // Rapport activité tout compris (18/12)
+@@ -221 +221 @@ window.PrestigeMetroIcones = {
+-    "tableauPhamaSansCoches": "layout-dashboard", // Tableau de bord sans produits cochés (18/12)
++    "tableauPhamaToutCompris": "layout-dashboard", // Tableau de bord tout compris (18/12)
+@@ -241 +241 @@ window.PrestigeMetroIcones = {
+-    "tvastatsanscoches": "receipt-euro", // Statistique sur TVA sans produits cochés (18/12)
++    "tvastattoutcompris": "receipt-euro", // Statistique sur TVA tout compris (18/12)
++++ b/src/main/webapp/general/resources/js/correctifs-affichage.js
+@@ -1004,4 +1004,5 @@ window.PrestigeAffichage.ECRANS_COLLES = [
+-    // menus par paire du 18/12 (V8.9.0) : copies « … sans produits cochés » du Ticket Z, de la balance, du tableau de
+-    // bord pharmacien, des statistiques TVA et du rapport d'activite (le menu d'origine donne le chiffre tout compris)
+-    'ticketzmanagersanscoches', 'balancesalecahssanscoches', 'tableauPhamaSansCoches', 'tvastatsanscoches',
+-    'recapsanscoches',
++    // menus par paire du 18/12 (V8.9.0, decision du 19/12) : copies « … tout compris » du Ticket Z, de la balance, du
++    // tableau de bord pharmacien, des statistiques TVA et du rapport d'activite (le menu d'origine reste sans les
++    // produits cochés hors chiffre d'affaires)
++    'ticketzmanagertoutcompris', 'balancesalecahstoutcompris', 'tableauPhamaToutCompris', 'tvastattoutcompris',
++    'recaptoutcompris',
+@@ -1176,2 +1177,2 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
+-    // menus par paire du 18/12 (V8.9.0) : copies « … sans produits cochés »
+-    'balancesalecahssanscoches', 'tvastatsanscoches', 'recapsanscoches',
++    // menus par paire du 18/12 (V8.9.0) : copies « … tout compris »
++    'balancesalecahstoutcompris', 'tvastattoutcompris', 'recaptoutcompris',
++++ b/src/test/e2e/analyse/test-evolution-ca-0312.js
+@@ -94,2 +94 @@ const tauxAttendu = (s, s1) => (s1 === 0 ? null : (s - s1) / s1);
+-    /* Balance Vente/Caisse du jour (etat de CA) : meme CA net, memes clients ; menus par paire du 18/12 : le tableau de
+-       bord d'origine et son evolution sont tout compris, la balance est donc lue tout compris (sansCoches=false) */
++    /* Balance Vente/Caisse du jour (etat de CA) : meme CA net, memes clients */
+@@ -100 +99 @@ const tauxAttendu = (s, s1) => (s1 === 0 ? null : (s - s1) / s1);
+-        const m = ((await api(`../api/v1/balance/balancesalecash?dtStart=${jour}&dtEnd=${jour}&sansCoches=false`)).metaData) || {};
++        const m = ((await api(`../api/v1/balance/balancesalecash?dtStart=${jour}&dtEnd=${jour}`)).metaData) || {};
++++ b/src/test/e2e/balance/test-hors-ca-rapprochement-1812.js
+@@ -10,2 +10,2 @@
+- *  1. ecran « Balance Vente/Caisse2 sans produits cochés » (periode, « rechercher ») : CA (montantTTC) et nombre de ventes ;
+- *  2. ecran « Tableau bord pharmacien sans produits cochés » (periode, par jour, « rechercher ») : colonnes « C.A Net » et « Nbre Clients », jour par
++ *  1. ecran « Balance Vente/Caisse2 » (periode, « rechercher ») : CA (montantTTC) et nombre de ventes ;
++ *  2. ecran du tableau de bord (periode, par jour, « rechercher ») : colonnes « C.A Net » et « Nbre Clients », jour par
+@@ -75,4 +75,4 @@ function caBase() {
+-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
+-    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahssanscoches #balanceGrid').length > 0, null, { timeout: 60000 });
+-    await vues.saisir(p, 'balancesalecahssanscoches #dtStart', fr(DU));
+-    await vues.saisir(p, 'balancesalecahssanscoches #dtEnd', fr(AU));
++    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
++    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 60000 });
++    await vues.saisir(p, 'balancesalecahs #dtStart', fr(DU));
++    await vues.saisir(p, 'balancesalecahs #dtEnd', fr(AU));
+@@ -80 +80 @@ function caBase() {
+-    await vues.cliquer(p, 'balancesalecahssanscoches #rechercher');
++    await vues.cliquer(p, 'balancesalecahs #rechercher');
+@@ -88 +88 @@ function caBase() {
+-    const menu = await p.evaluate(() => { let t = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === 'tableauPhamaSansCoches') { t = [n.parentNode.get('text'), n.get('text')]; } }); return t; });
++    const menu = await p.evaluate(() => { let t = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === 'tableauPhama') { t = [n.parentNode.get('text'), n.get('text')]; } }); return t; });
+@@ -91 +91 @@ function caBase() {
+-    await p.waitForFunction(() => { const f = Ext.ComponentQuery.query('tableauPhamaSansCoches #dtEnd')[0]; return f && f.champPeriode && f.champPeriode.isVisible(true); }, null, { timeout: 60000 });
++    await p.waitForFunction(() => { const f = Ext.ComponentQuery.query('tableauPhama #dtEnd')[0]; return f && f.champPeriode && f.champPeriode.isVisible(true); }, null, { timeout: 60000 });
+@@ -93,2 +93,2 @@ function caBase() {
+-    await vues.saisirPeriode(p, 'tableauPhamaSansCoches #dtEnd', fr(DU), fr(AU));
+-    if (await p.evaluate(() => Ext.ComponentQuery.query('tableauPhamaSansCoches #monthly')[0].getValue())) { await vues.cliquer(p, 'tableauPhamaSansCoches #monthly'); }
++    await vues.saisirPeriode(p, 'tableauPhama #dtEnd', fr(DU), fr(AU));
++    if (await p.evaluate(() => Ext.ComponentQuery.query('tableauPhama #monthly')[0].getValue())) { await vues.cliquer(p, 'tableauPhama #monthly'); }
+@@ -96 +96 @@ function caBase() {
+-    await vues.cliquer(p, 'tableauPhamaSansCoches #rechercher');
++    await vues.cliquer(p, 'tableauPhama #rechercher');
+@@ -100 +100 @@ function caBase() {
+-    const ecran = await p.evaluate(() => Ext.ComponentQuery.query('tableauPhamaSansCoches #tableauBoardGrid')[0].getStore().getRange()
++    const ecran = await p.evaluate(() => Ext.ComponentQuery.query('tableauPhama #tableauBoardGrid')[0].getStore().getRange()
+similarity index 89%
+rename from src/test/e2e/balance/test-menus-sans-coches-rapprochement-1812.js
+rename to src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js
++++ b/src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js
+@@ -1 +1,3 @@
+-/* MENUS PAR PAIRE « TOUT COMPRIS » / « ... SANS PRODUITS COCHES » (demande du 18/12, rapprochement sur capitale).
++/* MENUS PAR PAIRE : ECRAN D'ORIGINE (SANS PRODUITS COCHES) / COPIE « ... TOUT COMPRIS » (demande du 18/12, decision du
++ * 19/12 : les ecrans d'origine restent sans produits cochés, pour ne pas perdre les utilisateurs ; rapprochement sur
++ * capitale).
+@@ -4,2 +6,3 @@
+- * est hors chiffre d'affaires. Cinq ecrans ont desormais deux menus : l'ecran d'origine, qui compte tout, et sa copie
+- * « ... sans produits cochés », qui retire ces lignes. Aucune ligne « dont hors CA » dans l'un ou l'autre.
++ * est hors chiffre d'affaires. Cinq ecrans ont desormais deux menus : l'ecran d'origine, inchange, qui retire ces
++ * lignes, et sa copie « ... tout compris », qui les compte. Aucune ligne « dont hors CA » dans l'un ou l'autre ;
++ * seule la copie dit « tout compris » dans ses titres.
+@@ -19 +22 @@
+- * Ergonomie : les cinq ecrans « sans » a 1280 x 600, 1366 x 768 et 1920 x 1080 (outils/ergonomie-ecran.js).
++ * Ergonomie : les cinq copies « tout compris » a 1280 x 600, 1366 x 768 et 1920 x 1080 (outils/ergonomie-ecran.js).
+@@ -21 +24 @@
+- * Lancement seul : DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=... node src/test/e2e/balance/test-menus-sans-coches-rapprochement-1812.js
++ * Lancement seul : DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=... node src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js
+@@ -167 +170 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [mode, xtype, libelle] of [['tout', 'balancesalecahs', 'Balance Vente/Caisse2'], ['sans', 'balancesalecahssanscoches', 'Balance Vente/Caisse2 sans produits cochés']]) {
++    for (const [mode, xtype, libelle] of [['tout', 'balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris'], ['sans', 'balancesalecahs', 'Balance Vente/Caisse2']]) {
+@@ -186 +189 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      if (mode === 'sans') { ok('Balance (sans) : PDF titré « sans produits cochés »', /sans produits coch/i.test(d.texte), d.texte.split('\n').slice(0, 6).join(' | ')); }
++      ok(`Balance (${mode}) : période du PDF`, mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte), d.texte.split('\n').filter((l) => /Du \d/.test(l)).slice(0, 2).join(' | '));
+@@ -203 +206 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [mode, xtype, libelle] of [['tout', 'tableauPhama', 'Tableau bord pharmacien'], ['sans', 'tableauPhamaSansCoches', 'Tableau bord pharmacien sans produits cochés']]) {
++    for (const [mode, xtype, libelle] of [['tout', 'tableauPhamaToutCompris', 'Tableau bord pharmacien tout compris'], ['sans', 'tableauPhama', 'Tableau bord pharmacien']]) {
+@@ -217 +220 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
++      ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+@@ -222 +225 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, mode === 'sans' ? /SANS PRODUITS COCH/i.test(d.texte) : !/SANS PRODUITS COCH/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
++      okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+@@ -244 +247 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [mode, xtype, libelle] of [['tout', 'tvastat', 'Statistique sur TVA2'], ['sans', 'tvastatsanscoches', 'Statistique sur TVA2 sans produits cochés']]) {
++    for (const [mode, xtype, libelle] of [['tout', 'tvastattoutcompris', 'Statistique sur TVA2 tout compris'], ['sans', 'tvastat', 'Statistique sur TVA2']]) {
+@@ -258 +261 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      ok(`TVA (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
++      ok(`TVA (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+@@ -263 +266 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      okPdf(d, `TVA (${mode}) : titre du PDF`, mode === 'sans' ? /sans produits coch/i.test(d.texte) : /tout compris/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
++      okPdf(d, `TVA (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+@@ -275 +278 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [mode, xtype, libelle] of [['tout', 'recap', 'Rapport activité'], ['sans', 'recapsanscoches', 'Rapport activité sans produits cochés']]) {
++    for (const [mode, xtype, libelle] of [['tout', 'recaptoutcompris', 'Rapport activité tout compris'], ['sans', 'recap', 'Rapport activité']]) {
+@@ -291 +294 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      okPdf(d, `Rapport d'activité (${mode}) : titre du PDF`, mode === 'sans' ? /SANS PRODUITS COCH/i.test(d.texte) : !/SANS PRODUITS COCH/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
++      okPdf(d, `Rapport d'activité (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+@@ -318 +321 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [mode, xtype, libelle] of [['tout', 'ticketzmanager', 'Ticket Z'], ['sans', 'ticketzmanagersanscoches', 'Ticket Z sans produits cochés']]) {
++    for (const [mode, xtype, libelle] of [['tout', 'ticketzmanagertoutcompris', 'Ticket Z tout compris'], ['sans', 'ticketzmanager', 'Ticket Z']]) {
+@@ -335,3 +338,3 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    for (const [xtype, libelle, temoin] of [['balancesalecahssanscoches', 'Balance Vente/Caisse2 sans produits cochés', '#rechercher'],
+-      ['tableauPhamaSansCoches', 'Tableau bord pharmacien sans produits cochés', '#rechercher'], ['tvastatsanscoches', 'Statistique sur TVA2 sans produits cochés', '#rechercher'],
+-      ['recapsanscoches', 'Rapport activité sans produits cochés', '#rechercher'], ['recap', 'Rapport activité', '#rechercher'], ['ticketzmanagersanscoches', 'Ticket Z sans produits cochés', '#afficher']]) {
++    for (const [xtype, libelle, temoin] of [['balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris', '#rechercher'],
++      ['tableauPhamaToutCompris', 'Tableau bord pharmacien tout compris', '#rechercher'], ['tvastattoutcompris', 'Statistique sur TVA2 tout compris', '#rechercher'],
++      ['recaptoutcompris', 'Rapport activité tout compris', '#rechercher'], ['recap', 'Rapport activité', '#rechercher'], ['ticketzmanagertoutcompris', 'Ticket Z tout compris', '#afficher']]) {
+@@ -339,2 +342,2 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      if (xtype === 'ticketzmanagersanscoches') { await lireZ(xtype, jourCarnet, jourCarnet); }
+-      if (xtype === 'tableauPhamaSansCoches' || xtype === 'tvastatsanscoches' || xtype === 'recapsanscoches' || xtype === 'recap') {
++      if (xtype === 'ticketzmanagertoutcompris') { await lireZ(xtype, jourCarnet, jourCarnet); }
++      if (xtype === 'tableauPhamaToutCompris' || xtype === 'tvastattoutcompris' || xtype === 'recaptoutcompris' || xtype === 'recap') {
+@@ -345 +348 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-      if (xtype === 'balancesalecahssanscoches') {
++      if (xtype === 'balancesalecahstoutcompris') {
+@@ -361 +364 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    const a = ergoRecap.recapsanscoches || [], o = ergoRecap.recap || [];
++    const a = ergoRecap.recaptoutcompris || [], o = ergoRecap.recap || [];
+@@ -363 +366 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
+-    ok('[1280x600] Rapport activité sans produits cochés = écran d\'origine : mêmes contrôles, mêmes résultats (défauts préexistants marqués CONNU)',
++    ok('[1280x600] Rapport activité tout compris = écran d\'origine : mêmes contrôles, mêmes résultats (défauts préexistants marqués CONNU)',
++++ b/src/test/e2e/caisse/test-ticketz.js
+@@ -86,2 +86 @@ const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ti
+-      /* menus par paire du 18/12 : le menu « Ticket Z » donne le chiffre tout compris (sansCoches=false) */
+-      const o = JSON.parse((await appel('caisse/fetch-tickez', { dtStart: d.trim(), dtEnd: d.trim(), hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL', sansCoches: false }, cnx.cookie)).corps).data;
++      const o = JSON.parse((await appel('caisse/fetch-tickez', { dtStart: d.trim(), dtEnd: d.trim(), hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL' }, cnx.cookie)).corps).data;
++++ b/src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js
+@@ -26,2 +26,2 @@
+- *  Menus par paire du 18/12 : « Ticket Z » et « Balance Vente/Caisse2 » donnent desormais le chiffre tout compris ; ce
+- *  test, qui porte sur le chiffre sans les produits hors CA, passe par les copies « … sans produits cochés ».
++ *  Menus par paire du 18/12 (decision du 19/12) : « Ticket Z » et « Balance Vente/Caisse2 » gardent le chiffre sans les
++ *  produits hors CA ; leurs copies « … tout compris » sont controlees par balance/test-menus-tout-compris-rapprochement-1812.js.
+@@ -139 +139 @@ async function lireBalance(p, ctx, avecPdf) {
+-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
++    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+@@ -142 +142 @@ async function lireBalance(p, ctx, avecPdf) {
+-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
++    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+@@ -147 +147 @@ async function lireBalance(p, ctx, avecPdf) {
+-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z sans produits cochés');
++    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+@@ -150 +150 @@ async function lireBalance(p, ctx, avecPdf) {
+-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2 sans produits cochés');
++    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff -U0 c2c29b2a4 HEAD -- src/main | Select-String '"'^'"\\+\\+\\+|"'^[+-].*(titre|title|TITRE|[Ss]ansCoches|tout compris)'"' | ForEach-Object { "'$_.Line } | Select-Object -First 170' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 926ms:
++++ b/src/main/java/commonTasks/dto/Params.java
++     * false = « tout compris ».
++    private Boolean sansCoches;
++    public boolean isSansCoches() {
++        return sansCoches == null || sansCoches;
++    public Boolean getSansCoches() {
++        return sansCoches;
++    public void setSansCoches(Boolean sansCoches) {
++        this.sansCoches = sansCoches;
++++ b/src/main/java/rest/BalanceVenteRessource.java
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
++                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
++                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
++                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)"));
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                    : lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement, sansCoches))));
++                    .getBalanceVenteCaisseDataViewAsync(parametres(tranche, emplacement, sansCoches))));
++                    () -> balanceService.lireSource(parametres(sous, emplacement, sansCoches)));
++                balance = balanceService.vueDepuisSource(parametres(tranche, emplacement, sansCoches),
++                        .getBalanceVenteCaisseDataView(parametres(tranche, emplacement, sansCoches)));
++                JSONObject balance = balanceService.vueDepuisSource(parametres(sous, emplacement, sansCoches),
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++        return Response.ok().entity(panierGroupes(tu, debut, fin, axe, sansCoches).toString()).build();
++            boolean sansCoches) {
++                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build();
++            boolean sansCoches) {
++                String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd, sansCoches).getEntity()));
++        return new JSONObject().put("periodes", lignes).put("groupes", panierGroupes(tu, debut, fin, axe, sansCoches))
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe, sansCoches);
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
++        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe, sansCoches);
++            boolean sansCoches) {
++                .emplacementId(emplacement).sansCoches(sansCoches).build();
++    private static BalanceParamsDTO parametres(java.time.LocalDate[] sous, String emplacement, boolean sansCoches) {
++                .emplacementId(emplacement).sansCoches(sansCoches).build();
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd, sansCoches).getEntity()));
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
++        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd, sansCoches);
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) throws java.io.IOException {
++        Response reponse = analyseBalance(typePeriode, dtStart, dtEnd, sansCoches);
++++ b/src/main/java/rest/DashBoardRessource.java
++            @javax.ws.rs.DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches)
++                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, sansCoches);
++++ b/src/main/java/rest/StatistiqueTvaRessource.java
++            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
++                    .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
++            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
++                            .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build())
++++ b/src/main/java/rest/TableauBoardRessource.java
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                        .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
++            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
++                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build()).values()
++++ b/src/main/java/rest/report/pdf/Balance.java
++                .sansCoches(parasm.isSansCoches()).build());
++                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
++                .sansCoches(parasm.isSansCoches()).build());
++                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)"));
++                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, parasm.isSansCoches());
++++ b/src/main/java/rest/report/pdf/BalancePdfServlet.java
++            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
++            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
++            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
++++ b/src/main/java/rest/report/pdf/TvaServlet.java
++                    .sansCoches(!"false".equals(request.getParameter("sansCoches"))).build(), OTUser);
++        // menus par paire du 18/12 (decision du 19/12) : seule la copie « tout compris » le dit sur l'edition ; le menu
++        // d'origine garde son titre
++                + (balanceParams.isSansCoches() ? "" : " (tout compris)"));
++++ b/src/main/java/rest/report/pdf/excel/ExcelExporter.java
++            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
++                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
++                .sansCoches(parasm.isSansCoches()).build());
++++ b/src/main/java/rest/service/DashBoardService.java
++    /** Menus par paire du 18/12 : sansCoches = false donne le rapport « tout compris ». */
++            boolean sansCoches);
++            boolean sansCoches) throws JSONException;
++++ b/src/main/java/rest/service/dto/BalanceParamsDTO.java
++     * retirees) ; false = chiffre « tout compris ».
++    private boolean sansCoches = true;
++++ b/src/main/java/rest/service/dto/BalanceVenteItemDTO.java
++++ b/src/main/java/rest/service/impl/BalanceServiceImpl.java
++        boolean sansCoches = balanceParams.isSansCoches();
++        resultat.setModesReglement(montantsParMode(reglements, checkUgVno, sansCoches));
++                    venteRegelementMap.remove(Constant.VENTE_COMPTANT_ID), sansCoches);
++                    balanceParams.isSansCoches());
++            boolean sansCoches) {
++                    - (sansCoches ? r.getAmountNonCa() : 0);
++                            - (balanceParams.isSansCoches() ? r.getAmountNonCa() : 0);
++        sql = sql.replace("{ligneCa}", balanceParams.isSansCoches() ? "d.`bool_ACCOUNT`" : "TRUE");
++                    montantNonCaModeReglement += balanceParams.isSansCoches() ? reglementReport.getAmountNonCa() : 0;
++                // lignes non comptees, tous types de vente, carnet compris ; 0 en « tout compris »), et non plus la
++     * comptees, net des ventes (toutes lignes), UG, hors CA net des lignes non comptees (0 en « tout compris »), part
++     * signalee, part comptant hors CA des reglements (0 en « tout compris ») et montant attendu des reglements.
++                    venteRegelementMap.remove("1"), balanceParams.isSansCoches());
++                    balanceParams.isSansCoches());
++     * Menus par paire du 18/12 : sansCoches = false donne le chiffre « tout compris ». Les lignes cochees hors chiffre
++            List<VenteReglementReportDTO> reglementReports, boolean sansCoches) {
++                    + (sansCoches ? 0 : horsCa(balanceVenteItem));
++            montantTTC += (showAllAmount || !sansCoches) ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
++            montantTTCReel += sansCoches ? balanceVenteItem.getMontantTTCDetatil().longValue()
++                    - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
++                    - (sansCoches ? balanceVenteItem.getMontantAchatDetatilToRemove() : 0);
++            long amountNonCa = sansCoches ? reglementReport.getAmountNonCa() : 0;
++++ b/src/main/java/rest/service/impl/DashBoardServiceImpl.java
++    RecapActiviteDTO buildVenteData(LocalDate dtStart, LocalDate dtEnd, String emplacementId, boolean sansCoches) {
++                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
++                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
++            boolean sansCoches) throws JSONException {
++                new JSONObject(donneesRecapActivite(dtStart, dtEnd, emplacementId, tu, sansCoches)));
++            boolean sansCoches) {
++        RecapActiviteDTO recapActivite = buildVenteData(dtStart, dtEnd, emplacementId, sansCoches);
++++ b/src/main/java/rest/service/impl/GenerateTicketServiceImpl.java
++        if (params.isSansCoches()) {
++        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
++        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
++++ b/src/main/resources/db/migration/V8.9.0__menus_tout_compris.sql
++-- sur t_preenregistrement_detail.bool_ACCOUNT) ; une copie « ... tout compris » compte ces produits. Meme module,
++SELECT LEFT(UUID(), 40), CONCAT(o.str_VALUE, ' tout compris'), o.str_IMAGE_CSS,
++       CONCAT(o.str_DESCRIPTION, ' tout compris'), c.copie, o.lg_MENU_ID, o.int_PRIORITY, NULL, o.str_Status, o.P_KEY,
++++ b/src/main/webapp/general/app/controller/BalanceVenteCtr.js
++                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches !== false));
++            sansCoches: me.getBalancesalecahs().sansCoches !== false
++            // menus par paire du 18/12 : version du chiffre de l'ecran (tout compris ou sans produits coches)
++            sansCoches: ecran.sansCoches !== false
++            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches !== false}, ecran.etenduePanier),
++++ b/src/main/webapp/general/app/controller/RecapCtr.js
++                + '&sansCoches=' + me.sansCoches();
++    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
++    sansCoches: function () {
++        return !(ecran && ecran.sansCoches === false);
++                sansCoches: me.sansCoches()
++++ b/src/main/webapp/general/app/controller/TableauBoardCtr.js
++                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly + '&sansCoches=' + me.sansCoches();
++                + '&sansCoches=' + me.sansCoches();
++        myProxy.setExtraParam('sansCoches', me.sansCoches());
++    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
++    sansCoches: function () {
++        return !(ecran && ecran.sansCoches === false);
++                sansCoches: me.sansCoches()
++++ b/src/main/webapp/general/app/controller/TvaCtr.js
++        window.open(linkUrl + '&sansCoches=' + me.sansCoches());
++        myProxy.setExtraParam('sansCoches', me.sansCoches());
++    /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
++    sansCoches: function () {
++        return !(ecran && ecran.sansCoches === false);
++                sansCoches: me.sansCoches()
++++ b/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js
++            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches !== false}), timeout: 600000,
++++ b/src/main/webapp/general/app/view/Dashboard/Recap.js
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/Dashboard/TableauPhama.js
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
++    titreTableau: 'Tableau de Bord du Pharmacien',
++                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches !== false}).show();
+-                    title: 'Tableau de Bord du Pharmacien',
++                    title: me.titreTableau,
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte de l'écran, « tout compris » : les produits cochés hors
++    titreTableau: 'Tableau de Bord du Pharmacien tout compris',
++    sansCoches: false
++++ b/src/main/webapp/general/app/view/Dashboard/TvaStat.js
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -nE 'title:|titreTableau|window.open|sansCoches|etenduePanier|param.*Analyse' -- '*Dashboard/Recap.js' '*EvolutionCa.js' '*BalanceVenteCtr.js' '*ticketzrecap.js' '*TableauBoardCtr.js' '*TvaCtr.js' '*RecapCtr.js' '*BalanceSaleCash.js' '*TvaStat.js' '*TableauPhama.js' | ForEach-Object {"'$_ -replace '"'"'^.*/([''^/]+.js:)'"','"'$1'"'}
+git grep -nEi 'tout compris|titre|periode =|setTitle|@Path' -- '*BalanceVenteRessource.java'
+git grep -inE '(ticketzmanager|balancesalecahs|tableauPhama|tvastat|recap|ticketzrecap|BalanceSaleCash)sanscoches' -- src; git ls-files '*V8.9.*'" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 2789ms:
+BalanceVenteCtr.js:111:        window.open('../BalancePdfServlet?mode=BALANCE&dtStart=' + du.getSubmitValue() + '&dtEnd=' + au.getSubmitValue()
+BalanceVenteCtr.js:112:                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches !== false));
+BalanceVenteCtr.js:121:        window.open('../api/v1/balance/balancesalecash/pdf?' + Ext.Object.toQueryString({
+BalanceVenteCtr.js:124:            sansCoches: me.getBalancesalecahs().sansCoches !== false
+BalanceVenteCtr.js:255:            sansCoches: ecran.sansCoches !== false
+BalanceVenteCtr.js:337:                ecran.etenduePanier = null;
+BalanceVenteCtr.js:341:            ecran.etenduePanier = {dtStart: lignes[0].debut, dtEnd: lignes[lignes.length - 1].fin};
+BalanceVenteCtr.js:371:        if (!ecran.etenduePanier) {
+BalanceVenteCtr.js:378:            params: Ext.apply({axe: axe, sansCoches: ecran.sansCoches !== false}, ecran.etenduePanier),
+BalanceVenteCtr.js:423:            window.open('../api/v1/balance/balancesalecash/panier/pdf?' + Ext.Object.toQueryString(params));
+BalanceVenteCtr.js:430:            window.open('../api/v1/balance/balancesalecash/panier/excel?' + Ext.Object.toQueryString(params));
+BalanceVenteCtr.js:536:            title: libelleIndicateur, grid: true, minimum: 0, decimals: 0,
+BalanceVenteCtr.js:554:                    title: graphique.type === 'ANNEES' ? 'Mois (une barre par année)'
+BalanceVenteCtr.js:564:                    title: titres,
+BalanceVenteCtr.js:632:                type: 'line', axis: 'right', xField: 'categorie', yField: i.id, title: i.libelle,
+BalanceVenteCtr.js:647:                    title: 'Montants', grid: true, minimum: 0, decimals: 0,
+BalanceVenteCtr.js:655:                    title: 'Ventes / panier', minimum: 0, decimals: 0,
+BalanceVenteCtr.js:660:                    type: 'Category', position: 'bottom', fields: ['categorie'], title: 'P\u00e9riode'
+BalanceVenteCtr.js:669:                    title: montants.map(function (i) {
+BalanceVenteCtr.js:693:        window.open('../api/v1/balance/balancesalecash/analyse/pdf?' + Ext.Object.toQueryString(params));
+BalanceVenteCtr.js:697:        const params = this.criteres('Analyse');
+BalanceVenteCtr.js:700:            window.open('../api/v1/balance/balancesalecash/analyse/excel?' + Ext.Object.toQueryString(params));
+BalanceVenteCtr.js:850:                    title: series.map(function (s) {
+BalanceVenteCtr.js:873:            window.open('../api/v1/balance/balancesalecash/analyse/modes/excel?' + Ext.Object.toQueryString(params));
+RecapCtr.js:119:                + '&sansCoches=' + me.sansCoches();
+RecapCtr.js:120:        window.open(linkUrl);
+RecapCtr.js:130:        window.open('../api/v1/recap/achats/pdf?' + this.periodeUrl());
+RecapCtr.js:133:        window.open('../api/v1/recap/credits/pdf?' + this.periodeUrl() + '&query=' + encodeURIComponent(this.getQuery().getValue() || ''));
+RecapCtr.js:136:        window.open('../api/v1/recap/reglements/pdf?' + this.periodeUrl() + '&query=' + encodeURIComponent(this.getQueryRgl().getValue() || ''));
+RecapCtr.js:212:    sansCoches: function () {
+RecapCtr.js:214:        return !(ecran && ecran.sansCoches === false);
+RecapCtr.js:226:                sansCoches: me.sansCoches()
+TableauBoardCtr.js:104:                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly + '&sansCoches=' + me.sansCoches();
+TableauBoardCtr.js:105:        window.open(linkUrl);
+TableauBoardCtr.js:120:                + '&sansCoches=' + me.sansCoches();
+TableauBoardCtr.js:143:        myProxy.setExtraParam('sansCoches', me.sansCoches());
+TableauBoardCtr.js:148:    sansCoches: function () {
+TableauBoardCtr.js:150:        return !(ecran && ecran.sansCoches === false);
+TableauBoardCtr.js:168:                sansCoches: me.sansCoches()
+TvaCtr.js:93:        window.open(linkUrl + '&sansCoches=' + me.sansCoches());
+TvaCtr.js:115:        myProxy.setExtraParam('sansCoches', me.sansCoches());
+TvaCtr.js:120:    sansCoches: function () {
+TvaCtr.js:122:        return !(ecran && ecran.sansCoches === false);
+TvaCtr.js:145:                sansCoches: me.sansCoches()
+EvolutionCa.js:13:    title: 'Évolution du CA',
+EvolutionCa.js:37:                axes: [{type: 'Numeric', position: 'left', fields: ['ca', 'caAvant'], title: 'CA net', minimum: 0,
+EvolutionCa.js:39:                    {type: 'Numeric', position: 'right', fields: ['clients'], title: 'Clients', minimum: 0,
+EvolutionCa.js:42:                series: [{type: 'column', axis: 'right', xField: 'libelle', yField: 'clients', title: 'Clients',
+EvolutionCa.js:50:                    {type: 'line', axis: 'left', xField: 'libelle', yField: 'caAvant', title: 'CA semaine précédente',
+EvolutionCa.js:53:                    {type: 'line', axis: 'left', xField: 'libelle', yField: 'ca', title: 'CA net', smooth: false,
+EvolutionCa.js:96:            params: Ext.apply(me.jour ? {jour: me.jour} : {}, {sansCoches: me.sansCoches !== false}), timeout: 600000,
+Recap.js:8:    sansCoches: true,
+Recap.js:275:                            title: "ACHATS",
+Recap.js:344:                            title: "CREDITS ACCORDES",
+Recap.js:479:                            title: "REGLEMENTS TP",
+Recap.js:586:    sansCoches: false
+TableauPhama.js:9:    sansCoches: true,
+TableauPhama.js:10:    titreTableau: 'Tableau de Bord du Pharmacien',
+TableauPhama.js:173:                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches !== false}).show();
+TableauPhama.js:257:                    title: me.titreTableau,
+TableauPhama.js:554:                    title: 'Statistique  chiffre d\'affaires journalier',
+TableauPhama.js:572:                            title: 'Chiffre d\'affaires journamier',
+TableauPhama.js:578://                    title: 'Month of the Year'
+TableauPhama.js:620:                    title: 'Statistique des achats par groupe grossiste',
+TableauPhama.js:637:                            title: 'Valeur achat pas groupe grossiste',
+TableauPhama.js:687:    titreTableau: 'Tableau de Bord du Pharmacien tout compris',
+TableauPhama.js:688:    sansCoches: false
+TvaStat.js:9:    sansCoches: true,
+TvaStat.js:10:    titreTableau: 'Résultat par TVA',
+TvaStat.js:122:                    title: me.titreTableau,
+TvaStat.js:217:                    title: 'Graphe du résultat par TVA',
+TvaStat.js:239:                                    title: 'Rapport par Montant TTC',
+TvaStat.js:254://                                            title:'RAPPORT PAR MONTANT TTC',
+TvaStat.js:293:                                    title: 'Rapport par Montant HT',
+TvaStat.js:352:    titreTableau: 'Résultat par TVA tout compris',
+TvaStat.js:353:    sansCoches: false
+BalanceSaleCash.js:8:    title: 'Balance Vente/Caisse',
+BalanceSaleCash.js:11:    sansCoches: true,
+BalanceSaleCash.js:114:                extraParams: {sansCoches: me.sansCoches !== false},
+BalanceSaleCash.js:142:                extraParams: {sansCoches: me.sansCoches !== false},
+BalanceSaleCash.js:473:            title: 'Balance',
+BalanceSaleCash.js:505:            title: 'Balance (ancienne)',
+BalanceSaleCash.js:827:            title: 'Analyse comparative',
+BalanceSaleCash.js:950:            title: 'Suivi panier moyen',
+BalanceSaleCash.js:969:                    title: 'Panier moyen par p&eacute;riode',
+BalanceSaleCash.js:1010:                    title: 'Panier moyen par famille',
+BalanceSaleCash.js:1075:            title: '&Eacute;volution par mode de paiement',
+BalanceSaleCash.js:1133:    title: 'Balance Vente/Caisse tout compris',
+BalanceSaleCash.js:1134:    sansCoches: false
+ticketzrecap.js:15:    title: 'TICKET Z',
+ticketzrecap.js:18:    sansCoches: true,
+ticketzrecap.js:142:            sansCoches: me.sansCoches !== false
+ticketzrecap.js:258:        var w = window.open('', 'PRINT_PREVIEW', 'width=1024,height=768');
+ticketzrecap.js:270:                    + ' · ' + (p.sansCoches ? 'Sans produits cochés' : 'Tout compris');
+ticketzrecap.js:308:    title: 'TICKET Z tout compris',
+ticketzrecap.js:309:    sansCoches: false
+src/main/java/rest/BalanceVenteRessource.java:33:@Path("v1/balance")
+src/main/java/rest/BalanceVenteRessource.java:57:    @Path("/balancesalecash")
+src/main/java/rest/BalanceVenteRessource.java:82:    @Path("/balancesalecash/privileges")
+src/main/java/rest/BalanceVenteRessource.java:118:    @Path("/balancesalecash/pdf")
+src/main/java/rest/BalanceVenteRessource.java:137:                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)"));
+src/main/java/rest/BalanceVenteRessource.java:185:    @Path("/balancesalecash/analyse")
+src/main/java/rest/BalanceVenteRessource.java:362:    @Path("/balancesalecash/panier")
+src/main/java/rest/BalanceVenteRessource.java:454:    @Path("/balancesalecash/panier/pdf")
+src/main/java/rest/BalanceVenteRessource.java:475:        e.titre = "SUIVI DU PANIER MOYEN";
+src/main/java/rest/BalanceVenteRessource.java:476:        e.sousTitre = "Période : " + c.optString("libellePeriode");
+src/main/java/rest/BalanceVenteRessource.java:479:        s1.titre = "Panier moyen par période";
+src/main/java/rest/BalanceVenteRessource.java:484:        s2.titre = "Panier moyen par " + groupe.toLowerCase(java.util.Locale.FRANCE)
+src/main/java/rest/BalanceVenteRessource.java:504:    @Path("/balancesalecash/panier/excel")
+src/main/java/rest/BalanceVenteRessource.java:541:                "Panier moyen").titre("SUIVI DU PANIER MOYEN")
+src/main/java/rest/BalanceVenteRessource.java:637:    @Path("/balancesalecash/analyse/pdf")
+src/main/java/rest/BalanceVenteRessource.java:655:            rest.service.dto.AnalyseBalanceLigneDTO periode = new rest.service.dto.AnalyseBalanceLigneDTO(ligne);
+src/main/java/rest/BalanceVenteRessource.java:707:    @Path("/balancesalecash/analyse/modes/excel")
+src/main/java/rest/BalanceVenteRessource.java:724:                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT")
+src/main/java/rest/BalanceVenteRessource.java:763:    @Path("/balancesalecash/analyse/excel")
+src/main/java/rest/BalanceVenteRessource.java:778:        String titre = "ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - "
+src/main/java/rest/BalanceVenteRessource.java:780:        byte[] data = reportExcelExportService.createExcelReport(titre, ENTETES_EXCEL_ANALYSE, donnees, (row, o) -> {
+src/main/java/rest/BalanceVenteRessource.java:805:    @Path("/balancesalecash/carnet")
+src/main/java/rest/BalanceVenteRessource.java:820:    @Path("/balancesalecash/carnet-depot")
+src/main/java/rest/BalanceVenteRessource.java:837:    @Path("etat-annuel")
+src/main/java/rest/BalanceVenteRessource.java:846:    @Path("/balancesalecashdepot")
+src/main/java/rest/BalanceVenteRessource.java:871:    @Path("/print-balancesalecashdepot")
+src/main/resources/db/migration/V8.9.0__menus_tout_compris.sql
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff -U1 c2c29b2a4 HEAD -- '*ticketzrecap.js' '*BalanceServiceImpl.java' | Select-String '"'^[+-][''^+-]'"' | Select-Object -First 115
+git grep -nE 'okPdf|sansCoches|[Ee]xcel|ok\\(|CONNU' -- '*test-menus-tout*' | ForEach-Object { "'$_ -replace '"'"'^.*js:'"','' }" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 906ms:
+
+-            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS 
+montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS 
+montantTva,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, 
+SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
++            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS 
+montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS 
+montantTva,SUM(sqlQ.montantTvaToRemove) AS montantTvaToRemove,SUM(sqlQ.montantAchatUg) AS 
+montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
+-            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS 
+montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva "
++            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS 
+montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva,SUM(CASE WHEN 
+d.`bool_ACCOUNT` IS FALSE THEN d.`montantTva` ELSE 0 END) AS montantTvaToRemove "
+-            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS 
+montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS 
+montantTva,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, 
+SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
++            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS 
+montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS 
+montantTva,SUM(sqlQ.montantTvaToRemove) AS montantTvaToRemove,SUM(sqlQ.montantAchatUg) AS 
+montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
+-            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS 
+montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva "
++            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS 
+montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva,SUM(CASE WHEN 
+d.`bool_ACCOUNT` IS FALSE THEN d.`montantTva` ELSE 0 END) AS montantTvaToRemove "
+-            + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u 
+,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  
+AND  d.`bool_ACCOUNT` "
++            + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u 
+,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  
+AND  {ligneCa} "
+-            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS 
+montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilToRemove) AS 
+montantTTCDetatilToRemove,SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail,  
+SUM(CASE  WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS 
+avoidAmount,SUM(m.`montantAcc`) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p,(SELECT 
+d.`lg_PREENREGISTREMENT_ID` AS idVente, SUM(d.`int_PRICE`) AS 
+montantTTCDetatilReal,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,"
+-            + " SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
+-            + " SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatilToRemove,"
+-            + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN 
+t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` WHERE   d.`bool_ACCOUNT` AND 
+p2.`dt_UPDATED` >= ?3 AND p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p2.`str_STATUT`='is_Closed' AND 
+p2.imported=0 AND p2.`lg_TYPE_VENTE_ID` <> ?1 GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  
+sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND 
+p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'  AND p.imported=0 AND 
+p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2  {excludeStatement}  GROUP BY mvtDate";
++            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS 
+montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilToRemove) AS 
+montantTTCDetatilToRemove,SUM(sqlQ.montantHorsCaNet) AS montantHorsCaNet,SUM(m.`montantttcug`) AS 
+montantUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail,  SUM(CASE  WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 
+THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS avoidAmount,SUM(m.`montantAcc`) AS montantAcc  FROM  
+mvttransaction m,t_preenregistrement p,(SELECT d.`lg_PREENREGISTREMENT_ID` AS idVente, SUM(d.`int_PRICE`) AS 
+montantTTCDetatilReal,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,"
++            // Menus par paire du 18/12 : toutes les ventes sont jointes (une vente entierement hors CA est une vente,
++            // comptee dans le nombre de clients) ; {ligneCa} dit quelles lignes comptent dans le CA ; le hors CA net
++            // (prix moins remise des lignes non comptees) est retire du net de la vente, quel que soit son type.
++            + " SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
++            + " SUM(CASE WHEN {ligneCa} THEN 0 ELSE d.`int_PRICE` END) AS montantTTCDetatilToRemove,"
++            + " SUM(CASE WHEN {ligneCa} THEN 0 ELSE d.`int_PRICE` - IFNULL(d.`int_PRICE_REMISE`, 0) END) AS 
+montantHorsCaNet,"
++            + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN 
+t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` WHERE p2.`dt_UPDATED` >= ?3 AND 
+p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p2.`str_STATUT`='is_Closed' AND p2.imported=0 AND 
+p2.`lg_TYPE_VENTE_ID` <> ?1 GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  
+sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND 
+p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'  AND p.imported=0 AND 
+p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2  {excludeStatement}  GROUP BY mvtDate";
+-            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
++            + " COALESCE(SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+-            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
++            + " COALESCE(SUM(CASE WHEN {ligneCa} THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+-        resultat.setModesReglement(montantsParMode(reglements, checkUgVno));
++        boolean sansCoches = balanceParams.isSansCoches();
++        resultat.setModesReglement(montantsParMode(reglements, checkUgVno, sansCoches));
+-                    venteRegelementMap.remove(Constant.VENTE_COMPTANT_ID));
++                    venteRegelementMap.remove(Constant.VENTE_COMPTANT_ID), sansCoches);
+-                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()));
++                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()),
++                    balanceParams.isSansCoches());
+-    private List<ModeReglementMontantDTO> montantsParMode(List<VenteReglementReportDTO> reglements,
+-            boolean checkUgVno) {
++    private List<ModeReglementMontantDTO> montantsParMode(List<VenteReglementReportDTO> reglements, boolean 
+checkUgVno,
++            boolean sansCoches) {
+-                    - r.getAmountNonCa();
++                    - (sansCoches ? r.getAmountNonCa() : 0);
+-            + " SUM(CASE WHEN d.bool_ACCOUNT THEN d.int_PRICE ELSE 0 END) - SUM(IFNULL(d.int_PRICE_REMISE,0)) AS 
+montantNet,"
++            + " SUM(CASE WHEN {ligneCa} THEN d.int_PRICE ELSE 0 END) - SUM(IFNULL(d.int_PRICE_REMISE,0)) AS 
+montantNet,"
+-                    long montant = (r.getMontantAttentu() - r.getFlagedAmount()) - r.getAmountNonCa();
++                    long montant = (r.getMontantAttentu() - r.getFlagedAmount())
++                            - (balanceParams.isSansCoches() ? r.getAmountNonCa() : 0);
++        // Menus par paire du 18/12 : lignes comptees dans le chiffre (sans produits coches : bool_ACCOUNT ; tout
++        // compris : toutes)
++        sql = sql.replace("{ligneCa}", balanceParams.isSansCoches() ? "d.`bool_ACCOUNT`" : "TRUE");
++                .montantTvaToRemove(montantOuZero(tuple, "montantTvaToRemove"))
++                int montantNonCaModeReglement = 0;
+-                    flagedAmountModeReglement += (reglementReport.getFlagedAmount() + 
+reglementReport.getAmountNonCa());
++                    flagedAmountModeReglement += reglementReport.getFlagedAmount();
++                    montantNonCaModeReglement += balanceParams.isSansCoches() ? reglementReport.getAmountNonCa() : 0;
+-                o.setTotalModeReglement((montantAttentu - montantUg) - flagedAmountModeReglement);
+-                o.setMontantEsp(o.getTotalModeReglement());
+-                o.setMontantTTC((montantTTC - montantUg) - flagedAmountModeReglement);
+-                o.setMontantNet((montantNet - montantUg) - flagedAmountModeReglement);
++                // Menus par paire du 18/12 : le hors CA du net est celui des lignes de la vente (prix moins remise 
+des
++                // lignes non comptees, tous types de vente, carnet compris ; 0 en « tout compris »), et non plus la
++                // part comptant des reglements ; le TTC des lignes comptees ne le retire plus une seconde fois.
++                BigDecimal horsCaNet = t.get("montantHorsCaNet", BigDecimal.class);
++                int montantHorsCaNet = horsCaNet == null ? 0 : horsCaNet.intValue();
++                calculerJourTableau(o, montantTTC, montantNet, montantUg, montantHorsCaNet, flagedAmountModeReglement,
++                        montantNonCaModeReglement, montantAttentu);
++    /**
++     * Les montants d'un jour du tableau de bord (menus par paire du 18/12), a partir des sommes lues : TTC des lignes
++     * comptees, net des ventes (toutes lignes), UG, hors CA net des lignes non comptees (0 en « tout compris »), 
+part
++     * signalee, part comptant hors CA des reglements (0 en « tout compris ») et montant attendu des reglements.
++     */
++    static void calculerJourTableau(TableauBaordPhDTO o, int montantTTC, int montantNet, int montantUg,
++            int montantHorsCaNet, int flaged, int nonCaReglements, int montantAttendu) {
++        o.setTotalModeReglement((montantAttendu - montantUg) - flaged - nonCaReglements);
++        o.setMontantEsp(o.getTotalModeReglement());
++        o.setMontantTTC((montantTTC - montantUg) - flaged);
++        o.setMontantNet((montantNet - montantUg) - flaged - montantHorsCaNet);
++    }
+-                    venteRegelementMap.remove("1"));
++                    venteRegelementMap.remove("1"), balanceParams.isSansCoches());
+-                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()));
++                    venteRegelementMap.values().stream().flatMap(v -> v.stream()).collect(Collectors.toList()),
++                    balanceParams.isSansCoches());
++        return buildVenteBalance(values, checkUg, showAllAmount, reglementReports, true);
++    }
++    /**
++     * Menus par paire du 18/12 : sansCoches = false donne le chiffre « tout compris ». Les lignes cochees hors 
+chiffre
++     * d'affaires (bool_ACCOUNT = 0) restent alors dans le brut TTC, dans les achats (donc la marge) et dans les
++     * montants par mode ; rien d'autre ne change. Les especes hors CA ne sont plus mises a part (elles sont deja dans
++     * les especes), sinon le total especes les compterait deux fois.
++     */
++    BalanceDTO buildVenteBalance(List<BalanceVenteItemDTO> values, boolean checkUg, boolean showAllAmount,
++            List<VenteReglementReportDTO> reglementReports, boolean sansCoches) {
+-            long montantRegle1 = balanceVenteItem.getMontantRegle().longValue();
++            long montantRegle1 = balanceVenteItem.getMontantRegle().longValue()
++                    + (sansCoches ? 0 : horsCa(balanceVenteItem));
+-            montantTTC += showAllAmount ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
++            montantTTC += (showAllAmount || !sansCoches) ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
+-            montantTTCReel += balanceVenteItem.getMontantTTCDetatil().longValue();
++            montantTTCReel += sansCoches ? balanceVenteItem.getMontantTTCDetatil().longValue()
++                    : balanceVenteItem.getMontantTTCDetatilReal().longValue();
+-            montantTva += balanceVenteItem.getMontantTva().longValue();
++            // menus par paire du 18/12 (contre-verification Codex, A2) : en « sans produits coches », la TVA (donc 
+le
++            // HT
++            // et la marge) est celle des seules lignes comptees, comme le TTC et les achats ; avant, elle gardait 
+celle
++            // des lignes cochees.
++            montantTva += balanceVenteItem.getMontantTva().longValue()
++                    - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
+-                    - (balanceVenteItem.getMontantAchatDetatilToRemove());
++                    - (sansCoches ? balanceVenteItem.getMontantAchatDetatilToRemove() : 0);
++            long amountNonCa = sansCoches ? reglementReport.getAmountNonCa() : 0;
+-                    - reglementReport.getAmountNonCa();
++                    - amountNonCa;
+-                montantEspHorsCa += reglementReport.getAmountNonCa();
++                montantEspHorsCa += amountNonCa;
++    /** Montant brut des lignes cochees hors chiffre d'affaires de l'agregat (0 si absent). */
++    /** Colonne facultative d'un resultat (absente des requetes qui ne la calculent pas) : 0 si absente ou nulle. */
+21: * chaque demande porte bien sansCoches=true ou false ; aucune ligne « hors chiffre d'affaires » affichee.
+35:function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 700) + ']' : '')); }
+101:    ok(`Menu « ${libelle} » présent dans le volet`, !!m && m[1] === libelle, JSON.stringify(m));
+143:  const okPdf = (d, nom, cond, detail) => {
+147:      ok(nom.replace(/ :.*$/, '') + ' : demande d\'impression avec le bon paramètre', /sansCoches=(true|false)/.test(d.url), d.url.replace(/^.*\?/, ''));
+150:    ok(nom, cond, detail);
+155:    ok('Période choisie en base : un mois complet avec ventes mixtes, ventes entièrement hors CA et hors CA en carnet', /^\d{4}-\d{2}$/.test(MOIS), DU + ' → ' + AU);
+160:    ok('Jeu varié (base) : lignes cochées sur plusieurs jours, plusieurs taux de TVA', horsBrut > 0 && Object.values(base).filter((x) => x.horsBrut > 0).length > 10
+180:      ok(`Balance (${mode}) : la demande porte sur le mois et sansCoches=${mode === 'sans'}`, r.url().includes('sansCoches=' + (mode === 'sans')) && r.url().includes('dtEnd=' + AU), r.url().replace(/^.*\?/, ''));
+181:      ok(`Balance (${mode}) : aucune ligne « hors chiffre d'affaires » à l'écran`, sansLigneHorsCa(texteEcran));
+183:      ok(`Balance (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut + ' ' + d.type);
+187:      ok(`Balance (${mode}) : PDF = écran, ligne TOTAL : ventes ${balance[mode].ventes}, brut TTC ${balance[mode].ca}, net TTC ${balance[mode].net} ; sans ligne hors CA`,
+189:      ok(`Balance (${mode}) : période du PDF`, mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte), d.texte.split('\n').filter((l) => /Du \d/.test(l)).slice(0, 2).join(' | '));
+192:    ok('Rapprochement balance « sans » = base comptée (brut TTC et net TTC)', balance.sans.ca === brutCompte && balance.sans.net === caCompte,
+194:    ok('Rapprochement balance « tout compris » = « sans » + produits cochés (base), brut et net', balance.tout.ca === balance.sans.ca + horsBrut && balance.tout.net === balance.sans.net + horsNet,
+198:    ok('Jeu varié (base) : les lignes cochées portent de la TVA', tvaCochee > 0, `TVA comptée ${tvaComptee} ; TVA cochée ${tvaCochee}`);
+199:    ok('Rapprochement balance : TVA « sans » = TVA des lignes comptées, « tout compris » = « sans » + TVA des cochés', balance.sans.tva === tvaComptee && balance.tout.tva === tvaComptee + tvaCochee,
+201:    ok('Balance : même nombre de ventes dans les deux versions, = base', balance.tout.ventes === balance.sans.ventes && balance.sans.ventes === nbVentes,
+214:      ok(`Tableau de bord (${mode}) : la demande porte sur le mois, par jour, sansCoches=${mode === 'sans'}`, r.url().includes('sansCoches=' + (mode === 'sans')) && !/monthly=true/.test(r.url()), r.url().replace(/^.*\?/, ''));
+220:      ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+222:      okPdf(d, `Tableau de bord (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut);
+224:      okPdf(d, `Tableau de bord (${mode}) : PDF = écran, « C.A Net » de chaque jour`, manquants.length === 0 && lignesEcran.length > 0, manquants.slice(0, 6).join(' | '));
+225:      okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+235:    ok('Rapprochement tableau de bord jour par jour : « sans » = base comptée, « tout compris » = « sans » + cochés (net de remise), mêmes clients',
+237:    ok('Rapprochement total : tableau de bord « sans » = balance « sans » = base', tableau.sans.ca === caCompte && tableau.sans.ca === balance.sans.ca,
+239:    ok('Rapprochement total : tableau de bord « tout compris » = « sans » + cochés', tableau.tout.ca === tableau.sans.ca + horsNet, `tout ${tableau.tout.ca} / sans ${tableau.sans.ca} + ${horsNet}`);
+240:    ok('Tableau de bord : « Nbre Clients » = nombre de ventes de la balance, dans les deux versions', tableau.tout.clients === balance.tout.ventes && tableau.sans.clients === balance.sans.ventes,
+242:    ok('Tableau de bord : aucun « C.A Net » négatif', tableau.sans.lignes.concat(tableau.tout.lignes).every((x) => N(x.ca) >= 0));
+253:      ok(`TVA (${mode}) : la demande porte sur le mois et sansCoches=${mode === 'sans'}`, r.url().includes('sansCoches=' + (mode === 'sans')) && r.url().includes('dtEnd=' + AU), r.url().replace(/^.*\?/, ''));
+260:      ok(`TVA (${mode}) : écran = réponse, HT + TVA = TTC, jamais négatif`, ecran.length > 0 && JSON.stringify(ecran) === JSON.stringify(serveur) && ecran.every((x) => x.ht + x.tva === x.ttc && x.ttc >= 0), JSON.stringify(ecran));
+261:      ok(`TVA (${mode}) : titre de la grille`, mode === 'tout' ? /tout compris/i.test(titre) : !/tout compris|sans produits/i.test(titre), titre);
+264:      okPdf(d, `TVA (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, « Total TTC » de chaque taux = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')) && manq.length === 0,
+266:      okPdf(d, `TVA (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /tout compris/i.test(d.texte) : !/tout compris|sans produits coch/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+271:    ok('Rapprochement TVA par taux : « sans » = base comptée, « tout compris » = « sans » + cochés', ecartsTva.length === 0, ecartsTva.join(' | ') || JSON.stringify({ tout: tva.tout, sans: tva.sans }));
+273:    ok('Rapprochement TVA total : « sans » = balance « sans », « tout compris » = balance « tout compris »', totTva(tva.sans) === balance.sans.ca && totTva(tva.tout) === balance.tout.ca,
+284:      ok(`Rapport d'activité (${mode}) : la demande porte sur le mois et sansCoches=${mode === 'sans'}`, (r.request().postData() || r.url()).includes('sansCoches=' + (mode === 'sans')) && (r.request().postData() || r.url()).includes('dtStart=' + DU),
+289:      ok(`Rapport d'activité (${mode}) : cartes = réponse (Montant TTC, Montant net), sans ligne hors CA`, N(String(cartes.ttc).replace(/[^\d-]/g, '')) === recap[mode].ttc
+292:      okPdf(d, `Rapport d'activité (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, Montant TTC et net = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans'))
+294:      okPdf(d, `Rapport d'activité (${mode}) : titre du PDF`, d.texte.trim() !== '' && (mode === 'tout' ? /TOUT COMPRIS/i.test(d.texte) : !/TOUT COMPRIS|SANS PRODUITS COCH/i.test(d.texte)), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
+296:    ok('Rapprochement rapport d\'activité = balance (Montant TTC et net), dans les deux versions', recap.sans.ttc === balance.sans.ca && recap.tout.ttc === balance.tout.ca
+298:    ok('Rapprochement rapport d\'activité : « tout compris » = « sans » + cochés', recap.tout.ttc === recap.sans.ttc + horsBrut && recap.tout.net === recap.sans.net + horsNet,
+326:        ok(`Z (${mode}) ${fr(d)} → ${fr(f)} : demande avec sansCoches=${mode === 'sans'}, aucune ligne hors CA`, (x.url + x.body).includes('sansCoches') && (x.url + x.body).includes(String(mode === 'sans')) && sansLigneHorsCa(x.texte),
+332:      ok(`Rapprochement Z ${fr(d)} → ${fr(f)} : « sans » = base comptée, « tout compris » = « sans » + cochés (${bz.hors})`, z.sans[i].ca === bz.sans && z.tout[i].ca === bz.tout && bz.hors > 0,
+365:    a.filter((x) => !x.c).forEach((x) => console.log('CONNU  ' + x.n + ' (défaut préexistant, identique sur l\'écran d\'origine)  [' + String(x.d).slice(0, 200) + ']'));
+366:    ok('[1280x600] Rapport activité tout compris = écran d\'origine : mêmes contrôles, mêmes résultats (défauts préexistants marqués CONNU)',
+368:    ok('Bilan : lecture seule, aucune vente écrite pendant le test', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= NOW() - INTERVAL 30 MINUTE AND lg_USER_ID = '${U}'`) === '0');
+369:    ok('Bilan : aucune requête d\'écriture vers l\'API', ecritures.length === 0, ecritures.slice(0, 5).join(' | '));
+370:    ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
+372:    ok('Parcours sans exception', false, e.stack || e.message);
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff -U1 c2c29b2a4 HEAD -- '*ticketzrecap.js' '*GenerateTicketServiceImpl.java' '*DashBoardServiceImpl.java' | Select-Object -Last 110
+git grep -nE 'montantHorsCaNet|calculerJourTableau|getMontantTvaToRemove|showAllAmount \\||entierement hors' -- '*BalanceServiceImpl.java' | ForEach-Object { "'$_.Substring(0,[math]::Min(155,$_.Length)) }
+git grep -nE '"'okPdf|d.statut|MOIS =|ouvrirMenu|sansCoches|process.exit|attendu|\\.every\\(' -- '*test-hors-ca-rapprochement*' '*test-ticketz.js' '*test-evolution-ca-0312*' '*test-ticketz-balance-especes*' | ForEach-Object {"'$_ -replace '"'"'^.*/([''^/]+.js:)'"','"'$1'"'}
+Get-Content src/test/e2e/balance/test-menus-tout-compris* | Select-Object -Skip 141 -First 10" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 965ms:
+diff --git a/src/main/java/rest/service/impl/DashBoardServiceImpl.java b/src/main/java/rest/service/impl/DashBoardServiceImpl.java
+index 3dd6f5f7e..6622e26f4 100644
+--- a/src/main/java/rest/service/impl/DashBoardServiceImpl.java
++++ b/src/main/java/rest/service/impl/DashBoardServiceImpl.java
+@@ -250,7 +250,13 @@ public class DashBoardServiceImpl implements DashBoardService {
+     RecapActiviteDTO buildVenteData(LocalDate dtStart, LocalDate dtEnd, String emplacementId) {
++        return buildVenteData(dtStart, dtEnd, emplacementId, true);
++    }
++
++    RecapActiviteDTO buildVenteData(LocalDate dtStart, LocalDate dtEnd, String emplacementId, boolean sansCoches) {
+         RecapActiviteDTO recapActivite = new RecapActiviteDTO();
+-        List<BalanceDTO> balanceVente = this.balanceService.recapBalance(BalanceParamsDTO.builder()
+-                .dtStart(dtStart.toString()).dtEnd(dtEnd.toString()).emplacementId(emplacementId).build());
+-        List<TvaDTO> tvas = this.balanceService.statistiqueTvaPeriodique(BalanceParamsDTO.builder()
+-                .dtStart(dtStart.toString()).dtEnd(dtEnd.toString()).emplacementId(emplacementId).build());
++        List<BalanceDTO> balanceVente = this.balanceService
++                .recapBalance(BalanceParamsDTO.builder().dtStart(dtStart.toString()).dtEnd(dtEnd.toString())
++                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
++        List<TvaDTO> tvas = this.balanceService
++                .statistiqueTvaPeriodique(BalanceParamsDTO.builder().dtStart(dtStart.toString()).dtEnd(dtEnd.toString())
++                        .emplacementId(emplacementId).sansCoches(sansCoches).build());
+         for (TvaDTO tva : tvas) {
+@@ -329,3 +335,16 @@ public class DashBoardServiceImpl implements DashBoardService {
+     public RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu) {
+-        RecapActiviteDTO recapActivite = buildVenteData(dtStart, dtEnd, emplacementId);
++        return donneesRecapActivite(dtStart, dtEnd, emplacementId, tu, true);
++    }
++
++    @Override
++    public JSONObject donneesRecapActiviteView(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
++            boolean sansCoches) throws JSONException {
++        return new JSONObject().put("data",
++                new JSONObject(donneesRecapActivite(dtStart, dtEnd, emplacementId, tu, sansCoches)));
++    }
++
++    @Override
++    public RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
++            boolean sansCoches) {
++        RecapActiviteDTO recapActivite = buildVenteData(dtStart, dtEnd, emplacementId, sansCoches);
+         List<MvtTransaction> mvtTransactions = findAllsTransaction(dtStart, dtEnd, emplacementId);
+diff --git a/src/main/java/rest/service/impl/GenerateTicketServiceImpl.java b/src/main/java/rest/service/impl/GenerateTicketServiceImpl.java
+index 24524b6ca..d54dc0f68 100644
+--- a/src/main/java/rest/service/impl/GenerateTicketServiceImpl.java
++++ b/src/main/java/rest/service/impl/GenerateTicketServiceImpl.java
+@@ -4177,3 +4177,6 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
+         ventilerVentesEnDepot(resultat, params);
+-        retirerHorsChiffreAffaires(resultat, params);
++        if (params.isSansCoches()) {
++            // Menus par paire du 18/12 : seul le Z « sans produits coches » retire les lignes cochees de son CA
++            retirerHorsChiffreAffaires(resultat, params);
++        }
+         return resultat;
+@@ -4489,8 +4492,5 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
+                 + NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets)) + BREAK_LINE_FOOTER);
+-        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+-        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+-        if (horsCaGlobal != 0) {
+-            lstData.add(TicketZCalculs.LIBELLE_HORS_CA + ": ; " + NumberUtils.formatLongToString(horsCaGlobal)
+-                    + BREAK_LINE_FOOTER);
+-        }
++        // Menus par paire du 18/12 : plus de ligne « ventes hors chiffre d'affaires » (rubrique du 05/12 non demandee,
++        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
++        // non.
+         if (totalEsp != 0) {
+@@ -5084,8 +5084,5 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
+                 NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets))));
+-        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+-        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+-        if (horsCaGlobal != 0) {
+-            totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_HORS_CA,
+-                    NumberUtils.formatLongToString(horsCaGlobal)));
+-        }
++        // Menus par paire du 18/12 : plus de ligne « ventes hors chiffre d'affaires » (rubrique du 05/12 non demandee,
++        // retiree comme celle de la balance) ; le Z « sans produits coches » les retire du CA, le Z « tout compris »
++        // non.
+         if (totalEsp != 0) {
+diff --git a/src/main/webapp/general/app/view/ticketzrecap.js b/src/main/webapp/general/app/view/ticketzrecap.js
+index 7fb55a81c..2e70acfcb 100644
+--- a/src/main/webapp/general/app/view/ticketzrecap.js
++++ b/src/main/webapp/general/app/view/ticketzrecap.js
+@@ -15,2 +15,5 @@ Ext.define('testextjs.view.ticketzrecap', {
+     title: 'TICKET Z',
++    /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
++       chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
++    sansCoches: true,
+     cls: 'ticketz',
+@@ -137,3 +140,4 @@ Ext.define('testextjs.view.ticketzrecap', {
+             dtStart: Ext.Date.format(me.down('#dtStart').getValue(), 'Y-m-d'), hrStart: h('hrStart'),
+-            dtEnd: Ext.Date.format(me.down('#dtEnd').getValue(), 'Y-m-d'), hrEnd: h('hrEnd')
++            dtEnd: Ext.Date.format(me.down('#dtEnd').getValue(), 'Y-m-d'), hrEnd: h('hrEnd'),
++            sansCoches: me.sansCoches !== false
+         };
+@@ -264,3 +268,4 @@ Ext.define('testextjs.view.ticketzrecap', {
+             var filtres = (p.description === 'ALL' ? 'Tous les mouvements' : 'Ventes uniquement') + ' · '
+-                    + (p.userId === 'ALL' ? 'Tous utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId));
++                    + (p.userId === 'ALL' ? 'Tous utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId))
++                    + ' · ' + (p.sansCoches ? 'Sans produits cochés' : 'Tout compris');
+             var styles = Ext.Array.map(['ticketz-styles'], function (id) {
+@@ -296 +301,10 @@ Ext.define('testextjs.view.ticketzrecap', {
+ });
++
++/* Menus par paire du 18/12 (decision du 19/12) : copie exacte du ticket Z, « tout compris » : les produits cochés hors
++   chiffre d'affaires (menu « produits ») comptent dans son chiffre d'affaires. Déclarée dans correctifs-affichage.js. */
++Ext.define('testextjs.view.ticketzrecapToutCompris', {
++    extend: 'testextjs.view.ticketzrecap',
++    xtype: 'ticketzmanagertoutcompris',
++    title: 'TICKET Z tout compris',
++    sansCoches: false
++});
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:3 : 158
++ ... java' | ForEach-Object { $_.Substring(0,[math]::Min(155,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+test-evolution-ca-0312.js:21:const { connexion, ouvrirMenu, cliquer, saisirPeriode } = require('../outils/vues');
+test-evolution-ca-0312.js:41:    await ouvrirMenu(p, menu[0], menu[1]);
+test-evolution-ca-0312.js:61:      && fenetre.lignes.filter((x) => !x.compte).every((x) => x.ca === null && x.clients === null), JSON.stringify({ debut: j.debut, fin: j.fin, ecoulee: j.semaineEcoulee }));
+test-evolution-ca-0312.js:91:    const cellOk = fenetre.cellules.every((cl, k) => !fenetre.lignes[k].compte || cl[3].replace(/\s/g, '').replace('.', ',') === pct(fenetre.lignes[k].taux).replace(/\s/g, ''));
+test-evolution-ca-0312.js:119:      const attenduDebut = nom === 'lundi' ? plus(jour, -7) : plus(jour, -((new Date(jour + 'T12:00:00Z').getUTCDay() + 6) % 7));
+test-evolution-ca-0312.js:121:      ok(`API, ${nom} ${fr(jour)} : semaine ${nom === 'lundi' ? 'écoulée' : 'en cours'}, CA et clients = tableau de bord, taux (S - S-1) / S-1`, r.success && r.debut === attenduDebut
+test-evolution-ca-0312.js:157:    process.exit(ko ? 1 : 0);
+test-hors-ca-rapprochement-1812.js:15: * Ecarts attendus sur l'ancien code (mesures du 18/12 sur novembre) : une vente ENTIEREMENT hors CA n'entre pas dans
+test-hors-ca-rapprochement-1812.js:36:const MOIS = q(`SELECT m FROM (SELECT DATE_FORMAT(x.j, '%Y-%m') m, SUM(x.mixte) mixtes, SUM(x.toutHors) toutHors, SUM(x.carnet) carnets FROM
+test-hors-ca-rapprochement-1812.js:75:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+test-hors-ca-rapprochement-1812.js:90:    await vues.ouvrirMenu(p, menu[0], menu[1]);
+test-hors-ca-rapprochement-1812.js:115:    ok('Aucun « C.A Net » négatif', ecran.every((x) => (x.ca || 0) >= 0));
+test-hors-ca-rapprochement-1812.js:125:  process.exit(ko ? 1 : 0);
+test-ticketz.js:74:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+test-ticketz.js:97:    const attendu = api.datas.map((u) => ({ titre: 'Récapitulatif de ' + u.user,
+test-ticketz.js:101:      JSON.stringify(c) === JSON.stringify(attendu), c.length + ' cartes / ' + attendu.length);
+test-ticketz.js:112:      couleurs.entetes.length > 0 && couleurs.entetes.every((c) => !blanc(c)) && (couleurs.entetes.length < 2 || couleurs.entetes[0] !== couleurs.entetes[1])
+test-ticketz.js:160:  process.exit(ko ? 1 : 0);
+test-ticketz-balance-especes-0512.js:139:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+test-ticketz-balance-especes-0512.js:142:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+test-ticketz-balance-especes-0512.js:147:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Ticket Z');
+test-ticketz-balance-especes-0512.js:150:    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+test-ticketz-balance-especes-0512.js:213:      JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
+test-ticketz-balance-especes-0512.js:218:    ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
+test-ticketz-balance-especes-0512.js:229:    process.exit(ko ? 1 : 0);
+  let servletHorsService = false;
+  const okPdf = (d, nom, cond, detail) => {
+    if (servletHorsService && /Servlet/.test(d.url) && d.statut === 404) {
+      nonVerifies.push(nom);
+      console.log('NON V�%RIFI�%  ' + nom + '  [PDF du servlet introuvable (404) sur ce domaine, comme le PDF tǸmoin ; demande : ' + d.url.replace(/^.*\?/, '') + ']');
+      ok(nom.replace(/ :.*$/, '') + ' : demande d\'impression avec le bon param��tre', /sansCoches=(true|false)/.test(d.url), d.url.replace(/^.*\?/, ''));
+      return;
+    }
+    ok(nom, cond, detail);
+  };
+
+codex
+Les cinq paires ont le bon sens dans les vues. La comparaison avec le 17 décembre montre aussi des changements de calcul sur les écrans d’origine. Je vérifie lesquels les tests détectent et quels exports restent ambigus.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -nE 'montantHorsCaNet|calculerJourTableau|getMontantTvaToRemove|showAllAmount \\||entierement hors|showAllAmount =|getMontantRemiseDetail' -- '*BalanceServiceImpl.java' | ForEach-Object {"'$_.Substring(0,120) } -ErrorAction Silently
+git grep -nE '"'nonVerifies|process.exit|servletHorsService|MOIS =' -- '*test-menus-tout*'
+git grep -nE 'sansCoches|SansCoches|BALANCE VENTE|BALANCE DES|P_PERIODE' -- '*pdf/Balance.java' '*BalancePdfServlet.java' '*Params.java' '*BalanceParamsDTO.java' '*TableauBoardRessource.java'
+git grep -nE 'filtres|TICKET Z|Ticket Z|params|print' -- '*ticketzrecap.js'
+git grep -nE 'ok\\(' -- '*test-ticketz-balance-especes-0512.js' | Select-Object -First 13" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 797ms:
+src/main/java/rest/service/impl/BalanceServiceImpl.java:138:            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.
+src/main/java/rest/service/impl/BalanceServiceImpl.java:139:            // Menus par paire du 18/12 : toutes les ventes 
+src/main/java/rest/service/impl/BalanceServiceImpl.java:144:            + " SUM(CASE WHEN {ligneCa} THEN 0 ELSE d.`int_P
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1578:                BigDecimal horsCaNet = t.get("montantHorsCa
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1579:                int montantHorsCaNet = horsCaNet == null ? 
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1580:                calculerJourTableau(o, montantTTC, montantN
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1595:    static void calculerJourTableau(TableauBaordPhDTO o, in
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1596:            int montantHorsCaNet, int flaged, int nonCaRegl
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1600:        o.setMontantNet((montantNet - montantUg) - flaged -
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1949:            montantTTC += (showAllAmount || !sansCoches) ? 
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1961:                    - (sansCoches ? balanceVenteItem.getMon
+src/main/java/rest/service/impl/BalanceServiceImpl.java:1964:            montantRemise += balanceVenteItem.getMontantRem
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:46:const MOIS = q(`SELECT m FROM (SELECT DATE_FORMAT(x.j, '%Y-%m') m, SUM(x.mixte) mixtes, SUM(x.toutHors) toutHors, SUM(x.carnet) carnets FROM
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:141:  const nonVerifies = [];
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:142:  let servletHorsService = false;
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:144:    if (servletHorsService && /Servlet/.test(d.url) && d.statut === 404) {
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:145:      nonVerifies.push(nom);
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:165:    servletHorsService = await p.evaluate(async () => (await fetch('../BalancePdfServlet?mode=SAISIE_PERIMES&query=&codeGrossiste=&codeRayon=&codeFamile=&dtStart=2026-11-01&dtEnd=2026-11-02&groupby=0')).status === 404);
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:166:    if (servletHorsService) { console.log('NOTE  PDF témoin du servlet (saisie des périmés, non touché) introuvable sur ce domaine : contenu des PDF de servlet non vérifiable ici'); }
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:377:  if (nonVerifies.length) { console.log('NON VÉRIFIÉ : ' + nonVerifies.length + ' contrôle(s) de contenu de PDF de servlet (environnement du domaine)'); }
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:380:  process.exit(ko ? 1 : 0);
+src/main/java/commonTasks/dto/Params.java:376:    private Boolean sansCoches;
+src/main/java/commonTasks/dto/Params.java:378:    public boolean isSansCoches() {
+src/main/java/commonTasks/dto/Params.java:379:        return sansCoches == null || sansCoches;
+src/main/java/commonTasks/dto/Params.java:382:    public Boolean getSansCoches() {
+src/main/java/commonTasks/dto/Params.java:383:        return sansCoches;
+src/main/java/commonTasks/dto/Params.java:386:    public void setSansCoches(Boolean sansCoches) {
+src/main/java/commonTasks/dto/Params.java:387:        this.sansCoches = sansCoches;
+src/main/java/rest/TableauBoardRessource.java:51:            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+src/main/java/rest/TableauBoardRessource.java:57:                        .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
+src/main/java/rest/TableauBoardRessource.java:70:            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+src/main/java/rest/TableauBoardRessource.java:89:                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build()).values()
+src/main/java/rest/report/pdf/Balance.java:126:                .sansCoches(parasm.isSansCoches()).build());
+src/main/java/rest/report/pdf/Balance.java:150:        P_H_CLT_INFOS = "BALANCE VENTE/CAISSE   DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " AU "
+src/main/java/rest/report/pdf/Balance.java:538:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:540:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:542:        parameters.put("P_H_CLT_INFOS", "GESTION DES CAISSES  " + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:563:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:565:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:567:        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+src/main/java/rest/report/pdf/Balance.java:568:                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
+src/main/java/rest/report/pdf/Balance.java:575:                .sansCoches(parasm.isSansCoches()).build());
+src/main/java/rest/report/pdf/Balance.java:613:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:615:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:617:        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:663:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:665:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:667:        parameters.put("P_H_CLT_INFOS", "RAPPORT DE GESTION  " + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:696:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:698:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:701:                + famille.getStrNAME() + " \n" + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:745:                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)"));
+src/main/java/rest/report/pdf/Balance.java:752:                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, parasm.isSansCoches());
+src/main/java/rest/report/pdf/Balance.java:807:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:809:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:811:        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:841:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:843:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:845:        parameters.put("P_H_CLT_INFOS", "Statistiques Familles Articles  ".toUpperCase() + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:911:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:913:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:915:        parameters.put("P_H_CLT_INFOS", "Chiffre d'affaires par emplacement  ".toUpperCase() + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:945:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:947:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:949:        parameters.put("P_H_CLT_INFOS", "Chiffre d'affaires par grossiste  ".toUpperCase() + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:996:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:998:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:1000:        parameters.put("P_H_CLT_INFOS", "BALANCE VENTE PRODUITS PARA " + P_PERIODE);
+src/main/java/rest/report/pdf/Balance.java:1035:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:1037:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:1040:                "PRODUITS PERIMES " + P_PERIODE + filtresImpression(codeRayon, codeFamile, codeGrossiste));
+src/main/java/rest/report/pdf/Balance.java:1085:        String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:1087:            P_PERIODE += " AU " + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+src/main/java/rest/report/pdf/Balance.java:1089:        parameters.put("P_H_CLT_INFOS", "Statistiques Familles Articles  ".toUpperCase() + P_PERIODE);
+src/main/java/rest/report/pdf/BalancePdfServlet.java:98:            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java/rest/report/pdf/BalancePdfServlet.java:114:            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java/rest/report/pdf/BalancePdfServlet.java:199:            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java/rest/service/dto/BalanceParamsDTO.java:49:    private boolean sansCoches = true;
+src/main/webapp/general/app/view/ticketzrecap.js:4: * TICKET Z (retours du 25/10, point 3 : plus d'iframe). Ecran ExtJS sur les API existantes, avec ce que faisait la
+src/main/webapp/general/app/view/ticketzrecap.js:6: *  - filtres : type (tous les mouvements / ventes uniquement), utilisateur, date et heure de debut et de fin ;
+src/main/webapp/general/app/view/ticketzrecap.js:9: *  - « Aperçu » : la page imprimable dans un nouvel onglet, avec l'officine, la periode et les filtres.
+src/main/webapp/general/app/view/ticketzrecap.js:15:    title: 'TICKET Z',
+src/main/webapp/general/app/view/ticketzrecap.js:49:                /* plan du 08/11, point 19 : les envois et l'impression sur une seconde ligne ; en 1366 px, les filtres
+src/main/webapp/general/app/view/ticketzrecap.js:59:                    {xtype: 'button', itemId: 'imprimer', text: 'Imprimer', iconCls: 'printable', handler: function (b) {
+src/main/webapp/general/app/view/ticketzrecap.js:105:                + '@media print{.ticketz-carte h6,.ticketz-carte tr.t th,.ticketz-carte tr.t td,.ticketz-carte.total td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+src/main/webapp/general/app/view/ticketzrecap.js:127:    params: function () {
+src/main/webapp/general/app/view/ticketzrecap.js:147:        var me = this, p = me.params(), recap = me.down('#recap');
+src/main/webapp/general/app/view/ticketzrecap.js:192:        var me = this, p = me.params(), texte = b.initialConfig.text;
+src/main/webapp/general/app/view/ticketzrecap.js:222:        var me = this, p = me.params(), texte = b.initialConfig.text;
+src/main/webapp/general/app/view/ticketzrecap.js:229:                PrestigeToast.afficher(message, {niveau: 'erreur', titre: 'Ticket Z par WhatsApp'});
+src/main/webapp/general/app/view/ticketzrecap.js:252:    /* page imprimable dans un nouvel onglet : officine, date d'impression, periode, filtres et recapitulatif */
+src/main/webapp/general/app/view/ticketzrecap.js:254:        var me = this, p = me.params();
+src/main/webapp/general/app/view/ticketzrecap.js:268:            var filtres = (p.description === 'ALL' ? 'Tous les mouvements' : 'Ventes uniquement') + ' · '
+src/main/webapp/general/app/view/ticketzrecap.js:276:            w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Aperçu - Ticket Z</title>'
+src/main/webapp/general/app/view/ticketzrecap.js:280:                    + '.boutons{margin-bottom:8px}@media print{.boutons{display:none}body{padding:0}}' + styles + '</style></head><body>'
+src/main/webapp/general/app/view/ticketzrecap.js:281:                    + '<div class="boutons"><button onclick="window.print()">Imprimer</button> <button onclick="window.close()">Fermer</button></div>'
+src/main/webapp/general/app/view/ticketzrecap.js:283:                    + '<div class="meta" style="text-align:left">' + (officine.responsable ? 'Resp. : ' + me.esc(officine.responsable) : 'Ticket Z — Récapitulatif') + '</div></div>'
+src/main/webapp/general/app/view/ticketzrecap.js:285:                    + fr(p.dtStart) + ' ' + p.hrStart + ' au ' + fr(p.dtEnd) + ' ' + p.hrEnd + '</b><br>' + me.esc(filtres) + '</div></div>'
+src/main/webapp/general/app/view/ticketzrecap.js:308:    title: 'TICKET Z tout compris',
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:40:function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:133:    ok('Précondition : jour d\'essai passé avec ventes comptant et crédit (' + D + ')', !!D && !!U);
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:159:    ok('Z : libellés « Espèce(COMPT/CRED) » et « Crédit(ASS/CARN) », plus de « Espèce(vno/vo) » ni « Crédit(vno/vo) »',
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:163:    ok('Z : « CHIFFRE D\'AFFAIRES TOTAL GLOBAL » en tête des totaux, = base (net TTC des ventes du jour, sans les produits hors CA)', totC && totC.lignes[0][0] === CA && val(totC, CA) === ca, JSON.stringify({ ecran: val(totC, CA), base: ca }));
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:164:    ok('Z : chiffre d\'affaires global inchangé par les mouvements de caisse (bilan)', val(totA, CA) === val(totC, CA), val(totA, CA) + ' / ' + val(totC, CA));
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:167:    ok('Jeu varié : le jour d\'essai a des ventes de produits hors chiffre d\'affaires (sinon le contrôle ne prouve rien)', hca > 0, hca);
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:168:    ok('Rapprochement : CA du Z = CA de la balance (même jour)', val(totC, CA) === Number(bC.j.metaData.montantNet), val(totC, CA) + ' / ' + bC.j.metaData.montantNet);
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:170:    ok('Z : plus de ligne « VENTES HORS CHIFFRE D\'AFFAIRES » (18/12), alors que le jour en a', val(totC, "VENTES HORS CHIFFRE D'AFFAIRES") === null
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:175:    ok('Z caisse d\'essai : solde ticket monnaie = 450 + 300 - 200 = 550', solde === 550, JSON.stringify(moi && moi.lignes));
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:176:    ok('Z caisse d\'essai : point caissière réel = espèces hors ticket monnaie + solde', point !== null && point === hors + solde, hors + ' + ' + solde + ' = ' + point);
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:177:    ok('Z caisse d\'essai (bilan) : point réel = total espèce d\'avant + 2 750 ; hors ticket monnaie = avant + 2 200', point === avantU + 2750 && hors === avantU + 2200, avantU + ' -> ' + hors + ' / ' + point);
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:178:    ok('Z caisse d\'essai : lignes du ticket monnaie à part (gardée 750, remboursée -200)', val(moi, 'Monnaie conservée (ticket)') === 750 || moi.lignes.some((l) => n(l[1]) === 750),
+src/test/e2e/plan0512/test-ticketz-balance-especes-0512.js:183:    ok('Z (bilan) : cartes des autres caissiers inchangées', autresA === autresC && zC.c.length >= 3, (zC.c.length - 1) + ' caissier(s)');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git show HEAD:src/main/webapp/general/app/view/ticketzrecap.js | Select-Object -Skip 190 -First 59
+git show HEAD:src/main/java/rest/BalanceVenteRessource.java | Select-Object -Skip 644 -First 35
+git diff -U0 c2c29b2a4 HEAD -- '*TvaServlet.java' '*ExcelExporter.java' '*pdf/Balance.java' | Select-String '"'^[+-].*(PERIODE|TITRE|TITE|TIT|RAPPORT|TVA|ARR|Taux)'"'
+git grep -nE 'getBalancesalecahs|if \\("'!ecran|criteres:|imprimer'"' -- '*BalanceVenteCtr.js' | Select-Object -First 24
+git grep -nE 'horsNet|caCompte|remise|REMISE' -- '*test-menus-tout*' | Select-Object -First 9
+git grep -nE 'Builder.Default|sansCoches' -- '*BalanceParamsDTO.java'" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 1061ms:
+    action: function (b, url, enCours, fait) {
+        var me = this, p = me.params(), texte = b.initialConfig.text;
+        if (!p) {
+            return;
+        }
+        var finir = function (message) {
+            b.setText(message);
+            Ext.defer(function () {
+                if (!b.isDestroyed) {
+                    b.setText(texte);
+                    b.enable();
+                }
+            }, 2500);
+        };
+        b.disable();
+        b.setText(enCours);
+        Ext.Ajax.request({
+            url: url, method: 'POST', jsonData: p,
+            success: function (r) {
+                /* plan du 21/11, point 8.1 : etat reel de l'envoi s'il est renvoye (SMS non parti : son motif) */
+                var o = Ext.decode(r.responseText, true);
+                finir(url.indexOf('send-sms') >= 0 && o && o.statut && o.statut !== 'Envoyé' ? 'SMS : ' + o.statut : fait);
+            },
+            failure: function () {
+                finir('Échec : réessayer');
+            }
+        });
+    },
+
+    /** Plan du 08/11, point 19 : l'etat de l'envoi WhatsApp (envoye, simule, refuse) s'affiche dans le bouton. */
+    envoyerWhatsApp: function (b) {
+        var me = this, p = me.params(), texte = b.initialConfig.text;
+        if (!p) {
+            return;
+        }
+        var finir = function (message, ok) {
+            b.setText(message);
+            if (!ok && window.PrestigeToast) {
+                PrestigeToast.afficher(message, {niveau: 'erreur', titre: 'Ticket Z par WhatsApp'});
+            }
+            Ext.defer(function () {
+                if (!b.isDestroyed) {
+                    b.setText(texte);
+                    b.enable();
+                }
+            }, 2500);
+        };
+        b.disable();
+        b.setText('Envoi…');
+        Ext.Ajax.request({
+            url: '../api/v1/caisse/send-whatsapp', method: 'POST', jsonData: p,
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                finir(o.success ? (o.simule ? 'WhatsApp simulé (test)' : 'WhatsApp envoyé') : (o.message || 'Échec : réessayer'), !!o.success);
+            },
+            failure: function () {
+                finir('Échec : réessayer', false);
+            }
+        });
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        JSONObject analyse = new JSONObject(
+                String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd, sansCoches).getEntity()));
+        JSONArray lignes = analyse.optJSONArray("data");
+        JSONArray modes = analyse.optJSONArray("modes");
+        java.util.List<rest.service.dto.AnalyseBalanceLigneDTO> periodes = new java.util.ArrayList<>();
+        java.util.List<rest.service.dto.ModeParPeriodeDTO> cellules = new java.util.ArrayList<>();
+        for (int i = 0; lignes != null && i < lignes.length(); i++) {
+            JSONObject ligne = lignes.getJSONObject(i);
+            rest.service.dto.AnalyseBalanceLigneDTO periode = new rest.service.dto.AnalyseBalanceLigneDTO(ligne);
+            periodes.add(periode);
+            JSONObject parModes = ligne.optJSONObject("parModes");
+            for (int j = 0; modes != null && j < modes.length(); j++) {
+                JSONObject mode = modes.getJSONObject(j);
+                // Une cellule par periode ET par mode, meme a zero : le tableau croise garde ainsi
+                // toutes ses colonnes sur toutes ses lignes.
+                cellules.add(new rest.service.dto.ModeParPeriodeDTO(periode.getLibelleComplet(), i,
+                        mode.optString("libelle"), j,
+                        parModes == null ? 0L : parModes.optLong(mode.optString("modeId"), 0L)));
+            }
+        }
+        java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
+        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes));
+        parametres.put("P_COMPARATIF", analyse.optBoolean("comparatif"));
+        parametres.put("P_MODES", new net.sf.jasperreports.engine.data.JRBeanCollectionDataSource(cellules));
+        parametres.put("P_NB_MODES", modes == null ? 0 : modes.length());
+        String url = reportUtil.buildReport(parametres, "balance_analyse_comparative", periodes);
+        java.io.File fichier = reportUtil.editionEcrite(url)
+                ? new java.io.File(reportUtil.getReportDirectory(url.substring(url.lastIndexOf('/') + 1))) : null;
+        if (fichier == null || !fichier.exists()) {
+            return Response.ok(
+                    "<html><head><meta charset=\"UTF-8\"></head>"
+                            + "<body style=\"font-family:Arial,sans-serif;padding:30px;\">"
+                            + "<h3 style=\"color:#C00000;\">L'édition n'a pas pu être générée.</h3></body></html>",
+
+-        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE);
++        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+-        parameters.put("P_H_CLT_INFOS", "RAPPORT PERIODIQUE D'ACTIVITE" + periode);
++                "RAPPORT PERIODIQUE D'ACTIVITE" + periode + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)"));
+--- a/src/main/java/rest/report/pdf/TvaServlet.java
++++ b/src/main/java/rest/report/pdf/TvaServlet.java
+-                    .byDay("TVA_JOUR".equals(action)).build(), OTUser);
++                    .byDay("TVA_JOUR".equals(action))
+-        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE);
++        // d'origine garde son titre
++        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE
+-        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE);
++        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:16:        {ref: 'imprimerBtn', selector: 'balancesalecahs #imprimer'},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:54:            'balancesalecahs #imprimer': {click: this.imprimerBalance},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:61:            'balancesalecahs #imprimerAncienne': {click: this.onPdfClick},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:67:            'balancesalecahs #analyseImprimer': {click: this.imprimerAnalyse},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:72:            'balancesalecahs #modesImprimer': {click: this.imprimerModes},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:77:            'balancesalecahs #panierImprimer': {click: this.imprimerPanier},
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:104:        const ecran = me.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:116:    imprimerBalance: function () {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:124:            sansCoches: me.getBalancesalecahs().sansCoches !== false
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:156:        const ecran = me.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:181:        const zone = me.getVentilationBalance() || me.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:220:        const ecran = this.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:221:        if (!ecran) {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:239:    criteres: function (suffixe) {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:240:        const ecran = this.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:241:        if (!ecran) {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:270:        const ecran = me.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:317:        const ecran = me.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:318:        if (!ecran) {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:371:        if (!ecran.etenduePanier) {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:408:        const ecran = this.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:416:        const ecran = this.getBalancesalecahs();
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:420:    imprimerPanier: function () {
+src/main/webapp/general/app/controller/BalanceVenteCtr.js:439:        const ecran = me.getBalancesalecahs();
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:56:/* base, memes filtres que la balance et le tableau de bord : par jour, lignes comptees (net de remise) et lignes cochees
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:57:   (brut et net de remise) */
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:60:  for (const [j, ca, brut, horsBrut, horsNet] of lignes(`SELECT DATE_FORMAT(p.dt_UPDATED, '%d/%m/%Y'),
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:61:      SUM(CASE WHEN d.bool_ACCOUNT THEN d.int_PRICE - IFNULL(d.int_PRICE_REMISE, 0) ELSE 0 END),
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:64:      SUM(CASE WHEN d.bool_ACCOUNT THEN 0 ELSE d.int_PRICE - IFNULL(d.int_PRICE_REMISE, 0) END) ${VENTES} AND ${PERIODE} GROUP BY 1`)) {
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:65:    r[j] = { ca: N(ca), brut: N(brut), horsBrut: N(horsBrut), horsNet: N(horsNet) };
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:158:    const caCompte = somme('ca'), brutCompte = somme('brut'), horsBrut = somme('horsBrut'), horsNet = somme('horsNet');
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:162:      `CA compté ${caCompte} ; brut compté ${brutCompte} ; cochés brut ${horsBrut} / net ${horsNet} ; ${nbVentes} ventes ; ${Object.keys(base).length} jours`);
+src/test/e2e/balance/test-menus-tout-compris-rapprochement-1812.js:184:      /* ligne TOTAL du tableau de la balance : ventes, brut TTC, remise, net TTC, chacun a sa colonne (contre-verification Codex A8) */
+src/main/java/rest/service/dto/BalanceParamsDTO.java:28:    @Builder.Default
+src/main/java/rest/service/dto/BalanceParamsDTO.java:30:    @Builder.Default
+src/main/java/rest/service/dto/BalanceParamsDTO.java:48:    @Builder.Default
+src/main/java/rest/service/dto/BalanceParamsDTO.java:49:    private boolean sansCoches = true;
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -nE 'montantRemiseDetail|setMontantNet\\(|setMontantRemise\\(|montantTTC - montantRemise|montantTTCReel -|buildVenteBalance\\(' -- '*BalanceServiceImpl.java' | ForEach-Object {"'$_ -replace '"'"'^.*java:'"','' -replace '(.{150}).*','"'$1'"'}
+git show HEAD:src/main/webapp/general/app/controller/BalanceVenteCtr.js | Select-Object -Skip 101 -First 25
+git show HEAD:src/test/e2e/balance/test-hors-ca-rapprochement-1812.js | Select-Object -Skip 100 -First 16
+git grep -nE 'sansCoches|SansCoches' -- '*BalanceVenteRessource.java' | Select-Object -First 6
+git grep -n '180 455 168\\|180455168' -- docs/notices/codex-menus* | Select-Object -First 5" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ exited 1 in 512ms:
+83:            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilT
+87:            + ",SUM(d.`int_UG`*d.`prixAchat`) AS montantAchatUg,SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail,SUM(d.montanttvaug) AS montantTvaU
+99:            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilT
+103:            + ",SUM(d.`int_UG`*d.`prixAchat`) AS montantAchatUg,SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail,SUM(d.montanttvaug) AS montantTva
+138:            + "SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS montantDiffere,SUM(sqlQ.monta
+145:            + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN t_preenregistrement p2 ON p2.`lg_PREENREGI
+339:            BalanceDTO balanceVno = buildVenteBalance(vnoData, checkUg, balanceParams.isShowAllAmount(),
+350:            BalanceDTO balanceVo = buildVenteBalance(vnoData, false, balanceParams.isShowAllAmount(),
+907:                .montantRemiseDetail(tuple.get("montantRemiseDetail", BigDecimal.class))
+1103:        summary.setMontantNet(montantNet);
+1110:        summary.setMontantRemise(montantRemise);
+1456:            summary.setMontantNet(o.getMontantNet() + summary.getMontantNet());
+1457:            summary.setMontantRemise(o.getMontantRemise() + summary.getMontantRemise());
+1507:                baordPh.setMontantNet(o.getMontantNet() + baordPh.getMontantNet());
+1508:                baordPh.setMontantRemise(o.getMontantRemise() + baordPh.getMontantRemise());
+1562:                o.setMontantRemise(montantRemise);
+1600:        o.setMontantNet((montantNet - montantUg) - flaged - montantHorsCaNet);
+1730:            BalanceDTO balanceVno = buildVenteBalance(vnoData, checkUg, balanceParams.isShowAllAmount(),
+1741:            BalanceDTO balanceVo = buildVenteBalance(vnoData, false, balanceParams.isShowAllAmount(),
+1901:    BalanceDTO buildVenteBalance(List<BalanceVenteItemDTO> values, boolean checkUg, boolean showAllAmount,
+1903:        return buildVenteBalance(values, checkUg, showAllAmount, reglementReports, true);
+1912:    BalanceDTO buildVenteBalance(List<BalanceVenteItemDTO> values, boolean checkUg, boolean showAllAmount,
+2041:        montantNet += (montantTTC - montantRemise);
+2042:        montantNetReel += (montantTTCReel - montantRemise);
+2053:        balance.setMontantNet(montantNet);
+2054:        balance.setMontantRemise(montantRemise);
+2134:        total.setMontantNet(total.getMontantNet() + current.getMontantNet());
+2151:        total.setMontantNet(total.getMontantNet() + current.getMontantNet());
+2242:            summary.setMontantNet(metaDataJson.optLong("montantNet"));
+2257:            summary.setMontantRemise(metaDataJson.optLong("montantRemise"));
+    onPdfClick: function () {
+        let me = this;
+        const ecran = me.getBalancesalecahs();
+        const du = ecran ? ecran.down('#dtStartAncienne') : null;
+        const au = ecran ? ecran.down('#dtEndAncienne') : null;
+        if (!du || !au) {
+            return;
+        }
+        let checkug = me.getCheckUg();
+        window.open('../BalancePdfServlet?mode=BALANCE&dtStart=' + du.getSubmitValue() + '&dtEnd=' + au.getSubmitValue()
+                + '&checkug=' + checkug + '&sansCoches=' + (ecran.sansCoches !== false));
+    },
+
+    /** L'edition de la nouvelle presentation, sur son propre modele, en flux dans le clic. */
+    imprimerBalance: function () {
+        const me = this;
+        if (!me.getDtStart() || !me.getDtEnd()) {
+            return;
+        }
+        window.open('../api/v1/balance/balancesalecash/pdf?' + Ext.Object.toQueryString({
+            dtStart: me.getDtStart().getSubmitValue(),
+            dtEnd: me.getDtEnd().getSubmitValue(),
+            sansCoches: me.getBalancesalecahs().sansCoches !== false
+        }));
+    },
+      .map((x) => ({ jour: x.get('dateOperation'), ca: x.get('Ca net'), clients: x.get('Nbre Clients') })));
+    const ecranCa = ecran.reduce((s, x) => s + (x.ca || 0), 0);
+    const ecranClients = ecran.reduce((s, x) => s + (x.clients || 0), 0);
+    const ecarts = [];
+    for (const [j, v] of Object.entries(base)) {
+      const e = ecran.find((x) => x.jour === j) || { ca: 0 };
+      if (e.ca !== v.ca) { ecarts.push(`${j} : écran ${e.ca} / base ${v.ca} (hors CA du jour ${v.hors})`); }
+    }
+    ok('Rapprochement tableau de bord = base, jour par jour : « C.A Net » sans les lignes hors CA', ecarts.length === 0 && ecran.length > 0,
+      `${ecarts.length} jour(s) en écart sur ${Object.keys(base).length} : ` + ecarts.slice(0, 8).join(' | '));
+    ok('Rapprochement total : « C.A Net » du tableau de bord = CA de la balance = base', ecranCa === caTotal && ecranCa === bal.ca,
+      `tableau de bord ${ecranCa} / balance ${bal.ca} / base ${caTotal} ; écart ${ecranCa - caTotal}`);
+    ok('Rapprochement : « Nbre Clients » du tableau de bord = nombre de ventes de la balance (une vente entièrement hors CA est une vente)',
+      ecranClients === bal.ventes, `tableau de bord ${ecranClients} / balance ${bal.ventes} ; écart ${ecranClients - bal.ventes} ; ventes entièrement hors CA ${nbToutHors}`);
+    ok('Aucun « C.A Net » négatif', ecran.every((x) => (x.ca || 0) >= 0));
+    ok('Bilan : lecture seule, aucune vente écrite pendant le test', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= NOW() - INTERVAL 10 MINUTE AND lg_USER_ID = '${U}'`) === '0');
+src/main/java/rest/BalanceVenteRessource.java:60:            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+src/main/java/rest/BalanceVenteRessource.java:71:                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
+src/main/java/rest/BalanceVenteRessource.java:73:                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
+src/main/java/rest/BalanceVenteRessource.java:122:            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+src/main/java/rest/BalanceVenteRessource.java:131:                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
+src/main/java/rest/BalanceVenteRessource.java:133:                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git show HEAD:src/main/java/rest/service/impl/BalanceServiceImpl.java | Select-Object -Skip 1948 -First 97 | Select-String 'Remise|montantTTC|montantNet|Tva'
+git show HEAD:src/test/e2e/balance/test-hors-ca-rapprochement-1812.js | Select-Object -Skip 78 -First 7
+git show HEAD:src/main/webapp/general/app/controller/RecapCtr.js | Select-Object -Skip 211 -First 4
+git grep -n 'sansCoches\\|SansCoches' -- '*StatistiqueTvaRessource.java' '*DashBoardRessource.java' '*ExcelExporter.java'" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 573ms:
+
+            montantTTC += (showAllAmount || !sansCoches) ? balanceVenteItem.getMontantTTCDetatilReal().longValue()
+                    : balanceVenteItem.getMontantTTCDetatil().longValue();
+            montantTTCReel += sansCoches ? balanceVenteItem.getMontantTTCDetatil().longValue()
+                    : balanceVenteItem.getMontantTTCDetatilReal().longValue();
+            montantTTC -= montantUg;
+            montantTTC -= getFlagedAmount(showAllAmount, balanceVenteItem.getFlagedAmount());
+            // menus par paire du 18/12 (contre-verification Codex, A2) : en « sans produits coches », la TVA (donc 
+le
+            montantTva += balanceVenteItem.getMontantTva().longValue()
+                    - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
+            montantRemise += balanceVenteItem.getMontantRemiseDetail().longValue();
+            panierMoyen = montantTTC / nbreVente;
+        montantNet += (montantTTC - montantRemise);
+        montantNetReel += (montantTTCReel - montantRemise);
+        marge += (montantNetReel - montantTva) - montantAchat;
+    const repB = p.waitForResponse((r) => /balancesalecash/.test(r.url()) && !/pdf/.test(r.url()) && r.request().method() === 'GET', { timeout: 300000 });
+    await vues.cliquer(p, 'balancesalecahs #rechercher');
+    const rb = await repB;
+    const jb = await rb.json();
+    const bal = { ca: (jb.metaData || {}).montantTTC, ventes: (jb.metaData || {}).nbreVente };
+    ok('Balance : la demande porte sur le mois choisi', rb.url().includes('dtStart=' + DU) && rb.url().includes('dtEnd=' + AU), rb.url().replace(/^.*\?/, ''));
+    ok('Rapprochement balance = base : CA sans les lignes hors CA', bal.ca === caTotal, `balance ${bal.ca} / base ${caTotal}`);
+    sansCoches: function () {
+        const ecran = this.getRecap();
+        return !(ecran && ecran.sansCoches === false);
+    },
+src/main/java/rest/DashBoardRessource.java:287:            @javax.ws.rs.DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches)
+src/main/java/rest/DashBoardRessource.java:296:                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, sansCoches);
+src/main/java/rest/StatistiqueTvaRessource.java:44:            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
+src/main/java/rest/StatistiqueTvaRessource.java:60:                    .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
+src/main/java/rest/StatistiqueTvaRessource.java:70:            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
+src/main/java/rest/StatistiqueTvaRessource.java:82:                            .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build())
+src/main/java/rest/report/pdf/excel/ExcelExporter.java:79:            params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java/rest/report/pdf/excel/ExcelExporter.java:190:                + (Boolean.FALSE.equals(parasm.getSansCoches()) ? " (TOUT COMPRIS)" : ""));
+src/main/java/rest/report/pdf/excel/ExcelExporter.java:197:                .sansCoches(parasm.isSansCoches()).build());
+
+
+
+codex
+# Contre-vérification des menus « tout compris » du 19/12
+
+**Verdict global — inversion correcte, avec plusieurs réserves avant validation définitive.**
+
+J’ai relu le diff `1ab839a04..24c68d522` et comparé le résultat avec `c2c29b2a4`, la référence antérieure au 18/12.
+
+Les cinq menus d’origine retrouvent le bon sens de calcul. Les copies demandent bien le chiffre tout compris. En revanche, certains titres restent ambigus, les calculs historiques ne sont pas intégralement identiques et plusieurs tests peuvent réussir malgré une anomalie.
+
+Relecture effectuée en lecture seule. Aucun fichier modifié. Les tests E2E et les rapprochements sur la base `capitale` n’ont pas été exécutés.
+
+## 1. Les cinq écrans d’origine
+
+### 1.1. Transmission de `sansCoches`
+
+**CONFIRMÉ — Conforme.**
+
+| Écran d’origine | Déclaration | Transmission |
+|---|---|---|
+| Ticket Z | `ticketzrecap.js:18` | `ticketzrecap.js:142` |
+| Balance Vente/Caisse2 | `BalanceSaleCash.js:11` | `BalanceSaleCash.js:114,142` |
+| Tableau bord pharmacien | `TableauPhama.js:9` | `TableauBoardCtr.js:104,120,143,150,168` |
+| Statistique sur TVA2 | `TvaStat.js:9` | `TvaCtr.js:93,115,122,145` |
+| Rapport activité | `Recap.js:8` | `RecapCtr.js:119,214,226` |
+
+Les cinq vues déclarent explicitement `sansCoches: true`.
+
+Les expressions `!== false` et `!(ecran && ecran.sansCoches === false)` garantissent également le sens historique lorsque la propriété est absente.
+
+### 1.2. Routes annexes et éditions
+
+**CONFIRMÉ — Conforme pour la transmission du paramètre.**
+
+| Fonction | Fichier et lignes |
+|---|---|
+| Balance ancienne, PDF | `BalanceVenteCtr.js:104-112` |
+| Balance nouvelle, PDF | `BalanceVenteCtr.js:116-124` |
+| Analyse comparative | `BalanceVenteCtr.js:239-255` |
+| Panier moyen | `BalanceVenteCtr.js:341,371-378` |
+| Panier PDF et Excel | `BalanceVenteCtr.js:420-430` |
+| Analyse PDF et Excel | `BalanceVenteCtr.js:693-700` |
+| Modes de paiement Excel | `BalanceVenteCtr.js:873` |
+| Évolution du CA | `TableauPhama.js:173`, `EvolutionCa.js:96` |
+| Tableau de bord PDF et Excel | `TableauBoardCtr.js:104,120` |
+| Statistique TVA PDF | `TvaCtr.js:93` |
+| Rapport activité PDF | `RecapCtr.js:119` |
+
+Côté serveur, les valeurs par défaut sont cohérentes.
+
+- `BalanceVenteRessource.java:60,122` utilise `@DefaultValue("true")`.
+- `TableauBoardRessource.java:51,70` fait de même pour le tableau et son évolution.
+- `StatistiqueTvaRessource.java:44,70` conserve le même défaut.
+- `DashBoardRessource.java:287` conserve le même défaut.
+- `BalancePdfServlet.java:98,114,199` ne sélectionne le tout compris que devant la chaîne `"false"`.
+- `ExcelExporter.java:79` applique la même règle.
+- `Params.java:378-379` retourne vrai lorsque la propriété est nulle.
+- `BalanceParamsDTO.java:48-49` possède bien `@Builder.Default` avec `true`.
+
+**FAUX POSITIF — Gravité nulle.** L’omission de `sansCoches` dans les anciens appels compatibles avec ces valeurs par défaut ne fait pas basculer les résultats en tout compris.
+
+### 1.3. Titres historiques
+
+**CONFIRMÉ — Conforme pour les principaux titres.**
+
+La comparaison avec `c2c29b2a4` confirme la conservation des libellés suivants.
+
+| Titre | Référence actuelle |
+|---|---|
+| `TICKET Z` | `ticketzrecap.js:15` |
+| `Balance Vente/Caisse` | `BalanceSaleCash.js:8` |
+| `Tableau de Bord du Pharmacien` | `TableauPhama.js:10,257` |
+| `Résultat par TVA` | `TvaStat.js:10,122` |
+| Période du PDF balance | `BalanceVenteRessource.java:136-137` |
+| PDF tableau de bord | `Balance.java:567-568` |
+| Excel tableau de bord | `ExcelExporter.java:189-190` |
+| PDF TVA | `TvaServlet.java:225-226` |
+| PDF rapport activité | `Balance.java:744-745` |
+
+### 1.4. L’aperçu imprimable du Ticket Z a changé
+
+**CONFIRMÉ — Gravité faible.**
+
+`src/main/webapp/general/app/view/ticketzrecap.js:268-270,285`
+
+Le code ajoute systématiquement aux filtres imprimés :
+
+```javascript
++ ' · ' + (p.sansCoches ? 'Sans produits cochés' : 'Tout compris');
+```
+
+Dans `c2c29b2a4`, la ligne se terminait après le filtre utilisateur.
+
+L’aperçu du menu d’origine affiche donc désormais « Sans produits cochés ». Cela contrevient à l’objectif de conserver la présentation historique et de réserver la précision à la copie.
+
+Correction attendue :
+
+```javascript
++ (p.sansCoches ? '' : ' · Tout compris');
+```
+
+Le titre HTML de l’aperçu reste également identique pour les deux versions, ligne 276.
+
+## 2. Les cinq copies « tout compris »
+
+### 2.1. Déclaration et sens du chiffre
+
+**CONFIRMÉ — Conforme.**
+
+| Copie | Xtype | Référence |
+|---|---|---|
+| Ticket Z | `ticketzmanagertoutcompris` | `ticketzrecap.js:305-309` |
+| Balance | `balancesalecahstoutcompris` | `BalanceSaleCash.js:1130-1134` |
+| Tableau pharmacien | `tableauPhamaToutCompris` | `TableauPhama.js:684-688` |
+| TVA | `tvastattoutcompris` | `TvaStat.js:349-353` |
+| Rapport activité | `recaptoutcompris` | `Recap.js:583-586` |
+
+Les cinq copies héritent des vues d’origine et déclarent explicitement `sansCoches: false`.
+
+Le changement de sens est correctement propagé aux traitements communs.
+
+### 2.2. Titres des principaux écrans et éditions
+
+**CONFIRMÉ — Conforme pour les titres principaux de la balance, du tableau, de la TVA et du Z.**
+
+La mention « tout compris » est explicitement présente dans les déclarations des copies et dans les principales éditions Java.
+
+Les PDF et Excel principaux du tableau, le PDF TVA, le PDF du rapport et le nouveau PDF de balance distinguent les deux versions.
+
+### 2.3. Les éditions annexes de la balance ne distinguent pas les versions
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Plusieurs éditions utilisent le bon chiffre, mais leur titre reste identique dans les deux modes.
+
+| Édition | Fichier et lignes | Constat |
+|---|---|---|
+| Ancien PDF balance | `Balance.java:126,150-151` | Paramètre transmis, titre historique fixe |
+| Panier PDF | `BalanceVenteRessource.java:475-476` | `SUIVI DU PANIER MOYEN` |
+| Panier Excel | `BalanceVenteRessource.java:541` | Même titre fixe |
+| Analyse comparative PDF | `BalanceVenteRessource.java:647-648,667-672` | Période sans indication du mode |
+| Modes de paiement Excel | `BalanceVenteRessource.java:724` | `ÉVOLUTION PAR MODE DE PAIEMENT` |
+| Analyse comparative Excel | `BalanceVenteRessource.java:778-780` | Titre sans indication du mode |
+
+Conséquence concrète : deux documents portant sur la même période peuvent présenter des montants différents avec un intitulé identique.
+
+Je recommande d’ajouter conditionnellement ` (TOUT COMPRIS)` dans chacune de ces éditions.
+
+### 2.4. Fenêtre Évolution du CA
+
+**CONFIRMÉ — Gravité faible.**
+
+`EvolutionCa.js:13,96` et `TableauPhama.js:173`.
+
+Le calcul reçoit correctement `false` depuis la copie du tableau de bord.
+
+Le titre reste toutefois :
+
+```javascript
+title: 'Évolution du CA'
+```
+
+Il manque la distinction dans la fenêtre elle-même.
+
+### 2.5. Titre du rapport activité
+
+**SUSPECTÉ — Gravité faible.**
+
+`Recap.js:583-586`.
+
+La classe dérivée surcharge uniquement son xtype et `sansCoches`.
+
+Le nom du menu SQL et le PDF sont correctement différenciés. La vue ne définit cependant aucun titre spécifique à la copie.
+
+Il faut vérifier visuellement que le conteneur de navigation affiche effectivement « Rapport activité tout compris ». La seule déclaration de la vue ne permet pas de le garantir.
+
+## 3. Contrôleurs et écran introuvable
+
+### 3.1. Tableau, TVA et rapport
+
+**CONFIRMÉ — Conforme.**
+
+- `TableauBoardCtr.js:148-150`
+- `TvaCtr.js:120-122`
+- `RecapCtr.js:212-214`
+
+Les trois contrôleurs utilisent la logique suivante :
+
+```javascript
+return !(ecran && ecran.sansCoches === false);
+```
+
+| Situation | Résultat |
+|---|---|
+| Écran d’origine | `true` |
+| Copie tout compris | `false` |
+| Écran introuvable | `true` |
+| Propriété absente | `true` |
+| Propriété nulle | `true` |
+
+Le comportement demandé est respecté.
+
+### 3.2. Contrôleur de balance
+
+**CONFIRMÉ — Gravité faible.**
+
+`BalanceVenteCtr.js:116-124`.
+
+La nouvelle édition PDF utilise directement :
+
+```javascript
+sansCoches: me.getBalancesalecahs().sansCoches !== false
+```
+
+Le code vérifie les deux champs de dates avant cette expression, mais ne vérifie pas directement le retour de `getBalancesalecahs()`.
+
+Si la référence à l’écran est absente alors que les champs sont encore accessibles, une exception JavaScript est possible.
+
+Les autres chemins sont mieux protégés, notamment aux lignes 104-109 et 239-242.
+
+**FAUX POSITIF — Gravité nulle concernant une fuite en tout compris.** Ce défaut éventuel provoquerait une interruption du traitement. Il ne sélectionnerait pas silencieusement le chiffre tout compris.
+
+Pour harmoniser les contrôleurs, je recommande une méthode commune de lecture du mode avec repli sur `true`.
+
+## 4. Migration V8.9.0 et anciennes déclarations
+
+### 4.1. Contenu de la migration
+
+**CONFIRMÉ — Conforme sur une base n’ayant pas reçu l’ancienne V8.9.0.**
+
+`src/main/resources/db/migration/V8.9.0__menus_tout_compris.sql:7-19`
+
+| Propriété demandée | Implémentation | Verdict |
+|---|---|---|
+| Nouveau libellé | `CONCAT(o.str_VALUE, ' tout compris')` | Conforme |
+| Description | `CONCAT(o.str_DESCRIPTION, ' tout compris')` | Conforme |
+| Droit | `o.P_KEY` | Conforme |
+| Statut | `o.str_Status` | Conforme |
+| Module | `o.lg_MENU_ID` | Conforme |
+| Rang | `o.int_PRIORITY` | Conforme |
+| Icône | `o.icon_CLASS` | Conforme |
+| Prévention des doublons | `NOT EXISTS` | Conforme |
+
+La reprise de `o.str_Status` corrige notamment le précédent `'enable'` imposé à toutes les copies.
+
+Les menus d’origine ne sont pas modifiés.
+
+### 4.2. Rejouabilité
+
+**CONFIRMÉ — Conforme pour une réexécution du nouveau SQL.**
+
+`V8.9.0__menus_tout_compris.sql:18-19`.
+
+Une seconde exécution ne recrée pas les cinq copies déjà présentes.
+
+Deux limites subsistent.
+
+- Les propriétés d’une copie déjà créée ne sont pas resynchronisées si le droit ou le statut de l’origine change ultérieurement.
+- En présence de plusieurs menus d’origine ayant le même composant, seul celui dont l’identifiant est minimal est retenu.
+
+**SUSPECTÉ — Gravité faible à moyenne.** Ces limites deviennent importantes uniquement si les bases concernées présentent ces configurations.
+
+### 4.3. Base ayant déjà reçu l’ancienne V8.9.0
+
+**SUSPECTÉ — Gravité élevée pour le déploiement.**
+
+L’ancien fichier :
+
+```text
+V8.9.0__menus_sans_produits_coches.sql
+```
+
+est supprimé et remplacé par :
+
+```text
+V8.9.0__menus_tout_compris.sql
+```
+
+Le numéro reste identique.
+
+Sur une base où l’ancienne migration aurait déjà été enregistrée par Flyway, le contenu et la description peuvent provoquer une erreur de validation.
+
+De plus, le nouveau SQL, lignes 7-19, ne supprime ni ne convertit les anciennes lignes `*sanscoches`.
+
+Même une exécution manuelle du nouveau SQL pourrait donc laisser les anciens menus en base, alors que leurs composants JavaScript ont disparu.
+
+**Condition de validation du déploiement :** vérifier qu’aucune base cible n’a reçu l’ancienne V8.9.0, ou prévoir explicitement le traitement de ces bases.
+
+Je ne recommande pas de prendre V8.9.1, conformément à la consigne.
+
+### 4.4. Recherche des anciens xtypes
+
+**CONFIRMÉ — Conforme.**
+
+La recherche dans `src` ne retrouve aucun des cinq anciens xtypes :
+
+- `ticketzmanagersanscoches`
+- `balancesalecahssanscoches`
+- `tableauPhamaSansCoches`
+- `tvastatsanscoches`
+- `recapsanscoches`
+
+Les nouveaux composants sont correctement enregistrés dans :
+
+- `correctifs-affichage.js:1004-1008`
+- `correctifs-affichage.js:1176-1177`
+- `metro-icones.js:48,58,209,221,241`
+
+La seule migration `V8.9.*` trouvée dans les fichiers suivis est la nouvelle V8.9.0.
+
+**FAUX POSITIF — Gravité nulle.** Les occurrences restantes de `sansCoches` comme propriété métier JavaScript ou Java sont indispensables. Elles ne constituent pas des restes des anciens xtypes.
+
+## 5. Contre-vérification des tests
+
+### 5.1. `test-menus-tout-compris-rapprochement-1812.js`
+
+**CONFIRMÉ — Les cinq paires utilisent les bons écrans et le bon sens.**
+
+| Paire | Sélection | Contrôles principaux |
+|---|---:|---:|
+| Balance | 170 | 180-201 |
+| Tableau de bord | 206 | 214-242 |
+| TVA | 247 | 253-273 |
+| Rapport activité | 278 | 284-298 |
+| Ticket Z | 321 | 326-332 |
+
+Le rapprochement avec les données SQL constitue un véritable contrôle indépendant pour les principaux montants. Le test exige notamment des produits cochés, des ventes mixtes et de la TVA sur les lignes cochées.
+
+Plusieurs faiblesses restent présentes.
+
+#### A. PDF indisponibles acceptés avec un code de sortie réussi
+
+**CONFIRMÉ — Gravité élevée pour la fiabilité des tests.**
+
+Lignes **141-150,165-166,377-380**.
+
+Lorsque le PDF témoin retourne 404, le test accepte également les PDF de servlet en 404.
+
+Il remplace alors le contrôle demandé par :
+
+```javascript
+/sansCoches=(true|false)/.test(d.url)
+```
+
+Cette expression accepte les deux sens, indépendamment du mode attendu.
+
+Les contrôles non vérifiés sont affichés dans les journaux, mais ils ne provoquent pas nécessairement un échec du processus.
+
+Conséquences possibles :
+
+- mauvais sens du PDF accepté ;
+- contenu du PDF absent ;
+- mauvais titre non détecté ;
+- montants du PDF non vérifiés ;
+- résultat global au vert.
+
+Il faut au minimum vérifier la valeur attendue du paramètre même en cas de 404 et distinguer un résultat incomplet d’une réussite intégrale.
+
+#### B. Contrôle imprécis de `sansCoches` pour le Z
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Ligne **326**.
+
+```javascript
+(x.url + x.body).includes('sansCoches')
+&& (x.url + x.body).includes(String(mode === 'sans'))
+```
+
+Le test cherche séparément le nom de la propriété et une valeur booléenne.
+
+Une requête contenant `sansCoches: false` et une autre propriété à `true` pourrait satisfaire le contrôle du mode « sans ».
+
+Le rapprochement financier ligne 332 réduit fortement ce risque pour les données choisies. L’assertion de transport reste insuffisante.
+
+Il faut décoder le JSON ou les paramètres de requête, puis vérifier directement la propriété.
+
+#### C. Titres historiques insuffisamment contrôlés
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Lignes **189,220,225,261,266,294**.
+
+Les assertions des écrans d’origine vérifient principalement l’absence des expressions « tout compris » et « sans produits cochés ».
+
+Un titre incorrect, raccourci ou remplacé peut satisfaire cette condition.
+
+Le test doit comparer le titre historique attendu, notamment pour les grilles. Pour les PDF, il doit contrôler la ligne d’en-tête concernée.
+
+#### D. Couverture incomplète
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Le test des paires ne couvre pas intégralement :
+
+- l’Excel du tableau de bord ;
+- les éditions de l’analyse comparative ;
+- les éditions du panier moyen ;
+- l’Excel des modes de paiement ;
+- l’ancien PDF de balance ;
+- l’évolution du CA dans les deux versions ;
+- la mention ajoutée à l’aperçu imprimable du Z.
+
+Les anomalies de titres relevées au point 2 peuvent donc passer malgré la réussite de ce test.
+
+#### E. Absence de contrôle fixe sur les 180 455 168
+
+**CONFIRMÉ — Gravité moyenne pour la non-régression demandée.**
+
+Lignes **46-64,155-162,192-194**.
+
+Le mois est choisi dynamiquement selon les données disponibles. Le résultat attendu est recalculé depuis la base.
+
+C’est pertinent pour un rapprochement général, mais cela ne garantit pas le contrôle de novembre sur `capitale` avec la valeur historique précise de **180 455 168**.
+
+Il faut conserver le rapprochement dynamique et ajouter un contrôle dédié à cette référence lorsque le jeu de données de référence est disponible.
+
+### 5.2. `test-hors-ca-rapprochement-1812.js`
+
+**CONFIRMÉ — Bons écrans, bon sens.**
+
+- Balance d’origine aux lignes 75-85.
+- Tableau d’origine aux lignes 88-100.
+- Rapprochement journalier et global aux lignes 101-115.
+
+Le test compare les résultats à des données indépendantes issues de la base.
+
+**SUSPECTÉ — Gravité moyenne.**
+
+Lignes **83-85,111-114**.
+
+Le test utilise `montantTTC` pour la balance et « C.A Net » pour le tableau.
+
+Une période avec des remises significatives mérite un contrôle distinct du brut et du net. L’égalité des deux indicateurs ne constitue pas une règle générale.
+
+Par ailleurs, le nombre de clients est rapproché du nombre de ventes de la balance. Une erreur commune aux deux écrans pourrait être acceptée par cette assertion.
+
+Enfin, le test valide les nouveaux calculs corrigés du tableau de bord. Il ne démontre pas leur identité avec ceux du 17 décembre.
+
+### 5.3. `test-ticketz-balance-especes-0512.js`
+
+**CONFIRMÉ — Bons écrans, bon sens.**
+
+Lignes **139-150**.
+
+Les quatre ouvertures ciblent désormais les menus d’origine.
+
+Le test présente de bons garde-fous :
+
+- ligne 163, CA du Z comparé à la base ;
+- ligne 167, présence obligatoire de produits hors CA ;
+- ligne 168, rapprochement Z et balance ;
+- lignes 175-183, contrôles des espèces et de la monnaie.
+
+**FAUX POSITIF — Gravité nulle.** Le retour aux noms d’origine est correct après inversion.
+
+**Réserve distincte — Gravité faible.** La ligne 170 exige l’absence de la rubrique « VENTES HORS CHIFFRE D'AFFAIRES ». Cette décision reste en attente selon les consignes. Je ne la classe pas comme une anomalie de l’inversion.
+
+### 5.4. `test-ticketz.js`
+
+**CONFIRMÉ — Bon écran et bon défaut serveur.**
+
+Lignes **74,86,97-101**.
+
+Le menu ouvert est bien « Ticket Z ».
+
+La suppression de `sansCoches: false` dans l’appel de référence est correcte, puisque `Params.java:378-379` rétablit le comportement sans produits cochés lorsque le paramètre est absent.
+
+**CONFIRMÉ — Risque de réussite à tort, gravité moyenne.**
+
+Le test compare principalement les cartes affichées à la réponse de l’API.
+
+Si l’écran et l’API de référence produisent ensemble le même résultat erroné, cette comparaison peut réussir.
+
+La présence de produits cochés sur les dates choisies n’est pas garantie par cette comparaison. Le test des paires et celui du 05/12 apportent les contrôles indépendants nécessaires.
+
+### 5.5. `test-evolution-ca-0312.js`
+
+**CONFIRMÉ — Bon écran et bon sens.**
+
+Lignes **41,94-99,119-121**.
+
+Le tableau de bord d’origine est ouvert et l’appel de balance servant de référence n’impose plus `sansCoches=false`.
+
+C’est cohérent avec les valeurs par défaut de `BalanceVenteRessource.java:60` et `TableauBoardRessource.java:70`.
+
+**CONFIRMÉ — Couverture insuffisante, gravité moyenne.**
+
+Le test ne vérifie pas la copie `tableauPhamaToutCompris`.
+
+Il peut donc réussir si l’évolution du CA fonctionne sur l’origine et échoue uniquement sur la copie.
+
+L’absence de ventes hors CA sur les jours effectivement contrôlés peut également rendre une inversion indétectable.
+
+## 6. Régressions par rapport à avant le 18/12
+
+C’est le point le plus important de la contre-vérification.
+
+**Le retour de `sansCoches=true` sur les menus d’origine ne garantit pas, à lui seul, le retour intégral aux chiffres historiques.** Certains calculs ont été modifiés entre `c2c29b2a4` et `1ab839a04`, puis conservés dans `24c68d522`.
+
+### 6.1. Tableau de bord — Nombre de clients
+
+**CONFIRMÉ — Gravité moyenne.**
+
+`BalanceServiceImpl.java:138-145`.
+
+L’ancienne requête excluait les lignes dont `bool_ACCOUNT` était faux avant le regroupement des ventes.
+
+La nouvelle requête conserve toutes les ventes et sélectionne les lignes comptées dans les sommes conditionnelles.
+
+Une vente entièrement constituée de produits hors CA entre désormais dans le nombre de clients du tableau de bord.
+
+| Cas | Avant le 18/12 | Version actuelle, origine |
+|---|---:|---:|
+| Vente entièrement hors CA | 0 client | 1 client |
+| CA correspondant | 0 | 0 |
+
+Cette évolution peut être une correction métier souhaitable. Elle constitue néanmoins une différence historique certaine.
+
+Le test `test-hors-ca-rapprochement-1812.js:113-114` exige précisément ce nouveau comportement.
+
+### 6.2. Tableau de bord — CA net et TTC
+
+**CONFIRMÉ — Gravité élevée pour l’exigence d’identité historique.**
+
+`BalanceServiceImpl.java:1575-1581,1595-1600`.
+
+L’ancien calcul retranchait la part hors CA issue des règlements.
+
+Le nouveau calcul retire du net le montant hors CA des lignes, remise déduite, y compris pour les ventes carnet.
+
+```java
+o.setMontantTTC((montantTTC - montantUg) - flaged);
+o.setMontantNet((montantNet - montantUg) - flaged - montantHorsCaNet);
+```
+
+Cela peut modifier les résultats des ventes mixtes, des ventes carnet et des ventes comportant des remises.
+
+Le changement corrige notamment des incohérences de rapprochement avec la balance. Il interdit toutefois d’affirmer que tous les chiffres du tableau d’origine sont strictement ceux d’avant le 18/12.
+
+### 6.3. Balance — TVA, HT et marge
+
+**CONFIRMÉ — Gravité moyenne à élevée.**
+
+`BalanceServiceImpl.java:1955-1964,2041-2043`.
+
+Avant le 18/12, la TVA des produits cochés restait incluse dans la TVA agrégée.
+
+La nouvelle version la retire lorsque `sansCoches=true`.
+
+```java
+montantTva += balanceVenteItem.getMontantTva().longValue()
+        - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
+```
+
+Le TTC historique peut rester identique alors que la TVA, le HT et la marge changent.
+
+Le test des paires, lignes **198-199**, impose explicitement cette correction et exige que les produits cochés portent de la TVA.
+
+Là encore, la cohérence comptable est améliorée, mais l’identité historique de tous les indicateurs n’est pas conservée.
+
+### 6.4. Remises portant sur les produits hors CA
+
+**SUSPECTÉ — Gravité élevée si ces remises existent réellement.**
+
+`BalanceServiceImpl.java:87,103,1949-1964,2041-2043`.
+
+Le TTC en mode sans produits cochés est calculé sur les lignes comptées. En revanche, `montantRemiseDetail` additionne les remises de toutes les lignes.
+
+Le calcul final retranche ensuite cette totalité :
+
+```java
+montantNet += (montantTTC - montantRemise);
+```
+
+Exemple théorique :
+
+| Donnée | Montant |
+|---|---:|
+| Produit compté | 10 000 |
+| Produit hors CA | 2 000 |
+| Remise exclusivement sur le produit hors CA | 500 |
+| Net attendu sans produit coché | 10 000 |
+| Net possible avec le calcul actuel | 9 500 |
+
+Le test des paires, lignes **61-64**, calcule correctement les remises par catégorie de lignes. Il pourrait détecter cet écart si son jeu de données contient effectivement une remise sur un produit coché.
+
+Je n’ai pas établi que ce cas existe sur `capitale`. Le mécanisme semble en partie préexistant. Je ne l’attribue donc pas directement au diff d’inversion.
+
+### 6.5. Présentation du Ticket Z
+
+**CONFIRMÉ — Gravité faible.**
+
+`ticketzrecap.js:268-270`.
+
+L’ajout de « Sans produits cochés » dans l’aperçu d’origine est une différence visible et directement vérifiable.
+
+Concernant la ligne « VENTES HORS CHIFFRE D'AFFAIRES », les suppressions sont également visibles dans `GenerateTicketServiceImpl.java:4493-4495,5085-5087` par comparaison avec `c2c29b2a4`.
+
+Je la laisse expressément hors verdict, conformément à la décision en attente.
+
+### 6.6. Balance de novembre sur capitale
+
+**SUSPECTÉ — Vérification indispensable, gravité élevée.**
+
+Le calcul du TTC de la balance d’origine sélectionne bien les lignes comptées dans `BalanceServiceImpl.java:1949-1952`, dans les conditions usuelles du menu.
+
+Le sens du paramètre est correct.
+
+Je ne peux toutefois pas certifier par simple lecture que la valeur effectivement affichée sur la base `capitale` est toujours **180 455 168**.
+
+Cette confirmation exige l’exécution du rapprochement sur le jeu de données de novembre et la lecture du résultat du menu d’origine.
+
+## Synthèse des anomalies
+
+| Priorité | Constat | Qualification | Gravité |
+|---|---|---|---|
+| 1 | Ancienne V8.9.0 potentiellement déjà appliquée | Suspecté | Élevée |
+| 2 | Calcul historique du CA du tableau modifié | Confirmé | Élevée |
+| 3 | PDF de servlet non vérifiés pouvant laisser les tests au vert | Confirmé | Élevée |
+| 4 | Absence de preuve du maintien des 180 455 168 | Suspecté | Élevée |
+| 5 | Remises des produits hors CA potentiellement déduites du net compté | Suspecté | Élevée |
+| 6 | TVA, HT et marge historiques modifiés | Confirmé | Moyenne à élevée |
+| 7 | Éditions annexes sans mention tout compris | Confirmé | Moyenne |
+| 8 | Nombre de clients du tableau modifié | Confirmé | Moyenne |
+| 9 | Contrôles incomplets des titres et des paramètres | Confirmé | Moyenne |
+| 10 | Aperçu du Z d’origine modifié | Confirmé | Faible |
+| 11 | Fenêtre Évolution du CA sans distinction | Confirmé | Faible |
+| 12 | Référence d’écran non protégée dans le PDF balance | Confirmé | Faible |
+
+## Conclusion
+
+**Je valide l’inversion fonctionnelle des cinq paires de menus dans le diff `1ab839a04..24c68d522`.**
+
+Les menus d’origine demandent bien le chiffre sans produits cochés. Les copies demandent bien le chiffre tout compris. Les droits, statuts, modules et rangs sont correctement repris par la nouvelle migration. Les anciens xtypes ont disparu et V8.9.1 reste disponible.
+
+**Je ne valide pas encore l’affirmation que les utilisateurs retrouvent intégralement les résultats et présentations d’avant le 18/12.**
+
+Avant validation définitive, je recommande de :
+
+1. Vérifier l’historique de migration des bases cibles.
+2. Confirmer les **180 455 168** de novembre sur `capitale`.
+3. Distinguer explicitement les corrections comptables conservées des comportements historiques à restaurer.
+4. Compléter les titres des éditions annexes et rétablir l’aperçu historique du Z.
+5. Empêcher les tests PDF incomplets de produire une réussite intégrale.
+6. Ajouter les contrôles des deux versions pour Excel, l’analyse, le panier et l’évolution du CA.
+
+La rubrique « VENTES HORS CHIFFRE D'AFFAIRES » du Ticket Z reste hors de cette conclusion.
+tokens used
+55 637
+# Contre-vérification des menus « tout compris » du 19/12
+
+**Verdict global — inversion correcte, avec plusieurs réserves avant validation définitive.**
+
+J’ai relu le diff `1ab839a04..24c68d522` et comparé le résultat avec `c2c29b2a4`, la référence antérieure au 18/12.
+
+Les cinq menus d’origine retrouvent le bon sens de calcul. Les copies demandent bien le chiffre tout compris. En revanche, certains titres restent ambigus, les calculs historiques ne sont pas intégralement identiques et plusieurs tests peuvent réussir malgré une anomalie.
+
+Relecture effectuée en lecture seule. Aucun fichier modifié. Les tests E2E et les rapprochements sur la base `capitale` n’ont pas été exécutés.
+
+## 1. Les cinq écrans d’origine
+
+### 1.1. Transmission de `sansCoches`
+
+**CONFIRMÉ — Conforme.**
+
+| Écran d’origine | Déclaration | Transmission |
+|---|---|---|
+| Ticket Z | `ticketzrecap.js:18` | `ticketzrecap.js:142` |
+| Balance Vente/Caisse2 | `BalanceSaleCash.js:11` | `BalanceSaleCash.js:114,142` |
+| Tableau bord pharmacien | `TableauPhama.js:9` | `TableauBoardCtr.js:104,120,143,150,168` |
+| Statistique sur TVA2 | `TvaStat.js:9` | `TvaCtr.js:93,115,122,145` |
+| Rapport activité | `Recap.js:8` | `RecapCtr.js:119,214,226` |
+
+Les cinq vues déclarent explicitement `sansCoches: true`.
+
+Les expressions `!== false` et `!(ecran && ecran.sansCoches === false)` garantissent également le sens historique lorsque la propriété est absente.
+
+### 1.2. Routes annexes et éditions
+
+**CONFIRMÉ — Conforme pour la transmission du paramètre.**
+
+| Fonction | Fichier et lignes |
+|---|---|
+| Balance ancienne, PDF | `BalanceVenteCtr.js:104-112` |
+| Balance nouvelle, PDF | `BalanceVenteCtr.js:116-124` |
+| Analyse comparative | `BalanceVenteCtr.js:239-255` |
+| Panier moyen | `BalanceVenteCtr.js:341,371-378` |
+| Panier PDF et Excel | `BalanceVenteCtr.js:420-430` |
+| Analyse PDF et Excel | `BalanceVenteCtr.js:693-700` |
+| Modes de paiement Excel | `BalanceVenteCtr.js:873` |
+| Évolution du CA | `TableauPhama.js:173`, `EvolutionCa.js:96` |
+| Tableau de bord PDF et Excel | `TableauBoardCtr.js:104,120` |
+| Statistique TVA PDF | `TvaCtr.js:93` |
+| Rapport activité PDF | `RecapCtr.js:119` |
+
+Côté serveur, les valeurs par défaut sont cohérentes.
+
+- `BalanceVenteRessource.java:60,122` utilise `@DefaultValue("true")`.
+- `TableauBoardRessource.java:51,70` fait de même pour le tableau et son évolution.
+- `StatistiqueTvaRessource.java:44,70` conserve le même défaut.
+- `DashBoardRessource.java:287` conserve le même défaut.
+- `BalancePdfServlet.java:98,114,199` ne sélectionne le tout compris que devant la chaîne `"false"`.
+- `ExcelExporter.java:79` applique la même règle.
+- `Params.java:378-379` retourne vrai lorsque la propriété est nulle.
+- `BalanceParamsDTO.java:48-49` possède bien `@Builder.Default` avec `true`.
+
+**FAUX POSITIF — Gravité nulle.** L’omission de `sansCoches` dans les anciens appels compatibles avec ces valeurs par défaut ne fait pas basculer les résultats en tout compris.
+
+### 1.3. Titres historiques
+
+**CONFIRMÉ — Conforme pour les principaux titres.**
+
+La comparaison avec `c2c29b2a4` confirme la conservation des libellés suivants.
+
+| Titre | Référence actuelle |
+|---|---|
+| `TICKET Z` | `ticketzrecap.js:15` |
+| `Balance Vente/Caisse` | `BalanceSaleCash.js:8` |
+| `Tableau de Bord du Pharmacien` | `TableauPhama.js:10,257` |
+| `Résultat par TVA` | `TvaStat.js:10,122` |
+| Période du PDF balance | `BalanceVenteRessource.java:136-137` |
+| PDF tableau de bord | `Balance.java:567-568` |
+| Excel tableau de bord | `ExcelExporter.java:189-190` |
+| PDF TVA | `TvaServlet.java:225-226` |
+| PDF rapport activité | `Balance.java:744-745` |
+
+### 1.4. L’aperçu imprimable du Ticket Z a changé
+
+**CONFIRMÉ — Gravité faible.**
+
+`src/main/webapp/general/app/view/ticketzrecap.js:268-270,285`
+
+Le code ajoute systématiquement aux filtres imprimés :
+
+```javascript
++ ' · ' + (p.sansCoches ? 'Sans produits cochés' : 'Tout compris');
+```
+
+Dans `c2c29b2a4`, la ligne se terminait après le filtre utilisateur.
+
+L’aperçu du menu d’origine affiche donc désormais « Sans produits cochés ». Cela contrevient à l’objectif de conserver la présentation historique et de réserver la précision à la copie.
+
+Correction attendue :
+
+```javascript
++ (p.sansCoches ? '' : ' · Tout compris');
+```
+
+Le titre HTML de l’aperçu reste également identique pour les deux versions, ligne 276.
+
+## 2. Les cinq copies « tout compris »
+
+### 2.1. Déclaration et sens du chiffre
+
+**CONFIRMÉ — Conforme.**
+
+| Copie | Xtype | Référence |
+|---|---|---|
+| Ticket Z | `ticketzmanagertoutcompris` | `ticketzrecap.js:305-309` |
+| Balance | `balancesalecahstoutcompris` | `BalanceSaleCash.js:1130-1134` |
+| Tableau pharmacien | `tableauPhamaToutCompris` | `TableauPhama.js:684-688` |
+| TVA | `tvastattoutcompris` | `TvaStat.js:349-353` |
+| Rapport activité | `recaptoutcompris` | `Recap.js:583-586` |
+
+Les cinq copies héritent des vues d’origine et déclarent explicitement `sansCoches: false`.
+
+Le changement de sens est correctement propagé aux traitements communs.
+
+### 2.2. Titres des principaux écrans et éditions
+
+**CONFIRMÉ — Conforme pour les titres principaux de la balance, du tableau, de la TVA et du Z.**
+
+La mention « tout compris » est explicitement présente dans les déclarations des copies et dans les principales éditions Java.
+
+Les PDF et Excel principaux du tableau, le PDF TVA, le PDF du rapport et le nouveau PDF de balance distinguent les deux versions.
+
+### 2.3. Les éditions annexes de la balance ne distinguent pas les versions
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Plusieurs éditions utilisent le bon chiffre, mais leur titre reste identique dans les deux modes.
+
+| Édition | Fichier et lignes | Constat |
+|---|---|---|
+| Ancien PDF balance | `Balance.java:126,150-151` | Paramètre transmis, titre historique fixe |
+| Panier PDF | `BalanceVenteRessource.java:475-476` | `SUIVI DU PANIER MOYEN` |
+| Panier Excel | `BalanceVenteRessource.java:541` | Même titre fixe |
+| Analyse comparative PDF | `BalanceVenteRessource.java:647-648,667-672` | Période sans indication du mode |
+| Modes de paiement Excel | `BalanceVenteRessource.java:724` | `ÉVOLUTION PAR MODE DE PAIEMENT` |
+| Analyse comparative Excel | `BalanceVenteRessource.java:778-780` | Titre sans indication du mode |
+
+Conséquence concrète : deux documents portant sur la même période peuvent présenter des montants différents avec un intitulé identique.
+
+Je recommande d’ajouter conditionnellement ` (TOUT COMPRIS)` dans chacune de ces éditions.
+
+### 2.4. Fenêtre Évolution du CA
+
+**CONFIRMÉ — Gravité faible.**
+
+`EvolutionCa.js:13,96` et `TableauPhama.js:173`.
+
+Le calcul reçoit correctement `false` depuis la copie du tableau de bord.
+
+Le titre reste toutefois :
+
+```javascript
+title: 'Évolution du CA'
+```
+
+Il manque la distinction dans la fenêtre elle-même.
+
+### 2.5. Titre du rapport activité
+
+**SUSPECTÉ — Gravité faible.**
+
+`Recap.js:583-586`.
+
+La classe dérivée surcharge uniquement son xtype et `sansCoches`.
+
+Le nom du menu SQL et le PDF sont correctement différenciés. La vue ne définit cependant aucun titre spécifique à la copie.
+
+Il faut vérifier visuellement que le conteneur de navigation affiche effectivement « Rapport activité tout compris ». La seule déclaration de la vue ne permet pas de le garantir.
+
+## 3. Contrôleurs et écran introuvable
+
+### 3.1. Tableau, TVA et rapport
+
+**CONFIRMÉ — Conforme.**
+
+- `TableauBoardCtr.js:148-150`
+- `TvaCtr.js:120-122`
+- `RecapCtr.js:212-214`
+
+Les trois contrôleurs utilisent la logique suivante :
+
+```javascript
+return !(ecran && ecran.sansCoches === false);
+```
+
+| Situation | Résultat |
+|---|---|
+| Écran d’origine | `true` |
+| Copie tout compris | `false` |
+| Écran introuvable | `true` |
+| Propriété absente | `true` |
+| Propriété nulle | `true` |
+
+Le comportement demandé est respecté.
+
+### 3.2. Contrôleur de balance
+
+**CONFIRMÉ — Gravité faible.**
+
+`BalanceVenteCtr.js:116-124`.
+
+La nouvelle édition PDF utilise directement :
+
+```javascript
+sansCoches: me.getBalancesalecahs().sansCoches !== false
+```
+
+Le code vérifie les deux champs de dates avant cette expression, mais ne vérifie pas directement le retour de `getBalancesalecahs()`.
+
+Si la référence à l’écran est absente alors que les champs sont encore accessibles, une exception JavaScript est possible.
+
+Les autres chemins sont mieux protégés, notamment aux lignes 104-109 et 239-242.
+
+**FAUX POSITIF — Gravité nulle concernant une fuite en tout compris.** Ce défaut éventuel provoquerait une interruption du traitement. Il ne sélectionnerait pas silencieusement le chiffre tout compris.
+
+Pour harmoniser les contrôleurs, je recommande une méthode commune de lecture du mode avec repli sur `true`.
+
+## 4. Migration V8.9.0 et anciennes déclarations
+
+### 4.1. Contenu de la migration
+
+**CONFIRMÉ — Conforme sur une base n’ayant pas reçu l’ancienne V8.9.0.**
+
+`src/main/resources/db/migration/V8.9.0__menus_tout_compris.sql:7-19`
+
+| Propriété demandée | Implémentation | Verdict |
+|---|---|---|
+| Nouveau libellé | `CONCAT(o.str_VALUE, ' tout compris')` | Conforme |
+| Description | `CONCAT(o.str_DESCRIPTION, ' tout compris')` | Conforme |
+| Droit | `o.P_KEY` | Conforme |
+| Statut | `o.str_Status` | Conforme |
+| Module | `o.lg_MENU_ID` | Conforme |
+| Rang | `o.int_PRIORITY` | Conforme |
+| Icône | `o.icon_CLASS` | Conforme |
+| Prévention des doublons | `NOT EXISTS` | Conforme |
+
+La reprise de `o.str_Status` corrige notamment le précédent `'enable'` imposé à toutes les copies.
+
+Les menus d’origine ne sont pas modifiés.
+
+### 4.2. Rejouabilité
+
+**CONFIRMÉ — Conforme pour une réexécution du nouveau SQL.**
+
+`V8.9.0__menus_tout_compris.sql:18-19`.
+
+Une seconde exécution ne recrée pas les cinq copies déjà présentes.
+
+Deux limites subsistent.
+
+- Les propriétés d’une copie déjà créée ne sont pas resynchronisées si le droit ou le statut de l’origine change ultérieurement.
+- En présence de plusieurs menus d’origine ayant le même composant, seul celui dont l’identifiant est minimal est retenu.
+
+**SUSPECTÉ — Gravité faible à moyenne.** Ces limites deviennent importantes uniquement si les bases concernées présentent ces configurations.
+
+### 4.3. Base ayant déjà reçu l’ancienne V8.9.0
+
+**SUSPECTÉ — Gravité élevée pour le déploiement.**
+
+L’ancien fichier :
+
+```text
+V8.9.0__menus_sans_produits_coches.sql
+```
+
+est supprimé et remplacé par :
+
+```text
+V8.9.0__menus_tout_compris.sql
+```
+
+Le numéro reste identique.
+
+Sur une base où l’ancienne migration aurait déjà été enregistrée par Flyway, le contenu et la description peuvent provoquer une erreur de validation.
+
+De plus, le nouveau SQL, lignes 7-19, ne supprime ni ne convertit les anciennes lignes `*sanscoches`.
+
+Même une exécution manuelle du nouveau SQL pourrait donc laisser les anciens menus en base, alors que leurs composants JavaScript ont disparu.
+
+**Condition de validation du déploiement :** vérifier qu’aucune base cible n’a reçu l’ancienne V8.9.0, ou prévoir explicitement le traitement de ces bases.
+
+Je ne recommande pas de prendre V8.9.1, conformément à la consigne.
+
+### 4.4. Recherche des anciens xtypes
+
+**CONFIRMÉ — Conforme.**
+
+La recherche dans `src` ne retrouve aucun des cinq anciens xtypes :
+
+- `ticketzmanagersanscoches`
+- `balancesalecahssanscoches`
+- `tableauPhamaSansCoches`
+- `tvastatsanscoches`
+- `recapsanscoches`
+
+Les nouveaux composants sont correctement enregistrés dans :
+
+- `correctifs-affichage.js:1004-1008`
+- `correctifs-affichage.js:1176-1177`
+- `metro-icones.js:48,58,209,221,241`
+
+La seule migration `V8.9.*` trouvée dans les fichiers suivis est la nouvelle V8.9.0.
+
+**FAUX POSITIF — Gravité nulle.** Les occurrences restantes de `sansCoches` comme propriété métier JavaScript ou Java sont indispensables. Elles ne constituent pas des restes des anciens xtypes.
+
+## 5. Contre-vérification des tests
+
+### 5.1. `test-menus-tout-compris-rapprochement-1812.js`
+
+**CONFIRMÉ — Les cinq paires utilisent les bons écrans et le bon sens.**
+
+| Paire | Sélection | Contrôles principaux |
+|---|---:|---:|
+| Balance | 170 | 180-201 |
+| Tableau de bord | 206 | 214-242 |
+| TVA | 247 | 253-273 |
+| Rapport activité | 278 | 284-298 |
+| Ticket Z | 321 | 326-332 |
+
+Le rapprochement avec les données SQL constitue un véritable contrôle indépendant pour les principaux montants. Le test exige notamment des produits cochés, des ventes mixtes et de la TVA sur les lignes cochées.
+
+Plusieurs faiblesses restent présentes.
+
+#### A. PDF indisponibles acceptés avec un code de sortie réussi
+
+**CONFIRMÉ — Gravité élevée pour la fiabilité des tests.**
+
+Lignes **141-150,165-166,377-380**.
+
+Lorsque le PDF témoin retourne 404, le test accepte également les PDF de servlet en 404.
+
+Il remplace alors le contrôle demandé par :
+
+```javascript
+/sansCoches=(true|false)/.test(d.url)
+```
+
+Cette expression accepte les deux sens, indépendamment du mode attendu.
+
+Les contrôles non vérifiés sont affichés dans les journaux, mais ils ne provoquent pas nécessairement un échec du processus.
+
+Conséquences possibles :
+
+- mauvais sens du PDF accepté ;
+- contenu du PDF absent ;
+- mauvais titre non détecté ;
+- montants du PDF non vérifiés ;
+- résultat global au vert.
+
+Il faut au minimum vérifier la valeur attendue du paramètre même en cas de 404 et distinguer un résultat incomplet d’une réussite intégrale.
+
+#### B. Contrôle imprécis de `sansCoches` pour le Z
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Ligne **326**.
+
+```javascript
+(x.url + x.body).includes('sansCoches')
+&& (x.url + x.body).includes(String(mode === 'sans'))
+```
+
+Le test cherche séparément le nom de la propriété et une valeur booléenne.
+
+Une requête contenant `sansCoches: false` et une autre propriété à `true` pourrait satisfaire le contrôle du mode « sans ».
+
+Le rapprochement financier ligne 332 réduit fortement ce risque pour les données choisies. L’assertion de transport reste insuffisante.
+
+Il faut décoder le JSON ou les paramètres de requête, puis vérifier directement la propriété.
+
+#### C. Titres historiques insuffisamment contrôlés
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Lignes **189,220,225,261,266,294**.
+
+Les assertions des écrans d’origine vérifient principalement l’absence des expressions « tout compris » et « sans produits cochés ».
+
+Un titre incorrect, raccourci ou remplacé peut satisfaire cette condition.
+
+Le test doit comparer le titre historique attendu, notamment pour les grilles. Pour les PDF, il doit contrôler la ligne d’en-tête concernée.
+
+#### D. Couverture incomplète
+
+**CONFIRMÉ — Gravité moyenne.**
+
+Le test des paires ne couvre pas intégralement :
+
+- l’Excel du tableau de bord ;
+- les éditions de l’analyse comparative ;
+- les éditions du panier moyen ;
+- l’Excel des modes de paiement ;
+- l’ancien PDF de balance ;
+- l’évolution du CA dans les deux versions ;
+- la mention ajoutée à l’aperçu imprimable du Z.
+
+Les anomalies de titres relevées au point 2 peuvent donc passer malgré la réussite de ce test.
+
+#### E. Absence de contrôle fixe sur les 180 455 168
+
+**CONFIRMÉ — Gravité moyenne pour la non-régression demandée.**
+
+Lignes **46-64,155-162,192-194**.
+
+Le mois est choisi dynamiquement selon les données disponibles. Le résultat attendu est recalculé depuis la base.
+
+C’est pertinent pour un rapprochement général, mais cela ne garantit pas le contrôle de novembre sur `capitale` avec la valeur historique précise de **180 455 168**.
+
+Il faut conserver le rapprochement dynamique et ajouter un contrôle dédié à cette référence lorsque le jeu de données de référence est disponible.
+
+### 5.2. `test-hors-ca-rapprochement-1812.js`
+
+**CONFIRMÉ — Bons écrans, bon sens.**
+
+- Balance d’origine aux lignes 75-85.
+- Tableau d’origine aux lignes 88-100.
+- Rapprochement journalier et global aux lignes 101-115.
+
+Le test compare les résultats à des données indépendantes issues de la base.
+
+**SUSPECTÉ — Gravité moyenne.**
+
+Lignes **83-85,111-114**.
+
+Le test utilise `montantTTC` pour la balance et « C.A Net » pour le tableau.
+
+Une période avec des remises significatives mérite un contrôle distinct du brut et du net. L’égalité des deux indicateurs ne constitue pas une règle générale.
+
+Par ailleurs, le nombre de clients est rapproché du nombre de ventes de la balance. Une erreur commune aux deux écrans pourrait être acceptée par cette assertion.
+
+Enfin, le test valide les nouveaux calculs corrigés du tableau de bord. Il ne démontre pas leur identité avec ceux du 17 décembre.
+
+### 5.3. `test-ticketz-balance-especes-0512.js`
+
+**CONFIRMÉ — Bons écrans, bon sens.**
+
+Lignes **139-150**.
+
+Les quatre ouvertures ciblent désormais les menus d’origine.
+
+Le test présente de bons garde-fous :
+
+- ligne 163, CA du Z comparé à la base ;
+- ligne 167, présence obligatoire de produits hors CA ;
+- ligne 168, rapprochement Z et balance ;
+- lignes 175-183, contrôles des espèces et de la monnaie.
+
+**FAUX POSITIF — Gravité nulle.** Le retour aux noms d’origine est correct après inversion.
+
+**Réserve distincte — Gravité faible.** La ligne 170 exige l’absence de la rubrique « VENTES HORS CHIFFRE D'AFFAIRES ». Cette décision reste en attente selon les consignes. Je ne la classe pas comme une anomalie de l’inversion.
+
+### 5.4. `test-ticketz.js`
+
+**CONFIRMÉ — Bon écran et bon défaut serveur.**
+
+Lignes **74,86,97-101**.
+
+Le menu ouvert est bien « Ticket Z ».
+
+La suppression de `sansCoches: false` dans l’appel de référence est correcte, puisque `Params.java:378-379` rétablit le comportement sans produits cochés lorsque le paramètre est absent.
+
+**CONFIRMÉ — Risque de réussite à tort, gravité moyenne.**
+
+Le test compare principalement les cartes affichées à la réponse de l’API.
+
+Si l’écran et l’API de référence produisent ensemble le même résultat erroné, cette comparaison peut réussir.
+
+La présence de produits cochés sur les dates choisies n’est pas garantie par cette comparaison. Le test des paires et celui du 05/12 apportent les contrôles indépendants nécessaires.
+
+### 5.5. `test-evolution-ca-0312.js`
+
+**CONFIRMÉ — Bon écran et bon sens.**
+
+Lignes **41,94-99,119-121**.
+
+Le tableau de bord d’origine est ouvert et l’appel de balance servant de référence n’impose plus `sansCoches=false`.
+
+C’est cohérent avec les valeurs par défaut de `BalanceVenteRessource.java:60` et `TableauBoardRessource.java:70`.
+
+**CONFIRMÉ — Couverture insuffisante, gravité moyenne.**
+
+Le test ne vérifie pas la copie `tableauPhamaToutCompris`.
+
+Il peut donc réussir si l’évolution du CA fonctionne sur l’origine et échoue uniquement sur la copie.
+
+L’absence de ventes hors CA sur les jours effectivement contrôlés peut également rendre une inversion indétectable.
+
+## 6. Régressions par rapport à avant le 18/12
+
+C’est le point le plus important de la contre-vérification.
+
+**Le retour de `sansCoches=true` sur les menus d’origine ne garantit pas, à lui seul, le retour intégral aux chiffres historiques.** Certains calculs ont été modifiés entre `c2c29b2a4` et `1ab839a04`, puis conservés dans `24c68d522`.
+
+### 6.1. Tableau de bord — Nombre de clients
+
+**CONFIRMÉ — Gravité moyenne.**
+
+`BalanceServiceImpl.java:138-145`.
+
+L’ancienne requête excluait les lignes dont `bool_ACCOUNT` était faux avant le regroupement des ventes.
+
+La nouvelle requête conserve toutes les ventes et sélectionne les lignes comptées dans les sommes conditionnelles.
+
+Une vente entièrement constituée de produits hors CA entre désormais dans le nombre de clients du tableau de bord.
+
+| Cas | Avant le 18/12 | Version actuelle, origine |
+|---|---:|---:|
+| Vente entièrement hors CA | 0 client | 1 client |
+| CA correspondant | 0 | 0 |
+
+Cette évolution peut être une correction métier souhaitable. Elle constitue néanmoins une différence historique certaine.
+
+Le test `test-hors-ca-rapprochement-1812.js:113-114` exige précisément ce nouveau comportement.
+
+### 6.2. Tableau de bord — CA net et TTC
+
+**CONFIRMÉ — Gravité élevée pour l’exigence d’identité historique.**
+
+`BalanceServiceImpl.java:1575-1581,1595-1600`.
+
+L’ancien calcul retranchait la part hors CA issue des règlements.
+
+Le nouveau calcul retire du net le montant hors CA des lignes, remise déduite, y compris pour les ventes carnet.
+
+```java
+o.setMontantTTC((montantTTC - montantUg) - flaged);
+o.setMontantNet((montantNet - montantUg) - flaged - montantHorsCaNet);
+```
+
+Cela peut modifier les résultats des ventes mixtes, des ventes carnet et des ventes comportant des remises.
+
+Le changement corrige notamment des incohérences de rapprochement avec la balance. Il interdit toutefois d’affirmer que tous les chiffres du tableau d’origine sont strictement ceux d’avant le 18/12.
+
+### 6.3. Balance — TVA, HT et marge
+
+**CONFIRMÉ — Gravité moyenne à élevée.**
+
+`BalanceServiceImpl.java:1955-1964,2041-2043`.
+
+Avant le 18/12, la TVA des produits cochés restait incluse dans la TVA agrégée.
+
+La nouvelle version la retire lorsque `sansCoches=true`.
+
+```java
+montantTva += balanceVenteItem.getMontantTva().longValue()
+        - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
+```
+
+Le TTC historique peut rester identique alors que la TVA, le HT et la marge changent.
+
+Le test des paires, lignes **198-199**, impose explicitement cette correction et exige que les produits cochés portent de la TVA.
+
+Là encore, la cohérence comptable est améliorée, mais l’identité historique de tous les indicateurs n’est pas conservée.
+
+### 6.4. Remises portant sur les produits hors CA
+
+**SUSPECTÉ — Gravité élevée si ces remises existent réellement.**
+
+`BalanceServiceImpl.java:87,103,1949-1964,2041-2043`.
+
+Le TTC en mode sans produits cochés est calculé sur les lignes comptées. En revanche, `montantRemiseDetail` additionne les remises de toutes les lignes.
+
+Le calcul final retranche ensuite cette totalité :
+
+```java
+montantNet += (montantTTC - montantRemise);
+```
+
+Exemple théorique :
+
+| Donnée | Montant |
+|---|---:|
+| Produit compté | 10 000 |
+| Produit hors CA | 2 000 |
+| Remise exclusivement sur le produit hors CA | 500 |
+| Net attendu sans produit coché | 10 000 |
+| Net possible avec le calcul actuel | 9 500 |
+
+Le test des paires, lignes **61-64**, calcule correctement les remises par catégorie de lignes. Il pourrait détecter cet écart si son jeu de données contient effectivement une remise sur un produit coché.
+
+Je n’ai pas établi que ce cas existe sur `capitale`. Le mécanisme semble en partie préexistant. Je ne l’attribue donc pas directement au diff d’inversion.
+
+### 6.5. Présentation du Ticket Z
+
+**CONFIRMÉ — Gravité faible.**
+
+`ticketzrecap.js:268-270`.
+
+L’ajout de « Sans produits cochés » dans l’aperçu d’origine est une différence visible et directement vérifiable.
+
+Concernant la ligne « VENTES HORS CHIFFRE D'AFFAIRES », les suppressions sont également visibles dans `GenerateTicketServiceImpl.java:4493-4495,5085-5087` par comparaison avec `c2c29b2a4`.
+
+Je la laisse expressément hors verdict, conformément à la décision en attente.
+
+### 6.6. Balance de novembre sur capitale
+
+**SUSPECTÉ — Vérification indispensable, gravité élevée.**
+
+Le calcul du TTC de la balance d’origine sélectionne bien les lignes comptées dans `BalanceServiceImpl.java:1949-1952`, dans les conditions usuelles du menu.
+
+Le sens du paramètre est correct.
+
+Je ne peux toutefois pas certifier par simple lecture que la valeur effectivement affichée sur la base `capitale` est toujours **180 455 168**.
+
+Cette confirmation exige l’exécution du rapprochement sur le jeu de données de novembre et la lecture du résultat du menu d’origine.
+
+## Synthèse des anomalies
+
+| Priorité | Constat | Qualification | Gravité |
+|---|---|---|---|
+| 1 | Ancienne V8.9.0 potentiellement déjà appliquée | Suspecté | Élevée |
+| 2 | Calcul historique du CA du tableau modifié | Confirmé | Élevée |
+| 3 | PDF de servlet non vérifiés pouvant laisser les tests au vert | Confirmé | Élevée |
+| 4 | Absence de preuve du maintien des 180 455 168 | Suspecté | Élevée |
+| 5 | Remises des produits hors CA potentiellement déduites du net compté | Suspecté | Élevée |
+| 6 | TVA, HT et marge historiques modifiés | Confirmé | Moyenne à élevée |
+| 7 | Éditions annexes sans mention tout compris | Confirmé | Moyenne |
+| 8 | Nombre de clients du tableau modifié | Confirmé | Moyenne |
+| 9 | Contrôles incomplets des titres et des paramètres | Confirmé | Moyenne |
+| 10 | Aperçu du Z d’origine modifié | Confirmé | Faible |
+| 11 | Fenêtre Évolution du CA sans distinction | Confirmé | Faible |
+| 12 | Référence d’écran non protégée dans le PDF balance | Confirmé | Faible |
+
+## Conclusion
+
+**Je valide l’inversion fonctionnelle des cinq paires de menus dans le diff `1ab839a04..24c68d522`.**
+
+Les menus d’origine demandent bien le chiffre sans produits cochés. Les copies demandent bien le chiffre tout compris. Les droits, statuts, modules et rangs sont correctement repris par la nouvelle migration. Les anciens xtypes ont disparu et V8.9.1 reste disponible.
+
+**Je ne valide pas encore l’affirmation que les utilisateurs retrouvent intégralement les résultats et présentations d’avant le 18/12.**
+
+Avant validation définitive, je recommande de :
+
+1. Vérifier l’historique de migration des bases cibles.
+2. Confirmer les **180 455 168** de novembre sur `capitale`.
+3. Distinguer explicitement les corrections comptables conservées des comportements historiques à restaurer.
+4. Compléter les titres des éditions annexes et rétablir l’aperçu historique du Z.
+5. Empêcher les tests PDF incomplets de produire une réussite intégrale.
+6. Ajouter les contrôles des deux versions pour Excel, l’analyse, le panier et l’évolution du CA.
+
+La rubrique « VENTES HORS CHIFFRE D'AFFAIRES » du Ticket Z reste hors de cette conclusion.
