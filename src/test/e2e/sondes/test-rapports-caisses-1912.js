@@ -42,12 +42,15 @@ const privilegeEssai = require('../support/privilege-essai');
 const res = [];
 /* cle partagee : jamais dans une ligne de commande ni dans la sortie (Codex 6.2) ; tout detail affiche est masque */
 let cleTiree = '';
-const masquer = (t) => (cleTiree ? String(t).split(cleTiree).join('<cle>') : String(t));
+/* toutes les cles vues (tiree par le test, anciennes du serveur et de la caisse) sont masquees (Codex 6.2, 3e relecture) */
+const clesConnues = [];
+const retenirCle = (v) => { const j = String(v || '').split('|').pop(); if (j && j !== '<absent>' && clesConnues.indexOf(j) < 0) { clesConnues.push(j); } };
+const masquer = (t) => { let x = String(t); for (const k of clesConnues.concat(cleTiree ? [cleTiree] : [])) { if (k.length >= 8) { x = x.split(k).join('<cle>'); } } return x; };
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + masquer(d).slice(0, 600) + ']' : '')); }
 /* requete passee par l'entree standard : un echec de mariadb ne cite jamais la requete (donc jamais la cle) */
-const sql = (base) => (s) => { try { return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', base, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim(); } catch (e) { throw new Error(masquer('mariadb : ' + (e.stderr || e.message))); } };
+const sql = (base) => (s) => { try { return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', base, '-sN'], { input: s, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).replace(/\r/g, '').trim(); } catch (e) { throw new Error(masquer('mariadb : ' + (e.stderr || e.message))); } };
 const q = sql(ENV_E2E.BASE);
-const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-e', s], { encoding: 'utf8' });
+const exec = (s) => q(s);
 const CAISSE_DB = process.env.CAISSE_DB || 'laborex_v1_db';
 const qc = sql(CAISSE_DB);
 const CAISSE_URL = process.env.CAISSE_URL || 'http://localhost:13090/prestige';
@@ -122,7 +125,7 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
   verrouiller('test-rapports-caisses-1912');
   /* liste des caisses (t_rapport_caisse) et cle partagee */
   const liste = (f) => f("SELECT IFNULL(GROUP_CONCAT(CONCAT(ordre, ',', adresse, ',', port, ',', libelle) ORDER BY ordre SEPARATOR ';'), '') FROM t_rapport_caisse");
-  const params = (f) => liste(f) + '|' + f("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON'),'<absent>')");
+  const params = (f) => { const v = liste(f) + '|' + f("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON'),'<absent>')"); retenirCle(v); return v; };
   const empreinte = (f) => f("SELECT CONCAT((SELECT COUNT(*) FROM t_application_event), '|', (SELECT COUNT(*) FROM t_role_privelege), '|', (SELECT COUNT(*) FROM t_parameters))");
   try {
     droit.remettre();
@@ -340,7 +343,9 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
       ordres.push('COMMIT;');
       f(ordres.join('\n'));
     };
-    try { if (avant) { remettre(q, avant.serveur, true); remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres : ' + masquer(e.message)); }
+    /* deux remises independantes : l'echec de l'une n'empeche jamais l'autre (Codex 6.4, 3e relecture) */
+    try { if (avant) { remettre(q, avant.serveur, true); } } catch (e) { net.push('parametres du serveur : ' + masquer(e.message)); }
+    try { if (avant) { remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres de la caisse : ' + masquer(e.message)); }
     try { if (fichierAvant) { fs.writeFileSync(FICHIER, fichierAvant); } else if (avant) { fs.rmSync(FICHIER, { force: true }); } } catch (e) { net.push('fichier : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
     try { if (avant) { exec("DELETE FROM t_application_event WHERE created_at >= '" + avant.debut + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"

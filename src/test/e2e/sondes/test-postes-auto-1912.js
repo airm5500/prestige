@@ -90,6 +90,7 @@ let AVANT = null;
     const per0 = p.waitForResponse((r) => /\/support\/serveur\/rapport-jour\?/.test(r.url()), { timeout: 120000 });
     await p.locator('.supportserveur .x-btn').filter({ hasText: 'Afficher' }).first().click();
     const P0 = await (await per0).json();
+    ok('A. etat initial lu (reponse complete)', !!P0 && Array.isArray(P0.postes) && Array.isArray(P0.jours), JSON.stringify(P0).slice(0, 200));
     await p.waitForTimeout(800);
     fs.appendFileSync(F_JOUR, LIGNES_JOUR.join('\n') + '\n');
     fs.appendFileSync(F_HIER, LIGNES_HIER.join('\n') + '\n');
@@ -193,16 +194,24 @@ let AVANT = null;
         const reste = lignes.slice();
         const garde = t.split('\n').filter((l) => { const i = reste.indexOf(l); if (i >= 0) { reste.splice(i, 1); return false; } return true; });
         const texte = garde.join('\n');
-        const tmp = f + '.zze2e';
-        fs.writeFileSync(tmp, texte);
-        if (lire(f) !== t) { fs.unlinkSync(tmp); continue; }
-        if (absent && texte.trim() === '') { fs.unlinkSync(tmp); fs.unlinkSync(f); return; }
-        fs.renameSync(tmp, f);
-        return;
+        /* fichier voisin propre au test, cree en exclusif (jamais un fichier existant ecrase), toujours retire */
+        const tmp = f + '.zze2e-' + process.pid + '-' + essai;
+        try {
+          fs.writeFileSync(tmp, texte, { flag: 'wx' });
+          /* derniere verification au plus pres du remplacement : taille et contenu inchanges */
+          if (fs.statSync(f).size !== Buffer.byteLength(t) || lire(f) !== t) { continue; }
+          if (absent && texte.trim() === '') { fs.unlinkSync(f); return; }
+          fs.renameSync(tmp, f);
+          return;
+        } finally {
+          fs.rmSync(tmp, { force: true });
+        }
       }
       throw new Error('journal ' + path.basename(f) + ' modifie sans arret pendant le nettoyage');
     };
-    try { if (AVANT) { retirer(F_JOUR, LIGNES_JOUR, AVANT.jour === null); retirer(F_HIER, LIGNES_HIER, AVANT.hier === null); } } catch (e) { net.push('journaux : ' + e.message); }
+    /* chaque journal a son propre essai : l'echec de l'un n'empeche jamais l'autre */
+    try { if (AVANT) { retirer(F_JOUR, LIGNES_JOUR, AVANT.jour === null); } } catch (e) { net.push('journal du jour : ' + e.message); }
+    try { if (AVANT) { retirer(F_HIER, LIGNES_HIER, AVANT.hier === null); } } catch (e) { net.push('journal de la veille : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
     ok('C. nettoyage sans erreur', net.length === 0, net.join(' | '));
     if (AVANT) {

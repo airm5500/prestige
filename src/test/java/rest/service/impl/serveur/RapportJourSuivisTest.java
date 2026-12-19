@@ -68,7 +68,8 @@ class RapportJourSuivisTest {
             somme += o.getLong("gels");
         }
         assertEquals(5, somme);
-        assertEquals(3, m.get("auto-aaaaaaaa").getLong("gels"));
+        assertEquals(3, m.get("auto-aaaaaaaa (auto)").getLong("gels"));
+        assertEquals(2, m.get("AUTO-AAAAAAAA").getLong("gels"), "le poste saisi garde son nom");
     }
 
     /** B.5 : IPv4 dans IPv6 sous ses formes ; boucle locale et octet invalide refuses. */
@@ -102,5 +103,65 @@ class RapportJourSuivisTest {
         assertEquals(1500, r.getJSONArray("postesRenouveles").length());
         assertEquals(1500, r.getJSONArray("postesRenouveles").getJSONObject(0).getJSONArray("nouveaux").length());
         assertTrue(ms < 3000, ms + " ms");
+    }
+
+    /** Troisieme relecture B.2/B.3 : le meme poste avec une casse differente garde un seul cumul par chargement. */
+    @Test
+    void casseDuPosteDansLesCles() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.sonde.add(new JSONObject(releve("CAISSE 1", "saisi", "192.168.1.20", "abcd1234", "ch0001", 1, 0))
+                .put("cumul", new JSONObject().put("gels", 2)).toString());
+        s.sonde.add(new JSONObject(releve("Caisse 1", "saisi", "192.168.1.20", "abcd1234", "ch0001", 2, 0))
+                .put("cumul", new JSONObject().put("gels", 3)).toString());
+        /* copie du premier releve ne differant que par la casse : comptee une fois */
+        s.sonde.add(new JSONObject(releve("caisse 1", "saisi", "192.168.1.20", "abcd1234", "ch0001", 1, 0))
+                .put("cumul", new JSONObject().put("gels", 2)).toString());
+        Map<String, JSONObject> m = lignes(s);
+        JSONObject c = m.get("CAISSE 1");
+        assertEquals(2, c.getLong("releves"), m.toString());
+        assertEquals(3, c.getLong("gels"), m.toString());
+    }
+
+    /**
+     * Troisieme relecture B.4 : un saisi AUTO- vu hier et aujourd'hui n'est jamais « sans releve », garde son nom et
+     * ses requetes.
+     */
+    @Test
+    void saisiAutoHistoriqueEtRequetes() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.sonde.add(releve("AUTO-AAAAAAAA", "saisi", "192.168.1.20", "o1aa", "c1aa", 1, 1));
+        s.postesConnus.add("AUTO-AAAAAAAA");
+        s.requetesLentes.add(new JSONObject().put("date", J + "T10:00:00").put("poste", "AUTO-AAAAAAAA")
+                .put("posteSource", "saisi").put("route", "/x").put("ms", 4000).toString());
+        s.machine = "SERVEUR";
+        JSONObject r = RapportJour.construire(J, s, LocalDateTime.of(2026, 12, 19, 0, 20));
+        assertEquals(0, r.getJSONArray("postesSansReleve").length(), r.getJSONArray("postesSansReleve").toString());
+        Map<String, JSONObject> m = lignes(s);
+        assertTrue(m.containsKey("AUTO-AAAAAAAA"), m.keySet().toString());
+        assertEquals(1, m.get("AUTO-AAAAAAAA").getLong("requetesLentes"));
+        assertEquals(1, m.get("AUTO-AAAAAAAA").getLong("gels"));
+    }
+
+    /** Troisieme relecture B.4 : une machine AUTO-SERVEUR reste une seule ligne Payara, sans « (saisi) ». */
+    @Test
+    void machineNommeeAuto() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.machine = "AUTO-SERVEUR";
+        s.sonde.add(releve("AUTO-SERVEUR", "machine", "192.168.1.20", "o1aa", "c1aa", 1, 2));
+        JSONArray p = RapportJour.construire(J, s, LocalDateTime.of(2026, 12, 19, 0, 20)).getJSONArray("postes");
+        assertEquals(1, p.length(), p.toString());
+        assertEquals("AUTO-SERVEUR", p.getJSONObject(0).getString("poste"));
+        assertTrue(p.getJSONObject(0).getBoolean("payara"));
+        assertEquals(2, p.getJSONObject(0).getLong("gels"));
+    }
+
+    /** Troisieme relecture B.5 : formes IPv6 comprimees au milieu. */
+    @Test
+    void adressesComprimees() {
+        assertEquals("192.168.1.20", RapportJour.adresseRegroupable("0:0::ffff:192.168.1.20"));
+        assertEquals("192.168.1.20", RapportJour.adresseRegroupable("0:0:0::ffff:c0a8:114"));
+        assertEquals("", RapportJour.adresseRegroupable("0:0::ffff:127.0.0.1"));
+        assertEquals("", RapportJour.adresseRegroupable("serveur.local"));
+        assertEquals("", RapportJour.adresseRegroupable("2001:db8::7"));
     }
 }
