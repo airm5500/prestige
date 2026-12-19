@@ -548,15 +548,51 @@ public class ClientServiceImpl implements ClientService {
         return OTCompteClient;
     }
 
+    /**
+     * Retourne la ligne t_compte_client_tiers_payant existante pour le couple (compte client, tiers payant), quel que
+     * soit son statut (une ligne désactivée reste en base). La contrainte unique un_compte_client_tp interdit d'en
+     * créer une seconde : il faut donc la réutiliser plutôt que d'en persister une nouvelle.
+     */
+    private TCompteClientTiersPayant findCompteClientTiersPayant(TCompteClient compteClient, TTiersPayant tiersPayant) {
+        if (compteClient == null || tiersPayant == null) {
+            return null;
+        }
+        try {
+            List<TCompteClientTiersPayant> list = getEmg().createQuery(
+                    "SELECT o FROM TCompteClientTiersPayant o WHERE o.lgCOMPTECLIENTID.lgCOMPTECLIENTID=?1 AND o.lgTIERSPAYANTID.lgTIERSPAYANTID=?2",
+                    TCompteClientTiersPayant.class).setParameter(1, compteClient.getLgCOMPTECLIENTID())
+                    .setParameter(2, tiersPayant.getLgTIERSPAYANTID()).setMaxResults(1).getResultList();
+            return list.isEmpty() ? null : list.get(0);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, null, e);
+            return null;
+        }
+    }
+
+    /**
+     * Persiste la ligne si elle est nouvelle, sinon la met à jour (réactivation d'une ligne existante).
+     */
+    private void saveCompteClientTiersPayant(TCompteClientTiersPayant o, boolean isNew) {
+        if (isNew) {
+            em.persist(o);
+        } else {
+            em.merge(o);
+        }
+    }
+
     private void createComptClientTierspayant(ClientDTO cdto, TCompteClient oTCompteClient, TTiersPayant p) {
-        TCompteClientTiersPayant oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+        TCompteClientTiersPayant oTCompteClientTiersPayant = findCompteClientTiersPayant(oTCompteClient, p);
+        boolean isNew = oTCompteClientTiersPayant == null;
+        if (isNew) {
+            oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+            oTCompteClientTiersPayant.setDtCREATED(new Date());
+        }
         oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
         oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(cdto.getStrNUMEROSECURITESOCIAL());
         oTCompteClientTiersPayant.setBISRO(Boolean.TRUE);
         oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
         oTCompteClientTiersPayant.setBIsAbsolute(cdto.isbIsAbsolute());
-        oTCompteClientTiersPayant.setDtCREATED(new Date());
-        oTCompteClientTiersPayant.setDtUPDATED(oTCompteClientTiersPayant.getDtCREATED());
+        oTCompteClientTiersPayant.setDtUPDATED(new Date());
         oTCompteClientTiersPayant.setLgCOMPTECLIENTID(oTCompteClient);
         oTCompteClientTiersPayant.setLgTIERSPAYANTID(p);
         oTCompteClientTiersPayant.setIntPOURCENTAGE(cdto.getIntPOURCENTAGE());
@@ -574,21 +610,26 @@ public class ClientServiceImpl implements ClientService {
             oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
             oTCompteClientTiersPayant.setDblPLAFOND(Double.valueOf(cdto.getDblQUOTACONSOMENSUELLE()));
         }
-        em.persist(oTCompteClientTiersPayant);
+        saveCompteClientTiersPayant(oTCompteClientTiersPayant, isNew);
     }
 
     private void createComptClientTierspayant(List<TiersPayantParams> tiersPayants, TCompteClient oTCompteClient) {
         tiersPayants.forEach(p -> {
-            TCompteClientTiersPayant oTCompteClientTiersPayant = new TCompteClientTiersPayant(
-                    UUID.randomUUID().toString());
+            TTiersPayant tiersPayant = findTiersPayantById(p.getLgTIERSPAYANTID());
+            TCompteClientTiersPayant oTCompteClientTiersPayant = findCompteClientTiersPayant(oTCompteClient,
+                    tiersPayant);
+            boolean isNew = oTCompteClientTiersPayant == null;
+            if (isNew) {
+                oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+                oTCompteClientTiersPayant.setDtCREATED(new Date());
+            }
             oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
             oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(p.getNumSecurity());
             oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
             oTCompteClientTiersPayant.setBIsAbsolute(p.isbIsAbsolute());
-            oTCompteClientTiersPayant.setDtCREATED(new Date());
-            oTCompteClientTiersPayant.setDtUPDATED(oTCompteClientTiersPayant.getDtCREATED());
+            oTCompteClientTiersPayant.setDtUPDATED(new Date());
             oTCompteClientTiersPayant.setLgCOMPTECLIENTID(oTCompteClient);
-            oTCompteClientTiersPayant.setLgTIERSPAYANTID(findTiersPayantById(p.getLgTIERSPAYANTID()));
+            oTCompteClientTiersPayant.setLgTIERSPAYANTID(tiersPayant);
             oTCompteClientTiersPayant.setIntPOURCENTAGE(p.getTaux());
             oTCompteClientTiersPayant.setIntPRIORITY(p.getOrder());
             oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
@@ -604,7 +645,7 @@ public class ClientServiceImpl implements ClientService {
                 oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
                 oTCompteClientTiersPayant.setDblPLAFOND(Double.valueOf(p.getDblQUOTACONSOMENSUELLE()));
             }
-            em.persist(oTCompteClientTiersPayant);
+            saveCompteClientTiersPayant(oTCompteClientTiersPayant, isNew);
 
         });
     }
@@ -669,15 +710,20 @@ public class ClientServiceImpl implements ClientService {
         tiersPayants.forEach(p -> {
             TCompteClientTiersPayant oTCompteClientTiersPayant = findTCompteClientTiersPayantById(p.getCompteTp());
             if (oTCompteClientTiersPayant == null) {
-                oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+                TTiersPayant tiersPayant = findTiersPayantById(p.getLgTIERSPAYANTID());
+                oTCompteClientTiersPayant = findCompteClientTiersPayant(oCompteClient, tiersPayant);
+                boolean isNew = oTCompteClientTiersPayant == null;
+                if (isNew) {
+                    oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+                    oTCompteClientTiersPayant.setDtCREATED(new Date());
+                }
                 oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
                 oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(p.getNumSecurity());
                 oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
                 oTCompteClientTiersPayant.setBIsAbsolute(p.isbIsAbsolute());
-                oTCompteClientTiersPayant.setDtCREATED(new Date());
-                oTCompteClientTiersPayant.setDtUPDATED(oTCompteClientTiersPayant.getDtCREATED());
+                oTCompteClientTiersPayant.setDtUPDATED(new Date());
                 oTCompteClientTiersPayant.setLgCOMPTECLIENTID(oCompteClient);
-                oTCompteClientTiersPayant.setLgTIERSPAYANTID(findTiersPayantById(p.getLgTIERSPAYANTID()));
+                oTCompteClientTiersPayant.setLgTIERSPAYANTID(tiersPayant);
                 oTCompteClientTiersPayant.setIntPOURCENTAGE(p.getTaux());
                 oTCompteClientTiersPayant.setIntPRIORITY(p.getOrder());
                 oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
@@ -691,7 +737,7 @@ public class ClientServiceImpl implements ClientService {
                     oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
                     oTCompteClientTiersPayant.setDblPLAFOND(Double.valueOf(p.getDblQUOTACONSOMENSUELLE()));
                 }
-                em.persist(oTCompteClientTiersPayant);
+                saveCompteClientTiersPayant(oTCompteClientTiersPayant, isNew);
             }
 
         });
@@ -987,10 +1033,12 @@ public class ClientServiceImpl implements ClientService {
                 String oldNum = tc.getStrNUMEROSECURITESOCIAL();
                 TCompteClientTiersPayant oltp = findByClientTiersPayantId(client.getLgCLIENTID(),
                         Constant.STATUT_ENABLE, Constant.TIERS_PAYANT_PRINCIPAL);
-                TTiersPayant oldltp = oltp.getLgTIERSPAYANTID();
+                TTiersPayant oldltp = oltp != null ? oltp.getLgTIERSPAYANTID() : null;
                 tc = updateClient(client, tc);
                 TCompteClient oTCompteClient = updateCompteClient(client, tc);
-                if (!oldltp.equals(p)) {
+                if (oltp == null) {
+                    createComptClientTierspayant(client, oTCompteClient, p);
+                } else if (!oldltp.equals(p)) {
                     createComptClientTierspayant(client, oTCompteClient, p);
                     desabledCompteClientTiersPayant(oltp);
                 } else {
