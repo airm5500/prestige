@@ -83,7 +83,8 @@ const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ti
        de mouvements sans vente, laisse par un autre test, renvoie un recapitulatif vide) */
     let DERNIER = '', api = null;
     for (const d of q("SELECT DISTINCT mvtdate FROM mvttransaction WHERE mvtdate < CURDATE() ORDER BY mvtdate DESC LIMIT 15").split(/\r?\n/)) {
-      const o = JSON.parse((await appel('caisse/fetch-tickez', { dtStart: d.trim(), dtEnd: d.trim(), hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL' }, cnx.cookie)).corps).data;
+      /* menus par paire du 18/12 : le menu « Ticket Z » donne le chiffre tout compris (sansCoches=false) */
+      const o = JSON.parse((await appel('caisse/fetch-tickez', { dtStart: d.trim(), dtEnd: d.trim(), hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL', sansCoches: false }, cnx.cookie)).corps).data;
       if (o && Array.isArray(o.datas) && o.datas.length > 0) { DERNIER = d.trim(); api = o; break; }
     }
     ok('Un jour récent a un Ticket Z', !!DERNIER, DERNIER);

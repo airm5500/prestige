@@ -178,11 +178,17 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       ok(`Balance (${mode}) : aucune ligne « hors chiffre d'affaires » à l'écran`, sansLigneHorsCa(texteEcran));
       const d = await pdf(xtype + ' #imprimer', 'balance-' + mode);
       ok(`Balance (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut + ' ' + d.type);
-      ok(`Balance (${mode}) : PDF = écran (montant TTC ${balance[mode].ca}), sans ligne hors CA`, d.nombres.includes(balance[mode].ca) && sansLigneHorsCa(d.texte), d.texte.split('\n').filter((l) => /TTC/.test(l)).slice(0, 4).join(' | '));
+      /* ligne TOTAL du tableau de la balance : ventes, brut TTC, remise, net TTC, chacun a sa colonne (contre-verification Codex A8) */
+      const lt = d.texte.split('\n').find((l) => /^\s*TOTAL\s+\d/.test(l)) || '';
+      const nt = nombres(lt);
+      ok(`Balance (${mode}) : PDF = écran, ligne TOTAL : ventes ${balance[mode].ventes}, brut TTC ${balance[mode].ca}, net TTC ${balance[mode].net} ; sans ligne hors CA`,
+        d.texte.trim().length > 0 && nt[0] === balance[mode].ventes && nt[1] === balance[mode].ca && nt[3] === balance[mode].net && sansLigneHorsCa(d.texte), lt.replace(/\s+/g, ' '));
       if (mode === 'sans') { ok('Balance (sans) : PDF titré « sans produits cochés »', /sans produits coch/i.test(d.texte), d.texte.split('\n').slice(0, 6).join(' | ')); }
     }
-    ok('Rapprochement balance « sans » = base comptée', balance.sans.ca === caCompte, `écran ${balance.sans.ca} / base ${caCompte}`);
-    ok('Rapprochement balance « tout compris » = « sans » + produits cochés (base)', balance.tout.ca === balance.sans.ca + horsBrut,
+    /* brut TTC compare au brut, net TTC au net (contre-verification Codex A9) */
+    ok('Rapprochement balance « sans » = base comptée (brut TTC et net TTC)', balance.sans.ca === brutCompte && balance.sans.net === caCompte,
+      `brut ${balance.sans.ca} / base ${brutCompte} ; net ${balance.sans.net} / base ${caCompte}`);
+    ok('Rapprochement balance « tout compris » = « sans » + produits cochés (base), brut et net', balance.tout.ca === balance.sans.ca + horsBrut && balance.tout.net === balance.sans.net + horsNet,
       `tout ${balance.tout.ca} / sans ${balance.sans.ca} + cochés ${horsBrut} = ${balance.sans.ca + horsBrut}`);
     /* TVA du resume (et donc HT et marge) : celle des lignes comptees en « sans », de toutes les lignes en « tout compris » */
     const [tvaComptee, tvaCochee] = q(`SELECT SUM(CASE WHEN d.bool_ACCOUNT THEN d.montantTva ELSE 0 END), SUM(CASE WHEN d.bool_ACCOUNT THEN 0 ELSE d.montantTva END) ${VENTES} AND ${PERIODE}`).split('\t').map(N);
@@ -211,7 +217,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       ok(`Tableau de bord (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
       const d = await pdf(xtype + ' #imprimer', 'tableau-' + mode);
       okPdf(d, `Tableau de bord (${mode}) : PDF en flux, demandé avec sansCoches=${mode === 'sans'}`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')), d.url.replace(/^.*\?/, '') + ' ' + d.statut);
-      const manquants = lignesEcran.filter((x) => N(x.ca) > 0 && !d.nombres.includes(N(x.ca))).map((x) => x.jour + ' ' + x.ca);
+      const manquants = d.texte.trim() ? lignesEcran.filter((x) => N(x.ca) > 0 && !d.nombres.includes(N(x.ca))).map((x) => x.jour + ' ' + x.ca) : ['PDF vide'];
       okPdf(d, `Tableau de bord (${mode}) : PDF = écran, « C.A Net » de chaque jour`, manquants.length === 0 && lignesEcran.length > 0, manquants.slice(0, 6).join(' | '));
       okPdf(d, `Tableau de bord (${mode}) : titre du PDF`, mode === 'sans' ? /SANS PRODUITS COCH/i.test(d.texte) : !/SANS PRODUITS COCH/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));
     }
@@ -251,7 +257,7 @@ const nombres = (t) => (t.match(/\d{1,3}(?:[ \u00a0\u202f.]\d{3})+|\d+/g) || [])
       ok(`TVA (${mode}) : écran = réponse, HT + TVA = TTC, jamais négatif`, ecran.length > 0 && JSON.stringify(ecran) === JSON.stringify(serveur) && ecran.every((x) => x.ht + x.tva === x.ttc && x.ttc >= 0), JSON.stringify(ecran));
       ok(`TVA (${mode}) : titre de la grille`, mode === 'sans' ? /sans produits coch/i.test(titre) : !/sans produits/i.test(titre), titre);
       const d = await pdf(xtype + ' #imprimer', 'tva-' + mode);
-      const manq = ecran.filter((x) => N(x.ttc) > 0 && !d.nombres.includes(N(x.ttc))).map((x) => x.taux + '% ' + x.ttc);
+      const manq = d.texte.trim() ? ecran.filter((x) => N(x.ttc) > 0 && !d.nombres.includes(N(x.ttc))).map((x) => x.taux + '% ' + x.ttc) : ['PDF vide'];
       okPdf(d, `TVA (${mode}) : PDF en flux, sansCoches=${mode === 'sans'}, « Total TTC » de chaque taux = écran`, d.statut === 200 && /pdf/.test(d.type) && d.url.includes('sansCoches=' + (mode === 'sans')) && manq.length === 0,
         d.url.replace(/^.*\?/, '') + ' ; manquants : ' + manq.join(' | '));
       okPdf(d, `TVA (${mode}) : titre du PDF`, mode === 'sans' ? /sans produits coch/i.test(d.texte) : /tout compris/i.test(d.texte), d.texte.split('\n').filter((l) => l.trim()).slice(0, 3).join(' | '));

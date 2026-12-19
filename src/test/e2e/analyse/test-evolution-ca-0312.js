@@ -91,12 +91,13 @@ const tauxAttendu = (s, s1) => (s1 === 0 ? null : (s - s1) / s1);
     const cellOk = fenetre.cellules.every((cl, k) => !fenetre.lignes[k].compte || cl[3].replace(/\s/g, '').replace('.', ',') === pct(fenetre.lignes[k].taux).replace(/\s/g, ''));
     ok('Détail : taux affiché par jour en %, une décimale, signe (ou « — »)', cellOk, JSON.stringify(fenetre.cellules.map((x) => x[3])));
 
-    /* Balance Vente/Caisse du jour (etat de CA) : meme CA net, memes clients */
+    /* Balance Vente/Caisse du jour (etat de CA) : meme CA net, memes clients ; menus par paire du 18/12 : le tableau de
+       bord d'origine et son evolution sont tout compris, la balance est donc lue tout compris (sansCoches=false) */
     const ecartsBalance = [];
     for (const l of fenetre.lignes) {
       for (const [jour, ca, cl] of [[l.date, l.ca, l.clients], [l.dateAvant, l.caAvant, l.clientsAvant]]) {
         if (ca === null) { continue; }
-        const m = ((await api(`../api/v1/balance/balancesalecash?dtStart=${jour}&dtEnd=${jour}`)).metaData) || {};
+        const m = ((await api(`../api/v1/balance/balancesalecash?dtStart=${jour}&dtEnd=${jour}&sansCoches=false`)).metaData) || {};
         if (Number(m.montantNet || 0) !== ca || (m.nbreVente !== undefined && Number(m.nbreVente) !== cl)) { ecartsBalance.push(jour + ' ' + ca + '/' + m.montantNet + ' ' + cl + '/' + m.nbreVente); }
       }
     }
