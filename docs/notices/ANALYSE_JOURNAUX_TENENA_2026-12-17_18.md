@@ -11,7 +11,7 @@ L'analyse a été faite en lecture seule. Les noms d'utilisateurs et les adresse
 
 | # | Constat | Gravité | Statut |
 |---|---|---|---|
-| 1 | Le port MariaDB 3306 du SERVEUR est joignable depuis internet : environ 75 000 essais de mot de passe, et une connexion externe acceptée le 23/12/2025 | **Critique (sécurité)** | À traiter sur place |
+| 1 | Le port MariaDB 3306 du SERVEUR était joignable depuis internet (DMZ du routeur) : environ 75 000 essais de mot de passe, et une connexion externe acceptée le 23/12/2025 | **Critique (sécurité)** | DMZ désactivée le 19/12 ; comptes et mot de passe root encore à contrôler |
 | 2 | Caisse11 : 16 blocages de 19,2 à 19,5 s, des connexions à la base mortes côté réseau | Haute (caissière bloquée) | Cause réseau probable |
 | 3 | Création d'inventaire du 17/12 à 08:18 : 5 min 38 s, et connexions bloquées 50 s | Haute | **Déjà corrigé** (fusion du 18/12, 0422f57cd), pas encore installé |
 | 4 | Compteur des tâches internes : 2 à 3,5 s à chaque interrogation, le 17/12 de 07 h à 10 h (11,4 millions de lignes lues) | Moyenne | Suspecté, vérification à faire sur place |
@@ -34,8 +34,11 @@ frappe au-delà d'1 s sur aucun poste.
   - environ 100 essais par jour du 1er au 8 ;
   - aucun du 9 au 14 ;
   - 3 le 15, 6 le 16, le dernier à 20:07 ;
-  - **aucun du 17 au 19/12.** La cause de cet arrêt est inconnue : changement de l'adresse publique, coupure
-    d'internet, ou port fermé. Il faut le vérifier sur le routeur.
+  - **aucun du 17 au 19/12.**
+- **Explication donnée le 19/12 :** la DMZ du routeur pointait vers le SERVEUR, ce qui l'exposait entièrement à
+  internet. Elle a été désactivée. C'est ce qui a arrêté les essais. Il reste à vérifier qu'aucune redirection du
+  port 3306 ne subsiste sur le routeur, et à faire les points 2 et 3 ci-dessous : la connexion acceptée le 23/12/2025
+  veut dire qu'un compte ouvert existait, et il existe peut-être encore.
 - **Connexion suspecte :** le 23/12/2025 à 18:49:35, une connexion venant d'internet (un fournisseur d'accès
   américain) apparaît avec l'utilisateur `mysql`. Elle ne figure pas en « unauthenticated ».
   - MariaDB n'écrit le nom d'utilisateur dans « Aborted connection » qu'une fois l'authentification réussie.
@@ -87,6 +90,28 @@ frappe au-delà d'1 s sur aucun poste.
   remplace. Sans ce contrôle, la vente serait tombée en erreur au lieu d'attendre.
 - **Seul caisse11 est touché.** Caisse1, caisse33 et caisse44 n'ont aucun blocage de ce genre. Sur caisse33, les
   RAR9000 tombent seulement au redémarrage de Payara (17/12, 14:02) et à l'arrêt de MariaDB (20:33) : c'est normal.
+- **Ce que faisait la caissière à chaque blocage** (relevés de la sonde et requêtes lentes) :
+
+  | Moment | Action | Durée |
+  |---|---|---|
+  | 17/12 12:27 | Ajout d'une assurance au client | 19,2 s |
+  | 17/12 14:20 à 14:21 | Calcul automatique du net à payer (vente au comptant), qui part juste après l'ajout d'un produit (`autoComputeNetVno`), 4 fois de suite | 19,4 à 19,5 s |
+  | 18/12 19:03, 19/12 09:57 | Recherche d'une vente | 19,3 s |
+  | 19/12 10:22 | Calcul automatique du net à payer, 3 fois | 19,2 à 19,5 s |
+  | 17/12, 18/12 et 19/12, en fond | Contrôle des messages internes | 19,2 s |
+
+  L'ajout du produit lui-même n'a jamais bloqué : au plus 1,9 s. C'est le premier appel à la base qui tombe sur une
+  connexion morte du pool qui attend, quelle que soit l'action.
+- **Comment régler, dans l'ordre :**
+  1. Mesurer : lancer le script `outils/diagnostic/reseau/surveiller-reseau.ps1` (voir son LISEZMOI) une journée
+     sur caisse11, avec le mode Echo sur le SERVEUR. Il dit si le réseau perd des paquets, ou s'il coupe en silence
+     les connexions inactives, et au bout de combien de minutes.
+  2. Si la liaison tombe (pertes de ping, carte qui change d'état) : passer au câble si c'est du Wi-Fi, changer le
+     câble ou la prise, interdire la mise en veille de la carte réseau.
+  3. Si seules les connexions inactives sont coupées : chercher le pare-feu ou l'antivirus qui les coupe, sur le
+     poste ou sur le serveur. En attendant, faire fermer par Payara les connexions inactives avant ce délai, avec
+     `idle-timeout-in-seconds` du pool plus court que la plus petite durée coupée. Ce réglage serait ajouté à
+     l'écran des réglages Payara, avec son test.
 - **À vérifier sur caisse11 :**
   - câble ou Wi-Fi ;
   - mise en veille de la carte réseau (Gestionnaire de périphériques → carte → Gestion de l'alimentation : décocher
@@ -198,8 +223,10 @@ fenêtre que le compteur des tâches, sur une base déjà chargée.
 
 ## Suites proposées
 
-1. **Sur place, en urgence :** fermer le port 3306 vers internet et contrôler les comptes MariaDB (point 1).
-2. **Caisse11 :** vérifier la carte réseau et sa mise en veille (point 2).
+1. **Sur place, en urgence :** la DMZ est désactivée ; il reste à contrôler les comptes MariaDB et à changer le
+   mot de passe root (point 1).
+2. **Caisse11 :** lancer la surveillance du réseau une journée (`outils/diagnostic/reseau`), puis régler selon le
+   résultat (point 2).
 3. **Caisse1, caisse33, caisse44 :** relancer « Appliquer les réglages » depuis l'écran des réglages Payara.
 4. **Prochaine livraison :** elle apportera la correction de la création d'inventaire (déjà fusionnée). La veille de
    l'horloge suivra après la fusion du lot en attente.
