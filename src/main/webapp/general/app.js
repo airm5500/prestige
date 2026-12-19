@@ -1745,6 +1745,79 @@ Ext.define('Prestige.override.GrilleLigneActive', {
         }, 500);
     })();
 
+    // Ecran de vente desorganise (photo du 19/12, seconde lecture) : bandeau du titre ecrase, boutons « POINT MOBILE
+    // MONEY », zone de scan et « Ventes en attente » qui debordent sous le bandeau et sortent a droite, et rien sous la
+    // ligne « Type / Nature / Vendeur » (pas meme les blocs client, produit et reglement, presents sans produit).
+    // C'est l'ecran obtenu quand sa mise en page a ete calculee alors qu'il n'avait pas sa taille (masque, fenetre
+    // reduite) et n'a pas ete refaite a son retour : rien n'est suspendu, le filet precedent ne le voit pas.
+    // Signe fiable : un bouton de l'en-tete qui descend sous le bandeau (sain : bandeau 47 px, boutons 24 px dedans).
+    // Releve chaque seconde, seulement sur l'ecran de vente (comptant/assurance et en depot) affiche et page visible ;
+    // vu deux fois de suite, l'ecran est remis en page (updateLayout) et l'incident remonte au support (WARN) ; s'il
+    // reste desorganise apres la remise en page : ERROR, et nouvelle tentative 30 s plus tard seulement.
+    (function () {
+        var vu = 0, attente = 0, reparee = false;
+        var mesurer = function (v) {
+            var hd = v.header;
+            if (!hd || !hd.rendered || !hd.el || !hd.items) {
+                return null;
+            }
+            var bas = hd.el.getBottom(), maxi = 0;
+            hd.items.each(function (i) {
+                if (i.rendered && i.el && i.isVisible()) {
+                    maxi = Math.max(maxi, i.el.getBottom());
+                }
+            });
+            return maxi > bas + 1 ? {bandeau: hd.el.getHeight(), deborde: maxi - bas} : null;
+        };
+        window.setInterval(function () {
+            if (!window.Ext || !Ext.ComponentQuery || document.hidden || (Ext.AbstractComponent && Ext.AbstractComponent.layoutSuspendCount)) {
+                return;
+            }
+            if (attente > 0) {
+                attente--;
+                return;
+            }
+            var v = null;
+            Ext.each(Ext.ComponentQuery.query('doventemanager, doventeendepot'), function (c) {
+                if (!v && c.rendered && !c.isDestroyed && c.isVisible(true)) {
+                    v = c;
+                }
+            });
+            var m = v ? mesurer(v) : null;
+            if (!m) {
+                vu = 0;
+                reparee = false;
+                return;
+            }
+            if (++vu < 2) {
+                return;
+            }
+            vu = 0;
+            var ecran = String(ecranCourant || v.xtype || '').substring(0, 255);
+            if (reparee) {
+                reparee = false;
+                attente = 30;
+                reportError({type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran, stack: null,
+                    messageCourt: 'Écran de vente toujours désorganisé après remise en page (bandeau ' + m.bandeau
+                            + ' px, boutons ' + m.deborde + ' px dessous)'});
+                return;
+            }
+            try {
+                v.updateLayout();
+            } catch (e) {
+                attente = 30;
+                reportError({type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran,
+                    messageCourt: ('Remise en page de l\'écran de vente en échec : ' + String((e && e.message) || e)).substring(0, 480),
+                    stack: e && e.stack ? String(e.stack).substring(0, 4000) : null});
+                return;
+            }
+            reparee = !!mesurer(v);
+            reportError({type: 'JS', niveau: 'WARN', module: 'FRONTEND', urlOuEcran: ecran, stack: null,
+                messageCourt: 'Écran de vente désorganisé (bandeau ' + m.bandeau + ' px, boutons ' + m.deborde
+                        + ' px dessous) : remis en page automatiquement'});
+        }, 1000);
+    })();
+
     Ext.onReady(function () {
         /* retour du 24/10 : refus affiches (boites de message et notifications d'alerte) -> anomalie REFUS */
         try {
