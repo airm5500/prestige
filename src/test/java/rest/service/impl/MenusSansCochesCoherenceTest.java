@@ -55,10 +55,12 @@ public class MenusSansCochesCoherenceTest {
         long horsCa = r.nextInt(3) == 0 ? 0 : hasard(r, 200_000); // parfois aucun produit coche
         long achat = hasard(r, 300_000);
         long achatHors = Math.min(achat, hasard(r, 100_000));
+        long tva = hasard(r, 20_000);
+        long tvaHors = horsCa == 0 ? 0 : Math.min(tva, hasard(r, 8_000));
         return BalanceVenteItemDTO.builder().montantTTCDetatil(BigDecimal.valueOf(compte))
                 .montantTTCDetatilReal(BigDecimal.valueOf(compte + horsCa))
                 .montantTTCDetatilToRemove(BigDecimal.valueOf(horsCa)).montantUg(BigDecimal.valueOf(hasard(r, 5000)))
-                .flagedAmount(BigDecimal.ZERO).montantTva(BigDecimal.valueOf(hasard(r, 20_000)))
+                .flagedAmount(BigDecimal.ZERO).montantTva(BigDecimal.valueOf(tva)).montantTvaToRemove(tvaHors)
                 .montantAchat(BigDecimal.valueOf(achat)).montantAchatDetatilToRemove(achatHors)
                 .montantRemiseDetail(BigDecimal.valueOf(hasard(r, 3000)))
                 .montantDiffere(BigDecimal.valueOf(hasard(r, 10_000))).totalVente((int) hasard(r, 40))
@@ -100,6 +102,8 @@ public class MenusSansCochesCoherenceTest {
             boolean checkUg = r.nextBoolean();
             long horsCa = items.stream().mapToLong(x -> x.getMontantTTCDetatilToRemove().longValue()).sum();
             long achatHors = items.stream().mapToLong(BalanceVenteItemDTO::getMontantAchatDetatilToRemove).sum();
+            long tvaToutes = items.stream().mapToLong(x -> x.getMontantTva().longValue()).sum();
+            long tvaHors = items.stream().mapToLong(BalanceVenteItemDTO::getMontantTvaToRemove).sum();
             long nonCa = regs.stream().mapToLong(VenteReglementReportDTO::getAmountNonCa).sum();
             long nonCaEsp = regs.stream().filter(x -> Constant.MODE_ESP.equals(x.getTypeReglement()))
                     .mapToLong(VenteReglementReportDTO::getAmountNonCa).sum();
@@ -115,7 +119,7 @@ public class MenusSansCochesCoherenceTest {
             assertEquals(sans.getMontantTTC() + horsCa, tout.getMontantTTC(), "brut : tout = sans + coches, " + c);
             assertEquals(sans.getMontantNet() + horsCa, tout.getMontantNet(), "net : tout = sans + coches, " + c);
             assertEquals(sans.getMontantAchat() + achatHors, tout.getMontantAchat(), "achats, " + c);
-            assertEquals(sans.getMarge() + horsCa - achatHors, tout.getMarge(), "marge, " + c);
+            assertEquals(sans.getMarge() + horsCa - tvaHors - achatHors, tout.getMarge(), "marge, " + c);
             assertEquals(sans.getTotalModeReglement() + nonCa, tout.getTotalModeReglement(), "modes, " + c);
             assertEquals(sans.getMontantEsp() + nonCaEsp, tout.getMontantEsp(), "especes, " + c);
             assertEquals(nonCaEsp, sans.getMontantEspHorsCa(), "especes hors CA mises a part (sans), " + c);
@@ -124,7 +128,9 @@ public class MenusSansCochesCoherenceTest {
                     tout.getMontantEsp() + tout.getMontantEspHorsCa(), "total especes identique, " + c);
             assertEquals(sans.getNbreVente(), tout.getNbreVente(), "nombre de ventes, " + c);
             assertEquals(sans.getMontantRemise(), tout.getMontantRemise(), "remise, " + c);
-            assertEquals(sans.getMontantTva(), tout.getMontantTva(), "TVA, " + c);
+            // contre-verification Codex (A2) : la TVA des lignes cochees sort de la version « sans »
+            assertEquals(tvaToutes - tvaHors, sans.getMontantTva(), "TVA sans = lignes comptees, " + c);
+            assertEquals(sans.getMontantTva() + tvaHors, tout.getMontantTva(), "TVA : tout = sans + coches, " + c);
             assertEquals(sans.getMontantTp(), tout.getMontantTp(), "tiers payant, " + c);
             assertEquals(sans.getMontantDiff(), tout.getMontantDiff(), "differe, " + c);
             assertTrue(tout.getMontantTTC() >= sans.getMontantTTC(), c);

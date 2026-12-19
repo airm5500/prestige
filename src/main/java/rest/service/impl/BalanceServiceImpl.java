@@ -80,10 +80,10 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String BALANCE_SQL_QUERY = "SELECT %s %s m.`typeTransaction`  AS typeVente, m.`typeReglementId` AS typeReglement ,SUM(m.montant) AS montantTTC,"
             + "SUM(m.`montantNet`) AS montantNet,SUM(m.`montantCredit`) AS montantCredit,SUM(m.`montantRemise`) AS montantRemise, SUM(CASE WHEN m.flag_id IS NOT NULL THEN m.`montantAcc` ELSE 0 END) AS flagedAmount,"
             + " SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilReal) AS montantTTCDetatilReal,SUM(sqlQ.montantAChat) AS montantAChat, "
-            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS montantTva,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
+            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS montantTva,SUM(sqlQ.montantTvaToRemove) AS montantTvaToRemove,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
             + " SUM(CASE WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS avoidAmount,SUM(m.`montantAcc`) AS montantAcc "
             + " FROM  mvttransaction m,t_preenregistrement p,(SELECT d.`lg_PREENREGISTREMENT_ID` AS idVente,"
-            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva "
+            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva,SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`montantTva` ELSE 0 END) AS montantTvaToRemove "
             + ",SUM(d.`int_UG`*d.`prixAchat`) AS montantAchatUg,SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail,SUM(d.montanttvaug) AS montantTvaUg , SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
             + " SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatilToRemove,SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN (d.`prixAchat`*d.`int_QUANTITY`) ELSE 0 END) AS montantAchatDetatilToRemove "
             // Retour des tests du 09/09 : la sous-requete agregeait TOUTES les lignes de detail de la base a chaque
@@ -96,10 +96,10 @@ public class BalanceServiceImpl implements BalanceService {
     private static final String RAPPORT_SQL_QUERY = "SELECT m.`typeMvtCaisseId` AS typeMvtCaisse, m.`typeTransaction`  AS typeVente, m.`typeReglementId` AS typeReglement ,SUM(m.montant) AS montantTTC,"
             + "SUM(m.`montantNet`) AS montantNet,SUM(m.`montantCredit`) AS montantCredit,SUM(m.`montantRemise`) AS montantRemise, SUM(CASE WHEN m.flag_id IS NOT NULL THEN m.`montantAcc` ELSE 0 END) AS flagedAmount,"
             + " SUM(m.`montantRegle`) AS montantRegle, SUM(m.`montantPaye`) AS montantPaye,SUM(m.`montantRestant`) AS montantDiffere,SUM(sqlQ.montantTTCDetatil) AS montantTTCDetatil,SUM(sqlQ.montantTTCDetatilReal) AS montantTTCDetatilReal,SUM(sqlQ.montantAChat) AS montantAChat, "
-            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS montantTva,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
+            + " SUM(m.`montantttcug`) AS montantUg,SUM(sqlQ.montantAchatDetatilToRemove) AS montantAchatDetatilToRemove,SUM(sqlQ.montantTTCDetatilToRemove) AS montantTTCDetatilToRemove,SUM(sqlQ.montantTva) AS montantTva,SUM(sqlQ.montantTvaToRemove) AS montantTvaToRemove,SUM(sqlQ.montantAchatUg) AS montantAchatUg,SUM(sqlQ.montantRemiseDetail) AS montantRemiseDetail, SUM(sqlQ.montantTvaUg) AS montantTvaUg,"
             + " SUM(CASE WHEN p.`int_PRICE` <0 OR p.`b_IS_CANCEL`=1 THEN 0 ELSE 1 END) AS totalVente,SUM(m.`avoidAmount`) AS avoidAmount,SUM(m.`montantAcc`) AS montantAcc "
             + " FROM  mvttransaction m,t_preenregistrement p,(SELECT d.`lg_PREENREGISTREMENT_ID` AS idVente,"
-            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva "
+            + " SUM(d.`int_PRICE`) AS montantTTCDetatilReal,SUM(d.`int_QUANTITY`*d.`prixAchat`) AS montantAChat,SUM(d.`int_UG`*d.`int_PRICE_UNITAIR`) AS montantUg,SUM(d.`montantTva`) AS montantTva,SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`montantTva` ELSE 0 END) AS montantTvaToRemove "
             + ",SUM(d.`int_UG`*d.`prixAchat`) AS montantAchatUg,SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail,SUM(d.montanttvaug) AS montantTvaUg , SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatil,"
             + " SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatilToRemove,SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN (d.`prixAchat`*d.`int_QUANTITY`) ELSE 0 END) AS montantAchatDetatilToRemove "
             // Retour des tests du 09/09 : la sous-requete agregeait TOUTES les lignes de detail de la base a chaque
@@ -890,6 +890,7 @@ public class BalanceServiceImpl implements BalanceService {
                 .montantAcc(tuple.get("montantAcc", BigDecimal.class))
                 .montantAchat(tuple.get("montantAchat", BigDecimal.class))
                 .montantTva(tuple.get("montantTva", BigDecimal.class))
+                .montantTvaToRemove(montantOuZero(tuple, "montantTvaToRemove"))
                 .montantUg(tuple.get("montantUg", BigDecimal.class))
                 .montantAchatUg(tuple.get("montantAchatUg", BigDecimal.class))
                 .montantTTC(tuple.get("montantTTC", BigDecimal.class))
@@ -1952,7 +1953,12 @@ public class BalanceServiceImpl implements BalanceService {
             long montantUg = checkUg ? balanceVenteItem.getMontantUg().longValue() : 0;
             montantTTC -= montantUg;
             montantTTC -= getFlagedAmount(showAllAmount, balanceVenteItem.getFlagedAmount());
-            montantTva += balanceVenteItem.getMontantTva().longValue();
+            // menus par paire du 18/12 (contre-verification Codex, A2) : en « sans produits coches », la TVA (donc le
+            // HT
+            // et la marge) est celle des seules lignes comptees, comme le TTC et les achats ; avant, elle gardait celle
+            // des lignes cochees.
+            montantTva += balanceVenteItem.getMontantTva().longValue()
+                    - (sansCoches ? balanceVenteItem.getMontantTvaToRemove() : 0);
             montantAchat += balanceVenteItem.getMontantAchat().longValue()
                     - (sansCoches ? balanceVenteItem.getMontantAchatDetatilToRemove() : 0);
             montantRemise += balanceVenteItem.getMontantRemiseDetail().longValue();
@@ -2066,6 +2072,17 @@ public class BalanceServiceImpl implements BalanceService {
     }
 
     /** Montant brut des lignes cochees hors chiffre d'affaires de l'agregat (0 si absent). */
+    /** Colonne facultative d'un resultat (absente des requetes qui ne la calculent pas) : 0 si absente ou nulle. */
+    static long montantOuZero(Tuple tuple, String alias) {
+        for (javax.persistence.TupleElement<?> e : tuple.getElements()) {
+            if (alias.equals(e.getAlias())) {
+                Object v = tuple.get(alias);
+                return v instanceof Number ? ((Number) v).longValue() : 0;
+            }
+        }
+        return 0;
+    }
+
     private static long horsCa(BalanceVenteItemDTO item) {
         return item.getMontantTTCDetatilToRemove() == null ? 0 : item.getMontantTTCDetatilToRemove().longValue();
     }

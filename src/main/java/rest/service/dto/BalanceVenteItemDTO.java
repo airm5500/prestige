@@ -52,6 +52,10 @@ public class BalanceVenteItemDTO {
     private BigDecimal montantTTCDetatilReal;
     private long montantAchatDetatilToRemove;
     /**
+     * TVA des lignes cochees (hors chiffre d'affaires), retiree en « sans produits coches » (menus par paire, 18/12).
+     */
+    private long montantTvaToRemove;
+    /**
      * Demande du 04/12 (balance, total especes) : part de la ligne de mouvements de caisse reglee en especes (meme
      * signe que le montant : une sortie est negative).
      */
