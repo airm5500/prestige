@@ -424,6 +424,102 @@ public class SupportServeurRessource {
                 .build();
     }
 
+    @EJB
+    private rest.service.impl.serveur.RapportCaissesService rapportsCaisses;
+
+    /**
+     * Demande du 19/12 : caisses a Payara propre dont le rapport du jour est lu au serveur (adresse, port, nom). La cle
+     * partagee n'est jamais renvoyee : seulement si elle est prete.
+     */
+    @GET
+    @Path("rapports-caisses/liste")
+    public Response listeCaisses() {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        return ok(new JSONObject()
+                .put("caisses", rest.service.impl.serveur.RapportCaisses.versJson(rapportsCaisses.caisses()))
+                .put("clePrete", rapportsCaisses.jetonPret()));
+    }
+
+    @POST
+    @Path("rapports-caisses/liste")
+    public Response enregistrerCaisses(String corps) {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        try {
+            JSONArray a = new JSONObject(StringUtils.defaultIfBlank(corps, "{}")).optJSONArray("caisses");
+            java.util.List<rest.service.impl.serveur.RapportCaisses.Caisse> l = rapportsCaisses
+                    .enregistrerCaisses(a == null ? new JSONArray() : a);
+            LOG.log(Level.INFO, "Liste des caisses des rapports du jour : {0} caisse(s), par {1}",
+                    new Object[] { l.size(), utilisateur() == null ? "?" : utilisateur().getStrLOGIN() });
+            return ok(new JSONObject().put("caisses", rest.service.impl.serveur.RapportCaisses.versJson(l))
+                    .put("clePrete", rapportsCaisses.jetonPret()));
+        } catch (IllegalArgumentException e) {
+            return echec(e.getMessage());
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "liste des caisses", e);
+            return echec("Enregistrement impossible : " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Rapport du jour du serveur et des caisses de la liste, une ligne par jour, par poste et par source. */
+    @GET
+    @Path("rapports-caisses")
+    public Response rapportsCaisses(@QueryParam("du") String du, @QueryParam("au") String au) {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        java.time.LocalDate[] p = periode(du, au, java.time.LocalDate.now());
+        if (p == null) {
+            return echec("Période refusée : du ... au ..., 31 jours au plus.");
+        }
+        return ok(rapportsCaisses.periode(p[0], p[1]));
+    }
+
+    /** Rapport complet d'un jour d'une source (serveur ou caisse de la liste). */
+    @GET
+    @Path("rapports-caisses/jour")
+    public Response rapportCaisseDuJour(@QueryParam("jour") String jour, @QueryParam("source") String source) {
+        Response c = controle();
+        if (c != null) {
+            return c;
+        }
+        java.time.LocalDate[] p = periode(jour, jour, java.time.LocalDate.now());
+        if (p == null) {
+            return echec("Jour refusé.");
+        }
+        JSONObject r = rapportsCaisses.jour(source, p[0]);
+        if (r == null) {
+            return echec("Caisse inconnue : elle n'est plus dans la liste.");
+        }
+        return Response.ok(r.toString()).build();
+    }
+
+    /** Page HTML de la periode : serveur puis caisses. */
+    @GET
+    @Path("rapports-caisses-telecharger")
+    @Produces("text/html")
+    public Response rapportsCaissesTelecharger(@QueryParam("du") String du, @QueryParam("au") String au) {
+        Response c = controle();
+        if (c != null) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
+        java.time.LocalDate[] p = periode(du, au, java.time.LocalDate.now());
+        if (p == null) {
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        }
+        String machine = job.PosteLocal.nomMachine();
+        return Response.ok(rapportsCaisses.html(p[0], p[1]), "text/html; charset=utf-8")
+                .header("Content-Disposition", "attachment; filename=\"rapports-caisses-" + machine + "-" + p[0]
+                        + (p[0].equals(p[1]) ? "" : "-au-" + p[1]) + ".html\"")
+                .build();
+    }
+
     private TUser utilisateur() {
         HttpSession s = servletRequest.getSession(false);
         Object u = s == null ? null : s.getAttribute(commonparameter.AIRTIME_USER);

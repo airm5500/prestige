@@ -842,6 +842,7 @@ Ext.application({
         'testextjs.view.support.SupportSante',
         'testextjs.view.support.LexiqueServeur',
         'testextjs.view.support.SupportServeur',
+        'testextjs.view.support.RapportsCaisses',
         'testextjs.view.support.SupportHistorique',
         'testextjs.view.support.SupportMaintenance'
 

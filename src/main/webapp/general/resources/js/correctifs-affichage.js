@@ -1041,7 +1041,7 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'diffmanager','valorisationstock',
     // centre de support
     'supportcontact', 'supporttickets', 'supportdiagnostic',
-    'supportsante', 'supportserveur', 'supporthistorique', 'supportmaintenance',
+    'supportsante', 'supportserveur', 'rapportscaisses', 'supporthistorique', 'supportmaintenance',
     // depots et carnets
     'tierpayantasdepot', 'reglementdepot',
     // ventes et caisse

@@ -168,7 +168,7 @@ public final class RapportCaisses {
                 signature.trim().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String cleSource(JSONObject periode) {
+    static String cleSource(JSONObject periode) {
         return periode.optString("machine", "").toLowerCase(Locale.ROOT) + "|"
                 + periode.optString("domaine", "").toLowerCase(Locale.ROOT);
     }

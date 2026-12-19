@@ -79,6 +79,39 @@ public final class RapportJourHtml {
                 .append("table{border-collapse:collapse;margin:4px 0 12px}td,th{border:1px solid #ccc;padding:3px 6px;text-align:left}")
                 .append("th{background:#f0f0f0}.vide{color:#777}h2{margin-top:28px;border-bottom:1px solid #999}")
                 .append("</style></head><body><h1>Rapport du jour, Payara de ").append(e(machine)).append("</h1>");
+        corps(b, rapports);
+        return b.append("</body></html>").toString();
+    }
+
+    private static StringBuilder entete(String titre) {
+        return new StringBuilder("<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">")
+                .append("<title>Rapport du jour - ").append(e(titre)).append("</title><style>")
+                .append("body{font-family:Segoe UI,Arial,sans-serif;font-size:13px;margin:16px;color:#222}")
+                .append("table{border-collapse:collapse;margin:4px 0 12px}td,th{border:1px solid #ccc;padding:3px 6px;text-align:left}")
+                .append("th{background:#f0f0f0}.vide{color:#777}h2{margin-top:28px;border-bottom:1px solid #999}")
+                .append("h1.source{margin-top:40px;border-bottom:3px double #555}").append("</style></head><body>");
+    }
+
+    /**
+     * Rapports du serveur et des caisses a Payara propre (19/12) : une partie par source, dans l'ordre donne ; les
+     * caisses absentes sont nommees en tete avec la raison.
+     */
+    public static String htmlSections(List<String> libelles, List<List<JSONObject>> sections, List<String> absentes,
+            String machine) {
+        StringBuilder b = entete(machine).append("<h1>Rapports du jour, serveur ").append(e(machine))
+                .append(" et caisses</h1>");
+        if (absentes != null && !absentes.isEmpty()) {
+            b.append("<p class=\"absentes\">Caisses non lues : ").append(e(String.join(" ; ", absentes)))
+                    .append("</p>");
+        }
+        for (int i = 0; i < sections.size(); i++) {
+            b.append("<h1 class=\"source\">").append(e(libelles.get(i))).append("</h1>");
+            corps(b, sections.get(i));
+        }
+        return b.append("</body></html>").toString();
+    }
+
+    private static void corps(StringBuilder b, List<JSONObject> rapports) {
         for (JSONObject r : rapports) {
             JSONObject t = r.optJSONObject("totaux");
             b.append("<h2>").append(e(r.optString("jour"))).append("</h2><p>");
@@ -150,6 +183,5 @@ public final class RapportJourHtml {
                         .append(" mesures)</p>");
             }
         }
-        return b.append("</body></html>").toString();
     }
 }

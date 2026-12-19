@@ -1006,7 +1006,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
             return me.esc(v);
         };
         return {
-            title: 'Rapport du jour', itemId: 'ongletRapportJour', iconCls: 'fa fa-file-text-o', layout: {type: 'vbox', align: 'stretch'},
+            title: me.caisses ? 'Rapports du jour' : 'Rapport du jour', itemId: 'ongletRapportJour', iconCls: 'fa fa-file-text-o', layout: {type: 'vbox', align: 'stretch'},
             tbar: [{xtype: 'datefield', itemId: 'rjDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y',
                     value: debut, maxValue: aujourdhui},
                 {xtype: 'datefield', itemId: 'rjAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y',
@@ -1020,16 +1020,22 @@ Ext.define('testextjs.view.support.SupportServeur', {
                     }},
                 '->', {xtype: 'tbtext', itemId: 'rjEtat', text: ''}],
             items: [
-                {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste. '
+                {xtype: 'component', itemId: 'rjCaisses', hidden: !me.caisses, html: ''},
+                {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste'
+                            + (me.caisses ? ', pour ce serveur et pour chaque caisse qui a son propre Payara. ' : '. ')
+                            + '
                             + 'Un clic sur une ligne affiche le détail du jour en dessous. Requêtes lentes : plus d\'une seconde sur ce serveur. '
                             + 'Le rapport d\'un jour passé est gardé 30 jours.</div>'},
-                Ext.apply(grille('rjPostes', ['jour', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
+                Ext.apply(grille('rjPostes', ['jour', 'source', 'sourceLibelle', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',
                     'requetesLentesPireMs', 'operationsLentes', 'mariadbLentes', 'mariadbPireS', 'pausesNotables', 'minutesCoupure', 'redemarrages'], [
                     {text: 'Jour', dataIndex: 'jour', width: 90, renderer: function (v) {
                             return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) : '';
                         }},
+                    /* demande du 19/12 : ecran « Rapports des caisses », d'ou vient la ligne (serveur ou caisse) */
+                    {text: 'Source', dataIndex: 'sourceLibelle', width: 130, hidden: !me.caisses, hideable: false, renderer: txt},
                     {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 120, renderer: function (v, m, r) {
-                            return me.esc(v) + (r.get('payara') ? ' <span class="srv-lex-ici">ce serveur</span>' : '');
+                            var ici = r.get('payara') ? (r.get('source') && r.get('source') !== 'serveur' ? 'Payara de la caisse' : 'ce serveur') : '';
+                            return me.esc(v) + (ici ? ' <span class="srv-lex-ici">' + ici + '</span>' : '');
                         }},
                     {text: 'Relevés', tooltip: 'Relevés envoyés par la sonde des gels', dataIndex: 'releves', width: 75, align: 'right', renderer: zero},
                     {text: 'Gels', dataIndex: 'gels', width: 55, align: 'right', renderer: zero},
@@ -1113,7 +1119,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
             listeners: {
                 afterrender: function (o) {
                     o.down('#rjPostes').on('select', function (sm, r) {
-                        me.detailRapportJour(r.get('jour'));
+                        me.detailRapportJour(r.get('jour'), r.get('source'));
                     });
                 }
             }
@@ -1155,7 +1161,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
         etat.setText('Calcul du rapport…');
         /* seule la derniere demande compte (retour de Codex du 16/12 : une reponse plus lente remplacait la plus recente) */
         var jeton = me.rjJetonPeriode = (me.rjJetonPeriode || 0) + 1;
-        me.appel('GET', 'rapport-jour?' + p, null, function (r) {
+        me.appel('GET', (me.caisses ? 'rapports-caisses?' : 'rapport-jour?') + p, null, function (r) {
             if (me.isDestroyed || jeton !== me.rjJetonPeriode) {
                 return;
             }
@@ -1165,13 +1171,16 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 return;
             }
             etat.setText('Serveur ' + me.esc(r.machine) + ' : ' + (r.postes || []).length + ' ligne(s)');
+            if (me.caisses) {
+                me.afficherEtatCaisses(r.caisses || []);
+            }
             var g = o.down('#rjPostes');
             me.viderRapportJour(false);
             g.getStore().loadData(r.postes || []);
             var jours = r.jours || [];
             if (jours.length) {
                 var dernier = jours[jours.length - 1].jour, idx = g.getStore().findBy(function (x) {
-                    return x.get('jour') === dernier;
+                    return x.get('jour') === dernier && (!x.get('source') || x.get('source') === 'serveur');
                 });
                 if (idx >= 0) {
                     g.getSelectionModel().select(idx);
@@ -1182,13 +1191,15 @@ Ext.define('testextjs.view.support.SupportServeur', {
         });
     },
 
-    detailRapportJour: function (jour) {
+    detailRapportJour: function (jour, source) {
         var me = this, o = me.down('#ongletRapportJour');
         if (!jour) {
             return;
         }
         var jeton = me.rjJetonDetail = (me.rjJetonDetail || 0) + 1;
-        me.appel('GET', 'rapport-jour/' + encodeURIComponent(jour), null, function (r) {
+        var chemin = me.caisses ? 'rapports-caisses/jour?jour=' + encodeURIComponent(jour) + '&source=' + encodeURIComponent(source || 'serveur')
+                : 'rapport-jour/' + encodeURIComponent(jour);
+        me.appel('GET', chemin, null, function (r) {
             /* seul le dernier jour choisi s'affiche, quel que soit l'ordre des reponses (retour de Codex du 16/12) */
             if (me.isDestroyed || jeton !== me.rjJetonDetail) {
                 return;
@@ -1208,7 +1219,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
             Ext.each(d.redemarrages || [], function (x) {
                 ev.push({quand: String(x.date).substring(11), quoi: x.type, detail: ''});
             });
-            var lignes = [jour.substring(8, 10) + '/' + jour.substring(5, 7) + '/' + jour.substring(0, 4) + ' : '
+            var lignes = [(me.caisses ? (r.libelle || 'Serveur') + ', ' : '') + jour.substring(8, 10) + '/' + jour.substring(5, 7) + '/' + jour.substring(0, 4) + ' : '
                         + me.nombre(t.gels) + ' gel(s), ' + me.nombre(t.requetesLentes) + ' requête(s) de plus d\'une seconde (pire '
                         + ms(rl.pireMs) + '), ' + me.nombre(t.mariadbLentes) + ' requête(s) lente(s) MariaDB, '
                         + me.nombre(t.pausesNotables) + ' pause(s) notable(s), ' + me.nombre(t.minutesCoupure) + ' minute(s) de coupure, '
@@ -1261,7 +1272,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
             return;
         }
         a = document.createElement('a');
-        a.href = this.URL + 'rapport-jour-telecharger?' + p;
+        a.href = this.URL + (this.caisses ? 'rapports-caisses-telecharger?' : 'rapport-jour-telecharger?') + p;
         a.setAttribute('download', '');
         document.body.appendChild(a);
         a.click();

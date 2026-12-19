@@ -318,6 +318,7 @@ public class RapportJourService {
             }
         }
         return new JSONObject().put("du", du.toString()).put("au", au.toString()).put("jours", jours)
-                .put("postes", lignes).put("machine", job.PosteLocal.nomMachine());
+                .put("postes", lignes).put("machine", job.PosteLocal.nomMachine())
+                .put("domaine", SondeGelsJournal.domaine());
     }
 }

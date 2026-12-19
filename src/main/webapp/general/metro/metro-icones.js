@@ -275,6 +275,7 @@ window.PrestigeMetroIcones = {
     "supporttickets": "life-buoy", // Tickets support
     "supportdiagnostic": "bug", // Diagnostic & bugs
     "supportserveur": "server", // Stabilité du serveur
+    "rapportscaisses": "server", // Rapports des caisses (19/12)
     "supportsante": "activity", // Santé application
     "supporthistorique": "history", // Historique
     "supportmaintenance": "wrench", // Maintenance
