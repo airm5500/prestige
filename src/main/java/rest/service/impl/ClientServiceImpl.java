@@ -586,6 +586,8 @@ public class ClientServiceImpl implements ClientService {
         if (isNew) {
             oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
             oTCompteClientTiersPayant.setDtCREATED(new Date());
+            // consommation cumulée : initialisée seulement pour une nouvelle ligne
+            oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
         }
         oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
         oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(cdto.getStrNUMEROSECURITESOCIAL());
@@ -598,7 +600,6 @@ public class ClientServiceImpl implements ClientService {
         oTCompteClientTiersPayant.setIntPOURCENTAGE(cdto.getIntPOURCENTAGE());
         oTCompteClientTiersPayant.setIntPRIORITY(cdto.getIntPRIORITY());
         oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
-        oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
         oTCompteClientTiersPayant.setDblPLAFOND(0.0);
         oTCompteClientTiersPayant.setDblQUOTACONSOVENTE(0.0);
         oTCompteClientTiersPayant.setIsCapped(Boolean.FALSE);
@@ -622,8 +623,10 @@ public class ClientServiceImpl implements ClientService {
             if (isNew) {
                 oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
                 oTCompteClientTiersPayant.setDtCREATED(new Date());
+                oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
             }
             oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
+            oTCompteClientTiersPayant.setBISRO(Boolean.FALSE);
             oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(p.getNumSecurity());
             oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
             oTCompteClientTiersPayant.setBIsAbsolute(p.isbIsAbsolute());
@@ -636,7 +639,6 @@ public class ClientServiceImpl implements ClientService {
             oTCompteClientTiersPayant.setDblPLAFOND(0.0);
             oTCompteClientTiersPayant.setDblQUOTACONSOVENTE(0.0);
             oTCompteClientTiersPayant.setIsCapped(Boolean.FALSE);
-            oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
             if (p.getDbPLAFONDENCOURS() > 0) {
                 oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
                 oTCompteClientTiersPayant.setDbPLAFONDENCOURS(p.getDbPLAFONDENCOURS());
@@ -716,8 +718,10 @@ public class ClientServiceImpl implements ClientService {
                 if (isNew) {
                     oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
                     oTCompteClientTiersPayant.setDtCREATED(new Date());
+                    oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
                 }
                 oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
+                oTCompteClientTiersPayant.setBISRO(Boolean.FALSE);
                 oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(p.getNumSecurity());
                 oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
                 oTCompteClientTiersPayant.setBIsAbsolute(p.isbIsAbsolute());
@@ -727,7 +731,6 @@ public class ClientServiceImpl implements ClientService {
                 oTCompteClientTiersPayant.setIntPOURCENTAGE(p.getTaux());
                 oTCompteClientTiersPayant.setIntPRIORITY(p.getOrder());
                 oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
-                oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
                 oTCompteClientTiersPayant.setIsCapped(Boolean.FALSE);
                 if (p.getDbPLAFONDENCOURS() > 0) {
                     oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
