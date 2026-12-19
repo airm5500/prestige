@@ -2210,7 +2210,11 @@ public class SalesServiceImpl implements SalesService {
                     }
 
                 });
-                if (StringUtils.isBlank(op.getStrREFBON())) {
+                if (json.has("success")) {
+                    // une erreur métier (ex. bon déjà utilisé) a été détectée : on la renvoie telle quelle
+                    return json;
+                }
+                if (StringUtils.isBlank(op.getStrREFBON()) && !cmparray.isEmpty()) {
                     cmparray.sort(Comparator.comparing(TCompteClientTiersPayant::getIntPRIORITY));
                     tierspayantsData.stream()
                             .filter(ob -> ob.getCompteTp().equals(cmparray.get(0).getLgCOMPTECLIENTTIERSPAYANTID()))
@@ -2221,6 +2225,7 @@ public class SalesServiceImpl implements SalesService {
             }
 
         } catch (Exception e) {
+            LOG.log(Level.SEVERE, "createPreenregistrementCompteClientTierspayant", e);
             try {
 
                 json.put("success", false).put("msg", "Erreur:: La validation a échouée");
