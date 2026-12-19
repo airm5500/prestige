@@ -49,8 +49,8 @@ function releve(jour, poste, source, adresse, gels, heure) {
   n++;
   const g = [];
   for (let i = 0; i < gels; i++) { g.push({ dureeMs: 700 + 100 * i, heure: heure || '11:2' + i + ':00', cause: 'grille', ecran: 'zze2e', moment: 'action' }); }
-  return JSON.stringify({ date: jour + 'T11:00:0' + (n % 10), poste, posteSource: source, adresse, onglet: 'zze2e-' + n, sequence: 1,
-    chargement: { id: 'zze2e-ch' + n, numero: 1, heure: '10:00:00' }, cumul: { gels }, gels: g, utilisateur: 'e2e-sa', serveur: 'ZZE2E', domaine: 'domain8' });
+  return JSON.stringify({ date: jour + 'T11:00:0' + (n % 10), poste, posteSource: source, adresse, onglet: 'zze2e' + n, sequence: 1,
+    chargement: { id: 'zze2ech' + n, numero: 1, heure: '10:00:00' }, cumul: { gels }, gels: g, utilisateur: 'e2e-sa', serveur: 'ZZE2E', domaine: 'domain8' });
 }
 const LIGNES_JOUR = [];
 const doublon = releve(JOUR, ID.a, 'auto', '192.0.2.50', 2);
@@ -58,7 +58,8 @@ LIGNES_JOUR.push(doublon, doublon, releve(JOUR, ID.b, 'auto', '192.0.2.50', 3), 
   releve(JOUR, ID.seul, 'auto', '192.0.2.51', 1), releve(JOUR, ID.v6a, 'auto', 'fe80::1%3', 1), releve(JOUR, ID.v6b, 'auto', 'fe80::1%3', 2),
   releve(JOUR, ID.dhcp, 'auto', '192.0.2.52', 1), releve(JOUR, ID.dhcp, 'auto', '192.0.2.53', 1), releve(JOUR, ID.voisin, 'auto', '192.0.2.53', 1));
 const LIGNES_HIER = [releve(HIER, ID.ancien, 'auto', '192.0.2.50', 0), releve(HIER, ID.perdu, 'auto', '192.0.2.99', 0)];
-const lire = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return null; } };
+/* fichier absent : null ; toute autre erreur de lecture remonte (jamais une chaine vide qui ferait passer le bilan) */
+const lire = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT') { return null; } throw e; } };
 let AVANT = null;
 
 (async () => {
@@ -164,13 +165,37 @@ let AVANT = null;
     if (b) { await b.close().catch(() => {}); }
     const net = [];
     /* retire exactement les lignes d'essai (et elles seules), meme si d'autres ont ete ajoutees depuis */
-    const retirer = (f, lignes) => { const t = lire(f); if (t === null) { return; } const reste = lignes.slice(); const garde = t.split('\n').filter((l) => { const i = reste.indexOf(l); if (i >= 0) { reste.splice(i, 1); return false; } return true; }); fs.writeFileSync(f, garde.join('\n')); };
-    try { if (AVANT) { retirer(F_JOUR, LIGNES_JOUR); retirer(F_HIER, LIGNES_HIER); } } catch (e) { net.push('journaux : ' + e.message); }
+    /*
+     * retire exactement les lignes d'essai (et elles seules) : ecriture dans un fichier voisin puis remplacement ;
+     * si le journal a grossi entre la lecture et le remplacement (ligne legitime du Payara), on recommence ;
+     * un journal absent au depart et vide apres retrait est supprime (Codex C.3, 19/12)
+     */
+    const retirer = (f, lignes, absent) => {
+      for (let essai = 0; essai < 10; essai++) {
+        const t = lire(f);
+        if (t === null) { return; }
+        const reste = lignes.slice();
+        const garde = t.split('\n').filter((l) => { const i = reste.indexOf(l); if (i >= 0) { reste.splice(i, 1); return false; } return true; });
+        const texte = garde.join('\n');
+        const tmp = f + '.zze2e';
+        fs.writeFileSync(tmp, texte);
+        if (lire(f) !== t) { fs.unlinkSync(tmp); continue; }
+        if (absent && texte.trim() === '') { fs.unlinkSync(tmp); fs.unlinkSync(f); return; }
+        fs.renameSync(tmp, f);
+        return;
+      }
+      throw new Error('journal ' + path.basename(f) + ' modifie sans arret pendant le nettoyage');
+    };
+    try { if (AVANT) { retirer(F_JOUR, LIGNES_JOUR, AVANT.jour === null); retirer(F_HIER, LIGNES_HIER, AVANT.hier === null); } } catch (e) { net.push('journaux : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
     ok('C. nettoyage sans erreur', net.length === 0, net.join(' | '));
     if (AVANT) {
-      const j = lire(F_JOUR) || '', hh = lire(F_HIER) || '';
-      ok('C. bilan : journaux sans aucune ligne d\'essai', j.indexOf('zze2e-ch') < 0 && hh.indexOf('zze2e-ch') < 0);
+      let j = null, hh = null, lu = true;
+      try { j = lire(F_JOUR); hh = lire(F_HIER); } catch (e) { lu = false; }
+      ok('C. bilan : journaux relus', lu);
+      ok('C. bilan : aucun journal laisse vide par le nettoyage', (AVANT.jour !== null || j === null || j.trim() !== '') && (AVANT.hier !== null || hh === null || hh.trim() !== ''));
+      j = j || ''; hh = hh || '';
+      ok('C. bilan : journaux sans aucune ligne d\'essai', lu && j.indexOf('zze2ech') < 0 && hh.indexOf('zze2ech') < 0);
       ok('C. bilan : debut des journaux intact', (AVANT.jour === null || j.startsWith(AVANT.jour.replace(/\n$/, ''))) && (AVANT.hier === null || hh.startsWith(AVANT.hier.replace(/\n$/, ''))));
       ok('C. bilan : rien en base (droits, parametres)', q("SELECT CONCAT((SELECT COUNT(*) FROM t_role_privelege), '|', (SELECT COUNT(*) FROM t_parameters))") === empreinte);
     }

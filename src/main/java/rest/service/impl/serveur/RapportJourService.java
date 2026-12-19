@@ -125,7 +125,8 @@ public class RapportJourService {
         s.requetesLentes = JournalJour.lire(dossier, RequetesLentesJournal.PREFIXE, jour);
         s.plafondRequetes = JournalJour.plafondAtteint(dossier, RequetesLentesJournal.PREFIXE, jour);
         s.garde = JournalJour.lire(dossier, GardeJournal.PREFIXE, jour);
-        for (int i = 1; i <= 7; i++) {
+        /* du plus ancien au plus recent : la derniere adresse lue est la derniere vue (19/12, Codex B.1) */
+        for (int i = 7; i >= 1; i--) {
             for (String l : JournalJour.lire(dossier, "sonde-gels", jour.minusDays(i))) {
                 try {
                     JSONObject o = new JSONObject(l);
@@ -136,7 +137,7 @@ public class RapportJourService {
                     /* adresse la plus recente d'un « auto- » : identifiant renouvele (19/12) */
                     String a = RapportJour.adresseRegroupable(o.optString("adresse", ""));
                     if ("auto".equals(o.optString("posteSource")) && !a.isEmpty()) {
-                        s.adressesConnues.putIfAbsent(p, a);
+                        s.adressesConnues.put(p, a);
                     }
                 } catch (RuntimeException e) {
                     /* ligne illisible */

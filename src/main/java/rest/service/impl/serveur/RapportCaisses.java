@@ -59,7 +59,9 @@ public final class RapportCaisses {
         public Caisse(String adresse, int port, String libelle) {
             this.adresse = adresse;
             this.port = port;
-            this.nom = libelle == null ? "" : libelle.trim();
+            String n = libelle == null ? "" : libelle.trim();
+            /* l'ancienne version gardait le libelle calcule « adresse:port » : ce n'est pas un nom (Codex 4.4) */
+            this.nom = n.equalsIgnoreCase(adresse + ":" + port) ? "" : n;
             this.libelle = nom.isEmpty() ? adresse + ":" + port : nom;
         }
 
@@ -168,9 +170,12 @@ public final class RapportCaisses {
             return false;
         }
         if (route.startsWith("jour")) {
-            return o.optJSONObject("rapport") != null;
+            JSONObject r = o.optJSONObject("rapport");
+            return r != null && !r.optString("jour", "").isEmpty() && r.optJSONArray("postes") != null
+                    && r.optJSONObject("totaux") != null;
         }
-        return o.has("machine") && o.optJSONArray("postes") != null && o.optJSONArray("jours") != null;
+        return !o.isNull("machine") && !o.optString("machine", "").isEmpty() && o.optJSONArray("postes") != null
+                && o.optJSONArray("jours") != null;
     }
 
     public static JSONArray versJson(List<Caisse> l) {

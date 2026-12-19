@@ -576,14 +576,15 @@ public final class RapportJour {
             if (!deja.add(ident)) {
                 continue;
             }
-            String nomPoste = o.optString("poste", "");
+            String nomPoste = o.optString("poste", ""), posteOrigine = nomPoste;
             if ("auto".equals(o.optString("posteSource")) && regroupes.containsKey(nomPoste)) {
                 nomPoste = regroupes.get(nomPoste);
             }
             Poste p = poste(postes, nomPoste);
             p.releves++;
-            String cle = o.optString("onglet", "") + "|" + chId + "|" + (ch == null ? 0 : ch.optLong("numero", 0)) + "|"
-                    + (ch == null ? "" : ch.optString("heure", ""));
+            /* identifiant d'origine dans la cle : deux « auto- » regroupes gardent leur cumul (Codex B.2) */
+            String cle = posteOrigine + "|" + o.optString("onglet", "") + "|" + chId + "|"
+                    + (ch == null ? 0 : ch.optLong("numero", 0)) + "|" + (ch == null ? "" : ch.optString("heure", ""));
             /* [0] detail, [1] cumul ; colonnes : gels, gelsDemarrage, veilles, touchesBloquees */
             long[][] pc = p.chargements.computeIfAbsent(cle, k -> new long[2][4]);
             JSONObject cu = o.optJSONObject("cumul");

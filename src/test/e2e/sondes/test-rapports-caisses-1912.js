@@ -40,8 +40,12 @@ const { connexion, ouvrirMenu, saisirPeriode } = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
 
 const res = [];
-function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + String(d).slice(0, 600) + ']' : '')); }
-const sql = (base) => (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', base, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
+/* cle partagee : jamais dans une ligne de commande ni dans la sortie (Codex 6.2) ; tout detail affiche est masque */
+let cleTiree = '';
+const masquer = (t) => (cleTiree ? String(t).split(cleTiree).join('<cle>') : String(t));
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + masquer(d).slice(0, 600) + ']' : '')); }
+/* requete passee par l'entree standard : un echec de mariadb ne cite jamais la requete (donc jamais la cle) */
+const sql = (base) => (s) => { try { return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', base, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim(); } catch (e) { throw new Error(masquer('mariadb : ' + (e.stderr || e.message))); } };
 const q = sql(ENV_E2E.BASE);
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-e', s], { encoding: 'utf8' });
 const CAISSE_DB = process.env.CAISSE_DB || 'laborex_v1_db';
@@ -188,6 +192,7 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
       === JSON.stringify([['127.0.0.1', CAISSE_PORT, LIBELLE], ['127.0.0.1', faux404.address().port, 'Caisse ancienne'], ['127.0.0.1', fauxMuet.address().port, 'Caisse muette'],
         ['127.0.0.1', 1, 'Caisse eteinte'], ['localhost', SERVEUR_PORT, 'Serveur en double']]), JSON.stringify(enBase));
     cle = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON'");
+    cleTiree = cle;
     ok('A. cle partagee tiree au hasard (43 caracteres)', /^[A-Za-z0-9_-]{43}$/.test(cle), cle.length);
     ok('A. la cle n\'est pas renvoyee a l\'ecran', El.clePrete === true && JSON.stringify(El).indexOf(cle) < 0);
     /* base commune en officine : ici, la caisse a sa propre base, la cle y est recopiee */
@@ -317,16 +322,21 @@ process.on('unhandledRejection', (e) => { console.log('attente abandonnee : ' + 
     if (b) { await b.close().catch(() => {}); }
     [faux404, fauxMuet].forEach((s) => { if (s) { s.closeAllConnections && s.closeAllConnections(); s.close(); } });
     const net = [];
+    /* remise en une seule transaction : une erreur au milieu ne laisse jamais une liste a moitie remise (Codex 6.4) */
     const remettre = (f, v, liste) => {
       const [l, j] = v.split('|');
-      if (j === '<absent>') { f("DELETE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); }
-      if (!liste) { if (j !== '<absent>') { f("UPDATE t_parameters SET str_VALUE='" + j.replace(/'/g, "''") + "' WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); } return; }
-      f('DELETE FROM t_rapport_caisse');
-      l.split(';').filter(Boolean).forEach((x) => { const c = x.split(','); f("INSERT INTO t_rapport_caisse (ordre, adresse, port, libelle) VALUES (" + Number(c[0]) + ", '"
-        + c[1].replace(/'/g, "''") + "', " + Number(c[2]) + ", '" + c.slice(3).join(',').replace(/'/g, "''") + "')"); });
-      if (j !== '<absent>') { f("UPDATE t_parameters SET str_VALUE='" + j.replace(/'/g, "''") + "' WHERE str_KEY='SUPPORT_RAPPORT_JETON'"); }
+      const ordres = ['START TRANSACTION;'];
+      if (j === '<absent>') { ordres.push("DELETE FROM t_parameters WHERE str_KEY='SUPPORT_RAPPORT_JETON';"); }
+      if (liste) {
+        ordres.push('DELETE FROM t_rapport_caisse;');
+        l.split(';').filter(Boolean).forEach((x) => { const c = x.split(','); ordres.push("INSERT INTO t_rapport_caisse (ordre, adresse, port, libelle) VALUES (" + Number(c[0]) + ", '"
+          + c[1].replace(/'/g, "''") + "', " + Number(c[2]) + ", '" + c.slice(3).join(',').replace(/'/g, "''") + "');"); });
+      }
+      if (j !== '<absent>') { ordres.push("UPDATE t_parameters SET str_VALUE='" + j.replace(/'/g, "''") + "' WHERE str_KEY='SUPPORT_RAPPORT_JETON';"); }
+      ordres.push('COMMIT;');
+      f(ordres.join('\n'));
     };
-    try { if (avant) { remettre(q, avant.serveur, true); remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres : ' + e.message); }
+    try { if (avant) { remettre(q, avant.serveur, true); remettre(qc, avant.caisse, false); } } catch (e) { net.push('parametres : ' + masquer(e.message)); }
     try { if (fichierAvant) { fs.writeFileSync(FICHIER, fichierAvant); } else if (avant) { fs.rmSync(FICHIER, { force: true }); } } catch (e) { net.push('fichier : ' + e.message); }
     try { droit.reprendre(); } catch (e) { net.push('droit : ' + e.message); }
     try { if (avant) { exec("DELETE FROM t_application_event WHERE created_at >= '" + avant.debut + "' AND utilisateur LIKE '%(" + LOGIN + ")%'"); } } catch (e) { net.push('evenements : ' + e.message); }

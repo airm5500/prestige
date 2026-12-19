@@ -131,6 +131,9 @@ Ouvrir **Centre de support > Rapports des caisses** (même droit que « Stabilit
    serveur lui-même). Les caisses sont interrogées en même temps : l'écran attend 8 secondes au plus.
 4. Le **détail** d'une ligne et **Télécharger** marchent pour chaque source. La page téléchargée a une partie par
    source et nomme les caisses non lues.
+5. **Limites.** Un appel signé peut être rejoué pendant ses 5 minutes de validité (lecture seule, rien de nominatif
+   dans la réponse). Postes « auto- » : une caisse dont l'adresse change dans la journée (DHCP) n'est pas regroupée et
+   garde plusieurs lignes ; seule une adresse IPv4 regroupe. Le remède durable est de nommer la caisse par « Ce poste ».
 
 ## 4. Preuves (tests)
 
