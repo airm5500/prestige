@@ -1023,7 +1023,6 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'component', itemId: 'rjCaisses', hidden: !me.caisses, html: ''},
                 {xtype: 'component', itemId: 'rjAide', html: '<div style="padding:6px 10px;color:#5d6d7e">Une ligne par jour et par poste'
                             + (me.caisses ? ', pour ce serveur et pour chaque caisse qui a son propre Payara. ' : '. ')
-                            + '
                             + 'Un clic sur une ligne affiche le détail du jour en dessous. Requêtes lentes : plus d\'une seconde sur ce serveur. '
                             + 'Le rapport d\'un jour passé est gardé 30 jours.</div>'},
                 Ext.apply(grille('rjPostes', ['jour', 'source', 'sourceLibelle', 'poste', {name: 'payara', type: 'boolean'}, 'releves', 'gels', 'pireGelMs', 'requetesLentes',

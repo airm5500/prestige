@@ -30,7 +30,7 @@ import rest.service.impl.serveur.RapportCaisses.Reponse;
 /**
  * Rapports du jour des caisses qui ont leur propre Payara, rassembles au serveur (demande du 19/12).
  * <ul>
- * <li>liste des caisses : parametre {@code SUPPORT_RAPPORT_CAISSES} (JSON), reglee a l'ecran ;</li>
+ * <li>liste des caisses : table {@code t_rapport_caisse}, reglee a l'ecran ;</li>
  * <li>cle partagee : parametre {@code SUPPORT_RAPPORT_JETON}, tiree au hasard au premier usage et lue en base par
  * chaque Payara (base commune) ; jamais renvoyee a l'ecran, jamais journalisee ;</li>
  * <li>appels en parallele, delai court (connexion {@link #CONNEXION_S} s, reponse {@link #REPONSE_S} s) : une caisse
@@ -42,7 +42,6 @@ import rest.service.impl.serveur.RapportCaisses.Reponse;
 public class RapportCaissesService {
 
     private static final Logger LOG = Logger.getLogger(RapportCaissesService.class.getName());
-    public static final String CLE_LISTE = "SUPPORT_RAPPORT_CAISSES";
     public static final String CLE_JETON = "SUPPORT_RAPPORT_JETON";
     public static final String ROUTE = "/prestige/api/v1/support/rapport-caisse/";
     static final int CONNEXION_S = 2;
@@ -60,6 +59,15 @@ public class RapportCaissesService {
     private EntityManager em;
     @EJB
     private RapportJourService rapportJour;
+    @javax.annotation.Resource
+    private javax.ejb.SessionContext contexte;
+
+    /**
+     * Ecritures dans leur propre transaction : par le conteneur, jamais par un appel direct (classe sans transaction).
+     */
+    private RapportCaissesService moi() {
+        return contexte.getBusinessObject(RapportCaissesService.class);
+    }
 
     private String parametre(String cle) {
         List<?> l = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1").setParameter(1, cle)
@@ -79,19 +87,34 @@ public class RapportCaissesService {
     }
 
     public List<Caisse> caisses() {
-        String v = parametre(CLE_LISTE);
+        List<Caisse> l = new ArrayList<>();
         try {
-            return RapportCaisses.lireListe(v.isEmpty() ? new JSONArray() : new JSONArray(v));
+            for (Object o : em.createNativeQuery("SELECT adresse, port, libelle FROM t_rapport_caisse ORDER BY ordre")
+                    .getResultList()) {
+                Object[] x = (Object[]) o;
+                l.add(new Caisse(String.valueOf(x[0]), ((Number) x[1]).intValue(), String.valueOf(x[2])));
+            }
         } catch (RuntimeException e) {
             LOG.log(Level.INFO, "liste des caisses illisible : {0}", e.getClass().getSimpleName());
-            return new ArrayList<>();
+        }
+        return l;
+    }
+
+    /** Remplace la liste, dans l'ordre saisi. */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void remplacerCaisses(List<Caisse> l) {
+        em.createNativeQuery("DELETE FROM t_rapport_caisse").executeUpdate();
+        int i = 0;
+        for (Caisse c : l) {
+            em.createNativeQuery("INSERT INTO t_rapport_caisse (ordre, adresse, port, libelle) VALUES (?1, ?2, ?3, ?4)")
+                    .setParameter(1, ++i).setParameter(2, c.adresse).setParameter(3, c.port).setParameter(4, c.libelle)
+                    .executeUpdate();
         }
     }
 
     public List<Caisse> enregistrerCaisses(JSONArray a) {
         List<Caisse> l = RapportCaisses.lireListe(a);
-        enregistrer(CLE_LISTE, RapportCaisses.versJson(l).toString(),
-                "Stabilité du serveur : caisses à Payara propre dont le rapport du jour est lu au serveur");
+        moi().remplacerCaisses(l);
         if (!l.isEmpty()) {
             jeton();
         }
@@ -105,7 +128,8 @@ public class RapportCaissesService {
             byte[] b = new byte[32];
             new java.security.SecureRandom().nextBytes(b);
             j = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-            enregistrer(CLE_JETON, j, "Clé partagée entre le serveur et les caisses pour lire leur rapport du jour");
+            moi().enregistrer(CLE_JETON, j,
+                    "Clé partagée entre le serveur et les caisses pour lire leur rapport du jour");
             LOG.info("Cle des rapports des caisses tiree au hasard");
         }
         return j;

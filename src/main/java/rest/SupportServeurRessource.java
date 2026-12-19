@@ -452,6 +452,8 @@ public class SupportServeurRessource {
         }
         try {
             JSONArray a = new JSONObject(StringUtils.defaultIfBlank(corps, "{}")).optJSONArray("caisses");
+            /* controle ici : une erreur de saisie levee dans l'EJB arriverait enveloppee (EJBException) */
+            rest.service.impl.serveur.RapportCaisses.lireListe(a);
             java.util.List<rest.service.impl.serveur.RapportCaisses.Caisse> l = rapportsCaisses
                     .enregistrerCaisses(a == null ? new JSONArray() : a);
             LOG.log(Level.INFO, "Liste des caisses des rapports du jour : {0} caisse(s), par {1}",
