@@ -145,12 +145,26 @@ public class HorlogeService {
                  * de l'heure de l'enregistrement ; un BL date du 30/08/2028 faisait dire « La date ou l'heure n'est pas
                  * bonne » sur tous les postes. Les achats ne disent rien de l'horloge : ils ne sont plus comptes.
                  */
-                Object n = em
-                        .createNativeQuery("SELECT COUNT(*) FROM mvttransaction WHERE createdAt > ?1"
-                                + " AND typeTransaction <> ?2")
-                        .setParameter(1, new java.sql.Timestamp(reelle + 5 * 60_000L))
-                        .setParameter(2, dal.enumeration.TypeTransaction.ACHAT.ordinal()).getSingleResult();
-                long futures = n instanceof Number ? ((Number) n).longValue() : 0;
+                /*
+                 * rapport du jour du 18/12 (SERVEUR) : horloge/etat a 8,4 s. Le comptage sur createdAt seul relisait
+                 * toute la table des mouvements (createdAt n'est indexe qu'en second, derriere l'emplacement). On
+                 * compte donc emplacement par emplacement : la plage (emplacement, createdAt) de l'index existant est
+                 * lue directement. Pas de nouvel index : il faisait changer le plan de la liste de caisse sur un mois
+                 * (lecture de tout l'emplacement). lg_EMPLACEMENT_ID est obligatoire : la somme couvre exactement les
+                 * memes lignes.
+                 */
+                java.sql.Timestamp borne = new java.sql.Timestamp(reelle + 5 * 60_000L);
+                int achat = dal.enumeration.TypeTransaction.ACHAT.ordinal();
+                long futures = 0;
+                for (Object emplacement : em.createNativeQuery("SELECT DISTINCT lg_EMPLACEMENT_ID FROM mvttransaction")
+                        .getResultList()) {
+                    Object n = em
+                            .createNativeQuery("SELECT COUNT(*) FROM mvttransaction WHERE lg_EMPLACEMENT_ID = ?1"
+                                    + " AND createdAt > ?2 AND typeTransaction <> ?3")
+                            .setParameter(1, emplacement).setParameter(2, borne).setParameter(3, achat)
+                            .getSingleResult();
+                    futures += n instanceof Number ? ((Number) n).longValue() : 0;
+                }
                 r.put("operationsFutures", futures);
                 if (futures > 0) {
                     anomalies.put(new JSONObject().put("code", "FUTUR").put("serveur", true).put("message", futures
