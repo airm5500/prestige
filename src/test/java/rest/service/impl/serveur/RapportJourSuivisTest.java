@@ -164,4 +164,65 @@ class RapportJourSuivisTest {
         assertEquals("", RapportJour.adresseRegroupable("serveur.local"));
         assertEquals("", RapportJour.adresseRegroupable("2001:db8::7"));
     }
+
+    private static JSONObject rapport(RapportJour.Sources s) {
+        s.machine = "SERVEUR";
+        return RapportJour.construire(J, s, LocalDateTime.of(2026, 12, 19, 0, 20));
+    }
+
+    /** Quatrieme relecture B.4 : un « auto- » d'hier reste absent quand un homonyme saisi envoie ce jour. */
+    @Test
+    void historiqueAutoCourantSaisi() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.postesConnus.add("auto-aaaaaaaa");
+        s.postesConnusAuto.add("auto-aaaaaaaa");
+        s.adressesConnues.put("auto-aaaaaaaa", "192.168.1.20");
+        s.sonde.add(releve("AUTO-AAAAAAAA", "saisi", "192.168.1.30", "o1aa", "c1aa", 1, 1));
+        JSONObject r = rapport(s);
+        assertEquals("[\"auto-aaaaaaaa\"]", r.getJSONArray("postesSansReleve").toString());
+        assertEquals(0, r.getJSONArray("postesRenouveles").length());
+        assertTrue(lignes(s).containsKey("AUTO-AAAAAAAA"));
+    }
+
+    /** Quatrieme relecture B.4 : un saisi d'hier reste absent quand un « auto- » homonyme envoie ce jour. */
+    @Test
+    void historiqueSaisiCourantAuto() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.postesConnus.add("AUTO-AAAAAAAA");
+        s.postesConnusSaisis.add("AUTO-AAAAAAAA");
+        s.sonde.add(releve("auto-aaaaaaaa", "auto", "192.168.1.20", "o1aa", "c1aa", 1, 1));
+        assertEquals("[\"AUTO-AAAAAAAA\"]", rapport(s).getJSONArray("postesSansReleve").toString());
+    }
+
+    /** Quatrieme relecture B.4 : un saisi d'hier homonyme d'un « auto- » regroupe ce jour reste absent. */
+    @Test
+    void historiqueSaisiCourantRegroupe() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.postesConnus.add("auto-aaaaaaaa");
+        s.postesConnusSaisis.add("auto-aaaaaaaa");
+        s.sonde.add(releve("auto-aaaaaaaa", "auto", "192.168.1.20", "o1aa", "c1aa", 1, 1));
+        s.sonde.add(releve("auto-bbbbbbbb", "auto", "192.168.1.20", "o2bb", "c2bb", 1, 1));
+        assertEquals("[\"auto-aaaaaaaa\"]", rapport(s).getJSONArray("postesSansReleve").toString());
+    }
+
+    /**
+     * Quatrieme relecture B.4 (non-regression) : chaque source presente ce jour sous la meme source n'est pas absente.
+     */
+    @Test
+    void historiqueMemeSourcePresent() {
+        RapportJour.Sources s = new RapportJour.Sources();
+        s.postesConnus.add("AUTO-AAAAAAAA");
+        s.postesConnusSaisis.add("AUTO-AAAAAAAA");
+        s.postesConnus.add("auto-bbbbbbbb");
+        s.postesConnusAuto.add("auto-bbbbbbbb");
+        s.postesConnus.add("auto-cccccccc");
+        s.postesConnusAuto.add("auto-cccccccc");
+        s.sonde.add(releve("AUTO-AAAAAAAA", "saisi", "192.168.1.30", "o1aa", "c1aa", 1, 1));
+        s.sonde.add(releve("auto-bbbbbbbb", "auto", "192.168.1.40", "o2bb", "c2bb", 1, 1));
+        s.sonde.add(releve("auto-cccccccc", "auto", "192.168.1.50", "o3cc", "c3cc", 1, 1));
+        s.sonde.add(releve("auto-dddddddd", "auto", "192.168.1.50", "o4dd", "c4dd", 1, 1));
+        JSONObject r = rapport(s);
+        assertEquals(0, r.getJSONArray("postesSansReleve").length(), r.getJSONArray("postesSansReleve").toString());
+        assertEquals(0, r.getJSONArray("postesRenouveles").length());
+    }
 }

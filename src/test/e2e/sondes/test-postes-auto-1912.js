@@ -196,15 +196,19 @@ let AVANT = null;
         const texte = garde.join('\n');
         /* fichier voisin propre au test, cree en exclusif (jamais un fichier existant ecrase), toujours retire */
         const tmp = f + '.zze2e-' + process.pid + '-' + essai;
+        /* retire seulement si ce test l'a cree : un fichier deja present (EEXIST) n'est jamais supprime (Codex C.3) */
+        let cree = false;
         try {
-          fs.writeFileSync(tmp, texte, { flag: 'wx' });
+          const fd = fs.openSync(tmp, 'wx');
+          cree = true;
+          try { fs.writeSync(fd, texte); } finally { fs.closeSync(fd); }
           /* derniere verification au plus pres du remplacement : taille et contenu inchanges */
           if (fs.statSync(f).size !== Buffer.byteLength(t) || lire(f) !== t) { continue; }
           if (absent && texte.trim() === '') { fs.unlinkSync(f); return; }
           fs.renameSync(tmp, f);
           return;
         } finally {
-          fs.rmSync(tmp, { force: true });
+          if (cree) { fs.rmSync(tmp, { force: true }); }
         }
       }
       throw new Error('journal ' + path.basename(f) + ' modifie sans arret pendant le nettoyage');

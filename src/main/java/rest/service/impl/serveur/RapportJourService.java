@@ -133,6 +133,8 @@ public class RapportJourService {
                     String p = o.optString("poste", "");
                     if (!p.isEmpty()) {
                         s.postesConnus.add(p);
+                        /* source historique : un homonyme d'une autre source ne masque pas l'absence (Codex B.4) */
+                        ("auto".equals(o.optString("posteSource")) ? s.postesConnusAuto : s.postesConnusSaisis).add(p);
                     }
                     /* adresse la plus recente d'un « auto- » : identifiant renouvele (19/12) */
                     String a = RapportJour.adresseRegroupable(o.optString("adresse", ""));

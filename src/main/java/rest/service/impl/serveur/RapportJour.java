@@ -82,6 +82,11 @@ public final class RapportJour {
         public Set<String> postesConnus = new HashSet<>();
         /** Derniere adresse vue les 7 jours d'avant pour un poste « auto- » (identifiant renouvele, 19/12). */
         public Map<String, String> adressesConnues = new HashMap<>();
+        /**
+         * Source historique des postes connus (quatrieme relecture, B.4) : un homonyme d'une autre source ce jour ne
+         * masque jamais une absence. Un poste absent des deux ensembles garde l'ancienne recherche par nom.
+         */
+        public Set<String> postesConnusAuto = new HashSet<>(), postesConnusSaisis = new HashSet<>();
         public boolean plafondSonde, plafondRequetes;
         public String machine = "", domaine = "";
     }
@@ -590,6 +595,10 @@ public final class RapportJour {
 
         // ---- sonde : gels et operations lentes, regles du script de ramassage
         Set<String> deja = new HashSet<>();
+        /*
+         * noms (minuscules) ayant un releve ce jour, par source : presence des postes connus (quatrieme relecture B.4)
+         */
+        Set<String> vusAuto = new HashSet<>(), vusAutres = new HashSet<>();
         JSONArray gelsListe = new JSONArray();
         List<Object[]> gelsTries = new ArrayList<>();
         for (String x : s.sonde) {
@@ -618,6 +627,8 @@ public final class RapportJour {
                 continue;
             }
             String nomPoste = o.optString("poste", ""), posteOrigine = nomPoste;
+            ("auto".equals(o.optString("posteSource")) ? vusAuto : vusAutres)
+                    .add(posteOrigine.toLowerCase(java.util.Locale.ROOT));
             /*
              * vrai « auto- » homonyme d'un poste saisi ou de la machine (meme nom, casse ignoree) : c'est l'auto qui
              * prend « (auto) », le poste saisi garde son nom partout (historique, requetes lentes ; Codex B.4)
@@ -805,9 +816,18 @@ public final class RapportJour {
         Set<String> sans = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         JSONArray renouveles = new JSONArray();
         for (String c : new TreeSet<>(s.postesConnus)) {
-            Poste p = postes.get(c);
-            if (regroupes.containsKey(c) || p != null && p.releves > 0) {
-                continue;
+            String bas = c.toLowerCase(java.util.Locale.ROOT);
+            boolean auto = s.postesConnusAuto.contains(c), saisi = s.postesConnusSaisis.contains(c);
+            if (auto || saisi) {
+                /* source connue : seul un releve de la meme source ce jour vaut presence (quatrieme relecture B.4) */
+                if (auto && (vusAuto.contains(bas) || regroupes.containsKey(c)) || saisi && vusAutres.contains(bas)) {
+                    continue;
+                }
+            } else {
+                Poste p = postes.get(c);
+                if (regroupes.containsKey(c) || p != null && p.releves > 0) {
+                    continue;
+                }
             }
             /* identifiant renouvele (19/12) : son adresse a envoye des releves sous un autre « auto- » ce jour */
             String a = adresseRegroupable(s.adressesConnues.get(c));
