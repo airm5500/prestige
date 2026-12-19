@@ -741,6 +741,15 @@ public class ClientServiceImpl implements ClientService {
                     oTCompteClientTiersPayant.setDblPLAFOND(Double.valueOf(p.getDblQUOTACONSOMENSUELLE()));
                 }
                 saveCompteClientTiersPayant(oTCompteClientTiersPayant, isNew);
+            } else if (!Constant.STATUT_ENABLE.equals(oTCompteClientTiersPayant.getStrSTATUT())) {
+                // cas de l'échange principal/complémentaire : l'ancien principal vient d'être désactivé
+                // mais il est encore demandé comme complémentaire, on le réactive
+                oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
+                oTCompteClientTiersPayant.setBISRO(Boolean.FALSE);
+                oTCompteClientTiersPayant.setIntPRIORITY(p.getOrder());
+                oTCompteClientTiersPayant.setIntPOURCENTAGE(p.getTaux());
+                oTCompteClientTiersPayant.setDtUPDATED(new Date());
+                em.merge(oTCompteClientTiersPayant);
             }
 
         });
