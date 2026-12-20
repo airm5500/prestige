@@ -40,7 +40,7 @@ Résultats après correction :
 - e2e : 31/31 ;
 - tests voisins de la branche : `test-credit-differe-solde-2012` 18/18, `test-montants-incoherents-cloture-2012` 6/6 ;
 - non-régression e2e des différés et des ventes : voir `COMPTE_RENDU.md` ;
-- suite unitaire complète : voir `COMPTE_RENDU.md`.
+- suite unitaire complète : 3 648 tests, 0 échec.
 
 ## Cas laissé sans verdict
 

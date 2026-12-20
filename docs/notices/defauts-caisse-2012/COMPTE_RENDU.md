@@ -158,7 +158,7 @@ WAR `ded00728c`, domaine 6, base `laborex_v1_db`.
   `retours/test-differes-solde-client-1111` 30/30, `audits/repro-vente-assurance` 17/17,
   `audits/repro-vente-comptant` 17/17, `balance/test-balance-differe-client-1012` 12/12,
   `plan0512/test-ticketz-balance-especes-0512` 29/29 ;
-- suite unitaire complète : voir la ligne ajoutée plus bas.
+- suite unitaire complète (`mvn -o test`, code corrigé) : 3 648 tests, 0 échec, 15 ignorés.
 
 Contre-vérification par Codex (consignes `CONSIGNES_CODEX_DETTE.md`, réponse `codex-dette.log`, synthèse dans
 `RETOUR_CODEX.md`) : **favorable** à la correction, aucun défaut bloquant. Il a vérifié les autres appelants (vente
