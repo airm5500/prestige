@@ -1,0 +1,1169 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a29250-646a-7e73-bfe1-c4a67a662f4d
+--------
+user
+Lis docs/notices/codex-titres-annexes-2012/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes et les fichiers qu’elles indiquent, puis fournir la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -Encoding UTF8 docs/notices/codex-titres-annexes-2012/CONSIGNES_CODEX.md' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 678ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Content -Raw -En ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : titres � tout compris � des �ditions annexes (20/12)
+
+Lecture seule : ne modifie aucun fichier. Branche PRES-/menus-hors-ca-1812-15af7b ; diff � relire :
+`git diff 780271cf1..ab36fad01 -- src/` (le reste du commit est de la documentation et des journaux de tests).
+
+## Demande
+
+R�ponse de l'utilisateur du 19/12, � Oui, ajouter � : sur la copie � Balance Vente/Caisse2 tout compris �, les
+�ditions annexes disent � (TOUT COMPRIS) � dans leur titre ; sur l'�cran d'origine, les titres restent ceux d'avant.
+M�me chose pour la fen�tre � �volution du CA � ouverte depuis � Tableau bord pharmacien tout compris �.
+
+�ditions touch�es :
+- panier moyen PDF et Excel (`BalanceVenteRessource`) ;
+- analyse comparative PDF (param�tre `P_PERIODE` du jrxml, qui sert aussi au PDF de l'�volution par mode) et Excel ;
+- �volution par mode Excel ;
+- ancienne balance PDF (`Balance.generatepdf`, appel�e par `BalancePdfServlet` en mode BALANCE et BALANCE_CARNET) ;
+- `EvolutionCa.js`.
+
+## � faire
+
+1. **Relire le diff.**
+   - Le suffixe n'appara�t-il que lorsque `sansCoches` vaut false ?
+   - Un appel sans le param�tre garde-t-il exactement le titre d'avant ? Le param�tre vaut true par d�faut
+     (`@DefaultValue("true")`, `Params.isSansCoches()`).
+   - V�rifier BALANCE_CARNET et le carnet en particulier, o� le param�tre n'est pas pos�.
+2. **Chercher tout lecteur qui compare ces titres � l'identique**, et qui casserait : tests, exports, `jrxml`,
+   `ClasseurExcel`, nom de fichier tir� du titre.
+3. **Relire le test `src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js`.**
+   - Est-il assez strict ? Peut-il passer � tort ?
+   - Le relev� de l'adresse (premi�re demande d'�dition �mise apr�s le clic) est-il s�r ?
+   - L'accord du titre avec le param�tre est-il v�rifi� dans les deux sens ?
+4. **Si ton environnement le permet, rejouer le test**, sur le domaine 11 et la base capitale :
+   `DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=http://localhost:18090/prestige
+   PAYARA_DOMAINE=D:/payara5/payara5/glassfish/domains/domain11 NODE_PATH=D:\outils-e2e\node_modules
+   PLAYWRIGHT_BROWSERS_PATH=D:\pw-browsers`, sous `/d/projet/p3/avec-verrou.sh domain11 "codex annexes" node .`.
+   - R�sultats attendus : 50/50 (`docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log`).
+   - Le test des paires (`test-menus-tout-compris-rapprochement-1812.js`) donne 120/120, dont 14 PDF de servlet non
+     v�rifiables sur ce domaine.
+   - Si tu ne peux pas rejouer, dis-le.
+5. **Ergonomie.** Le titre plus long de la fen�tre � �volution du CA tout compris � tient-il � 1280 � 600 ?
+
+## Forme de la r�ponse
+
+Pour chaque point trouv� :
+- le fichier et la ligne ;
+- d�faut introduit ou pr�existant ;
+- la gravit� ;
+- � confirm� � s'il est prouv� par un test ou rejou�, � suspect� � sinon ;
+- la preuve.
+
+Pas de reformulation de ce qui est juste : une ligne � rien � signaler � par point v�rifi� suffit.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff 780271cf1..ab36fad01 -- src/; git rev-parse --short HEAD; Get-Content D:/projet/p3/avec-verrou.sh -TotalCount 45' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 653ms:
+diff --git a/src/main/java/rest/BalanceVenteRessource.java b/src/main/java/rest/BalanceVenteRessource.java
+index c9e09c48b..13aa14f8e 100644
+--- a/src/main/java/rest/BalanceVenteRessource.java
++++ b/src/main/java/rest/BalanceVenteRessource.java
+@@ -472,7 +472,8 @@ public class BalanceVenteRessource {
+         rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+         java.util.Map<String, Object> off = reportUtil.officineData(tu);
+         e.officine = off.get("P_H_INSTITUTION") == null ? "" : String.valueOf(off.get("P_H_INSTITUTION"));
+-        e.titre = "SUIVI DU PANIER MOYEN";
++        // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans ses titres
++        e.titre = "SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)");
+         e.sousTitre = "Période : " + c.optString("libellePeriode");
+         e.imprimePar = (String.valueOf(tu.getStrFIRSTNAME()) + " " + String.valueOf(tu.getStrLASTNAME())).trim();
+         rest.report.pdf.TableauPdf.Section s1 = new rest.report.pdf.TableauPdf.Section();
+@@ -538,7 +539,7 @@ public class BalanceVenteRessource {
+             lignes.add(ensembleG);
+         }
+         rest.report.excel.ClasseurExcel<Object[]> classeur = new rest.report.excel.ClasseurExcel<Object[]>(
+-                "Panier moyen").titre("SUIVI DU PANIER MOYEN")
++                "Panier moyen").titre("SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+                         .critere("Période", c == null ? "aucune vente" : c.optString("libellePeriode"))
+                         .critere("Répartition", groupe).texte("Tableau", o -> o[0]).texte("Code", o -> o[1])
+                         .texte("Libellé", o -> o[2]).nombre("Ventes", o -> o[3])
+@@ -665,7 +666,7 @@ public class BalanceVenteRessource {
+             }
+         }
+         java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
+-        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes));
++        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes) + (sansCoches ? "" : " (TOUT COMPRIS)"));
+         parametres.put("P_COMPARATIF", analyse.optBoolean("comparatif"));
+         parametres.put("P_MODES", new net.sf.jasperreports.engine.data.JRBeanCollectionDataSource(cellules));
+         parametres.put("P_NB_MODES", modes == null ? 0 : modes.length());
+@@ -721,7 +722,7 @@ public class BalanceVenteRessource {
+             donnees.add(lignes.getJSONObject(i));
+         }
+         rest.report.excel.ClasseurExcel<JSONObject> classeur = new rest.report.excel.ClasseurExcel<JSONObject>(
+-                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT")
++                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+                         .critere("Période", libellePeriode(typePeriode, lignes))
+                         .texte("Période", o -> o.optString("libelle") + (o.optBoolean("enCours") ? " (en cours)" : ""))
+                         .nombre("Ventes", o -> o.optLong("nbreVente")).nombre("Net TTC", o -> o.optLong("montantNet"));
+@@ -776,7 +777,8 @@ public class BalanceVenteRessource {
+             donnees.add(lignes.getJSONObject(i));
+         }
+         String titre = "ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - "
+-                + util.PeriodesCa.Type.de(typePeriode).name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
++                + util.PeriodesCa.Type.de(typePeriode).name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT)
++                + (sansCoches ? "" : " (TOUT COMPRIS)");
+         byte[] data = reportExcelExportService.createExcelReport(titre, ENTETES_EXCEL_ANALYSE, donnees, (row, o) -> {
+             int col = 0;
+             // La periode en cours est signalee DANS le libelle : un classeur se relit sans les
+diff --git a/src/main/java/rest/report/pdf/Balance.java b/src/main/java/rest/report/pdf/Balance.java
+index d91bade33..3d485e3ea 100644
+--- a/src/main/java/rest/report/pdf/Balance.java
++++ b/src/main/java/rest/report/pdf/Balance.java
+@@ -148,7 +148,9 @@ public class Balance {
+         }
+ 
+         P_H_CLT_INFOS = "BALANCE VENTE/CAISSE   DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " AU "
+-                + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
++                + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
++                // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans son titre
++                + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)");
+         parameters.put("P_EMPLACEMENT", empl.getLgEMPLACEMENTID());
+         parameters.put("P_H_CLT_INFOS", P_H_CLT_INFOS);
+         parameters.put("P_TYPE_VENTE", "%%");
+diff --git a/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js b/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js
+index 256f2cbc9..98276d302 100644
+--- a/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js
++++ b/src/main/webapp/general/app/view/Dashboard/EvolutionCa.js
+@@ -18,6 +18,10 @@ Ext.define('testextjs.view.Dashboard.EvolutionCa', {
+ 
+     initComponent: function () {
+         var me = this, vue = Ext.getBody().getViewSize();
++        // menus par paire (reponse du 19/12) : ouverte depuis la copie « tout compris », elle le dit dans son titre
++        if (me.sansCoches === false) {
++            me.title = 'Évolution du CA tout compris';
++        }
+         me.width = Math.min(1100, vue.width - 40);
+         me.height = Math.min(620, vue.height - 30);
+         me.store = Ext.create('Ext.data.Store', {
+diff --git a/src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js b/src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js
+new file mode 100644
+index 000000000..4689240fc
+--- /dev/null
++++ b/src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js
+@@ -0,0 +1,179 @@
++/* MENUS PAR PAIRE, EDITIONS ANNEXES (reponse du 19/12 : « Oui, ajouter ») : sur la copie « Balance Vente/Caisse2 tout
++ * compris », les editions des onglets annexes disent « tout compris » dans leur titre ; sur l'ecran d'origine, leur
++ * titre reste celui d'avant. Meme chose pour la fenetre « Évolution du CA » du tableau de bord.
++ *
++ * Avant : le chiffre des editions de la copie comptait bien les produits coches (sansCoches=false), mais rien ne le
++ * disait dans le titre : un PDF de la copie ne se distinguait pas d'un PDF de l'ecran d'origine.
++ *
++ * Parcours (par les clics) : la copie est ouverte, puis l'ecran d'origine (les deux onglets restent ouverts : chaque
++ * bouton doit agir sur SON ecran). Dans chacun, onglets « Analyse comparative », « Evolution par mode » et « Suivi panier
++ * moyen » : periode « 3 derniers mois », rechercher, puis Imprimer et Exporter ; l'adresse ouverte par le clic est
++ * relue dans la meme session, le PDF par pdftotext, le classeur par openpyxl.
++ * Controles, pour chaque edition : la demande porte sansCoches=false (copie) / true (origine) ; le titre (PDF : « SUIVI
++ * DU PANIER MOYEN », ligne « Période : » de l'analyse ; Excel : titre du classeur) porte « TOUT COMPRIS » sur la copie
++ * et ne le porte pas sur l'origine. « Balance (ancienne) » : controlee si l'onglet est visible (parametre du poste).
++ * Tableau de bord : bouton « Évolution du CA » de la copie et de l'origine, titre de la fenetre.
++ * Bilan : lecture seule (aucune requete d'ecriture vers l'API).
++ * Lancement seul : DB_TEST=capitale E2E_BASE_LIBRE=1 BASE=... node src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js
++ */
++const { chromium } = require('playwright-core');
++const ENV_E2E = require('../outils/poste');
++const vues = require('../outils/vues');
++const fs = require('fs');
++const path = require('path');
++const { execFileSync } = require('child_process');
++
++const res = [];
++function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
++const TMP = path.join(ENV_E2E.TMP, 'editions-annexes-1912'); fs.mkdirSync(TMP, { recursive: true });
++const lireXlsx = (f) => JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import json,sys,openpyxl
++wb=openpyxl.load_workbook(sys.argv[1])
++print(json.dumps({ws.title:[[c.value for c in r] for r in ws.iter_rows()] for ws in wb.worksheets},ensure_ascii=False,default=str))`, f], { encoding: 'utf8' }));
++/* classeur ancien format (.xls, export de l'analyse comparative) */
++const lireXls = (f) => JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import json,sys,xlrd
++wb=xlrd.open_workbook(sys.argv[1])
++print(json.dumps({s.name:[s.row_values(i) for i in range(s.nrows)] for s in wb.sheets()},ensure_ascii=False,default=str))`, f], { encoding: 'utf8' }));
++const pdfTexte = (f) => { try { return execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return ''; } };
++const TC = /TOUT COMPRIS/i;
++
++(async () => {
++  const b = await ENV_E2E.lancer(chromium);
++  const ctx = await b.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true });
++  const p = await ctx.newPage();
++  const err = [];
++  p.on('pageerror', (e) => err.push(String(e.message)));
++  /* chaque demande d'edition (PDF ou classeur) avec son heure : apres un clic, la premiere demande emise APRES le clic
++     est la sienne (un servlet redirige ensuite vers le fichier, et sa fenetre peut s'ouvrir en retard : on ne se fie
++     ni a l'ordre des fenetres ni a leur adresse d'arrivee) */
++  const demandes = [];
++  ctx.on('request', (r) => { if (/BalancePdfServlet|TvaServlet|\/(pdf|excel)\?/.test(r.url())) { demandes.push({ t: Date.now(), url: r.url() }); } });
++  const ouvertes = [];
++  ctx.on('page', (x) => ouvertes.push(x));
++  const ecritures = [];
++  p.on('request', (r) => { if (r.method() !== 'GET' && /\/api\//.test(r.url()) && !/support|journal|evenement|user\/auth|connexion/.test(r.url())) { ecritures.push(r.method() + ' ' + r.url()); } });
++  const sansMasque = () => p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-mask')).some((m) => m.offsetParent !== null && m.offsetWidth > 0 && m.offsetHeight > 0
++    && getComputedStyle(m).visibility !== 'hidden'), null, { timeout: 600000, polling: 100 });
++  const menuDe = (id) => p.evaluate((x) => { let t = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === x) { t = [n.parentNode.get('text'), n.get('text')]; } }); return t; }, id);
++  /* le composant VISIBLE de cet xtype exact (la copie herite de l'origine : 'balancesalecahs' les trouve tous deux) */
++  const idDe = (xtype, sel) => p.evaluate(([x, s]) => { const e = Ext.ComponentQuery.query(x).filter((c) => c.getXType() === x && c.isVisible(true))[0];
++    const c = e ? (s ? e.down(s) : e) : null; return c ? c.getId() : null; }, [xtype, sel]);
++  const cliquer = async (xtype, sel) => { const id = await idDe(xtype, sel); if (!id) { throw new Error('absent : ' + xtype + ' ' + sel); } await p.click('#' + id); };
++  const ouvrir = async (xtype, libelle) => {
++    const m = await menuDe(xtype);
++    ok(`Menu « ${libelle} » présent`, !!m && m[1] === libelle, JSON.stringify(m));
++    await vues.ouvrirMenu(p, m[0], libelle);
++    await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.getXType() === x && c.isVisible(true)), xtype, { timeout: 60000 });
++    await sansMasque();
++    await p.waitForTimeout(800);
++  };
++  /* clic d'un bouton qui ouvre une adresse (PDF en flux ou classeur en piece jointe) : adresse relevee puis relue */
++  const telecharger = async (xtype, bouton, nom) => {
++    const t0 = Date.now(), avant = ouvertes.length;
++    await cliquer(xtype, '#' + bouton);
++    const sienne = () => demandes.find((d) => d.t >= t0);
++    for (let i = 0; i < 150 && !sienne(); i++) { await p.waitForTimeout(200); }
++    await p.waitForTimeout(2500);
++    const url = sienne() ? sienne().url : '';
++    const apres = demandes.filter((d) => d.t >= t0 && !/data\/reports/.test(d.url));
++    /* une seule edition demandee par le clic (le nombre de fenetres, variable selon le telechargement, est affiche) */
++    ok(`${nom} : une seule édition demandée par le clic`, apres.length === 1, (ouvertes.length - avant) + ' fenêtre(s) ; ' + apres.map((d) => d.url.replace(/^.*\/prestige\//, '')).join(' | '));
++    ouvertes.slice(avant).forEach((x) => x.close().catch(() => {}));
++    if (!url || url === 'about:blank') { return { url: '', s: 0, texte: '', feuille: [] }; }
++    const r = await p.evaluate(async (u) => { const x = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await x.arrayBuffer()); let s = '';
++      for (let i = 0; i < a.length; i += 8192) { s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); }
++      return { s: x.status, t: x.headers.get('content-type') || '', b64: btoa(s) }; }, url);
++    const pdf = /pdf/.test(r.t), xls = /ms-excel/.test(r.t);
++    const fichier = path.join(TMP, nom + (pdf ? '.pdf' : (xls ? '.xls' : '.xlsx')));
++    fs.writeFileSync(fichier, Buffer.from(r.b64, 'base64'));
++    let texte = '', feuille = [];
++    if (pdf) { texte = pdfTexte(fichier); } else if (xls || /spreadsheetml/.test(r.t)) { try { feuille = Object.values((xls ? lireXls : lireXlsx)(fichier))[0] || []; texte = feuille.slice(0, 6).map((l) => l.filter((v) => v !== null).join(' ')).join('\n'); } catch (e) { texte = ''; } }
++    fs.writeFileSync(path.join(TMP, nom + '.txt'), texte);
++    return { url, s: r.s, t: r.t, texte };
++  };
++  const premieres = (t) => t.split('\n').filter((l) => l.trim()).slice(0, 4).join(' | ').replace(/\s+/g, ' ');
++
++  try {
++    await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
++    const ecrans = [['tout', 'balancesalecahstoutcompris', 'Balance Vente/Caisse2 tout compris'], ['sans', 'balancesalecahs', 'Balance Vente/Caisse2']];
++    /* les deux ecrans ouverts l'un apres l'autre ; chacun reste ouvert */
++    for (const [mode, xtype, libelle] of ecrans) {
++      await ouvrir(xtype, libelle);
++      const attendu = mode === 'sans' ? 'true' : 'false';
++      const onglets = [
++        ['Analyse comparative', 'Analyse', 'typePeriode', [['analyseImprimer', 'analyse-pdf', /Période\s*:/], ['analyseExporter', 'analyse-excel', /ANALYSE COMPARATIVE/i]]],
++        ['volution par mode', 'Modes', 'typePeriodeModes', [['modesImprimer', 'modes-pdf', /Période\s*:/], ['modesExporter', 'modes-excel', /MODE DE PAIEMENT/i]]],
++        ['Suivi panier moyen', 'Panier', 'typePeriodePanier', [['panierImprimer', 'panier-pdf', /SUIVI DU PANIER MOYEN/i], ['panierExporter', 'panier-excel', /SUIVI DU PANIER MOYEN/i]]]
++      ];
++      for (const [titreOnglet, suffixe, combo, boutons] of onglets) {
++        const idEcran = await idDe(xtype, null);
++        await p.locator('#' + idEcran + ' .x-tab:visible').filter({ hasText: titreOnglet }).first().click();
++        await sansMasque();
++        /* periode « 3 derniers mois » (par la liste deroulante), puis rechercher */
++        const idc = await idDe(xtype, '#' + combo);
++        await p.locator('#' + idc + '-trigger-picker, #' + idc + ' .x-form-trigger').first().click();
++        await p.locator('.x-boundlist:visible .x-boundlist-item').filter({ hasText: '3 derniers mois' }).first().click();
++        await sansMasque();
++        await cliquer(xtype, '#rechercher' + suffixe);
++        await sansMasque();
++        await p.waitForTimeout(600);
++        for (const [bouton, nom, repere] of boutons) {
++          const d = await telecharger(xtype, bouton, mode + '-' + nom);
++          ok(`${libelle} / ${titreOnglet} / ${bouton} : un clic ouvre l'édition, demandée avec sansCoches=${attendu}`, d.s === 200 && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url),
++            d.url.replace(/^.*\?/, '') + ' ' + d.s + ' ' + d.t);
++          const ligne = d.texte.split('\n').find((l) => repere.test(l)) || '';
++          ok(`${libelle} / ${titreOnglet} / ${bouton} : titre ${mode === 'tout' ? 'avec' : 'sans'} « TOUT COMPRIS »`, ligne !== '' && (mode === 'tout' ? TC.test(ligne) : !TC.test(d.texte)),
++            ligne.replace(/\s+/g, ' ') || premieres(d.texte));
++        }
++      }
++      /* onglet cache « Balance (ancienne) » : seulement s'il est affiche sur ce poste */
++      const idEcran = await idDe(xtype, null);
++      const ancienne = await p.locator('#' + idEcran + ' .x-tab:visible').filter({ hasText: 'ancienne' }).count();
++      if (ancienne) {
++        await p.locator('#' + idEcran + ' .x-tab:visible').filter({ hasText: 'ancienne' }).first().click();
++        /* l'onglet ne charge rien a l'ouverture : courte pause (pas d'attente de masque) */
++        await p.waitForTimeout(1500);
++        const d = await telecharger(xtype, 'imprimerAncienne', mode + '-ancienne');
++        ok(`${libelle} / Balance (ancienne) : demandée avec sansCoches=${attendu}`, /BalancePdfServlet\?mode=BALANCE/.test(d.url) && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url), d.url.replace(/^.*\?/, ''));
++        if (d.s === 200 && d.texte.trim()) {
++          const ligne = d.texte.split('\n').find((l) => /BALANCE VENTE\/CAISSE/i.test(l)) || '';
++          ok(`${libelle} / Balance (ancienne) : titre ${mode === 'tout' ? 'avec' : 'sans'} « TOUT COMPRIS »`, ligne !== '' && (mode === 'tout' ? TC.test(ligne) : !TC.test(ligne)), ligne.replace(/\s+/g, ' '));
++        } else {
++          console.log(`NON VÉRIFIÉ  ${libelle} / Balance (ancienne) : PDF du servlet non lu (${d.s}) sur ce domaine`);
++        }
++        /* retour sur l'onglet « Balance » */
++        await p.locator('#' + idEcran + ' .x-tab:visible').filter({ hasText: /^Balance$/ }).first().click();
++        await p.waitForTimeout(500);
++      } else {
++        console.log(`NOTE  ${libelle} : onglet « Balance (ancienne) » caché sur ce poste (paramètre P_BALANCE_ANCIENNE_PRESENTATION), non contrôlé ici`);
++      }
++    }
++
++    /* tableau de bord : fenetre « Évolution du CA » */
++    for (const [mode, xtype, libelle] of [['tout', 'tableauPhamaToutCompris', 'Tableau bord pharmacien tout compris'], ['sans', 'tableauPhama', 'Tableau bord pharmacien']]) {
++      await ouvrir(xtype, libelle);
++      const rep = p.waitForResponse((r) => /tableau-board\/evolution-ca/.test(r.url()), { timeout: 600000 }).catch(() => null);
++      await cliquer(xtype, '#btnEvolutionCa');
++      await p.waitForFunction(() => Ext.ComponentQuery.query('evolutionca').some((w) => w.isVisible(true)), null, { timeout: 60000 });
++      const r = await rep;
++      /* fenetre modale : son masque reste tant qu'elle est ouverte ; la reponse suffit */
++      await p.waitForTimeout(800);
++      const titre = await p.evaluate(() => { const w = Ext.ComponentQuery.query('evolutionca').filter((x) => x.isVisible(true))[0]; return w ? w.title : ''; });
++      const attendu = mode === 'sans' ? 'true' : 'false';
++      ok(`${libelle} / Évolution du CA : demandée avec sansCoches=${attendu}`, !!r && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(r.url()), r ? r.url().replace(/^.*\?/, '') : 'aucune demande');
++      ok(`${libelle} / Évolution du CA : titre de la fenêtre ${mode === 'tout' ? 'avec' : 'sans'} « tout compris »`, mode === 'tout' ? /^Évolution du CA/.test(titre) && TC.test(titre) : titre === 'Évolution du CA', titre);
++      await p.evaluate(() => Ext.ComponentQuery.query('evolutionca').forEach((w) => w.close()));
++      await p.waitForTimeout(300);
++    }
++
++    ok('Bilan : aucune requête d\'écriture vers l\'API', ecritures.length === 0, ecritures.slice(0, 5).join(' | '));
++    ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
++  } catch (e) {
++    ok('Parcours sans exception', false, e.stack || e.message);
++    await ENV_E2E.capture(p, 'exception-editions-annexes').catch(() => null);
++  } finally {
++    await b.close();
++  }
++  const ko = res.filter((x) => !x.c).length;
++  console.log(`${res.length - ko}/${res.length} ${ko ? 'ECHEC' : 'OK'}`);
++  process.exit(ko ? 1 : 0);
++})();
+925e82b09
+#!/bin/bash
+# Usage : avec-verrou.sh <domaine> <qui> <commande...>
+# Pose le verrou de tests du domaine, lance la commande, et retire TOUJOURS le verrou a la fin
+# (fin normale, erreur, Ctrl+C ou arret de la tache).
+# Verrou deja pris : dit toutes les 5 min par qui et depuis quand ; si le programme qui le tient est mort
+# (pid Windows ecrit dans �� qui ��), le verrou abandonne est retire.
+d="$1"; qui="$2"; shift 2
+v="/d/projet/p3/verrou-tests-ecran-$d"
+g="/d/projet/p3/verrou-tests-ecran"
+vivant() { [ -n "$1" ] && tasklist //FI "PID eq $1" //NH 2>/dev/null | grep -qw "$1"; }
+abandonne() { # verrou dont le pid est connu et mort
+  local p; p=$(grep -o 'pid [0-9]*' "$1/qui" 2>/dev/null | head -1 | cut -d' ' -f2)
+  [ -n "$p" ] && ! vivant "$p"
+}
+attente=0
+until [ ! -d "$g" ] && mkdir "$v" 2>/dev/null; do
+  for x in "$g" "$v"; do
+    if [ -d "$x" ] && abandonne "$x"; then
+      echo "$(date +%H:%M) verrou abandonne retire : $x ($(cat "$x/qui" 2>/dev/null))" >&2; rm -rf "$x"
+    fi
+  done
+  if [ $((attente % 300)) -eq 0 ]; then
+    for x in "$g" "$v"; do [ -d "$x" ] && echo "$(date +%H:%M) en attente : $x pris par �� $(cat "$x/qui" 2>/dev/null) �� depuis le $(date -r "$x" '+%d/%m %H:%M')" >&2; done
+  fi
+  sleep 30; attente=$((attente + 30))
+done
+trap 'rm -rf "$v"' EXIT INT TERM
+echo "$qui (pid $(cat /proc/$$/winpid 2>/dev/null || echo $$))" > "$v/qui"
+"$@"
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --stat ab36fad01 HEAD -- src; rg -n 'BALANCE_CARNET|[sS]ansCoches|generatepdf' -g 'BalancePdfServlet.java' -g 'Params.java' -g 'Balance.java' -g 'BalanceVenteRessource.java' src/main/java | Select-String 'Carnet|CARNET|generatepdf|Params.java|Servlet|DefaultValue' ; rg -n 'SUIVI DU PANIER MOYEN|ANALYSE COMPARATIVE BALANCE|VOLUTION PAR MODE DE PAIEMENT|volution du CA|BALANCE VENTE/CAISSE' src/test -g '*.js' | Select-Object -First 40; rg -n 'ancienne|NON V|50/50|une seule' docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 10181ms:
+
+src/main/java\commonTasks\dto\Params.java:376:    private Boolean sansCoches;
+src/main/java\commonTasks\dto\Params.java:378:    public boolean isSansCoches() {
+src/main/java\commonTasks\dto\Params.java:379:        return sansCoches == null || sansCoches;
+src/main/java\commonTasks\dto\Params.java:382:    public Boolean getSansCoches() {
+src/main/java\commonTasks\dto\Params.java:383:        return sansCoches;
+src/main/java\commonTasks\dto\Params.java:386:    public void setSansCoches(Boolean sansCoches) {
+src/main/java\commonTasks\dto\Params.java:387:        this.sansCoches = sansCoches;
+src/main/java\rest\BalanceVenteRessource.java:60:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:122:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:188:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:365:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:459:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:510:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) throws java.io.IOException {
+src/main/java\rest\BalanceVenteRessource.java:642:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) {
+src/main/java\rest\BalanceVenteRessource.java:712:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) throws java.io.IOException {
+src/main/java\rest\BalanceVenteRessource.java:768:            @DefaultValue("true") @QueryParam(value = "sansCoches") 
+boolean sansCoches) throws java.io.IOException {
+src/main/java\rest\report\pdf\Balance.java:105:    public String generatepdf(Params parasm, boolean exludeSome, 
+boolean showAllAmount) {
+src/main/java\rest\report\pdf\BalancePdfServlet.java:60:        STAT_FAMILLE_ARTICLE_VETO, SUIVI_REMISE, 
+BALANCE_CARNET, TABLEAU_CARNET, LISTECAISSE_V2, MVT_CAISSE
+src/main/java\rest\report\pdf\BalancePdfServlet.java:93:        case BALANCE_CARNET:
+src/main/java\rest\report\pdf\BalancePdfServlet.java:94:            file = balance.generatepdf(params, false, true);
+src/main/java\rest\report\pdf\BalancePdfServlet.java:98:            
+params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java\rest\report\pdf\BalancePdfServlet.java:99:            file = balance.generatepdf(params, true, false);
+src/main/java\rest\report\pdf\BalancePdfServlet.java:114:            
+params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/main/java\rest\report\pdf\BalancePdfServlet.java:199:            
+params.setSansCoches(!"false".equals(request.getParameter("sansCoches")));
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:3: * titre reste celui d'avant. Meme chose pour la fenetre « Évolution du CA » du tableau de bord.
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:15: * Tableau de bord : bouton « Évolution du CA » de la copie et de l'origine, titre de la fenetre.
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:105:        ['Suivi panier moyen', 'Panier', 'typePeriodePanier', [['panierImprimer', 'panier-pdf', /SUIVI DU PANIER MOYEN/i], ['panierExporter', 'panier-excel', /SUIVI DU PANIER MOYEN/i]]]
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:151:    /* tableau de bord : fenetre « Évolution du CA » */
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:162:      ok(`${libelle} / Évolution du CA : demandée avec sansCoches=${attendu}`, !!r && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(r.url()), r ? r.url().replace(/^.*\?/, '') : 'aucune demande');
+src/test\e2e\balance\test-editions-annexes-tout-compris-1912.js:163:      ok(`${libelle} / Évolution du CA : titre de la fenêtre ${mode === 'tout' ? 'avec' : 'sans'} « tout compris »`, mode === 'tout' ? /^Évolution du CA/.test(titre) && TC.test(titre) : titre === 'Évolution du CA', titre);
+src/test\e2e\balance\test-panier-export-emplacement-0612.js:293:        ok(`${nom} PDF : titre, période, deux sections (par période, par ${groupe.toLowerCase()})`, /SUIVI DU PANIER MOYEN/.test(t) && /Panier moyen par période/.test(t)
+src/test\e2e\analyse\test-evolution-ca-0312.js:4: *  - le bouton « Évolution du CA » est dans l'en-tete ; rien n'est calcule avant le clic (aucun appel) ;
+src/test\e2e\analyse\test-evolution-ca-0312.js:44:    ok('Bouton « Évolution du CA » dans l\'en-tête ; rien n\'est calculé avant le clic', appels.length === 0
+src/test\e2e\analyse\test-evolution-ca-0312.js:56:    ok('Un seul calcul, au clic ; fenêtre « Évolution du CA » : courbe CA net, CA semaine précédente, barres des clients', appels.length === 1 && /Évolution du CA/.test(fenetre.titre)
+src/test\e2e\retours\test-lot-l.js:210:      pdf.statut === 200 && /pdf/.test(pdf.type || '') && /ANALYSE COMPARATIVE BALANCE VENTE \/ CAISSE/.test(texte), (pdf.type || '') + ' ' + texte.slice(0, 200));
+src/test\e2e\retours\test-lot-l.js:212:      /ÉVOLUTION PAR MODE DE PAIEMENT/.test(texte) && /Espèces/.test(texte) && /ORANGE/.test(texte) && /WAVE/.test(texte)
+src/test\e2e\retours\test-pilotage-besoins-1110-b.js:74:    ok('Évolution du CA par mois : 3 années (N, N-1, N-2), total de N = calcul indépendant, mois à venir vides', evo.success && evo.series.length === 3 && evo.series[0].annee === an
+src/test\e2e\retours\test-pilotage-besoins-1110-b.js:107:    ok('Évolution du CA en courbes (N et N-1 par défaut), alertes et emplacements remplis', ecr.courbes === 2 && ecr.alertes === ecr.recues && ecr.recues > 0 && (moisVide ? ecr.emplRecus === 0 : ecr.empl === ecr.emplRecus + 1), JSON.stringify(ecr));
+2:PASS  tout-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+5:PASS  tout-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+8:PASS  tout-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+11:PASS  tout-modes-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+14:PASS  tout-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+17:PASS  tout-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+20:PASS  tout-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+21:PASS  Balance Vente/Caisse2 tout compris / Balance (ancienne) : demandée avec sansCoches=false  [mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+22:NON VÉRIFIÉ  Balance Vente/Caisse2 tout compris / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+24:PASS  sans-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+27:PASS  sans-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+30:PASS  sans-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+33:PASS  sans-modes-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+36:PASS  sans-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+39:PASS  sans-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+42:PASS  sans-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+43:PASS  Balance Vente/Caisse2 / Balance (ancienne) : demandée avec sansCoches=true  [mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+44:NON VÉRIFIÉ  Balance Vente/Caisse2 / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+54:50/50 OK
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git show ab36fad01:docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log | Select-String 'ancienne|50/50|une seule' ; rg -n 'titre|createSheet|filename|fileName|libellePeriode|P_H_CLT_INFOS' src/main/java/rest -g 'BalanceVenteRessource.java' -g 'Balance.java' -g 'ClasseurExcel.java'" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 826ms:
+
+PASS  tout-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  tout-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/an
+alyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  tout-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  tout-modes-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/anal
+yse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  tout-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panie
+r/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+PASS  tout-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/pan
+ier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+PASS  tout-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+PASS  Balance Vente/Caisse2 tout compris / Balance (ancienne) : demandée avec sansCoches=false  
+[mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+NON VÉRIFIÉ  Balance Vente/Caisse2 tout compris / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+PASS  sans-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  sans-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/an
+alyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  sans-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  sans-modes-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/anal
+yse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  sans-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panie
+r/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+PASS  sans-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/pan
+ier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+PASS  sans-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; 
+BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+PASS  Balance Vente/Caisse2 / Balance (ancienne) : demandée avec sansCoches=true  
+[mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+NON VÉRIFIÉ  Balance Vente/Caisse2 / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+50/50 OK
+src/main/java/rest\report\pdf\Balance.java:70:    /** 13/10 : rappel des rayons, familles et grossistes filtres (leurs NOMS), en fin de titre ; vide sans filtre. */
+src/main/java/rest\report\pdf\Balance.java:109:        String P_H_CLT_INFOS;
+src/main/java/rest\report\pdf\Balance.java:150:        P_H_CLT_INFOS = "BALANCE VENTE/CAISSE   DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " AU "
+src/main/java/rest\report\pdf\Balance.java:152:                // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans son titre
+src/main/java/rest\report\pdf\Balance.java:155:        parameters.put("P_H_CLT_INFOS", P_H_CLT_INFOS);
+src/main/java/rest\report\pdf\Balance.java:544:        parameters.put("P_H_CLT_INFOS", "GESTION DES CAISSES  " + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:569:        parameters.put("P_H_CLT_INFOS", "TABLEAU DE BORD DU PHARMACIEN \nARRETE " + P_PERIODE
+src/main/java/rest\report\pdf\Balance.java:619:        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:669:        parameters.put("P_H_CLT_INFOS", "RAPPORT DE GESTION  " + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:702:        parameters.put("P_H_CLT_INFOS", "FICHE DES MOUVEMENTS DE L'ARTICLE  " + famille.getIntCIP() + " "
+src/main/java/rest\report\pdf\Balance.java:746:        parameters.put("P_H_CLT_INFOS",
+src/main/java/rest\report\pdf\Balance.java:813:        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:847:        parameters.put("P_H_CLT_INFOS", "Statistiques Familles Articles  ".toUpperCase() + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:886:        parameters.put("P_H_CLT_INFOS", "PRODUITS PERIMES " + periodeParam);
+src/main/java/rest\report\pdf\Balance.java:917:        parameters.put("P_H_CLT_INFOS", "Chiffre d'affaires par emplacement  ".toUpperCase() + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:951:        parameters.put("P_H_CLT_INFOS", "Chiffre d'affaires par grossiste  ".toUpperCase() + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:974:        parameters.put("P_H_CLT_INFOS", cloture ? "LISTE DES AVOIRS CLOTURES" : "LISTE DES AVOIRS EN COURS");
+src/main/java/rest\report\pdf\Balance.java:1002:        parameters.put("P_H_CLT_INFOS", "BALANCE VENTE PRODUITS PARA " + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:1041:        parameters.put("P_H_CLT_INFOS",
+src/main/java/rest\report\pdf\Balance.java:1091:        parameters.put("P_H_CLT_INFOS", "Statistiques Familles Articles  ".toUpperCase() + P_PERIODE);
+src/main/java/rest\report\pdf\Balance.java:1127:        parameters.put("P_H_CLT_INFOS", "SUIVI  REMISE " + periode);
+src/main/java/rest\report\excel\ClasseurExcel.java:54:    /** Une colonne du tableau : son titre, sa nature, et comment lire sa valeur sur une ligne. */
+src/main/java/rest\report\excel\ClasseurExcel.java:56:        private final String titre;
+src/main/java/rest\report\excel\ClasseurExcel.java:60:        public Colonne(String titre, Type type, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:61:            this.titre = titre;
+src/main/java/rest\report\excel\ClasseurExcel.java:82:    private String titre;
+src/main/java/rest\report\excel\ClasseurExcel.java:89:    public ClasseurExcel<T> titre(String valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:90:        this.titre = valeur;
+src/main/java/rest\report\excel\ClasseurExcel.java:95:     * Critere de selection rappele sous le titre : periode, recherche, filtres retenus. Ce qui est exporte doit pouvoir
+src/main/java/rest\report\excel\ClasseurExcel.java:114:    public ClasseurExcel<T> texte(String titreColonne, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:115:        return colonne(titreColonne, Type.TEXTE, valeur);
+src/main/java/rest\report\excel\ClasseurExcel.java:118:    public ClasseurExcel<T> nombre(String titreColonne, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:119:        return colonne(titreColonne, Type.NOMBRE, valeur);
+src/main/java/rest\report\excel\ClasseurExcel.java:122:    public ClasseurExcel<T> date(String titreColonne, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:123:        return colonne(titreColonne, Type.DATE, valeur);
+src/main/java/rest\report\excel\ClasseurExcel.java:126:    public ClasseurExcel<T> dateHeure(String titreColonne, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:127:        return colonne(titreColonne, Type.DATE_HEURE, valeur);
+src/main/java/rest\report\excel\ClasseurExcel.java:130:    public ClasseurExcel<T> colonne(String titreColonne, Type type, Function<T, Object> valeur) {
+src/main/java/rest\report\excel\ClasseurExcel.java:131:        colonnes.add(new Colonne<>(titreColonne, type, valeur));
+src/main/java/rest\report\excel\ClasseurExcel.java:144:            Sheet feuille = classeur.createSheet(nomFeuille);
+src/main/java/rest\report\excel\ClasseurExcel.java:166:            if (titre != null && !titre.isBlank()) {
+src/main/java/rest\report\excel\ClasseurExcel.java:168:                cellule.setCellValue(titre);
+src/main/java/rest\report\excel\ClasseurExcel.java:181:                cellule.setCellValue(colonnes.get(i).titre);
+src/main/java/rest\report\excel\ClasseurExcel.java:232:            int caracteres = colonne.titre.length();
+src/main/java/rest\BalanceVenteRessource.java:152:                .header("Content-Disposition", "inline; filename=balance_vente_caisse_"
+src/main/java/rest\BalanceVenteRessource.java:409:                .put("libellePeriode", libellePeriode(typePeriode, lignes));
+src/main/java/rest\BalanceVenteRessource.java:475:        // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans ses titres
+src/main/java/rest\BalanceVenteRessource.java:476:        e.titre = "SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)");
+src/main/java/rest\BalanceVenteRessource.java:477:        e.sousTitre = "Période : " + c.optString("libellePeriode");
+src/main/java/rest\BalanceVenteRessource.java:480:        s1.titre = "Panier moyen par période";
+src/main/java/rest\BalanceVenteRessource.java:485:        s2.titre = "Panier moyen par " + groupe.toLowerCase(java.util.Locale.FRANCE)
+src/main/java/rest\BalanceVenteRessource.java:494:                .header("Content-Disposition", "inline; filename=panier_moyen_"
+src/main/java/rest\BalanceVenteRessource.java:542:                "Panier moyen").titre("SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+src/main/java/rest\BalanceVenteRessource.java:543:                        .critere("Période", c == null ? "aucune vente" : c.optString("libellePeriode"))
+src/main/java/rest\BalanceVenteRessource.java:552:                .header("content-disposition", "attachment; filename=" + nomFichier).build();
+src/main/java/rest\BalanceVenteRessource.java:669:        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes) + (sansCoches ? "" : " (TOUT COMPRIS)"));
+src/main/java/rest\BalanceVenteRessource.java:684:                .header("Content-Disposition", "inline; filename=analyse_balance_"
+src/main/java/rest\BalanceVenteRessource.java:690:    private static String libellePeriode(String typePeriode, JSONArray lignes) {
+src/main/java/rest\BalanceVenteRessource.java:725:                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+src/main/java/rest\BalanceVenteRessource.java:726:                        .critere("Période", libellePeriode(typePeriode, lignes))
+src/main/java/rest\BalanceVenteRessource.java:743:                .header("content-disposition", "attachment; filename=" + nomFichier).build();
+src/main/java/rest\BalanceVenteRessource.java:779:        String titre = "ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - "
+src/main/java/rest\BalanceVenteRessource.java:782:        byte[] data = reportExcelExportService.createExcelReport(titre, ENTETES_EXCEL_ANALYSE, donnees, (row, o) -> {
+src/main/java/rest\BalanceVenteRessource.java:798:                .header("content-disposition", "attachment; filename = " + nomFichier).build();
+src/main/java/rest\BalanceVenteRessource.java:887:            String filename = String.format("balance_%s_%s.pdf", fileIdentifier, timestamp);
+src/main/java/rest\BalanceVenteRessource.java:890:                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"").build();
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'jasper|jrxml|reportName|fileName' src/main/java/rest/report/pdf/Balance.java | Select-Object -First 16; rg -n 'P_PERIODE|P_H_CLT_INFOS' -g '*[Bb]alance*.jrxml' src | Select-Object -First 25; rg -n 'BALANCE_CARNET|Dashboard.EvolutionCa' src/main/webapp/general/app; git show ab36fad01:docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log | Select-String 'titre avec|titre sans|NON V|50/50' | ForEach-Object {"'$_.LineNumber; $_.Line}; Get-Content src/main/webapp/general/app/view/Dashboard/EvolutionCa.js -TotalCount 35' in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 967ms:
+src\main\resources\reports\balance_analyse_comparative.jrxml:34:    <parameter name="P_PERIODE" class="java.lang.String"/>
+src\main\resources\reports\balance_analyse_comparative.jrxml:79:                <textFieldExpression><![CDATA["Période : " + $P{P_PERIODE} + (Boolean.TRUE.equals($P{P_COMPARATIF}) ? "  -  écart d'une période à la précédente" : "  -  une seule période : chiffres bruts, sans écart")]]></textFieldExpression>
+src\main\resources\reports\balance_vente_caisse.jrxml:31:    <parameter name="P_PERIODE" class="java.lang.String"/>
+src\main\resources\reports\balance_vente_caisse.jrxml:131:                    <textFieldExpression><![CDATA[$P{P_PERIODE}]]></textFieldExpression>
+src/main/webapp/general/app\controller\BalanceVenteCarnetCtr.js:127:        let linkUrl = '../BalancePdfServlet?mode=BALANCE_CARNET&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&checkug=' + checkug;
+src/main/webapp/general/app\view\Dashboard\EvolutionCa.js:9:Ext.define('testextjs.view.Dashboard.EvolutionCa', {
+src/main/webapp/general/app\view\Dashboard\TableauPhama.js:6:    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
+src/main/webapp/general/app\view\Dashboard\TableauPhama.js:173:                                Ext.create('testextjs.view.Dashboard.EvolutionCa', {sansCoches: me.sansCoches !== false}).show();
+4
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseImprimer : titre avec « TOUT COMPRIS »  [ Période : trois mois, du 01/09/2026 au 20/12/2026 (TOUT COMPRIS) - écart d'une période à la précédente ]
+7
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseExporter : titre avec « TOUT COMPRIS »  [ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - trois mois (TOUT COMPRIS) ]
+10
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesImprimer : titre avec « TOUT COMPRIS »  [ Période : trois mois, du 01/09/2026 au 20/12/2026 (TOUT COMPRIS) - écart d'une période à la précédente ]
+13
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesExporter : titre avec « TOUT COMPRIS »  [ÉVOLUTION PAR MODE DE PAIEMENT (TOUT COMPRIS)]
+16
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierImprimer : titre avec « TOUT COMPRIS »  [ SUIVI DU PANIER MOYEN (TOUT COMPRIS) ]
+19
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierExporter : titre avec « TOUT COMPRIS »  [SUIVI DU PANIER MOYEN (TOUT COMPRIS)]
+22
+NON VÉRIFIÉ  Balance Vente/Caisse2 tout compris / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+26
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseImprimer : titre sans « TOUT COMPRIS »  [ Période : trois mois, du 01/09/2026 au 20/12/2026 - écart d'une période à la précédente ]
+29
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseExporter : titre sans « TOUT COMPRIS »  [ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - trois mois ]
+32
+PASS  Balance Vente/Caisse2 / volution par mode / modesImprimer : titre sans « TOUT COMPRIS »  [ Période : trois mois, du 01/09/2026 au 20/12/2026 - écart d'une période à la précédente ]
+35
+PASS  Balance Vente/Caisse2 / volution par mode / modesExporter : titre sans « TOUT COMPRIS »  [ÉVOLUTION PAR MODE DE PAIEMENT]
+38
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierImprimer : titre sans « TOUT COMPRIS »  [ SUIVI DU PANIER MOYEN ]
+41
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierExporter : titre sans « TOUT COMPRIS »  [SUIVI DU PANIER MOYEN]
+44
+NON VÉRIFIÉ  Balance Vente/Caisse2 / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+54
+50/50 OK
+/* global Ext */
+
+/*
+ * Plan du 03/12, point 22 : �� �%volution du CA �� du tableau de bord pharmacien. Ouverte au clic seulement (rien n'est
+ * calculǸ avant), en lecture seule : courbe du CA net par jour, barres du nombre de clients, taux d'Ǹvolution par
+ * rapport aux mǦmes jours de la semaine prǸcǸdente. Le lundi, la semaine ǸcoulǸe ; les autres jours, la semaine en
+ * cours. Les chiffres sont ceux du tableau de bord (mǦme calcul c��tǸ serveur).
+ */
+Ext.define('testextjs.view.Dashboard.EvolutionCa', {
+    extend: 'Ext.window.Window',
+    xtype: 'evolutionca',
+    requires: ['Ext.chart.*'],
+    title: '�%volution du CA',
+    modal: true,
+    layout: {type: 'vbox', align: 'stretch'},
+    bodyPadding: 8,
+    closeAction: 'destroy',
+
+    initComponent: function () {
+        var me = this, vue = Ext.getBody().getViewSize();
+        // menus par paire (reponse du 19/12) : ouverte depuis la copie �� tout compris ��, elle le dit dans son titre
+        if (me.sansCoches === false) {
+            me.title = '�%volution du CA tout compris';
+        }
+        me.width = Math.min(1100, vue.width - 40);
+        me.height = Math.min(620, vue.height - 30);
+        me.store = Ext.create('Ext.data.Store', {
+            fields: ['date', 'libelle', 'dateAvant', 'compte',
+                {name: 'ca', type: 'float', useNull: true}, {name: 'caAvant', type: 'float'},
+                {name: 'clients', type: 'int', useNull: true}, {name: 'clientsAvant', type: 'int'},
+                {name: 'taux', type: 'float', useNull: true}, {name: 'tauxClients', type: 'float', useNull: true}]
+        });
+        var nombre = function (v) {
+            return v === null || v === undefined ? '' : Ext.util.Format.number(v, '0,000');
+        };
+
+codex
+Le journal affiche 50/50, mais les deux PDF de l’ancienne balance ont renvoyé une erreur 404. Je vais tester les conditions du script avec des entrées volontairement incorrectes pour vérifier lesquelles passent quand même.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "node -e \"const TC=/TOUT COMPRIS/i; for(const [mode,texte] of [['tout','SUIVI DU PANIER MOYEN HORS TOUT COMPRIS'],['sans','SUIVI DU PANIER MOYEN MODIFIE']]) {const ligne=texte.split('\\n').find(l=>/SUIVI DU PANIER MOYEN/i.test(l))||''; console.log(texte,ligne"'!=='"''&&(mode==='tout'?TC.test(ligne):"'!TC.test(texte)))} console.log('"'carnet',/BalancePdfServlet\\?mode=BALANCE/.test('BalancePdfServlet?mode=BALANCE_CARNET&sansCoches=true'));const demandes=[{t:101,url:'panier/excel?sansCoches=false'}],t0=100;console.log(demandes.find(d=>d.t>=t0),demandes.filter(d=>d.t>=t0&&"'!/data'"\\/reports/.test(d.url)).length===1)\"; rg -n 'return |report|Report|file' src/main/java/rest/report/pdf/Balance.java | Select-Object -First 30; rg -n 'createSheet|createExcelReport' -g '*ReportExcelExportService*.java' src/main/java | Select-Object -First 12; rg -n 't0 =|const sienne|const ligne|if \\(d.s|const ko|viewport|const titre =|apres.length|mode=BALANCE|const TC' src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 771ms:
+SUIVI DU PANIER MOYEN HORS TOUT COMPRIS true
+SUIVI DU PANIER MOYEN MODIFIE true
+carnet true
+{ t: 101, url: 'panier/excel?sansCoches=false' } true
+3: * To change this template file, choose Tools | Templates
+6:package rest.report.pdf;
+47:import rest.report.ReportUtil;
+73:        return r.isEmpty() ? "" : " \n " + r.substring(3);
+79:    private ReportUtil reportUtil;
+101:        return parMode.entrySet().stream().filter(e -> util.MobileMoney.estAutreOperateur(e.getKey()))
+107:        TOfficine oTOfficine = reportUtil.findOfficine();
+108:        String scr_report_file = "rp_balancevente_caissev2";
+112:        String report_generate_file = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH_mm_ss")) + ".pdf";
+113:        String pdfscr_report_pdf = jdom.scr_report_pdf + "balancevente_caisse" + report_generate_file;
+486:        String P_H_LOGO = jdom.scr_report_file_logo;
+523:        reportUtil.buildReportEmptyDs(parameters, scr_report_file, jdom.scr_report_file, pdfscr_report_pdf);
+524:        return "/data/reports/pdf/" + "balancevente_caisse" + report_generate_file;
+538:        String scr_report_file = "rp_gestioncaisses";
+539:        Map<String, Object> parameters = reportUtil.officineData(tu);
+545:        String report_generate_file = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH_mm_ss")) + ".pdf";
+549:        reportUtil.buildReport(parameters, scr_report_file, jdom.scr_report_file,
+550:                jdom.scr_report_pdf + "gestioncaisses" + report_generate_file, datas);
+551:        return "/data/reports/pdf/gestioncaisses" + report_generate_file;
+563:        String scr_report_file = "rp_pharma_dashboard";
+564:        Map<String, Object> parameters = reportUtil.officineData(tu);
+600:        return reportUtil.buildReport(parameters, scr_report_file, datas);
+613:        String scr_report_file = "rp_tvastat";
+614:        Map<String, Object> parameters = reportUtil.officineData(tu);
+648:        return reportUtil.buildReport(parameters, scr_report_file, datas);
+651:    Comparator<RapportDTO> comparatorReport = Comparator.comparingInt(RapportDTO::getOder);
+653:    public String reportGestion(Params parasm) throws IOException {
+663:        String scr_report_file = "rp_reportmanagement";
+664:        Map<String, Object> parameters = reportUtil.officineData(tu);
+670:        String report_generate_file = LocalDateTime.now().format(DateTimeFormatter.ofPattern("HH_mm_ss")) + ".pdf";
+src/main/java\rest\service\utils\ReportExcelExportService.java:54:    public <T> byte[] createExcelReport(String title, String[] headers, List<T> data, BiConsumer<Row, T> rowMapper)
+src/main/java\rest\service\utils\ReportExcelExportService.java:56:        return createExcelReport(title, headers, data, rowMapper, false);
+src/main/java\rest\service\utils\ReportExcelExportService.java:79:        return createExcelReport(title, headers, data, rowMapper, true);
+src/main/java\rest\service\utils\ReportExcelExportService.java:82:    private <T> byte[] createExcelReport(String title, String[] headers, List<T> data, BiConsumer<Row, T> rowMapper,
+src/main/java\rest\service\utils\ReportExcelExportService.java:86:            Sheet sheet = workbook.createSheet(sanitizeSheetName(title));
+src/main/java\rest\service\utils\ReportExcelExportService.java:155:        return createExcelReport(title, headers, data, (row, rowData) -> {
+src/main/java\rest\service\utils\ReportExcelExportService.java:183:            Sheet sheet = workbook.createSheet(sanitizeSheetName("Valorisation"));
+37:const TC = /TOUT COMPRIS/i;
+41:  const ctx = await b.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true });
+71:    const t0 = Date.now(), avant = ouvertes.length;
+73:    const sienne = () => demandes.find((d) => d.t >= t0);
+79:    ok(`${nom} : une seule édition demandée par le clic`, apres.length === 1, (ouvertes.length - avant) + ' fenêtre(s) ; ' + apres.map((d) => d.url.replace(/^.*\/prestige\//, '')).join(' | '));
+123:          const ligne = d.texte.split('\n').find((l) => repere.test(l)) || '';
+136:        ok(`${libelle} / Balance (ancienne) : demandée avec sansCoches=${attendu}`, /BalancePdfServlet\?mode=BALANCE/.test(d.url) && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url), d.url.replace(/^.*\?/, ''));
+137:        if (d.s === 200 && d.texte.trim()) {
+138:          const ligne = d.texte.split('\n').find((l) => /BALANCE VENTE\/CAISSE/i.test(l)) || '';
+160:      const titre = await p.evaluate(() => { const w = Ext.ComponentQuery.query('evolutionca').filter((x) => x.isVisible(true))[0]; return w ? w.title : ''; });
+176:  const ko = res.filter((x) => !x.c).length;
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -A12 'String sanitizeSheetName' src/main/java/rest/service/utils/ReportExcelExportService.java; git ls-files '*rp_balancevente_caissev2*'; rg -n 'SUIVI DU PANIER MOYEN|ANALYSE COMPARATIVE BALANCE|VOLUTION PAR MODE DE PAIEMENT|BALANCE VENTE/CAISSE' src -g '*.java' -g '*.jrxml' | Select-Object -First 20" in D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b
+ succeeded in 1869ms:
+    private String sanitizeSheetName(String name) {
+        // Les noms de feuilles Excel ne peuvent pas contenir : \ / ? * [ ]
+        return name.replaceAll("[:\\\\/?*\\[\\]]", "_").substring(0, Math.min(name.length(), 31));
+    }
+
+    /**
+     * Formate un nombre avec 2 décimales
+     */
+    public String formatNumber(Number value) {
+        if (value == null) {
+            return "0.00";
+        }
+        return String.format("%.2f", value.doubleValue());
+src\main\java\controller\MyBean.java:343:                P_H_CLT_INFOS = "BALANCE VENTE/CAISSE             DU "
+src\main\java\controller\MyBean.java:693:                P_H_CLT_INFOS = "BALANCE VENTE/CAISSE DU " + date.formatterShort.format(java.sql.Date.valueOf(dt_start))
+src\main\java\rest\BalanceVenteRessource.java:476:        e.titre = "SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)");
+src\main\java\rest\BalanceVenteRessource.java:542:                "Panier moyen").titre("SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+src\main\java\rest\BalanceVenteRessource.java:725:                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT" + (sansCoches ? "" : " (TOUT COMPRIS)"))
+src\main\java\rest\BalanceVenteRessource.java:779:        String titre = "ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - "
+src\main\java\rest\report\pdf\Balance.java:150:        P_H_CLT_INFOS = "BALANCE VENTE/CAISSE   DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " AU "
+src\main\resources\reports\balance_analyse_comparative.jrxml:74:                <text><![CDATA[ANALYSE COMPARATIVE BALANCE VENTE / CAISSE]]></text>
+src\main\resources\reports\balance_analyse_comparative.jrxml:255:                <text><![CDATA[ÉVOLUTION PAR MODE DE PAIEMENT]]></text>
+src\test\java\rest\report\BalanceAnalyseComparativeJrxmlTest.java:56:        assertTrue(texte.contains("ANALYSE COMPARATIVE BALANCE VENTE / CAISSE"), texte);
+
+codex
+# Contre-vérification des titres des éditions annexes — 20/12
+
+**Verdict : aucun défaut fonctionnel identifié dans les modifications de production.** Le nouveau test présente toutefois quatre faiblesses, dont une permet d’afficher 50/50 malgré deux PDF non vérifiés.
+
+Diff examiné entre `780271cf1` et `ab36fad01`, sur `src/`. Aucun fichier modifié.
+
+## 1. Relecture du diff
+
+| Point vérifié | Fichier et lignes | Résultat |
+|---|---|---|
+| Panier moyen PDF | `BalanceVenteRessource.java:459,476` | Rien à signaler |
+| Panier moyen Excel | `BalanceVenteRessource.java:510,542` | Rien à signaler |
+| Analyse comparative et évolution par mode PDF | `BalanceVenteRessource.java:642,669` | Rien à signaler |
+| Évolution par mode Excel | `BalanceVenteRessource.java:712,725` | Rien à signaler |
+| Analyse comparative Excel | `BalanceVenteRessource.java:768,779-782` | Rien à signaler |
+| Ancienne balance PDF | `Balance.java:150-155` | Rien à signaler |
+| Fenêtre Évolution du CA | `EvolutionCa.js:13,20-24` | Rien à signaler |
+| Appels sans paramètre | `Params.java:376-379` et annotations `@DefaultValue("true")` | Rien à signaler |
+| Mode BALANCE | `BalancePdfServlet.java:97-99` | Rien à signaler |
+| Mode BALANCE_CARNET | `BalancePdfServlet.java:93-94` | Rien à signaler |
+| Appel depuis le carnet | `BalanceVenteCarnetCtr.js:127` | Rien à signaler |
+| Transmission depuis le tableau de bord | `TableauPhama.js:173` | Rien à signaler |
+
+Le carnet conserve bien son titre historique. Son appel ne renseigne pas `sansCoches` et `Params.isSansCoches()` retourne `true` lorsque la valeur est `null`.
+
+## 2. Recherche des lecteurs dépendant des titres
+
+| Point vérifié | Fichier et lignes | Résultat |
+|---|---|---|
+| Test Java du rapport comparatif | `BalanceAnalyseComparativeJrxmlTest.java:56` | Rien à signaler |
+| Test PDF panier | `test-panier-export-emplacement-0612.js:293` | Rien à signaler |
+| Test de la fenêtre | `test-evolution-ca-0312.js:56` | Rien à signaler |
+| Tests des rapports comparatifs | `test-lot-l.js:210-212` | Rien à signaler |
+| Expression JasperReports | `balance_analyse_comparative.jrxml:74-79` | Rien à signaler |
+| Nom de feuille et titre Excel | `ClasseurExcel.java:144,166-168` | Rien à signaler |
+| Ancien export Excel | `ReportExcelExportService.java:86` et `sanitizeSheetName()` | Rien à signaler |
+| Noms des fichiers REST | `BalanceVenteRessource.java:494,552,684,743,798` | Rien à signaler |
+| Nom du fichier de l’ancienne balance | `Balance.java:112-113,523-524` | Rien à signaler |
+
+Aucun lecteur comparant à l’identique les titres modifiés et susceptible de casser n’a été trouvé.
+
+L’ancien export Excel construit effectivement le nom de feuille à partir du titre, mais le tronque à 31 caractères. Le suffixe ajouté se situe au-delà de cette limite.
+
+**Limite de vérification.** Le modèle `rp_balancevente_caissev2`, référencé dans `Balance.java:108`, n’est pas présent parmi les fichiers versionnés retrouvés. Son rendu final reste à vérifier.
+
+## 3. Relecture du nouveau test E2E
+
+Fichier concerné pour les quatre constats suivants :
+
+`src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js`
+
+### D1 — Deux PDF non vérifiés peuvent laisser un bilan entièrement vert
+
+- **Lignes** 137-142 et 176-178.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé par le journal fourni.
+
+Lorsque le PDF de l’ancienne balance est illisible ou que la réponse HTTP échoue, le test affiche `NON VÉRIFIÉ` sans enregistrer de contrôle en échec.
+
+Preuve dans `docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log` :
+
+| Ligne | Résultat |
+|---|---|
+| 22 | Ancienne balance tout compris, PDF non lu, HTTP 404 |
+| 44 | Ancienne balance d’origine, PDF non lu, HTTP 404 |
+| 54 | `50/50 OK` |
+
+Le bilan ne garantit donc pas les titres des deux anciennes balances. Avec ces deux contrôles effectivement exécutés et réussis, ce parcours compterait 52 contrôles.
+
+**Correction recommandée.** Comptabiliser séparément les réussites, les échecs et les contrôles non vérifiés. Afficher par exemple `50 réussis, 0 échec, 2 non vérifiés`.
+
+Le défaut concerne le bilan du test. L’origine des erreurs 404 reste indéterminée.
+
+### D2 — Les assertions acceptent des titres incorrects
+
+- **Lignes** 37, 103-105, 123-125, 138-139 et 163.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé par reproduction isolée sous Node.js.
+
+Les expressions recherchent un fragment du titre et la présence ou l’absence de `TOUT COMPRIS`. Elles ne garantissent ni la conservation exacte du titre historique ni la forme exacte du suffixe.
+
+J’ai rejoué les conditions du test avec deux titres volontairement incorrects.
+
+| Écran | Titre injecté | Résultat du contrôle actuel |
+|---|---|---|
+| Copie | `SUIVI DU PANIER MOYEN HORS TOUT COMPRIS` | PASS |
+| Origine | `SUIVI DU PANIER MOYEN MODIFIE` | PASS |
+
+Les deux devraient échouer.
+
+Pour la fenêtre, le contrôle de l’origine est exact. Celui de la copie accepte également du texte supplémentaire.
+
+**Correction recommandée.** Comparer les titres complets après normalisation des espaces. Pour JasperReports, contrôler précisément la position du suffixe dans la ligne de période, avant le commentaire comparatif.
+
+### D3 — L’adresse relevée n’est pas attribuée avec certitude au bouton testé
+
+- **Lignes** 45-49, 71-79, 82-85 et 120-125.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé pour la faiblesse du sélecteur. Incident réel de concurrence suspecté.
+
+Le test retient la première demande d’édition dont l’heure est supérieure ou égale à `t0`.
+
+```javascript
+const sienne = () => demandes.find((d) => d.t >= t0);
+```
+
+Or `t0` est enregistré avant la recherche du composant et avant le clic effectif. L’écoute porte sur tout le contexte navigateur.
+
+Le contrôle d’unicité ne vérifie pas que l’adresse correspond au bouton attendu.
+
+J’ai reproduit isolément le sélecteur avec une unique demande Excel après `t0` :
+
+```text
+panier/excel?sansCoches=false
+```
+
+Cette demande est sélectionnée et le contrôle d’unicité retourne `true`, y compris si le bouton attendu est celui du PDF.
+
+Le risque est particulièrement concret pour le panier moyen, dont les exports PDF et Excel portent exactement le même titre. Le test détermine le format à lire à partir de la réponse reçue, sans le comparer au format attendu.
+
+Les adresses consignées dans le journal fourni sont correctes. Aucune confusion effective n’y est démontrée.
+
+**Correction recommandée.** Associer chaque bouton à son chemin attendu, vérifier le type MIME et enregistrer les événements à partir d’un index du tableau des demandes. Conserver le contrôle d’unicité.
+
+Le partage de `/analyse/pdf` entre analyse comparative et évolution par mode doit rester explicitement autorisé.
+
+### D4 — La vérification du mode BALANCE accepte BALANCE_CARNET
+
+- **Ligne** 136.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Faible.
+- **Statut** Confirmé par reproduction isolée sous Node.js.
+
+L’expression actuelle :
+
+```javascript
+/BalancePdfServlet\?mode=BALANCE/
+```
+
+accepte également :
+
+```text
+BalancePdfServlet?mode=BALANCE_CARNET&sansCoches=true
+```
+
+Résultat obtenu sous Node.js : `true`.
+
+Une erreur de branchement vers le carnet pourrait donc passer ce contrôle, particulièrement lorsque le PDF n’est ensuite pas vérifiable.
+
+**Correction recommandée.**
+
+```javascript
+new URL(d.url).searchParams.get('mode') === 'BALANCE'
+```
+
+### Accord du titre avec le paramètre dans les deux sens
+
+| Vérification | Résultat |
+|---|---|
+| Copie avec `sansCoches=false` | Rien à signaler |
+| Origine avec `sansCoches=true` | Rien à signaler |
+| Présence du marqueur sur la copie | Rien à signaler, sous réserve de D2 |
+| Absence du marqueur sur l’origine | Rien à signaler, sous réserve de D2 |
+| Ancienne balance dans les deux sens | Non vérifié, voir D1 |
+| Appel sans paramètre | Couvert par la relecture statique uniquement |
+| Carnet | Couvert par la relecture statique uniquement |
+
+## 4. Rejeu des tests
+
+**Je n’ai pas pu rejouer le parcours E2E complet.**
+
+L’environnement est en lecture seule. Le lanceur `avec-verrou.sh` doit créer un verrou de domaine et le test doit écrire les PDF, classeurs et extractions intermédiaires. Ces opérations sont indisponibles dans cette session.
+
+Je n’ai pas contourné le verrou du domaine 11.
+
+| Test | Résultat disponible | Vérification personnelle |
+|---|---|---|
+| Éditions annexes | 50/50, dont deux PDF supplémentaires non vérifiés | Journal relu |
+| Rapprochement des menus | 120/120, avec 14 PDF servlet non vérifiables selon les consignes | Non rejoué |
+| Assertions volontairement incorrectes | Faux positifs reproduits | Exécuté sous Node.js |
+
+Les résultats historiques ne constituent donc pas un nouveau passage indépendant sur la base capitale.
+
+## 5. Ergonomie à 1280 × 600
+
+- **Fichier** `src/main/webapp/general/app/view/Dashboard/EvolutionCa.js:22-26`.
+- **Résultat** Aucun défaut de largeur suspecté.
+- **Vérification** Statique uniquement.
+
+Les dimensions calculées à cette résolution sont :
+
+| Dimension | Calcul | Résultat |
+|---|---|---:|
+| Largeur | `Math.min(1100, 1280 - 40)` | 1 100 px |
+| Hauteur | `Math.min(620, 600 - 30)` | 570 px |
+
+Le titre `Évolution du CA tout compris` devrait tenir largement dans un en-tête de 1 100 px.
+
+Le test actuel, ligne 41, utilise une résolution de 1600 × 950. La ligne 160 lit la propriété `w.title`, ce qui ne permet pas de détecter une éventuelle troncature visuelle.
+
+**Le rendu à 1280 × 600 reste à confirmer visuellement.**
+
+## Conclusion
+
+| Constat | Gravité | Statut |
+|---|---|---|
+| D1 — Bilan vert malgré deux PDF non vérifiés | Moyenne | Confirmé |
+| D2 — Titres incorrects acceptés | Moyenne | Confirmé |
+| D3 — Attribution insuffisante des demandes aux boutons | Moyenne | Faiblesse confirmée |
+| D4 — Confusion possible entre BALANCE et BALANCE_CARNET | Faible | Confirmé |
+
+**Avis sur le diff de production : favorable sur relecture statique.**
+
+Je recommande de renforcer le test E2E, principalement D1 et D2, avant de considérer la couverture comme complète. Les deux titres de l’ancienne balance et le rendu à 1280 × 600 demeurent à valider en exécution.
+
+Aucun fichier modifié.
+tokens used
+25 964
+# Contre-vérification des titres des éditions annexes — 20/12
+
+**Verdict : aucun défaut fonctionnel identifié dans les modifications de production.** Le nouveau test présente toutefois quatre faiblesses, dont une permet d’afficher 50/50 malgré deux PDF non vérifiés.
+
+Diff examiné entre `780271cf1` et `ab36fad01`, sur `src/`. Aucun fichier modifié.
+
+## 1. Relecture du diff
+
+| Point vérifié | Fichier et lignes | Résultat |
+|---|---|---|
+| Panier moyen PDF | `BalanceVenteRessource.java:459,476` | Rien à signaler |
+| Panier moyen Excel | `BalanceVenteRessource.java:510,542` | Rien à signaler |
+| Analyse comparative et évolution par mode PDF | `BalanceVenteRessource.java:642,669` | Rien à signaler |
+| Évolution par mode Excel | `BalanceVenteRessource.java:712,725` | Rien à signaler |
+| Analyse comparative Excel | `BalanceVenteRessource.java:768,779-782` | Rien à signaler |
+| Ancienne balance PDF | `Balance.java:150-155` | Rien à signaler |
+| Fenêtre Évolution du CA | `EvolutionCa.js:13,20-24` | Rien à signaler |
+| Appels sans paramètre | `Params.java:376-379` et annotations `@DefaultValue("true")` | Rien à signaler |
+| Mode BALANCE | `BalancePdfServlet.java:97-99` | Rien à signaler |
+| Mode BALANCE_CARNET | `BalancePdfServlet.java:93-94` | Rien à signaler |
+| Appel depuis le carnet | `BalanceVenteCarnetCtr.js:127` | Rien à signaler |
+| Transmission depuis le tableau de bord | `TableauPhama.js:173` | Rien à signaler |
+
+Le carnet conserve bien son titre historique. Son appel ne renseigne pas `sansCoches` et `Params.isSansCoches()` retourne `true` lorsque la valeur est `null`.
+
+## 2. Recherche des lecteurs dépendant des titres
+
+| Point vérifié | Fichier et lignes | Résultat |
+|---|---|---|
+| Test Java du rapport comparatif | `BalanceAnalyseComparativeJrxmlTest.java:56` | Rien à signaler |
+| Test PDF panier | `test-panier-export-emplacement-0612.js:293` | Rien à signaler |
+| Test de la fenêtre | `test-evolution-ca-0312.js:56` | Rien à signaler |
+| Tests des rapports comparatifs | `test-lot-l.js:210-212` | Rien à signaler |
+| Expression JasperReports | `balance_analyse_comparative.jrxml:74-79` | Rien à signaler |
+| Nom de feuille et titre Excel | `ClasseurExcel.java:144,166-168` | Rien à signaler |
+| Ancien export Excel | `ReportExcelExportService.java:86` et `sanitizeSheetName()` | Rien à signaler |
+| Noms des fichiers REST | `BalanceVenteRessource.java:494,552,684,743,798` | Rien à signaler |
+| Nom du fichier de l’ancienne balance | `Balance.java:112-113,523-524` | Rien à signaler |
+
+Aucun lecteur comparant à l’identique les titres modifiés et susceptible de casser n’a été trouvé.
+
+L’ancien export Excel construit effectivement le nom de feuille à partir du titre, mais le tronque à 31 caractères. Le suffixe ajouté se situe au-delà de cette limite.
+
+**Limite de vérification.** Le modèle `rp_balancevente_caissev2`, référencé dans `Balance.java:108`, n’est pas présent parmi les fichiers versionnés retrouvés. Son rendu final reste à vérifier.
+
+## 3. Relecture du nouveau test E2E
+
+Fichier concerné pour les quatre constats suivants :
+
+`src/test/e2e/balance/test-editions-annexes-tout-compris-1912.js`
+
+### D1 — Deux PDF non vérifiés peuvent laisser un bilan entièrement vert
+
+- **Lignes** 137-142 et 176-178.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé par le journal fourni.
+
+Lorsque le PDF de l’ancienne balance est illisible ou que la réponse HTTP échoue, le test affiche `NON VÉRIFIÉ` sans enregistrer de contrôle en échec.
+
+Preuve dans `docs/notices/codex-menus-tout-compris-1912/test-annexes-50.log` :
+
+| Ligne | Résultat |
+|---|---|
+| 22 | Ancienne balance tout compris, PDF non lu, HTTP 404 |
+| 44 | Ancienne balance d’origine, PDF non lu, HTTP 404 |
+| 54 | `50/50 OK` |
+
+Le bilan ne garantit donc pas les titres des deux anciennes balances. Avec ces deux contrôles effectivement exécutés et réussis, ce parcours compterait 52 contrôles.
+
+**Correction recommandée.** Comptabiliser séparément les réussites, les échecs et les contrôles non vérifiés. Afficher par exemple `50 réussis, 0 échec, 2 non vérifiés`.
+
+Le défaut concerne le bilan du test. L’origine des erreurs 404 reste indéterminée.
+
+### D2 — Les assertions acceptent des titres incorrects
+
+- **Lignes** 37, 103-105, 123-125, 138-139 et 163.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé par reproduction isolée sous Node.js.
+
+Les expressions recherchent un fragment du titre et la présence ou l’absence de `TOUT COMPRIS`. Elles ne garantissent ni la conservation exacte du titre historique ni la forme exacte du suffixe.
+
+J’ai rejoué les conditions du test avec deux titres volontairement incorrects.
+
+| Écran | Titre injecté | Résultat du contrôle actuel |
+|---|---|---|
+| Copie | `SUIVI DU PANIER MOYEN HORS TOUT COMPRIS` | PASS |
+| Origine | `SUIVI DU PANIER MOYEN MODIFIE` | PASS |
+
+Les deux devraient échouer.
+
+Pour la fenêtre, le contrôle de l’origine est exact. Celui de la copie accepte également du texte supplémentaire.
+
+**Correction recommandée.** Comparer les titres complets après normalisation des espaces. Pour JasperReports, contrôler précisément la position du suffixe dans la ligne de période, avant le commentaire comparatif.
+
+### D3 — L’adresse relevée n’est pas attribuée avec certitude au bouton testé
+
+- **Lignes** 45-49, 71-79, 82-85 et 120-125.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Moyenne.
+- **Statut** Confirmé pour la faiblesse du sélecteur. Incident réel de concurrence suspecté.
+
+Le test retient la première demande d’édition dont l’heure est supérieure ou égale à `t0`.
+
+```javascript
+const sienne = () => demandes.find((d) => d.t >= t0);
+```
+
+Or `t0` est enregistré avant la recherche du composant et avant le clic effectif. L’écoute porte sur tout le contexte navigateur.
+
+Le contrôle d’unicité ne vérifie pas que l’adresse correspond au bouton attendu.
+
+J’ai reproduit isolément le sélecteur avec une unique demande Excel après `t0` :
+
+```text
+panier/excel?sansCoches=false
+```
+
+Cette demande est sélectionnée et le contrôle d’unicité retourne `true`, y compris si le bouton attendu est celui du PDF.
+
+Le risque est particulièrement concret pour le panier moyen, dont les exports PDF et Excel portent exactement le même titre. Le test détermine le format à lire à partir de la réponse reçue, sans le comparer au format attendu.
+
+Les adresses consignées dans le journal fourni sont correctes. Aucune confusion effective n’y est démontrée.
+
+**Correction recommandée.** Associer chaque bouton à son chemin attendu, vérifier le type MIME et enregistrer les événements à partir d’un index du tableau des demandes. Conserver le contrôle d’unicité.
+
+Le partage de `/analyse/pdf` entre analyse comparative et évolution par mode doit rester explicitement autorisé.
+
+### D4 — La vérification du mode BALANCE accepte BALANCE_CARNET
+
+- **Ligne** 136.
+- **Origine** Défaut introduit dans le nouveau test.
+- **Gravité** Faible.
+- **Statut** Confirmé par reproduction isolée sous Node.js.
+
+L’expression actuelle :
+
+```javascript
+/BalancePdfServlet\?mode=BALANCE/
+```
+
+accepte également :
+
+```text
+BalancePdfServlet?mode=BALANCE_CARNET&sansCoches=true
+```
+
+Résultat obtenu sous Node.js : `true`.
+
+Une erreur de branchement vers le carnet pourrait donc passer ce contrôle, particulièrement lorsque le PDF n’est ensuite pas vérifiable.
+
+**Correction recommandée.**
+
+```javascript
+new URL(d.url).searchParams.get('mode') === 'BALANCE'
+```
+
+### Accord du titre avec le paramètre dans les deux sens
+
+| Vérification | Résultat |
+|---|---|
+| Copie avec `sansCoches=false` | Rien à signaler |
+| Origine avec `sansCoches=true` | Rien à signaler |
+| Présence du marqueur sur la copie | Rien à signaler, sous réserve de D2 |
+| Absence du marqueur sur l’origine | Rien à signaler, sous réserve de D2 |
+| Ancienne balance dans les deux sens | Non vérifié, voir D1 |
+| Appel sans paramètre | Couvert par la relecture statique uniquement |
+| Carnet | Couvert par la relecture statique uniquement |
+
+## 4. Rejeu des tests
+
+**Je n’ai pas pu rejouer le parcours E2E complet.**
+
+L’environnement est en lecture seule. Le lanceur `avec-verrou.sh` doit créer un verrou de domaine et le test doit écrire les PDF, classeurs et extractions intermédiaires. Ces opérations sont indisponibles dans cette session.
+
+Je n’ai pas contourné le verrou du domaine 11.
+
+| Test | Résultat disponible | Vérification personnelle |
+|---|---|---|
+| Éditions annexes | 50/50, dont deux PDF supplémentaires non vérifiés | Journal relu |
+| Rapprochement des menus | 120/120, avec 14 PDF servlet non vérifiables selon les consignes | Non rejoué |
+| Assertions volontairement incorrectes | Faux positifs reproduits | Exécuté sous Node.js |
+
+Les résultats historiques ne constituent donc pas un nouveau passage indépendant sur la base capitale.
+
+## 5. Ergonomie à 1280 × 600
+
+- **Fichier** `src/main/webapp/general/app/view/Dashboard/EvolutionCa.js:22-26`.
+- **Résultat** Aucun défaut de largeur suspecté.
+- **Vérification** Statique uniquement.
+
+Les dimensions calculées à cette résolution sont :
+
+| Dimension | Calcul | Résultat |
+|---|---|---:|
+| Largeur | `Math.min(1100, 1280 - 40)` | 1 100 px |
+| Hauteur | `Math.min(620, 600 - 30)` | 570 px |
+
+Le titre `Évolution du CA tout compris` devrait tenir largement dans un en-tête de 1 100 px.
+
+Le test actuel, ligne 41, utilise une résolution de 1600 × 950. La ligne 160 lit la propriété `w.title`, ce qui ne permet pas de détecter une éventuelle troncature visuelle.
+
+**Le rendu à 1280 × 600 reste à confirmer visuellement.**
+
+## Conclusion
+
+| Constat | Gravité | Statut |
+|---|---|---|
+| D1 — Bilan vert malgré deux PDF non vérifiés | Moyenne | Confirmé |
+| D2 — Titres incorrects acceptés | Moyenne | Confirmé |
+| D3 — Attribution insuffisante des demandes aux boutons | Moyenne | Faiblesse confirmée |
+| D4 — Confusion possible entre BALANCE et BALANCE_CARNET | Faible | Confirmé |
+
+**Avis sur le diff de production : favorable sur relecture statique.**
+
+Je recommande de renforcer le test E2E, principalement D1 et D2, avant de considérer la couverture comme complète. Les deux titres de l’ancienne balance et le rendu à 1280 × 600 demeurent à valider en exécution.
+
+Aucun fichier modifié.

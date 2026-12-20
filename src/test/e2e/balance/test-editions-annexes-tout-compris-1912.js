@@ -35,6 +35,12 @@ wb=xlrd.open_workbook(sys.argv[1])
 print(json.dumps({s.name:[s.row_values(i) for i in range(s.nrows)] for s in wb.sheets()},ensure_ascii=False,default=str))`, f], { encoding: 'utf8' }));
 const pdfTexte = (f) => { try { return execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return ''; } };
 const TC = /TOUT COMPRIS/i;
+/* contre-verification Codex du 20/12 (D2) : titres compares EN ENTIER, espaces ramenes a un seul */
+const norm = (l) => String(l).replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+const echap = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const DATE = '\\d{2}/\\d{2}/\\d{4}';
+/* (D1) controles non verifies comptes a part : un passage qui en a n'est pas « OK » */
+const nonVerifies = [];
 
 (async () => {
   const b = await ENV_E2E.lancer(chromium);
@@ -99,10 +105,17 @@ const TC = /TOUT COMPRIS/i;
     for (const [mode, xtype, libelle] of ecrans) {
       await ouvrir(xtype, libelle);
       const attendu = mode === 'sans' ? 'true' : 'false';
+      /* suffixe attendu : seulement sur la copie ; titre attendu EN ENTIER (D2) ; adresse et format attendus du bouton (D3) */
+      const S = mode === 'tout' ? ' (TOUT COMPRIS)' : '';
+      const periodePdf = new RegExp('^Période : trois mois, du ' + DATE + ' au ' + DATE + echap(S) + ' - (écart d\'une période à la précédente|une seule période : chiffres bruts, sans écart)$');
+      const exact = (t) => new RegExp('^' + echap(t) + '$');
       const onglets = [
-        ['Analyse comparative', 'Analyse', 'typePeriode', [['analyseImprimer', 'analyse-pdf', /Période\s*:/], ['analyseExporter', 'analyse-excel', /ANALYSE COMPARATIVE/i]]],
-        ['volution par mode', 'Modes', 'typePeriodeModes', [['modesImprimer', 'modes-pdf', /Période\s*:/], ['modesExporter', 'modes-excel', /MODE DE PAIEMENT/i]]],
-        ['Suivi panier moyen', 'Panier', 'typePeriodePanier', [['panierImprimer', 'panier-pdf', /SUIVI DU PANIER MOYEN/i], ['panierExporter', 'panier-excel', /SUIVI DU PANIER MOYEN/i]]]
+        ['Analyse comparative', 'Analyse', 'typePeriode', [['analyseImprimer', 'analyse-pdf', periodePdf, /\/analyse\/pdf\?/, /pdf/],
+          ['analyseExporter', 'analyse-excel', exact('ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - trois mois' + S), /\/analyse\/excel\?/, /excel|spreadsheetml/]]],
+        ['volution par mode', 'Modes', 'typePeriodeModes', [['modesImprimer', 'modes-pdf', periodePdf, /\/analyse\/pdf\?/, /pdf/],
+          ['modesExporter', 'modes-excel', exact('ÉVOLUTION PAR MODE DE PAIEMENT' + S), /\/analyse\/modes\/excel\?/, /excel|spreadsheetml/]]],
+        ['Suivi panier moyen', 'Panier', 'typePeriodePanier', [['panierImprimer', 'panier-pdf', exact('SUIVI DU PANIER MOYEN' + S), /\/panier\/pdf\?/, /pdf/],
+          ['panierExporter', 'panier-excel', exact('SUIVI DU PANIER MOYEN' + S), /\/panier\/excel\?/, /excel|spreadsheetml/]]]
       ];
       for (const [titreOnglet, suffixe, combo, boutons] of onglets) {
         const idEcran = await idDe(xtype, null);
@@ -116,13 +129,13 @@ const TC = /TOUT COMPRIS/i;
         await cliquer(xtype, '#rechercher' + suffixe);
         await sansMasque();
         await p.waitForTimeout(600);
-        for (const [bouton, nom, repere] of boutons) {
+        for (const [bouton, nom, titre, adresse, format] of boutons) {
           const d = await telecharger(xtype, bouton, mode + '-' + nom);
-          ok(`${libelle} / ${titreOnglet} / ${bouton} : un clic ouvre l'édition, demandée avec sansCoches=${attendu}`, d.s === 200 && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url),
-            d.url.replace(/^.*\?/, '') + ' ' + d.s + ' ' + d.t);
-          const ligne = d.texte.split('\n').find((l) => repere.test(l)) || '';
-          ok(`${libelle} / ${titreOnglet} / ${bouton} : titre ${mode === 'tout' ? 'avec' : 'sans'} « TOUT COMPRIS »`, ligne !== '' && (mode === 'tout' ? TC.test(ligne) : !TC.test(d.texte)),
-            ligne.replace(/\s+/g, ' ') || premieres(d.texte));
+          ok(`${libelle} / ${titreOnglet} / ${bouton} : l'édition de CE bouton (${adresse.source.replace(/\\/g, '')}), au bon format, demandée avec sansCoches=${attendu}`,
+            d.s === 200 && adresse.test(d.url) && format.test(d.t) && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url), d.url.replace(/^.*\/prestige\//, '') + ' ' + d.s + ' ' + d.t);
+          const ligne = d.texte.split('\n').map(norm).find((l) => titre.test(l)) || '';
+          ok(`${libelle} / ${titreOnglet} / ${bouton} : titre exact ${mode === 'tout' ? 'avec' : 'sans'} « (TOUT COMPRIS) »`, ligne !== '' && (mode === 'tout' || !TC.test(d.texte)),
+            ligne || ('attendu ' + titre.source + ' ; lu : ' + premieres(d.texte)));
         }
       }
       /* onglet cache « Balance (ancienne) » : seulement s'il est affiche sur ce poste */
@@ -133,11 +146,16 @@ const TC = /TOUT COMPRIS/i;
         /* l'onglet ne charge rien a l'ouverture : courte pause (pas d'attente de masque) */
         await p.waitForTimeout(1500);
         const d = await telecharger(xtype, 'imprimerAncienne', mode + '-ancienne');
-        ok(`${libelle} / Balance (ancienne) : demandée avec sansCoches=${attendu}`, /BalancePdfServlet\?mode=BALANCE/.test(d.url) && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(d.url), d.url.replace(/^.*\?/, ''));
+        /* (D4) le mode exact BALANCE, pas BALANCE_CARNET */
+        let parametres = null; try { parametres = new URL(d.url).searchParams; } catch (e) { parametres = null; }
+        ok(`${libelle} / Balance (ancienne) : BalancePdfServlet, mode exactement BALANCE, sansCoches=${attendu}`, /\/BalancePdfServlet\?/.test(d.url) && !!parametres
+          && parametres.get('mode') === 'BALANCE' && parametres.get('sansCoches') === attendu, d.url.replace(/^.*\/prestige\//, ''));
         if (d.s === 200 && d.texte.trim()) {
-          const ligne = d.texte.split('\n').find((l) => /BALANCE VENTE\/CAISSE/i.test(l)) || '';
-          ok(`${libelle} / Balance (ancienne) : titre ${mode === 'tout' ? 'avec' : 'sans'} « TOUT COMPRIS »`, ligne !== '' && (mode === 'tout' ? TC.test(ligne) : !TC.test(ligne)), ligne.replace(/\s+/g, ' '));
+          const titre = new RegExp('^BALANCE VENTE/CAISSE DU ' + DATE + ' AU ' + DATE + echap(mode === 'tout' ? ' (TOUT COMPRIS)' : '') + '$');
+          const ligne = d.texte.split('\n').map(norm).find((l) => titre.test(l)) || '';
+          ok(`${libelle} / Balance (ancienne) : titre exact ${mode === 'tout' ? 'avec' : 'sans'} « (TOUT COMPRIS) »`, ligne !== '', ligne || premieres(d.texte));
         } else {
+          nonVerifies.push(`${libelle} / Balance (ancienne) : titre du PDF`);
           console.log(`NON VÉRIFIÉ  ${libelle} / Balance (ancienne) : PDF du servlet non lu (${d.s}) sur ce domaine`);
         }
         /* retour sur l'onglet « Balance » */
@@ -160,7 +178,7 @@ const TC = /TOUT COMPRIS/i;
       const titre = await p.evaluate(() => { const w = Ext.ComponentQuery.query('evolutionca').filter((x) => x.isVisible(true))[0]; return w ? w.title : ''; });
       const attendu = mode === 'sans' ? 'true' : 'false';
       ok(`${libelle} / Évolution du CA : demandée avec sansCoches=${attendu}`, !!r && new RegExp('[?&]sansCoches=' + attendu + '(&|$)').test(r.url()), r ? r.url().replace(/^.*\?/, '') : 'aucune demande');
-      ok(`${libelle} / Évolution du CA : titre de la fenêtre ${mode === 'tout' ? 'avec' : 'sans'} « tout compris »`, mode === 'tout' ? /^Évolution du CA/.test(titre) && TC.test(titre) : titre === 'Évolution du CA', titre);
+      ok(`${libelle} / Évolution du CA : titre de la fenêtre ${mode === 'tout' ? 'avec' : 'sans'} « tout compris »`, titre === (mode === 'tout' ? 'Évolution du CA tout compris' : 'Évolution du CA'), titre);
       await p.evaluate(() => Ext.ComponentQuery.query('evolutionca').forEach((w) => w.close()));
       await p.waitForTimeout(300);
     }
@@ -174,6 +192,6 @@ const TC = /TOUT COMPRIS/i;
     await b.close();
   }
   const ko = res.filter((x) => !x.c).length;
-  console.log(`${res.length - ko}/${res.length} ${ko ? 'ECHEC' : 'OK'}`);
-  process.exit(ko ? 1 : 0);
+  console.log(`${res.length - ko}/${res.length} ${ko ? 'ECHEC' : (nonVerifies.length ? 'INCOMPLET (' + nonVerifies.length + ' non vérifiés)' : 'OK')}`);
+  process.exit(ko ? 1 : (nonVerifies.length ? 3 : 0));
 })();

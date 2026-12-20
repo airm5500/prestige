@@ -67,5 +67,4 @@ Un fichier `docs/notices/RAPPORT_VALEURS_UG_COCHES.md`, produit par les tests eu
 1. ~~Le bouton~~ : **tranché le 20/12**, visible seulement quand le site a `KEY_CHECK_UG` = 1.
 2. **TVA.** La part UG n'est retirée que du taux 0 dans `statistiqueTvaPeriodique`, alors que `TVAS_SQL` la répartit
    sur tous les taux. Il faut un test qui le prouve avant de toucher : défaut suspecté, pas confirmé.
-3. **Ticket Z et rapport d'activité.** Faut-il le réglage aussi sur le Z ? (Le Z « tout compris » existe déjà en
-   écran à part.)
+3. ~~Ticket Z~~ : **tranché le 20/12**, le réglage « UG déduites / comptées » est aussi sur le Ticket Z (et sur sa copie « tout compris »). Rapport d'activité : à confirmer.
