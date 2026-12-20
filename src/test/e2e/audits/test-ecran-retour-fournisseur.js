@@ -30,9 +30,13 @@ const BLS = [M + 'BLX', M + 'BLY'];
 const liste = (a) => a.map((x) => `'${x}'`).join(',');
 
 function retirer() {
-  const rets = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_RETOUR_FRS_ID, "'")), "''") FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
-    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`);
-  exec(`DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});`
+  /* retours d'essai lus un par ligne (identifiants UUID), jamais une liste vide dans IN () : la campagne 29 (18/12, 10:20)
+     a vu la liste revenir vide et le nettoyage final planter en ERROR 1064 apres 8 verifications reussies */
+  const ids = q(`SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
+    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`)
+    .split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
+  const rets = ids.length ? liste(ids) : null;
+  exec((rets ? `DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});` : '')
     + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)}); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)});`
     + `DELETE FROM t_order WHERE lg_ORDER_ID IN ('${M}OX', '${M}OY');`);
 }
