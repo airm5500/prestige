@@ -90,7 +90,11 @@ public class VentilationBalanceTest {
         vo.setMontantTp(20000);
         // part client 5 000 : 3 500 payes au comptoir, 1 500 laisses en differe
         vo.setMontantDiff(1500);
-        List<BalanceDTO> balances = List.of(ligne(Constant.VENTE_COMPTANT, 30, 75000), vo);
+        // retour du 20/12 : une vente au comptant laissee en differe (reste du 1 210) compte aussi dans le differe
+        // clients
+        BalanceDTO vno = ligne(Constant.VENTE_COMPTANT, 30, 75000);
+        vno.setMontantDiff(1210);
+        List<BalanceDTO> balances = List.of(vno, vo);
         List<ModeReglementMontantDTO> modes = List.of(new ModeReglementMontantDTO("1", "Espèces", false, 60000),
                 new ModeReglementMontantDTO("7", "ORANGE", true, 12000),
                 new ModeReglementMontantDTO("10", "WAVE", true, 8000),
@@ -117,13 +121,21 @@ public class VentilationBalanceTest {
     }
 
     @Test
-    public void differeClientDesVentesACredit() {
+    public void differeClientsComptantEtCredit() {
         JSONObject v = exemple();
-        assertEquals(1500, v.getJSONObject("differeClientCredit").getLong("montant"));
-        assertTrue(v.getJSONObject("differeClientCredit").getLong("montant") <= v.getJSONObject("partClientCredit")
-                .getLong("montant"), "le differe est une partie de la part client");
-        assertEquals(0, VentilationBalance.construire(List.of(), null, null, null).getJSONObject("differeClientCredit")
+        // retour du 20/12 : reste du des ventes au comptant (1 210) + reste du des ventes a credit (1 500)
+        assertEquals(2710, v.getJSONObject("differeClients").getLong("montant"));
+        assertEquals(1210, v.getJSONObject("differeClients").getLong("comptant"));
+        assertEquals(1500, v.getJSONObject("differeClients").getLong("credit"));
+        assertTrue(v.getJSONObject("differeClients").getLong("credit") <= v.getJSONObject("partClientCredit")
+                .getLong("montant"), "le differe des ventes a credit est une partie de la part client");
+        assertEquals(0, VentilationBalance.construire(List.of(), null, null, null).getJSONObject("differeClients")
                 .getLong("montant"));
+        // une vente au comptant seule, laissee entierement en differe (cas du 20/12 : 1 210, rien encaisse)
+        BalanceDTO seule = ligne(Constant.VENTE_COMPTANT, 1, 1210);
+        seule.setMontantDiff(1210);
+        assertEquals(1210, VentilationBalance.construire(List.of(seule), null, null, null)
+                .getJSONObject("differeClients").getLong("montant"));
     }
 
     @Test

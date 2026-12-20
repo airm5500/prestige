@@ -726,9 +726,10 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '{[this.kpi("Panier moyen", values.resume.panierMoyen)]}{[this.kpi("Nb ventes", values.resume.nbreVente)]}',
                 '{[this.kpi("Fonds de caisse", values.resume.fondCaisse)]}{[this.kpi("Entr&eacute;es", values.resume.montantEntre)]}',
                 '{[this.kpi("Sorties", values.resume.montantSortie, false, "rouge")]}{[this.kpi("R&egrave;gl. diff&eacute;r&eacute;s", values.resume.montantRegDiff)]}',
-                /* Precision du 10/12 : differe laisse par les clients sur les ventes a credit */
-                '<tpl if="values.v.differeClientCredit">',
-                '<div class="vb-kpi" data-vb="differeClientCredit"><span class="vb-kpi-lib">Diff&eacute;r&eacute; clients (ventes &agrave; cr&eacute;dit)</span><span class="vb-kpi-val">{[this.n(values.v.differeClientCredit.montant)]}</span></div>',
+                /* Precision du 10/12 : differe laisse par les clients ; retour du 20/12 : ventes au comptant comprises,
+                 * libelle sans « (ventes a credit) » */
+                '<tpl if="values.v.differeClients">',
+                '<div class="vb-kpi" data-vb="differeClients"><span class="vb-kpi-lib">Diff&eacute;r&eacute; clients</span><span class="vb-kpi-val">{[this.n(values.v.differeClients.montant)]}</span></div>',
                 '</tpl>',
                 '{[this.kpi("R&egrave;gl. tiers payant", values.resume.montantRegleTp)]}{[this.kpi("Esp&egrave;ces", values.resume.montantEsp)]}',
                 '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
