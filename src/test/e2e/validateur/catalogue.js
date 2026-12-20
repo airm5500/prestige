@@ -27,7 +27,9 @@ const MODULES = [
       t('audits/repro-vente-comptant.js', 'api', ['non-regression', 'rude']),
       t('retours/test-annulation-vente-double.js', 'api', ['rude', 'bilan']),
       t('vente/test-creation-vente-coherence-1911.js', 'unite', ['coherence']),
-      t('vente/test-numerotation-ventes.js', 'api', ['non-regression'], false)],
+      t('vente/test-numerotation-ventes.js', 'api', ['non-regression'], false),
+      /* plantages de Firefox par manque de memoire (Ferke, 14/12) : menu volant detruit apres le choix d'un ecran */
+      t('vente/test-menu-volant-detruit-1412.js', 'ecran', ['non-regression'], false)],
     ['CreditLigneCoherenceTest', 'LigneComptantCoherenceTest', 'LigneComptantProtectionCoherenceTest', 'ClotureVenteIdempotenceTest',
       'AnnulationSansSortieStockTest', 'ControleVenteModifiableTest', 'RetraitLigneVenteTest', 'TicketVenteModifieeCoherenceTest']),
   M('vente-assurance', 'Ventes', 'Vente assurance (tiers payant)',
@@ -193,7 +195,14 @@ const MODULES = [
       t('connexion/test-deconnexion-requetes-bloquees-0112.js', 'ecran', ['delai'], false),
       /* frappe a la caisse : delai touche -> affichage dans « Produit », « Quantite » et une vente de 12 lignes tapee
          d'un trait (regression du 02/12, e30748294, trouvee par bisection) */
-      Object.assign(t('gels-vente/test-frappe-affichage-1212.js', 'ecran', ['delai', 'non-regression'], false), { mesure: true })]),
+      Object.assign(t('gels-vente/test-frappe-affichage-1212.js', 'ecran', ['delai', 'non-regression'], false), { mesure: true })],
+    /* premiere connexion apres un demarrage (14/12) : lectures prechauffees, attente plafonnee, pages precompilees */
+    ['AttentePrechauffageCoherenceTest', 'PrechauffageConnexionTest', 'TableauBordPrechauffageCoherenceTest', 'PrecompilationJspTest']),
+  M('rapports-serveur', 'Transverse', 'Rapport du jour et rapports des caisses rassembles sur le serveur',
+    'Poste oublie ou compte deux fois dans le rapport du jour, rapport d une caisse perdu ou attribue a une autre.',
+    [t('sondes/test-postes-auto-1912.js', 'ecran', ['rapprochement', 'ergonomie', 'bilan'], false)],
+    ['RapportCaissesCoherenceTest', 'RapportCaissesContreVerificationTest', 'RapportCaissesContreVerification2Test',
+      'RapportJourRegroupementTest', 'RapportJourSuivisTest']),
 ];
 
 module.exports = { MODULES };
