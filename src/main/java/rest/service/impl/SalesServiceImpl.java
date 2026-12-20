@@ -280,22 +280,9 @@ public class SalesServiceImpl implements SalesService {
             throws Exception {
         Integer montantClient = partDueParLeClient(tp);
         MvtTransaction transactionNew = new MvtTransaction();
-        Integer montantPaid = 0;
-        int montantRestant = montantClient;
-        if (typeReglement.equals(MODE_ESP) || typeReglement.equals(REGL_DIFF)) {
-            if (montantVerse > 0 && montantClient > 0) {
-                int compare = montantClient.compareTo(montantVerse);
-                if (compare <= 0) {
-                    montantPaid = montantClient;
-                } else {
-                    montantPaid = montantVerse;
-                    montantRestant = montantClient - montantVerse;
-                }
-            }
-        } else {
-            montantPaid = montantPaye;
-
-        }
+        int[] partage = partageCredit(montantClient, montantVerse, montantPaye, typeReglement);
+        Integer montantPaid = partage[0];
+        int montantRestant = partage[1];
         transactionNew.setUuid(UUID.randomUUID().toString());
         transactionNew.setUser(ooTUser);
         transactionNew.setCreatedAt(DateConverter.convertDateToLocalDateTime(tp.getDtUPDATED()));
@@ -332,6 +319,32 @@ public class SalesServiceImpl implements SalesService {
         transactionNew.setMontantAcc(tp.getIntACCOUNT());
         getEm().persist(transactionNew);
         return transactionNew;
+    }
+
+    /**
+     * Part client d'une vente a credit : ce qui est regle et ce qui reste du, dans cet ordre.
+     *
+     * <p>
+     * En especes ou en differe, le regle est le versement plafonne a la part client, le reste est la part client moins
+     * le regle. Dans les autres modes, le regle est le montant paye ; le reste n'y est enregistre qu'en mode differe
+     * (voir l'appelant).
+     */
+    static int[] partageCredit(int montantClient, int montantVerse, Integer montantPaye, String typeReglement) {
+        int regle = 0;
+        int reste = montantClient;
+        if (MODE_ESP.equals(typeReglement) || REGL_DIFF.equals(typeReglement)) {
+            if (montantVerse > 0 && montantClient > 0) {
+                if (montantClient <= montantVerse) {
+                    regle = montantClient;
+                } else {
+                    regle = montantVerse;
+                    reste = montantClient - montantVerse;
+                }
+            }
+        } else {
+            regle = montantPaye == null ? 0 : montantPaye;
+        }
+        return new int[] { regle, reste };
     }
 
     public void addTransactionDepot(TUser ooTUser, TPreenregistrement tp, TTypeReglement reglement,

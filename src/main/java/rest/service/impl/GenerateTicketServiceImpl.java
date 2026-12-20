@@ -3777,6 +3777,20 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
     }
 
+    /**
+     * Differe porte au ticket Z par un mouvement de vente regle en especes : son reste du.
+     */
+    static long differeEspeces(TypeTransaction typeTransaction, String typeMvtCaisseId, Integer montantRestant) {
+        long differe = 0;
+        if (typeTransaction == TypeTransaction.VENTE_COMPTANT && DateConverter.MVT_REGLE_DIFF.equals(typeMvtCaisseId)) {
+            differe += montantRestant == null ? 0 : montantRestant;
+        }
+        if (Objects.nonNull(montantRestant) && montantRestant > 0) {
+            differe += montantRestant;
+        }
+        return differe;
+    }
+
     private void computeVenteTicketZDataByUser(TicketZDTO ticket, List<MvtTransaction> list,
             Map<String, List<VenteReglement>> reglementsParVente) {
 
@@ -3790,15 +3804,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             switch (b.getReglement().getLgTYPEREGLEMENTID()) {
             case DateConverter.MODE_ESP:
 
-                if (b.getTypeTransaction() == TypeTransaction.VENTE_COMPTANT) {
-                    TTypeMvtCaisse mvtCaisse = b.gettTypeMvtCaisse();
-                    if (mvtCaisse.getLgTYPEMVTCAISSEID().equals(DateConverter.MVT_REGLE_DIFF)) {
-                        ticket.setDiffere(ticket.getDiffere() + b.getMontantRestant());
-                    }
-                }
-                if (Objects.nonNull(b.getMontantRestant()) && b.getMontantRestant() > 0) {
-                    ticket.setDiffere(ticket.getDiffere() + b.getMontantRestant());
-                }
+                ticket.setDiffere(ticket.getDiffere() + differeEspeces(b.getTypeTransaction(),
+                        b.gettTypeMvtCaisse() == null ? null : b.gettTypeMvtCaisse().getLgTYPEMVTCAISSEID(),
+                        b.getMontantRestant()));
                 if (!applyVenteReglementDetails(ticket, b, reglementsParVente)) {
                     ticket.setTotalEsp(ticket.getTotalEsp() + b.getMontantRegle());
                 }
