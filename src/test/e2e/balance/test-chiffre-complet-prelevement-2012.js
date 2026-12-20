@@ -66,8 +66,8 @@ const telecharger = (p, url) => p.evaluate(async (u) => { const r = await fetch(
 const fichier = (b64, ext) => { const f = path.join(os.tmpdir(), 'ZZE2E-2012-' + Date.now() + ext); fs.writeFileSync(f, Buffer.from(b64, 'base64')); return f; };
 /* PDF : texte mis en page, sans les lignes d'horodatage de l'edition */
 const textePdf = (b64) => { const f = fichier(b64, '.pdf'); try { return execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).replace(/\r/g, '').split('\n').filter((l) => !/\d{2}:\d{2}(:\d{2})?/.test(l) && !/Imprim|Page \d/i.test(l)).join('\n'); } finally { fs.unlinkSync(f); } };
-/* Excel (xlsx) : cellules numeriques de toutes les feuilles */
-const cellulesXlsx = (b64) => { const f = fichier(b64, '.xlsx'); try { return execFileSync('python', ['-X', 'utf8', '-c', "import sys,json,openpyxl;w=openpyxl.load_workbook(sys.argv[1],data_only=True);print(json.dumps([[c.coordinate,c.value] for s in w.worksheets for r in s.iter_rows() for c in r if isinstance(c.value,(int,float))]))", f], { encoding: 'utf8' }); } finally { fs.unlinkSync(f); } };
+/* Excel (xlsx) : toutes les cellules non vides de toutes les feuilles (les montants y sont parfois du texte) */
+const cellulesXlsx = (b64) => { const f = fichier(b64, '.xlsx'); try { return execFileSync('python', ['-X', 'utf8', '-c', "import sys,json,openpyxl;w=openpyxl.load_workbook(sys.argv[1],data_only=True);print(json.dumps([[c.coordinate,c.value] for s in w.worksheets for r in s.iter_rows() for c in r if c.value is not None and str(c.value).strip() and not __import__('re').match(r'^\\d{2}:\\d{2}', str(c.value))]))", f], { encoding: 'utf8' }); } finally { fs.unlinkSync(f); } };
 
 /* tous les etats, dans une session neuve */
 async function lireEtats(b) {
@@ -91,6 +91,7 @@ async function lireEtats(b) {
     const tz = await p.evaluate(async (x) => (await fetch(x.u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x.c) })).text(),
       { u: BASE_URL + '/api/v1/caisse/fetch-tickez', c: { dtStart: D, dtEnd: D, hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL' } });
     const act = await api('/api/v1/recap/activites?dt_start=' + D + '&dt_end=' + D);
+    /* jour sans heure ni date d'edition dans l'Excel : comparaison cellule par cellule */
     const sommeTva = (j) => (j.data || []).reduce((s, x) => s + n(x['Total TTC'] !== undefined ? x['Total TTC'] : x.montantTtc), 0);
     return {
       comptantTTC: n(vno.montantTTC), comptantNet: n(vno.montantNet), comptantEsp: n(vno.montantEsp), comptantModes: n(vno.totalModeReglement),
@@ -112,6 +113,8 @@ async function lireEtats(b) {
     const espBase = especesComptantBase();
     ok('Avant : espèces comptant de la balance = base', ref.comptantEsp === espBase, ref.comptantEsp + ' / ' + espBase);
     ok('Avant : chiffre comptant non nul', ref.comptantTTC > 0 && ref.comptantNet > 0, ref.comptantTTC);
+    const xlsN = JSON.parse(ref.xls || '[]');
+    ok('Avant : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', xlsN.length > 0 && xlsN.some((c) => n(c[1]) === ref.tvaCriterion), xlsN.length + ' cellules, TVA2 ' + ref.tvaCriterion);
     ok('Avant : Statistique TVA2 et TVA lues (total TTC non nul)', ref.tvaCriterion > 0 && ref.tva > 0, ref.tvaCriterion + ' / ' + ref.tva);
 
     /* prelevement par l'ecran : montant cible = 25 % des especes comptant du jour (taux 35 % puis 30 % selon les
@@ -160,6 +163,7 @@ async function lireEtats(b) {
       ok('Après prélèvement, chiffre complet inchangé : ' + lib, apres[cle] === ref[cle], typeof ref[cle] === 'number' ? ref[cle] + ' / ' + apres[cle] : (apres[cle] === ref[cle] ? 'identique' : 'différent'));
     }
     ok('Après : espèces comptant = base', apres.comptantEsp === especesComptantBase(), apres.comptantEsp);
+    ok('Après : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', JSON.parse(apres.xls || '[]').some((c) => n(c[1]) === apres.tvaCriterion), apres.tvaCriterion);
     ok('Après : le PDF de la balance porte le TTC comptant de l\'écran', apres.pdfBal.replace(/[\s.]/g, '').includes(String(apres.comptantTTC)), apres.comptantTTC);
 
     /* ergonomie de l'ecran complet, prelevement en place */
