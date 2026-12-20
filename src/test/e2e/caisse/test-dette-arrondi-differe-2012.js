@@ -25,8 +25,12 @@ const { ok, q } = C;
 const JOUR = aujourdhui();
 
 /* produit dont la part brute (prix × qté × (100 − taux) / 100) est entière et finit par le chiffre voulu */
+/* un produit par cas : un produit repris par un second cas relirait comme « stock d'origine » le stock posé par le test,
+   et le nettoyage le remettrait à cette valeur (constaté au premier passage complet, stock remis à la main) */
+const pris = [];
 const filtre = (taux, qte, chiffre) => 'AND (f.int_PRICE * ' + qte + ' * ' + (100 - taux) + ') % 100 = 0'
-  + ' AND ((f.int_PRICE * ' + qte + ' * ' + (100 - taux) + ') DIV 100) % 10 = ' + chiffre;
+  + ' AND ((f.int_PRICE * ' + qte + ' * ' + (100 - taux) + ') DIV 100) % 10 = ' + chiffre
+  + (pris.length ? " AND f.lg_FAMILLE_ID NOT IN ('" + pris.join("', '") + "')" : '');
 
 /* solde du client tel que la gestion des différés le calcule (ReglementServiceImpl.getSoldeByClient) */
 const soldeGestion = (clientId) => Number(q("SELECT COALESCE(SUM(o.int_PRICE_RESTE), 0) FROM t_client cl JOIN t_compte_client cp ON cl.lg_CLIENT_ID = cp.lg_CLIENT_ID"
@@ -50,6 +54,7 @@ const soldeGestion = (clientId) => Number(q("SELECT COALESCE(SUM(o.int_PRICE_RES
     }
     const P = C.produit(0, 300, filtre(k.taux, k.qte, k.chiffre));
     if (!P.id) { C.etat.produits.pop(); throw new Error('aucun produit vendable pour le cas ' + k.id); }
+    pris.push(P.id);
     const cl = await C.clientAssure(api, 'AR' + k.id, [{ tp: TP, taux: k.taux }]);
     const tps = [{ lien: cl.lien(TP), taux: k.taux, bon: C.MARQUE + '-AR' + k.id }];
     const v = await VA.ajouter(cl, tps, P, k.qte);

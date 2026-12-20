@@ -3518,9 +3518,17 @@ public class SalesServiceImpl implements SalesService {
         this.getEm().persist(oTPreenregistrementCompteClient);
     }
 
-    /** Dette d'une vente mise en differe a la cloture : part due par le client moins le montant paye. */
+    /**
+     * Dette d'une vente mise en differe a la cloture : part due par le client moins le montant paye, jamais negative.
+     *
+     * <p>
+     * Defaut du 20/12 (confirme par caisse/test-dette-arrondi-differe-2012.js et DetteDiffereArrondiTest) : le net
+     * affiche est la part arrondie a 5 F ; verser tout le net (1 485 pour une part de 1 484) laissait une dette de -1
+     * F, comptee par la gestion des differes et plafonnee a 0 par le releve. Meme plancher que la modification d'une
+     * dette (cloture d'une vente modifiee).
+     */
     static int detteDiffere(int partClient, Integer montantPaye) {
-        return partClient - montantPaye;
+        return Math.max(0, partClient - montantPaye);
     }
 
     /*
