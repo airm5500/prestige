@@ -635,7 +635,8 @@ public class ProduitRessource {
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "start") int start,
             @QueryParam(value = "limit") int limit, @QueryParam(value = "fourId") String fourId,
             @QueryParam(value = "query") String query, @QueryParam(value = "filtre") String filtre,
-            @QueryParam(value = "userId") String userId, @QueryParam(value = "etat") String etat) throws JSONException {
+            @QueryParam(value = "userId") String userId, @QueryParam(value = "etat") String etat)
+            throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -678,8 +679,10 @@ public class ProduitRessource {
     @POST
     @Path("create-detail")
     public Response createProduitDetail(CreationProduitDTO produit) {
-        return Response.ok().entity(produitService.createProduitDetail(produit, Droits.utilisateur(servletRequest),
-                Droits.a(servletRequest, bll.common.Parameter.P_UPDATE_PAF)).toString()).build();
+        return Response.ok()
+                .entity(produitService.createProduitDetail(produit, Droits.utilisateur(servletRequest),
+                        Droits.a(servletRequest, bll.common.Parameter.P_UPDATE_PAF)).toString())
+                .build();
     }
 
     @POST
