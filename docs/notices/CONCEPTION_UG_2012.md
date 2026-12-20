@@ -1,6 +1,6 @@
 # Unités gratuites (UG) : réglage « avec / sans UG » dans les écrans de chiffre (conception, 20/12/2026)
 
-Statut : **conception validée le 20/12** (bouton visible seulement si `KEY_CHECK_UG` = 1) ; aucun code écrit.
+Statut : **conception validée le 20/12**, **réalisée le 20/12** (commit 68d3c605e) ; test e2e `balance/test-ug-cinq-ecrans-2012.js`, test unitaire `UgDeduitesCoherenceTest`.
 
 ## 1. Ce qui existe aujourd'hui
 
@@ -65,6 +65,12 @@ Un fichier `docs/notices/RAPPORT_VALEURS_UG_COCHES.md`, produit par les tests eu
 ## 5. Points à trancher avant de coder
 
 1. ~~Le bouton~~ : **tranché le 20/12**, visible seulement quand le site a `KEY_CHECK_UG` = 1.
-2. **TVA.** La part UG n'est retirée que du taux 0 dans `statistiqueTvaPeriodique`, alors que `TVAS_SQL` la répartit
-   sur tous les taux. Il faut un test qui le prouve avant de toucher : défaut suspecté, pas confirmé.
+2. **TVA : tranché le 20/12, ne pas toucher.** Le test l'a prouvé (défaut confirmé) : en « UG déduites », la part UG
+   n'est retirée que du taux 0. Avec les ventes d'essai, les UG à 18 % (13 095) restent ; le total TVA (24 335) et le
+   « Montant TTC » du rapport d'activité (24 335) diffèrent de la balance (11 240). Le calcul reste tel quel ; le test
+   vérifie cet écart exact comme **défaut connu**. En « UG comptées », tous les écrans donnent le chiffre complet.
 3. ~~Ticket Z~~ : **tranché le 20/12**, le réglage « UG déduites / comptées » est aussi sur le Ticket Z (et sur sa copie « tout compris »), ainsi que sur le rapport d'activité (et sa copie). Les cinq écrans ont donc le réglage.
+4. **Ticket Z, position par défaut : tranché le 20/12, « UG comptées ».** Le test a montré qu'aujourd'hui le Z ne
+   retire aucune UG. Il garde ce comportement à l'ouverture, parce qu'il se rapproche de l'argent du tiroir. Le
+   bouton enfoncé passe en « UG déduites » (paramètre `deduireUg`) pour comparer avec la balance, et l'aperçu le
+   mentionne. L'impression, le SMS et le WhatsApp envoient toujours le vrai Z (UG comptées).

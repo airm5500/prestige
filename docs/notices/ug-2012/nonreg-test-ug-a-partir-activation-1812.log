@@ -1,0 +1,37 @@
+PASS  Précondition : deux jours vides (2023-12-14, 2023-12-15)
+PASS  Précondition : paramètre KEY_CHECK_UG présent (0)
+PASS  Bilan base : jeu posé (9 ventes, 12 lignes dont 1 hors CA, part UG enregistrée 3 400 sur J2 et 100 sur J3)
+PASS  J1, paramètre à 0 : réponse, CA comptant = 12 700  [12700 / ["metaData","total","data","ventilation"]]
+PASS  J1, paramètre à 0 : écran visible, brut TTC de la ligne COMPTANT = 12 700  [[{"lib":"COMPTANT","ventes":"3","brut":"12.700","net":"12.700","visible":true},{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true},{"lib":"TOTAL","ventes":"4","brut":"14.700","net":"14.700","visible":true}]]
+PASS  J1, paramètre à 0 : PDF, CA NET = réponse (14 700)  [14700 | 14 700                   14 700                       4                        3 675                       12 700                  0                  2 000]
+PASS  J1, paramètre à 0 : écran visible, ligne CRÉDIT = 2 000  [{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true}]
+PASS  J1, paramètre à 0 : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF = 14 700  [14.700 / 14700]
+PASS  J1, paramètre à 0 : écran, total TTC de la répartition par taux de TVA = net du TOTAL (14 700)  [[{"taux":"0 %","ttc":"12.200"},{"taux":"18 %","ttc":"2.500"}] = 14700]
+PASS  J1, paramètre à 0 : CA comptant = 12 700 (TTC complet, aucune UG déduite)  [12700]
+PASS  J1, paramètre à 1 : réponse, CA comptant = 12 700  [12700 / ["metaData","total","data","ventilation"]]
+PASS  J1, paramètre à 1 : écran visible, brut TTC de la ligne COMPTANT = 12 700  [[{"lib":"COMPTANT","ventes":"3","brut":"12.700","net":"12.700","visible":true},{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true},{"lib":"TOTAL","ventes":"4","brut":"14.700","net":"14.700","visible":true}]]
+PASS  J1, paramètre à 1 : PDF, CA NET = réponse (14 700)  [14700 | 14 700                   14 700                       4                        3 675                       12 700                  0                  2 000]
+PASS  J1, paramètre à 1 : écran visible, ligne CRÉDIT = 2 000  [{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true}]
+PASS  J1, paramètre à 1 : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF = 14 700  [14.700 / 14700]
+PASS  J1, paramètre à 1 : écran, total TTC de la répartition par taux de TVA = net du TOTAL (14 700)  [[{"taux":"0 %","ttc":"12.200"},{"taux":"18 %","ttc":"2.500"}] = 14700]
+PASS  Activation : le CA d'un jour passé ne change pas (J1 à 1 = J1 à 0)  [12700 -> 12700]
+PASS  J2, paramètre à 1 : réponse, CA comptant = 5 600  [5600 / ["metaData","total","data","ventilation"]]
+PASS  J2, paramètre à 1 : écran visible, brut TTC de la ligne COMPTANT = 5 600  [[{"lib":"COMPTANT","ventes":"4","brut":"5.600","net":"5.600","visible":true},{"lib":"TOTAL","ventes":"4","brut":"5.600","net":"5.600","visible":true}]]
+PASS  J2, paramètre à 1 : PDF, CA NET = réponse (5 600)  [5600 | 5 600                  9 000                       4                        1 400                       6 600                   0                     0]
+PASS  J2, paramètre à 1 : écran visible, ligne CRÉDIT = 0 (absente)  [null]
+PASS  J2, paramètre à 1 : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF = 5 600  [5.600 / 5600]
+PASS  J2, paramètre à 1 : écran, total TTC de la répartition par taux de TVA = net du TOTAL (5 600)  [[{"taux":"0 %","ttc":"5.600"}] = 5600]
+PASS  J2 (après activation) : la part UG ENREGISTRÉE est déduite, pas celle des lignes (7 000 - 2 400 + 2 000 - 1 000 = 5 600)  [5600]
+PASS  J1..J2, paramètre à 1 : réponse, CA comptant = 18 300  [18300 / ["metaData","total","data","ventilation"]]
+PASS  J1..J2, paramètre à 1 : écran visible, brut TTC de la ligne COMPTANT = 18 300  [[{"lib":"COMPTANT","ventes":"7","brut":"18.300","net":"18.300","visible":true},{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true},{"lib":"TOTAL","ventes":"8","brut":"20.300","net":"20.300","visible":true}]]
+PASS  J1..J2, paramètre à 1 : PDF, CA NET = réponse (20 300)  [20300 | 20 300                   23 700                       8                        2 537                       19 300                  0                  2 000]
+PASS  J1..J2, paramètre à 1 : écran visible, ligne CRÉDIT = 2 000  [{"lib":"CRÉDIT","ventes":"1","brut":"2.000","net":"2.000","visible":true}]
+PASS  J1..J2, paramètre à 1 : écran = PDF, net TTC de la ligne TOTAL affichée = CA NET du PDF = 20 300  [20.300 / 20300]
+PASS  J1..J2, paramètre à 1 : écran, total TTC de la répartition par taux de TVA = net du TOTAL (20 300)  [[{"taux":"0 %","ttc":"17.800"},{"taux":"18 %","ttc":"2.500"}] = 20300]
+PASS  Cohérence : CA de la période = CA de J1 + CA de J2  [18300 / 18300]
+PASS  J3, diviseur nul : la répartition par taux de TVA s'affiche (0 % et 9 %)  [[{"taux":"0 %","ttc":"1.000"},{"taux":"9 %","ttc":"0"}]]
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b\captures\test-ug-a-partir-activation-1812\2026-12-20_08h22m37s
+PASS  Bilan : paramètre remis à « 0 » et jeu d'essai retiré
+
+34/34 OK

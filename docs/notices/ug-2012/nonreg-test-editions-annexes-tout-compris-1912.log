@@ -1,0 +1,62 @@
+PASS  Menu « Balance Vente/Caisse2 tout compris » présent  [["GESTION COURANTE","Balance Vente/Caisse2 tout compris"]]
+PASS  tout-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseImprimer : l'édition de CE bouton (/analyse/pdf?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false 200 application/pdf]
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseImprimer : titre exact avec « (TOUT COMPRIS) »  [Période : trois mois, du 01/09/2026 au 20/12/2026 (TOUT COMPRIS) - écart d'une période à la précédente]
+PASS  tout-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseExporter : l'édition de CE bouton (/analyse/excel?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false 200 application/vnd.ms-excel]
+PASS  Balance Vente/Caisse2 tout compris / Analyse comparative / analyseExporter : titre exact avec « (TOUT COMPRIS) »  [ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - trois mois (TOUT COMPRIS)]
+PASS  tout-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesImprimer : l'édition de CE bouton (/analyse/pdf?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false 200 application/pdf]
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesImprimer : titre exact avec « (TOUT COMPRIS) »  [Période : trois mois, du 01/09/2026 au 20/12/2026 (TOUT COMPRIS) - écart d'une période à la précédente]
+PASS  tout-modes-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false]
+C:\Users\AIRMAN\AppData\Local\Programs\Python\Python312\Lib\site-packages\openpyxl\styles\stylesheet.py:237: UserWarning: Workbook contains no default style, apply openpyxl's default
+  warn("Workbook contains no default style, apply openpyxl's default")
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesExporter : l'édition de CE bouton (/analyse/modes/excel?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+PASS  Balance Vente/Caisse2 tout compris / volution par mode / modesExporter : titre exact avec « (TOUT COMPRIS) »  [ÉVOLUTION PAR MODE DE PAIEMENT (TOUT COMPRIS)]
+PASS  tout-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierImprimer : l'édition de CE bouton (/panier/pdf?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE 200 application/pdf]
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierImprimer : titre exact avec « (TOUT COMPRIS) »  [SUIVI DU PANIER MOYEN (TOUT COMPRIS)]
+PASS  tout-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE]
+C:\Users\AIRMAN\AppData\Local\Programs\Python\Python312\Lib\site-packages\openpyxl\styles\stylesheet.py:237: UserWarning: Workbook contains no default style, apply openpyxl's default
+  warn("Workbook contains no default style, apply openpyxl's default")
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierExporter : l'édition de CE bouton (/panier/excel?), au bon format, demandée avec sansCoches=false  [api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=false&axe=FAMILLE 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+PASS  Balance Vente/Caisse2 tout compris / Suivi panier moyen / panierExporter : titre exact avec « (TOUT COMPRIS) »  [SUIVI DU PANIER MOYEN (TOUT COMPRIS)]
+PASS  tout-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+PASS  Balance Vente/Caisse2 tout compris / Balance (ancienne) : BalancePdfServlet, mode exactement BALANCE, sansCoches=false  [BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=false]
+NON VÉRIFIÉ  Balance Vente/Caisse2 tout compris / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+PASS  Menu « Balance Vente/Caisse2 » présent  [["GESTION COURANTE","Balance Vente/Caisse2"]]
+PASS  sans-analyse-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseImprimer : l'édition de CE bouton (/analyse/pdf?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true 200 application/pdf]
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseImprimer : titre exact sans « (TOUT COMPRIS) »  [Période : trois mois, du 01/09/2026 au 20/12/2026 - écart d'une période à la précédente]
+PASS  sans-analyse-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseExporter : l'édition de CE bouton (/analyse/excel?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/analyse/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true 200 application/vnd.ms-excel]
+PASS  Balance Vente/Caisse2 / Analyse comparative / analyseExporter : titre exact sans « (TOUT COMPRIS) »  [ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - trois mois]
+PASS  sans-modes-pdf : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+PASS  Balance Vente/Caisse2 / volution par mode / modesImprimer : l'édition de CE bouton (/analyse/pdf?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/analyse/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true 200 application/pdf]
+PASS  Balance Vente/Caisse2 / volution par mode / modesImprimer : titre exact sans « (TOUT COMPRIS) »  [Période : trois mois, du 01/09/2026 au 20/12/2026 - écart d'une période à la précédente]
+PASS  sans-modes-excel : une seule édition demandée par le clic  [1 fenêtre(s) ; api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true]
+C:\Users\AIRMAN\AppData\Local\Programs\Python\Python312\Lib\site-packages\openpyxl\styles\stylesheet.py:237: UserWarning: Workbook contains no default style, apply openpyxl's default
+  warn("Workbook contains no default style, apply openpyxl's default")
+PASS  Balance Vente/Caisse2 / volution par mode / modesExporter : l'édition de CE bouton (/analyse/modes/excel?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/analyse/modes/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+PASS  Balance Vente/Caisse2 / volution par mode / modesExporter : titre exact sans « (TOUT COMPRIS) »  [ÉVOLUTION PAR MODE DE PAIEMENT]
+PASS  sans-panier-pdf : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierImprimer : l'édition de CE bouton (/panier/pdf?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/panier/pdf?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE 200 application/pdf]
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierImprimer : titre exact sans « (TOUT COMPRIS) »  [SUIVI DU PANIER MOYEN]
+PASS  sans-panier-excel : une seule édition demandée par le clic  [0 fenêtre(s) ; api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE]
+C:\Users\AIRMAN\AppData\Local\Programs\Python\Python312\Lib\site-packages\openpyxl\styles\stylesheet.py:237: UserWarning: Workbook contains no default style, apply openpyxl's default
+  warn("Workbook contains no default style, apply openpyxl's default")
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierExporter : l'édition de CE bouton (/panier/excel?), au bon format, demandée avec sansCoches=true  [api/v1/balance/balancesalecash/panier/excel?typePeriode=TROIS_MOIS&dtStart=2026-12-20&dtEnd=2026-12-20&sansCoches=true&axe=FAMILLE 200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]
+PASS  Balance Vente/Caisse2 / Suivi panier moyen / panierExporter : titre exact sans « (TOUT COMPRIS) »  [SUIVI DU PANIER MOYEN]
+PASS  sans-ancienne : une seule édition demandée par le clic  [1 fenêtre(s) ; BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+PASS  Balance Vente/Caisse2 / Balance (ancienne) : BalancePdfServlet, mode exactement BALANCE, sansCoches=true  [BalancePdfServlet?mode=BALANCE&dtStart=2026-12-20&dtEnd=2026-12-20&checkug=false&sansCoches=true]
+NON VÉRIFIÉ  Balance Vente/Caisse2 / Balance (ancienne) : PDF du servlet non lu (404) sur ce domaine
+PASS  Menu « Tableau bord pharmacien tout compris » présent  [["ANALYSE DE GESTION","Tableau bord pharmacien tout compris"]]
+PASS  Tableau bord pharmacien tout compris / Évolution du CA : demandée avec sansCoches=false  [_dc=1797754772753&sansCoches=false]
+PASS  Tableau bord pharmacien tout compris / Évolution du CA : titre de la fenêtre avec « tout compris »  [Évolution du CA tout compris]
+PASS  Menu « Tableau bord pharmacien » présent  [["ANALYSE DE GESTION","Tableau bord pharmacien"]]
+PASS  Tableau bord pharmacien / Évolution du CA : demandée avec sansCoches=true  [_dc=1797754776081&sansCoches=true]
+PASS  Tableau bord pharmacien / Évolution du CA : titre de la fenêtre sans « tout compris »  [Évolution du CA]
+PASS  Bilan : aucune requête d'écriture vers l'API  []
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\menus-hors-ca-1812-15af7b\captures\test-editions-annexes-tout-compris-1912\2026-12-20_08h16m49s
+50/50 INCOMPLET (2 non vérifiés)

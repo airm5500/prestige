@@ -82,13 +82,40 @@ Ext.define('testextjs.view.commun.BasculeUg', {
         for (var p = me.up('panel'); p && !lancer; p = p.up('panel')) {
             lancer = p.down('#' + me.relancer);
         }
-        if (lancer && !lancer.disabled) {
-            /* evenement click (controleurs) et handler (ecrans qui en ont un), comme un vrai clic */
-            if (lancer.fireHandler) {
-                lancer.fireHandler();
-            } else {
-                lancer.fireEvent('click', lancer);
-            }
+        if (!lancer) {
+            return;
+        }
+        if (!lancer.disabled) {
+            me.relancerSur(lancer);
+            return;
+        }
+        /*
+         * Recherche occupee (bouton desactive pendant un calcul) : la relance attend que la recherche redevienne
+         * disponible, sinon l'ecran garderait les chiffres de l'ancienne position sous le texte de la nouvelle
+         * (contre-verification du 20/12). Une seule relance en attente, quel que soit le nombre de clics.
+         */
+        if (!me.relanceEnAttente) {
+            me.relanceEnAttente = true;
+            lancer.on('enable', function () {
+                me.relanceEnAttente = false;
+                if (!me.isDestroyed && !lancer.isDestroyed) {
+                    /* apres la fin du traitement en cours (la grille finit de se remplir) */
+                    Ext.defer(function () {
+                        if (!lancer.disabled) {
+                            me.relancerSur(lancer);
+                        }
+                    }, 1);
+                }
+            }, me, {single: true});
+        }
+    },
+
+    /** evenement click (controleurs) et handler (ecrans qui en ont un), comme un vrai clic */
+    relancerSur: function (lancer) {
+        if (lancer.fireHandler) {
+            lancer.fireHandler();
+        } else {
+            lancer.fireEvent('click', lancer);
         }
     }
 });
