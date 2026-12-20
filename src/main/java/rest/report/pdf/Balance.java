@@ -148,7 +148,9 @@ public class Balance {
         }
 
         P_H_CLT_INFOS = "BALANCE VENTE/CAISSE   DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " AU "
-                + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+                + dtEn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans son titre
+                + (parasm.isSansCoches() ? "" : " (TOUT COMPRIS)");
         parameters.put("P_EMPLACEMENT", empl.getLgEMPLACEMENTID());
         parameters.put("P_H_CLT_INFOS", P_H_CLT_INFOS);
         parameters.put("P_TYPE_VENTE", "%%");

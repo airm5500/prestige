@@ -472,7 +472,8 @@ public class BalanceVenteRessource {
         rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
         java.util.Map<String, Object> off = reportUtil.officineData(tu);
         e.officine = off.get("P_H_INSTITUTION") == null ? "" : String.valueOf(off.get("P_H_INSTITUTION"));
-        e.titre = "SUIVI DU PANIER MOYEN";
+        // menus par paire (reponse du 19/12) : seule la copie « tout compris » le dit dans ses titres
+        e.titre = "SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)");
         e.sousTitre = "Période : " + c.optString("libellePeriode");
         e.imprimePar = (String.valueOf(tu.getStrFIRSTNAME()) + " " + String.valueOf(tu.getStrLASTNAME())).trim();
         rest.report.pdf.TableauPdf.Section s1 = new rest.report.pdf.TableauPdf.Section();
@@ -538,7 +539,7 @@ public class BalanceVenteRessource {
             lignes.add(ensembleG);
         }
         rest.report.excel.ClasseurExcel<Object[]> classeur = new rest.report.excel.ClasseurExcel<Object[]>(
-                "Panier moyen").titre("SUIVI DU PANIER MOYEN")
+                "Panier moyen").titre("SUIVI DU PANIER MOYEN" + (sansCoches ? "" : " (TOUT COMPRIS)"))
                         .critere("Période", c == null ? "aucune vente" : c.optString("libellePeriode"))
                         .critere("Répartition", groupe).texte("Tableau", o -> o[0]).texte("Code", o -> o[1])
                         .texte("Libellé", o -> o[2]).nombre("Ventes", o -> o[3])
@@ -665,7 +666,7 @@ public class BalanceVenteRessource {
             }
         }
         java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
-        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes));
+        parametres.put("P_PERIODE", libellePeriode(typePeriode, lignes) + (sansCoches ? "" : " (TOUT COMPRIS)"));
         parametres.put("P_COMPARATIF", analyse.optBoolean("comparatif"));
         parametres.put("P_MODES", new net.sf.jasperreports.engine.data.JRBeanCollectionDataSource(cellules));
         parametres.put("P_NB_MODES", modes == null ? 0 : modes.length());
@@ -721,7 +722,7 @@ public class BalanceVenteRessource {
             donnees.add(lignes.getJSONObject(i));
         }
         rest.report.excel.ClasseurExcel<JSONObject> classeur = new rest.report.excel.ClasseurExcel<JSONObject>(
-                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT")
+                "Evolution par mode").titre("ÉVOLUTION PAR MODE DE PAIEMENT" + (sansCoches ? "" : " (TOUT COMPRIS)"))
                         .critere("Période", libellePeriode(typePeriode, lignes))
                         .texte("Période", o -> o.optString("libelle") + (o.optBoolean("enCours") ? " (en cours)" : ""))
                         .nombre("Ventes", o -> o.optLong("nbreVente")).nombre("Net TTC", o -> o.optLong("montantNet"));
@@ -776,7 +777,8 @@ public class BalanceVenteRessource {
             donnees.add(lignes.getJSONObject(i));
         }
         String titre = "ANALYSE COMPARATIVE BALANCE VENTE / CAISSE - "
-                + util.PeriodesCa.Type.de(typePeriode).name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
+                + util.PeriodesCa.Type.de(typePeriode).name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT)
+                + (sansCoches ? "" : " (TOUT COMPRIS)");
         byte[] data = reportExcelExportService.createExcelReport(titre, ENTETES_EXCEL_ANALYSE, donnees, (row, o) -> {
             int col = 0;
             // La periode en cours est signalee DANS le libelle : un classeur se relit sans les

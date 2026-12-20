@@ -18,6 +18,10 @@ Ext.define('testextjs.view.Dashboard.EvolutionCa', {
 
     initComponent: function () {
         var me = this, vue = Ext.getBody().getViewSize();
+        // menus par paire (reponse du 19/12) : ouverte depuis la copie « tout compris », elle le dit dans son titre
+        if (me.sansCoches === false) {
+            me.title = 'Évolution du CA tout compris';
+        }
         me.width = Math.min(1100, vue.width - 40);
         me.height = Math.min(620, vue.height - 30);
         me.store = Ext.create('Ext.data.Store', {
