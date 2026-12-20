@@ -93,7 +93,17 @@ async function lire(p, ctx) {
     const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].getEl().dom;
     const k = v.querySelector('[data-vb="differeClients"]'), t = v.querySelector('[data-vb="totalCaisse"]'), pc = v.querySelector('[data-vb="partClientCredit"]');
     const r = k ? k.getBoundingClientRect() : null;
-    return { differe: k ? k.querySelector('.vb-kpi-val').textContent : null, libelle: k ? k.querySelector('.vb-kpi-lib').textContent : null,
+    // retour du 20/12 : colonne « Différé » de l'ancienne balance (lignes et TOTAL), lue dans le tableau affiché
+    const tab = v.querySelector('table.vb-table');
+    const entetes = tab ? Array.from(tab.querySelectorAll('tr')[0].children).map((c) => c.textContent.trim()) : [];
+    const col = entetes.indexOf('Différé');
+    const colonne = {};
+    if (tab && col >= 0) {
+      Array.from(tab.querySelectorAll('tr')).slice(1).forEach((tr) => {
+        const c = tr.children; if (c.length > col) { colonne[c[0].textContent.trim()] = c[col].textContent.trim(); }
+      });
+    }
+    return { colonne, differe: k ? k.querySelector('.vb-kpi-val').textContent : null, libelle: k ? k.querySelector('.vb-kpi-lib').textContent : null,
       totalCaisse: t ? t.querySelector('.vb-kpi-val').textContent : null, partClient: pc ? pc.textContent : null,
       visible: !!r && r.width > 0 && r.height > 0, deborde: k ? k.scrollWidth > k.clientWidth + 1 : true };
   });
@@ -127,13 +137,17 @@ async function lire(p, ctx) {
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
     const r = await lire(p, ctx);
     const v = r.j.ventilation || {};
-    const dc = (v.differeClients || {}).montant;
+    const meta = r.j.metaData || {};
+    const lignesDiff = (r.j.data || []).reduce((a, l) => a + (l.montantDiff || 0), 0);
     ok('Réponse : CA 31 710, CRÉDIT 20 000, part client 5 000', v.chiffreAffaires === 31710 && v.credit.montant === 20000 && (v.partClientCredit || {}).montant === 5000,
       JSON.stringify({ ca: v.chiffreAffaires, credit: v.credit && v.credit.montant, pc: v.partClientCredit }));
-    ok('Réponse : différé clients 4 910 = base (crédit 2 200 + comptant 2 710)', dc === 4910 && dc === differeBase() && v.differeClients.credit === differeBase(1)
-      && v.differeClients.comptant === differeBase(0), JSON.stringify(v.differeClients) + ' / ' + differeBase(1) + ' + ' + differeBase(0));
-    ok('Réponse : différé à crédit dans la part client ; aucun différé compté dans la caisse (6 800)', v.differeClients.credit <= v.partClientCredit.montant && (v.totalCaisse || {}).montant === 6800,
-      JSON.stringify(v.totalCaisse));
+    ok('Réponse : total de la colonne Différé 4 910 = somme des lignes = base (crédit 2 200 + comptant 2 710)', meta.montantDiff === 4910 && lignesDiff === 4910 && meta.montantDiff === differeBase(),
+      meta.montantDiff + ' / lignes ' + lignesDiff + ' / base ' + differeBase(1) + ' + ' + differeBase(0));
+    ok('Réponse : un seul calcul du différé (aucune clé séparée dans la ventilation)', !('differeClients' in v) && !('differeClientCredit' in v), Object.keys(v).join(','));
+    ok('Réponse : aucun différé compté dans la caisse (6 800)', (v.totalCaisse || {}).montant === 6800, JSON.stringify(v.totalCaisse));
+    ok('Écran : colonne Différé de la balance — TOTAL 4 910, lignes comptant et crédit = base', n(r.ecran.colonne.TOTAL) === 4910
+      && n(r.ecran.colonne.COMPTANT) === differeBase(0) && Object.keys(r.ecran.colonne).some((k) => n(r.ecran.colonne[k]) === differeBase(1)), JSON.stringify(r.ecran.colonne));
+    ok('Rapprochement : tuile « Différé clients » = TOTAL de la colonne Différé', n(r.ecran.differe) === n(r.ecran.colonne.TOTAL), r.ecran.differe + ' / ' + r.ecran.colonne.TOTAL);
     ok('Écran : tuile « Différé clients » = 4 910, sans « (ventes à crédit) »', n(r.ecran.differe) === 4910 && (r.ecran.libelle || '').trim() === 'Différé clients', JSON.stringify(r.ecran));
     ok('Écran : part client 5 000 et total caisse 6 800', n(r.ecran.partClient) === 5000 && n(r.ecran.totalCaisse) === 6800, JSON.stringify(r.ecran));
     ok('Ergonomie : tuile visible et sans débordement à 1 280 × 600', r.ecran.visible && !r.ecran.deborde, JSON.stringify(r.ecran));

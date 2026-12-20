@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Random;
 import org.json.JSONObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import rest.service.dto.BalanceEditionLigneDTO;
@@ -205,7 +206,10 @@ public class BalanceCreditCaisseCoherenceTest {
             BalanceDTO vno = ligne(Constant.VENTE_COMPTANT, 3, netComptant, 0);
             vno.setMontantDiff(differeComptant);
             JSONObject v = VentilationBalance.construire(List.of(vno, vo), s, null, null);
-            List<BalanceEditionLigneDTO> lignes = EditionBalance.lignes(new JSONObject().put("ventilation", v));
+            // retour du 20/12 : le resume lit le total de la colonne « Differe » (somme des lignes, comme le serveur)
+            long totalColonne = vno.getMontantDiff() + vo.getMontantDiff();
+            List<BalanceEditionLigneDTO> lignes = EditionBalance.lignes(new JSONObject().put("ventilation", v)
+                    .put("metaData", new JSONObject().put("montantDiff", totalColonne)));
             assertEquals(EditionBalance.n(tp), valeur(lignes, "CRÉDIT", 3), "cas " + i);
             assertEquals(EditionBalance.n(netCredit - tp), valeur(lignes, EditionBalance.LIBELLE_PART_CLIENT, 3),
                     "cas " + i);
@@ -214,15 +218,14 @@ public class BalanceCreditCaisseCoherenceTest {
             assertTrue(total.isTotal(), "TOTAL CAISSE en gras");
             assertEquals(EditionBalance.n(v.getJSONObject("totalCaisse").getLong("montant")), total.getC1(),
                     "cas " + i);
-            assertEquals(differe + differeComptant, v.getJSONObject("differeClients").getLong("montant"), "cas " + i);
-            assertEquals(differe, v.getJSONObject("differeClients").getLong("credit"), "cas " + i);
-            assertEquals(differeComptant, v.getJSONObject("differeClients").getLong("comptant"), "cas " + i);
+            assertFalse(v.has("differeClients"), "aucun second calcul du differe, cas " + i);
+            assertEquals(differe + differeComptant, totalColonne, "cas " + i);
             assertTrue(differe <= v.getJSONObject("partClientCredit").getLong("montant"), "differe <= part client");
             assertTrue(differeComptant <= netComptant, "differe comptant <= net comptant");
             // Demande du 11/12 : le differe clients en face du TOTAL CAISSE, sur la meme ligne
             assertEquals(EditionBalance.LIBELLE_DIFFERE_CLIENT, total.getC3(), "cas " + i);
             assertEquals("Différé clients", total.getC3(), "retour du 20/12 : libellé sans « (ventes à crédit) »");
-            assertEquals(EditionBalance.n(differe + differeComptant), total.getC4(), "cas " + i);
+            assertEquals(EditionBalance.n(totalColonne), total.getC4(), "cas " + i);
             assertEquals(1,
                     lignes.stream().filter(x -> EditionBalance.LIBELLE_DIFFERE_CLIENT.equals(x.getLibelle())).count()
                             + lignes.stream().filter(x -> EditionBalance.LIBELLE_DIFFERE_CLIENT.equals(x.getC3()))

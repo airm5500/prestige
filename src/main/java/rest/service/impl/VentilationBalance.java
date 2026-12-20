@@ -167,14 +167,9 @@ public final class VentilationBalance {
         json.put("caisse", caisse);
         json.put("totalCaisse", totalCaisse(summary));
         /*
-         * Precision du 10/12 : le resume ne montrait que les reglements de differes. Le differe laisse par les clients
-         * (reste a payer, hors part des organismes) a sa propre ligne. Retour du 20/12 : une vente au comptant laissee
-         * en differe en fait partie (elle n'apparaissait pas : 0), en plus des ventes a credit.
+         * Retour du 20/12 : « Differe clients » du resume lit le total de la colonne « Differe » de la balance
+         * (metaData.montantDiff, ventes au comptant et a credit), sans second calcul ici.
          */
-        long differeComptant = comptant == null ? 0 : comptant.getMontantDiff();
-        long differeCredit = credit == null ? 0 : credit.getMontantDiff();
-        json.put("differeClients", new JSONObject().put("montant", differeComptant + differeCredit)
-                .put("comptant", differeComptant).put("credit", differeCredit));
         return json;
     }
 
