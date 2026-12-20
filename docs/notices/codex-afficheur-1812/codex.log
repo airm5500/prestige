@@ -1,0 +1,3123 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\paquet-1812
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a28b79-bf1c-7580-8030-acdbff175482
+--------
+user
+Lis docs/notices/codex-afficheur-1812/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes du dépôt et les documents qu’elles indiquent, puis je donnerai ma réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-afficheur-1812/CONSIGNES_CODEX.md' -Raw -Encoding UTF8" in D:\projet\p3\paquet-1812
+ succeeded in 314ms:
+# Contre-v�rification : journal de l'afficheur client limit�
+
+Lecture seule. Branche PRES-/afficheur-journal-limite-1812, diff avec 0422f57cd : `src/main/java/util/Afficheur.java`
+et le test `src/test/java/util/AfficheurJournalCoherenceTest.java`.
+
+Constat en production (Ferk�, 18/12) : afficheur client d�branch�, 102 760 lignes GRAVE � This port appears to have
+been shutdown or disconnected � (une par caract�re, 40 par article), le server.log tournait toutes les 35 � 60 min.
+
+Correction : une ligne GRAVE au d�but d'une panne, puis au plus un rappel toutes les 10 minutes avec le nombre
+d'�checs tus ; une ligne INFO au retour ; une ligne � afficher s'arr�te au premier caract�re en �chec.
+
+� v�rifier :
+1. Aucune r�gression d'affichage : afficheur branch�, m�mes caract�res envoy�s dans le m�me ordre qu'avant (padding,
+   � begin �), m�me ouverture / fermeture du port ; comportement quand aucun port n'est configur� (portNum vide,
+   port null) ; appelants (SalesServiceImpl, GenerateTicketServiceImpl, UserServiceImpl, Preenregistrement).
+2. Une panne n'est jamais tue enti�rement (premi�re ligne toujours �crite, retour toujours signal�, nouvelle panne
+   signal�e tout de suite) ; s�ret� en acc�s concurrent (singleton partag� entre requ�tes).
+3. Le test est-il assez fort (cas qui passerait � tort) ?
+4. Toute autre r�gression (performance, exception qui remonterait aux appelants).
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content -LiteralPath 'docs/notices/codex-afficheur-1812/CONSIGNES_CODEX.md' -Raw -Encoding UTF8; git status --short --branch; git rev-parse HEAD; git branch --list '*afficheur*'; git diff 0422f57cd HEAD -- src/main/java/util/Afficheur.java src/test/java/util/AfficheurJournalCoherenceTest.java; Get-ChildItem -Name" in D:\projet\p3\paquet-1812
+ succeeded in 693ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : journal de l'afficheur client limit�
+
+Lecture seule. Branche PRES-/afficheur-journal-limite-1812, diff avec 0422f57cd : `src/main/java/util/Afficheur.java`
+et le test `src/test/java/util/AfficheurJournalCoherenceTest.java`.
+
+Constat en production (Ferk�, 18/12) : afficheur client d�branch�, 102 760 lignes GRAVE � This port appears to have
+been shutdown or disconnected � (une par caract�re, 40 par article), le server.log tournait toutes les 35 � 60 min.
+
+Correction : une ligne GRAVE au d�but d'une panne, puis au plus un rappel toutes les 10 minutes avec le nombre
+d'�checs tus ; une ligne INFO au retour ; une ligne � afficher s'arr�te au premier caract�re en �chec.
+
+� v�rifier :
+1. Aucune r�gression d'affichage : afficheur branch�, m�mes caract�res envoy�s dans le m�me ordre qu'avant (padding,
+   � begin �), m�me ouverture / fermeture du port ; comportement quand aucun port n'est configur� (portNum vide,
+   port null) ; appelants (SalesServiceImpl, GenerateTicketServiceImpl, UserServiceImpl, Preenregistrement).
+2. Une panne n'est jamais tue enti�rement (premi�re ligne toujours �crite, retour toujours signal�, nouvelle panne
+   signal�e tout de suite) ; s�ret� en acc�s concurrent (singleton partag� entre requ�tes).
+3. Le test est-il assez fort (cas qui passerait � tort) ?
+4. Toute autre r�gression (performance, exception qui remonterait aux appelants).
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+## PRES-/afficheur-journal-limite-1812...origin/PRES-/afficheur-journal-limite-1812
+ M src/main/java/rest/ProduitRessource.java
+ M src/main/java/rest/service/dto/EtatControlBon.java
+?? docs/notices/codex-afficheur-1812/codex.log
+?? docs/validateur/2026-12-18/
+854fcf9e45291b6a6443538fbf306cad81ebafe3
+* PRES-/afficheur-journal-limite-1812
+diff --git a/src/main/java/util/Afficheur.java b/src/main/java/util/Afficheur.java
+index f576eb0ee..8b2f38381 100644
+--- a/src/main/java/util/Afficheur.java
++++ b/src/main/java/util/Afficheur.java
+@@ -9,6 +9,7 @@ import com.fazecast.jSerialComm.SerialPort;
+ 
+ import java.io.IOException;
+ import java.io.OutputStream;
++import java.util.function.LongSupplier;
+ import java.util.logging.Level;
+ import java.util.logging.Logger;
+ import toolkits.utils.jdom;
+@@ -20,11 +21,25 @@ import toolkits.utils.jdom;
+ public class Afficheur {
+ 
+     private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+-    private OutputStream outStream;
+-    private SerialPort serialPort; // le port série
+     private static Afficheur INSTANCE = null;
+     private static final String PORT_NUM = jdom.com_port_displayer;
+ 
++    /** Port de l'afficheur : le port serie reel, ou un faux port dans les tests. */
++    interface Port {
++
++        boolean isOpen();
++
++        void open();
++
++        void close();
++
++        void write(char c) throws IOException;
++    }
++
++    private final String portNum;
++    private final Port port;
++    private final LongSupplier horloge;
++
+     public static Afficheur getInstance() {
+         if (INSTANCE == null) {
+             INSTANCE = new Afficheur();
+@@ -33,33 +48,113 @@ public class Afficheur {
+     }
+ 
+     private Afficheur() {
+-        getPort();
++        this.portNum = PORT_NUM;
++        this.port = portSerie(PORT_NUM);
++        this.horloge = System::currentTimeMillis;
+     }
+ 
+-    private void getPort() {
+-        if (org.apache.commons.lang3.StringUtils.isNoneEmpty(PORT_NUM)) {
+-            try {
+-                serialPort = SerialPort.getCommPort(PORT_NUM);
+-                outStream = serialPort.getOutputStream();
+-            } catch (Exception e) {
+-                LOG.log(Level.SEVERE, e.getLocalizedMessage());
+-            }
++    /** Tests : un faux port et une horloge en millisecondes. */
++    Afficheur(String portNum, Port port, LongSupplier horloge) {
++        this.portNum = portNum;
++        this.port = port;
++        this.horloge = horloge;
++    }
+ 
++    private static Port portSerie(String portNum) {
++        if (!org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum)) {
++            return null;
++        }
++        try {
++            SerialPort serialPort = SerialPort.getCommPort(portNum);
++            OutputStream outStream = serialPort.getOutputStream();
++            return new Port() {
++                @Override
++                public boolean isOpen() {
++                    return serialPort.isOpen();
++                }
++
++                @Override
++                public void open() {
++                    serialPort.openPort();
++                }
++
++                @Override
++                public void close() {
++                    serialPort.closePort();
++                }
++
++                @Override
++                public void write(char c) throws IOException {
++                    outStream.write(c);
++                }
++            };
++        } catch (Exception e) {
++            LOG.log(Level.SEVERE, e.getLocalizedMessage());
++            return null;
+         }
+     }
+ 
+-    public void communique(char envoie) {
+-        if (org.apache.commons.lang3.StringUtils.isNoneEmpty(PORT_NUM)) {
+-            open();
+-            try {
+-                // affiche un caractere a l'ecran
+-                outStream.write(envoie);
+-            } catch (IOException e) {
+-                LOG.log(Level.SEVERE, e.getLocalizedMessage());
+-                close();
+-            }
++    /*
++     * Afficheur debranche (Ferke, 18/12) : une ligne GRAVE par caractere, 40 par article, 102 760 dans la journee ; le
++     * journal du serveur tournait toutes les 35 a 60 minutes et cachait les vraies erreurs. Desormais : une ligne au
++     * debut de la panne, puis au plus un rappel toutes les 10 minutes avec le nombre d'echecs tus, et une ligne quand
++     * l'afficheur revient. Une ligne a afficher s'arrete au premier caractere en echec.
++     */
++    static final long RAPPEL_MS = 10 * 60 * 1000L;
++    private boolean enPanne;
++    private long dernierSignal;
++    private long debutPanne;
++    private int tus;
++
++    private synchronized void signalerEchec(String cause) {
++        long maintenant = horloge.getAsLong();
++        if (!enPanne) {
++            enPanne = true;
++            debutPanne = maintenant;
++            dernierSignal = maintenant;
++            tus = 0;
++            LOG.log(Level.SEVERE,
++                    "Afficheur client injoignable (port {0}) : {1} ; rappel au plus toutes les 10 minutes",
++                    new Object[] { portNum, cause });
++            return;
+         }
++        tus++;
++        if (maintenant - dernierSignal >= RAPPEL_MS) {
++            LOG.log(Level.SEVERE,
++                    "Afficheur client toujours injoignable (port {0}) depuis {1} min : {2} \u00e9chec(s) tus ({3})",
++                    new Object[] { portNum, (maintenant - debutPanne) / 60000, tus, cause });
++            dernierSignal = maintenant;
++            tus = 0;
++        }
++    }
+ 
++    private synchronized void signalerSucces() {
++        if (enPanne) {
++            enPanne = false;
++            LOG.log(Level.INFO, "Afficheur client de nouveau joignable (port {0}) apr\u00e8s {1} min",
++                    new Object[] { portNum, (horloge.getAsLong() - debutPanne) / 60000 });
++        }
++    }
++
++    /** Un caractere a l'afficheur ; faux si l'ecriture a echoue (port debranche). */
++    private boolean ecrire(char envoie) {
++        if (!org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum)) {
++            return true;
++        }
++        open();
++        try {
++            port.write(envoie);
++            signalerSucces();
++            return true;
++        } catch (Exception e) {
++            signalerEchec(e.getLocalizedMessage());
++            close();
++            return false;
++        }
++    }
++
++    public void communique(char envoie) {
++        ecrire(envoie);
+     }
+ 
+     /**
+@@ -67,26 +162,23 @@ public class Afficheur {
+      */
+     public void close() {
+         try {
+-            serialPort.closePort();
++            port.close();
+         } catch (Exception e) {
+-            LOG.log(Level.SEVERE, e.getLocalizedMessage());
++            signalerEchec(e.getLocalizedMessage());
+         }
+ 
+     }
+ 
+     public void open() {
+         try {
+-            if (!serialPort.isOpen()) {
+-                serialPort.openPort();
++            if (!port.isOpen()) {
++                port.open();
+             }
+ 
+         } catch (Exception e) {
+-            LOG.log(Level.SEVERE, e.getLocalizedMessage());
++            signalerEchec(e.getLocalizedMessage());
+ 
+         }
+-        // règle les paramètres de la connexion
+-
+-        // sPort.setSerialPortParams(9600, SerialPort.DATABITS_8, SerialPort.STOPBITS_1, SerialPort.PARITY_NONE);
+     }
+ 
+     public void affichage(String data, String position) {
+@@ -101,14 +193,9 @@ public class Afficheur {
+             } else {
+                 data = data + remain;
+             }
+-
+-            String[] tab = data.split("");
+-
+-            for (String tab1 : tab) {
+-                communique(tab1.charAt(0));
+-            }
++            envoyer(data);
+         } catch (Exception e) {
+-            LOG.log(Level.SEVERE, e.getLocalizedMessage());
++            signalerEchec(e.getLocalizedMessage());
+         }
+     }
+ 
+@@ -120,13 +207,18 @@ public class Afficheur {
+                 remain += " ";
+             }
+             data = data + remain;
+-            String[] tab = data.split("");
++            envoyer(data);
++        } catch (Exception e) {
++            signalerEchec(e.getLocalizedMessage());
++        }
++    }
+ 
+-            for (String tab1 : tab) {
+-                communique(tab1.charAt(0));
++    /** Les caracteres de la ligne, jusqu'au premier echec (inutile d'insister sur un port debranche). */
++    private void envoyer(String data) {
++        for (String tab1 : data.split("")) {
++            if (!ecrire(tab1.charAt(0))) {
++                return;
+             }
+-        } catch (Exception e) {
+-            LOG.log(Level.SEVERE, e.getLocalizedMessage());
+         }
+     }
+ }
+diff --git a/src/test/java/util/AfficheurJournalCoherenceTest.java b/src/test/java/util/AfficheurJournalCoherenceTest.java
+new file mode 100644
+index 000000000..94c22dd75
+--- /dev/null
++++ b/src/test/java/util/AfficheurJournalCoherenceTest.java
+@@ -0,0 +1,220 @@
++package util;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Random;
++import java.util.logging.Handler;
++import java.util.logging.Level;
++import java.util.logging.LogRecord;
++import java.util.logging.Logger;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.DisplayName;
++import org.junit.jupiter.api.Test;
++
++/**
++ * Afficheur client debranche (Ferke, 18/12) : 102 760 lignes GRAVE « This port appears to have been shutdown or
++ * disconnected » en une journee, par rafales de 40 (une ligne par caractere, deux lignes de 20 caracteres par article).
++ * Le journal du serveur tournait toutes les 35 a 60 minutes et cachait les vraies erreurs.
++ *
++ * Regles : une seule ligne GRAVE au debut d'une panne, puis au plus un rappel toutes les 10 minutes avec le nombre
++ * d'echecs tus ; une ligne INFO quand l'afficheur redevient joignable, et la panne suivante est de nouveau signalee
++ * tout de suite ; une ligne qui echoue s'arrete au premier caractere en echec ; un afficheur branche recoit toujours
++ * ses 20 caracteres, sans aucune ligne au journal.
++ */
++class AfficheurJournalCoherenceTest {
++
++    private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
++    private static final long DIX_MINUTES = 10 * 60 * 1000L;
++
++    private final List<LogRecord> journal = new ArrayList<>();
++    private final Handler capture = new Handler() {
++        @Override
++        public void publish(LogRecord r) {
++            journal.add(r);
++        }
++
++        @Override
++        public void flush() {
++        }
++
++        @Override
++        public void close() {
++        }
++    };
++
++    /** Faux port : branche ou debranche, garde les caracteres recus. */
++    static final class FauxPort implements Afficheur.Port {
++
++        boolean branche = true;
++        boolean ouvert;
++        final StringBuilder recu = new StringBuilder();
++        int ecritures;
++
++        @Override
++        public boolean isOpen() {
++            return ouvert;
++        }
++
++        @Override
++        public void open() {
++            ouvert = branche;
++        }
++
++        @Override
++        public void close() {
++            ouvert = false;
++        }
++
++        @Override
++        public void write(char c) throws IOException {
++            ecritures++;
++            if (!branche) {
++                throw new IOException("This port appears to have been shutdown or disconnected.");
++            }
++            recu.append(c);
++        }
++    }
++
++    @BeforeEach
++    void brancher() {
++        LOG.addHandler(capture);
++    }
++
++    @AfterEach
++    void debrancher() {
++        LOG.removeHandler(capture);
++    }
++
++    private long graves() {
++        return journal.stream().filter(r -> r.getLevel() == Level.SEVERE).count();
++    }
++
++    private long infos() {
++        return journal.stream().filter(r -> r.getLevel() == Level.INFO).count();
++    }
++
++    /** Un article affiche, comme SalesServiceImpl.afficheurProduit : libelle puis quantite et prix. */
++    private static void article(Afficheur a, int i) {
++        a.affichage("DOLIPRANE " + i);
++        a.affichage("2*1.000 = 2.000", "begin");
++    }
++
++    @Test
++    @DisplayName("Afficheur debranche : un article donne une seule ligne GRAVE, pas quarante")
++    void unArticleUneLigne() {
++        FauxPort port = new FauxPort();
++        port.branche = false;
++        long[] t = { 0 };
++        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
++        article(a, 1);
++        assertEquals(1, graves(), "lignes GRAVE pour un article");
++        assertTrue(port.ecritures <= 2,
++                "une ligne en echec s'arrete au premier caractere : " + port.ecritures + " ecritures");
++    }
++
++    @Test
++    @DisplayName("Journee de Ferke : 2 555 articles de 07:42 a 19:57, au plus une ligne par 10 minutes")
++    void journeeFerke() {
++        FauxPort port = new FauxPort();
++        port.branche = false;
++        long[] t = { 0 };
++        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
++        long duree = (12 * 60 + 15) * 60 * 1000L;
++        int n = 2555;
++        for (int i = 0; i < n; i++) {
++            t[0] = duree * i / n;
++            article(a, i);
++        }
++        long max = 1 + duree / DIX_MINUTES;
++        assertTrue(graves() <= max, graves() + " lignes GRAVE (au plus " + max + ", 102 760 avant)");
++        assertTrue(graves() >= 2, "les rappels existent : " + graves());
++        assertTrue(journal.stream().filter(r -> r.getLevel() == Level.SEVERE).skip(1)
++                .allMatch(r -> r.getMessage().contains("chec(s) tus")), "les rappels donnent le nombre d'echecs tus");
++    }
++
++    @Test
++    @DisplayName("Afficheur branche : 20 caracteres par ligne, aucune ligne au journal")
++    void branche() {
++        FauxPort port = new FauxPort();
++        long[] t = { 0 };
++        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
++        a.affichage("TOTAL");
++        a.affichage("1.500", "begin");
++        assertEquals("TOTAL               " + "               1.500", port.recu.toString());
++        assertEquals(0, journal.size());
++    }
++
++    @Test
++    @DisplayName("Panne, retour, nouvelle panne : signalee tout de suite, retour en INFO")
++    void retourPuisNouvellePanne() {
++        FauxPort port = new FauxPort();
++        long[] t = { 0 };
++        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
++        port.branche = false;
++        article(a, 1);
++        article(a, 2);
++        assertEquals(1, graves());
++        t[0] = 60_000;
++        port.branche = true;
++        article(a, 3);
++        assertEquals(1, infos(), "retour signale une fois");
++        assertTrue(port.recu.toString().endsWith("2*1.000 = 2.000"), "l'article 3 est affiche en entier");
++        t[0] = 120_000;
++        port.branche = false;
++        article(a, 4);
++        assertEquals(2, graves(), "la nouvelle panne est signalee sans attendre 10 minutes");
++    }
++
++    @Test
++    @DisplayName("Coherence : 5 000 suites tirees au hasard (graine fixe), journal borne et affichage complet")
++    void coherence() {
++        Random rnd = new Random(20261218L);
++        for (int k = 0; k < 5000; k++) {
++            journal.clear();
++            FauxPort port = new FauxPort();
++            long[] t = { 0 };
++            Afficheur a = new Afficheur("COM" + (1 + rnd.nextInt(9)), port, () -> t[0]);
++            int pannes = 0;
++            long tempsEnPanne = 0;
++            boolean enPanne = false;
++            int lignesReussies = 0;
++            int articles = 1 + rnd.nextInt(60);
++            for (int i = 0; i < articles; i++) {
++                if (rnd.nextInt(5) == 0) {
++                    port.branche = !port.branche;
++                }
++                long pas = rnd.nextInt(4) == 0 ? rnd.nextInt(30 * 60 * 1000) : rnd.nextInt(20_000);
++                if (enPanne) {
++                    tempsEnPanne += pas;
++                }
++                t[0] += pas;
++                int avant = port.recu.length();
++                String texte = "ART" + rnd.nextInt(100000);
++                a.affichage(texte);
++                if (port.branche) {
++                    assertEquals(20, port.recu.length() - avant, "ligne complete quand l'afficheur est branche");
++                    lignesReussies++;
++                    enPanne = false;
++                } else {
++                    if (!enPanne) {
++                        pannes++;
++                    }
++                    enPanne = true;
++                }
++            }
++            long max = pannes + tempsEnPanne / DIX_MINUTES + 1;
++            assertTrue(graves() <= max,
++                    "cas " + k + " : " + graves() + " GRAVE pour " + pannes + " panne(s), au plus " + max);
++            assertTrue(graves() >= pannes,
++                    "cas " + k + " : chaque panne est signalee (" + graves() + " / " + pannes + ")");
++            assertTrue(infos() <= pannes, "cas " + k + " : au plus un retour par panne");
++            assertEquals(lignesReussies * 20, port.recu.length(),
++                    "cas " + k + " : rien de perdu quand l'afficheur est branche");
++        }
++    }
++}
+.github
+.idea
+.settings
+captures
+docs
+outils
+src
+target
+.factorypath
+.gitattributes
+.gitignore
+CLAUDE.md
+PAPIERS_PAQUET.md
+pom.xml
+prestige.iml
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --stat 0422f57cd HEAD; git grep -n -E 'Afficheur\\b|\\.communique\\(|\\.affichage\\(|com_port_displayer' HEAD -- '*.java' ; git grep -n -i -E 'jSerialComm|surefire|junit|maven.compiler|<source>|<target>' HEAD -- pom.xml; git ls-files '*AGENTS.md'" in D:\projet\p3\paquet-1812
+ succeeded in 236ms:
+ .../codex-afficheur-1812/CONSIGNES_CODEX.md        |  21 ++
+ src/main/java/util/Afficheur.java                  | 174 ++++++++++++----
+ .../java/util/AfficheurJournalCoherenceTest.java   | 220 +++++++++++++++++++++
+ 3 files changed, 374 insertions(+), 41 deletions(-)
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java:114:import util.Afficheur;
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java:7216:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java:7217:                afficheur.affichage(DataStringManager.subStringData(first_text, 0, 20));
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java:7218:                afficheur.affichage(DataStringManager.subStringData(second_text, 0, 20));
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:87:import util.Afficheur;
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:3168:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:3169:                afficheur.affichage(DataStringManager.subStringData(findOfficine().getStrNOMABREGE(), 0, 20));
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:3170:                afficheur.affichage(DataStringManager.subStringData("  BIENVENUE A VOUS", 0, 20));
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:125:import util.Afficheur;
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6674:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6675:                afficheur.affichage(util.StringUtils.subStringData(libelle.toUpperCase(), 0, 20));
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6676:                afficheur.affichage(
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6689:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6690:                afficheur.affichage(util.StringUtils.subStringData(libelle, 0, 20));
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6691:                afficheur.affichage(
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java:235:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java:236:                afficheur.affichage(DataStringManager.subStringData(getOfficine().getStrNOMABREGE(), 0, 20));
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java:237:                afficheur.affichage(DataStringManager.subStringData(test, 0, 20));
+HEAD:src/main/java/rest/service/impl/journal/ModificationFiche.java:77:                f -> rest.service.impl.details.SeuilDetail.affichage(f.getIntSEUILDETAIL()));
+HEAD:src/main/java/util/Afficheur.java:21:public class Afficheur {
+HEAD:src/main/java/util/Afficheur.java:23:    private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+HEAD:src/main/java/util/Afficheur.java:24:    private static Afficheur INSTANCE = null;
+HEAD:src/main/java/util/Afficheur.java:25:    private static final String PORT_NUM = jdom.com_port_displayer;
+HEAD:src/main/java/util/Afficheur.java:43:    public static Afficheur getInstance() {
+HEAD:src/main/java/util/Afficheur.java:45:            INSTANCE = new Afficheur();
+HEAD:src/main/java/util/Afficheur.java:50:    private Afficheur() {
+HEAD:src/main/java/util/Afficheur.java:57:    Afficheur(String portNum, Port port, LongSupplier horloge) {
+HEAD:src/main/java/util/Afficheur.java:98:     * Afficheur debranche (Ferke, 18/12) : une ligne GRAVE par caractere, 40 par article, 102 760 dans la journee ; le
+HEAD:src/main/java/util/Afficheur.java:117:                    "Afficheur client injoignable (port {0}) : {1} ; rappel au plus toutes les 10 minutes",
+HEAD:src/main/java/util/Afficheur.java:124:                    "Afficheur client toujours injoignable (port {0}) depuis {1} min : {2} \u00e9chec(s) tus ({3})",
+HEAD:src/main/java/util/Afficheur.java:134:            LOG.log(Level.INFO, "Afficheur client de nouveau joignable (port {0}) apr\u00e8s {1} min",
+HEAD:src/test/java/rest/service/impl/details/SeuilDetailCoherenceTest.java:83:                assertEquals(lu == 0 ? SeuilDetail.DESACTIVE : String.valueOf(lu), SeuilDetail.affichage(lu));
+HEAD:src/test/java/rest/service/impl/details/SeuilDetailCoherenceTest.java:104:        assertEquals(SeuilDetail.DESACTIVE, SeuilDetail.affichage(null));
+HEAD:src/test/java/rest/service/impl/details/SeuilDetailCoherenceTest.java:105:        assertEquals(SeuilDetail.DESACTIVE, SeuilDetail.affichage(0));
+HEAD:src/test/java/rest/service/impl/details/SeuilDetailCoherenceTest.java:106:        assertEquals("20", SeuilDetail.affichage(20));
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:20: * Afficheur client debranche (Ferke, 18/12) : 102 760 lignes GRAVE « This port appears to have been shutdown or
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:31:    private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:51:    static final class FauxPort implements Afficheur.Port {
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:102:    private static void article(Afficheur a, int i) {
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:103:        a.affichage("DOLIPRANE " + i);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:104:        a.affichage("2*1.000 = 2.000", "begin");
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:108:    @DisplayName("Afficheur debranche : un article donne une seule ligne GRAVE, pas quarante")
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:113:        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:126:        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:141:    @DisplayName("Afficheur branche : 20 caracteres par ligne, aucune ligne au journal")
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:145:        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:146:        a.affichage("TOTAL");
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:147:        a.affichage("1.500", "begin");
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:157:        Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:181:            Afficheur a = new Afficheur("COM" + (1 + rnd.nextInt(9)), port, () -> t[0]);
+HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java:198:                a.affichage(texte);
+HEAD:pom.xml:51:            <artifactId>jSerialComm</artifactId>
+HEAD:pom.xml:160:            <groupId>org.junit.jupiter</groupId>
+HEAD:pom.xml:161:            <artifactId>junit-jupiter-api</artifactId>
+HEAD:pom.xml:236:            <groupId>org.junit.jupiter</groupId>
+HEAD:pom.xml:237:            <artifactId>junit-jupiter</artifactId>
+HEAD:pom.xml:304:                <artifactId>maven-compiler-plugin</artifactId>
+HEAD:pom.xml:307:                    <source>11</source>
+HEAD:pom.xml:308:                    <target>11</target>
+HEAD:pom.xml:315:                <artifactId>maven-surefire-plugin</artifactId>
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -C 10 'Afficheur afficheur =' HEAD -- 'src/main/java/*'; git show HEAD:src/main/java/util/Afficheur.java | ForEach-Object -Begin {"'$i=0} -Process {'"'{0,4} {1}' -f (++"'$i),$_}; git show 0422f57cd:src/main/java/util/Afficheur.java | ForEach-Object -Begin {$i=0} -Process {'"'{0,4} {1}' -f (++"'$i),$_}; Get-Content pom.xml | Select-Object -Skip 46 -First 13; Get-ChildItem -Path "$HOME/.m2/repository/com/fazecast/jSerialComm" -Recurse -Name; Get-ChildItem -Path target -Name; Get-Command java,javap,jshell' in D:\projet\p3\paquet-1812
+ succeeded in 602ms:
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7206-        // this.buildErrorTraceMessage("Echec de l'opération. Vérifier si votre afficheur est bien connecté");
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7207-        // }
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7208-    }
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7209-    // fin afficher le net a payer
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7210-
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7211-    public void reinitializeDisplay(String first_text, String second_text) {
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7212-        TParameters OTParameters = null;
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7213-        try {
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7214-            OTParameters = this.getOdataManager().getEm().find(TParameters.class, Parameter.KEY_ACTIVATE_DISPLAYER);
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7215-            if (OTParameters != null && Integer.parseInt(OTParameters.getStrVALUE()) == 1) {
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java:7216:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7217-                afficheur.affichage(DataStringManager.subStringData(first_text, 0, 20));
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7218-                afficheur.affichage(DataStringManager.subStringData(second_text, 0, 20));
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7219-                this.buildSuccesTraceMessage("Opération effectuée avec succès");
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7220-            } else {
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7221-                this.buildErrorTraceMessage(
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7222-                        "Désolé. Cette caisse n'a pas activé l'affichage des données sur un aficheur");
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7223-            }
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7224-
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7225-        } catch (Exception e) {
+HEAD:src/main/java/bll/preenregistrement/Preenregistrement.java-7226-            e.printStackTrace();
+--
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3158-            for (int i = 0; i < copies; i++) {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3159-                imp.printTicketVente(1);
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3160-            }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3161-
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3162-        }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3163-    }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3164-
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3165-    void afficheurWellComeMessage() {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3166-        if (afficheurActif()) {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3167-            try {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java:3168:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3169-                afficheur.affichage(DataStringManager.subStringData(findOfficine().getStrNOMABREGE(), 0, 20));
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3170-                afficheur.affichage(DataStringManager.subStringData("  BIENVENUE A VOUS", 0, 20));
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3171-            } catch (Exception e) {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3172-            }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3173-        }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3174-
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3175-    }
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3176-
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3177-    public boolean voirNumeroTicket() {
+HEAD:src/main/java/rest/service/impl/GenerateTicketServiceImpl.java-3178-        try {
+--
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6664-        } catch (Exception e) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6665-            LOG.log(Level.SEVERE, "vente/tp " + venteId, e);
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6666-            return new JSONObject().put("success", false).put("msg",
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6667-                    "L'assurance de la vente n'a pas pu être mise à jour : vérifiez-la avant de terminer la vente.");
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6668-        }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6669-    }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6670-
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6671-    void afficheurProduit(String libelle, int qty, int prixUnitaire, int montantTotal) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6672-        if (afficheurActif()) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6673-            try {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6674:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6675-                afficheur.affichage(util.StringUtils.subStringData(libelle.toUpperCase(), 0, 20));
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6676-                afficheur.affichage(
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6677-                        util.StringUtils.subStringData(qty + "*" + DateConverter.amountFormat(prixUnitaire, '.') + " = "
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6678-                                + DateConverter.amountFormat(montantTotal, '.'), 0, 20),
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6679-                        "begin");
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6680-            } catch (Exception e) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6681-            }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6682-        }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6683-
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6684-    }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6685-
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6686-    private void afficheurMontantAPayer(int montantTotal, String libelle) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6687-        if (afficheurActif()) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6688-            try {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java:6689:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6690-                afficheur.affichage(util.StringUtils.subStringData(libelle, 0, 20));
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6691-                afficheur.affichage(
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6692-                        util.StringUtils.subStringData(DateConverter.amountFormat(montantTotal, '.'), 0, 20), "begin");
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6693-            } catch (Exception e) {
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6694-                LOG.log(Level.SEVERE, null, e);
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6695-            }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6696-        }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6697-
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6698-    }
+HEAD:src/main/java/rest/service/impl/SalesServiceImpl.java-6699-
+--
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-225-
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-226-    }
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-227-
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-228-    public EntityManager getEm() {
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-229-        return em;
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-230-    }
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-231-
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-232-    void afficheur(String test) {
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-233-        if (afficheurActif()) {
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-234-            try {
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java:235:                Afficheur afficheur = Afficheur.getInstance();
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-236-                afficheur.affichage(DataStringManager.subStringData(getOfficine().getStrNOMABREGE(), 0, 20));
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-237-                afficheur.affichage(DataStringManager.subStringData(test, 0, 20));
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-238-            } catch (Exception e) {
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-239-                LOG.log(Level.SEVERE, null, e);
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-240-            }
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-241-        }
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-242-
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-243-    }
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-244-
+HEAD:src/main/java/rest/service/impl/UserServiceImpl.java-245-    @Override
+   1 /*
+   2  * To change this license header, choose License Headers in Project Properties.
+   3  * To change this template file, choose Tools | Templates
+   4  * and open the template in the editor.
+   5  */
+   6 package util;
+   7 
+   8 import com.fazecast.jSerialComm.SerialPort;
+   9 
+  10 import java.io.IOException;
+  11 import java.io.OutputStream;
+  12 import java.util.function.LongSupplier;
+  13 import java.util.logging.Level;
+  14 import java.util.logging.Logger;
+  15 import toolkits.utils.jdom;
+  16 
+  17 /**
+  18  *
+  19  * @author kkoffi
+  20  */
+  21 public class Afficheur {
+  22 
+  23     private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+  24     private static Afficheur INSTANCE = null;
+  25     private static final String PORT_NUM = jdom.com_port_displayer;
+  26 
+  27     /** Port de l'afficheur : le port serie reel, ou un faux port dans les tests. */
+  28     interface Port {
+  29 
+  30         boolean isOpen();
+  31 
+  32         void open();
+  33 
+  34         void close();
+  35 
+  36         void write(char c) throws IOException;
+  37     }
+  38 
+  39     private final String portNum;
+  40     private final Port port;
+  41     private final LongSupplier horloge;
+  42 
+  43     public static Afficheur getInstance() {
+  44         if (INSTANCE == null) {
+  45             INSTANCE = new Afficheur();
+  46         }
+  47         return INSTANCE;
+  48     }
+  49 
+  50     private Afficheur() {
+  51         this.portNum = PORT_NUM;
+  52         this.port = portSerie(PORT_NUM);
+  53         this.horloge = System::currentTimeMillis;
+  54     }
+  55 
+  56     /** Tests : un faux port et une horloge en millisecondes. */
+  57     Afficheur(String portNum, Port port, LongSupplier horloge) {
+  58         this.portNum = portNum;
+  59         this.port = port;
+  60         this.horloge = horloge;
+  61     }
+  62 
+  63     private static Port portSerie(String portNum) {
+  64         if (!org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum)) {
+  65             return null;
+  66         }
+  67         try {
+  68             SerialPort serialPort = SerialPort.getCommPort(portNum);
+  69             OutputStream outStream = serialPort.getOutputStream();
+  70             return new Port() {
+  71                 @Override
+  72                 public boolean isOpen() {
+  73                     return serialPort.isOpen();
+  74                 }
+  75 
+  76                 @Override
+  77                 public void open() {
+  78                     serialPort.openPort();
+  79                 }
+  80 
+  81                 @Override
+  82                 public void close() {
+  83                     serialPort.closePort();
+  84                 }
+  85 
+  86                 @Override
+  87                 public void write(char c) throws IOException {
+  88                     outStream.write(c);
+  89                 }
+  90             };
+  91         } catch (Exception e) {
+  92             LOG.log(Level.SEVERE, e.getLocalizedMessage());
+  93             return null;
+  94         }
+  95     }
+  96 
+  97     /*
+  98      * Afficheur debranche (Ferke, 18/12) : une ligne GRAVE par caractere, 40 par article, 102 760 dans la journee ; le
+  99      * journal du serveur tournait toutes les 35 a 60 minutes et cachait les vraies erreurs. Desormais : une ligne au
+ 100      * debut de la panne, puis au plus un rappel toutes les 10 minutes avec le nombre d'echecs tus, et une ligne quand
+ 101      * l'afficheur revient. Une ligne a afficher s'arrete au premier caractere en echec.
+ 102      */
+ 103     static final long RAPPEL_MS = 10 * 60 * 1000L;
+ 104     private boolean enPanne;
+ 105     private long dernierSignal;
+ 106     private long debutPanne;
+ 107     private int tus;
+ 108 
+ 109     private synchronized void signalerEchec(String cause) {
+ 110         long maintenant = horloge.getAsLong();
+ 111         if (!enPanne) {
+ 112             enPanne = true;
+ 113             debutPanne = maintenant;
+ 114             dernierSignal = maintenant;
+ 115             tus = 0;
+ 116             LOG.log(Level.SEVERE,
+ 117                     "Afficheur client injoignable (port {0}) : {1} ; rappel au plus toutes les 10 minutes",
+ 118                     new Object[] { portNum, cause });
+ 119             return;
+ 120         }
+ 121         tus++;
+ 122         if (maintenant - dernierSignal >= RAPPEL_MS) {
+ 123             LOG.log(Level.SEVERE,
+ 124                     "Afficheur client toujours injoignable (port {0}) depuis {1} min : {2} \u00e9chec(s) tus ({3})",
+ 125                     new Object[] { portNum, (maintenant - debutPanne) / 60000, tus, cause });
+ 126             dernierSignal = maintenant;
+ 127             tus = 0;
+ 128         }
+ 129     }
+ 130 
+ 131     private synchronized void signalerSucces() {
+ 132         if (enPanne) {
+ 133             enPanne = false;
+ 134             LOG.log(Level.INFO, "Afficheur client de nouveau joignable (port {0}) apr\u00e8s {1} min",
+ 135                     new Object[] { portNum, (horloge.getAsLong() - debutPanne) / 60000 });
+ 136         }
+ 137     }
+ 138 
+ 139     /** Un caractere a l'afficheur ; faux si l'ecriture a echoue (port debranche). */
+ 140     private boolean ecrire(char envoie) {
+ 141         if (!org.apache.commons.lang3.StringUtils.isNoneEmpty(portNum)) {
+ 142             return true;
+ 143         }
+ 144         open();
+ 145         try {
+ 146             port.write(envoie);
+ 147             signalerSucces();
+ 148             return true;
+ 149         } catch (Exception e) {
+ 150             signalerEchec(e.getLocalizedMessage());
+ 151             close();
+ 152             return false;
+ 153         }
+ 154     }
+ 155 
+ 156     public void communique(char envoie) {
+ 157         ecrire(envoie);
+ 158     }
+ 159 
+ 160     /**
+ 161      * Méthode de fermeture des flux et port.
+ 162      */
+ 163     public void close() {
+ 164         try {
+ 165             port.close();
+ 166         } catch (Exception e) {
+ 167             signalerEchec(e.getLocalizedMessage());
+ 168         }
+ 169 
+ 170     }
+ 171 
+ 172     public void open() {
+ 173         try {
+ 174             if (!port.isOpen()) {
+ 175                 port.open();
+ 176             }
+ 177 
+ 178         } catch (Exception e) {
+ 179             signalerEchec(e.getLocalizedMessage());
+ 180 
+ 181         }
+ 182     }
+ 183 
+ 184     public void affichage(String data, String position) {
+ 185         open();
+ 186         String remain = "";
+ 187         try {
+ 188             for (int i = 0; i < (20 - data.length()); i++) {
+ 189                 remain += " ";
+ 190             }
+ 191             if (position.equals("begin")) {
+ 192                 data = remain + data;
+ 193             } else {
+ 194                 data = data + remain;
+ 195             }
+ 196             envoyer(data);
+ 197         } catch (Exception e) {
+ 198             signalerEchec(e.getLocalizedMessage());
+ 199         }
+ 200     }
+ 201 
+ 202     public void affichage(String data) {
+ 203         open();
+ 204         String remain = "";
+ 205         try {
+ 206             for (int i = 0; i < (20 - data.length()); i++) {
+ 207                 remain += " ";
+ 208             }
+ 209             data = data + remain;
+ 210             envoyer(data);
+ 211         } catch (Exception e) {
+ 212             signalerEchec(e.getLocalizedMessage());
+ 213         }
+ 214     }
+ 215 
+ 216     /** Les caracteres de la ligne, jusqu'au premier echec (inutile d'insister sur un port debranche). */
+ 217     private void envoyer(String data) {
+ 218         for (String tab1 : data.split("")) {
+ 219             if (!ecrire(tab1.charAt(0))) {
+ 220                 return;
+ 221             }
+ 222         }
+ 223     }
+ 224 }
+   1 /*
+   2  * To change this license header, choose License Headers in Project Properties.
+   3  * To change this template file, choose Tools | Templates
+   4  * and open the template in the editor.
+   5  */
+   6 package util;
+   7 
+   8 import com.fazecast.jSerialComm.SerialPort;
+   9 
+  10 import java.io.IOException;
+  11 import java.io.OutputStream;
+  12 import java.util.logging.Level;
+  13 import java.util.logging.Logger;
+  14 import toolkits.utils.jdom;
+  15 
+  16 /**
+  17  *
+  18  * @author kkoffi
+  19  */
+  20 public class Afficheur {
+  21 
+  22     private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+  23     private OutputStream outStream;
+  24     private SerialPort serialPort; // le port série
+  25     private static Afficheur INSTANCE = null;
+  26     private static final String PORT_NUM = jdom.com_port_displayer;
+  27 
+  28     public static Afficheur getInstance() {
+  29         if (INSTANCE == null) {
+  30             INSTANCE = new Afficheur();
+  31         }
+  32         return INSTANCE;
+  33     }
+  34 
+  35     private Afficheur() {
+  36         getPort();
+  37     }
+  38 
+  39     private void getPort() {
+  40         if (org.apache.commons.lang3.StringUtils.isNoneEmpty(PORT_NUM)) {
+  41             try {
+  42                 serialPort = SerialPort.getCommPort(PORT_NUM);
+  43                 outStream = serialPort.getOutputStream();
+  44             } catch (Exception e) {
+  45                 LOG.log(Level.SEVERE, e.getLocalizedMessage());
+  46             }
+  47 
+  48         }
+  49     }
+  50 
+  51     public void communique(char envoie) {
+  52         if (org.apache.commons.lang3.StringUtils.isNoneEmpty(PORT_NUM)) {
+  53             open();
+  54             try {
+  55                 // affiche un caractere a l'ecran
+  56                 outStream.write(envoie);
+  57             } catch (IOException e) {
+  58                 LOG.log(Level.SEVERE, e.getLocalizedMessage());
+  59                 close();
+  60             }
+  61         }
+  62 
+  63     }
+  64 
+  65     /**
+  66      * Méthode de fermeture des flux et port.
+  67      */
+  68     public void close() {
+  69         try {
+  70             serialPort.closePort();
+  71         } catch (Exception e) {
+  72             LOG.log(Level.SEVERE, e.getLocalizedMessage());
+  73         }
+  74 
+  75     }
+  76 
+  77     public void open() {
+  78         try {
+  79             if (!serialPort.isOpen()) {
+  80                 serialPort.openPort();
+  81             }
+  82 
+  83         } catch (Exception e) {
+  84             LOG.log(Level.SEVERE, e.getLocalizedMessage());
+  85 
+  86         }
+  87         // règle les paramètres de la connexion
+  88 
+  89         // sPort.setSerialPortParams(9600, SerialPort.DATABITS_8, SerialPort.STOPBITS_1, SerialPort.PARITY_NONE);
+  90     }
+  91 
+  92     public void affichage(String data, String position) {
+  93         open();
+  94         String remain = "";
+  95         try {
+  96             for (int i = 0; i < (20 - data.length()); i++) {
+  97                 remain += " ";
+  98             }
+  99             if (position.equals("begin")) {
+ 100                 data = remain + data;
+ 101             } else {
+ 102                 data = data + remain;
+ 103             }
+ 104 
+ 105             String[] tab = data.split("");
+ 106 
+ 107             for (String tab1 : tab) {
+ 108                 communique(tab1.charAt(0));
+ 109             }
+ 110         } catch (Exception e) {
+ 111             LOG.log(Level.SEVERE, e.getLocalizedMessage());
+ 112         }
+ 113     }
+ 114 
+ 115     public void affichage(String data) {
+ 116         open();
+ 117         String remain = "";
+ 118         try {
+ 119             for (int i = 0; i < (20 - data.length()); i++) {
+ 120                 remain += " ";
+ 121             }
+ 122             data = data + remain;
+ 123             String[] tab = data.split("");
+ 124 
+ 125             for (String tab1 : tab) {
+ 126                 communique(tab1.charAt(0));
+ 127             }
+ 128         } catch (Exception e) {
+ 129             LOG.log(Level.SEVERE, e.getLocalizedMessage());
+ 130         }
+ 131     }
+ 132 }
+    </developers>
+    <dependencies>
+        <dependency>
+            <groupId>com.fazecast</groupId>
+            <artifactId>jSerialComm</artifactId>
+            <version>2.11.0</version>
+        </dependency>
+        <dependency>
+            <groupId>com.vladmihalcea</groupId>
+            <artifactId>hibernate-types-52</artifactId>
+            <version>2.10.0</version>
+        </dependency>
+        
+2.11.0
+2.11.0\jSerialComm-2.11.0.jar
+2.11.0\jSerialComm-2.11.0.jar.sha1
+2.11.0\jSerialComm-2.11.0.pom
+2.11.0\jSerialComm-2.11.0.pom.sha1
+2.11.0\_remote.repositories
+classes
+generated-sources
+generated-test-sources
+maven-archiver
+maven-status
+prestige
+surefire-reports
+test-classes
+formatter-maven-cache.properties
+prestige.war
+rp_articlesvendus.pdf
+rp_articlesvendusgroup.pdf
+rp_articlesvendusgroup_rayon.pdf
+rp_articlesvendus_rayon.pdf
+rp_articlesvendus_user.pdf
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     java.exe                                           17.0.20.1  C:\Program Files\Eclipse Adoptium\jdk-...
+Application     javap.exe                                          17.0.20.1  C:\Program Files\Eclipse Adoptium\jdk-...
+Application     jshell.exe                                         17.0.20.1  C:\Program Files\Eclipse Adoptium\jdk-...
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-ChildItem target/surefire-reports/*Afficheur*,target/test-classes/util/*Afficheur*,target/classes/util/*Afficheur* | Select-Object Name,LastWriteTime,Length; Get-Content 'target/surefire-reports/util.AfficheurJournalCoherenceTest.txt' -ErrorAction SilentlyContinue; Get-ChildItem \""'$HOME/.m2/repository/org/junit/platform" -Filter '"'*.jar' -Recurse -Name; "'$serial="$HOME/.m2/repository/com/fazecast/jSerialComm/2.11.0/jSerialComm-2.11.0.jar"; javap -classpath $serial -c -p '"'com.fazecast.jSerialComm.SerialPort"'$SerialPortOutputStream'"' | Select-Object -First 94; javap -classpath "'$serial -c -p com.fazecast.jSerialComm.SerialPort | Select-String -Pattern '"'getOutputStream\\(|boolean openPort\\(\\)|boolean closePort\\(' -Context 0,14; git grep -n -A 18 'String subStringData(' HEAD -- 'src/main/java/util/StringUtils.java'; git show HEAD:src/test/java/util/AfficheurJournalCoherenceTest.java | ForEach-Object -Begin {"'$i=0} -Process {'"'{0,4} {1}' -f (++"'$i),$_}' in D:\projet\p3\paquet-1812
+ succeeded in 1080ms:
+
+Name                                         LastWriteTime        Length
+----                                         -------------        ------
+TEST-util.AfficheurJournalCoherenceTest.xml  18/12/2026 23:25:14 7255874
+util.AfficheurJournalCoherenceTest.txt       18/12/2026 23:25:14     322
+AfficheurJournalCoherenceTest$1.class        18/12/2026 23:25:10     971
+AfficheurJournalCoherenceTest$FauxPort.class 18/12/2026 23:25:10    1294
+AfficheurJournalCoherenceTest.class          18/12/2026 23:25:10    9151
+Afficheur$1.class                            18/12/2026 23:26:15    1195
+Afficheur$Port.class                         18/12/2026 23:26:15     317
+Afficheur.class                              18/12/2026 23:26:15    6106
+-------------------------------------------------------------------------------
+Test set: util.AfficheurJournalCoherenceTest
+-------------------------------------------------------------------------------
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.620 s -- in util.AfficheurJournalCoherenceTest
+junit-platform-commons\1.10.2\junit-platform-commons-1.10.2.jar
+junit-platform-commons\1.9.3\junit-platform-commons-1.9.3.jar
+junit-platform-engine\1.10.2\junit-platform-engine-1.10.2.jar
+junit-platform-engine\1.9.3\junit-platform-engine-1.9.3.jar
+junit-platform-launcher\1.10.2\junit-platform-launcher-1.10.2.jar
+junit-platform-launcher\1.9.3\junit-platform-launcher-1.9.3.jar
+Compiled from "SerialPort.java"
+final class com.fazecast.jSerialComm.SerialPort$SerialPortOutputStream extends java.io.OutputStream {
+  private final byte[] byteBuffer;
+
+  final com.fazecast.jSerialComm.SerialPort this$0;
+
+  public com.fazecast.jSerialComm.SerialPort$SerialPortOutputStream(com.fazecast.jSerialComm.SerialPort);
+    Code:
+       0: aload_0
+       1: aload_1
+       2: putfield      #1                  // Field this$0:Lcom/fazecast/jSerialComm/SerialPort;
+       5: aload_0
+       6: invokespecial #2                  // Method java/io/OutputStream."<init>":()V
+       9: aload_0
+      10: iconst_1
+      11: newarray       byte
+      13: putfield      #3                  // Field byteBuffer:[B
+      16: return
+
+  public final void write(int) throws com.fazecast.jSerialComm.SerialPortIOException, com.fazecast.jSerialComm.SerialPortTimeoutException;
+    Code:
+       0: aload_0
+       1: getfield      #1                  // Field this$0:Lcom/fazecast/jSerialComm/SerialPort;
+       4: invokestatic  #4                  // Method com/fazecast/jSerialComm/SerialPort.access$800:(Lcom/fazecast/jSerialComm/SerialPort;)J
+       7: lconst_0
+       8: lcmp
+       9: ifne          22
+      12: new           #5                  // class com/fazecast/jSerialComm/SerialPortIOException
+      15: dup
+      16: ldc           #6                  // String This port appears to have been shutdown or disconnected.
+      18: invokespecial #7                  // Method com/fazecast/jSerialComm/SerialPortIOException."<init>":(Ljava/lang/String;)V
+      21: athrow
+      22: aload_0
+      23: getfield      #3                  // Field byteBuffer:[B
+      26: iconst_0
+      27: iload_1
+      28: sipush        255
+      31: iand
+      32: i2b
+      33: bastore
+      34: aload_0
+      35: getfield      #1                  // Field this$0:Lcom/fazecast/jSerialComm/SerialPort;
+      38: aload_0
+      39: getfield      #3                  // Field byteBuffer:[B
+      42: iconst_1
+      43: invokevirtual #8                  // Method com/fazecast/jSerialComm/SerialPort.writeBytes:([BI)I
+      46: istore_2
+      47: iload_2
+      48: ifge          61
+      51: new           #5                  // class com/fazecast/jSerialComm/SerialPortIOException
+      54: dup
+      55: ldc           #9                  // String No bytes written. This port appears to have been shutdown or disconnected.
+      57: invokespecial #7                  // Method com/fazecast/jSerialComm/SerialPortIOException."<init>":(Ljava/lang/String;)V
+      60: athrow
+      61: iload_2
+      62: ifne          75
+      65: new           #10                 // class com/fazecast/jSerialComm/SerialPortTimeoutException
+      68: dup
+      69: ldc           #11                 // String The write operation timed out before all data was written.
+      71: invokespecial #12                 // Method com/fazecast/jSerialComm/SerialPortTimeoutException."<init>":(Ljava/lang/String;)V
+      74: athrow
+      75: return
+
+  public final void write(byte[]) throws java.lang.NullPointerException, com.fazecast.jSerialComm.SerialPortIOException, com.fazecast.jSerialComm.SerialPortTimeoutException;
+    Code:
+       0: aload_0
+       1: aload_1
+       2: iconst_0
+       3: aload_1
+       4: arraylength
+       5: invokevirtual #13                 // Method write:([BII)V
+       8: return
+
+  public final void write(byte[], int, int) throws java.lang.NullPointerException, java.lang.IndexOutOfBoundsException, com.fazecast.jSerialComm.SerialPortIOException, com.fazecast.jSerialComm.SerialPortTimeoutException;
+    Code:
+       0: aload_1
+       1: ifnonnull     14
+       4: new           #14                 // class java/lang/NullPointerException
+       7: dup
+       8: ldc           #15                 // String A null pointer was passed in for the write buffer.
+      10: invokespecial #16                 // Method java/lang/NullPointerException."<init>":(Ljava/lang/String;)V
+      13: athrow
+      14: iload_3
+      15: iflt          30
+      18: iload_2
+      19: iflt          30
+      22: iload_2
+      23: iload_3
+      24: iadd
+      25: aload_1
+      26: arraylength
+      27: if_icmple     40
+      30: new           #17                 // class java/lang/IndexOutOfBoundsException
+      33: dup
+                                                                        
+                                                                        
+                                                                        
+Error: internal error: java.nio.file.AccessDeniedException: C:\Users\AIRMAN\.m2\repository\com\fazecast\jSerialComm\2.11.0\jSerialComm-2.11.0.jar {1} {2}
+HEAD:src/main/java/util/StringUtils.java:12:    public static String subStringData(String texte, int begin, int end) {
+HEAD:src/main/java/util/StringUtils.java-13-        if (Objects.isNull(texte)) {
+HEAD:src/main/java/util/StringUtils.java-14-            return "";
+HEAD:src/main/java/util/StringUtils.java-15-        }
+HEAD:src/main/java/util/StringUtils.java-16-        if (texte.length() > end) {
+HEAD:src/main/java/util/StringUtils.java-17-            texte = texte.substring(begin, end);
+HEAD:src/main/java/util/StringUtils.java-18-        }
+HEAD:src/main/java/util/StringUtils.java-19-        return texte;
+HEAD:src/main/java/util/StringUtils.java-20-    }
+HEAD:src/main/java/util/StringUtils.java-21-
+HEAD:src/main/java/util/StringUtils.java-22-    /**
+HEAD:src/main/java/util/StringUtils.java-23-     * Normalise un numéro de téléphone destiné aux éditions : un numéro local de 9 chiffres ayant perdu son 0 initial
+HEAD:src/main/java/util/StringUtils.java-24-     * (ex. 708094545) est réécrit avec son préfixe (0708094545). Toute autre valeur (indicatif +225, numéro avec
+HEAD:src/main/java/util/StringUtils.java-25-     * espaces, texte libre) est conservée telle quelle après trim.
+HEAD:src/main/java/util/StringUtils.java-26-     */
+HEAD:src/main/java/util/StringUtils.java-27-    public static String normalizePhone(String value) {
+HEAD:src/main/java/util/StringUtils.java-28-        if (Objects.isNull(value)) {
+HEAD:src/main/java/util/StringUtils.java-29-            return "";
+HEAD:src/main/java/util/StringUtils.java-30-        }
+   1 package util;
+   2 
+   3 import static org.junit.jupiter.api.Assertions.assertEquals;
+   4 import static org.junit.jupiter.api.Assertions.assertTrue;
+   5 
+   6 import java.io.IOException;
+   7 import java.util.ArrayList;
+   8 import java.util.List;
+   9 import java.util.Random;
+  10 import java.util.logging.Handler;
+  11 import java.util.logging.Level;
+  12 import java.util.logging.LogRecord;
+  13 import java.util.logging.Logger;
+  14 import org.junit.jupiter.api.AfterEach;
+  15 import org.junit.jupiter.api.BeforeEach;
+  16 import org.junit.jupiter.api.DisplayName;
+  17 import org.junit.jupiter.api.Test;
+  18 
+  19 /**
+  20  * Afficheur client debranche (Ferke, 18/12) : 102 760 lignes GRAVE « This port appears to have been shutdown or
+  21  * disconnected » en une journee, par rafales de 40 (une ligne par caractere, deux lignes de 20 caracteres par article).
+  22  * Le journal du serveur tournait toutes les 35 a 60 minutes et cachait les vraies erreurs.
+  23  *
+  24  * Regles : une seule ligne GRAVE au debut d'une panne, puis au plus un rappel toutes les 10 minutes avec le nombre
+  25  * d'echecs tus ; une ligne INFO quand l'afficheur redevient joignable, et la panne suivante est de nouveau signalee
+  26  * tout de suite ; une ligne qui echoue s'arrete au premier caractere en echec ; un afficheur branche recoit toujours
+  27  * ses 20 caracteres, sans aucune ligne au journal.
+  28  */
+  29 class AfficheurJournalCoherenceTest {
+  30 
+  31     private static final Logger LOG = Logger.getLogger(Afficheur.class.getName());
+  32     private static final long DIX_MINUTES = 10 * 60 * 1000L;
+  33 
+  34     private final List<LogRecord> journal = new ArrayList<>();
+  35     private final Handler capture = new Handler() {
+  36         @Override
+  37         public void publish(LogRecord r) {
+  38             journal.add(r);
+  39         }
+  40 
+  41         @Override
+  42         public void flush() {
+  43         }
+  44 
+  45         @Override
+  46         public void close() {
+  47         }
+  48     };
+  49 
+  50     /** Faux port : branche ou debranche, garde les caracteres recus. */
+  51     static final class FauxPort implements Afficheur.Port {
+  52 
+  53         boolean branche = true;
+  54         boolean ouvert;
+  55         final StringBuilder recu = new StringBuilder();
+  56         int ecritures;
+  57 
+  58         @Override
+  59         public boolean isOpen() {
+  60             return ouvert;
+  61         }
+  62 
+  63         @Override
+  64         public void open() {
+  65             ouvert = branche;
+  66         }
+  67 
+  68         @Override
+  69         public void close() {
+  70             ouvert = false;
+  71         }
+  72 
+  73         @Override
+  74         public void write(char c) throws IOException {
+  75             ecritures++;
+  76             if (!branche) {
+  77                 throw new IOException("This port appears to have been shutdown or disconnected.");
+  78             }
+  79             recu.append(c);
+  80         }
+  81     }
+  82 
+  83     @BeforeEach
+  84     void brancher() {
+  85         LOG.addHandler(capture);
+  86     }
+  87 
+  88     @AfterEach
+  89     void debrancher() {
+  90         LOG.removeHandler(capture);
+  91     }
+  92 
+  93     private long graves() {
+  94         return journal.stream().filter(r -> r.getLevel() == Level.SEVERE).count();
+  95     }
+  96 
+  97     private long infos() {
+  98         return journal.stream().filter(r -> r.getLevel() == Level.INFO).count();
+  99     }
+ 100 
+ 101     /** Un article affiche, comme SalesServiceImpl.afficheurProduit : libelle puis quantite et prix. */
+ 102     private static void article(Afficheur a, int i) {
+ 103         a.affichage("DOLIPRANE " + i);
+ 104         a.affichage("2*1.000 = 2.000", "begin");
+ 105     }
+ 106 
+ 107     @Test
+ 108     @DisplayName("Afficheur debranche : un article donne une seule ligne GRAVE, pas quarante")
+ 109     void unArticleUneLigne() {
+ 110         FauxPort port = new FauxPort();
+ 111         port.branche = false;
+ 112         long[] t = { 0 };
+ 113         Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+ 114         article(a, 1);
+ 115         assertEquals(1, graves(), "lignes GRAVE pour un article");
+ 116         assertTrue(port.ecritures <= 2,
+ 117                 "une ligne en echec s'arrete au premier caractere : " + port.ecritures + " ecritures");
+ 118     }
+ 119 
+ 120     @Test
+ 121     @DisplayName("Journee de Ferke : 2 555 articles de 07:42 a 19:57, au plus une ligne par 10 minutes")
+ 122     void journeeFerke() {
+ 123         FauxPort port = new FauxPort();
+ 124         port.branche = false;
+ 125         long[] t = { 0 };
+ 126         Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+ 127         long duree = (12 * 60 + 15) * 60 * 1000L;
+ 128         int n = 2555;
+ 129         for (int i = 0; i < n; i++) {
+ 130             t[0] = duree * i / n;
+ 131             article(a, i);
+ 132         }
+ 133         long max = 1 + duree / DIX_MINUTES;
+ 134         assertTrue(graves() <= max, graves() + " lignes GRAVE (au plus " + max + ", 102 760 avant)");
+ 135         assertTrue(graves() >= 2, "les rappels existent : " + graves());
+ 136         assertTrue(journal.stream().filter(r -> r.getLevel() == Level.SEVERE).skip(1)
+ 137                 .allMatch(r -> r.getMessage().contains("chec(s) tus")), "les rappels donnent le nombre d'echecs tus");
+ 138     }
+ 139 
+ 140     @Test
+ 141     @DisplayName("Afficheur branche : 20 caracteres par ligne, aucune ligne au journal")
+ 142     void branche() {
+ 143         FauxPort port = new FauxPort();
+ 144         long[] t = { 0 };
+ 145         Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+ 146         a.affichage("TOTAL");
+ 147         a.affichage("1.500", "begin");
+ 148         assertEquals("TOTAL               " + "               1.500", port.recu.toString());
+ 149         assertEquals(0, journal.size());
+ 150     }
+ 151 
+ 152     @Test
+ 153     @DisplayName("Panne, retour, nouvelle panne : signalee tout de suite, retour en INFO")
+ 154     void retourPuisNouvellePanne() {
+ 155         FauxPort port = new FauxPort();
+ 156         long[] t = { 0 };
+ 157         Afficheur a = new Afficheur("COM9", port, () -> t[0]);
+ 158         port.branche = false;
+ 159         article(a, 1);
+ 160         article(a, 2);
+ 161         assertEquals(1, graves());
+ 162         t[0] = 60_000;
+ 163         port.branche = true;
+ 164         article(a, 3);
+ 165         assertEquals(1, infos(), "retour signale une fois");
+ 166         assertTrue(port.recu.toString().endsWith("2*1.000 = 2.000"), "l'article 3 est affiche en entier");
+ 167         t[0] = 120_000;
+ 168         port.branche = false;
+ 169         article(a, 4);
+ 170         assertEquals(2, graves(), "la nouvelle panne est signalee sans attendre 10 minutes");
+ 171     }
+ 172 
+ 173     @Test
+ 174     @DisplayName("Coherence : 5 000 suites tirees au hasard (graine fixe), journal borne et affichage complet")
+ 175     void coherence() {
+ 176         Random rnd = new Random(20261218L);
+ 177         for (int k = 0; k < 5000; k++) {
+ 178             journal.clear();
+ 179             FauxPort port = new FauxPort();
+ 180             long[] t = { 0 };
+ 181             Afficheur a = new Afficheur("COM" + (1 + rnd.nextInt(9)), port, () -> t[0]);
+ 182             int pannes = 0;
+ 183             long tempsEnPanne = 0;
+ 184             boolean enPanne = false;
+ 185             int lignesReussies = 0;
+ 186             int articles = 1 + rnd.nextInt(60);
+ 187             for (int i = 0; i < articles; i++) {
+ 188                 if (rnd.nextInt(5) == 0) {
+ 189                     port.branche = !port.branche;
+ 190                 }
+ 191                 long pas = rnd.nextInt(4) == 0 ? rnd.nextInt(30 * 60 * 1000) : rnd.nextInt(20_000);
+ 192                 if (enPanne) {
+ 193                     tempsEnPanne += pas;
+ 194                 }
+ 195                 t[0] += pas;
+ 196                 int avant = port.recu.length();
+ 197                 String texte = "ART" + rnd.nextInt(100000);
+ 198                 a.affichage(texte);
+ 199                 if (port.branche) {
+ 200                     assertEquals(20, port.recu.length() - avant, "ligne complete quand l'afficheur est branche");
+ 201                     lignesReussies++;
+ 202                     enPanne = false;
+ 203                 } else {
+ 204                     if (!enPanne) {
+ 205                         pannes++;
+ 206                     }
+ 207                     enPanne = true;
+ 208                 }
+ 209             }
+ 210             long max = pannes + tempsEnPanne / DIX_MINUTES + 1;
+ 211             assertTrue(graves() <= max,
+ 212                     "cas " + k + " : " + graves() + " GRAVE pour " + pannes + " panne(s), au plus " + max);
+ 213             assertTrue(graves() >= pannes,
+ 214                     "cas " + k + " : chaque panne est signalee (" + graves() + " / " + pannes + ")");
+ 215             assertTrue(infos() <= pannes, "cas " + k + " : au plus un retour par panne");
+ 216             assertEquals(lignesReussies * 20, port.recu.length(),
+ 217                     "cas " + k + " : rien de perdu quand l'afficheur est branche");
+ 218         }
+ 219     }
+ 220 }
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-ChildItem 'target/prestige/WEB-INF/lib' -Name | Select-String 'toolkit|lang3|serial|junit|opentest|api.guard'; Get-ChildItem \""'$HOME/.m2/repository/org/junit/jupiter","$HOME/.m2/repository/org/opentest4j","$HOME/.m2/repository/org/apiguardian" -Filter '"'*.jar' -Recurse -Name; git grep -n -i 'afficheur' HEAD -- '*.jsp' '*.jspf' | Select-Object -First 35; git show HEAD:docs/notices/codex-afficheur-1812/CONSIGNES_CODEX.md; javap -classpath 'target/classes;target/prestige/WEB-INF/lib/*' -p -c util.Afficheur | Select-String 'signalerEchec|signalerSucces|open:|portSerie|600000|port:|communique|ecrire:'; Get-Item 'src/main/java/util/Afficheur.java','src/test/java/util/AfficheurJournalCoherenceTest.java' | Select-Object Name,LastWriteTime; git diff HEAD -- src/main/java/util/Afficheur.java src/test/java/util/AfficheurJournalCoherenceTest.java" in D:\projet\p3\paquet-1812
+ succeeded in 12578ms:
+
+commons-lang3-3.6.jar
+jSerialComm-2.11.0.jar
+junit-3.7.jar
+serializer-2.7.2.jar
+TOOLKITS-0.0.1-SNAPSHOT.jar
+junit-jupiter\5.10.2\junit-jupiter-5.10.2.jar
+junit-jupiter-api\5.10.2\junit-jupiter-api-5.10.2.jar
+junit-jupiter-engine\5.10.2\junit-jupiter-engine-5.10.2.jar
+junit-jupiter-params\5.10.2\junit-jupiter-params-5.10.2.jar
+opentest4j\1.2.0\opentest4j-1.2.0.jar
+opentest4j\1.3.0\opentest4j-1.3.0.jar
+apiguardian-api\1.1.2\apiguardian-api-1.1.2.jar
+HEAD:src/main/webapp/webservices/usermanagement/ws_login.jsp:99:        //affichage des donn�es de bienvenue sur l'afficheur de caisse
+HEAD:src/main/webapp/webservices/usermanagement/ws_login.jsp:102:        //fin affichage des donn�es de bienvenue sur l'afficheur de caisse
+# Contre-vérification : journal de l'afficheur client limité
+
+Lecture seule. Branche PRES-/afficheur-journal-limite-1812, diff avec 0422f57cd : `src/main/java/util/Afficheur.java`
+et le test `src/test/java/util/AfficheurJournalCoherenceTest.java`.
+
+Constat en production (Ferké, 18/12) : afficheur client débranché, 102 760 lignes GRAVE « This port appears to have
+been shutdown or disconnected » (une par caractère, 40 par article), le server.log tournait toutes les 35 à 60 min.
+
+Correction : une ligne GRAVE au début d'une panne, puis au plus un rappel toutes les 10 minutes avec le nombre
+d'échecs tus ; une ligne INFO au retour ; une ligne à afficher s'arrête au premier caractère en échec.
+
+À vérifier :
+1. Aucune régression d'affichage : afficheur branché, mêmes caractères envoyés dans le même ordre qu'avant (padding,
+   « begin »), même ouverture / fermeture du port ; comportement quand aucun port n'est configuré (portNum vide,
+   port null) ; appelants (SalesServiceImpl, GenerateTicketServiceImpl, UserServiceImpl, Preenregistrement).
+2. Une panne n'est jamais tue entièrement (première ligne toujours écrite, retour toujours signalé, nouvelle panne
+   signalée tout de suite) ; sûreté en accès concurrent (singleton partagé entre requêtes).
+3. Le test est-il assez fort (cas qui passerait à tort) ?
+4. Toute autre régression (performance, exception qui remonterait aux appelants).
+
+Réponds par point : confirmé / suspecté / faux positif, avec la ligne citée.
+      15: invokestatic  #7                  // Method portSerie:(Ljava/lang/String;)Lutil/Afficheur$Port;
+      18: putfield      #8                  // Field port:Lutil/Afficheur$Port;
+      11: putfield      #8                  // Field port:Lutil/Afficheur$Port;
+  private static util.Afficheur$Port portSerie(java.lang.String);
+      17: invokestatic  #13                 // Method 
+com/fazecast/jSerialComm/SerialPort.getCommPort:(Ljava/lang/String;)Lcom/fazecast/jSerialComm/SerialPort;
+  private synchronized void signalerEchec(java.lang.String);
+      80: ldc2_w        #30                 // long 600000l
+  private synchronized void signalerSucces();
+      20: invokevirtual #39                 // Method open:()V
+      24: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      34: invokevirtual #41                 // Method signalerSucces:()V
+      45: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+  public void communique(char);
+       2: invokevirtual #44                 // Method ecrire:(C)Z
+       1: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      18: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+       4: invokeinterface #46,  1           // InterfaceMethod util/Afficheur$Port.isOpen:()Z
+      13: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      16: invokeinterface #47,  1           // InterfaceMethod util/Afficheur$Port.open:()V
+      30: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: invokevirtual #39                 // Method open:()V
+      79: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: invokevirtual #39                 // Method open:()V
+      55: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+      32: invokevirtual #44                 // Method ecrire:(C)Z
+
+Name          : Afficheur.java
+LastWriteTime : 18/12/2026 23:24:28
+
+
+Name          : AfficheurJournalCoherenceTest.java
+LastWriteTime : 18/12/2026 23:24:08
+
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "javap -classpath 'target/classes' -p -c util.Afficheur | Select-String 'signalerEchec|signalerSucces|open:|portSerie|600000|port:|communique|ecrire:'; Get-Item 'src/main/java/util/Afficheur.java','src/test/java/util/AfficheurJournalCoherenceTest.java' | Select-Object Name,LastWriteTime; git diff HEAD -- src/main/java/util/Afficheur.java src/test/java/util/AfficheurJournalCoherenceTest.java; javap -classpath 'target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar' -c -p toolkits.utils.jdom | Select-String 'static \\{\\};|putstatic.*com_port_displayer' -Context 2,12; Get-Content 'target/surefire-reports/TEST-util.AfficheurJournalCoherenceTest.xml' -TotalCount 100 | Select-String -Pattern 'testcase |injoignable|joignable|Exception' | ForEach-Object { "'$_.Substring(0,[Math]::Min(210,$_.Length)) }' in D:\projet\p3\paquet-1812
+ succeeded in 998ms:
+
+      15: invokestatic  #7                  // Method portSerie:(Ljava/lang/String;)Lutil/Afficheur$Port;
+      18: putfield      #8                  // Field port:Lutil/Afficheur$Port;
+      11: putfield      #8                  // Field port:Lutil/Afficheur$Port;
+  private static util.Afficheur$Port portSerie(java.lang.String);
+      17: invokestatic  #13                 // Method 
+com/fazecast/jSerialComm/SerialPort.getCommPort:(Ljava/lang/String;)Lcom/fazecast/jSerialComm/SerialPort;
+  private synchronized void signalerEchec(java.lang.String);
+      80: ldc2_w        #30                 // long 600000l
+  private synchronized void signalerSucces();
+      20: invokevirtual #39                 // Method open:()V
+      24: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      34: invokevirtual #41                 // Method signalerSucces:()V
+      45: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+  public void communique(char);
+       2: invokevirtual #44                 // Method ecrire:(C)Z
+       1: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      18: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+       4: invokeinterface #46,  1           // InterfaceMethod util/Afficheur$Port.isOpen:()Z
+      13: getfield      #8                  // Field port:Lutil/Afficheur$Port;
+      16: invokeinterface #47,  1           // InterfaceMethod util/Afficheur$Port.open:()V
+      30: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: invokevirtual #39                 // Method open:()V
+      79: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+       1: invokevirtual #39                 // Method open:()V
+      55: invokevirtual #42                 // Method signalerEchec:(Ljava/lang/String;)V
+      32: invokevirtual #44                 // Method ecrire:(C)Z
+
+Name          : Afficheur.java
+LastWriteTime : 18/12/2026 23:24:28
+
+
+Name          : AfficheurJournalCoherenceTest.java
+LastWriteTime : 18/12/2026 23:24:08
+
+       401: invokevirtual #36                 // Method org/jdom/Element.getText:()Ljava/lang/String;
+       404: invokevirtual #37                 // Method 
+toolkits/security/Cryptages.decryptage:(Ljava/lang/String;)Ljava/lang/String;
+>      407: putstatic     #83                 // Field com_port_displayer:Ljava/lang/String;
+       410: aload_0
+       411: aload_3
+       412: ldc           #84                 // String APP_VERSION
+       414: invokevirtual #35                 // Method 
+org/jdom/Element.getChild:(Ljava/lang/String;)Lorg/jdom/Element;
+       417: invokevirtual #36                 // Method org/jdom/Element.getText:()Ljava/lang/String;
+       420: invokevirtual #37                 // Method 
+toolkits/security/Cryptages.decryptage:(Ljava/lang/String;)Ljava/lang/String;
+       423: putstatic     #85                 // Field APP_VERSION:Ljava/lang/String;
+       426: aload_0
+       427: aload_3
+       428: ldc           #86                 // String test_phone_number
+       430: invokevirtual #35                 // Method 
+org/jdom/Element.getChild:(Ljava/lang/String;)Lorg/jdom/Element;
+       433: invokevirtual #36                 // Method org/jdom/Element.getText:()Ljava/lang/String;
+          1120  1152  1155   Class java/lang/Exception
+  
+>   static {};
+      Code:
+         0: ldc           #178                // String
+         2: putstatic     #169                // Field path_export_txt:Ljava/lang/String;
+         5: ldc           #178                // String
+         7: putstatic     #171                // Field path_export_csv:Ljava/lang/String;
+        10: ldc           #178                // String
+        12: putstatic     #179                // Field config_target:Ljava/lang/String;
+        15: ldc           #178                // String
+        17: putstatic     #52                 // Field ars_database_name:Ljava/lang/String;
+        20: ldc           #178                // String
+        22: putstatic     #60                 // Field ars_database_user_name:Ljava/lang/String;
+        25: ldc           #178                // String
+       197: putstatic     #81                 // Field APP_NAME:Ljava/lang/String;
+       200: ldc           #199                // String COM7
+>      202: putstatic     #83                 // Field com_port_displayer:Ljava/lang/String;
+       205: ldc           #200                // String prestige2
+       207: putstatic     #85                 // Field APP_VERSION:Ljava/lang/String;
+       210: sipush        160
+       213: putstatic     #201                // Field sms_size:I
+       216: bipush        6
+       218: putstatic     #202                // Field notification_counter_expiration:I
+       221: bipush        6
+       223: putstatic     #203                // Field notification_counter_resend:I
+       226: ldc           #178                // String
+       228: putstatic     #89                 // Field j2me_dest_port:Ljava/lang/String;
+       231: ldc           #178                // String
+       233: putstatic     #87                 // Field test_phone_number:Ljava/lang/String;
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 758
++ ... tion' | ForEach-Object { $_.Substring(0,[Math]::Min(210,$_.Length)) }
++                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+
+
+
+codex
+L’ordre des caractères et le remplissage sont inchangés en usage séquentiel. J’ai repéré deux cas que les tests ne couvrent pas, le port non configuré et deux requêtes simultanées. Je vais les vérifier avec un faux port, en mémoire.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$libs = Get-ChildItem "$HOME/.m2/repository/org/junit","$HOME/.m2/repository/org/opentest4j","$HOME/.m2/repository/org/apiguardian" -Filter '"'*.jar' -Recurse | Where-Object { "'$_.Name -match '"'(5.10.2|1.10.2|1.3.0|1.1.2).jar"'$'"' } | Select-Object -ExpandProperty FullName
+"'$cp = "target/classes;target/test-classes;target/prestige/WEB-INF/lib/commons-lang3-3.6.jar;target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar;target/prestige/WEB-INF/lib/jSerialComm-2.11.0.jar;" + ($libs -join '"';')
+@'
+import java.util.logging.*;
+import java.util.function.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import util.Afficheur;
+var logger=Logger.getLogger(\"util.Afficheur\");
+logger.setUseParentHandlers(false);
+import org.junit.platform.launcher.core.*;
+import org.junit.platform.launcher.listeners.*;
+import org.junit.platform.engine.discovery.*;
+Thread.currentThread().setContextClassLoader(Afficheur.class.getClassLoader());
+var l=new SummaryGeneratingListener();
+LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(\"util.AfficheurJournalCoherenceTest\")).build(),l);
+l.getSummary().printTo(new java.io.PrintWriter(System.out,true));
+l.getSummary().printFailuresTo(new java.io.PrintWriter(System.out,true));
+'@ | jshell -J-XX:-UsePerfData --no-startup --execution local --class-path "'$cp -' in D:\projet\p3\paquet-1812
+ succeeded in 3020ms:
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences <init>
+WARNING: Could not open/create prefs root node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegCreateKeyEx(...) returned error code 5.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:05 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+Exception java.lang.NoClassDefFoundError: util/Afficheur
+      at (#11:1)
+Caused by: java.lang.ClassNotFoundException: util.Afficheur
+      at URLClassLoader.findClass (URLClassLoader.java:445)
+      at DefaultLoaderDelegate$RemoteClassLoader.findClass (DefaultLoaderDelegate.java:154)
+      at ClassLoader.loadClass (ClassLoader.java:592)
+      at ClassLoader.loadClass (ClassLoader.java:525)
+      ...
+Exception java.lang.NoClassDefFoundError: org/junit/platform/launcher/listeners/SummaryGeneratingListener
+      at do_it$Aux (#12:1)
+      at (#12:1)
+Caused by: java.lang.ClassNotFoundException: org.junit.platform.launcher.listeners.SummaryGeneratingListener
+      at URLClassLoader.findClass (URLClassLoader.java:445)
+      at DefaultLoaderDelegate$RemoteClassLoader.findClass (DefaultLoaderDelegate.java:154)
+      at ClassLoader.loadClass (ClassLoader.java:592)
+      at ClassLoader.loadClass (ClassLoader.java:525)
+      ...
+Exception java.lang.NoClassDefFoundError: org/junit/platform/launcher/core/LauncherFactory
+      at (#13:1)
+Caused by: java.lang.ClassNotFoundException: org.junit.platform.launcher.core.LauncherFactory
+      at URLClassLoader.findClass (URLClassLoader.java:445)
+      at DefaultLoaderDelegate$RemoteClassLoader.findClass (DefaultLoaderDelegate.java:154)
+      at ClassLoader.loadClass (ClassLoader.java:592)
+      at ClassLoader.loadClass (ClassLoader.java:525)
+      ...
+Exception java.lang.NoClassDefFoundError: org/junit/platform/launcher/listeners/SummaryGeneratingListener
+      at (#14:1)
+Caused by: java.lang.ClassNotFoundException: org.junit.platform.launcher.listeners.SummaryGeneratingListener
+      at URLClassLoader.findClass (URLClassLoader.java:445)
+      at DefaultLoaderDelegate$RemoteClassLoader.findClass (DefaultLoaderDelegate.java:154)
+      at ClassLoader.loadClass (ClassLoader.java:592)
+      at ClassLoader.loadClass (ClassLoader.java:525)
+      ...
+Exception java.lang.NoClassDefFoundError: org/junit/platform/launcher/listeners/SummaryGeneratingListener
+      at (#15:1)
+Caused by: java.lang.ClassNotFoundException: org.junit.platform.launcher.listeners.SummaryGeneratingListener
+      at URLClassLoader.findClass (URLClassLoader.java:445)
+      at DefaultLoaderDelegate$RemoteClassLoader.findClass (DefaultLoaderDelegate.java:154)
+      at ClassLoader.loadClass (ClassLoader.java:592)
+      at ClassLoader.loadClass (ClassLoader.java:525)
+      ...
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$libs = Get-ChildItem "$HOME/.m2/repository/org/junit","$HOME/.m2/repository/org/opentest4j","$HOME/.m2/repository/org/apiguardian" -Filter '"'*.jar' -Recurse | Where-Object { "'$_.Name -match '"'(5.10.2|1.10.2|1.3.0|1.1.2).jar"'$'"' } | Select-Object -ExpandProperty FullName
+"'$cp = "target/classes;target/test-classes;target/prestige/WEB-INF/lib/commons-lang3-3.6.jar;target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar;target/prestige/WEB-INF/lib/jSerialComm-2.11.0.jar;" + ($libs -join '"';')
+@'
+import java.util.logging.*;
+import java.util.function.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import util.Afficheur;
+var logger=Logger.getLogger(\"util.Afficheur\");
+logger.setUseParentHandlers(false);
+import org.junit.platform.launcher.core.*;
+import org.junit.platform.launcher.listeners.*;
+import org.junit.platform.engine.discovery.*;
+var l=new SummaryGeneratingListener();
+LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().selectors(DiscoverySelectors.selectClass(\"util.AfficheurJournalCoherenceTest\")).build(),l);
+l.getSummary().printTo(new java.io.PrintWriter(System.out,true));
+l.getSummary().printFailuresTo(new java.io.PrintWriter(System.out,true));
+import java.util.*;
+var logs = new CopyOnWriteArrayList<String>();
+logger.addHandler(new Handler(){public void flush(){} public void close(){} public void publish(LogRecord r){logs.add(r.getLevel()+\" \"+Arrays.toString(r.getParameters()));}});
+var pt=Class.forName(\"util.Afficheur"'$Port");
+var ctor=Afficheur.class.getDeclaredConstructor(String.class,pt,LongSupplier.class);
+ctor.setAccessible(true);
+var t=new AtomicLong();
+Afficheur make(String name,Object p) throws Exception {return ctor.newInstance(name,p,(LongSupplier)t::get);}
+var empty=make("",null);
+empty.affichage("TEST");
+System.out.println("empty="+logs);
+logs.clear();
+var bad=make("COM9",null);
+bad.affichage("TEST");
+t.set(600000);
+bad.affichage("TEST");
+System.out.println("null="+logs);
+logs.clear();
+'"'@ | jshell \"-J--class-path="'$cp" -J-XX:-UsePerfData --no-startup --execution local --class-path $cp -' in D:\projet\p3\paquet-1812
+ succeeded in 4243ms:
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences <init>
+WARNING: Could not open/create prefs root node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegCreateKeyEx(...) returned error code 5.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:20 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+
+Test run finished after 689 ms
+[         2 containers found      ]
+[         0 containers skipped    ]
+[         2 containers started    ]
+[         0 containers aborted    ]
+[         2 containers successful ]
+[         0 containers failed     ]
+[         5 tests found           ]
+[         0 tests skipped         ]
+[         5 tests started         ]
+[         0 tests aborted         ]
+[         5 tests successful      ]
+[         0 tests failed          ]
+
+empty=[SEVERE [, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+null=[SEVERE [COM9, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null], SEVERE [COM9, 10, 4, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$libs = Get-ChildItem "$HOME/.m2/repository/org/junit","$HOME/.m2/repository/org/opentest4j","$HOME/.m2/repository/org/apiguardian" -Filter '"'*.jar' -Recurse | Where-Object { "'$_.Name -match '"'(5.10.2|1.10.2|1.3.0|1.1.2).jar"'$'"' } | Select-Object -ExpandProperty FullName
+"'$cp = "target/classes;target/test-classes;target/prestige/WEB-INF/lib/commons-lang3-3.6.jar;target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar;target/prestige/WEB-INF/lib/jSerialComm-2.11.0.jar;" + ($libs -join '"';')
+@'
+import java.util.logging.*;
+import java.util.function.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import util.Afficheur;
+var logger=Logger.getLogger(\"util.Afficheur\");
+logger.setUseParentHandlers(false);
+import java.util.*;
+var logs = new CopyOnWriteArrayList<String>();
+logger.addHandler(new Handler(){public void flush(){} public void close(){} public void publish(LogRecord r){logs.add(r.getLevel()+\" \"+Arrays.toString(r.getParameters()));}});
+var pt=Class.forName(\"util.Afficheur"'$Port");
+var ctor=Afficheur.class.getDeclaredConstructor(String.class,pt,LongSupplier.class);
+ctor.setAccessible(true);
+var t=new AtomicLong();
+Afficheur make(String name,Object p) throws Exception {return ctor.newInstance(name,p,(LongSupplier)t::get);}
+var empty=make("",null);
+empty.affichage("TEST");
+System.out.println("empty="+logs);
+logs.clear();
+var bad=make("COM9",null);
+bad.affichage("TEST");
+t.set(600000);
+bad.affichage("TEST");
+System.out.println("null="+logs);
+logs.clear();
+Object fake(java.lang.reflect.InvocationHandler h) {return java.lang.reflect.Proxy.newProxyInstance(pt.getClassLoader(), new Class<?>[]{pt},h);}
+t.set(0);
+var ready = new CountDownLatch(1);
+var writes = new CopyOnWriteArrayList<String>();
+var port=fake((o,m,args)->{if(m.getName().equals("isOpen"))return true; if(m.getName().equals("write")){String x=args[0].toString(); writes.add(x); if(x.equals("F")) throw new java.io.IOException("offline"); ready.countDown();} return null;});
+var a=make("COM9",port);
+a.communique('"'F');
+t.set(600000);
+a.communique('F');
+System.out.println(\"2 failures, 10 min apart=\"+logs);
+logs.clear();
+var thr=new Thread(()->a.communique('S'));
+void interleave() throws Exception { synchronized(a){thr.start(); if("'!ready.await(2,TimeUnit.SECONDS))throw new IllegalStateException(); long end=System.nanoTime()+1000000000L; while(thr.getState()!=Thread.State.BLOCKED && System.nanoTime()<end)Thread.yield(); System.out.println("S state="+thr.getState()); a.communique('"'F');} thr.join(2000); System.out.println(\"writes=\"+writes+\" logs for S,F=\"+logs); }
+interleave();
+logs.clear();
+var nw=new AtomicInteger();
+var nc=new AtomicInteger();
+var p2=fake((o,m,args)->{if(m.getName().equals(\"isOpen\"))return true; if(m.getName().equals(\"close\"))nc.incrementAndGet(); if(m.getName().equals(\"write\")&&nw.incrementAndGet()%4==0)throw new java.io.IOException(\"flaky\");return null;});
+var b=make(\"COM9\",p2);
+for(int i=0;i<3;i++)b.affichage(\"ABCDE\");
+System.out.println(\"3 partial lines, writes=\"+nw+\" closes=\"+nc+\" logs=\"+logs);
+'@ | jshell \"-J--class-path="'$cp" -J-XX:-UsePerfData --no-startup --execution local --class-path $cp -' in D:\projet\p3\paquet-1812
+ exited 1 in 3733ms:
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences <init>
+WARNING: Could not open/create prefs root node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegCreateKeyEx(...) returned error code 5.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:38 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:39 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:39 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+empty=[SEVERE [, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+null=[SEVERE [COM9, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null], SEVERE [COM9, 10, 4, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+File '-' for 'jshell' threw exception: java.lang.NullPointerException: Cannot invoke "java.lang.CharSequence.length()" because "this.text" is null
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$libs = Get-ChildItem "$HOME/.m2/repository/org/junit","$HOME/.m2/repository/org/opentest4j","$HOME/.m2/repository/org/apiguardian" -Filter '"'*.jar' -Recurse | Where-Object { "'$_.Name -match '"'(5.10.2|1.10.2|1.3.0|1.1.2).jar"'$'"' } | Select-Object -ExpandProperty FullName
+"'$cp = "target/classes;target/test-classes;target/prestige/WEB-INF/lib/commons-lang3-3.6.jar;target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar;target/prestige/WEB-INF/lib/jSerialComm-2.11.0.jar;" + ($libs -join '"';')
+@'
+import java.util.logging.*;
+import java.util.function.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
+import util.Afficheur;
+var logger=Logger.getLogger(\"util.Afficheur\");
+logger.setUseParentHandlers(false);
+import java.util.*;
+var logs = new CopyOnWriteArrayList<String>();
+logger.addHandler(new Handler(){public void flush(){} public void close(){} public void publish(LogRecord r){logs.add(r.getLevel()+\" \"+Arrays.toString(r.getParameters()));}});
+var pt=Class.forName(\"util.Afficheur"'$Port");
+var ctor=Afficheur.class.getDeclaredConstructor(String.class,pt,LongSupplier.class);
+ctor.setAccessible(true);
+var t=new AtomicLong();
+Afficheur make(String name,Object p) throws Exception {return ctor.newInstance(name,p,(LongSupplier)t::get);}
+var empty=make("",null);
+empty.affichage("TEST");
+System.out.println("empty="+logs);
+logs.clear();
+var bad=make("COM9",null);
+bad.affichage("TEST");
+t.set(600000);
+bad.affichage("TEST");
+System.out.println("null="+logs);
+logs.clear();
+Object fake(java.lang.reflect.InvocationHandler h) {return java.lang.reflect.Proxy.newProxyInstance(pt.getClassLoader(), new Class<?>[]{pt},h);}
+t.set(0);
+var ready = new CountDownLatch(1);
+var writes = new CopyOnWriteArrayList<String>();
+var port=fake((o,m,args)->{if(m.getName().equals("toString"))return "test"; if(m.getName().equals("isOpen"))return true; if(m.getName().equals("write")){String x=args[0].toString(); writes.add(x); if(x.equals("F")) throw new java.io.IOException("offline"); ready.countDown();} return null;});
+var a=make("COM9",port);
+a.communique('"'F');
+t.set(600000);
+a.communique('F');
+System.out.println(\"2 failures, 10 min apart=\"+logs);
+logs.clear();
+var thr=new Thread(()->a.communique('S'));
+void interleave() throws Exception { synchronized(a){thr.start(); if("'!ready.await(2,TimeUnit.SECONDS))throw new IllegalStateException(); long end=System.nanoTime()+1000000000L; while(thr.getState()!=Thread.State.BLOCKED && System.nanoTime()<end)Thread.yield(); System.out.println("S state="+thr.getState()); a.communique('"'F');} thr.join(2000); System.out.println(\"writes=\"+writes+\" logs for S,F=\"+logs); }
+interleave();
+logs.clear();
+var nw=new AtomicInteger();
+var nc=new AtomicInteger();
+var p2=fake((o,m,args)->{if(m.getName().equals(\"toString\"))return \"test\"; if(m.getName().equals(\"isOpen\"))return true; if(m.getName().equals(\"close\"))nc.incrementAndGet(); if(m.getName().equals(\"write\")&&nw.incrementAndGet()%4==0)throw new java.io.IOException(\"flaky\");return null;});
+var b=make(\"COM9\",p2);
+for(int i=0;i<3;i++)b.affichage(\"ABCDE\");
+System.out.println(\"3 partial lines, writes=\"+nw+\" closes=\"+nc+\" logs=\"+logs);
+'@ | jshell \"-J--class-path="'$cp" -J-XX:-UsePerfData --no-startup --execution local --class-path $cp -' in D:\projet\p3\paquet-1812
+ succeeded in 4922ms:
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences <init>
+WARNING: Could not open/create prefs root node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegCreateKeyEx(...) returned error code 5.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:47 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+d�c. 18, 2026 11:27:48 PM java.util.prefs.WindowsPreferences WindowsRegOpenKey1
+WARNING: Trying to recreate Windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001.
+d�c. 18, 2026 11:27:48 PM java.util.prefs.WindowsPreferences openKey
+WARNING: Could not open windows registry node Software\JavaSoft\Prefs\tool\/J/Shell at root 0xffffffff80000001. Windows RegOpenKey(...) returned error code 2.
+empty=[SEVERE [, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+null=[SEVERE [COM9, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null], SEVERE [COM9, 10, 4, Cannot invoke "util.Afficheur$Port.isOpen()" because "this.port" is null]]
+2 failures, 10 min apart=[SEVERE [COM9, offline], SEVERE [COM9, 10, 1, offline]]
+S state=BLOCKED
+writes=[F, F, S, F] logs for S,F=[INFO [COM9, 10]]
+3 partial lines, writes=12 closes=3 logs=[SEVERE [COM9, flaky], INFO [COM9, 0], SEVERE [COM9, flaky], INFO [COM9, 0], SEVERE [COM9, flaky]]
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git status --short --branch; git rev-parse --short HEAD; git show HEAD:pom.xml | Select-Object -Skip 309 -First 20' in D:\projet\p3\paquet-1812
+ succeeded in 430ms:
+## PRES-/afficheur-journal-limite-1812...origin/PRES-/afficheur-journal-limite-1812
+ M src/main/java/rest/ProduitRessource.java
+ M src/main/java/rest/service/dto/EtatControlBon.java
+?? docs/notices/codex-afficheur-1812/codex.log
+?? docs/validateur/2026-12-18/
+854fcf9e4
+            </plugin>
+            <!-- Execution des tests unitaires : mvn test (le build de livraison utilise
+                 -DskipTests et n'est donc pas impacte) -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+            </plugin>
+
+        </plugins>
+    </build>
+</project>
+
+codex
+Les cinq tests existants passent. J’ai aussi reproduit une panne masquée en accès concurrent et un rappel qui annonce un échec tu alors que les deux seuls échecs ont été journalisés. Je vais détailler les séquences et les lignes en cause.
+codex
+# Contre-vérification — Journal de l’afficheur client
+
+**Branche** `PRES-/afficheur-journal-limite-1812`  
+**Comparaison** `0422f57cd` → `854fcf9e4`  
+**Mode** Lecture seule, aucune modification effectuée.
+
+**Verdict global — Correction efficace pour la panne permanente constatée à Ferké, mais validation avec réserves.** Trois défauts sont confirmés concernant la concurrence, le comptage des échecs tus et le port non configuré.
+
+Les cinq tests JUnit existants passent. J’ai également exécuté des vérifications complémentaires en mémoire sur les classes compilées, avec des ports simulés.
+
+## 1. Absence de régression d’affichage
+
+| Vérification | Verdict | Lignes |
+|---|---|---|
+| Remplissage à droite | Confirmé conforme | `Afficheur.java:188-195,206-210` |
+| Remplissage à gauche avec `"begin"` | Confirmé conforme | `Afficheur.java:191-192` |
+| Ordre des caractères | Confirmé conforme en séquentiel | `Afficheur.java:217-222` |
+| Écriture sur le flux série | Confirmé conforme | `Afficheur.java:87-88,146` |
+| Ouverture du port en fonctionnement normal | Confirmé conforme | `Afficheur.java:144,172-176,185,203` |
+| Fermeture après échec d’écriture | Confirmé conforme pour les `IOException` | `Afficheur.java:149-152` |
+| Arrêt au premier caractère en échec | Confirmé conforme | `Afficheur.java:219-220` |
+| Port non configuré | **Défaut confirmé, préexistant** | `Afficheur.java:64-65,174,185,203` |
+
+### 1.1. Afficheur branché — Confirmé conforme
+
+L’ancien code utilisait `data.split("")`, puis `tab1.charAt(0)` et `outStream.write(envoie)`.
+
+Le nouveau code conserve exactement cette chaîne de traitement, avec une méthode intermédiaire `ecrire()` et une abstraction `Port`.
+
+Le remplissage jusqu’à 20 caractères reste identique. Les chaînes dépassant 20 caractères ne sont toujours pas tronquées par `Afficheur` lui-même.
+
+Aucune modification de l’encodage, du formatage ou de l’ordre des caractères n’a été relevée en utilisation séquentielle.
+
+Le test `AfficheurJournalCoherenceTest.java:146-149` vérifie effectivement le contenu exact des deux lignes.
+
+### 1.2. Port non configuré — Défaut confirmé, préexistant
+
+`Afficheur.java:64-65` renvoie `null` lorsque le numéro de port est vide.
+
+Cependant, les deux surcharges d’`affichage()` appellent systématiquement `open()` aux lignes 185 et 203, avant la vérification du numéro de port située ligne 141.
+
+La ligne 174 exécute donc `port.isOpen()` sur une référence nulle.
+
+**Reproduction effectuée** avec `portNum = ""` et `port = null`.
+
+```text
+SEVERE [, Cannot invoke "util.Afficheur$Port.isOpen()"
+because "this.port" is null]
+```
+
+Conséquences :
+
+- Aucun caractère n’est envoyé.
+- L’exception est interceptée.
+- Une panne fictive est enregistrée.
+- L’état `enPanne` reste actif, puisqu’aucune écriture ne peut signaler de succès.
+
+L’ancienne version présentait déjà ce défaut aux lignes 79, 93 et 116. La nouvelle version réduit la fréquence des journaux correspondants.
+
+**Correction recommandée** — Vérifier l’absence de configuration avant tout appel à `open()` dans les deux surcharges d’`affichage()`.
+
+### 1.3. Port configuré mais impossible à initialiser — Confirmé
+
+`Afficheur.java:91-93` journalise directement l’exception d’initialisation et retourne `null`.
+
+Les appels suivants peuvent provoquer plusieurs exceptions internes pour une seule ligne :
+
+- `open()` initial, ligne 185 ou 203.
+- `open()` dans `ecrire()`, ligne 144.
+- `port.write()`, ligne 146.
+- `port.close()`, ligne 165.
+
+J’ai reproduit quatre événements d’échec internes pour une seule ligne avec `portNum = "COM9"` et `port = null`.
+
+La première exception d’initialisation échappe également au mécanisme de limitation du journal.
+
+Enfin, le champ `port` est définitif, ligne 40. Si son initialisation échoue, aucune nouvelle tentative de construction du port n’est prévue durant la vie de l’instance. Cette limitation existait déjà dans son principe.
+
+### 1.4. Vérification des appelants — Confirmé conforme
+
+| Appelant | Lignes | Résultat |
+|---|---|---|
+| `SalesServiceImpl.java` | 6671-6682 | Libellé puis quantité et prix avec `"begin"` conservés |
+| `SalesServiceImpl.java` | 6686-6697 | Montant à payer conservé |
+| `GenerateTicketServiceImpl.java` | 3165-3173 | Message de bienvenue conservé |
+| `UserServiceImpl.java` | 232-241 | Nom de l’officine puis message conservés |
+| `Preenregistrement.java` | 7211-7226 | Réinitialisation des deux lignes conservée |
+
+Les signatures publiques utilisées sont inchangées. Les appelants conservent leurs vérifications d’activation et leurs blocs de gestion des exceptions.
+
+Aucun de ces appelants ne dépend du nombre de caractères ayant échoué.
+
+**Risque de rupture de compatibilité avec ces appelants — Faux positif.**
+
+## 2. Signalement des pannes et concurrence
+
+### 2.1. Première panne, retour et nouvelle panne — Confirmé en séquentiel
+
+`Afficheur.java:109-120` journalise immédiatement le premier échec, indépendamment de la valeur initiale de l’horloge.
+
+`Afficheur.java:131-136` remet `enPanne` à `false` et produit un message INFO dès la première écriture réussie.
+
+La panne suivante est donc signalée immédiatement, même si dix minutes ne se sont pas écoulées.
+
+Le test `AfficheurJournalCoherenceTest.java:154-170` couvre correctement ce scénario simple.
+
+### 2.2. Limitation à dix minutes — Confirmé en panne continue
+
+`Afficheur.java:103,121-128`.
+
+La constante vaut bien 600 000 millisecondes. Le rappel est conditionné par :
+
+```java
+if (maintenant - dernierSignal >= RAPPEL_MS)
+```
+
+Après le rappel, `dernierSignal` est actualisé.
+
+Sur une instance unique, avec des appels séquentiels et une horloge stable, la limitation fonctionne.
+
+Le rappel est déclenché par un nouvel échec. Aucun rappel autonome n’est produit lorsque l’afficheur n’est plus sollicité.
+
+### 2.3. Nombre d’échecs tus incorrect — Défaut confirmé
+
+**`Afficheur.java:121-125`**
+
+```java
+tus++;
+if (maintenant - dernierSignal >= RAPPEL_MS) {
+```
+
+L’incrémentation intervient avant de déterminer si l’échec courant sera journalisé.
+
+L’échec qui déclenche le rappel est donc compté parmi les échecs tus.
+
+**Reproduction effectuée :**
+
+| Temps | Événement | Résultat |
+|---|---|---|
+| 0 ms | Première écriture en échec | GRAVE |
+| 600 000 ms | Deuxième écriture en échec | GRAVE avec 1 échec tu |
+
+Résultat observé dans les paramètres du journal :
+
+```text
+SEVERE [COM9, offline]
+SEVERE [COM9, 10, 1, offline]
+```
+
+Les deux échecs ont été journalisés. Le nombre réel d’échecs tus est **0**.
+
+Le compteur est systématiquement supérieur d’une unité au nombre d’échecs effectivement supprimés entre deux signalements.
+
+**Correction recommandée** — Incrémenter `tus` uniquement lorsque le rappel n’est pas encore exigible.
+
+### 2.4. Singleton non sécurisé — Défaut confirmé, préexistant
+
+**`Afficheur.java:24,43-47`**
+
+```java
+public static Afficheur getInstance() {
+    if (INSTANCE == null) {
+        INSTANCE = new Afficheur();
+    }
+    return INSTANCE;
+}
+```
+
+Deux requêtes simultanées peuvent constater que `INSTANCE` est nulle et construire chacune une instance.
+
+Chaque instance dispose alors de son propre état de panne et de son propre verrou.
+
+Conséquences possibles :
+
+- Plusieurs ouvertures concurrentes du même port.
+- Plusieurs premiers messages GRAVE pour une même panne.
+- Compteurs et périodes de rappel indépendants.
+
+Les méthodes `synchronized` ne protègent pas contre plusieurs instances.
+
+Ce problème existait dans la version précédente, lignes 28-32. Il compromet désormais directement la garantie de limitation globale.
+
+**Correction recommandée** — Sécuriser l’initialisation du singleton, par exemple avec une classe interne statique d’initialisation.
+
+### 2.5. Une nouvelle panne peut être entièrement tue — Défaut confirmé et reproduit
+
+**Gravité élevée.**
+
+`Afficheur.java:109,131,140-152`.
+
+Les méthodes `signalerEchec()` et `signalerSucces()` sont synchronisées. L’écriture physique et la mise à jour de l’état ne constituent cependant pas une opération atomique.
+
+```java
+port.write(envoie);
+signalerSucces();
+```
+
+Une autre requête peut intervenir entre ces deux instructions.
+
+J’ai reproduit l’enchaînement suivant avec deux threads et un faux port, en imposant l’ordre d’exécution.
+
+| Étape | Événement | État |
+|---|---|---|
+| 1 | Une panne est déjà signalée | `enPanne = true` |
+| 2 | Le thread A réussit une écriture | Signalement du succès en attente |
+| 3 | Le thread B échoue ensuite | Échec absorbé dans la panne précédente |
+| 4 | Le thread A signale son succès tardivement | `enPanne = false` |
+
+Journal observé pour les deux dernières écritures, respectivement réussie puis échouée :
+
+```text
+INFO [COM9, 10]
+```
+
+**Aucun nouveau GRAVE.**
+
+La dernière écriture physique a échoué, mais l’état final indique que l’afficheur est revenu.
+
+Si aucune nouvelle écriture n’intervient, cette nouvelle panne reste entièrement silencieuse.
+
+C’est le défaut principal de la correction.
+
+**Correction recommandée** — Protéger par un même verrou l’ouverture, l’écriture, la mise à jour de l’état et la fermeture consécutive à un échec.
+
+### 2.6. Entrelacement des caractères — Risque confirmé dans le code, préexistant
+
+`Afficheur.java:87-88,184-222`.
+
+Deux requêtes peuvent exécuter simultanément `envoyer()` sur le même flux série.
+
+Les caractères des deux lignes peuvent alors s’entrelacer. Une fermeture provoquée par une requête peut également perturber l’écriture d’une autre.
+
+L’examen du bytecode de `jSerialComm 2.11.0`, version déclarée dans `pom.xml:51-52`, confirme que son flux de sortie utilise un tampon d’un octet partagé par les appels à `write(int)`.
+
+La synchronisation des seuls compteurs ne protège pas ce tampon.
+
+**Correction recommandée** — Sérialiser au minimum l’envoi d’une ligne complète. Pour garantir également la cohérence du couple libellé/prix entre requêtes, il faut protéger l’envoi des deux lignes ensemble.
+
+### 2.7. Panne intermittente et avalanche de journaux — Confirmé sous cette condition
+
+**`Afficheur.java:146-150`**
+
+Un seul caractère écrit avec succès suffit à produire le message de rétablissement.
+
+Si un afficheur accepte quelques caractères puis échoue systématiquement, chaque ligne peut produire une nouvelle panne.
+
+J’ai simulé trois lignes avec une erreur toutes les quatre écritures.
+
+Résultat observé :
+
+```text
+12 écritures
+3 fermetures
+GRAVE
+INFO
+GRAVE
+INFO
+GRAVE
+```
+
+Les trois lignes sont incomplètes et cinq événements sont produits au même instant simulé.
+
+Ce comportement respecte une définition du rétablissement fondée sur le premier caractère réussi. Il limite cependant l’efficacité de la correction pour un afficheur instable.
+
+**Amélioration recommandée** — Définir explicitement si le rétablissement correspond à un caractère réussi ou à une ligne complète réussie.
+
+## 3. Solidité des tests
+
+**Verdict — Insuffisance confirmée.**
+
+Les cinq tests réussissent, y compris en présence des défauts reproduits ci-dessus.
+
+### 3.1. Le compteur peut être faux sans faire échouer les tests
+
+`AfficheurJournalCoherenceTest.java:136-137`.
+
+```java
+.allMatch(r -> r.getMessage().contains("chec(s) tus"))
+```
+
+Cette assertion vérifie seulement la présence d’un fragment du modèle de message.
+
+Elle ne vérifie jamais `r.getParameters()[2]`, qui contient le nombre d’échecs tus.
+
+Une implémentation affichant systématiquement zéro ou une valeur arbitraire passerait ce contrôle.
+
+**Le défaut de comptage actuel passe effectivement les tests.**
+
+### 3.2. L’ouverture et la fermeture du port ne sont pas réellement vérifiées
+
+`AfficheurJournalCoherenceTest.java:58-80`.
+
+Le faux port possède un champ `ouvert`, mais `write()` vérifie uniquement `branche`.
+
+```java
+if (!branche) {
+    throw new IOException(...);
+}
+recu.append(c);
+```
+
+Une implémentation supprimant les appels à `open()` pourrait donc continuer à réussir les tests.
+
+Même constat pour la suppression de `close()` après une panne.
+
+**Correction du test** — Refuser toute écriture lorsque le port est fermé et compter les ouvertures et fermetures.
+
+### 3.3. L’arrêt au premier échec reste partiellement vérifié
+
+`AfficheurJournalCoherenceTest.java:115-117`.
+
+```java
+assertTrue(port.ecritures <= 2, ...)
+```
+
+Cette assertion accepte également une seule tentative pour deux lignes.
+
+Elle ne vérifie pas une panne intervenant au milieu d’une ligne.
+
+Il faudrait vérifier exactement deux tentatives pour deux lignes entièrement en panne, puis simuler un échec au septième caractère et vérifier que les caractères suivants ne sont jamais tentés.
+
+### 3.4. Les rappels ne sont pas vérifiés individuellement
+
+`AfficheurJournalCoherenceTest.java:133-137`.
+
+Le test de la journée de Ferké vérifie un plafond global et l’existence d’au moins deux messages.
+
+Un rappel toutes les heures pourrait satisfaire ces assertions.
+
+Une succession de rappels trop rapprochés suivie d’une longue période silencieuse pourrait également respecter le plafond global.
+
+Les échéances à tester explicitement sont :
+
+| Temps simulé | Nombre attendu de GRAVE |
+|---|---:|
+| 0 ms | 1 |
+| 599 999 ms | 1 |
+| 600 000 ms | 2 |
+| 600 001 ms | 2 |
+| 1 199 999 ms | 2 |
+| 1 200 000 ms | 3 |
+
+### 3.5. Les 5 000 suites aléatoires peuvent accepter des résultats incorrects
+
+`AfficheurJournalCoherenceTest.java:210-217`.
+
+```java
+assertTrue(graves() >= pannes, ...);
+assertTrue(infos() <= pannes, ...);
+```
+
+Les limites sont globales.
+
+Un rappel supplémentaire pendant une première panne peut compenser l’absence de signalement d’une panne suivante.
+
+De même, l’absence de certains messages INFO satisfait toujours la seconde assertion.
+
+Le `+ 1` de la ligne 210 autorise aussi une marge supplémentaire.
+
+Le test déterministe des lignes 154-170 couvre un retour particulier, mais les suites aléatoires ne garantissent pas chaque transition.
+
+**Correction recommandée** — Maintenir un modèle de référence indépendant et comparer après chaque opération les événements attendus et les événements effectivement produits.
+
+### 3.6. Cas complémentaires indispensables
+
+| Cas manquant | Priorité |
+|---|---|
+| Succès et échec concurrents avec ordre imposé | Haute |
+| Initialisation concurrente du singleton | Haute |
+| Vérification numérique des échecs tus | Haute |
+| Port vide et port nul | Haute |
+| Échéances exactes des rappels | Haute |
+| Échec au milieu d’une ligne | Haute |
+| Ouverture et fermeture réellement contrôlées | Haute |
+| Échec d’ouverture et de fermeture | Moyenne |
+| Panne intermittente | Moyenne |
+| Données nulles et position nulle | Moyenne |
+
+## 4. Autres régressions
+
+### 4.1. Performances en panne permanente — Amélioration confirmée
+
+`Afficheur.java:217-222`.
+
+Pour un article constitué de deux lignes de vingt caractères, lorsque chaque première écriture échoue :
+
+| Mesure | Avant | Après |
+|---|---:|---:|
+| Tentatives d’écriture | 40 | 2 |
+| Fermetures après échec d’écriture | 40 | 2 |
+| GRAVE au premier article en panne | 40 | 1 |
+| GRAVE aux articles suivants avant rappel | 40 par article | 0 |
+
+La réduction du nombre de tentatives d’écriture est de **95 %**.
+
+Pour une panne continue de 12 h 15, la limite théorique est de 74 messages GRAVE par instance.
+
+La correction répond donc efficacement au problème principal observé à Ferké.
+
+### 4.2. Performances en fonctionnement normal — Régression significative non établie
+
+`Afficheur.java:131,146-147`.
+
+Chaque caractère réussi entraîne désormais une entrée dans une méthode synchronisée.
+
+Cela représente quarante acquisitions de verrou par article de deux lignes.
+
+Le surcoût existe, mais aucune dégradation significative n’est démontrée. Il paraît secondaire par rapport au coût des opérations série. Aucun benchmark matériel n’a été effectué.
+
+**Verdict — Suspecté, impact probablement faible.**
+
+### 4.3. Exceptions remontant aux appelants — Faux positif pour les erreurs série ordinaires
+
+`Afficheur.java:149-152,166-168,178-179,197-198,211-212`.
+
+Les exceptions d’ouverture, d’écriture et de fermeture sont interceptées.
+
+Le passage de `catch (IOException)` à `catch (Exception)` dans l’écriture élargit même la couverture des exceptions ordinaires.
+
+Aucune nouvelle remontée d’exception série vers les quatre appelants examinés n’a été identifiée.
+
+### 4.4. Erreurs applicatives assimilées à une panne matérielle — Défaut confirmé
+
+`Afficheur.java:188,191,197-198,206,211-212`.
+
+Les blocs `catch (Exception)` entourant la préparation des chaînes appellent désormais `signalerEchec()`.
+
+Ainsi, `affichage(null)` ou `affichage("TOTAL", null)` peut déclencher un message indiquant que l’afficheur est injoignable alors que le matériel fonctionne.
+
+L’ancienne version journalisait directement l’exception. La nouvelle version modifie également l’état de panne et peut masquer une véritable erreur série survenant ensuite.
+
+**Correction recommandée** — Séparer les erreurs de préparation des données des erreurs de communication avec le port.
+
+### 4.5. Modification de l’horloge système — Risque suspecté
+
+`Afficheur.java:53,110,122,135`.
+
+Le délai repose sur `System.currentTimeMillis()`.
+
+Une correction de l’heure système vers l’arrière peut retarder les rappels. Un saut vers l’avant peut les avancer. La durée de panne affichée peut également devenir négative.
+
+Pour mesurer un délai écoulé, une horloge monotone fondée sur `System.nanoTime()` serait plus robuste.
+
+Risque secondaire.
+
+## 5. Résultats des vérifications exécutées
+
+Exécution JUnit sur les classes compilées disponibles dans le projet :
+
+```text
+5 tests found
+5 tests started
+5 tests successful
+0 tests failed
+```
+
+Vérifications complémentaires en mémoire :
+
+| Scénario | Résultat observé |
+|---|---|
+| Numéro de port vide, port nul | GRAVE fictif reproduit |
+| Numéro configuré, port nul | Multiplication des échecs internes reproduite |
+| Deux échecs espacés exactement de dix minutes | Compteur incorrect reproduit |
+| Succès puis échec concurrents | Nouvelle panne silencieuse reproduite |
+| Échec tous les quatre caractères | Alternance GRAVE/INFO reproduite |
+
+Ces vérifications ont été réalisées sans modification des sources, sans reconstruction Maven et sans afficheur physique.
+
+## Conclusion
+
+| Priorité | Constat | Verdict |
+|---|---|---|
+| P1 | Nouvelle panne susceptible d’être entièrement tue en concurrence | **Confirmé et reproduit** |
+| P1 | Singleton et opérations série insuffisamment synchronisés | **Confirmé, préexistant** |
+| P2 | Nombre d’échecs tus supérieur d’une unité | **Confirmé et reproduit** |
+| P2 | Port non configuré produisant une panne fictive | **Confirmé et reproduit, préexistant** |
+| P2 | Tests laissant passer les défauts précédents | **Confirmé** |
+| P2 | Erreurs de données assimilées à des pannes matérielles | **Confirmé** |
+| P3 | Répétition des journaux en panne intermittente | **Confirmé sous cette condition** |
+| P3 | Sensibilité aux changements de l’horloge système | **Suspecté** |
+| — | Régression du remplissage et de l’ordre en séquentiel | Faux positif |
+| — | Rupture de compatibilité des appelants | Faux positif |
+| — | Remontée nouvelle d’exceptions série ordinaires | Faux positif |
+
+**Avis final — Je recommande de corriger avant fusion la concurrence, le comptage des échecs tus et la gestion du port absent, puis d’ajouter les tests correspondants.** La réduction du volume de journaux en panne permanente est validée. La garantie qu’aucune nouvelle panne ne soit entièrement passée sous silence ne l’est pas.
+tokens used
+54 204
+# Contre-vérification — Journal de l’afficheur client
+
+**Branche** `PRES-/afficheur-journal-limite-1812`  
+**Comparaison** `0422f57cd` → `854fcf9e4`  
+**Mode** Lecture seule, aucune modification effectuée.
+
+**Verdict global — Correction efficace pour la panne permanente constatée à Ferké, mais validation avec réserves.** Trois défauts sont confirmés concernant la concurrence, le comptage des échecs tus et le port non configuré.
+
+Les cinq tests JUnit existants passent. J’ai également exécuté des vérifications complémentaires en mémoire sur les classes compilées, avec des ports simulés.
+
+## 1. Absence de régression d’affichage
+
+| Vérification | Verdict | Lignes |
+|---|---|---|
+| Remplissage à droite | Confirmé conforme | `Afficheur.java:188-195,206-210` |
+| Remplissage à gauche avec `"begin"` | Confirmé conforme | `Afficheur.java:191-192` |
+| Ordre des caractères | Confirmé conforme en séquentiel | `Afficheur.java:217-222` |
+| Écriture sur le flux série | Confirmé conforme | `Afficheur.java:87-88,146` |
+| Ouverture du port en fonctionnement normal | Confirmé conforme | `Afficheur.java:144,172-176,185,203` |
+| Fermeture après échec d’écriture | Confirmé conforme pour les `IOException` | `Afficheur.java:149-152` |
+| Arrêt au premier caractère en échec | Confirmé conforme | `Afficheur.java:219-220` |
+| Port non configuré | **Défaut confirmé, préexistant** | `Afficheur.java:64-65,174,185,203` |
+
+### 1.1. Afficheur branché — Confirmé conforme
+
+L’ancien code utilisait `data.split("")`, puis `tab1.charAt(0)` et `outStream.write(envoie)`.
+
+Le nouveau code conserve exactement cette chaîne de traitement, avec une méthode intermédiaire `ecrire()` et une abstraction `Port`.
+
+Le remplissage jusqu’à 20 caractères reste identique. Les chaînes dépassant 20 caractères ne sont toujours pas tronquées par `Afficheur` lui-même.
+
+Aucune modification de l’encodage, du formatage ou de l’ordre des caractères n’a été relevée en utilisation séquentielle.
+
+Le test `AfficheurJournalCoherenceTest.java:146-149` vérifie effectivement le contenu exact des deux lignes.
+
+### 1.2. Port non configuré — Défaut confirmé, préexistant
+
+`Afficheur.java:64-65` renvoie `null` lorsque le numéro de port est vide.
+
+Cependant, les deux surcharges d’`affichage()` appellent systématiquement `open()` aux lignes 185 et 203, avant la vérification du numéro de port située ligne 141.
+
+La ligne 174 exécute donc `port.isOpen()` sur une référence nulle.
+
+**Reproduction effectuée** avec `portNum = ""` et `port = null`.
+
+```text
+SEVERE [, Cannot invoke "util.Afficheur$Port.isOpen()"
+because "this.port" is null]
+```
+
+Conséquences :
+
+- Aucun caractère n’est envoyé.
+- L’exception est interceptée.
+- Une panne fictive est enregistrée.
+- L’état `enPanne` reste actif, puisqu’aucune écriture ne peut signaler de succès.
+
+L’ancienne version présentait déjà ce défaut aux lignes 79, 93 et 116. La nouvelle version réduit la fréquence des journaux correspondants.
+
+**Correction recommandée** — Vérifier l’absence de configuration avant tout appel à `open()` dans les deux surcharges d’`affichage()`.
+
+### 1.3. Port configuré mais impossible à initialiser — Confirmé
+
+`Afficheur.java:91-93` journalise directement l’exception d’initialisation et retourne `null`.
+
+Les appels suivants peuvent provoquer plusieurs exceptions internes pour une seule ligne :
+
+- `open()` initial, ligne 185 ou 203.
+- `open()` dans `ecrire()`, ligne 144.
+- `port.write()`, ligne 146.
+- `port.close()`, ligne 165.
+
+J’ai reproduit quatre événements d’échec internes pour une seule ligne avec `portNum = "COM9"` et `port = null`.
+
+La première exception d’initialisation échappe également au mécanisme de limitation du journal.
+
+Enfin, le champ `port` est définitif, ligne 40. Si son initialisation échoue, aucune nouvelle tentative de construction du port n’est prévue durant la vie de l’instance. Cette limitation existait déjà dans son principe.
+
+### 1.4. Vérification des appelants — Confirmé conforme
+
+| Appelant | Lignes | Résultat |
+|---|---|---|
+| `SalesServiceImpl.java` | 6671-6682 | Libellé puis quantité et prix avec `"begin"` conservés |
+| `SalesServiceImpl.java` | 6686-6697 | Montant à payer conservé |
+| `GenerateTicketServiceImpl.java` | 3165-3173 | Message de bienvenue conservé |
+| `UserServiceImpl.java` | 232-241 | Nom de l’officine puis message conservés |
+| `Preenregistrement.java` | 7211-7226 | Réinitialisation des deux lignes conservée |
+
+Les signatures publiques utilisées sont inchangées. Les appelants conservent leurs vérifications d’activation et leurs blocs de gestion des exceptions.
+
+Aucun de ces appelants ne dépend du nombre de caractères ayant échoué.
+
+**Risque de rupture de compatibilité avec ces appelants — Faux positif.**
+
+## 2. Signalement des pannes et concurrence
+
+### 2.1. Première panne, retour et nouvelle panne — Confirmé en séquentiel
+
+`Afficheur.java:109-120` journalise immédiatement le premier échec, indépendamment de la valeur initiale de l’horloge.
+
+`Afficheur.java:131-136` remet `enPanne` à `false` et produit un message INFO dès la première écriture réussie.
+
+La panne suivante est donc signalée immédiatement, même si dix minutes ne se sont pas écoulées.
+
+Le test `AfficheurJournalCoherenceTest.java:154-170` couvre correctement ce scénario simple.
+
+### 2.2. Limitation à dix minutes — Confirmé en panne continue
+
+`Afficheur.java:103,121-128`.
+
+La constante vaut bien 600 000 millisecondes. Le rappel est conditionné par :
+
+```java
+if (maintenant - dernierSignal >= RAPPEL_MS)
+```
+
+Après le rappel, `dernierSignal` est actualisé.
+
+Sur une instance unique, avec des appels séquentiels et une horloge stable, la limitation fonctionne.
+
+Le rappel est déclenché par un nouvel échec. Aucun rappel autonome n’est produit lorsque l’afficheur n’est plus sollicité.
+
+### 2.3. Nombre d’échecs tus incorrect — Défaut confirmé
+
+**`Afficheur.java:121-125`**
+
+```java
+tus++;
+if (maintenant - dernierSignal >= RAPPEL_MS) {
+```
+
+L’incrémentation intervient avant de déterminer si l’échec courant sera journalisé.
+
+L’échec qui déclenche le rappel est donc compté parmi les échecs tus.
+
+**Reproduction effectuée :**
+
+| Temps | Événement | Résultat |
+|---|---|---|
+| 0 ms | Première écriture en échec | GRAVE |
+| 600 000 ms | Deuxième écriture en échec | GRAVE avec 1 échec tu |
+
+Résultat observé dans les paramètres du journal :
+
+```text
+SEVERE [COM9, offline]
+SEVERE [COM9, 10, 1, offline]
+```
+
+Les deux échecs ont été journalisés. Le nombre réel d’échecs tus est **0**.
+
+Le compteur est systématiquement supérieur d’une unité au nombre d’échecs effectivement supprimés entre deux signalements.
+
+**Correction recommandée** — Incrémenter `tus` uniquement lorsque le rappel n’est pas encore exigible.
+
+### 2.4. Singleton non sécurisé — Défaut confirmé, préexistant
+
+**`Afficheur.java:24,43-47`**
+
+```java
+public static Afficheur getInstance() {
+    if (INSTANCE == null) {
+        INSTANCE = new Afficheur();
+    }
+    return INSTANCE;
+}
+```
+
+Deux requêtes simultanées peuvent constater que `INSTANCE` est nulle et construire chacune une instance.
+
+Chaque instance dispose alors de son propre état de panne et de son propre verrou.
+
+Conséquences possibles :
+
+- Plusieurs ouvertures concurrentes du même port.
+- Plusieurs premiers messages GRAVE pour une même panne.
+- Compteurs et périodes de rappel indépendants.
+
+Les méthodes `synchronized` ne protègent pas contre plusieurs instances.
+
+Ce problème existait dans la version précédente, lignes 28-32. Il compromet désormais directement la garantie de limitation globale.
+
+**Correction recommandée** — Sécuriser l’initialisation du singleton, par exemple avec une classe interne statique d’initialisation.
+
+### 2.5. Une nouvelle panne peut être entièrement tue — Défaut confirmé et reproduit
+
+**Gravité élevée.**
+
+`Afficheur.java:109,131,140-152`.
+
+Les méthodes `signalerEchec()` et `signalerSucces()` sont synchronisées. L’écriture physique et la mise à jour de l’état ne constituent cependant pas une opération atomique.
+
+```java
+port.write(envoie);
+signalerSucces();
+```
+
+Une autre requête peut intervenir entre ces deux instructions.
+
+J’ai reproduit l’enchaînement suivant avec deux threads et un faux port, en imposant l’ordre d’exécution.
+
+| Étape | Événement | État |
+|---|---|---|
+| 1 | Une panne est déjà signalée | `enPanne = true` |
+| 2 | Le thread A réussit une écriture | Signalement du succès en attente |
+| 3 | Le thread B échoue ensuite | Échec absorbé dans la panne précédente |
+| 4 | Le thread A signale son succès tardivement | `enPanne = false` |
+
+Journal observé pour les deux dernières écritures, respectivement réussie puis échouée :
+
+```text
+INFO [COM9, 10]
+```
+
+**Aucun nouveau GRAVE.**
+
+La dernière écriture physique a échoué, mais l’état final indique que l’afficheur est revenu.
+
+Si aucune nouvelle écriture n’intervient, cette nouvelle panne reste entièrement silencieuse.
+
+C’est le défaut principal de la correction.
+
+**Correction recommandée** — Protéger par un même verrou l’ouverture, l’écriture, la mise à jour de l’état et la fermeture consécutive à un échec.
+
+### 2.6. Entrelacement des caractères — Risque confirmé dans le code, préexistant
+
+`Afficheur.java:87-88,184-222`.
+
+Deux requêtes peuvent exécuter simultanément `envoyer()` sur le même flux série.
+
+Les caractères des deux lignes peuvent alors s’entrelacer. Une fermeture provoquée par une requête peut également perturber l’écriture d’une autre.
+
+L’examen du bytecode de `jSerialComm 2.11.0`, version déclarée dans `pom.xml:51-52`, confirme que son flux de sortie utilise un tampon d’un octet partagé par les appels à `write(int)`.
+
+La synchronisation des seuls compteurs ne protège pas ce tampon.
+
+**Correction recommandée** — Sérialiser au minimum l’envoi d’une ligne complète. Pour garantir également la cohérence du couple libellé/prix entre requêtes, il faut protéger l’envoi des deux lignes ensemble.
+
+### 2.7. Panne intermittente et avalanche de journaux — Confirmé sous cette condition
+
+**`Afficheur.java:146-150`**
+
+Un seul caractère écrit avec succès suffit à produire le message de rétablissement.
+
+Si un afficheur accepte quelques caractères puis échoue systématiquement, chaque ligne peut produire une nouvelle panne.
+
+J’ai simulé trois lignes avec une erreur toutes les quatre écritures.
+
+Résultat observé :
+
+```text
+12 écritures
+3 fermetures
+GRAVE
+INFO
+GRAVE
+INFO
+GRAVE
+```
+
+Les trois lignes sont incomplètes et cinq événements sont produits au même instant simulé.
+
+Ce comportement respecte une définition du rétablissement fondée sur le premier caractère réussi. Il limite cependant l’efficacité de la correction pour un afficheur instable.
+
+**Amélioration recommandée** — Définir explicitement si le rétablissement correspond à un caractère réussi ou à une ligne complète réussie.
+
+## 3. Solidité des tests
+
+**Verdict — Insuffisance confirmée.**
+
+Les cinq tests réussissent, y compris en présence des défauts reproduits ci-dessus.
+
+### 3.1. Le compteur peut être faux sans faire échouer les tests
+
+`AfficheurJournalCoherenceTest.java:136-137`.
+
+```java
+.allMatch(r -> r.getMessage().contains("chec(s) tus"))
+```
+
+Cette assertion vérifie seulement la présence d’un fragment du modèle de message.
+
+Elle ne vérifie jamais `r.getParameters()[2]`, qui contient le nombre d’échecs tus.
+
+Une implémentation affichant systématiquement zéro ou une valeur arbitraire passerait ce contrôle.
+
+**Le défaut de comptage actuel passe effectivement les tests.**
+
+### 3.2. L’ouverture et la fermeture du port ne sont pas réellement vérifiées
+
+`AfficheurJournalCoherenceTest.java:58-80`.
+
+Le faux port possède un champ `ouvert`, mais `write()` vérifie uniquement `branche`.
+
+```java
+if (!branche) {
+    throw new IOException(...);
+}
+recu.append(c);
+```
+
+Une implémentation supprimant les appels à `open()` pourrait donc continuer à réussir les tests.
+
+Même constat pour la suppression de `close()` après une panne.
+
+**Correction du test** — Refuser toute écriture lorsque le port est fermé et compter les ouvertures et fermetures.
+
+### 3.3. L’arrêt au premier échec reste partiellement vérifié
+
+`AfficheurJournalCoherenceTest.java:115-117`.
+
+```java
+assertTrue(port.ecritures <= 2, ...)
+```
+
+Cette assertion accepte également une seule tentative pour deux lignes.
+
+Elle ne vérifie pas une panne intervenant au milieu d’une ligne.
+
+Il faudrait vérifier exactement deux tentatives pour deux lignes entièrement en panne, puis simuler un échec au septième caractère et vérifier que les caractères suivants ne sont jamais tentés.
+
+### 3.4. Les rappels ne sont pas vérifiés individuellement
+
+`AfficheurJournalCoherenceTest.java:133-137`.
+
+Le test de la journée de Ferké vérifie un plafond global et l’existence d’au moins deux messages.
+
+Un rappel toutes les heures pourrait satisfaire ces assertions.
+
+Une succession de rappels trop rapprochés suivie d’une longue période silencieuse pourrait également respecter le plafond global.
+
+Les échéances à tester explicitement sont :
+
+| Temps simulé | Nombre attendu de GRAVE |
+|---|---:|
+| 0 ms | 1 |
+| 599 999 ms | 1 |
+| 600 000 ms | 2 |
+| 600 001 ms | 2 |
+| 1 199 999 ms | 2 |
+| 1 200 000 ms | 3 |
+
+### 3.5. Les 5 000 suites aléatoires peuvent accepter des résultats incorrects
+
+`AfficheurJournalCoherenceTest.java:210-217`.
+
+```java
+assertTrue(graves() >= pannes, ...);
+assertTrue(infos() <= pannes, ...);
+```
+
+Les limites sont globales.
+
+Un rappel supplémentaire pendant une première panne peut compenser l’absence de signalement d’une panne suivante.
+
+De même, l’absence de certains messages INFO satisfait toujours la seconde assertion.
+
+Le `+ 1` de la ligne 210 autorise aussi une marge supplémentaire.
+
+Le test déterministe des lignes 154-170 couvre un retour particulier, mais les suites aléatoires ne garantissent pas chaque transition.
+
+**Correction recommandée** — Maintenir un modèle de référence indépendant et comparer après chaque opération les événements attendus et les événements effectivement produits.
+
+### 3.6. Cas complémentaires indispensables
+
+| Cas manquant | Priorité |
+|---|---|
+| Succès et échec concurrents avec ordre imposé | Haute |
+| Initialisation concurrente du singleton | Haute |
+| Vérification numérique des échecs tus | Haute |
+| Port vide et port nul | Haute |
+| Échéances exactes des rappels | Haute |
+| Échec au milieu d’une ligne | Haute |
+| Ouverture et fermeture réellement contrôlées | Haute |
+| Échec d’ouverture et de fermeture | Moyenne |
+| Panne intermittente | Moyenne |
+| Données nulles et position nulle | Moyenne |
+
+## 4. Autres régressions
+
+### 4.1. Performances en panne permanente — Amélioration confirmée
+
+`Afficheur.java:217-222`.
+
+Pour un article constitué de deux lignes de vingt caractères, lorsque chaque première écriture échoue :
+
+| Mesure | Avant | Après |
+|---|---:|---:|
+| Tentatives d’écriture | 40 | 2 |
+| Fermetures après échec d’écriture | 40 | 2 |
+| GRAVE au premier article en panne | 40 | 1 |
+| GRAVE aux articles suivants avant rappel | 40 par article | 0 |
+
+La réduction du nombre de tentatives d’écriture est de **95 %**.
+
+Pour une panne continue de 12 h 15, la limite théorique est de 74 messages GRAVE par instance.
+
+La correction répond donc efficacement au problème principal observé à Ferké.
+
+### 4.2. Performances en fonctionnement normal — Régression significative non établie
+
+`Afficheur.java:131,146-147`.
+
+Chaque caractère réussi entraîne désormais une entrée dans une méthode synchronisée.
+
+Cela représente quarante acquisitions de verrou par article de deux lignes.
+
+Le surcoût existe, mais aucune dégradation significative n’est démontrée. Il paraît secondaire par rapport au coût des opérations série. Aucun benchmark matériel n’a été effectué.
+
+**Verdict — Suspecté, impact probablement faible.**
+
+### 4.3. Exceptions remontant aux appelants — Faux positif pour les erreurs série ordinaires
+
+`Afficheur.java:149-152,166-168,178-179,197-198,211-212`.
+
+Les exceptions d’ouverture, d’écriture et de fermeture sont interceptées.
+
+Le passage de `catch (IOException)` à `catch (Exception)` dans l’écriture élargit même la couverture des exceptions ordinaires.
+
+Aucune nouvelle remontée d’exception série vers les quatre appelants examinés n’a été identifiée.
+
+### 4.4. Erreurs applicatives assimilées à une panne matérielle — Défaut confirmé
+
+`Afficheur.java:188,191,197-198,206,211-212`.
+
+Les blocs `catch (Exception)` entourant la préparation des chaînes appellent désormais `signalerEchec()`.
+
+Ainsi, `affichage(null)` ou `affichage("TOTAL", null)` peut déclencher un message indiquant que l’afficheur est injoignable alors que le matériel fonctionne.
+
+L’ancienne version journalisait directement l’exception. La nouvelle version modifie également l’état de panne et peut masquer une véritable erreur série survenant ensuite.
+
+**Correction recommandée** — Séparer les erreurs de préparation des données des erreurs de communication avec le port.
+
+### 4.5. Modification de l’horloge système — Risque suspecté
+
+`Afficheur.java:53,110,122,135`.
+
+Le délai repose sur `System.currentTimeMillis()`.
+
+Une correction de l’heure système vers l’arrière peut retarder les rappels. Un saut vers l’avant peut les avancer. La durée de panne affichée peut également devenir négative.
+
+Pour mesurer un délai écoulé, une horloge monotone fondée sur `System.nanoTime()` serait plus robuste.
+
+Risque secondaire.
+
+## 5. Résultats des vérifications exécutées
+
+Exécution JUnit sur les classes compilées disponibles dans le projet :
+
+```text
+5 tests found
+5 tests started
+5 tests successful
+0 tests failed
+```
+
+Vérifications complémentaires en mémoire :
+
+| Scénario | Résultat observé |
+|---|---|
+| Numéro de port vide, port nul | GRAVE fictif reproduit |
+| Numéro configuré, port nul | Multiplication des échecs internes reproduite |
+| Deux échecs espacés exactement de dix minutes | Compteur incorrect reproduit |
+| Succès puis échec concurrents | Nouvelle panne silencieuse reproduite |
+| Échec tous les quatre caractères | Alternance GRAVE/INFO reproduite |
+
+Ces vérifications ont été réalisées sans modification des sources, sans reconstruction Maven et sans afficheur physique.
+
+## Conclusion
+
+| Priorité | Constat | Verdict |
+|---|---|---|
+| P1 | Nouvelle panne susceptible d’être entièrement tue en concurrence | **Confirmé et reproduit** |
+| P1 | Singleton et opérations série insuffisamment synchronisés | **Confirmé, préexistant** |
+| P2 | Nombre d’échecs tus supérieur d’une unité | **Confirmé et reproduit** |
+| P2 | Port non configuré produisant une panne fictive | **Confirmé et reproduit, préexistant** |
+| P2 | Tests laissant passer les défauts précédents | **Confirmé** |
+| P2 | Erreurs de données assimilées à des pannes matérielles | **Confirmé** |
+| P3 | Répétition des journaux en panne intermittente | **Confirmé sous cette condition** |
+| P3 | Sensibilité aux changements de l’horloge système | **Suspecté** |
+| — | Régression du remplissage et de l’ordre en séquentiel | Faux positif |
+| — | Rupture de compatibilité des appelants | Faux positif |
+| — | Remontée nouvelle d’exceptions série ordinaires | Faux positif |
+
+**Avis final — Je recommande de corriger avant fusion la concurrence, le comptage des échecs tus et la gestion du port absent, puis d’ajouter les tests correspondants.** La réduction du volume de journaux en panne permanente est validée. La garantie qu’aucune nouvelle panne ne soit entièrement passée sous silence ne l’est pas.
