@@ -3512,9 +3512,15 @@ public class SalesServiceImpl implements SalesService {
         oTPreenregistrementCompteClient.setLgPREENREGISTREMENTID(p);
         oTPreenregistrementCompteClient.setLgUSERID(user);
         oTPreenregistrementCompteClient.setIntPRICE(partDueParLeClient(p));
-        oTPreenregistrementCompteClient.setIntPRICERESTE(oTPreenregistrementCompteClient.getIntPRICE() - montantPaye);
+        oTPreenregistrementCompteClient
+                .setIntPRICERESTE(detteDiffere(oTPreenregistrementCompteClient.getIntPRICE(), montantPaye));
         oTPreenregistrementCompteClient.setStrSTATUT(STATUT_IS_CLOSED);
         this.getEm().persist(oTPreenregistrementCompteClient);
+    }
+
+    /** Dette d'une vente mise en differe a la cloture : part due par le client moins le montant paye. */
+    static int detteDiffere(int partClient, Integer montantPaye) {
+        return partClient - montantPaye;
     }
 
     /*
