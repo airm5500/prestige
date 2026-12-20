@@ -48,13 +48,14 @@ public class TableauBoardRessource {
     @Path("/tableau")
     public Response getTableau(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
             @DefaultValue("false") @QueryParam(value = "monthly") boolean monthly,
-            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches,
+            @DefaultValue("false") @QueryParam(value = "avecUg") boolean avecUg) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
 
-        JSONObject json = this.balanceService.tableauBoardDatas(
-                BalanceParamsDTO.builder().dtStart(dtStart).dtEnd(dtEnd).byMonth(monthly).showAllAmount(false)
-                        .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
+        JSONObject json = this.balanceService.tableauBoardDatas(BalanceParamsDTO.builder().dtStart(dtStart).dtEnd(dtEnd)
+                .byMonth(monthly).showAllAmount(false).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .sansCoches(sansCoches).avecUg(avecUg).build());
 
         return Response.ok().entity(json.toString()).build();
     }

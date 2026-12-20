@@ -41,8 +41,8 @@ public class StatistiqueTvaRessource {
     @Path("tvas/criterion")
     public Response tvastatCriterion(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd,
-            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
-            throws JSONException {
+            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches,
+            @QueryParam(value = "avecUg") @javax.ws.rs.DefaultValue("false") boolean avecUg) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         if (tu == null) {
@@ -57,7 +57,8 @@ public class StatistiqueTvaRessource {
             json = dataService.statistiqueTvaViewSomeCriteria(params);
         } else {
             json = this.balanceService.statistiqueTvaView(BalanceParamsDTO.builder().dtEnd(dtEnd).dtStart(dtStart)
-                    .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build());
+                    .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).avecUg(avecUg)
+                    .build());
         }
 
         return Response.ok().entity(json.toString()).build();
@@ -67,8 +68,8 @@ public class StatistiqueTvaRessource {
     @Path("tvas")
     public Response tvastat(@QueryParam(value = "typeVente") String typeVente,
             @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
-            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches)
-            throws JSONException {
+            @QueryParam(value = "sansCoches") @javax.ws.rs.DefaultValue("true") boolean sansCoches,
+            @QueryParam(value = "avecUg") @javax.ws.rs.DefaultValue("false") boolean avecUg) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         if (tu == null) {
@@ -77,10 +78,9 @@ public class StatistiqueTvaRessource {
         if (this.balanceService.useLastUpdateStats()) {
             boolean isTvaVNO = StringUtils.isNotBlank(typeVente) && !typeVente.equalsIgnoreCase("TOUT");
 
-            return Response.ok().entity(this.balanceService
-                    .statistiqueTvaView(BalanceParamsDTO.builder().dtEnd(dtEnd).dtStart(dtStart).vnoOnly(isTvaVNO)
-                            .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).sansCoches(sansCoches).build())
-                    .toString()).build();
+            return Response.ok().entity(this.balanceService.statistiqueTvaView(BalanceParamsDTO.builder().dtEnd(dtEnd)
+                    .dtStart(dtStart).vnoOnly(isTvaVNO).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                    .sansCoches(sansCoches).avecUg(avecUg).build()).toString()).build();
         }
         Params params = new Params();
         params.setDtEnd(dtEnd);

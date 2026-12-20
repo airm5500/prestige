@@ -101,7 +101,8 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
             ratio = false;
         }
         var linkUrl = '../BalancePdfServlet?mode=TABLEAU&dtStart=' + dtStart +
-                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly + '&sansCoches=' + me.sansCoches();
+                '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly + '&sansCoches=' + me.sansCoches()
+                + '&avecUg=' + me.avecUg();
         window.open(linkUrl);
     },
     onPrintExcel: function () {
@@ -117,7 +118,7 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
             ratio = false;
         }
         window.location = '../ExcelExporter?mode=TABLEAU&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&ratio=' + ratio + '&monthly=' + monthly
-                + '&sansCoches=' + me.sansCoches();
+                + '&sansCoches=' + me.sansCoches() + '&avecUg=' + me.avecUg();
 
     },
 
@@ -141,7 +142,13 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
         myProxy.setExtraParam('sansCoches', me.sansCoches());
+        myProxy.setExtraParam('avecUg', me.avecUg());
 
+    },
+
+    /* unites gratuites (20/12) : position du bouton « UG déduites / comptées » de l'ecran ouvert */
+    avecUg: function () {
+        return testextjs.view.commun.BasculeUg.avecUg(this.getTableauPhama());
     },
 
     /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
@@ -165,7 +172,8 @@ Ext.define('testextjs.controller.TableauBoardCtr', {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
                 monthly: monthly,
-                sansCoches: me.sansCoches()
+                sansCoches: me.sansCoches(),
+                avecUg: me.avecUg()
 
             }
         });

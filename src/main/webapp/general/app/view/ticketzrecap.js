@@ -12,6 +12,7 @@
 Ext.define('testextjs.view.ticketzrecap', {
     extend: 'Ext.panel.Panel',
     xtype: 'ticketzmanager',
+    requires: ['testextjs.view.commun.BasculeUg'],
     title: 'TICKET Z',
     /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
        chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
@@ -43,7 +44,10 @@ Ext.define('testextjs.view.ticketzrecap', {
                         allowBlank: false},
                     {xtype: 'button', itemId: 'afficher', text: 'Afficher', iconCls: 'searchicon', handler: function () {
                             me.afficher();
-                        }}
+                        }},
+                    /* unites gratuites (reponse du 20/12) : visible si KEY_CHECK_UG = 1 ; le Z compte les UG a
+                       l'ouverture, le bouton enfonce les deduit (pour comparer avec la balance) */
+                    {xtype: 'basculeug', relancer: 'afficher', parDefaut: 'comptees'}
                 ]
             }, {
                 /* plan du 08/11, point 19 : les envois et l'impression sur une seconde ligne ; en 1366 px, les filtres
@@ -139,7 +143,8 @@ Ext.define('testextjs.view.ticketzrecap', {
             description: me.down('#description').getValue(), userId: me.down('#userId').getValue(),
             dtStart: Ext.Date.format(me.down('#dtStart').getValue(), 'Y-m-d'), hrStart: h('hrStart'),
             dtEnd: Ext.Date.format(me.down('#dtEnd').getValue(), 'Y-m-d'), hrEnd: h('hrEnd'),
-            sansCoches: me.sansCoches !== false
+            sansCoches: me.sansCoches !== false,
+            deduireUg: testextjs.view.commun.BasculeUg.deduireUg(me)
         };
     },
 
@@ -190,6 +195,9 @@ Ext.define('testextjs.view.ticketzrecap', {
     /* SMS et impression : l'etat s'affiche dans le bouton lui-meme, sans fenetre */
     action: function (b, url, enCours, fait) {
         var me = this, p = me.params(), texte = b.initialConfig.text;
+        if (p) {
+            p.deduireUg = false; // le Z imprime ou envoye reste le vrai Z (UG comptees), quel que soit l'affichage
+        }
         if (!p) {
             return;
         }
@@ -220,6 +228,9 @@ Ext.define('testextjs.view.ticketzrecap', {
     /** Plan du 08/11, point 19 : l'etat de l'envoi WhatsApp (envoye, simule, refuse) s'affiche dans le bouton. */
     envoyerWhatsApp: function (b) {
         var me = this, p = me.params(), texte = b.initialConfig.text;
+        if (p) {
+            p.deduireUg = false; // le Z imprime ou envoye reste le vrai Z (UG comptees), quel que soit l'affichage
+        }
         if (!p) {
             return;
         }
@@ -269,7 +280,9 @@ Ext.define('testextjs.view.ticketzrecap', {
                     + (p.userId === 'ALL' ? 'Tous utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId))
                     /* menus par paire (decision du 19/12, contre-verification Codex) : l'apercu du Z d'origine garde
                        ses filtres d'avant ; seule la copie dit « Tout compris » */
-                    + (p.sansCoches === false ? ' · Tout compris' : '');
+                    + (p.sansCoches === false ? ' · Tout compris' : '')
+                    /* unites gratuites (20/12) : seule la position « UG déduites » le dit */
+                    + (p.deduireUg ? ' · UG déduites' : '');
             var styles = Ext.Array.map(['ticketz-styles'], function (id) {
                 var s = document.getElementById(id);
                 return s ? s.innerHTML : '';

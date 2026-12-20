@@ -49,6 +49,13 @@ public interface DashBoardService {
     JSONObject donneesRecapActiviteView(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
             boolean sansCoches) throws JSONException;
 
+    /** Unites gratuites (20/12) : avecUg = true donne le rapport « UG comptees ». */
+    RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches, boolean avecUg);
+
+    JSONObject donneesRecapActiviteView(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TUser tu,
+            boolean sansCoches, boolean avecUg) throws JSONException;
+
     RecapActiviteDTO donneesRecapActivite(LocalDate dtStart, LocalDate dtEnd, String emplacementId, String query);
 
     RecapActiviteCreditDTO donneesRecapTotataux(BalanceParamsDTO balanceParams);

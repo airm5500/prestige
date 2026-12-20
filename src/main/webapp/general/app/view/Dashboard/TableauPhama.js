@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.Dashboard.TableauPhama', {
     extend: 'Ext.tab.Panel',
     xtype: 'tableauPhama',
-    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa', 'testextjs.view.commun.BasculeUg'],
     /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
        chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
     sansCoches: true,
@@ -152,6 +152,10 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
                             itemId: 'rechercher',
                             scope: this,
                             iconCls: 'searchicon'
+                        }
+                        , {
+                            /* unites gratuites (20/12) : « UG déduites / comptées », visible si KEY_CHECK_UG = 1 */
+                            xtype: 'basculeug'
                         }
                         , {
                             text: 'imprimer',

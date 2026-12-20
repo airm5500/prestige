@@ -116,7 +116,7 @@ Ext.define('testextjs.controller.RecapCtr', {
         const dtEnd = me.getDtEnd().getSubmitValue();
         const query=me.getQuery().getValue();
         const linkUrl = '../BalancePdfServlet?mode=RECAP&dtStart=' + dtStart + '&dtEnd=' + dtEnd+'&query='+query
-                + '&sansCoches=' + me.sansCoches();
+                + '&sansCoches=' + me.sansCoches() + '&avecUg=' + me.avecUg();
         window.open(linkUrl);
     },
 
@@ -213,6 +213,10 @@ Ext.define('testextjs.controller.RecapCtr', {
         const ecran = this.getRecap();
         return !(ecran && ecran.sansCoches === false);
     },
+    /* unites gratuites (20/12) : position du bouton « UG déduites / comptées » de l'ecran ouvert */
+    avecUg: function () {
+        return testextjs.view.commun.BasculeUg.avecUg(this.getRecap());
+    },
     buildSummary: function () {
         const me = this, achatGrid = me.getAchatGrid();
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
@@ -223,7 +227,8 @@ Ext.define('testextjs.controller.RecapCtr', {
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
-                sansCoches: me.sansCoches()
+                sansCoches: me.sansCoches(),
+                avecUg: me.avecUg()
             },
             success: function (response, options) {
                 progress.hide();

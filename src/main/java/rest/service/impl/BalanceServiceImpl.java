@@ -328,7 +328,7 @@ public class BalanceServiceImpl implements BalanceService {
                 .collect(Collectors.groupingBy(BalanceVenteItemDTO::getTypeTransaction));
         List<VenteReglementReportDTO> reglements = source.getReglements().stream()
                 .map(this::buildVenteReglementReportDTO).collect(Collectors.toList());
-        boolean checkUgVno = checkUg() && !balanceParams.isShowAllAmount();
+        boolean checkUgVno = ugDeduites(balanceParams) && !balanceParams.isShowAllAmount();
         boolean sansCoches = balanceParams.isSansCoches();
         resultat.setModesReglement(montantsParMode(reglements, checkUgVno, sansCoches));
         Map<String, List<VenteReglementReportDTO>> venteRegelementMap = reglements.stream()
@@ -1141,7 +1141,7 @@ public class BalanceServiceImpl implements BalanceService {
     public List<TvaDTO> statistiqueTvaPeriodique(BalanceParamsDTO balanceParams) {
         List<TvaDTO> tvas = new ArrayList<>();
         List<TvaDTO> datas = findTvaDatas(balanceParams);
-        boolean checkUg = checkUg();
+        boolean checkUg = ugDeduites(balanceParams);
         long flagedAmount = flagedAmount(balanceParams);
 
         for (TvaDTO data : datas) {
@@ -1185,7 +1185,7 @@ public class BalanceServiceImpl implements BalanceService {
         Set<FlagedAmount> amounts = buildFlagedAmount(flagedAmountByDay(balanceParams));
         LocalDate lastFoundDay = null;
         long flagedAmount = 0;
-        boolean checkUg = checkUg();
+        boolean checkUg = ugDeduites(balanceParams);
         for (TvaDTO data : datas) {
             String mvtDate = data.getLocalOperation().toString();
             balanceParams.setDtStart(mvtDate);
@@ -1293,6 +1293,15 @@ public class BalanceServiceImpl implements BalanceService {
 
         return this.findParam(Constant.KEY_CHECK_UG);
 
+    }
+
+    /**
+     * Unites gratuites (conception validee le 20/12) : la part UG enregistree est retiree si le site a KEY_CHECK_UG = 1
+     * et que l'ecran est en position « UG deduites » (par defaut) ; en « UG comptees » (avecUg), le chiffre est
+     * complet.
+     */
+    private boolean ugDeduites(BalanceParamsDTO balanceParams) {
+        return !balanceParams.isAvecUg() && checkUg();
     }
 
     private boolean isNormalUse() {
@@ -1538,7 +1547,7 @@ public class BalanceServiceImpl implements BalanceService {
 
     private List<TableauBaordPhDTO> buildVente(List<Tuple> tuple, BalanceParamsDTO balanceParams) {
         List<TableauBaordPhDTO> list = new ArrayList<>();
-        boolean checkUg = checkUg();
+        boolean checkUg = ugDeduites(balanceParams);
         if (CollectionUtils.isNotEmpty(tuple)) {
             // Une seule requete groupee par jour, puis lookup en memoire (evite le N+1 par jour)
             Map<String, List<VenteReglementReportDTO>> reglementsByDay = fetchByModeReglementsGroupByDay(balanceParams);
@@ -1725,7 +1734,7 @@ public class BalanceServiceImpl implements BalanceService {
                 .map(this::buildVenteReglementReportDTO)
                 .collect(Collectors.groupingBy(VenteReglementReportDTO::getTypeVente));
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_COMPTANT)) {
-            boolean checkUg = checkUg() && !balanceParams.isShowAllAmount();
+            boolean checkUg = ugDeduites(balanceParams) && !balanceParams.isShowAllAmount();
             List<BalanceVenteItemDTO> vnoData = groupByTypeVente.remove(TypeTransaction.VENTE_COMPTANT);
             BalanceDTO balanceVno = buildVenteBalance(vnoData, checkUg, balanceParams.isShowAllAmount(),
                     venteRegelementMap.remove("1"), balanceParams.isSansCoches());

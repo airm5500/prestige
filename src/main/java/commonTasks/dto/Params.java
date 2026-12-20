@@ -387,4 +387,37 @@ public class Params implements Serializable {
         this.sansCoches = sansCoches;
     }
 
+    /** Unites gratuites (20/12) : absent ou false = « UG deduites » (comportement d'avant) ; true = « UG comptees ». */
+    private Boolean avecUg;
+
+    public boolean isAvecUg() {
+        return Boolean.TRUE.equals(avecUg);
+    }
+
+    public Boolean getAvecUg() {
+        return avecUg;
+    }
+
+    public void setAvecUg(Boolean avecUg) {
+        this.avecUg = avecUg;
+    }
+
+    /**
+     * Ticket Z, unites gratuites (reponse du 20/12) : le Z compte les UG par defaut (il se rapproche de l'argent
+     * encaisse) ; true = position « UG deduites » du bouton, la part UG enregistree est retiree du chiffre d'affaires.
+     */
+    private Boolean deduireUg;
+
+    public boolean isDeduireUg() {
+        return Boolean.TRUE.equals(deduireUg);
+    }
+
+    public Boolean getDeduireUg() {
+        return deduireUg;
+    }
+
+    public void setDeduireUg(Boolean deduireUg) {
+        this.deduireUg = deduireUg;
+    }
+
 }

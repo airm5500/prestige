@@ -75,7 +75,9 @@ public class TvaServlet extends HttpServlet {
                     .vnoOnly(StringUtils.isNotBlank(ref) && !"TOUT".equalsIgnoreCase(ref))
                     .byDay("TVA_JOUR".equals(action))
                     // menus par paire du 18/12 : absent = sans produits coches (comportement d'avant)
-                    .sansCoches(!"false".equals(request.getParameter("sansCoches"))).build(), OTUser);
+                    .sansCoches(!"false".equals(request.getParameter("sansCoches")))
+                    // unites gratuites (20/12) : absent = UG deduites (comportement d'avant)
+                    .avecUg("true".equals(request.getParameter("avecUg"))).build(), OTUser);
         } else {
             switch (TvaAction.valueOf(action)) {
             case TVA:
@@ -222,8 +224,10 @@ public class TvaServlet extends HttpServlet {
         }
         // menus par paire du 18/12 (decision du 19/12) : seule la copie « tout compris » le dit sur l'edition ; le menu
         // d'origine garde son titre
-        parameters.put("P_H_CLT_INFOS", "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE
-                + (balanceParams.isSansCoches() ? "" : " (tout compris)"));
+        parameters.put("P_H_CLT_INFOS",
+                "Statistiques des\n Résultats par Taux de TVA  " + P_PERIODE
+                        + (balanceParams.isSansCoches() ? "" : " (tout compris)")
+                        + (balanceParams.isAvecUg() ? " (UG COMPTÉES)" : ""));
 
         List<TvaDTO> datas = this.balanceService.statistiqueTva(balanceParams);
 

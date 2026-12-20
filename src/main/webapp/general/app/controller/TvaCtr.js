@@ -90,7 +90,7 @@ Ext.define('testextjs.controller.TvaCtr', {
         if (comboRation === 'Journalier') {
             linkUrl = '../TvaServlet?mode=TVA_JOUR&dtStart=' + dtStart + '&dtEnd=' + dtEnd + '&checkug=' + checkug + '&ref=' + typeVente;
         }
-        window.open(linkUrl + '&sansCoches=' + me.sansCoches());
+        window.open(linkUrl + '&sansCoches=' + me.sansCoches() + '&avecUg=' + me.avecUg());
     },
 
     doBeforechange: function (page, currentPage) {
@@ -113,7 +113,13 @@ Ext.define('testextjs.controller.TvaCtr', {
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
         myProxy.setExtraParam('dtStart', me.getDtStart().getSubmitValue());
         myProxy.setExtraParam('sansCoches', me.sansCoches());
+        myProxy.setExtraParam('avecUg', me.avecUg());
 
+    },
+
+    /* unites gratuites (20/12) : position du bouton « UG déduites / comptées » de l'ecran ouvert */
+    avecUg: function () {
+        return testextjs.view.commun.BasculeUg.avecUg(this.getTvastat());
     },
 
     /* menus par paire du 18/12 : version du chiffre de l'ecran ouvert (tout compris, ou sans produits coches) */
@@ -142,7 +148,8 @@ Ext.define('testextjs.controller.TvaCtr', {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
                 typeVente: me.getTypeVente().getValue(),
-                sansCoches: me.sansCoches()
+                sansCoches: me.sansCoches(),
+                avecUg: me.avecUg()
 
             }
 

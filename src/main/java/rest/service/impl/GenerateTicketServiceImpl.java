@@ -4179,6 +4179,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             // Menus par paire du 18/12 : seul le Z « sans produits coches » retire les lignes cochees de son CA
             retirerHorsChiffreAffaires(resultat, params);
         }
+        if (params.isDeduireUg() && ugActif()) {
+            // Unites gratuites (reponse du 20/12) : seulement en position « UG deduites » du bouton du Z
+            retirerUg(resultat, params);
+        }
         return resultat;
 
     }
@@ -4234,6 +4238,64 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             // Une lecture en echec ne doit jamais empecher l'edition du ticket Z : le caissier doit pouvoir fermer sa
             // caisse.
             LOG.log(Level.WARNING, "ventes hors chiffre d'affaires du ticket Z", e);
+        }
+    }
+
+    private boolean ugActif() {
+        try {
+            TParameters tp = getEntityManager().find(TParameters.class, Constant.KEY_CHECK_UG);
+            return tp != null && tp.getStrVALUE() != null && "1".equals(tp.getStrVALUE().trim());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Position « UG deduites » du Z (reponse du 20/12) : la part UG enregistree avec chaque vente au comptant de la
+     * periode (mvttransaction.montantttcug, posee seulement si KEY_CHECK_UG etait actif a la vente) est retiree du
+     * chiffre d'affaires de son caissier, comme la balance la retire du comptant. Memes ventes que le Z (pointees, de
+     * l'emplacement, de la periode, du caissier choisi).
+     */
+    private void retirerUg(Set<TicketZDTO> tickets, Params params) {
+        if (tickets == null || tickets.isEmpty()) {
+            return;
+        }
+        try {
+            StringBuilder sql = new StringBuilder(
+                    "SELECT m.caisse AS caissier, COALESCE(SUM(m.montantttcug), 0) AS montant"
+                            + " FROM mvttransaction m WHERE m.createdAt BETWEEN ?1 AND ?2 AND m.checked = TRUE"
+                            + " AND m.lg_EMPLACEMENT_ID = ?3 AND m.typeTransaction = ?4");
+            boolean unSeulUtilisateur = StringUtils.isNotEmpty(params.getUserId()) && !"ALL".equals(params.getUserId());
+            if (unSeulUtilisateur) {
+                sql.append(" AND m.caisse = ?5");
+            }
+            sql.append(" GROUP BY m.caisse");
+            LocalDateTime debut = LocalDate.parse(params.getDtStart(), DateTimeFormatter.ISO_DATE)
+                    .atTime(LocalTime.parse(params.getHrStart()));
+            LocalDateTime fin = LocalDate.parse(params.getDtEnd(), DateTimeFormatter.ISO_DATE)
+                    .atTime(LocalTime.parse(params.getHrEnd().concat(":59")));
+            javax.persistence.Query q = getEntityManager().createNativeQuery(sql.toString(), Tuple.class)
+                    .setParameter(1, java.sql.Timestamp.valueOf(debut)).setParameter(2, java.sql.Timestamp.valueOf(fin))
+                    .setParameter(3, params.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                    .setParameter(4, TypeTransaction.VENTE_COMPTANT.ordinal());
+            if (unSeulUtilisateur) {
+                q.setParameter(5, params.getUserId());
+            }
+            for (Object o : q.getResultList()) {
+                Tuple t = (Tuple) o;
+                String caissier = t.get("caissier", String.class);
+                Number montant = (Number) t.get("montant");
+                long ug = montant == null ? 0L : montant.longValue();
+                for (TicketZDTO ticket : tickets) {
+                    if (ticket.getUserId() != null && ticket.getUserId().equals(caissier)) {
+                        ticket.setChiffreAffaires(
+                                TicketZCalculs.chiffreAffairesCaisse(ticket.getChiffreAffaires(), ug));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // comme le hors CA : une lecture en echec n'empeche jamais l'edition du Z
+            LOG.log(Level.WARNING, "part UG du ticket Z", e);
         }
     }
 

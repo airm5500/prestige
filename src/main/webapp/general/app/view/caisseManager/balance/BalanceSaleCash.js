@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
     extend: 'Ext.panel.Panel',
     xtype: 'balancesalecahs',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.BasculeUg'],
     frame: true,
     title: 'Balance Vente/Caisse',
     /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
@@ -476,6 +476,9 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             layout: {type: 'vbox', align: 'stretch'},
             border: false,
             dockedItems: [me.barreRecherche('', false, [{
+                        /* unites gratuites (20/12) : « UG déduites / comptées », visible si KEY_CHECK_UG = 1 */
+                        xtype: 'basculeug'
+                    }, {
                         text: 'imprimer', itemId: 'imprimer', iconCls: 'printable',
                         tooltip: 'Imprimer la balance vente/caisse (nouvelle pr&eacute;sentation)'
                     }])],

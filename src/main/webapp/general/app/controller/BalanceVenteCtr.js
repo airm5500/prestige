@@ -121,7 +121,8 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         window.open('../api/v1/balance/balancesalecash/pdf?' + Ext.Object.toQueryString({
             dtStart: me.getDtStart().getSubmitValue(),
             dtEnd: me.getDtEnd().getSubmitValue(),
-            sansCoches: me.getBalancesalecahs().sansCoches !== false
+            sansCoches: me.getBalancesalecahs().sansCoches !== false,
+            avecUg: testextjs.view.commun.BasculeUg.avecUg(me.getBalancesalecahs())
         }));
     },
 
@@ -188,7 +189,9 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         store.load({
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
-                dtEnd: me.getDtEnd().getSubmitValue()
+                dtEnd: me.getDtEnd().getSubmitValue(),
+                // unites gratuites (20/12) : position du bouton « UG déduites / comptées »
+                avecUg: testextjs.view.commun.BasculeUg.avecUg(me.getBalancesalecahs())
             },
             callback: function () {
                 if (zone && !zone.isDestroyed) {

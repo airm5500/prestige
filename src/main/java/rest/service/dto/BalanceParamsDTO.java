@@ -47,4 +47,10 @@ public class BalanceParamsDTO {
      */
     @Builder.Default
     private boolean sansCoches = true;
+    /**
+     * Unites gratuites (conception validee le 20/12) : false (par defaut, comportement d'avant) = la part UG
+     * enregistree avec la vente est retiree quand le site a KEY_CHECK_UG = 1 (« UG deduites ») ; true = elle n'est pas
+     * retiree, chiffre complet (« UG comptees »). Sans effet quand KEY_CHECK_UG = 0.
+     */
+    private boolean avecUg;
 }

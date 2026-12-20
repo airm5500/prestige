@@ -57,7 +57,8 @@ public class BalanceVenteRessource {
     @Path("/balancesalecash")
     public Response balanceCaisse(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd,
-            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches,
+            @DefaultValue("false") @QueryParam(value = "avecUg") boolean avecUg) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -67,10 +68,11 @@ public class BalanceVenteRessource {
         String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         /* garde pour l'impression (demande du 02/11) : le PDF reprend ces donnees au lieu de les recalculer */
         JSONObject json = CacheEtats.ecran(hs.getId(), ETAT_BALANCE,
-                () -> balanceService.getBalanceVenteCaisseDataView(BalanceParamsDTO.builder().dtStart(dtStart)
-                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
+                () -> balanceService.getBalanceVenteCaisseDataView(
+                        BalanceParamsDTO.builder().dtStart(dtStart).dtEnd(dtEnd).emplacementId(emplacement)
+                                .avecTva(true).sansCoches(sansCoches).avecUg(avecUg).build()),
                 // menus par paire du 18/12 : la version du chiffre fait partie de la cle (l'edition reprend la sienne)
-                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
+                emplacement, dtStart, dtEnd, String.valueOf(sansCoches), avecUg ? "ug" : "");
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -119,7 +121,8 @@ public class BalanceVenteRessource {
     @Produces("application/pdf")
     public Response imprimerBalance(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd,
-            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches) {
+            @DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches,
+            @DefaultValue("false") @QueryParam(value = "avecUg") boolean avecUg) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -127,14 +130,17 @@ public class BalanceVenteRessource {
         }
         String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         JSONObject vue = CacheEtats.edition(hs.getId(), ETAT_BALANCE,
-                () -> balanceService.getBalanceVenteCaisseDataView(BalanceParamsDTO.builder().dtStart(dtStart)
-                        .dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).sansCoches(sansCoches).build()),
+                () -> balanceService.getBalanceVenteCaisseDataView(
+                        BalanceParamsDTO.builder().dtStart(dtStart).dtEnd(dtEnd).emplacementId(emplacement)
+                                .avecTva(true).sansCoches(sansCoches).avecUg(avecUg).build()),
                 // menus par paire du 18/12 : la version du chiffre fait partie de la cle (l'edition reprend la sienne)
-                emplacement, dtStart, dtEnd, String.valueOf(sansCoches));
+                emplacement, dtStart, dtEnd, String.valueOf(sansCoches), avecUg ? "ug" : "");
         boolean repris = CacheEtats.repris();
         java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
         parametres.put("P_PERIODE",
-                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)"));
+                "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd) + (sansCoches ? "" : " (tout compris)")
+                // unites gratuites (20/12) : seule la position « comptees » le dit
+                        + (avecUg ? " (UG comptées)" : ""));
         parametres.put("P_ENTETES", rest.service.impl.EditionBalance.entetes());
         parametres.putAll(rest.service.impl.EditionBalance.indicateurs(vue));
         String url = reportUtil.buildReport(parametres, "balance_vente_caisse",

@@ -284,8 +284,8 @@ public class DashBoardRessource {
     @Path("dashboard")
     public Response donneesRecaps(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd,
-            @javax.ws.rs.DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches)
-            throws JSONException {
+            @javax.ws.rs.DefaultValue("true") @QueryParam(value = "sansCoches") boolean sansCoches,
+            @javax.ws.rs.DefaultValue("false") @QueryParam(value = "avecUg") boolean avecUg) throws JSONException {
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
@@ -293,7 +293,7 @@ public class DashBoardRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
         JSONObject jsono = dashBoardService.donneesRecapActiviteView(LocalDate.parse(dtStart), LocalDate.parse(dtEnd),
-                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, sansCoches);
+                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu, sansCoches, avecUg);
         return Response.ok().entity(jsono.toString()).build();
     }
 
