@@ -14,7 +14,8 @@
  *   E. taux 80 %, 1 boîte,  part brute en …0 (aucun arrondi), part versée (témoin) -> dette 0.
  * Pour chaque cas : dette en base jamais négative et = max(0, part brute − versé) ; reste du mouvement de caisse 0 ;
  * rapprochement dette en base = solde du relevé des différés (route de l'onglet « Solde ») = solde de la gestion des
- * différés (même requête que getSoldeByClient).
+ * différés (même requête que getSoldeByClient : la liste /reglement/delayed ne montre que les clients ayant déjà un
+ * règlement, ce qui n'est pas le cas d'un client neuf).
  * Information sans verdict (règle métier à trancher) : part brute en …1, part affichée (−1 F) versée.
  * FAIL = défaut confirmé. Lancement seul :
  *   BASE=http://localhost:13090/prestige node src/test/e2e/caisse/test-dette-arrondi-differe-2012.js
@@ -60,10 +61,14 @@ const soldeGestion = (clientId) => Number(q("SELECT COALESCE(SUM(o.int_PRICE_RES
     const v = await VA.ajouter(cl, tps, P, k.qte);
     const net = await VA.net(v, tps);
     const affichee = Number(net.montantNet);
-    const brute = Number(q("SELECT int_CUST_PART - int_PRICE_REMISE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v + "'"));
+    /* part due d'une vente assurance : int_CUST_PART, déjà nette de remise (SalesServiceImpl.partDueParLeClient ; retour Codex) */
+    const brute = Number(q("SELECT int_CUST_PART FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v + "'"));
     const verse = k.verse(affichee, brute);
     const c = await VA.cloturer(cl, v, tps, { mode: '4', recu: verse });
-    return { P, cl, v, affichee, brute, verse, c, m: mouvement(v), d: dette(v), rel: await releve(cl.clientId), gestion: soldeGestion(cl.clientId) };
+    /* lignes de dette actives de la vente (retour Codex : une somme nulle ne doit pas masquer une ligne absente) */
+    const lignes = q("SELECT CONCAT(int_PRICE, '|', int_PRICE_RESTE) FROM t_preenregistrement_compte_client WHERE lg_PREENREGISTREMENT_ID = '" + v + "' AND str_STATUT = 'is_Closed'")
+      .split('\n').filter((l) => l.trim()).map((l) => l.split('|').map(Number));
+    return { P, cl, v, affichee, brute, verse, c, lignes, m: mouvement(v), d: dette(v), rel: await releve(cl.clientId), gestion: soldeGestion(cl.clientId) };
   };
   try {
     const CAS = [
@@ -81,7 +86,10 @@ const soldeGestion = (clientId) => Number(q("SELECT COALESCE(SUM(o.int_PRICE_RES
       ok(k.id + ' précondition : vente à crédit validée en mode différé', r.c.success === true, JSON.stringify({ succes: r.c.success, msg: r.c.msg }));
       const attendu = Math.max(0, r.brute - r.verse);
       ok(lib + ' attendu : dette du client en base = ' + attendu + ' F, jamais négative', r.d === attendu, 'dette ' + r.d);
-      ok(k.id + ' attendu : reste du mouvement de caisse = 0 F', r.m.reste === 0, JSON.stringify(r.m));
+      ok(k.id + ' attendu : une seule ligne de dette active, au prix de la part brute (' + r.brute + ' F)', r.lignes.length === 1 && r.lignes[0][0] === r.brute,
+        JSON.stringify(r.lignes));
+      ok(k.id + ' attendu : mouvement de caisse : reste 0, payé ' + r.verse + ', réglé ' + Math.min(r.brute, r.verse) + ', mode 1 (le différé est enregistré en espèces)',
+        r.m.reste === 0 && r.m.paye === r.verse && r.m.regle === Math.min(r.brute, r.verse) && r.m.mode === '1', JSON.stringify(r.m));
       ok(k.id + ' attendu : solde de la gestion des différés = dette en base = ' + attendu + ' F', r.gestion === attendu, 'gestion ' + r.gestion + ' ; base ' + r.d);
       ok(k.id + ' attendu : solde du relevé des différés = solde de la gestion des différés', r.rel.solde === r.gestion,
         'relevé ' + r.rel.solde + ' ; gestion ' + r.gestion + (Number.isNaN(r.rel.solde) ? ' ; ' + JSON.stringify(r.brut || r.rel.brut).slice(0, 200) : ''));
