@@ -1829,44 +1829,24 @@ public class CaisseServiceImpl implements CaisseService {
         }
     }
 
+    /**
+     * Demande du 20/12 (chiffre complet) : la part des ventes signalees (prelevement du Menu personnel, flag=TRUE)
+     * n'est plus retiree des etats de TVA ; les appelants retranchent ce montant, il vaut donc 0.
+     */
     @Override
     public long montantAccount(LocalDate dtStart, LocalDate dtEnd, boolean checked, String emplacementId,
             TypeTransaction transaction, String typrReglement, String typeMvtCaisse) {
-        try {
-            TypedQuery<Long> query = getEntityManager().createQuery(
-                    "SELECT COALESCE(SUM(o.montantAcc),0) FROM MvtTransaction o WHERE o.mvtDate BETWEEN ?1 AND ?2 AND o.magasin.lgEMPLACEMENTID=?3 AND o.checked=?4 AND o.typeTransaction =?5 AND o.reglement.lgTYPEREGLEMENTID=?6 AND o.tTypeMvtCaisse.lgTYPEMVTCAISSEID=?7 AND o.flaged=TRUE",
-                    Long.class);
-            query.setParameter(1, dtStart);
-            query.setParameter(2, dtEnd);
-            query.setParameter(3, emplacementId);
-            query.setParameter(4, checked);
-            query.setParameter(5, transaction);
-            query.setParameter(6, typrReglement);
-            query.setParameter(7, typeMvtCaisse);
-            return query.getSingleResult();
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
-        }
+        return 0;
     }
 
+    /**
+     * Demande du 20/12 (chiffre complet) : la part des ventes signalees (prelevement du Menu personnel, flag=TRUE)
+     * n'est plus retiree des etats de TVA ; les appelants retranchent ce montant, il vaut donc 0.
+     */
     @Override
     public long montantAccount(LocalDate dtStart, LocalDate dtEnd, String emplacementId, TypeTransaction transaction,
             String typrReglement, String typeMvtCaisse) {
-        try {
-            TypedQuery<Long> query = getEntityManager().createQuery(
-                    "SELECT COALESCE(SUM(o.montant),0)- COALESCE(SUM(o.montantAcc),0) AS montant FROM MvtTransaction o WHERE o.mvtDate BETWEEN ?1 AND ?2 AND o.magasin.lgEMPLACEMENTID=?3 AND o.checked=?4 AND o.typeTransaction =?5 AND o.flaged=TRUE",
-                    Long.class);
-            query.setParameter(1, dtStart);
-            query.setParameter(2, dtEnd);
-            query.setParameter(3, emplacementId);
-            query.setParameter(4, true);
-            query.setParameter(5, transaction);
-            return query.getSingleResult();
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
-        }
+        return 0;
     }
 
     @Override

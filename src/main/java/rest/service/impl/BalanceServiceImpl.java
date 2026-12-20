@@ -31,7 +31,6 @@ import javax.persistence.Tuple;
 
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.tuple.Pair;
 import rest.service.BalanceService;
 import rest.service.dto.BalanceParamsDTO;
 import rest.service.dto.BalanceVenteItemDTO;
@@ -127,8 +126,6 @@ public class BalanceServiceImpl implements BalanceService {
             + "d.valeurTva AS valeurTva FROM t_preenregistrement_detail d,t_preenregistrement p{indexDate},t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
             + " AND p.lg_TYPE_VENTE_ID <> ?1 AND p.str_STATUT='is_Closed'  AND p.imported=0 AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < DATE_ADD(?3, INTERVAL 1 DAY) AND p.lg_USER_ID=u.lg_USER_ID AND u.lg_EMPLACEMENT_ID=?4 {excludeStatement} {tvaVnoOnly} GROUP BY d.`valeurTva` {groupByDay}";
 
-    private static final String AMOUNT_TO_REMOVE = "SELECT COALESCE(SUM(m.`montantAcc`),0) AS montantAcc, COALESCE(SUM(m.`montant`),0) AS montant FROM mvttransaction m,t_preenregistrement p WHERE m.flag IS TRUE AND m.flag_id IS NULL AND m.`typeTransaction` =0  AND p.imported=0 AND p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.`dt_UPDATED` >= ?1 AND p.`dt_UPDATED` < DATE_ADD(?2, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?3 AND m.`lg_EMPLACEMENT_ID` =?4 ";
-
     private static final String TVA_VNO_ONLY = " AND m.`typeTransaction` =0 ";
     private static final String BY_DAY = " DATE_FORMAT(p.`dt_UPDATED`,'%Y-%m-%d' ) AS mvtDate ,";
     private static final String GROUP_BY_DAY = " ,mvtDate ";
@@ -140,9 +137,6 @@ public class BalanceServiceImpl implements BalanceService {
             + " SUM(CASE WHEN d.`bool_ACCOUNT` IS FALSE THEN d.`int_PRICE` ELSE 0 END) AS montantTTCDetatilToRemove,"
             + " SUM(d.`int_PRICE_REMISE`) AS montantRemiseDetail FROM t_preenregistrement_detail d JOIN t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` WHERE   d.`bool_ACCOUNT` AND p2.`dt_UPDATED` >= ?3 AND p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p2.`str_STATUT`='is_Closed' AND p2.imported=0 AND p2.`lg_TYPE_VENTE_ID` <> ?1 GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'  AND p.imported=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2  {excludeStatement}  GROUP BY mvtDate";
     private static final String TABLEAU_BOARD_SQL_ACHATS = "SELECT m.mvtdate AS mvtDate ,SUM(m.montant) AS montant,gf.libelle FROM mvttransaction m JOIN t_grossiste g ON m.grossisteId=g.`lg_GROSSISTE_ID` LEFT JOIN groupefournisseur gf ON g.`groupeId`=gf.id WHERE m.mvtdate >= ?1 AND m.mvtdate < DATE_ADD(?2, INTERVAL 1 DAY) AND m.`typeTransaction` =2 AND m.`lg_EMPLACEMENT_ID` =?3  GROUP BY m.`grossisteId`,mvtdate ORDER BY mvtDate";
-
-    private static final String FLAGED_AMOUNT = "SELECT COALESCE(SUM(m.`montantAcc`),0) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p where p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < DATE_ADD(?2, INTERVAL 1 DAY)  AND m.flag_id IS NOT NULL AND p.imported=0 ";
-    private static final String FLAGED_AMOUNT_GROUP_BY_DAY = "SELECT m.mvtdate AS mvtdate,COALESCE(SUM(m.`montantAcc`),0) AS montantAcc  FROM  mvttransaction m,t_preenregistrement p where p.`lg_PREENREGISTREMENT_ID`=m.pkey AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < DATE_ADD(?2, INTERVAL 1 DAY)  AND m.flag_id IS NOT NULL  AND p.imported=0 GROUP BY mvtdate";
 
     private static final String STAT_LAST_THREE_YEARS = "SELECT YEAR(p.`dt_UPDATED`) AS annee, MONTH(p.`dt_UPDATED`) AS mois,SUM(d.int_PRICE) AS montantTTC FROM t_preenregistrement_detail d,t_preenregistrement p,t_user u ,mvttransaction m WHERE p.lg_PREENREGISTREMENT_ID=d.lg_PREENREGISTREMENT_ID AND p.`lg_PREENREGISTREMENT_ID`=m.pkey  AND  d.`bool_ACCOUNT` "
             + " AND p.lg_TYPE_VENTE_ID <> ?1 AND p.str_STATUT='is_Closed'  AND p.imported=0 AND YEAR(p.dt_UPDATED)  BETWEEN ?2 AND ?3 AND p.lg_USER_ID=u.lg_USER_ID AND u.lg_EMPLACEMENT_ID=?4 GROUP BY annee,mois ";
@@ -218,7 +212,9 @@ public class BalanceServiceImpl implements BalanceService {
         if (estDepotExtension(emplacementId)) {
             return null;
         }
-        return isNormalUse() ? "normal" : "signale";
+        // Demande du 20/12 (chiffre complet) : plus aucune part signalee n'est retiree, la source ne depend plus de
+        // KEY_TAKE_INTO_ACCOUNT ; les sources « signale » deja gardees ne sont donc plus relues.
+        return "normal";
     }
 
     private SourceBalance lireSourceSansControle(BalanceParamsDTO balanceParams) {
@@ -230,8 +226,8 @@ public class BalanceServiceImpl implements BalanceService {
             Object type = t.get("typeVente");
             return type instanceof Number && ((Number) type).intValue() == 0;
         });
-        BigDecimal[] aRetirer = comptant ? montantARetirer(balanceParams) : null;
-        return new SourceBalance(ventes, reglements, aRetirer, montantBonsLivraison(balanceParams),
+        // Demande du 20/12 : plus de montant a retirer (ventes signalees), le chiffre reste complet.
+        return new SourceBalance(ventes, reglements, null, montantBonsLivraison(balanceParams),
                 autresMouvements(balanceParams));
     }
 
@@ -336,7 +332,6 @@ public class BalanceServiceImpl implements BalanceService {
 
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
-            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - montantARetirer(source.getARetirer())));
             balances.add(balanceVno);
         }
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_CREDIT)) {
@@ -363,8 +358,7 @@ public class BalanceServiceImpl implements BalanceService {
         Map<String, ModeReglementMontantDTO> parMode = new java.util.LinkedHashMap<>();
         for (VenteReglementReportDTO r : reglements) {
             boolean checkUg = checkUgVno && Constant.VENTE_COMPTANT_ID.equals(r.getTypeVente());
-            long montant = ((r.getMontantAttentu() - r.getFlagedAmount()) - (checkUg ? r.getUgNetAmount() : 0))
-                    - r.getAmountNonCa();
+            long montant = (r.getMontantAttentu() - (checkUg ? r.getUgNetAmount() : 0)) - r.getAmountNonCa();
             String modeId = r.getTypeReglement();
             ModeReglementMontantDTO mode = parMode.computeIfAbsent(modeId,
                     k -> new ModeReglementMontantDTO(k, libelleMode(k, r.getLibelle()), util.MobileMoney.est(k), 0));
@@ -543,7 +537,7 @@ public class BalanceServiceImpl implements BalanceService {
                 long especes = 0;
                 long mobile = 0;
                 for (VenteReglementReportDTO r : e.getValue()) {
-                    long montant = (r.getMontantAttentu() - r.getFlagedAmount()) - r.getAmountNonCa();
+                    long montant = r.getMontantAttentu() - r.getAmountNonCa();
                     if (Constant.MODE_ESP.equals(r.getTypeReglement())) {
                         especes += montant;
                     } else if (util.MobileMoney.est(r.getTypeReglement())) {
@@ -647,14 +641,6 @@ public class BalanceServiceImpl implements BalanceService {
             return this.statistiqueTvaGroupingByDay(balanceParams);
         }
         return this.statistiqueTvaPeriodique(balanceParams);
-    }
-
-    private long getFlagedAmount(boolean showAllAmount, BigDecimal flagedAmount) {
-
-        if (showAllAmount) {
-            return 0;
-        }
-        return flagedAmount.longValue();
     }
 
     private String replacePlaceHolder(String sql, BalanceParamsDTO balanceParams) {
@@ -1115,24 +1101,11 @@ public class BalanceServiceImpl implements BalanceService {
 
     }
 
-    private Pair<Long, Long> computeFlagedAmount(long montantTTC, long flagedAmount) {
-        if (montantTTC >= flagedAmount) {
-            montantTTC -= flagedAmount;
-            flagedAmount = 0;
-
-        } else {
-            montantTTC = 0;
-            flagedAmount = flagedAmount - montantTTC;
-        }
-        return Pair.of(montantTTC, flagedAmount);
-    }
-
     @Override
     public List<TvaDTO> statistiqueTvaPeriodique(BalanceParamsDTO balanceParams) {
         List<TvaDTO> tvas = new ArrayList<>();
         List<TvaDTO> datas = findTvaDatas(balanceParams);
         boolean checkUg = checkUg();
-        long flagedAmount = flagedAmount(balanceParams);
 
         for (TvaDTO data : datas) {
             TvaDTO o = new TvaDTO();
@@ -1144,10 +1117,6 @@ public class BalanceServiceImpl implements BalanceService {
                     montantTTC -= data.getMontantUg();
                 }
             }
-            Pair<Long, Long> compute = computeFlagedAmount(montantTTC, flagedAmount);
-            montantTTC = compute.getLeft();
-            flagedAmount = compute.getRight();
-
             long htAmont = (long) Math.ceil(montantTTC / valeurTva);
             long montantTva = montantTTC - htAmont;
             o.setMontantTva(montantTva);
@@ -1172,9 +1141,6 @@ public class BalanceServiceImpl implements BalanceService {
         List<TvaDTO> tvas = new ArrayList<>();
         balanceParams.setByDay(true);
         List<TvaDTO> datas = findTvaDatas(balanceParams);
-        Set<FlagedAmount> amounts = buildFlagedAmount(flagedAmountByDay(balanceParams));
-        LocalDate lastFoundDay = null;
-        long flagedAmount = 0;
         boolean checkUg = checkUg();
         for (TvaDTO data : datas) {
             String mvtDate = data.getLocalOperation().toString();
@@ -1190,21 +1156,6 @@ public class BalanceServiceImpl implements BalanceService {
                     montantTTC -= data.getMontantUg();
                 }
             }
-            if (!amounts.isEmpty()) {
-                if (Objects.isNull(lastFoundDay) || (!data.getLocalOperation().isEqual(lastFoundDay))) {
-                    Optional<FlagedAmount> fl = amounts.stream()
-                            .filter(e -> e.getMvtDate().isEqual(data.getLocalOperation())).findFirst();
-                    if (fl.isPresent()) {
-                        FlagedAmount fa = fl.get();
-                        lastFoundDay = fa.getMvtDate();
-                        flagedAmount = fa.getAmount();
-                    }
-                }
-                Pair<Long, Long> compute = computeFlagedAmount(montantTTC, flagedAmount);
-                montantTTC = compute.getLeft();
-                flagedAmount = compute.getRight();
-            }
-
             long htAmont = (long) Math.ceil(montantTTC / valeurTva);
             long montantTva = montantTTC - htAmont;
             o.setMontantTva(montantTva);
@@ -1219,45 +1170,13 @@ public class BalanceServiceImpl implements BalanceService {
         return tvas;
     }
 
+    /**
+     * Demande du 20/12 (chiffre complet) : les ventes signalees (prelevement du Menu personnel, ancien ou nouveau) ne
+     * sont plus retirees d'aucun chiffre, quel que soit KEY_TAKE_INTO_ACCOUNT : il ne reste qu'un chiffre, le vrai.
+     */
     @Override
     public long montantToRemove(BalanceParamsDTO balanceParams) {
-        return montantARetirer(montantARetirer(balanceParams));
-    }
-
-    /** Le montant a retirer des ventes comptant, a partir des deux sommes lues (0 si la regle ne s'applique pas). */
-    private static long montantARetirer(BigDecimal[] sommes) {
-        if (sommes == null || sommes[0] == null || sommes[1] == null) {
-            return 0;
-        }
-        return sommes[0].longValue() - sommes[1].longValue();
-    }
-
-    /**
-     * Les deux sommes du montant a retirer (montant, part signalee) ; null quand la regle ne s'applique pas ou que la
-     * lecture echoue, ce qui vaut 0 comme auparavant.
-     */
-    private BigDecimal[] montantARetirer(BalanceParamsDTO balanceParams) {
-        if (isNormalUse() || balanceParams.isShowAllAmount()) {
-            return null;
-        }
-
-        try {
-            // Cette requete ne portait pas de {excludeStatement} et ne passait donc pas par
-            // replacePlaceHolder : elle serait restee sur l'ancien perimetre, et le montant a retirer aurait
-            // compte les ventes de depot alors que le reste de la balance ne les compte plus.
-            Query query = em.createNativeQuery(appliquerPerimetreDeVente(AMOUNT_TO_REMOVE, balanceParams), Tuple.class)
-                    .setParameter(4, balanceParams.getEmplacementId()).setParameter(3, DateConverter.DEPOT_EXTENSION)
-                    .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()));
-            Tuple tuple = (Tuple) query.getSingleResult();
-            return new BigDecimal[] { tuple.get("montant", BigDecimal.class),
-                    tuple.get("montantAcc", BigDecimal.class) };
-
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            signalerEchec();
-            return null;
-        }
+        return 0;
     }
 
     private boolean findParam(String key) {
@@ -1282,11 +1201,6 @@ public class BalanceServiceImpl implements BalanceService {
     private boolean checkUg() {
 
         return this.findParam(Constant.KEY_CHECK_UG);
-
-    }
-
-    private boolean isNormalUse() {
-        return !this.findParam(Constant.KEY_TAKE_INTO_ACCOUNT);
 
     }
 
@@ -1556,7 +1470,9 @@ public class BalanceServiceImpl implements BalanceService {
 
                 for (VenteReglementReportDTO reglementReport : reglementReports) {
                     // montantRegle += reglementReport.getMontant();
-                    flagedAmountModeReglement += (reglementReport.getFlagedAmount() + reglementReport.getAmountNonCa());
+                    // Demande du 20/12 : le prelevement du Menu personnel ne reduit plus le chiffre (seul le hors CA
+                    // sort).
+                    flagedAmountModeReglement += reglementReport.getAmountNonCa();
                     montantAttentu += reglementReport.getMontantAttentu();
 
                 }
@@ -1570,21 +1486,6 @@ public class BalanceServiceImpl implements BalanceService {
             return list;
         }
         return list;
-    }
-
-    private long flagedAmount(BalanceParamsDTO balanceParams) {
-
-        try {
-            Query query = em.createNativeQuery(FLAGED_AMOUNT, Tuple.class)
-                    .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()));
-            Tuple tuple = (Tuple) query.getSingleResult();
-            return tuple.get("montantAcc", BigDecimal.class).longValue();
-
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
-        }
     }
 
     @Override
@@ -1621,67 +1522,6 @@ public class BalanceServiceImpl implements BalanceService {
         return new JSONObject(annuelWrapper);
     }
 
-    private final class FlagedAmount {
-
-        private final LocalDate mvtDate;
-        private final int amount;
-
-        @Override
-        public int hashCode() {
-            int hash = 3;
-            hash = 37 * hash + Objects.hashCode(this.mvtDate);
-            return hash;
-        }
-
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) {
-                return true;
-            }
-            if (obj == null) {
-                return false;
-            }
-            if (getClass() != obj.getClass()) {
-                return false;
-            }
-            final FlagedAmount other = (FlagedAmount) obj;
-            return Objects.equals(this.mvtDate, other.mvtDate);
-        }
-
-        public FlagedAmount(LocalDate mvtDate, int amount) {
-            this.mvtDate = mvtDate;
-            this.amount = amount;
-        }
-
-        public LocalDate getMvtDate() {
-            return mvtDate;
-        }
-
-        public int getAmount() {
-            return amount;
-        }
-
-    }
-
-    private List<Tuple> flagedAmountByDay(BalanceParamsDTO balanceParams) {
-
-        try {
-            Query query = em.createNativeQuery(FLAGED_AMOUNT_GROUP_BY_DAY, Tuple.class)
-                    .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()));
-            return query.getResultList();
-
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return Collections.emptyList();
-        }
-    }
-
-    private Set<FlagedAmount> buildFlagedAmount(List<Tuple> ts) {
-        return ts.stream().map(t -> new FlagedAmount(LocalDate.parse(t.get("mvtDate", String.class)),
-                t.get("montantAcc", BigDecimal.class).intValue())).collect(Collectors.toSet());
-    }
-
     @Override
     public List<BalanceDTO> recapBalance(BalanceParamsDTO balanceParams) {
 
@@ -1704,7 +1544,6 @@ public class BalanceServiceImpl implements BalanceService {
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setTypeTransaction(TypeTransaction.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
-            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - this.montantToRemove(balanceParams)));
             balances.add(balanceVno);
         }
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_CREDIT)) {
@@ -1910,7 +1749,6 @@ public class BalanceServiceImpl implements BalanceService {
             montantTTCReel += balanceVenteItem.getMontantTTCDetatil().longValue();
             long montantUg = checkUg ? balanceVenteItem.getMontantUg().longValue() : 0;
             montantTTC -= montantUg;
-            montantTTC -= getFlagedAmount(showAllAmount, balanceVenteItem.getFlagedAmount());
             montantTva += balanceVenteItem.getMontantTva().longValue();
             montantAchat += balanceVenteItem.getMontantAchat().longValue()
                     - (balanceVenteItem.getMontantAchatDetatilToRemove());
@@ -1928,8 +1766,7 @@ public class BalanceServiceImpl implements BalanceService {
             long ugNetAmount = checkUg ? reglementReport.getUgNetAmount() : 0;
             // long amount = ((reglementReport.getMontant() - reglementReport.getFlagedAmount()) - ugNetAmount)
             // - reglementReport.getAmountNonCa();
-            long amount = ((reglementReport.getMontantAttentu() - reglementReport.getFlagedAmount()) - ugNetAmount)
-                    - reglementReport.getAmountNonCa();
+            long amount = (reglementReport.getMontantAttentu() - ugNetAmount) - reglementReport.getAmountNonCa();
             totalModeReglement += amount;
             // Mode absent : le montant compte dans le total encaisse, mais dans aucune colonne de mode -
             // un switch sur une chaine nulle levait une NullPointerException.

@@ -74,22 +74,6 @@ public class TvaDataServiceImpl implements TvaDataService {
         return tvas;
     }
 
-    private long montantFlag(Params params) {
-
-        try {
-            TypedQuery<Long> query = getEntityManager().createQuery(
-                    "SELECT COALESCE(SUM(o.montantAcc),0) FROM MvtTransaction o WHERE o.mvtDate BETWEEN ?1 AND ?2 AND o.flag IS NOT NULL",
-                    Long.class);
-            query.setParameter(1, LocalDate.parse(params.getDtStart()));
-            query.setParameter(2, LocalDate.parse(params.getDtEnd()));
-            return query.getSingleResult();
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
-        }
-
-    }
-
     @Override
     public List<TvaDTO> statistiqueTva(Params params) {
         List<TvaDTO> tvas = new ArrayList<>();
@@ -98,9 +82,7 @@ public class TvaDataServiceImpl implements TvaDataService {
             TvaDTO o = new TvaDTO();
             Double valeurTva = 1 + (Double.valueOf(data.getTaux()) / 100);
             long montantTTC = data.getMontantTtc();
-            if (data.getTaux() == 0) {
-                montantTTC -= montantFlag(params);
-            }
+            // Demande du 20/12 (chiffre complet) : le prelevement du Menu personnel n'est plus retire.
             long htAmont = (long) Math.ceil(montantTTC / valeurTva);
             long montantTva = montantTTC - htAmont;
             o.setMontantTva(montantTva);
