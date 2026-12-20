@@ -145,8 +145,8 @@ async function lire(p, ctx) {
       meta.montantDiff + ' / lignes ' + lignesDiff + ' / base ' + differeBase(1) + ' + ' + differeBase(0));
     ok('Réponse : un seul calcul du différé (aucune clé séparée dans la ventilation)', !('differeClients' in v) && !('differeClientCredit' in v), Object.keys(v).join(','));
     ok('Réponse : aucun différé compté dans la caisse (6 800)', (v.totalCaisse || {}).montant === 6800, JSON.stringify(v.totalCaisse));
-    ok('Écran : colonne Différé de la balance — TOTAL 4 910, lignes comptant et crédit = base', n(r.ecran.colonne.TOTAL) === 4910
-      && n(r.ecran.colonne.COMPTANT) === differeBase(0) && Object.keys(r.ecran.colonne).some((k) => n(r.ecran.colonne[k]) === differeBase(1)), JSON.stringify(r.ecran.colonne));
+    ok('Écran : colonne Différé de la balance — TOTAL 4 910, lignes comptant et part client = base, CRÉDIT 0', n(r.ecran.colonne.TOTAL) === 4910
+      && n(r.ecran.colonne.COMPTANT) === differeBase(0) && n(r.ecran.colonne['Part client des ventes à crédit']) === differeBase(1) && n(r.ecran.colonne['CRÉDIT']) === 0, JSON.stringify(r.ecran.colonne));
     ok('Rapprochement : tuile « Différé clients » = TOTAL de la colonne Différé', n(r.ecran.differe) === n(r.ecran.colonne.TOTAL), r.ecran.differe + ' / ' + r.ecran.colonne.TOTAL);
     ok('Écran : tuile « Différé clients » = 4 910, sans « (ventes à crédit) »', n(r.ecran.differe) === 4910 && (r.ecran.libelle || '').trim() === 'Différé clients', JSON.stringify(r.ecran));
     ok('Écran : part client 5 000 et total caisse 6 800', n(r.ecran.partClient) === 5000 && n(r.ecran.totalCaisse) === 6800, JSON.stringify(r.ecran));
