@@ -1,6 +1,6 @@
 /* BALANCE DEPOT, CHOIX « TOUT » (TOUS LES DEPOTS) : RESUME GLOBAL = CUMUL DES DEPOTS (retour du 20/12).
  * Défaut signalé par Codex le 20/12 : getBalanceForAllDepots ne cumulait qu'une partie du résumé ; le « Montant Différé »
- * (et onze autres cases : différé réglé, HT, TVA, remise, panier moyen, ratios, règlements TP, virement, fonds de caisse,
+ * (et douze autres cases : différé réglé, HT, TVA, remise, panier moyen, ratios, règlements TP, virement, fonds de caisse,
  * entrées, sorties) restait à 0 sur « TOUT ».
  *
  * Jeu varié, ventes jouées DANS deux dépôts d'essai par l'API de l'écran de vente (même chemin que
@@ -15,7 +15,7 @@
  */
 const { C, aujourdhui, client, mouvement } = require('../caisse/defauts-caisse-2012-commun');
 const { ok, q, exec } = C;
-const { ouvrirMenu, choisir } = require('../outils/vues');
+const { ouvrirMenu, choisir, cliquer } = require('../outils/vues');
 
 const JOUR = aujourdhui();
 const DEPOTS = [C.MARQUE + '-TD1-2012', C.MARQUE + '-TD2-2012'];
@@ -28,16 +28,17 @@ const CALCULEES = ['panierMoyen', 'ratioVA', 'rationAV'];
 function poserDepots(p) {
   const compte = q('SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client LIMIT 1');
   DEPOTS.forEach((d, i) => {
+    /* restaurations enregistrees AVANT les insertions (remarque Codex) : une insertion qui echoue ne laisse rien
+       d'inconnu ; elles sont jouees en ordre inverse, apres le retrait des ventes : le depot part en dernier */
+    C.etat.restaurations.push("DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '" + d + "'",
+      "DELETE FROM reference WHERE emplacement_id = '" + d + "'",
+      "DELETE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '" + d + "'",
+      "DELETE FROM hmvtproduit WHERE lg_EMPLACEMENT_ID = '" + d + "'");
     exec("INSERT INTO t_emplacement (lg_EMPLACEMENT_ID, lg_COMPTE_CLIENT_ID, str_NAME, str_DESCRIPTION, str_LOCALITE, str_FIRST_NAME, str_LAST_NAME,"
       + " str_PHONE, dt_CREATED, dt_UPDATED, str_STATUT, lg_TYPEDEPOT_ID, bool_SAME_LOCATION) VALUES ('" + d + "', '" + compte + "', '" + NOMS[i] + "',"
       + " 'E2E', 'ABOBO', 'KOFFI', 'Jean', '0708000000', NOW(), NOW(), 'enable', '2', 0)");
     exec("INSERT INTO t_famille_stock (lg_FAMILLE_STOCK_ID, lg_FAMILLE_ID, int_NUMBER, int_NUMBER_AVAILABLE, dt_CREATED, dt_UPDATED, lg_EMPLACEMENT_ID,"
       + " str_STATUT, int_UG, VERSION) VALUES ('" + d + "-S', '" + p.id + "', 200, 200, NOW(), NOW(), '" + d + "', 'enable', 0, 0)");
-    /* restaurations jouées en ordre inverse, après le retrait des ventes : le dépôt part en dernier */
-    C.etat.restaurations.push("DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '" + d + "'",
-      "DELETE FROM reference WHERE emplacement_id = '" + d + "'",
-      "DELETE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '" + d + "'",
-      "DELETE FROM hmvtproduit WHERE lg_EMPLACEMENT_ID = '" + d + "'");
   });
 }
 
@@ -63,9 +64,18 @@ async function lireGrille(p) {
 
 /* choix dans la liste, puis attente du chargement déclenché par la sélection */
 async function choisirDepot(p, libelle) {
+  const charge = (n, delai) => p.waitForFunction((k) => (window.__chargesBalanceDepot || 0) > k && !Ext.getCmp('gridBalance').getStore().isLoading(),
+    n, { timeout: delai }).then(() => true).catch(() => false);
   const avant = await p.evaluate(() => (window.__chargesBalanceDepot || 0));
-  await choisir(p, 'balancesalecashdepot #depot', libelle);
-  await p.waitForFunction((n) => (window.__chargesBalanceDepot || 0) > n && !Ext.getCmp('gridBalance').getStore().isLoading(), avant, { timeout: 60000 });
+  const texte = await choisir(p, 'balancesalecashdepot #depot', libelle);
+  const affiche = await p.evaluate(() => Ext.getCmp('depot').getRawValue());
+  if (texte.trim() !== libelle || affiche.trim() !== libelle) { throw new Error('Choix « ' + libelle + ' » non retenu : ' + texte + ' / ' + affiche); }
+  /* la sélection lance la recherche ; si elle tombe pendant le premier chargement de l'écran, « Rechercher » la relance */
+  if (!(await charge(avant, 15000))) {
+    const n = await p.evaluate(() => (window.__chargesBalanceDepot || 0));
+    await cliquer(p, 'balancesalecashdepot #searchBtn');
+    if (!(await charge(n, 60000))) { throw new Error('Balance du choix « ' + libelle + ' » jamais chargée'); }
+  }
   await p.waitForTimeout(400);
 }
 
@@ -78,8 +88,8 @@ function accorderMenu() {
   roles.forEach((r, i) => {
     if (priv && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_ID = '" + r + "' AND lg_PRIVILEGE_ID = '" + priv + "'") === '0') {
       const id = C.MARQUE + '-TDPRIV-' + i;
-      exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('" + id + "', '" + r + "', '" + priv + "', NOW(), NOW())");
       C.etat.restaurations.push("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + id + "'");
+      exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('" + id + "', '" + r + "', '" + priv + "', NOW(), NOW())");
     }
   });
 }
@@ -146,12 +156,12 @@ function accorderMenu() {
     const ecarts = CASES.filter((c) => tout.resume[c] !== d1.resume[c] + d2.resume[c])
       .map((c) => c + ' ' + tout.resume[c] / 100 + ' au lieu de ' + (d1.resume[c] + d2.resume[c]) / 100);
     ok('Rapprochement : chaque case du résumé de TOUT = dépôt 1 + dépôt 2 (' + CASES.length + ' cases)', ecarts.length === 0, ecarts.join(' ; '));
-    ok('Contrôle : chiffre d\'affaires net de TOUT = ventes de l\'essai (' + (net[0] + net[1]) + ')', tout.resume.montantNet === (net[0] + net[1]) * 100 || tout.resume.montantTTC === (net[0] + net[1]) * 100,
+    ok('Contrôle : chiffre d\'affaires net de TOUT = ventes de l\'essai (' + (net[0] + net[1]) + ')', tout.resume.montantNet === (net[0] + net[1]) * 100,
       'net ' + tout.resume.montantNet / 100 + ', TTC ' + tout.resume.montantTTC / 100);
 
     /* cases calculées, sur les cumuls */
     const ttc = tout.resume.montantTTC / 100, nb = tout.resume.nbreVente / 100, achat = tout.resume.montantAchat / 100;
-    const r2 = (x) => Math.round(x * 100);
+    const r2 = (x) => Math.round(parseFloat((x * 100).toPrecision(12)));  /* 201/200 : 101 comme Java, pas 100 (remarque Codex) */
     const attendus = { panierMoyen: nb > 0 ? Math.floor(ttc / nb) * 100 : 0, ratioVA: achat > 0 ? r2(ttc / achat) : 0, rationAV: ttc > 0 ? r2(achat / ttc) : 0 };
     const faux = CALCULEES.filter((c) => tout.resume[c] !== attendus[c]).map((c) => c + ' ' + tout.resume[c] / 100 + ' au lieu de ' + attendus[c] / 100);
     ok('Cohérence : panier moyen = TTC / ventes, ratios achat/vente recalculés sur les cumuls de TOUT', faux.length === 0, faux.join(' ; '));
@@ -160,7 +170,7 @@ function accorderMenu() {
     /* écran = route de l'écran (base de la vue) */
     const brut = await api('GET', '../api/v1/balance/balancesalecashdepot?dtStart=' + JOUR + '&dtEnd=' + JOUR + '&emplacementId=ALL');
     const m = brut.metaData || {};
-    const ecartsRoute = CASES.filter((c) => Math.round(Number(m[c] || 0) * 100) !== tout.resume[c]).map((c) => c + ' route ' + m[c] + ' écran ' + tout.resume[c] / 100);
+    const ecartsRoute = CASES.concat(CALCULEES).filter((c) => Math.round(Number(m[c] || 0) * 100) !== tout.resume[c]).map((c) => c + ' route ' + m[c] + ' écran ' + tout.resume[c] / 100);
     ok('Rapprochement : écran TOUT = route balancesalecashdepot (ALL), case par case', ecartsRoute.length === 0, ecartsRoute.join(' ; '));
 
     /* grille : lignes de TOUT = somme des lignes des dépôts */
@@ -171,7 +181,7 @@ function accorderMenu() {
     }
     const ecartsGrille = tout.grille.filter((l) => !somme[l.id] || Object.keys(somme[l.id]).some((k) => Number(l[k] || 0) !== somme[l.id][k]))
       .map((l) => JSON.stringify(l));
-    ok('Rapprochement : grille de TOUT = somme des grilles des dépôts, ligne par ligne', ecartsGrille.length === 0 && tout.grille.length === Object.keys(somme).length,
+    ok('Rapprochement : grille de TOUT = somme des grilles des dépôts, ligne par ligne', ecartsGrille.length === 0 && tout.grille.length > 0 && tout.grille.length === Object.keys(somme).length,
       ecartsGrille.join(' ; ') + ' | ' + tout.grille.length + ' lignes / ' + Object.keys(somme).length);
     ok('Écran sans erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {

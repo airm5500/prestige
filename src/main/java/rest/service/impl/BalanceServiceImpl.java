@@ -2068,7 +2068,7 @@ public class BalanceServiceImpl implements BalanceService {
 
     /*
      * Retour du 20/12 (Balance Depot, « Tous les depots ») : chaque case du resume est le cumul des depots. Avant,
-     * douze cases du « Resume global detaille » restaient a 0 (differe, differe regle, HT, TVA, remise, panier moyen,
+     * treize cases visibles du « Resume global detaille » restaient a 0 (differe, differe regle, HT, TVA, remise, panier moyen,
      * ratios, reglements TP, virement, fonds de caisse, entrees, sorties).
      */
     private void aggregateSummary(SummaryDTO total, SummaryDTO current) {
