@@ -335,7 +335,13 @@ public class SalesServiceImpl implements SalesService {
         if (MODE_ESP.equals(typeReglement) || REGL_DIFF.equals(typeReglement)) {
             if (montantVerse > 0 && montantClient > 0) {
                 if (montantClient <= montantVerse) {
+                    /*
+                     * Defaut du 20/12 (point 3, soupconne par Codex, confirme par
+                     * caisse/test-credit-differe-solde-2012.js) : part client entierement versee en mode differe, le
+                     * reste gardait toute la part (600 verses sur 600, 600 de differe sans dette client).
+                     */
                     regle = montantClient;
+                    reste = 0;
                 } else {
                     regle = montantVerse;
                     reste = montantClient - montantVerse;
@@ -5854,6 +5860,16 @@ public class SalesServiceImpl implements SalesService {
         if (p.getMontantRecu() < 0 || p.getMontantPaye() < 0) {
             return "Montant reçu ou montant payé négatif : vérifiez les montants saisis, puis validez à nouveau";
         }
+        /*
+         * Defaut du 20/12 (point 4, soupconne par Codex, confirme par caisse/test-montants-incoherents-cloture-2012.js)
+         * : le reste du mouvement est calcule sur le montant recu, la recette sur le montant paye. Un recu inferieur au
+         * paye (appel construit : l'ecran envoie toujours paye = recu - monnaie) inventait un differe sans dette client
+         * (6 550 payes, 3 930 recus : 2 620 de differe fictif).
+         */
+        if (p.getMontantRecu() < p.getMontantPaye()) {
+            return "Montant reçu inférieur au montant payé : vérifiez le montant en espèces et le montant du mode "
+                    + "mobile, puis validez à nouveau";
+        }
         return null;
     }
 
@@ -7095,6 +7111,13 @@ public class SalesServiceImpl implements SalesService {
         newVente.setStrINFOSCLT(tp.getStrINFOSCLT());
         newVente.setIntSENDTOSUGGESTION(0);
         newVente.setPkBrand(tp.getPkBrand());
+        /*
+         * Defaut du 20/12 (point 1, soupconne par Codex, confirme par caisse/test-modif-vente-depot-2012.js) : la
+         * contre-ecriture d'une vente jouee dans un depot portait l'officine (emplacement de vente NULL). Modifier une
+         * vente du depot de 2 565 en 1 710 retirait 2 565 a l'officine et en ajoutait 4 275 au depot. Comme
+         * l'annulation simple, la contre-ecriture garde le depot de la vente.
+         */
+        newVente.setEmplacementVente(tp.getEmplacementVente());
         newVente.setClient(tp.getClient());
         newVente.setAyantDroit(tp.getAyantDroit());
         newVente.setLgREGLEMENTID(tp.getLgREGLEMENTID());

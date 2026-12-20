@@ -3778,14 +3778,21 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     }
 
     /**
-     * Differe porte au ticket Z par un mouvement de vente regle en especes : son reste du.
+     * Differe porte au ticket Z par un mouvement de vente regle en especes : son reste du, SIGNE.
+     *
+     * <p>
+     * Defaut du 20/12 (point 2, soupconne par Codex, confirme par caisse/test-ticketz-annulation-lendemain-2012.js) :
+     * seul un reste positif comptait. L'annulation un autre jour d'une vente differee cree, a sa date, une
+     * contre-ecriture au reste negatif que la balance compte : le Z ne la voyait pas (J+1 : 0 au Z, -16 050 a la
+     * balance ; J..J+1 : 16 050 de differe au Z pour des ventes annulees). Les contre-ecritures du jour meme, des
+     * modifications et des annulations datees sont decochees (checked = false) et n'entrent pas dans le Z.
      */
     static long differeEspeces(TypeTransaction typeTransaction, String typeMvtCaisseId, Integer montantRestant) {
         long differe = 0;
         if (typeTransaction == TypeTransaction.VENTE_COMPTANT && DateConverter.MVT_REGLE_DIFF.equals(typeMvtCaisseId)) {
             differe += montantRestant == null ? 0 : montantRestant;
         }
-        if (Objects.nonNull(montantRestant) && montantRestant > 0) {
+        if (Objects.nonNull(montantRestant) && montantRestant != 0) {
             differe += montantRestant;
         }
         return differe;
