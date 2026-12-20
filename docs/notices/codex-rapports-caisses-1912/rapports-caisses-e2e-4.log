@@ -1,0 +1,52 @@
+PASS  A. 1er clic : le bouton demande confirmation (aucune fenetre)
+PASS  A. adresse fausse : refus dit dans l'ecran  [Ligne 1 : adresse incorrecte (nom de machine ou IP).]
+PASS  A. adresse fausse : rien d'enregistre  [|]
+PASS  A. liste enregistree : 5 caisses  [{"clePrete":true,"caisses":[{"port":13090,"libelle":"Caisse essai","adresse":"127.0.0.1","source":"c:127.0.0.1:13090"},{"port":65488,"libelle":"Caisse ancienne","adresse":"127.0.0.1","source":"c:127.0.0.1:65488"},{"port":65489,"libelle":"Caisse muette","adresse":"127.0.0.1","source":"c:127.0.0.1:654]
+PASS  A. base = ecran : adresse, port et nom de chaque caisse, dans l'ordre  [[{"adresse":"127.0.0.1","port":13090,"libelle":"Caisse essai"},{"adresse":"127.0.0.1","port":65488,"libelle":"Caisse ancienne"},{"adresse":"127.0.0.1","port":65489,"libelle":"Caisse muette"},{"adresse":"127.0.0.1","port":1,"libelle":"Caisse eteinte"},{"adresse":"localhost","port":15090,"libelle":"Serveur en double"}]]
+PASS  A. cle partagee tiree au hasard (43 caracteres)  [43]
+PASS  A. la cle n'est pas renvoyee a l'ecran
+PASS  D. sans signature : 403
+PASS  D. signature fausse : 403
+PASS  D. heure de plus de 5 min : 403
+PASS  D. signature d'une autre route : 403
+PASS  D. bonne signature : 200  [200]
+PASS  C. l'ecran repond malgre la caisse muette (moins de 12 s)  [6813 ms]
+PASS  C. etats : joignable, trop ancienne, injoignable (delai, port ferme), deja comptee  [{"Caisse essai":"OK","Caisse ancienne":"ANCIENNE","Caisse muette":"INJOIGNABLE","Caisse eteinte":"INJOIGNABLE","Serveur en double":"DOUBLON"}]
+FAIL  C. etats affiches au-dessus de la grille, un par caisse
+FAIL  B. grille (donnees) = fichier de la caisse : ZZE2E-CAISSE-1912  [0 ]
+FAIL  B. grille (donnees) = fichier de la caisse : ZZE2E-CAISSE-1912-B  [0 ]
+PASS  B. grille : aucune ligne de la caisse en double, aucune du serveur en double
+FAIL  B. grille (texte) : jour, source, poste, gels, pire gel, requetes
+PASS  B. totaux du jour = serveur + caisse, colonne par colonne  [{"redemarrages":3,"minutesCoupure":6,"gels":7,"requetesLentes":4,"mariadbLentes":3,"pausesNotables":4,"operationsLentes":5} / {"redemarrages":1,"minutesCoupure":0,"gels":0,"requetesLentes":0,"mariadbLentes":0,"pausesNotables":0,"operationsLentes":0}]
+PASS  B. detail (reponse) = fichier de la caisse, entierement  [{"success":true,"libelle":"Caisse essai","rapport":{"garde":true,"coupures":[{"finMinute":"2026-12-17T10:43:00","minutes":6,"raison":"base injoignable","debutMinute":"2026-12-17T10:38:00"}],"redemarra]
+PASS  B. detail : resume nomme la caisse, le jour et les totaux du fichier  [Caisse essai, 17/12/2026 : 7 gel(s), 4 requête(s) de plus d'une seconde (pire 3 100 ms), 3 requête(s) lente(s) MariaDB, 4 pause(s) notable(s), 6 minute(s) de coupure, 2 redémarrage(s).Machine : proces]
+PASS  B. detail : requetes lentes = fichier, ligne a ligne
+PASS  B. detail : gels, pauses, coupures et demarrages = fichier  [,"statut":200,"sondeId":"zz1912-d","coupure":false}],"gels":1,"pauses":1,"ev":3}]
+PASS  B. page : nom de la periode  [rapports-caisses-RM-2026-12-17-au-2026-12-19.html]
+PASS  B. page : une partie pour la caisse, apres celle du serveur
+PASS  B. page : chaque requete lente du fichier, avec route, duree, poste  [4]
+PASS  B. page : totaux du fichier
+PASS  B. page : caisses non lues nommees, serveur en double non repete  [Caisses non lues : Caisse ancienne (Prestige de cette caisse trop ancien : mettre la caisse à jour pour lire son rapport ici.) ; Caisse muette (Pas de réponse en 8 s.) ; Caisse eteinte (Caisse éteinte, Payara arrêté ou adresse fausse.) ; Serveur en double (déjà comptée)]
+PASS  D. cle absente de toute reponse vue par le navigateur  [49]
+PASS  D. cle absente du journal des deux Payara
+PASS  E. 1280x600 : Afficher et Télécharger visibles et cliquables  [{"afficher":381.5,"telB":203,"telR":489.046875,"cliquables":true,"derniere":true,"coupes":[],"detail":200,"largeur":1280}]
+PASS  E. 1280x600 : en-tetes lisibles (colonne Source comprise)
+PASS  E. 1280x600 : molette jusqu'a la derniere ligne
+PASS  E. 1280x600 : detail d'au moins 150 px  [200]
+PASS  E. 1366x768 : Afficher et Télécharger visibles et cliquables  [{"afficher":381.5,"telB":203,"telR":489.046875,"cliquables":true,"derniere":true,"coupes":[],"detail":200,"largeur":1366}]
+PASS  E. 1366x768 : en-tetes lisibles (colonne Source comprise)
+PASS  E. 1366x768 : molette jusqu'a la derniere ligne
+PASS  E. 1366x768 : detail d'au moins 150 px  [200]
+PASS  E. 1920x1080 : Afficher et Télécharger visibles et cliquables  [{"afficher":381.5,"telB":203,"telR":489.046875,"cliquables":true,"derniere":true,"coupes":[],"detail":470,"largeur":1920}]
+PASS  E. 1920x1080 : en-tetes lisibles (colonne Source comprise)
+PASS  E. 1920x1080 : molette jusqu'a la derniere ligne
+PASS  E. 1920x1080 : detail d'au moins 150 px  [470]
+PASS  E. aucune fenetre ni boite de message
+PASS  E. aucune erreur JavaScript
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-rapports-caisses-1912\2026-12-19_09h04m25s
+PASS  F. nettoyage sans erreur
+PASS  F. bilan : parametres du serveur et de la caisse remis
+PASS  F. bilan : fichier de la caisse remis
+PASS  F. bilan : rien d'autre en base (evenements, droits, parametres), serveur et caisse  [58|1918|268 / 58|1918|268 ; 470|2236|274 / 470|2236|274]
+
+45/49 verifications

@@ -115,6 +115,26 @@ serveur ».
 
 Une caisse qui a son propre Payara produit son propre rapport. Pour le voir, ouvrir l'écran depuis cette caisse.
 
+## 3 bis. Rapports des caisses, au serveur (19/12)
+
+Ouvrir **Centre de support > Rapports des caisses** (même droit que « Stabilité du serveur »).
+
+1. **Onglet « Caisses à interroger ».** Une ligne par caisse qui a son propre Payara : son adresse (nom de la machine
+   ou IP), le port de Prestige (8080 en général) et un nom affiché. « Ajouter une caisse », saisir dans la grille,
+   puis « Enregistrer la liste » : un second clic dans le bouton confirme. 30 caisses au plus.
+2. **Rien à saisir sur la caisse.** Le serveur et les caisses partagent une clé, tirée au hasard au premier
+   enregistrement et gardée dans la base commune (`SUPPORT_RAPPORT_JETON`). Elle ne s'affiche jamais. Chaque appel du
+   serveur est signé avec elle et vaut 5 minutes : l'heure des caisses doit être juste.
+3. **Onglet « Rapports du jour ».** Même grille que le rapport du jour, avec une colonne « Source » (serveur ou
+   caisse). Au-dessus, l'état de chaque caisse : joignable, injoignable (pas de réponse en 8 s, caisse éteinte), version
+   trop ancienne (mettre la caisse à jour), clé refusée, ou déjà comptée (la même caisse inscrite deux fois, ou le
+   serveur lui-même). Les caisses sont interrogées en même temps : l'écran attend 8 secondes au plus.
+4. Le **détail** d'une ligne et **Télécharger** marchent pour chaque source. La page téléchargée a une partie par
+   source et nomme les caisses non lues.
+5. **Limites.** Un appel signé peut être rejoué pendant ses 5 minutes de validité (lecture seule, rien de nominatif
+   dans la réponse). Postes « auto- » : une caisse dont l'adresse change dans la journée (DHCP) n'est pas regroupée et
+   garde plusieurs lignes ; seule une adresse IPv4 regroupe. Le remède durable est de nommer la caisse par « Ce poste ».
+
 ## 4. Preuves (tests)
 
 | Contrôle | Test | Rouge sur l'ancien code (ou défaut remis) | Vert |
@@ -125,6 +145,8 @@ Une caisse qui a son propre Payara produit son propre rapport. Pour le voir, ouv
 | Règles du script MariaDB (comptes par nom, `localhost` seul, `my.ini` sans doublon) | `10-mesures-mariadb.ps1 -Essai` | variable d'essai qui écrasait le paramètre `$Ini` : 2 échecs | 17 contrôles |
 | Règles du script MariaDB après contre-vérification (IPv6, casse des comptes, liste vide, commentaire en fin de ligne, secret jamais affiché) | `10-mesures-mariadb.ps1 -Essai` | ancien script : 5 échecs | 24 contrôles |
 | Points de la contre-vérification (journal écrit hors de la requête, route du modèle, nature SQL sans valeur, fin du gel, coupure ≠ erreur, redémarrages, fenêtres, MariaDB, `gc.log`, rapport gardé, seuil décimal, liste fermée) | `SondesContreVerificationTest`, `SlowRequestFilterJournalTest` | les 14 tests échouent (par exemple « SELECT dupont », requête retenue 3035 ms) | 83 tests de la série |
+| Rapports des caisses : fusion (doublons, totaux = somme des sources, caisse absente), liste des caisses, signature entre postes | `RapportCaissesCoherenceTest` | dédoublonnage des sources retiré : 4 lignes au lieu de 1 (`codex-rapports-caisses-1912/preuves-rouge.txt`) | 5000 fusions, 2000 signatures (graine fixe) |
+| Rapports des caisses : fichier JSON de la caisse = grille = détail = page HTML ; états des caisses ; route protégée ; ergonomie à trois tailles ; bilan | `src/test/e2e/sondes/test-rapports-caisses-1912.js` (domain8 serveur, domain6 caisse sur sa propre base) | passages 1 à 4 : erreur JavaScript, écriture hors transaction, colonne trop courte (`rapports-caisses-e2e-1` à `-4.log`) | 49 vérifications sur 49 (`rapports-caisses-e2e-5.log`) |
 | Une requête lente provoquée (table verrouillée 1,8 s au clic sur « Arrêts ») se retrouve identique dans le journal, le rapport, la grille et la page téléchargée ; ergonomie à 1280 × 600 ; bilan avant / après | `src/test/e2e/sondes/test-rapport-jour-1612.js` (domain8, base d'essai) | `Ext.Date.diff` inexistant : erreur JavaScript et téléchargement impossible ; en-têtes coupés (`codex-sondes-cd-1612/e2e-5.txt`, `e2e-6.txt`) | 37 vérifications sur 37 (`e2e-7.txt`) |
 
 Contre-vérification par Codex (lecture seule) : consignes, retour et compte rendu point par point dans

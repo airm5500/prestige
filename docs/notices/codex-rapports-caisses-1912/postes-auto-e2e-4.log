@@ -1,0 +1,42 @@
+PASS  A. etat initial lu (reponse complete)  [{"du":"2026-12-19","au":"2026-12-19","machine":"RM","success":true,"domaine":"domain8","jours":[{"garde":false,"jour":"2026-12-19","postesSansReleve":[],"totaux":{"redemarrages":11,"minutesCoupure":0,]
+PASS  A. une seule ligne « Caisse 192.0.2.50 (auto) »  [auto-zz19c003, auto-zz19d004, auto-zz19e005, auto-zz19f006, auto-zz19g007, Caisse 192.0.2.50 (auto), RM, ZZE2E-SAISI-1912]
+PASS  A. ligne regroupee : adresse et identifiants  [{"requetesLentesPireMs":0,"redemarrages":0,"touchesBloquees":0,"minutesCoupure":0,"payara":false,"origines":{"reseau":0,"inconnue":0,"navigateur":5,"base":0,"serveur":0},"originesOperations":{"reseau":0,"navigateur":0,"base":0,"serveur":0},"pireGelMs":900,"mariadbLentes":0,"operationsLentes":0,"gelsDemarrage":0,"jour":"2026-12-19","gels":5,"requetesLentesMs":0,"requetesLentes":0,"mariadbPireS":0,"regroupes":["auto-zz19a001","auto-zz19b002"],"causes":{"mise en page":0,"hors ExtJS":0,"inconnue":0,"controleur":0,"retour Ajax":0,"grille":5},"adresse":"192.0.2.50","releves":2,"poste":"Caisse 192.0.]
+PASS  A. ligne regroupee : gels = 2 + 3, releve vu deux fois compte une fois (2 releves)  [5/2/900]
+PASS  A. identifiants regroupes absents comme lignes seules
+PASS  A. poste saisi a la meme adresse : jamais regroupe
+PASS  A. identifiant seul a son adresse : reste seul
+PASS  A. IPv6 de lien local : jamais regroupe
+PASS  A. adresse changee (DHCP) : pas de regroupement
+PASS  A. grille (texte) : nom, identifiants regroupes et gels  [19/12/2026 | Caisse 192.0.2.50 (auto) auto-zz19a001, auto-zz19b002 | 2 | 5 | 900 ms | 0 | 0 ms | 0 | 0 | 0 | 0 | 0]
+PASS  A. lignes d'essai exactes : chacune une fois, rien d'autre  [auto-zz19c003, auto-zz19d004, auto-zz19e005, auto-zz19f006, auto-zz19g007, Caisse 192.0.2.50 (auto), RM, ZZE2E-SAISI-1912]
+PASS  A. lignes etrangeres de l'etat initial toutes presentes, jamais diminuees
+PASS  A. totaux du jour = etat initial + 13 gels d'essai  [13 / 0+13+0]
+PASS  A. detail : gels de la caisse sous le nom regroupe
+PASS  A. detail : identifiant renouvele, jamais « sans releve »  [[{"adresse":"192.0.2.50","poste":"auto-zz19h008","nouveaux":["auto-zz19a001","auto-zz19b002"]}]]
+PASS  A. detail : ancien identifiant d'une autre adresse reste « sans releve »
+PASS  A. resume affiche : identifiant renouvele et rappel « Ce poste »  [19/12/2026 : 13 gel(s), 25 requête(s) de plus d'une seconde (pire 8 129 ms), 0 requête(s) lente(s) MariaDB, 0 pause(s) notable(s), 0 minute(s) de coupure, 11 redémarrage(s).Machine : processeur au plus 100 %, mémoire libre au moins 278 Mo, disque libre au moins 8 631 Mo.MariaDB : journal des requêtes lentes de MariaDB désactivé (réglage « Journal des requêtes lentes »)Ramasse-miettes : aucun journ]
+PASS  A. ecran : rappel de nommer la caisse dans « Ce poste », limite DHCP dite
+PASS  A. grille des gels = detail (5 gels de la caisse)  [5]
+PASS  A. page : caisse regroupee et ses identifiants
+PASS  A. page : identifiant renouvele
+PASS  A. page : ligne de la caisse avec 5 gels  [<tr><td>Caisse 192.0.2.50 (auto)</td><td>5</td><td>900</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>]
+PASS  B. 1280x600 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":200,"aide":66}]
+PASS  B. 1280x600 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1280x600 : detail d'au moins 150 px  [200]
+PASS  B. 1366x768 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":200,"aide":66}]
+PASS  B. 1366x768 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1366x768 : detail d'au moins 150 px  [200]
+PASS  B. 1920x1080 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":518,"aide":48}]
+PASS  B. 1920x1080 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1920x1080 : detail d'au moins 150 px  [518]
+PASS  B. aucune fenetre ni boite de message
+PASS  B. aucune erreur JavaScript
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-postes-auto-1912\2026-12-19_16h19m10s
+PASS  C. nettoyage sans erreur
+PASS  C. bilan : journaux relus
+PASS  C. bilan : aucun journal laisse vide par le nettoyage
+PASS  C. bilan : journaux sans aucune ligne d'essai
+PASS  C. bilan : debut des journaux intact
+PASS  C. bilan : rien en base (droits, parametres)
+
+39/39 verifications

@@ -1,0 +1,4 @@
+Preuves "rouge puis vert" du test de coherence RapportCaissesCoherenceTest (19/12)
+- Dedoublonnage des sources retire (machine+domaine deja comptes) : essai 0 : lignes expected <1> but was <4>.
+- Dedoublonnage des lignes (jour, poste) d'une source retire : essai 3 : lignes expected <5> but was <6>.
+- Code actuel : 3 tests, 0 echec (5000 fusions, 2000 signatures, graine fixe).
