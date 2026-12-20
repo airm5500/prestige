@@ -530,6 +530,14 @@ body.x-body,
     border-color: #0F6B56 !important;
 }
 
+/* Retour du 20/12 : les logos des modes (images/modes, 128 x 128 px) sont reduits a la case de l'icone ; sans cela
+ * seul leur coin haut gauche, vide, se voyait (logo du second mode absent). */
+.vp-btn-extra .x-btn-icon-el {
+    background-size: contain !important;
+    background-position: center center !important;
+    background-repeat: no-repeat !important;
+}
+
 .vp-vente .vp-btn-extra .x-btn-inner {
     color: #1e3a5f;
     font-weight: 700;
