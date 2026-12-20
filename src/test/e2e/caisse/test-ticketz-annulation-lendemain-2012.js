@@ -53,7 +53,7 @@ function ramenerVeille(v) {
       restes += m.reste;
     }
     const zP1 = await ticketZ(api, J, J1), bP1 = await balance(api, '1', J, J1);
-    ok('Contrôle (jour J) : la vente différée entre au ticket Z et à la balance pour le même reste dû (+' + restes + ')',
+    ok('Contrôle (période J..J+1, avant annulation) : la vente différée entre au ticket Z et à la balance pour le même reste dû (+' + restes + ')',
       zP1.differe - zP0.differe === restes && bP1.differe - bP0.differe === restes,
       'Z ' + zP0.differe + ' -> ' + zP1.differe + ' ; balance ' + bP0.differe + ' -> ' + bP1.differe);
     const zJ1a = await ticketZ(api, J1), bJ1a = await balance(api, '1', J1);

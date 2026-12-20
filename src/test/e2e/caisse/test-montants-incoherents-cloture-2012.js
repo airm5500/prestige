@@ -40,7 +40,11 @@ const JOUR = aujourdhui();
         reglements: [{ typeReglement: '1', montant: esp, montantAttentu: net }, { typeReglement: '10', montant: wave, montantAttentu: net }] });
       const titre = k.id + (k.incoherent ? '' : ' (témoin)') + ' : net ' + net + ' F, règlements espèces ' + esp + ' + WAVE ' + wave + ', montantRecu ' + recu + ', montantPaye ' + net;
       if (r.success !== true) {
-        ok(titre + ' — clôture refusée', k.incoherent, JSON.stringify({ msg: r.msg }));
+        /* contre-vérification Codex du 20/12 : le refus doit venir de la règle des montants, sans aucune écriture */
+        const traces = q("SELECT CONCAT((SELECT COUNT(*) FROM mvttransaction WHERE pkey = '" + v + "'), '|', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '" + v + "'),"
+          + " '|', (SELECT COUNT(*) FROM t_recettes WHERE str_REF_FACTURE = '" + v + "'), '|', (SELECT str_STATUT FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v + "'))");
+        ok(titre + ' — clôture refusée par la règle « montant reçu inférieur au montant payé », sans mouvement, règlement ni recette, vente toujours en cours',
+          k.incoherent && r.http === 200 && /inférieur au montant payé/.test(r.msg || '') && traces === '0|0|0|is_Process', JSON.stringify({ http: r.http, msg: r.msg, traces }));
         continue;
       }
       const m = mouvement(v), d = dette(v), regl = reglements(v);

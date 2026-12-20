@@ -3789,10 +3789,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      */
     static long differeEspeces(TypeTransaction typeTransaction, String typeMvtCaisseId, Integer montantRestant) {
         long differe = 0;
-        if (typeTransaction == TypeTransaction.VENTE_COMPTANT && DateConverter.MVT_REGLE_DIFF.equals(typeMvtCaisseId)) {
+        boolean mouvementRegleDiff = typeTransaction == TypeTransaction.VENTE_COMPTANT
+                && DateConverter.MVT_REGLE_DIFF.equals(typeMvtCaisseId);
+        if (mouvementRegleDiff) {
             differe += montantRestant == null ? 0 : montantRestant;
         }
-        if (Objects.nonNull(montantRestant) && montantRestant != 0) {
+        /*
+         * Contre-verification Codex du 20/12 : le mouvement de type 2 (aucun parcours de vente ordinaire ne le cree,
+         * seulement des imports) est deja compte une fois ci-dessus ; il garde l'ancienne regle (reste positif
+         * seulement), pour ne pas doubler un reste negatif. Double comptage du positif : preexistant, non prouve.
+         */
+        if (Objects.nonNull(montantRestant) && (mouvementRegleDiff ? montantRestant > 0 : montantRestant != 0)) {
             differe += montantRestant;
         }
         return differe;

@@ -45,6 +45,17 @@ class TicketZDiffereAnnulationTest {
         }
     }
 
+    /**
+     * Contre-verification Codex du 20/12 : le mouvement de type 2 garde exactement l'ancien calcul (aucune aggravation
+     * pour un reste negatif).
+     */
+    @Test
+    void mouvementDeType2InchangeParLaCorrection() {
+        assertEquals(1200, GenerateTicketServiceImpl.differeEspeces(TypeTransaction.VENTE_COMPTANT, "2", 600));
+        assertEquals(-600, GenerateTicketServiceImpl.differeEspeces(TypeTransaction.VENTE_COMPTANT, "2", -600));
+        assertEquals(-600, GenerateTicketServiceImpl.differeEspeces(TypeTransaction.VENTE_CREDIT, "2", -600));
+    }
+
     @Test
     void temoinsSansReste() {
         assertEquals(0,
