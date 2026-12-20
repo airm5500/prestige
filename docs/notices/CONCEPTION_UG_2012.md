@@ -74,3 +74,5 @@ Un fichier `docs/notices/RAPPORT_VALEURS_UG_COCHES.md`, produit par les tests eu
    retire aucune UG. Il garde ce comportement à l'ouverture, parce qu'il se rapproche de l'argent du tiroir. Le
    bouton enfoncé passe en « UG déduites » (paramètre `deduireUg`) pour comparer avec la balance, et l'aperçu le
    mentionne. L'impression, le SMS et le WhatsApp envoient toujours le vrai Z (UG comptées).
+5. **Onglets Analyse et Modes de la balance : tranché le 20/12, laisser ainsi.** Le réglage n'est que sur l'onglet
+   Balance ; ces onglets et leurs éditions restent en « UG déduites », comme avant.
