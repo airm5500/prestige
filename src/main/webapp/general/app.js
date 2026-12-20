@@ -1677,6 +1677,212 @@ Ext.define('Prestige.override.GrilleLigneActive', {
         };
     })();
 
+    // Ecran de vente vide (photo du 19/12) : vente rechargee, ligne « Type / Nature / Vendeur » remplie, rien dessous.
+    // C'est l'ecran obtenu quand les mises en page d'ExtJS restent suspendues : une erreur entre Ext.suspendLayouts et
+    // Ext.resumeLayouts (dans n'importe quel ecran) laisse le compteur au-dessus de zero, et plus rien de ce qui est
+    // ajoute ensuite n'est dessine, jusqu'au rechargement de la page. Les suspensions de l'application sont toutes
+    // synchrones : entre deux taches du navigateur, le compteur vaut zero. Releve toutes les demi-secondes ; vu deux fois
+    // de suite au-dessus de zero, il est remis a zero (les mises en page reprennent, en moins d'une seconde) et
+    // l'incident est remonte au support : WARN si la reprise a abouti, ERROR (avec la pile) si elle a leve une erreur,
+    // ERROR aussi si le compteur reste au-dessus de zero. Apres 10 echecs de suite (sans releve sain entre eux), les
+    // tentatives s'espacent (une toutes les 30 s) ; un releve sain remet le compte a zero : le filet ne s'arrete jamais.
+    // (Une erreur au milieu d'une mise en page, qui laisserait le contexte d'ExtJS « en cours », est deja traitee par
+    // correctifs-affichage.js, point 4 : contexte libere, mise en page relancee, incident remonte.)
+    (function () {
+        var vuSuspendu = 0, echecs = 0, attente = 0;
+        var ecran = function () {
+            return String(ecranCourant || window.location.pathname || '').substring(0, 255);
+        };
+        window.setInterval(function () {
+            var AC = window.Ext && Ext.AbstractComponent;
+            var n = AC ? AC.layoutSuspendCount : 0;
+            if (!n) {
+                vuSuspendu = 0;
+                echecs = 0;
+                attente = 0;
+                return;
+            }
+            if (++vuSuspendu < 2) {
+                return;
+            }
+            if (attente > 0) {
+                attente--;
+                return;
+            }
+            vuSuspendu = 0;
+            var erreur = null, tours = n;
+            while (AC.layoutSuspendCount > 0 && tours-- > 0) {
+                try {
+                    Ext.resumeLayouts(true);
+                } catch (e) {
+                    erreur = e || new Error('erreur inconnue');
+                    break;
+                }
+            }
+            var reste = AC.layoutSuspendCount;
+            if (erreur) {
+                reportError({
+                    type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran(),
+                    messageCourt: ('Reprise des mises en page en échec (' + n + ', reste ' + reste + ') : '
+                            + String(erreur.message || erreur)).substring(0, 480),
+                    stack: erreur.stack ? String(erreur.stack).substring(0, 4000) : null
+                });
+            } else if (reste > 0) {
+                reportError({
+                    type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran(), stack: null,
+                    messageCourt: 'Mises en page toujours suspendues après reprise (' + n + ', reste ' + reste + ')'
+                });
+            } else {
+                reportError({
+                    type: 'JS', niveau: 'WARN', module: 'FRONTEND', urlOuEcran: ecran(), stack: null,
+                    messageCourt: 'Mises en page restées suspendues (' + n + ') : reprises automatiquement'
+                });
+            }
+            echecs = erreur || reste > 0 ? echecs + 1 : 0;
+            if (echecs >= 10) {
+                attente = 60;
+            }
+        }, 500);
+    })();
+
+    // Ecran de vente desorganise (photo du 19/12, seconde lecture) : bandeau du titre ecrase, boutons « POINT MOBILE
+    // MONEY », zone de scan et « Ventes en attente » qui debordent sous le bandeau et sortent a droite, et rien sous la
+    // ligne « Type / Nature / Vendeur » (pas meme les blocs client, produit et reglement, presents sans produit).
+    // C'est l'ecran obtenu quand sa mise en page a ete calculee alors qu'il n'avait pas sa taille (masque, fenetre
+    // reduite) et n'a pas ete refaite a son retour : rien n'est suspendu, le filet precedent ne le voit pas.
+    // Signe fiable : un bouton de l'en-tete qui descend sous le bandeau (sain : bandeau 47 px, boutons 24 px dedans).
+    // Releve chaque seconde, seulement sur l'ecran de vente (comptant/assurance et en depot) affiche et page visible ;
+    // vu deux fois de suite, l'ecran est remis en page (updateLayout) et l'incident remonte au support (WARN) ; s'il
+    // reste desorganise apres la remise en page : ERROR, et nouvelle tentative 30 s plus tard seulement.
+    // Contre-verification (Codex, 19/12) : etat propre a chaque ecran (vu, tentative sans effet, pause), remis a zero
+    // quand l'ecran change ; mesure relative au bandeau (coordonnees negatives apres defilement : pas de fausse alerte) ;
+    // pas de mesure pendant une suspension, meme locale (isLayoutSuspended) ; releves interrompus (page masquee) non
+    // rapproches ; WARN seulement si la remise en page a abouti, sinon ERROR ; plus de 3 remises en page en 60 s sans
+    // periode saine : pause de 30 s (defaut qui revient apres chaque reparation) ; pauses en temps reel ; messages sans
+    // chiffres (un seul signalement de chaque sorte par page, quota du support preserve), mesures dans la pile.
+    // Seconde contre-verification (19/12) : l'etat est porte par l'ecran lui-meme (un onglet masque puis reaffiche garde
+    // sa pause et ses tentatives ; il disparait avec l'ecran) ; 10 releves sains de suite remettent les tentatives a zero
+    // (regle : 3 remises en page sans periode saine, puis pause de 30 s ; la serie reprend apres la pause).
+    (function () {
+        var suivi = null;
+        var mesurer = function (v) {
+            var hd = v.header;
+            if (!hd || !hd.rendered || !hd.el || !hd.items) {
+                return null;
+            }
+            var bas = hd.el.getBottom(), maxi = null;
+            hd.items.each(function (i) {
+                if (i.rendered && i.el && i.isVisible()) {
+                    var b = i.el.getBottom();
+                    maxi = maxi === null ? b : Math.max(maxi, b);
+                }
+            });
+            return maxi !== null && maxi > bas + 1 ? {bandeau: hd.el.getHeight(), deborde: maxi - bas} : null;
+        };
+        var signaler = function (niveau, message, m, ecran) {
+            reportError({type: 'JS', niveau: niveau, module: 'FRONTEND', urlOuEcran: ecran, messageCourt: message,
+                stack: m ? 'bandeau ' + m.bandeau + ' px, boutons ' + m.deborde + ' px dessous' : null});
+        };
+        window.setInterval(function () {
+            if (!window.Ext || !Ext.ComponentQuery) {
+                return;
+            }
+            if (document.hidden || (Ext.AbstractComponent && Ext.AbstractComponent.layoutSuspendCount)) {
+                if (suivi) {
+                    suivi.vu = 0;
+                }
+                return;
+            }
+            var v = null;
+            Ext.each(Ext.ComponentQuery.query('doventemanager, doventeendepot'), function (c) {
+                if (!v && c.rendered && !c.isDestroyed && c.isVisible(true)) {
+                    v = c;
+                }
+            });
+            if (!v) {
+                if (suivi) {
+                    suivi.vu = 0;
+                }
+                suivi = null;
+                return;
+            }
+            if (!v.filetEntete) {
+                v.filetEntete = {vu: 0, sains: 0, sansEffet: false, pauseJusqua: 0, tentatives: []};
+            }
+            if (suivi && suivi !== v.filetEntete) {
+                suivi.vu = 0;
+            }
+            suivi = v.filetEntete;
+            var maintenant = Date.now();
+            if (maintenant < suivi.pauseJusqua) {
+                return;
+            }
+            if (v.isLayoutSuspended && v.isLayoutSuspended()) {
+                suivi.vu = 0;
+                return;
+            }
+            var m = mesurer(v);
+            if (!m) {
+                suivi.vu = 0;
+                suivi.sansEffet = false;
+                if (++suivi.sains >= 10) {
+                    suivi.tentatives = [];
+                }
+                return;
+            }
+            suivi.sains = 0;
+            if (++suivi.vu < 2) {
+                return;
+            }
+            suivi.vu = 0;
+            var ecran = String(ecranCourant || v.xtype || '').substring(0, 255);
+            if (suivi.sansEffet) {
+                suivi.sansEffet = false;
+                suivi.pauseJusqua = maintenant + 30000;
+                signaler('ERROR', 'Écran de vente toujours désorganisé après remise en page', m, ecran);
+                return;
+            }
+            suivi.tentatives = suivi.tentatives.filter(function (t) {
+                return maintenant - t < 60000;
+            });
+            if (suivi.tentatives.length >= 3) {
+                suivi.tentatives = [];
+                suivi.pauseJusqua = maintenant + 30000;
+                signaler('ERROR', 'Écran de vente désorganisé à nouveau après chaque remise en page', m, ecran);
+                return;
+            }
+            suivi.tentatives.push(maintenant);
+            try {
+                // remise en page graduee : l'ecran, puis son en-tete, puis la racine (viewport) ; cas mesure le 19/12 a
+                // 1000 px : corps redessine, bandeau reste ecrase apres l'ecran et l'en-tete, repare par la racine seule
+                v.updateLayout();
+                if (mesurer(v) && v.header && v.header.updateLayout) {
+                    v.header.updateLayout();
+                }
+                if (mesurer(v)) {
+                    var racine = v;
+                    while (racine.ownerCt) {
+                        racine = racine.ownerCt;
+                    }
+                    if (racine !== v && racine.updateLayout) {
+                        racine.updateLayout();
+                    }
+                }
+            } catch (e) {
+                suivi.pauseJusqua = maintenant + 30000;
+                reportError({type: 'JS', niveau: 'ERROR', module: 'FRONTEND', urlOuEcran: ecran,
+                    messageCourt: ('Remise en page de l\'écran de vente en échec : ' + String((e && e.message) || e)).substring(0, 480),
+                    stack: e && e.stack ? String(e.stack).substring(0, 4000) : null});
+                return;
+            }
+            if (mesurer(v)) {
+                suivi.sansEffet = true;
+            } else {
+                signaler('WARN', 'Écran de vente désorganisé : remis en page automatiquement', m, ecran);
+            }
+        }, 1000);
+    })();
+
     Ext.onReady(function () {
         /* retour du 24/10 : refus affiches (boites de message et notifications d'alerte) -> anomalie REFUS */
         try {

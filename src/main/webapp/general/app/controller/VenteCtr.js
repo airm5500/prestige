@@ -6497,6 +6497,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                         || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
                         || typeReglementARestaurer;
             }
+            /* photo du 19/12 (et constat du 12/12) : une vente assurance rechargee gardait le titre « VENTE AU COMPTANT » ;
+               le titre suit le type de la vente relue, quel qu'il soit (une vente au comptant rappelee juste apres une
+               vente assurance ne doit pas garder « VENTE ASSURANCE ») */
+            me.resetTitle(lgTYPEVENTEID);
             me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
             me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
             if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {

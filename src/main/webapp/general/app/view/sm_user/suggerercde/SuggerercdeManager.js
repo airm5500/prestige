@@ -1780,15 +1780,20 @@ onRemoveClick: function (grid, rowIndex) {
         var col = function (id) {
             return grid.down('#' + id);
         };
+        /* 19/12 : une erreur (colonne absente) ne doit pas laisser les mises en page suspendues : les ecrans ouverts
+           ensuite (la vente) n'etaient plus dessines */
         Ext.suspendLayouts();
-        col('colUgGrossiste').setVisible(!!ext);
-        col('colEnCdeGrossiste').setVisible(!!ext);
-        col('colStockGrossiste').setVisible(!!(ext && ext.stockAffiche));
-        if (ext) {
-            col('colUgGrossiste').setText('UG ' + ext.libelle);
-            col('colStockGrossiste').setText('STOCK ' + ext.libelle.toUpperCase());
+        try {
+            col('colUgGrossiste').setVisible(!!ext);
+            col('colEnCdeGrossiste').setVisible(!!ext);
+            col('colStockGrossiste').setVisible(!!(ext && ext.stockAffiche));
+            if (ext) {
+                col('colUgGrossiste').setText('UG ' + ext.libelle);
+                col('colStockGrossiste').setText('STOCK ' + ext.libelle.toUpperCase());
+            }
+        } finally {
+            Ext.resumeLayouts(true);
         }
-        Ext.resumeLayouts(true);
     },
 
     /** Cellule d'une liste de valeurs : la première, « +N » s'il y en a d'autres, toutes au survol. */
