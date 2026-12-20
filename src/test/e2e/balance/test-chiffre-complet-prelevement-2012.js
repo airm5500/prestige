@@ -53,6 +53,7 @@ const instantane = () => ({
   ventes: q("SELECT GROUP_CONCAT(CONCAT_WS(':', p.lg_PREENREGISTREMENT_ID, p.int_ACCOUNT, p.int_PRICE_OTHER) ORDER BY p.lg_PREENREGISTREMENT_ID SEPARATOR '|') FROM t_preenregistrement p WHERE" + DU),
   mvts: q("SELECT GROUP_CONCAT(CONCAT_WS(':', m.pkey, m.montantAcc, IFNULL(CAST(m.flag AS UNSIGNED), 'n'), IFNULL(m.flag_id, 'n')) ORDER BY m.pkey SEPARATOR '|') FROM mvttransaction m JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey WHERE" + DU),
   regs: q("SELECT GROUP_CONCAT(CONCAT_WS(':', vr.id, IFNULL(vr.flaged_amount, 'n'), IFNULL(vr.flag_id, 'n')) ORDER BY vr.id SEPARATOR '|') FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU),
+  prix: q("SELECT MD5(GROUP_CONCAT(CONCAT(lg_PREENREGISTREMENT_ID, int_PRICE, int_PRICE_REMISE, str_STATUT) ORDER BY lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE" + DU),
   compteurs: q("SELECT CONCAT_WS(':', (SELECT COUNT(*) FROM flag), (SELECT COUNT(*) FROM mvttransaction), (SELECT COUNT(*) FROM vente_reglement), (SELECT COUNT(*) FROM t_preenregistrement), (SELECT COUNT(*) FROM t_preenregistrement_detail), (SELECT COALESCE(SUM(int_PRICE), 0) FROM t_preenregistrement WHERE" + DU.replace(/p\./g, '') + "))"),
 });
 
@@ -69,6 +70,10 @@ const textePdf = (b64) => { const f = fichier(b64, '.pdf'); try { return execFil
 /* Excel (xlsx) : toutes les cellules non vides de toutes les feuilles (les montants y sont parfois du texte) */
 const cellulesXlsx = (b64) => { const f = fichier(b64, '.xlsx'); try { return execFileSync('python', ['-X', 'utf8', '-c', "import sys,json,openpyxl;w=openpyxl.load_workbook(sys.argv[1],data_only=True);print(json.dumps([[c.coordinate,c.value] for s in w.worksheets for r in s.iter_rows() for c in r if c.value is not None and str(c.value).strip() and not __import__('re').match(r'^\\d{2}:\\d{2}', str(c.value))]))", f], { encoding: 'utf8' }); } finally { fs.unlinkSync(f); } };
 
+/* Excel du tableau de bord : cellule de la colonne « C.A.NET » sur la ligne du jour (JJ en colonne B) */
+const caNetXls = (cells) => { const t = cells.find((c) => String(c[1]).trim() === 'C.A.NET'); const d = cells.find((c) => String(c[1]).trim() === JJ);
+  if (!t || !d) { return null; } const col = t[0].replace(/\d+/g, ''), lig = d[0].replace(/\D+/g, ''); const c = cells.find((x) => x[0] === col + lig); return c ? n(c[1]) : null; };
+
 /* tous les etats, dans une session neuve */
 async function lireEtats(b) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 600 }, acceptDownloads: true });
@@ -82,6 +87,9 @@ async function lireEtats(b) {
     await vues.cliquer(p, 'balancesalecahs #rechercher');
     const bal = await (await rep).json();
     const vno = (bal.data || []).find((x) => x.typeVente === 'VNO') || {};
+    await p.waitForTimeout(1500);
+    /* retour Codex : les chiffres rendus a l'ecran, pas seulement la reponse */
+    const texteEcran = (await p.evaluate(() => Ext.ComponentQuery.query('balancesalecahs')[0].getEl().dom.innerText)).replace(/[\s\u00a0\u202f.]/g, '');
     const pdfBal = textePdf(await telecharger(p, BASE_URL + '/api/v1/balance/balancesalecash/pdf?dtStart=' + D + '&dtEnd=' + D));
     const api = (u) => p.evaluate(async (x) => (await fetch(x)).text(), BASE_URL + u);
     const tab = JSON.parse(await api('/api/v1/tableau-board/tableau?dtStart=' + D + '&dtEnd=' + D));
@@ -92,9 +100,10 @@ async function lireEtats(b) {
       { u: BASE_URL + '/api/v1/caisse/fetch-tickez', c: { dtStart: D, dtEnd: D, hrStart: '00:00', hrEnd: '23:59', userId: 'ALL', description: 'ALL' } });
     const act = await api('/api/v1/recap/activites?dt_start=' + D + '&dt_end=' + D);
     /* jour sans heure ni date d'edition dans l'Excel : comparaison cellule par cellule */
+    if (!/^\s*\{/.test(tz) || !/^\s*\{/.test(act)) { throw new Error('Ticket Z ou rapport d\'activité : réponse invalide'); }
     const sommeTva = (j) => (j.data || []).reduce((s, x) => s + n(x['Total TTC'] !== undefined ? x['Total TTC'] : x.montantTtc), 0);
     return {
-      comptantTTC: n(vno.montantTTC), comptantNet: n(vno.montantNet), comptantEsp: n(vno.montantEsp), comptantModes: n(vno.totalModeReglement),
+      ecranTTC: texteEcran.includes(String(n(vno.montantTTC))), ecranEsp: texteEcran.includes(String(n(vno.montantEsp))), comptantTTC: n(vno.montantTTC), comptantNet: n(vno.montantNet), comptantEsp: n(vno.montantEsp), comptantModes: n(vno.totalModeReglement),
       balance: JSON.stringify(bal.data), pdfBal, tableau: JSON.stringify(tab.data || tab), xls, tvaCriterion: sommeTva(tvaC), tva: sommeTva(tva),
       tvaDetail: JSON.stringify(tvaC.data), ticketZ: tz.replace(/"(heure|dateEdition|date)[^,]*,/g, ''), activites: act,
     };
@@ -112,9 +121,10 @@ async function lireEtats(b) {
     const ref = await lireEtats(b);
     const espBase = especesComptantBase();
     ok('Avant : espèces comptant de la balance = base', ref.comptantEsp === espBase, ref.comptantEsp + ' / ' + espBase);
+    ok('Avant : l\'écran Balance Vente/Caisse2 affiche le TTC et les espèces comptant de la réponse', ref.ecranTTC && ref.ecranEsp);
     ok('Avant : chiffre comptant non nul', ref.comptantTTC > 0 && ref.comptantNet > 0, ref.comptantTTC);
     const xlsN = JSON.parse(ref.xls || '[]');
-    ok('Avant : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', xlsN.length > 0 && xlsN.some((c) => n(c[1]) === ref.tvaCriterion), xlsN.length + ' cellules, TVA2 ' + ref.tvaCriterion);
+    ok('Avant : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', caNetXls(xlsN) === ref.tvaCriterion, caNetXls(xlsN) + ' / TVA2 ' + ref.tvaCriterion);
     ok('Avant : Statistique TVA2 et TVA lues (total TTC non nul)', ref.tvaCriterion > 0 && ref.tva > 0, ref.tvaCriterion + ' / ' + ref.tva);
 
     /* prelevement par l'ecran : montant cible = 25 % des especes comptant du jour (taux 35 % puis 30 % selon les
@@ -135,9 +145,10 @@ async function lireEtats(b) {
     await vues.saisir(p, '#dt_end_action', JJ);
     await vues.saisir(p, '#fixedamount', String(cible));
     const rp = p.waitForResponse((r) => /custom\/ponctionner/.test(r.url()), { timeout: 600000 });
+    /* retour Codex : la remise a l'identique est due des le clic, meme si la reponse se perd */
+    ponctionFaite = true;
     await vues.cliquer(p, 'kobysky #fixecontainer button[text=Appliquer]');
     const rj = await (await rp).json().catch(() => ({}));
-    ponctionFaite = true;
     await p.waitForFunction(() => Ext.getCmp('nb').isVisible(true), null, { timeout: 60000 }).catch(() => {});
     const nb = await p.evaluate(() => Ext.getCmp('nb').getValue());
     await ctx.close();
@@ -154,6 +165,13 @@ async function lireEtats(b) {
       pendant.compteurs.split(':').slice(1).join(':') === avant.compteurs.split(':').slice(1).join(':') && n(pendant.compteurs.split(':')[0]) === n(avant.compteurs.split(':')[0]) + 1,
       avant.compteurs + ' -> ' + pendant.compteurs);
 
+    /* retour Codex : bilan ligne par ligne, seules les ventes prelevees changent, et seulement les colonnes prevues */
+    const diff = (x, y) => { const a = new Map(x.split('|').map((l) => [l.split(':')[0], l])); return y.split('|').filter((l) => a.get(l.split(':')[0]) !== l).map((l) => l.split(':')[0]); };
+    const ids = q("SELECT GROUP_CONCAT(vr.vente_id ORDER BY vr.vente_id SEPARATOR '|') FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU + " AND vr.flag_id IS NOT NULL").split('|');
+    const dv = diff(avant.ventes, pendant.ventes), dm = diff(avant.mvts, pendant.mvts);
+    ok('Bilan ligne par ligne : ventes et mouvements modifiés = exactement les ventes prélevées', dv.length === ids.length && dm.length === ids.length && dv.every((x) => ids.includes(x)) && dm.every((x) => ids.includes(x)), dv.length + ' / ' + dm.length + ' / ' + ids.length);
+    ok('Bilan ligne par ligne : chaque prix de vente du jour inchangé', q("SELECT MD5(GROUP_CONCAT(CONCAT(lg_PREENREGISTREMENT_ID, int_PRICE, int_PRICE_REMISE, str_STATUT) ORDER BY lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE" + DU) === avant.prix);
+
     const apres = await lireEtats(b);
     for (const [cle, lib] of [['comptantTTC', 'Balance : TTC comptant'], ['comptantNet', 'Balance : net comptant'], ['comptantEsp', 'Balance : espèces comptant'],
       ['comptantModes', 'Balance : total des modes comptant'], ['balance', 'Balance : toutes les lignes (réponse)'], ['pdfBal', 'Balance : PDF « Imprimer »'],
@@ -162,8 +180,9 @@ async function lireEtats(b) {
       ['ticketZ', 'Ticket Z'], ['activites', 'Rapport d\'activité']]) {
       ok('Après prélèvement, chiffre complet inchangé : ' + lib, apres[cle] === ref[cle], typeof ref[cle] === 'number' ? ref[cle] + ' / ' + apres[cle] : (apres[cle] === ref[cle] ? 'identique' : 'différent'));
     }
+    ok('Après : l\'écran affiche le TTC et les espèces comptant complets', apres.ecranTTC && apres.ecranEsp);
     ok('Après : espèces comptant = base', apres.comptantEsp === especesComptantBase(), apres.comptantEsp);
-    ok('Après : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', JSON.parse(apres.xls || '[]').some((c) => n(c[1]) === apres.tvaCriterion), apres.tvaCriterion);
+    ok('Après : export Excel du tableau de bord : C.A. net = total TTC de la Statistique TVA2', caNetXls(JSON.parse(apres.xls || '[]')) === apres.tvaCriterion, caNetXls(JSON.parse(apres.xls || '[]')) + ' / ' + apres.tvaCriterion);
     ok('Après : le PDF de la balance porte le TTC comptant de l\'écran', apres.pdfBal.replace(/[\s.]/g, '').includes(String(apres.comptantTTC)), apres.comptantTTC);
 
     /* ergonomie de l'ecran complet, prelevement en place */
