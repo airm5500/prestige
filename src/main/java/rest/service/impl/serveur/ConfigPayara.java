@@ -30,6 +30,13 @@ public final class ConfigPayara {
     public int poolTentatives;
     /** Intervalle entre deux essais de creation (s ; 10 par defaut dans Payara). */
     public int poolIntervalle = 10;
+    /**
+     * Tenena, caisse11 (19/12) : delai d'inactivite du pool (idle-timeout-in-seconds, 300 s par defaut dans Payara ; 0
+     * : jamais fermees). Le minuteur de Payara passe toutes les idle-timeout secondes et remplace les connexions libres
+     * restees inactives plus longtemps : une connexion reste au repos au plus deux fois ce delai.
+     */
+    public int poolInactiviteSecondes = INACTIVITE_DEFAUT;
+    public static final int INACTIVITE_DEFAUT = 300, INACTIVITE_DISTANTE = 120;
     /** URL de la base declaree dans le pool (sans le mot de passe, qui est une autre propriete). */
     public String poolUrl = "";
     /**
@@ -180,6 +187,7 @@ public final class ConfigPayara {
                 c.poolToutJeter = "true".equalsIgnoreCase(attribut(b, "fail-all-connections"));
                 c.poolTentatives = entier(attribut(b, "connection-creation-retry-attempts"), 0);
                 c.poolIntervalle = entier(attribut(b, "connection-creation-retry-interval-in-seconds"), 10);
+                c.poolInactiviteSecondes = entier(attribut(b, "idle-timeout-in-seconds"), INACTIVITE_DEFAUT);
                 int finPool = xml.indexOf("</jdbc-connection-pool>", p.start());
                 String corps = finPool < 0 ? "" : xml.substring(p.start(), finPool);
                 c.poolUrl = StringUtils.defaultString(propriete(corps, "url"));
@@ -281,6 +289,17 @@ public final class ConfigPayara {
         return m != null && m.find() ? m.group(1) : "";
     }
 
+    /**
+     * « 90 s », « 4 min », « 2 min 2 s » : exacte, jamais arrondie vers le bas (contre-verification du 19/12 : 122 s
+     * affichait « 2 min »).
+     */
+    static String duree(long secondes) {
+        if (secondes < 120) {
+            return secondes + " s";
+        }
+        return secondes / 60 + " min" + (secondes % 60 == 0 ? "" : " " + secondes % 60 + " s");
+    }
+
     /** asadmin echappe les « : » d'une option de la JVM. */
     static String echapper(String option) {
         return option.replace(":", "\\:");
@@ -377,6 +396,25 @@ public final class ConfigPayara {
                 "asadmin set resources.jdbc-connection-pool." + pool + ".fail-all-connections=false"
                         + "\nasadmin set resources.jdbc-connection-pool." + pool
                         + ".connection-creation-retry-attempts=0");
+        /*
+         * Tenena, caisse11 (17 au 19/12) : 16 requetes figees 19 s, chacune sur une connexion morte en silence pendant
+         * son repos. Base sur une autre machine : 120 s, soit au plus 4 min de repos ; base sur cette machine : pas de
+         * reseau entre les deux, le defaut de Payara suffit.
+         */
+        int inactivite = mariadbLocale ? INACTIVITE_DEFAUT : INACTIVITE_DISTANTE;
+        reglage(l, "pool-inactivite", "Fermeture des connexions inactives",
+                poolInactiviteSecondes > 0 ? poolInactiviteSecondes + " s" : "jamais fermées (0)", inactivite + " s",
+                poolInactiviteSecondes > 0 && poolInactiviteSecondes <= inactivite ? Niveau.OK : Niveau.A_AJUSTER,
+                (mariadbLocale
+                        ? "MariaDB est sur cette machine : aucun réseau ne coupe les connexions au repos, la valeur par défaut de Payara suffit."
+                        : "MariaDB est sur une autre machine : le réseau (pare-feu, antivirus, veille) peut couper une connexion au repos sans prévenir, et la vente suivante attend alors environ 19 s. Avec "
+                                + inactivite + " s, Payara renouvelle en temps normal les connexions libres dans les "
+                                + duree(2L * inactivite)
+                                + " qui suivent leur dernier emploi (un passage est sauté si des requêtes attendent une connexion) : le risque baisse, sans garantie si le réseau coupe plus tôt.")
+                        + (poolInactiviteSecondes > 0
+                                ? " Aujourd'hui : jusqu'à " + duree(2L * poolInactiviteSecondes) + " de repos."
+                                : " Aujourd'hui : connexions jamais fermées."),
+                "asadmin set resources.jdbc-connection-pool." + pool + ".idle-timeout-in-seconds=" + inactivite);
         String hote = poolHote.isEmpty() ? hoteBase(poolUrl) : poolHote;
         if (mariadbLocale) {
             boolean boucle = "127.0.0.1".equals(hote);

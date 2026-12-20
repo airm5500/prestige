@@ -41,7 +41,9 @@ public final class ApplicationPayara {
                 + "|validation-classname=org\\.glassfish\\.api\\.jdbc\\.validation\\.MySQLConnectionValidation"
                 + "|connection-leak-timeout-in-seconds=\\d{1,5}|fail-all-connections=(?:true|false)"
                 + "|connection-creation-retry-attempts=\\d{1,3}|connection-creation-retry-interval-in-seconds=\\d{1,4}"
-                + "|max-pool-size=\\d{1,4})"));
+                + "|max-pool-size=\\d{1,4}"
+                /* Tenena, caisse11 (19/12) : seules les valeurs conseillees, jamais 0 (connexions jamais fermees) */
+                + "|idle-timeout-in-seconds=(?:120|300))"));
         /*
          * Tenena, 17/12 : « Delais et maintien des connexions » etait conseille, compte par l'ecran, mais ecarte en
          * silence (proprietes absentes de la liste fermee) ; une connexion morte figeait la caisse 19 s. Seules les
