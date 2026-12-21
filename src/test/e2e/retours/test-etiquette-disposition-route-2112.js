@@ -42,11 +42,12 @@ const [P, G, STOCK, CIP, GNOM, PNOM, PPRIX] = q("SELECT CONCAT_WS('|', f.lg_FAMI
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
   + " ORDER BY f.lg_FAMILLE_ID LIMIT 1").split('|');
 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
-const PANIER_AVANT = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_ETIQUETTE_ID, '''')), '''-''') FROM t_etiquette WHERE str_STATUT = 'is_Process'");
 const DISPOS_AVANT = q('SELECT IFNULL(GROUP_CONCAT(CONCAT(cle, MD5(contenu), IFNULL(modifie_par, \'\'), dt_UPDATED) ORDER BY cle), \'\') FROM t_etiquette_disposition');
 
 function sauver() {
   q('DROP TABLE IF EXISTS e2e_edr_disposition; CREATE TABLE e2e_edr_disposition AS SELECT * FROM t_etiquette_disposition;');
+  /* panier d'un autre (s'il y en a) : statut et date remis exactement, l'impression du panier les solde */
+  q("DROP TABLE IF EXISTS e2e_edr_panier; CREATE TABLE e2e_edr_panier AS SELECT lg_ETIQUETTE_ID, str_STATUT, dt_UPDATED FROM t_etiquette WHERE str_STATUT = 'is_Process';");
   SAUVE.forEach((t) => q(`DROP TABLE IF EXISTS e2e_edr_${t}; CREATE TABLE e2e_edr_${t} AS SELECT * FROM ${t} WHERE lg_FAMILLE_ID = '${P}';`));
 }
 function remettre() {
@@ -62,8 +63,10 @@ function remettre() {
       + ` AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_SUGGESTION_RESERVE_ID = s.lg_SUGGESTION_RESERVE_ID AND d.lg_FAMILLE_ID <> '${P}')`);
     q(`DELETE FROM t_suggestion_reserve_detail WHERE lg_FAMILLE_ID = '${P}' AND dt_CREATED >= '${debut}'; DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID IN (${susp});`);
   }
-  q(`DELETE FROM t_etiquette WHERE lg_ETIQUETTE_ID LIKE '${ID}%';`
-    + `UPDATE t_etiquette SET str_STATUT = 'is_Process' WHERE lg_ETIQUETTE_ID IN (${PANIER_AVANT});`);
+  q(`DELETE FROM t_etiquette WHERE lg_ETIQUETTE_ID LIKE '${ID}%';`);
+  if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'e2e_edr_panier'") === '1') {
+    q('UPDATE t_etiquette t JOIN e2e_edr_panier s ON s.lg_ETIQUETTE_ID = t.lg_ETIQUETTE_ID SET t.str_STATUT = s.str_STATUT, t.dt_UPDATED = s.dt_UPDATED; DROP TABLE e2e_edr_panier;');
+  }
   if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'e2e_edr_disposition'") === '1') {
     /* table globale : remise exacte de toutes ses lignes */
     q('DELETE FROM t_etiquette_disposition; INSERT INTO t_etiquette_disposition SELECT * FROM e2e_edr_disposition; DROP TABLE e2e_edr_disposition;');
@@ -105,12 +108,13 @@ function decoder(f) {
   remettre();
   ok('Précondition : produit en stock, CIP unique à 7 chiffres, grossiste au nom distinctif, type code-barres', !!P && !!GNOM && Number(STOCK) >= 3, [P, CIP, GNOM, PNOM].join(' / '));
   if (!P) { process.exit(1); }
-  sauver();
-  /* A : pas de disposition du code-barres 38 x 21,2 (les autres restent) */
-  q(`DELETE FROM t_etiquette_disposition WHERE cle = '${CLE}'`);
-  const b = await ENV_E2E.lancer(chromium);
   const err = [];
+  let b = null;
   try {
+    sauver();
+    /* A : pas de disposition du code-barres 38 x 21,2 (les autres restent) */
+    q(`DELETE FROM t_etiquette_disposition WHERE cle = '${CLE}'`);
+    b = await ENV_E2E.lancer(chromium);
     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => err.push(e.message));
@@ -282,7 +286,7 @@ function decoder(f) {
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);
   } finally {
-    await b.close();
+    if (b) { await b.close().catch(() => {}); }
     remettre();
     ok('F : bilan — dispositions remises exactement, BL, commandes, lots, mouvements, étiquettes retirés, stock remis',
       q('SELECT IFNULL(GROUP_CONCAT(CONCAT(cle, MD5(contenu), IFNULL(modifie_par, \'\'), dt_UPDATED) ORDER BY cle), \'\') FROM t_etiquette_disposition') === DISPOS_AVANT

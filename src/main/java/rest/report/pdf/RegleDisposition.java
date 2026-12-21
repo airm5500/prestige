@@ -16,6 +16,12 @@ public final class RegleDisposition {
      * la personnalisation restait imprime apres une entree en stock. Sans disposition enregistree : dessin d'origine.
      */
     public static LabelSheetPdf.SourceDisposition route(LabelSheetPdf.SourceDisposition enregistrees) {
-        return enregistrees::pour;
+        /*
+         * contre-verification du 21/12 : une seule lecture par type et dimension pour toute l'impression, absence
+         * comprise (une requete SQL par exemplaire sinon, et une meme planche ne melange jamais deux dispositions)
+         */
+        java.util.Map<String, java.util.Optional<etiquetagepro.disposition.Disposition>> lues = new java.util.HashMap<>();
+        return (t, l, h) -> lues.computeIfAbsent(etiquetagepro.disposition.Disposition.cle(t, l, h),
+                k -> java.util.Optional.ofNullable(enregistrees.pour(t, l, h))).orElse(null);
     }
 }

@@ -10,11 +10,11 @@ globale par type de code et dimension (`t_etiquette_disposition`, clé `CODE128|
 (`src/main/java/rest/report/pdf/Etiquete.java` : bon de livraison, panier, ligne de la gestion des étiquettes) l'ignorait
 pour le code-barres classique et dessinait l'ancien modèle (`LabelSheetPdf.drawLabel`, « grossiste - date »).
 
-Correction : `Etiquete.dispositionsDeLaRoute` renvoie la disposition enregistrée pour tous les types, comme
+Correction : `RegleDisposition.route` (appelée par `Etiquete.ecrire`) renvoie la disposition enregistrée pour tous les types, comme
 l'impression interne d'Étiquettage Pro (`etiquetagepro/MoteurEtiquettes.pdf`). Sans disposition enregistrée, rien ne
 change (ancien dessin).
 
-Fichiers : `src/main/java/rest/report/pdf/Etiquete.java`, tests `src/test/java/rest/report/pdf/EtiquetteDispositionRouteTest.java`
+Fichiers : `src/main/java/rest/report/pdf/Etiquete.java`, `src/main/java/rest/report/pdf/RegleDisposition.java`, tests `src/test/java/rest/report/pdf/EtiquetteDispositionRouteTest.java`
 et `src/test/e2e/retours/test-etiquette-disposition-route-2112.js`. À lire aussi : `LabelSheetPdf.java` (write,
 disposition, drawLabel, LabelData.valeurs, grossiste2D), `RenduDisposition.java`, `etiquetagepro/disposition/*.java`,
 `EtiquetteEditionService.java` (dispositionEnregistree, construire, completerGs1).

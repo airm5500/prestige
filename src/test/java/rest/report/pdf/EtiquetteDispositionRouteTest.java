@@ -269,4 +269,45 @@ class EtiquetteDispositionRouteTest {
             assertTrue(res.valide(), m);
         }
     }
+
+    /**
+     * Contre-verification du 21/12 (point 7.1) : la route lit chaque disposition une seule fois par impression (type et
+     * dimension), presente ou absente, et non une fois par exemplaire (une requete SQL chacune).
+     */
+    @Test
+    void uneSeuleLectureParTypeEtDimensionQuelQueSoitLeNombreDEtiquettes() throws Exception {
+        Random r = new Random(GRAINE + 4);
+        for (int i = 0; i < 60; i++) {
+            LabelSheetPdf.SheetFormat f = format(MODELES[r.nextInt(MODELES.length)], 38f, 21.2f);
+            float[] dim = LabelSheetPdf.dimension(f);
+            Map<String, Disposition> base = new HashMap<>();
+            if (r.nextBoolean()) {
+                base.put(Disposition.cle(LabelSheetPdf.CODE_BARRES, dim[0], dim[1]),
+                        dispositionAuHasard(r, LabelSheetPdf.CODE_BARRES, dim[0], dim[1], new HashMap<>()));
+            }
+            Map<String, Integer> lectures = new HashMap<>();
+            LabelSheetPdf.SourceDisposition enregistrees = (t, l, h) -> {
+                lectures.merge(Disposition.cle(t, l, h), 1, Integer::sum);
+                return base.get(Disposition.cle(t, l, h));
+            };
+            List<LabelSheetPdf.LabelData> labels = new ArrayList<>();
+            int n = 2 + r.nextInt(200);
+            for (int k = 0; k < n; k++) {
+                LabelSheetPdf.LabelData e = etiquette(r, k, r.nextBoolean());
+                if (r.nextInt(3) == 0) {
+                    e.code2D(LabelSheetPdf.QR,
+                            Gs1.brute("3400930000014", java.time.LocalDate.of(2028, 1, 1), "L1", e.getCip()), "L1",
+                            "01/01/2028");
+                }
+                labels.add(e);
+            }
+            byte[] avecCache = pdf(labels, f, RegleDisposition.route(enregistrees));
+            for (Map.Entry<String, Integer> x : lectures.entrySet()) {
+                assertEquals(1, x.getValue().intValue(), "cas " + i + " " + n + " etiquettes, " + x.getKey());
+            }
+            /* meme PDF que sans memorisation */
+            assertArrayEquals(contenu(pdf(labels, f, (t, l, h) -> base.get(Disposition.cle(t, l, h)))),
+                    contenu(avecCache), "cas " + i);
+        }
+    }
 }
