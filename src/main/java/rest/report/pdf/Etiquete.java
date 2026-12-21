@@ -242,8 +242,15 @@ public class Etiquete extends HttpServlet {
          * code-barres classique garde son dessin
          */
         LabelSheetPdf.write(response.getOutputStream(), labels, startPosition, format,
-                (t, l, h) -> LabelSheetPdf.CODE_BARRES.equals(t) ? null
-                        : etiquetteEditionService.dispositionEnregistree(t, l, h));
+                dispositionsDeLaRoute(etiquetteEditionService::dispositionEnregistree));
+    }
+
+    /**
+     * Regle de choix de la disposition des etiquettes imprimees par cette route (bon de livraison, panier, ligne de la
+     * gestion des etiquettes), a partir des dispositions enregistrees dans la personnalisation.
+     */
+    static LabelSheetPdf.SourceDisposition dispositionsDeLaRoute(LabelSheetPdf.SourceDisposition enregistrees) {
+        return (t, l, h) -> LabelSheetPdf.CODE_BARRES.equals(t) ? null : enregistrees.pour(t, l, h);
     }
 
     /**
