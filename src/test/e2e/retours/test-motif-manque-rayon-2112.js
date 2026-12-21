@@ -488,10 +488,14 @@ function lireCsv(texte) {
     await connexion(p2, ENV_E2E.LOGIN, 'e2etest');
     await ouvrirMenu(p2, menu.parent.replace(/<[^>]*>/g, '').trim(), menu.entree.replace(/<[^>]*>/g, '').trim());
     await p2.waitForFunction(() => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return m && m.down('#grilleRegistre') && !m.storeRegistre.isLoading(); }, null, { timeout: 60000 });
-    await saisir(p2, 'ventesrateesmanager #filtreDebut', JOUR);
-    await saisir(p2, 'ventesrateesmanager #filtreFin', JOUR);
+    /* la marque du lancement suffit a isoler les demandes du test : pas de dates a saisir sur ce petit ecran */
     await saisir(p2, 'ventesrateesmanager #filtreClient', RUN + ' L');
-    await Promise.all([p2.waitForResponse((r) => /ventes-ratees\/recherche\?/.test(r.url()), { timeout: 30000 }), cliquer(p2, 'ventesrateesmanager #btnRechercher')]);
+    for (let essai = 0; essai < 3; essai++) {
+      await Promise.all([p2.waitForResponse((r) => /ventes-ratees\/recherche\?/.test(r.url()), { timeout: 30000 }), cliquer(p2, 'ventesrateesmanager #btnRechercher')]);
+      const vu = await p2.waitForFunction((n) => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return !m.storeRegistre.isLoading() && m.storeRegistre.getCount() === n; }, ACTIVES.length, { timeout: 10000 }).then(() => true).catch(() => false);
+      if (vu) { break; }
+    }
+    const filtres2 = await p2.evaluate(() => Ext.ComponentQuery.query('ventesrateesmanager')[0].parametresRegistre());
     await p2.waitForTimeout(800);
     const petit = await p2.evaluate(() => { const g = Ext.ComponentQuery.query('ventesrateesmanager #grilleRegistre')[0], v = g.getView();
       const col = g.columns.find((c) => c.dataIndex === 'motif'), o = { coupes: [], n: g.getStore().getCount() };
@@ -505,7 +509,7 @@ function lireCsv(texte) {
       const barre = g.down('pagingtoolbar').getEl().dom.getBoundingClientRect();
       return { derniere: !!dr && dr.bottom <= vr.bottom + 1 && dr.top >= vr.top - 1, barre: barre.bottom <= window.innerHeight + 1 && barre.height > 0, colonne: g.columns.find((c) => c.dataIndex === 'motif').getWidth() }; });
     ok('Ergonomie 1280 x 600 : motif entier dans le registre (retour à la ligne), dernière ligne atteinte au défilement, barre de pagination visible',
-      petit.n === ACTIVES.length && petit.coupes.length === 0 && bas.derniere && bas.barre, JSON.stringify({ petit, bas }));
+      petit.n === ACTIVES.length && petit.coupes.length === 0 && bas.derniere && bas.barre, JSON.stringify({ petit, bas, filtres2 }));
     await ctx2.close();
 
     /* ----- bilan avant / apres (avant le retrait) ----- */
