@@ -26,6 +26,7 @@ const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
 const ENV_E2E = require('../outils/poste');
+const editions = require('../support/editions');
 const { execFileSync } = require('child_process');
 const { connexion, ouvrirMenu, cliquer, saisir, attendreMessage, repondre } = require('../outils/vues');
 
@@ -326,20 +327,28 @@ function lireCsv(texte) {
       let fin = 0, resoudre = null;
       const recu = new Promise((resolve) => { resoudre = resolve; });
       const surDl = async (d) => {
-        if (!motifUrl.test(d.url()) && !/\.pdf(\?|$)/i.test(d.url())) { return; } // telechargement d'une autre action
+        if (!motifUrl.test(d.url()) && !(adressePdf && d.url().indexOf(adressePdf) >= 0)) { return; } // telechargement d'une autre action
         const f = path.join(TMP, Date.now() + '-' + d.suggestedFilename()); await d.saveAs(f); fin = fin || Date.now(); resoudre(f);
       };
       /* Chromium sans fenetre ne rend ni la reponse ni le telechargement du PDF ouvert dans un onglet : l'onglet
          donne l'adresse demandee (outils/poste.js), le fichier y est relu avec la session des qu'elle apparait */
-      let actif = true;
+      let actif = true, adressePdf = ''; // adresse du PDF annoncee par la reponse du bouton (cle « msg »)
+      const surAjax = async (r) => { if (motifUrl.test(r.url()) && /\/print\?/.test(r.url())) { try { adressePdf = (await r.json()).msg || ''; } catch (e) { /* pas de JSON */ } } };
+      p.on('response', surAjax);
       const surPage = (pg) => {
         pg.on('download', surDl);
         (async () => {
           while (actif && !fin) {
             const u = pg.url();
-            if (/\.pdf(\?|$)/i.test(u)) {
+            if (adressePdf && u.indexOf(adressePdf) >= 0) {
               const t = Date.now();
-              try { const corps = await (await ctx.request.get(u)).body(); if (corps.length && !fin) { const f = path.join(TMP, t + '-onglet.pdf'); fs.writeFileSync(f, corps); fin = Date.now(); resoudre(f); } } catch (e) { /* nouvel essai */ }
+              try {
+                let corps = await (await ctx.request.get(u)).body();
+                /* domaine d'essai : le serveur ecrit ses PDF dans le dossier des editions du poste (support/editions.js),
+                   que seul le domaine principal sert ; le fichier y est lu s'il n'est pas servi ici */
+                if (corps.slice(0, 4).toString() !== '%PDF') { const disque = editions.fichierEdition(u); corps = fs.existsSync(disque) ? fs.readFileSync(disque) : null; }
+                if (corps && corps.slice(0, 4).toString() === '%PDF' && !fin) { const f = path.join(TMP, t + '-onglet.pdf'); fs.writeFileSync(f, corps); fin = Date.now(); resoudre(f); }
+              } catch (e) { /* nouvel essai */ }
             }
             await new Promise((r) => setTimeout(r, 100));
           }
@@ -347,12 +356,12 @@ function lireCsv(texte) {
       };
       /* PDF affiche dans l'onglet (navigateur avec visionneuse) : la reponse du fichier marque l'arrivee */
       const surRep = async (r) => {
-        if (!(/\.pdf(\?|$)/i.test(r.url()) && r.status() === 200)) { return; }
+        if (!(adressePdf && r.url().indexOf(adressePdf) >= 0 && r.status() === 200)) { return; }
         const t = Date.now();
         /* corps de la reponse de l'onglet ; s'il n'est pas lisible (PDF de navigation), meme adresse relue avec la session */
         let corps = null;
         try { corps = await r.body(); } catch (e) { try { corps = await (await ctx.request.get(r.url())).body(); } catch (e2) { corps = null; } }
-        if (corps && corps.length) { const f = path.join(TMP, t + '.pdf'); fs.writeFileSync(f, corps); fin = fin || t; resoudre(f); }
+        if (corps && corps.slice(0, 4).toString() === '%PDF') { const f = path.join(TMP, t + '.pdf'); fs.writeFileSync(f, corps); fin = fin || t; resoudre(f); }
       };
       ctx.on('page', surPage); p.on('download', surDl); ctx.on('response', surRep);
       const minuterie = setTimeout(() => resoudre(''), 60000);
@@ -360,6 +369,7 @@ function lireCsv(texte) {
       const chemin = await recu;
       clearTimeout(minuterie);
       actif = false;
+      p.off('response', surAjax);
       ctx.off('page', surPage); p.off('download', surDl); ctx.off('response', surRep);
       await p.waitForTimeout(500);
       for (const pg of ctx.pages()) { if (pg !== p) { await pg.close().catch(() => {}); } }
