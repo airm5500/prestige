@@ -160,6 +160,12 @@ public interface SuggestionService {
     /** Decision du 21/12 : texte du garde-fou (lignes deja commandees), vide si aucune. */
     String gardeFou(String suggestionId);
 
+    /**
+     * Garde-fou cote serveur (21/12) : motif du refus si la suggestion contient des lignes deja commandees et que la
+     * commande n'a pas ete confirmee par le second clic de l'ecran ({@code confirmeDejaCommandee=1}), null sinon.
+     */
+    String refusGardeFou(String suggestionId, String confirme);
+
     JSONObject diagnosticProduit(String query, int start, int limit) throws JSONException;
 
     JSONObject diagnosticManques(int start, int limit) throws JSONException;

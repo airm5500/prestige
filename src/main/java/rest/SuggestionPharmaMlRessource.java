@@ -83,7 +83,8 @@ public class SuggestionPharmaMlRessource {
     @POST
     @Path("{id}/envoi")
     public Response commanderArrierePlan(@PathParam("id") String id,
-            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef) {
+            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef,
+            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
         TUser u = utilisateur();
         if (u == null) {
             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
@@ -92,6 +93,11 @@ public class SuggestionPharmaMlRessource {
         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est lance */
+        String garde = suggestionService.refusGardeFou(id, confirme);
+        if (garde != null) {
+            return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
         }
         // meme X-Client-Ref : meme jeton, rien de relance
         return Response
@@ -106,7 +112,8 @@ public class SuggestionPharmaMlRessource {
 
     @POST
     @Path("{id}")
-    public Response commander(@PathParam("id") String id) {
+    public Response commander(@PathParam("id") String id,
+            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
         if (refusDroit != null) {
             return refusDroit;
@@ -114,6 +121,11 @@ public class SuggestionPharmaMlRessource {
         TUser u = utilisateur();
         if (u == null) {
             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+        }
+        /* garde-fou cote serveur (21/12) */
+        String garde = suggestionService.refusGardeFou(id, confirme);
+        if (garde != null) {
+            return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
         }
         return json(commanderMaintenant(id, u));
     }

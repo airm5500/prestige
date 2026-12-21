@@ -656,24 +656,28 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                         tooltip: 'Envoyer cette suggestion au grossiste par PharmaML ; elle passe « Commandée » à la réception de la réponse',
                         handler: function (btn) {
                             var id = orderIdRef || Me_Window.getNameintern();
-                            var envoyer = function () {
+                            /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
+                            var envoyer = function (confirme) {
                                 testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
                                     if (o && o.success) {
                                         Me_Window.onbtncancel();
                                     }
-                                });
+                                }, confirme === true);
+                            };
+                            var envoyerConfirme = function () {
+                                envoyer(true);
                             };
                             /* decision du 21/12 : lignes deja commandees -> garde-fou dans le bouton (deux clics) ;
-                               sinon l'envoi part comme avant */
+                               sinon l'envoi part comme avant (le bouton n'est arme qu'avec un garde-fou) */
                             if (btn.prestigeConfirmation) {
-                                PrestigeConfirmation.bouton(btn, null, envoyer);
+                                PrestigeConfirmation.bouton(btn, null, envoyerConfirme);
                                 return;
                             }
                             Me_Window.lireGardeFou(id, function (texte) {
                                 if (texte) {
-                                    PrestigeConfirmation.bouton(btn, texte, envoyer);
+                                    PrestigeConfirmation.bouton(btn, texte, envoyerConfirme);
                                 } else {
-                                    envoyer();
+                                    envoyer(false);
                                 }
                             }, btn);
                         }},
@@ -1033,13 +1037,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 retour();
                                 return;
                             }
-                            Ext.Ajax.request({
-                                method: 'POST',
-                                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
-                                callback: function () {
-                                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
-                                    retour();
-                                }
+                            /* garde-fou cote serveur (21/12) : avec un garde-fou, le « Oui » a ete confirme en deux clics */
+                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!garde, function () {
+                                retour();
                             });
                         });
                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, « Oui » se confirme
@@ -1235,12 +1235,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
            les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
         var exporter = function () {
             btn.setDisabled(true);
-            Ext.Ajax.request({
-                method: 'POST',
-                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
-                callback: function () {
-                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+            /* garde-fou cote serveur (21/12) : le bouton a ete arme avec le garde-fou -> second clic fait */
+            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
+                if (fait) {
                     Me_Window.onbtncancel();
+                } else if (!btn.isDestroyed) {
+                    btn.setDisabled(false);
                 }
             });
         };
@@ -1251,6 +1251,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             return;
         }
         Me_Window.lireGardeFou(id, function (garde) {
+            btn.gardeFouArme = garde || '';
             PrestigeConfirmation.bouton(btn, garde || 'Exporter : passe Commandée ?', exporter);
         }, btn);
     },

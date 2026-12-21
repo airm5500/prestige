@@ -147,7 +147,38 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
      * Passation d'une SUGGESTION par PharmaML (meme chemin que l'action de la liste des suggestions) : apercu, confirmation,
      * envoi ; la suggestion passe « Commandee » a la reception de la reponse. apres(resultat).
      */
-    commanderSuggestion: function (id, apres) {
+    /*
+     * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande qu'avec ce
+     * parametre, envoye seulement apres le second clic de confirmation (sans garde-fou : rien ne change).
+     */
+    PARAM_CONFIRME: 'confirmeDejaCommandee=1',
+
+    /**
+     * Commande CSV d'une suggestion (marquee « Commandée · CSV », puis le fichier), comme avant ; {@code confirme} :
+     * second clic du garde-fou fait. Refus du garde-fou (409) : message, pas de fichier ; apres(ok).
+     */
+    commanderCsv: function (id, confirme, apres) {
+        var suffixe = confirme ? '&' + this.PARAM_CONFIRME : '';
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV' + suffixe,
+            callback: function (opts, ok, response) {
+                if (response && response.status === 409) {
+                    Ext.MessageBox.alert('Suggestion', PrestigeErreur.texte(response, 'Rien n\'a été commandé.'));
+                    if (apres) {
+                        apres(false);
+                    }
+                    return;
+                }
+                window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id) + suffixe;
+                if (apres) {
+                    apres(true);
+                }
+            }
+        });
+    },
+
+    commanderSuggestion: function (id, apres, confirme) {
         var enc = Ext.String.htmlEncode, App = testextjs.app.getController('App');
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/suggestion-pharmaml/' + encodeURIComponent(id),
@@ -170,7 +201,8 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
                             if (btn !== 'yes') {
                                 return;
                             }
-                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi',
+                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi'
+                                    + (confirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
                                     'Suggestion ' + (a.reference || ''), function (o) {
                                     if (!o.success) {
                                         Ext.MessageBox.alert('Commander par PharmaML', enc(o.msg || 'L\'envoi n\'a pas abouti.'));

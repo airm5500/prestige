@@ -2914,6 +2914,11 @@ public class SuggestionImpl implements SuggestionService {
             /* Codex 21/12 (contre-verification 2, point 13) : les lignes absorbees emportent leur garde-fou */
             heriterDejaCommandee(this.em, order0.getLgSUGGESTIONORDERID(),
                     Collections.singletonList(suggestionOrder.getLgSUGGESTIONORDERID()));
+            /* Codex 21/12 (contre-verification 3, point 3.2.1) : une suggestion commandee directement (sans garde-fou
+               herite) ajoute sa propre commande (date, mode) au garde-fou de la cible, comme dans FUSIONNER */
+            if (estCommandee(order0)) {
+                ajouterCommandeDirecte(order0.getLgSUGGESTIONORDERID(), suggestionOrder.getLgSUGGESTIONORDERID());
+            }
             marquerModifiee(suggestionOrder);
             this.em.remove(order0);
             suggestionOrder.setDtUPDATED(new Date());
@@ -3042,6 +3047,23 @@ public class SuggestionImpl implements SuggestionService {
         }
     }
 
+    /** Ajoute au garde-fou de {@code versId} la commande (date, mode) de la suggestion commandee {@code depuisId}. */
+    private void ajouterCommandeDirecte(String depuisId, String versId) {
+        List<?> c = this.em.createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
+                + " IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, depuisId).getResultList();
+        List<?> v = this.em.createNativeQuery("SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, versId).getResultList();
+        if (c.isEmpty() || v.isEmpty()) {
+            return;
+        }
+        Object[] d = (Object[]) c.get(0);
+        this.em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                .setParameter(1, FusionSuggestions.ajouterDejaCommandee(Objects.toString(v.get(0), ""),
+                        Objects.toString(d[0], ""), Objects.toString(d[1], "")))
+                .setParameter(2, versId).executeUpdate();
+    }
+
     /** Meme regle pour une entite deja chargee (son statut en memoire suit, rien n'est reecrit par-dessus). */
     private void marquerModifiee(TSuggestionOrder order) {
         if (order == null || !STATUT_CLOTUREE.equals(order.getStrSTATUT())) {
@@ -3055,6 +3077,34 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     public String refusVerrou(String suggestionId) {
         return refusVerrou(this.em, suggestionId);
+    }
+
+    /** Parametre envoye par le second clic de l'ecran pour commander une suggestion qui porte un garde-fou. */
+    public static final String PARAM_CONFIRME = "confirmeDejaCommandee";
+
+    /**
+     * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande (CSV,
+     * marquer commandee, PharmaML, Commander, Cloner) qu'avec {@code confirmeDejaCommandee=1}, envoye par le second
+     * clic de l'ecran. Sans garde-fou : rien ne change (null). Longueur testee explicitement (entree vide = \u001f).
+     */
+    public static String refusGardeFou(EntityManager em, String suggestionId, String confirme) {
+        if (suggestionId == null || suggestionId.isEmpty() || "1".equals(confirme)) {
+            return null;
+        }
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1 AND LENGTH(IFNULL(str_DEJA_COMMANDEE, '')) > 0")
+                .setParameter(1, suggestionId).getResultList();
+        if (r.isEmpty()) {
+            return null;
+        }
+        String texte = FusionSuggestions.gardeFou(r.get(0) == null ? null : r.get(0).toString());
+        return texte.replace(" — cliquer encore pour commander", "")
+                + " : rien n'a été commandé ; confirmez à l'écran par un second clic.";
+    }
+
+    @Override
+    public String refusGardeFou(String suggestionId, String confirme) {
+        return refusGardeFou(this.em, suggestionId, confirme);
     }
 
     @Override

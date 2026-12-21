@@ -355,7 +355,7 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
 
     /* --- Décision du 21/12 : modification permise, par les vrais clics (Modifier, cellule QTE, saisie, Entrée) --- */
     let commandes = 0, envoisPml = 0;
-    p.on('request', (r) => { if (/suggestion\/[^/]+\/commandee/.test(r.url())) { commandes++; } if (/pharmaml/i.test(r.url()) && r.method() !== 'GET') { envoisPml++; } });
+    p.on('request', (r) => { if (/e2e=direct/.test(r.url())) { return; } if (/suggestion\/[^/]+\/commandee/.test(r.url())) { commandes++; } if (/pharmaml/i.test(r.url()) && r.method() !== 'GET') { envoisPml++; } });
     const ouvrirListe = async () => {
       await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
       await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
@@ -525,6 +525,34 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     await p.waitForTimeout(1500);
     ok('Garde-fou : le second clic commande C2 (CSV) et sert le fichier', commandes === c3 + 1 && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('C2')}'`) === 'commandee|CSV', commandes - c3);
     ok('Rapprochement : fichier CSV de C2 = base', qtesFichier(fichierC) === qtesBase('C2'), qtesFichier(fichierC) + ' // ' + qtesBase('C2'));
+
+    /* Garde-fou côté serveur (21/12) : appels directs des routes de commande, sans l'indicateur du second clic, sur D1
+       (lignes déjà commandées) : tous refusés, rien d'écrit (statut, mode, commande, suggestion, envoi) */
+    const avantDirect = { st: statut('D1'), mode: q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`),
+      ordres: q('SELECT COUNT(*) FROM t_order'), sugg: q('SELECT COUNT(*) FROM t_suggestion_order'), lignes: nbLignes('D1') };
+    const direct = await p.evaluate(async (sid) => {
+      const e = encodeURIComponent(sid), b = '../api/v1/';
+      const appel = async (m, u) => { const r = await fetch(b + u, { method: m, headers: { 'Content-Type': /\/commandee/.test(u) ? 'application/x-www-form-urlencoded' : 'application/json' } });
+        const t = await r.text(); let o = null; try { o = JSON.parse(t); } catch (x) { o = null; } return { s: r.status, code: o && o.code, ok: o && o.success, t: t.slice(0, 160) }; };
+      /* du plus anodin au plus lourd ; arrêt au premier appel accepté (ancien code : rien d'irréversible n'est tenté) */
+      const routes = [['commandeeManuel', 'POST', 'suggestion/' + e + '/commandee?mode=MANUEL&e2e=direct'],
+        ['commandeeCsv', 'POST', 'suggestion/' + e + '/commandee?mode=CSV&e2e=direct'], ['fichierCsv', 'GET', 'suggestion/csv?id=' + e + '&e2e=direct'],
+        ['cloner', 'PUT', 'commande/clone-suggestion-order/' + e + '?e2e=direct'], ['commander', 'GET', 'commande/transform-order/' + e + '?e2e=direct'],
+        ['pharmaml', 'POST', 'suggestion-pharmaml/' + e + '?e2e=direct'], ['pharmamlEnvoi', 'POST', 'suggestion-pharmaml/' + e + '/envoi?e2e=direct']];
+      const res = {};
+      for (const [k, m, u] of routes) {
+        res[k] = await appel(m, u);
+        if (!(res[k].s === 409 || (res[k].ok === false && res[k].code === 'GARDE_FOU'))) { break; }
+      }
+      return res;
+    }, id('D1'));
+    const refuse = (x) => x && (x.s === 409 || (x.ok === false && x.code === 'GARDE_FOU')) && /déjà commandées/.test(x.t);
+    ok('Garde-fou serveur : sans l\'indicateur du second clic, les 7 appels directs (CSV, marquer, fichier, PharmaML x2, Commander, Cloner) sont refusés',
+      Object.keys(direct).length === 7 && Object.values(direct).every(refuse), JSON.stringify(direct));
+    ok('Garde-fou serveur : rien d\'écrit (statut, mode, lignes, aucune commande, aucune suggestion créée)', statut('D1') === avantDirect.st
+      && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === avantDirect.mode
+      && nbLignes('D1') === avantDirect.lignes && q('SELECT COUNT(*) FROM t_order') === avantDirect.ordres && q('SELECT COUNT(*) FROM t_suggestion_order') === avantDirect.sugg,
+      JSON.stringify(avantDirect));
 
     /* icône PharmaML (D1) : garde-fou au premier clic ; sans second clic, l'icône revient et rien n'est envoyé */
     await chercher(ref('D1'));
