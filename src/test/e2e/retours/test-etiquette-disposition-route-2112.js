@@ -234,7 +234,14 @@ function decoder(f) {
     /* ---------------------------------------------------------------- D. panier et ligne */
     q(`INSERT INTO t_etiquette (lg_ETIQUETTE_ID, str_CODE, str_NAME, str_STATUT, int_NUMBER, dt_CREATED, dt_UPDATED, lg_FAMILLE_ID, lg_EMPLACEMENT_ID)`
       + ` VALUES ('${ETQ}1', '${CIP}', 'ZZE2E', 'is_Process', '2', NOW(), NOW(), '${P}', '1'), ('${ETQ}2', '${CIP}', 'ZZE2E', 'enable', '2', NOW(), NOW(), '${P}', '1')`);
-    const idPanier = await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro #impSource')[0].items.findBy((r) => r.inputValue === 'PANIER').inputEl.id);
+    /* panier : Etiquettage Pro du menu, onglet « Impression Prestige » (apres une entree en stock, la source est figee sur le BL) */
+    await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
+    await ouvrirMenu(p, 'GESTION DU STOCK', 'Étiquettage Pro');
+    await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
+    await attendre();
+    await cliquer('etiquetagepro #outilImpression');
+    await p.evaluate((dt) => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; i.down('#impModele').setValue('CARRE_38X21_2'); i.down('#impDate').setValue(dt); }, c.date);
+    const idPanier = await p.evaluate(() => Ext.ComponentQuery.query('radiofield').filter((r) => r.name === 'source' && r.inputValue === 'PANIER' && r.isVisible(true))[0].inputEl.id);
     await p.click('#' + idPanier); await attendre();
     const d = await pdfApres(() => cliquer('etiquetagepro #impPdf'), 'panier');
     ok('D : panier — grossiste absent, même contenu que le BL', d.pdf && !d.texte.includes(GNOM) && contenuOk(d.texte, c.date), d.texte.replace(/\n/g, ' | ').slice(0, 300));
