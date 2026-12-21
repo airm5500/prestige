@@ -334,7 +334,10 @@ function lireCsv(texte) {
       const surRep = async (r) => {
         if (!(/\.pdf(\?|$)/i.test(r.url()) && r.status() === 200)) { return; }
         const t = Date.now();
-        try { const f = path.join(TMP, t + '.pdf'); fs.writeFileSync(f, await r.body()); fin = fin || t; resoudre(f); } catch (e) { /* le telechargement prendra le relais */ }
+        /* corps de la reponse de l'onglet ; s'il n'est pas lisible (PDF de navigation), meme adresse relue avec la session */
+        let corps = null;
+        try { corps = await r.body(); } catch (e) { try { corps = await (await ctx.request.get(r.url())).body(); } catch (e2) { corps = null; } }
+        if (corps && corps.length) { const f = path.join(TMP, t + '.pdf'); fs.writeFileSync(f, corps); fin = fin || t; resoudre(f); }
       };
       ctx.on('page', surPage); p.on('download', surDl); ctx.on('response', surRep);
       const minuterie = setTimeout(() => resoudre(''), 60000);
@@ -451,6 +454,33 @@ function lireCsv(texte) {
 
     ok('Délai d\'affichage des impressions et exports (clic -> fichier reçu) sous ' + PLAFOND_IMPRESSION / 1000 + ' s', delais.length === 8 && delais.every(([, d]) => d !== null && d <= PLAFOND_IMPRESSION),
       delais.map(([n, d]) => n + ' ' + (d === null ? 'jamais reçu' : d + ' ms')).join(', '));
+
+    /* ----- petit ecran 1280 x 600 : motif entier dans le registre, defilement jusqu'a la derniere ligne, pagination visible ----- */
+    const p2 = await ctx.newPage();
+    await p2.setViewportSize({ width: 1280, height: 600 });
+    p2.on('pageerror', (e) => err.push(e.message));
+    await connexion(p2, ENV_E2E.LOGIN, 'e2etest');
+    await ouvrirMenu(p2, menu.parent.replace(/<[^>]*>/g, '').trim(), menu.entree.replace(/<[^>]*>/g, '').trim());
+    await p2.waitForFunction(() => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return m && m.down('#grilleRegistre') && !m.storeRegistre.isLoading(); }, null, { timeout: 60000 });
+    await saisir(p2, 'ventesrateesmanager #filtreDebut', JOUR);
+    await saisir(p2, 'ventesrateesmanager #filtreFin', JOUR);
+    await saisir(p2, 'ventesrateesmanager #filtreClient', RUN + ' L');
+    await Promise.all([p2.waitForResponse((r) => /ventes-ratees\/recherche\?/.test(r.url()), { timeout: 30000 }), cliquer(p2, 'ventesrateesmanager #btnRechercher')]);
+    await p2.waitForTimeout(800);
+    const petit = await p2.evaluate(() => { const g = Ext.ComponentQuery.query('ventesrateesmanager #grilleRegistre')[0], v = g.getView();
+      const col = g.columns.find((c) => c.dataIndex === 'motif'), o = { coupes: [], n: g.getStore().getCount() };
+      g.getStore().getRange().forEach((r, i) => { const n = v.getNode(i), inner = n && n.querySelector('.x-grid-cell-' + col.id + ' .x-grid-cell-inner');
+        if (!inner || inner.scrollWidth > inner.clientWidth + 1 || inner.scrollHeight > inner.clientHeight + 1) { o.coupes.push(r.get('motif')); } });
+      const el = v.getEl().dom; el.scrollTop = el.scrollHeight;
+      return o; });
+    await p2.waitForTimeout(400);
+    const bas = await p2.evaluate(() => { const g = Ext.ComponentQuery.query('ventesrateesmanager #grilleRegistre')[0], v = g.getView();
+      const der = v.getNode(g.getStore().getCount() - 1), vr = v.getEl().dom.getBoundingClientRect(), dr = der ? der.getBoundingClientRect() : null;
+      const barre = g.down('pagingtoolbar').getEl().dom.getBoundingClientRect();
+      return { derniere: !!dr && dr.bottom <= vr.bottom + 1 && dr.top >= vr.top - 1, barre: barre.bottom <= window.innerHeight + 1 && barre.height > 0, colonne: g.columns.find((c) => c.dataIndex === 'motif').getWidth() }; });
+    ok('Ergonomie 1280 x 600 : motif entier dans le registre (retour à la ligne), dernière ligne atteinte au défilement, barre de pagination visible',
+      petit.n === ACTIVES.length && petit.coupes.length === 0 && bas.derniere && bas.barre, JSON.stringify({ petit, bas }));
+    await p2.close();
 
     /* ----- bilan avant / apres (avant le retrait) ----- */
     const fin = lignesBase();
