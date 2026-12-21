@@ -37,3 +37,17 @@ Les motifs sont dans `t_motif_vente_ratee` (latin1, créée par `V6.9.7__ventes_
 
 Écris ta réponse complète en sortie. Pour chaque point : constat, fichier:ligne, gravité, défaut introduit ou
 préexistant, et preuve (test ou raisonnement reproductible).
+
+## Second passage (après ta première relecture, `codex-1.log`)
+Relis `git diff a6897d742..HEAD` en entier, et en particulier ce qui a changé depuis ta première relecture :
+- **correctif d'affichage** (défaut prouvé par le test d'écran : sur l'ancien affichage, TOUS les motifs étaient
+  coupés par des points de suspension dans la colonne Motif du registre à 1600 et 1280 px et dans la liste du jour du
+  bandeau) : `VentesRateesManager.js` et `VentesRateesCtr.js` (colonne Motif : `tdCls: 'vr-motif-entier'`, rendu
+  échappé avec info-bulle), `resources/css/header.css` (`.vr-motif-entier .x-grid-cell-inner` : retour à la ligne) ;
+- test d'écran renforcé selon tes points 4.5 à 4.12 (marque par lancement, identifiants, doublons, exports filtrés,
+  apport exact à l'analyse, empreinte complète, droits retirés en toute circonstance, PDF identifié par l'adresse
+  annoncée par le bouton, contrôle 1280 × 600) ; test Java : colonnes de l'INSERT lues par nom, cas « Autre »
+  désactivé, motif local homonyme, MVR_MANQUE_RAYON préexistant désactivé.
+À vérifier : le correctif d'affichage peut-il régresser ailleurs (autres grilles, hauteur des lignes, pagination,
+info-bulle, échappement HTML, `ac-une-ligne`, thème) ? Les points de ta première relecture sont-ils traités ? Reste-t-il
+un point bloquant ?
