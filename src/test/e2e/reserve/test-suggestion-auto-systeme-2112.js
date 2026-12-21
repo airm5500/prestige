@@ -147,7 +147,7 @@ function remettre() {
       await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => w.isVisible() && w.down && w.down('grid') && /suggestion/i.test(w.title || '')), null, { timeout: 30000 });
       await p.waitForTimeout(1500);
       return p.evaluate(() => { const w = Ext.ComponentQuery.query('window').filter((x) => x.isVisible() && x.down && x.down('grid') && /suggestion/i.test(x.title || '')).pop();
-        return { id: w.getId(), grille: w.down('grid').getId(), entete: w.getEl().dom.querySelector('.x-component').innerText.replace(/\s+/g, ' '),
+        return { id: w.getId(), grille: w.down('grid').getId(), entete: w.getEl().dom.innerText.replace(/\s+/g, ' '),
           lignes: w.down('grid').getStore().getRange().map((r) => r.get('lg_FAMILLE_ID') + ':' + r.get('int_QTE_PROPOSEE')).sort() }; });
     };
     const fermer = async (f) => { await p.locator('#' + f.id + ' .x-tool-close').first().click(); await p.waitForTimeout(1200); };
@@ -201,6 +201,8 @@ function remettre() {
     /* ---- 7. S2 modifiee (EN_COURS) : n'en recoit plus ; P4 va dans S1 ---- */
     const f2 = await ouvrirFenetre(S2[1]);
     const colRetenue = await p.evaluate((g) => Ext.getCmp(g).headerCt.getGridColumns().filter((c) => !c.isHidden()).findIndex((c) => c.dataIndex === 'int_QTE_RETENUE'), f2.grille);
+    await p.locator('#' + f2.grille + ' .x-grid-row').first().locator('td').nth(1).click();
+    await p.waitForTimeout(400);
     await p.locator('#' + f2.grille + ' .x-grid-row').first().locator('td').nth(colRetenue).click();
     await p.waitForTimeout(500);
     await p.keyboard.press('Control+A');

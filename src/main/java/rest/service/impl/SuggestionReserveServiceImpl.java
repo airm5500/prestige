@@ -730,6 +730,15 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
+        /*
+         * Contre-verification du 21/12 : cloturee (ou annulee) entre-temps, depuis l'autre onglet. Sans ce refus, un
+         * « Traiter » relance la finalisation (date et auteur de cloture reecrits) et une saisie tardive remet une ligne
+         * retiree a « modifiee ». Lecture a jour ci-dessus, aucune ecriture avant le refus.
+         */
+        JSONObject refusClose = refusSiCloturee(s);
+        if (refusClose != null) {
+            return refusClose;
+        }
         TUser occupant = s.getLgUSERVERROUID();
         boolean perime = s.getDtVERROU() == null
                 || (System.currentTimeMillis() - s.getDtVERROU().getTime()) > VERROU_EXPIRATION_MS;
@@ -757,8 +766,6 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null || !memeEmplacement(user, s)) {
             return echec("Suggestion introuvable.");
         }
-        // contre-verification du 21/12 : statut relu a jour (cloture faite a l'instant ailleurs), avant tout controle
-        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (!TSuggestionReserve.STATUT_A_TRAITER.equals(s.getStrSTATUT())
                 && !TSuggestionReserve.STATUT_EN_COURS.equals(s.getStrSTATUT())) {
             return echec("Cette suggestion est cloturee : elle est consultable uniquement.").put("code",
@@ -1159,19 +1166,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs,
             java.util.Set<String> lignesVues) {
-        /*
-         * Contre-verification du 21/12 : premiere lecture en verrou d'ecriture, pour que les refus ci-dessous portent
-         * sur l'etat a jour (une cloture faite a l'instant sur l'autre onglet est vue).
-         */
-        TSuggestionReserve s = suggestionId == null ? null
-                : em.find(TSuggestionReserve.class, suggestionId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
         if (s == null) {
             return echec("Suggestion introuvable.");
-        }
-        // une suggestion cloturee ne se traite plus : la finalisation reecrivait sa date et son auteur de cloture
-        if (TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())) {
-            return echec("Cette suggestion est cloturee : elle ne peut plus etre traitee.").put("code",
-                    "SUGGESTION_CLOTUREE");
         }
         if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
             return echec("Cette suggestion est supprimee : elle ne peut plus etre traitee.");
@@ -1580,8 +1577,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     /** Recalcule le statut de l'en-tete apres un traitement, et renseigne les acteurs et les dates. */
     private void finaliserStatut(String suggestionId, TUser user) {
-        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId,
-                javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
         // supprimee depuis un autre poste pendant le traitement (demande du 13/11) : elle reste telle quelle ;
         // contre-verification du 21/12 : cloturee ou annulee pendant le traitement, de meme (sa cloture est gardee)
         if (s == null || TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())

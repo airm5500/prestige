@@ -94,7 +94,7 @@ function creer() {
   SAUVE.forEach((tb) => exec(`DROP TABLE IF EXISTS zze2e_cl_${tb}; CREATE TABLE zze2e_cl_${tb} AS SELECT * FROM ${tb} WHERE lg_FAMILLE_ID IN (${LISTE});`));
   S.forEach((s, k) => exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, lg_USER_CREATEUR_ID,`
     + ` lg_USER_TRAITANT_ID, dt_CREATED, dt_UPDATED, dt_TRAITEE) VALUES ('${s.id}', '${s.ref}', 'RAYON', 'MANUELLE', '${STATUTS[k]}', 'ZZE2E', '1', '${U1[0]}',`
-    + ` ${k === 1 ? `'${U1[0]}'` : 'NULL'}, NOW() - INTERVAL ${k + 1} HOUR, NOW() - INTERVAL ${k + 1} HOUR, ${k === 1 ? 'NOW() - INTERVAL 30 MINUTE' : 'NULL'})`));
+    + ` ${k === 1 ? `'${U1[0]}'` : 'NULL'}, NOW() - INTERVAL ${k + 1} MINUTE, NOW() - INTERVAL ${k + 1} MINUTE, ${k === 1 ? 'NOW() - INTERVAL 30 MINUTE' : 'NULL'})`));
   LIGNES.forEach(([k, i, rayon, reserve, prop, ret, etat, dep, motif]) => {
     const f = P[i];
     exec(`UPDATE t_famille SET bool_RESERVE = 1, int_SEUIL_MINI_RAYON = 5, int_SEUIL_RESERVE = 20 WHERE lg_FAMILLE_ID = '${f}';`
@@ -160,7 +160,7 @@ const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_
     const boutonCloturer = (f) => p.evaluate((fen) => { const b = Ext.getCmp(fen).down('#btnCloturerSuggestion');
       return b ? { id: b.getId(), visible: b.isVisible(true), texte: b.getText(), rouge: b.hasCls('prestige-confirmer-bouton') } : null; }, f.fen);
     const vueFenetre = (f) => p.evaluate((x) => { const w = Ext.getCmp(x.fen), g = Ext.getCmp(x.grille);
-      return { entete: w.getEl().dom.querySelector('.x-component').innerText.replace(/\s+/g, ' '), traiter: (w.down('button[cls~=btn-suggestions-violet]') || w.query('button').find((bt) => /Traiter|Deja|Annulee/.test(bt.text || '')) || {}).text,
+      return { entete: w.getEl().dom.innerText.replace(/\s+/g, ' '), traiter: (w.down('button[cls~=btn-suggestions-violet]') || w.query('button').find((bt) => /Traiter|Deja|Annulee/.test(bt.text || '')) || {}).text,
         lignes: g.getStore().getRange().map((r) => [r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'), r.get('str_ETAT'), r.get('str_MOTIF_LIGNE') || '']),
         cellules: Array.from(g.getView().getEl().dom.querySelectorAll('.x-grid-row')).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.innerText.replace(/\s+/g, ' ').trim())) }; }, f);
 
@@ -187,6 +187,10 @@ const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_
     const saisirZero = async (f, detailId) => {
       const rang = await p.evaluate(([g, id]) => Ext.getCmp(g).getStore().findExact('lg_SUGGESTION_RESERVE_DETAIL_ID', id), [f.grille, detailId]);
       const col = await p.evaluate((g) => Ext.getCmp(g).headerCt.getGridColumns().filter((c) => !c.isHidden()).findIndex((c) => c.dataIndex === 'int_QTE_RETENUE'), f.grille);
+      /* un éditeur déjà ouvert (focus de la ligne suivante) couvre la cellule : un clic sur la désignation de la ligne
+         le referme d'abord (Échap fermerait la fenêtre) */
+      await p.locator('#' + f.grille + ' .x-grid-row').nth(rang).locator('td').nth(1).click();
+      await p.waitForTimeout(400);
       await p.locator('#' + f.grille + ' .x-grid-row').nth(rang).locator('td').nth(col).click();
       await p.waitForTimeout(500);
       await p.keyboard.press('Control+A');
@@ -256,9 +260,16 @@ const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_
     if (cr) { await p.locator('#' + cr.id + ' .x-btn').filter({ visible: true, hasText: /^\s*Fermer\s*$/ }).last().click(); await p.waitForTimeout(600); }
     /* export Excel du compte rendu */
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'zze2e-cl-'));
-    const telecharger = async (url, nom) => { const b64 = await p.evaluate(async (u) => { const r = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await r.arrayBuffer());
-      let s = ''; for (let i = 0; i < a.length; i += 8192) { s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); } return btoa(s); }, url);
-      const fic = path.join(dossier, nom); fs.writeFileSync(fic, Buffer.from(b64, 'base64')); return fic; };
+    let derniereUrl = '';
+    const telecharger = async (url, nom) => { const rep = await p.evaluate(async (u) => { const r = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await r.arrayBuffer());
+      let s = ''; for (let i = 0; i < a.length; i += 8192) { s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); } return { b64: btoa(s), url: r.url }; }, url);
+      derniereUrl = rep.url; const fic = path.join(dossier, nom); fs.writeFileSync(fic, Buffer.from(rep.b64, 'base64')); return fic; };
+    /* poste local : le PDF est écrit dans le dossier du domaine de la configuration partagée (domain1), pas forcément
+       celui du domaine d'essai ; il est alors relu là, sous le nom donné par la redirection */
+    const pdfDuPoste = (fic) => { if (fs.readFileSync(fic).slice(0, 4).toString() === '%PDF') { return fic; }
+      const nomPdf = decodeURIComponent(derniereUrl.split('/').pop() || ''); const racine = 'D:/payara5/payara5/glassfish/domains';
+      for (const d of (fs.existsSync(racine) ? fs.readdirSync(racine) : [])) { const c = path.join(racine, d, 'applications/prestige/data/reports/pdf', nomPdf); if (nomPdf && fs.existsSync(c)) { return c; } }
+      return fic; };
     /* contre-vérification du 21/12 : le serveur produit un vrai .xls (HSSF) : lu cellule par cellule avec xlrd */
     const xls = await telecharger('../api/v1/suggestion-reserve/' + encodeURIComponent(S[0].id) + '/compte-rendu/excel', 'cr.xls');
     let feuille = [];
@@ -281,7 +292,7 @@ const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_
     /* PDF du compte rendu (bouton « Imprimer le compte rendu ») */
     const pdf = await telecharger('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode=compte_rendu&id=' + encodeURIComponent(S[0].id), 'cr.pdf');
     let txt = '';
-    try { txt = execFileSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' }); } catch (e) { txt = 'pdftotext : ' + e.message; }
+    try { txt = execFileSync('pdftotext', ['-layout', pdfDuPoste(pdf), '-'], { encoding: 'utf8' }); } catch (e) { txt = 'pdftotext : ' + e.message; }
     ok('3. PDF du compte rendu : statut TRAITEE, « Cloturee le <date> » et « Validee par : <utilisateur> »', /TRAITEE/.test(txt) && txt.indexOf('Cloturee le ' + dateCl) >= 0 && txt.indexOf('Validee par : ' + NOM_U1) >= 0,
       txt.replace(/\s+/g, ' ').slice(0, 500));
     fs.rmSync(dossier, { recursive: true, force: true });
