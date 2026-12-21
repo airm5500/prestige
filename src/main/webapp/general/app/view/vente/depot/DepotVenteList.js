@@ -207,6 +207,19 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
                                     scope: me
 
                                 }]
+                        },
+                        {
+                            xtype: 'actioncolumn',
+                            width: 30,
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [{
+                                    icon: 'resources/images/icons/fam/printer.png',
+                                    tooltip: 'Imprimer la liste des produits',
+                                    menuDisabled: true,
+                                    scope: me
+
+                                }]
                         }
 
                     ],
