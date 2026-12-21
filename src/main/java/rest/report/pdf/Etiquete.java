@@ -238,8 +238,8 @@ public class Etiquete extends HttpServlet {
         response.setContentType("application/pdf");
         response.setHeader("Content-Disposition", contentDisposition() + "; filename=\"etiquettes.pdf\"");
         /*
-         * personnalisation : une disposition enregistree s'applique aux etiquettes QR et DataMatrix (et etendues) ; le
-         * code-barres classique garde son dessin
+         * personnalisation : une disposition enregistree s'applique a toutes les etiquettes de son type et de son
+         * format, code-barres classique compris (plan du 20/12, point 5) ; sans disposition, le dessin d'origine
          */
         LabelSheetPdf.write(response.getOutputStream(), labels, startPosition, format,
                 RegleDisposition.route(etiquetteEditionService::dispositionEnregistree));

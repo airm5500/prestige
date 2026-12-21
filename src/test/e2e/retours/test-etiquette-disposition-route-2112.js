@@ -189,7 +189,12 @@ function decoder(f) {
       }
     }
 
-    /* ---------------------------------------------------------------- B. personnalisation */
+    /* ---------------------------------------------------------------- B. personnalisation (Etiquettage Pro du menu :
+       apres une entree en stock, l'ecran n'affiche que l'impression) */
+    await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
+    await ouvrirMenu(p, 'GESTION DU STOCK', 'Étiquettage Pro');
+    await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
+    await attendre();
     await cliquer('etiquetagepro #outilPerso');
     await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('etqpersonnalisation')[0]; return c && c.isVisible(true) && c.disp; }, null, { timeout: 30000 });
     const choisir = async (sel, libelle) => {
@@ -229,7 +234,7 @@ function decoder(f) {
     /* ---------------------------------------------------------------- D. panier et ligne */
     q(`INSERT INTO t_etiquette (lg_ETIQUETTE_ID, str_CODE, str_NAME, str_STATUT, int_NUMBER, dt_CREATED, dt_UPDATED, lg_FAMILLE_ID, lg_EMPLACEMENT_ID)`
       + ` VALUES ('${ETQ}1', '${CIP}', 'ZZE2E', 'is_Process', '2', NOW(), NOW(), '${P}', '1'), ('${ETQ}2', '${CIP}', 'ZZE2E', 'enable', '2', NOW(), NOW(), '${P}', '1')`);
-    const idPanier = await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro #impSource radio[inputValue=PANIER]')[0].inputEl.id);
+    const idPanier = await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro #impSource')[0].items.findBy((r) => r.inputValue === 'PANIER').inputEl.id);
     await p.click('#' + idPanier); await attendre();
     const d = await pdfApres(() => cliquer('etiquetagepro #impPdf'), 'panier');
     ok('D : panier — grossiste absent, même contenu que le BL', d.pdf && !d.texte.includes(GNOM) && contenuOk(d.texte, c.date), d.texte.replace(/\n/g, ' | ').slice(0, 300));
@@ -243,6 +248,7 @@ function decoder(f) {
       JSON.stringify([sansDate(c.texte), sansDate(d.texte), sansDate(l.texte)]).slice(0, 400));
 
     /* ---------------------------------------------------------------- E. impression interne d'Etiquettage Pro */
+    await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
     await ouvrirMenu(p, 'GESTION DU STOCK', 'Étiquettage Pro');
     await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
     await attendre();
