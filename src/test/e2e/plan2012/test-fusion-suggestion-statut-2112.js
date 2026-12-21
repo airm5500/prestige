@@ -438,8 +438,9 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     await p.waitForTimeout(700);
     const oui = await p.evaluate(() => ({ visible: Ext.MessageBox.isVisible(), texte: Ext.MessageBox.msgButtons.yes.getText() }));
     ok('Fin de saisie : premier clic sur « Oui », le bouton affiche le garde-fou, la fenêtre reste, rien d\'envoyé', oui.visible && oui.texte === GARDE.B && commandes === cFin, JSON.stringify(oui));
-    if (question) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
+    if (await p.evaluate(() => Ext.MessageBox.isVisible())) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
     await p.waitForTimeout(1500);
+    if (await p.evaluate(() => !Ext.ComponentQuery.query('i_sugg_manager').some((x) => x.isVisible()))) { await ouvrirListe(); }
     ok('Fin de saisie, « Non » : B1 clôturée, rien d\'envoyé', statut('B1') === 'cloturee' && commandes === cFin && qteLigne('B1', fB2) === qB2 + 1, statut('B1'));
     await ouvrirSuggestion('B1');
     /* Codex 21/12 (contre-vérification 2, point 11) : valider la même quantité n'est pas une modification */
