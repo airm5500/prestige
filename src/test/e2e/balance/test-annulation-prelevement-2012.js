@@ -26,6 +26,7 @@ const D = process.env.JOUR_ANNUL || q("SELECT DATE(p.dt_UPDATED) d FROM t_preenr
   + " WHERE p.lg_TYPE_VENTE_ID = '1' AND vr.type_regelement = '1' AND p.str_STATUT = 'is_Closed' AND p.int_PRICE > 0 AND p.dt_UPDATED BETWEEN CURDATE() - INTERVAL 60 DAY AND CURDATE() - INTERVAL 1 DAY"
   + " AND NOT EXISTS (SELECT 1 FROM flag f WHERE DATE_FORMAT(p.dt_UPDATED, '%Y%m%d') BETWEEN f.date_start AND f.date_end)"
   + " GROUP BY d HAVING SUM(p.int_ACCOUNT < p.int_PRICE) >= 5 ORDER BY d DESC LIMIT 1");
+const DEJA = D ? q("SELECT COUNT(*) FROM flag WHERE " + String(D).replace(/-/g, '') + " BETWEEN date_start AND date_end") : '0';
 const JJ = String(D).split('-').reverse().join('/');
 const DU = " p.dt_UPDATED >= '" + D + "' AND p.dt_UPDATED < DATE_ADD('" + D + "', INTERVAL 1 DAY) ";
 const lignes = (sql) => { const t = q(sql); return t ? t.split('\n').map((l) => l.split('\t')) : []; };
@@ -42,9 +43,11 @@ const parId = (t) => new Map(t.map((l) => [l[0] + (l[4] ? '#' + l[4] : ''), l]))
   const avant = instantane();
   fs.writeFileSync(path.join(os.tmpdir(), 'ZZE2E-annul-' + D + '.json'), JSON.stringify(avant));
   let ponction = false;
+  let flagCreeId = '';
   try {
     const horsCa = new Set(avant.ventes.filter((v) => n(v[2]) < n(v[1]) && n(v[1]) > 0).map((v) => v[0]));
     ok('Précondition : jour passé ' + D + ' hors prélèvement, ventes avec produits hors CA', !!D && horsCa.size >= 5, horsCa.size + ' ventes hors CA sur ' + avant.ventes.length);
+    if (DEJA !== '0') { throw new Error('jour ' + D + ' déjà prélevé : test non joué, base non touchée'); }
     if (!D || horsCa.size < 5) { throw new Error('aucun jour avec au moins 5 ventes hors CA : test non joué, base non touchée'); }
     const esp = n(q("SELECT IFNULL(SUM(vr.montant), 0) FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU + " AND p.lg_TYPE_VENTE_ID = '1' AND vr.type_regelement = '1' AND p.str_STATUT = 'is_Closed'"));
     const cible = Math.round(esp * 0.33 / 5) * 5;
@@ -65,6 +68,9 @@ const parId = (t) => new Map(t.map((l) => [l[0] + (l[4] ? '#' + l[4] : ''), l]))
     await vues.cliquer(p, 'kobysky #fixecontainer button[text=Appliquer]');
     const rj = await (await rp).json().catch(() => ({}));
     const touchees = new Set(lignes("SELECT DISTINCT vr.vente_id FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU + " AND vr.flag_id IS NOT NULL").map((l) => l[0]));
+    flagCreeId = q("SELECT DISTINCT vr.flag_id FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU + " AND vr.flag_id IS NOT NULL");
+    const horsPerimetre = flagCreeId ? q("SELECT COUNT(*) FROM mvttransaction m LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey AND" + DU + " WHERE m.flag_id = '" + flagCreeId + "' AND p.lg_PREENREGISTREMENT_ID IS NULL") : '0';
+    if (horsPerimetre !== '0') { throw new Error(horsPerimetre + ' mouvements prélevés hors du jour de l instantané : arrêt'); }
     const horsCaTouchees = [...touchees].filter((x) => horsCa.has(x)).length;
     ok('Prélèvement par l\'écran : ventes touchées, dont des ventes avec produits hors CA', rj.success === true && touchees.size > 0 && horsCaTouchees > 0, touchees.size + ' ventes, dont ' + horsCaTouchees + ' hors CA, cible ' + cible);
 
@@ -72,16 +78,20 @@ const parId = (t) => new Map(t.map((l) => [l[0] + (l[4] ? '#' + l[4] : ''), l]))
     await p.evaluate(() => Ext.getCmp('actionGrid').getStore().load());
     await p.waitForTimeout(2000);
     const icone = await p.evaluate((jj) => { const g = Ext.getCmp('actionGrid'); const i = g.getStore().findBy((r) => String(r.get('dateStart')).indexOf(jj) >= 0 || String(r.get('dateStart')).indexOf(jj.split('/').reverse().join('-')) >= 0);
-      const row = g.getView().getNode(i >= 0 ? i : 0); const img = row && row.querySelector('img.x-action-col-icon'); if (img) { img.id = img.id || 'zz-annuler'; } return img ? img.id : null; }, JJ);
+      if (i < 0) { return null; } const row = g.getView().getNode(i); const img = row && row.querySelector('img.x-action-col-icon'); if (img) { img.id = img.id || 'zz-annuler'; } return img ? img.id : null; }, JJ);
     const rd = p.waitForResponse((r) => /api\/v1\/flag\//.test(r.url()) && r.request().method() === 'DELETE', { timeout: 300000 });
+    if (!icone) { throw new Error('ligne du prélèvement du ' + JJ + ' absente de la grille'); }
     await p.click('#' + icone);
-    await rd;
+    const del = await rd;
+    ok('Annulation : c\'est bien le prélèvement du test qui est supprimé', !!flagCreeId && (del.url().indexOf(encodeURIComponent(flagCreeId)) >= 0 || del.url().indexOf(flagCreeId) >= 0), del.url().replace(/^.*flag\//, '') + ' / ' + flagCreeId);
     await p.waitForTimeout(1500);
     await ctx.close();
     ok('Annulation par l\'écran : ligne flag retirée', q("SELECT COUNT(*) FROM flag") === avant.flags);
 
     /* comparaison a l'instantane */
     const apres = instantane();
+    const cles = (t) => JSON.stringify(t.map((l) => l[0] + (l[4] ? '#' + l[4] : '')).sort());
+    ok('Mêmes lignes avant / après (aucune disparue ni ajoutée)', cles(avant.ventes) === cles(apres.ventes) && cles(avant.mvts) === cles(apres.mvts) && cles(avant.regs) === cles(apres.regs));
     const ecarts = { int_ACCOUNT: [0, 0], int_PRICE_OTHER: [0, 0], montantAcc: [0, 0], flag: [0, 0], flag_id: [0, 0], flaged_amount: [0, 0], vr_flag_id: [0, 0] };
     const k = (id) => (horsCa.has(id) ? 1 : 0);
     const exemples = [];
@@ -108,7 +118,14 @@ const parId = (t) => new Map(t.map((l) => [l[0] + (l[4] ? '#' + l[4] : ''), l]))
       for (const v of avant.ventes) { sql.push("UPDATE t_preenregistrement SET int_ACCOUNT = " + v[2] + ", int_PRICE_OTHER = " + v[3] + " WHERE lg_PREENREGISTREMENT_ID = '" + v[0] + "' AND (int_ACCOUNT <> " + v[2] + " OR int_PRICE_OTHER <> " + v[3] + ");"); }
       for (const m of avant.mvts) { sql.push("UPDATE mvttransaction SET montantAcc = " + m[1] + ", flag = " + m[2] + ", flag_id = " + (m[3] === 'NULL' ? 'NULL' : "'" + m[3] + "'") + " WHERE uuid = '" + m[4] + "';"); }
       for (const r of avant.regs) { sql.push("UPDATE vente_reglement SET flaged_amount = " + r[1] + ", flag_id = " + (r[2] === 'NULL' ? 'NULL' : "'" + r[2] + "'") + " WHERE id = '" + r[0] + "';"); }
-      sql.push("DELETE FROM flag WHERE date_start = " + D.replace(/-/g, '') + " AND date_end = " + D.replace(/-/g, '') + ";");
+      if (flagCreeId) {
+        // filet : toute trace restante de ce prélèvement hors de l'instantané est remise par la règle des lignes CA
+        const acc = "(SELECT IFNULL(SUM(CASE WHEN d.bool_ACCOUNT THEN d.int_PRICE ELSE 0 END), 0) FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = ";
+        sql.push("UPDATE t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID SET p.int_ACCOUNT = " + acc + "p.lg_PREENREGISTREMENT_ID), p.int_PRICE_OTHER = " + acc + "p.lg_PREENREGISTREMENT_ID) WHERE m.flag_id = '" + flagCreeId + "';");
+        sql.push("UPDATE mvttransaction m SET m.montantAcc = " + acc + "m.pkey), m.flag = 0, m.flag_id = NULL WHERE m.flag_id = '" + flagCreeId + "';");
+        sql.push("UPDATE vente_reglement SET flaged_amount = 0, flag_id = NULL WHERE flag_id = '" + flagCreeId + "';");
+        sql.push("DELETE FROM flag WHERE id = '" + flagCreeId + "';");
+      }
       q(sql.join('\n'));
     }
     const fin = instantane();

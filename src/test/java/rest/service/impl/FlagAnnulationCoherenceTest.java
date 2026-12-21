@@ -57,4 +57,16 @@ class FlagAnnulationCoherenceTest {
         assertEquals(0, FlagService.montantCompteDansCa(List.of(ligne(100, null))));
         assertEquals(0, FlagService.montantCompteDansCa(List.of()));
     }
+
+    @Test
+    void prixAutreSuitLeParametreDeCloture() {
+        // KEY_TAKE_INTO_ACCOUNT = 1 : int_PRICE_OTHER = part CA ; = 0 : int_PRICE_OTHER = prix total (SalesServiceImpl,
+        // cloture)
+        Random r = new Random(2112L);
+        for (int i = 0; i < 2000; i++) {
+            int prix = 5 * r.nextInt(40000), ca = 5 * r.nextInt(prix / 5 + 1);
+            assertEquals(ca, FlagService.prixAutreApresAnnulation(true, ca, prix));
+            assertEquals(prix, FlagService.prixAutreApresAnnulation(false, ca, prix));
+        }
+    }
 }

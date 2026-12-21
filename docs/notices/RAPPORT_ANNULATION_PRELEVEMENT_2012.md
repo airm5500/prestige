@@ -41,3 +41,17 @@ Option 1 retenue. `FlagService.upadte` remet `int_ACCOUNT`, `int_PRICE_OTHER` et
 - Test de cohérence `FlagAnnulationCoherenceTest` : 5 000 cas tirés au hasard, graine 21122026, vert.
 - Test d'écran rejoué sur capitale (domain9, WAR corrigé), le 15/12, 454 ventes touchées dont 13 hors CA : 11 / 11 (8 / 11 avant), aucun écart, base remise à l'identique.
 - Le test s'arrête désormais sans rien toucher si aucun jour ne convient (cas de clementine, qui n'a aucune vente hors CA).
+
+## Contre-vérification Codex et reconfirmation (21/12)
+
+| Point de Codex | Reconfirmation | Suite |
+|---|---|---|
+| `int_PRICE_OTHER` suit `KEY_TAKE_INTO_ACCOUNT` à la clôture (`SalesServiceImpl` l. 4617-4634) | Juste. Paramètre à 0 sur plaque et leana. | `prixAutreApresAnnulation` : test d'abord en échec, puis vert |
+| Vente sans aucune ligne de détail | Juste | On garde le prix total, comme avant |
+| Écart famille / ligne `bool_ACCOUNT` | 0 cas sur 113 691 ventes de capitale depuis le 01/06 | Faux positif dans les faits |
+| Ventes négatives, assurance, remises | Exclues par la sélection du prélèvement (`CaisseServiceImpl` l. 1760) | Hors périmètre |
+| Test d'écran : flag annulé non identifié, clés non comparées, nettoyage par date, `JOUR_ANNUL` sur un jour déjà prélevé | Juste | Corrigé : identité du flag, mêmes clés, nettoyage par id, refus d'un jour déjà prélevé, arrêt si des mouvements sont prélevés hors du jour |
+| Conserver les valeurs d'origine | Option 2, non retenue | — |
+
+- Test d'écran rejoué sur capitale avec le WAR corrigé : **13 / 13**.
+- Constat sur plaque : 63 ventes, du 04/11 au 04/12, ont gardé `montantAcc = 0` après une annulation, soit 884 485 F manquants. Une reprise séparée est à décider.

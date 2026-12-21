@@ -10,6 +10,7 @@ import dal.Flag;
 import dal.MvtTransaction;
 import dal.TPreenregistrement;
 import dal.TPreenregistrementDetail;
+import dal.TParameters;
 import dal.VenteReglement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -241,16 +242,21 @@ public class FlagService {
     }
 
     public void upadte(String flagId) {
+        final boolean keyTakeIntoAccount = parametreVaut1("KEY_TAKE_INTO_ACCOUNT");
         findByFlagId(flagId).forEach(e -> {
             TPreenregistrement preenregistrement = e.getPreenregistrement();
             // Demande du 21/12 : remettre la valeur d'origine, soit la somme des lignes comptées dans le CA
             // (vérifié sur 28 258 ventes non prélevées de capitale, aucune exception).
-            int montantCa = montantCompteDansCa(detailsDe(preenregistrement));
+            List<TPreenregistrementDetail> details = detailsDe(preenregistrement);
+            int prix = preenregistrement.getIntPRICE() == null ? 0 : preenregistrement.getIntPRICE();
+            // Sans ligne de détail, rien pour recalculer : on garde le prix total, comme avant.
+            int montantCa = details.isEmpty() ? prix : montantCompteDansCa(details);
             e.setFlaged(Boolean.FALSE);
             e.setMontantAcc(montantCa);
             e.setFlag(null);
             getEntityManager().merge(e);
-            preenregistrement.setIntPRICEOTHER(montantCa);
+            // Même règle qu'à la clôture : int_PRICE_OTHER suit la part CA seulement si KEY_TAKE_INTO_ACCOUNT = 1.
+            preenregistrement.setIntPRICEOTHER(prixAutreApresAnnulation(keyTakeIntoAccount, montantCa, prix));
             preenregistrement.setIntACCOUNT(montantCa);
             em.merge(preenregistrement);
             getVenteReglementsByFlagId(flagId).forEach(vr -> {
@@ -276,6 +282,20 @@ public class FlagService {
             }
         }
         return total;
+    }
+
+    /** int_PRICE_OTHER rendu à l'annulation, selon la règle de la clôture comptant. */
+    static int prixAutreApresAnnulation(boolean keyTakeIntoAccount, int montantCa, int prix) {
+        return keyTakeIntoAccount ? montantCa : prix;
+    }
+
+    private boolean parametreVaut1(String cle) {
+        try {
+            TParameters p = em.find(TParameters.class, cle);
+            return p != null && Integer.parseInt(p.getStrVALUE().trim()) == 1;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     public boolean getKeyParams() {
