@@ -329,7 +329,22 @@ function lireCsv(texte) {
         if (!motifUrl.test(d.url()) && !/\.pdf(\?|$)/i.test(d.url())) { return; } // telechargement d'une autre action
         const f = path.join(TMP, Date.now() + '-' + d.suggestedFilename()); await d.saveAs(f); fin = fin || Date.now(); resoudre(f);
       };
-      const surPage = (pg) => pg.on('download', surDl);
+      /* Chromium sans fenetre ne rend ni la reponse ni le telechargement du PDF ouvert dans un onglet : l'onglet
+         donne l'adresse demandee (outils/poste.js), le fichier y est relu avec la session des qu'elle apparait */
+      let actif = true;
+      const surPage = (pg) => {
+        pg.on('download', surDl);
+        (async () => {
+          while (actif && !fin) {
+            const u = pg.url();
+            if (/\.pdf(\?|$)/i.test(u)) {
+              const t = Date.now();
+              try { const corps = await (await ctx.request.get(u)).body(); if (corps.length && !fin) { const f = path.join(TMP, t + '-onglet.pdf'); fs.writeFileSync(f, corps); fin = Date.now(); resoudre(f); } } catch (e) { /* nouvel essai */ }
+            }
+            await new Promise((r) => setTimeout(r, 100));
+          }
+        })();
+      };
       /* PDF affiche dans l'onglet (navigateur avec visionneuse) : la reponse du fichier marque l'arrivee */
       const surRep = async (r) => {
         if (!(/\.pdf(\?|$)/i.test(r.url()) && r.status() === 200)) { return; }
@@ -344,6 +359,7 @@ function lireCsv(texte) {
       await cliquer(p, requete);
       const chemin = await recu;
       clearTimeout(minuterie);
+      actif = false;
       ctx.off('page', surPage); p.off('download', surDl); ctx.off('response', surRep);
       await p.waitForTimeout(500);
       for (const pg of ctx.pages()) { if (pg !== p) { await pg.close().catch(() => {}); } }
@@ -456,8 +472,8 @@ function lireCsv(texte) {
       delais.map(([n, d]) => n + ' ' + (d === null ? 'jamais reçu' : d + ' ms')).join(', '));
 
     /* ----- petit ecran 1280 x 600 : motif entier dans le registre, defilement jusqu'a la derniere ligne, pagination visible ----- */
-    const p2 = await ctx.newPage();
-    await p2.setViewportSize({ width: 1280, height: 600 });
+    const ctx2 = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const p2 = await ctx2.newPage();
     p2.on('pageerror', (e) => err.push(e.message));
     await connexion(p2, ENV_E2E.LOGIN, 'e2etest');
     await ouvrirMenu(p2, menu.parent.replace(/<[^>]*>/g, '').trim(), menu.entree.replace(/<[^>]*>/g, '').trim());
@@ -480,7 +496,7 @@ function lireCsv(texte) {
       return { derniere: !!dr && dr.bottom <= vr.bottom + 1 && dr.top >= vr.top - 1, barre: barre.bottom <= window.innerHeight + 1 && barre.height > 0, colonne: g.columns.find((c) => c.dataIndex === 'motif').getWidth() }; });
     ok('Ergonomie 1280 x 600 : motif entier dans le registre (retour à la ligne), dernière ligne atteinte au défilement, barre de pagination visible',
       petit.n === ACTIVES.length && petit.coupes.length === 0 && bas.derniere && bas.barre, JSON.stringify({ petit, bas }));
-    await p2.close();
+    await ctx2.close();
 
     /* ----- bilan avant / apres (avant le retrait) ----- */
     const fin = lignesBase();
