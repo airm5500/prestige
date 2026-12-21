@@ -118,6 +118,9 @@ function decoder(f) {
     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => err.push(e.message));
+    /* resumes de l'apercu (impression/resume), dans l'ordre d'arrivee des reponses */
+    const resumes = [];
+    p.on('response', async (r) => { if (/impression\/resume/.test(r.url())) { try { const o = await r.json(); resumes.push({ demande: JSON.parse(r.request().postData() || '{}'), total: o.total }); } catch (e) { /* rien */ } } });
     let capture = null, tCapture = 0;
     await ctx.route('**/Etiquete?**', (route) => { if (route.request().resourceType() === 'document') { capture = route.request().url(); tCapture = Date.now(); return route.abort(); } return route.continue(); });
     ctx.on('page', (pop) => { if (pop !== p) { pop.close().catch(() => {}); } });
@@ -165,6 +168,12 @@ function decoder(f) {
     const genererBL = async (nom, bl) => {
       const etat = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { source: i.source(), bon: i.down('#impBon').getValue(), code: i.down('#impCode').getValue().impcode, modele: i.down('#impModele').getValue(), date: i.down('#impDate').getValue() }; });
       ok(nom + ' : Impression Prestige préremplie (bon, code-barres, 38 × 21,2)', etat.source === 'BL' && etat.bon === bl && etat.modele === 'CARRE_38X21_2', JSON.stringify(etat));
+      /* ce que voit l'utilisateur : le resume du bon choisi (2 etiquettes) et « Generer le PDF » actif, quel que soit
+         l'ordre d'arrivee des resumes demandes a l'ouverture (panier par defaut, puis bon) */
+      const vu = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { total: i.etat && i.etat.total, resume: i.down('#impResume').getEl().dom.textContent, actif: !i.down('#impPdf').isDisabled() }; });
+      ok(nom + ' : résumé du bon affiché (2 étiquettes), « Générer le PDF » actif', vu.total === 2 && vu.actif && /^2 étiquette/.test(vu.resume.trim()), JSON.stringify(vu));
+      if (vu.total !== 2) { console.log('  resumes reçus : ' + resumes.map((x) => x.demande.source + ':' + x.demande.id + '=' + x.total).join(' , ')); }
+      resumes.splice(0);
       return Object.assign(await pdfApres(() => cliquer('etiquetagepro #impPdf'), nom), { date: etat.date });
     };
 
