@@ -5,15 +5,17 @@
  * demande : une icone « i » dont la bulle s'affiche au survol, comme le BL des suggestions de la reserve.
  *
  * Parcours reel (liste des suggestions, vrais clics), jeu d'essai marque E2E-F17 retire a la fin :
- *  1. S1 commandée CSV (P a 2, Q a 4) et S2 commandée MANUEL (P a 3, R a 1) : cocher les deux, FUSIONNER, « Oui » :
- *     S1 porte la fusion (premiere cochee), passe Manuelle ; S2 est supprimee ; P = 2 + 3, Q = 4, R = 1 ;
- *     une trace au journal pour S2 ; la liste n'affiche plus S2 ;
+ *  1. S1 manuelle (P a 2, Q a 4) et S2 commandée MANUEL (P a 3, R a 1) : cocher les deux, FUSIONNER, confirmation dans
+ *     le bouton : S1 porte la fusion (premiere cochee), reste Manuelle (une source est encore modifiable, plan du
+ *     20/12, point 2) ; S2 est gardee au statut « fusionnee », sans ligne ; P = 2 + 3, Q = 4, R = 1 ;
+ *     une trace au journal pour S2 ; la liste par defaut n'affiche plus S2 ;
  *  2. ouverture de S1 : P (produit qui a un article detail) porte l'icone « i » ; sa bulle donne le nom et le stock de
  *     chaque detail, egaux a la base (emplacement du poste) ; Q et R n'ont pas d'icone ; le survol montre la bulle ;
  *     aucune fenetre « STOCK DETAIL » ;
  *  3. ergonomie de l'ecran complet a 1280x600, 1366x768 et 1920x1080 : colonne « i » visible, molette jusqu'a la
  *     derniere ligne, boutons du bas visibles et non recouverts ;
- *  - bilan : seules S1 (lignes et statut) et S2 (supprimee) changent, une trace au journal ; aucune erreur JavaScript.
+ *  - bilan : seules S1 (lignes et statut) et S2 (fusionnee, sans ligne) changent, aucune suggestion supprimee, la
+ *    provenance (2 lignes) et une trace au journal ; aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/plan1712/test-suggestion-fusion-detail-1712.js
  */
 const A = require('../audits/commun');
@@ -24,6 +26,7 @@ const S = ['E2E-F17-S1', 'E2E-F17-S2'], R = ['E2E-F17-REF1', 'E2E-F17-REF2'];
 const ids = "'" + S.join("','") + "'";
 function nettoyer() {
   exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${ids}); DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${ids});`
+    + ` DELETE FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${ids}) OR lg_SOURCE_ID IN (${ids});`
     + ` DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${ids});`
     + ` DELETE FROM t_event_log WHERE str_TYPE_LOG = '${R[1]}' AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans ${R[0]}%';`);
 }
@@ -47,13 +50,13 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
     + ` AND sd.lg_EMPLACEMENT_ID = '${empl}'), 0)) ORDER BY d.str_NAME SEPARATOR '|') FROM t_famille d WHERE d.lg_FAMILLE_PARENT_ID = '${P}' AND d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable'`);
   const g = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' LIMIT 1");
   exec("INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_MODE_COMMANDE, dt_COMMANDEE) VALUES"
-    + ` ('${S[0]}', '${R[0]}', '${g}', 'commandee', NOW(), NOW(), 'CSV', NOW()), ('${S[1]}', '${R[1]}', '${g}', 'commandee', NOW() - INTERVAL 1 MINUTE, NOW(), 'MANUEL', NOW())`);
+    + ` ('${S[0]}', '${R[0]}', '${g}', 'is_Process', NOW(), NOW(), NULL, NULL), ('${S[1]}', '${R[1]}', '${g}', 'commandee', NOW() - INTERVAL 1 MINUTE, NOW(), 'MANUEL', NOW())`);
   [[S[0], P, 2, 'A'], [S[0], Q, 4, 'B'], [S[1], P, 3, 'C'], [S[1], Rp, 1, 'D']].forEach(([s, f, n, k]) => exec("INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID,"
     + " lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg)"
     + ` VALUES ('E2E-F17-L${k}', '${s}', '${g}', '${f}', ${n}, ${n * 100}, 150, 100, NOW(), NOW(), 'is_Process', 0)`));
   const suggAvant = q('SELECT COUNT(*) FROM t_suggestion_order');
   const journalAvant = q('SELECT COUNT(*) FROM t_event_log');
-  ok('Jeu d\'essai : deux suggestions commandées (CSV, MANUEL), un produit avec détail', P && Q && Rp && detailsBase && statut(S[0]) === 'commandee|CSV' && statut(S[1]) === 'commandee|MANUEL', detailsBase);
+  ok('Jeu d\'essai : une manuelle et une commandée MANUEL, un produit avec détail', P && Q && Rp && detailsBase && statut(S[0]) === 'is_Process|' && statut(S[1]) === 'commandee|MANUEL', detailsBase);
 
   const sess = await A.connecter();
   const { p, erreurs } = sess;
@@ -75,25 +78,28 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
     await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
     await p.waitForTimeout(1500);
 
-    /* 1. fusion de deux commandees */
+    /* 1. fusion d'une manuelle et d'une commandee */
     const refs = await liste('E2E-F17-REF');
-    ok('1. La liste montre les deux suggestions commandées', refs.indexOf(R[0]) >= 0 && refs.indexOf(R[1]) >= 0, JSON.stringify(refs));
+    ok('1. La liste montre les deux suggestions', refs.indexOf(R[0]) >= 0 && refs.indexOf(R[1]) >= 0, JSON.stringify(refs));
     await cocher(R[0]);
     await cocher(R[1]);
     ok('1. Deux suggestions cochées', (await p.evaluate(() => suggCheckedIds.length)) === 2);
+    /* plan du 20/12, point 2 : confirmation dans le bouton (premier clic : « Confirmer : fusionner 2 ? »), plus de
+       fenetre ni de message de reussite */
     await p.click('text=FUSIONNER');
-    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 });
-    await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId()));
-    await p.waitForFunction(() => Ext.MessageBox.isVisible() && /Fusion effectuée|fusion/i.test(Ext.MessageBox.msg.getEl().dom.textContent || ''), null, { timeout: 30000 });
-    const msg = await p.evaluate(() => Ext.MessageBox.msg.getEl().dom.textContent);
-    ok('1. Fusion acceptée, portée par la première cochée', /Fusion effectuée avec succès dans la suggestion E2E-F17-REF1/.test(msg), msg);
-    await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId()));
-    await p.waitForTimeout(1000);
-    ok('1. La source commandée est supprimée (suggestion et lignes)', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${S[1]}'`) === '0'
+    await p.waitForSelector('.prestige-confirmer-bouton >> text=Confirmer : fusionner 2 ?', { timeout: 5000 });
+    ok('1. Aucune fenêtre surgissante pour confirmer', !(await p.evaluate(() => Ext.MessageBox.isVisible())));
+    await p.waitForTimeout(500);
+    await p.click('.prestige-confirmer-bouton');
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('i_sugg_manager')[0].getStore().isLoading(), null, { timeout: 30000 });
+    await p.waitForTimeout(1500);
+    ok('1. Fusion portée par la première cochée, sans message de réussite', !(await p.evaluate(() => Ext.MessageBox.isVisible()))
+      && q(`SELECT COUNT(*) FROM t_suggestion_fusion WHERE lg_CIBLE_ID = '${S[0]}'`) === '2');
+    ok('1. La source commandée est gardée, statut « fusionnee », sans ligne', q(`SELECT IFNULL(str_STATUT, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${S[1]}'`) === 'fusionnee'
       && q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S[1]}'`) === '0');
     ok('1. Quantités de la cible : P = 2 + 3, Q = 4, R = 1 (aucune ligne perdue ni doublée)', qte(S[0], P) === '5' && qte(S[0], Q) === '4' && qte(S[0], Rp) === '1'
       && q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S[0]}'`) === '3', [qte(S[0], P), qte(S[0], Q), qte(S[0], Rp)].join(','));
-    ok('1. La cible passe Manuelle', statut(S[0]).startsWith('is_Process'), statut(S[0]));
+    ok('1. La cible reste Manuelle (une source était encore modifiable)', statut(S[0]).startsWith('is_Process'), statut(S[0]));
     ok('1. Une trace au journal pour la commandée supprimée', journal() === '1', journal());
     const refs2 = await liste('E2E-F17-REF');
     ok('1. La liste ne montre plus que la cible', JSON.stringify(refs2) === JSON.stringify([R[0]]), JSON.stringify(refs2));
@@ -157,7 +163,7 @@ const journal = () => q(`SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '
       ok(`3. ${w}x${h} : dernière ligne atteinte, icône « i » visible, bouton du bas visible et non recouvert`, e.derniere && e.icVisible && e.bVisible, JSON.stringify(e));
     }
 
-    ok('Bilan : une suggestion en moins (la source), une trace au journal', Number(q('SELECT COUNT(*) FROM t_suggestion_order')) === Number(suggAvant) - 1
+    ok('Bilan : aucune suggestion supprimée (source gardée), une trace au journal', Number(q('SELECT COUNT(*) FROM t_suggestion_order')) === Number(suggAvant)
       && Number(q('SELECT COUNT(*) FROM t_event_log')) >= Number(journalAvant) + 1 && journal() === '1');
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {

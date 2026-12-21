@@ -24,3 +24,12 @@ CREATE TABLE IF NOT EXISTS `t_suggestion_fusion` (
     KEY `ix_suggestion_fusion_cible` (`lg_CIBLE_ID`, `str_LOT`),
     KEY `ix_suggestion_fusion_source` (`lg_SOURCE_ID`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8 COLLATE = utf8_general_ci;
+
+-- Controle de coherence du Centre de support « Suggestion de commande sans ligne de detail » : une suggestion
+-- fusionnee est gardee sans ligne par construction, ce n'est pas une anomalie. Rejouable (sans effet la seconde fois).
+UPDATE t_support_controle
+   SET requete_sql = REPLACE(requete_sql, 'WHERE s.str_STATUT <> ''delete'' AND d.lg_SUGGESTION_ORDER_DETAILS_ID IS NULL',
+                             'WHERE s.str_STATUT NOT IN (''delete'', ''fusionnee'') AND d.lg_SUGGESTION_ORDER_DETAILS_ID IS NULL'),
+       modified_at = NOW()
+ WHERE code = 'SUGGESTION_SANS_DETAIL'
+   AND requete_sql LIKE '%WHERE s.str_STATUT <> ''delete'' AND d.lg_SUGGESTION_ORDER_DETAILS_ID IS NULL%';

@@ -340,6 +340,10 @@ function bulleDepuisBase(prov) {
     const traces = q(`SELECT IFNULL(GROUP_CONCAT(str_TYPE_LOG ORDER BY str_TYPE_LOG), '') FROM t_event_log WHERE str_TYPE_LOG IN (${REFS}) AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans ${M}%'`);
     ok('Bilan : une trace au journal par source commandée, et elles seules', traces === ['B2', 'C1', 'D2', 'D3', 'E2', 'H2', 'H3'].map(ref).join(','), traces);
     ok('Bilan : provenance écrite pour les seules cibles (2+2+2+3+2+3 lignes)', tableProvenance() && q(`SELECT COUNT(*) FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${IDS})`) === '14');
+    /* Centre de support : une source fusionnée (gardée sans ligne par construction) n'est pas « sans détail » */
+    const ctrl = q("SELECT requete_sql FROM t_support_controle WHERE code = 'SUGGESTION_SANS_DETAIL'");
+    ok('Bilan : le contrôle « suggestion sans ligne de détail » ne signale aucune source fusionnée',
+      ctrl && q(`SELECT COUNT(*) FROM (${ctrl}) x WHERE x.id IN (${IDS})`) === '0', ctrl && q(`SELECT IFNULL(GROUP_CONCAT(x.ctx), '') FROM (${ctrl}) x WHERE x.id IN (${IDS})`));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     await p.screenshot({ path: (process.env.TEMP || '.') + '/fusion-suggestion-2112-echec.png' }).catch(() => {});
