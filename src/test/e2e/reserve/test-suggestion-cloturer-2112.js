@@ -1,0 +1,321 @@
+/* PLAN DU 20/12, POINT 4.b : CLÔTURER UNE SUGGESTION DE RÉSERVE TRAITÉE EN PARTIE.
+ * Constat (copie plaque, SR-RAY-7VJ3Q et SR-RES-261208-192600) : une suggestion EN_COURS qui a des lignes traitées ne
+ * peut ni être supprimée (refus voulu : elle porte des mouvements réels) ni être terminée (retirer les lignes restantes
+ * la laisse EN_COURS ; « Traiter » répond « Aucune ligne à traiter » ; les lignes en échec échouent à chaque essai).
+ * Attendu : bouton « Clôturer » dans la fenêtre de traitement, confirmation dans le bouton, mouvements gardés, lignes
+ * non traitées retirées avec le motif « Clôturée avec N lignes non traitées », statut TRAITEE avec date et utilisateur
+ * de clôture ; retirer la dernière ligne restante d'une suggestion traitée en partie la termine aussi.
+ *
+ * Jeu d'essai (retiré à la fin, produits remis à l'identique) : 9 produits hors réserve passés « en réserve ».
+ *  S1 (manuelle, RAYON, à traiter) : P0 réserve 10 proposé 4 (→ traitée) ; P1 réserve 8 proposé 3 (→ traitée) ; P2 réserve
+ *     0 proposé 5 (→ sans objet) ; P3 réserve 2 proposé 6 (→ échec) ; P4 retenue 0, modifiée (→ ignorée) ; P5 déjà retirée.
+ *  S2 (manuelle, RAYON, en cours) : P6 déjà traitée, P7 proposée (2) : on retire P7 par la saisie (0 + Entrée).
+ *  S3 (manuelle, RAYON, en cours) : P8 proposée, aucune ligne traitée : pas de « Clôturer », refus du serveur.
+ * Parcours réel (Gestion des réserves, onglet SUGGESTIONS, double-clic, boutons de la fenêtre) :
+ *  1. S1 à traiter : pas de « Clôturer » ; « Traiter la suggestion » (Oui) : 2 traitées, 2 en échec, S1 EN_COURS ;
+ *  2. « Clôturer » visible ; 1er clic : le bouton passe en « Confirmer : … 3 lignes non traitées ? », rien ne change ;
+ *     2e clic : S1 TRAITEE, date et utilisateur de clôture, P2 P3 P4 retirées avec le motif, P0 P1 P5 inchangées ;
+ *  3. rapprochement : fenêtre (en-tête, états, motifs), compte rendu, export Excel, PDF du compte rendu, liste = base ;
+ *  4. bilan : stocks et mouvements identiques avant / après la clôture ; une seconde clôture est refusée sans rien écrire ;
+ *  5. S2 : 0 + Entrée sur P7 : S2 TRAITEE (date, utilisateur), fenêtre relue (« Deja traitee ») ; aucun stock bougé ;
+ *  6. S3 : pas de « Clôturer », PUT …/cloturer refusé, rien d'écrit ; ergonomie de la fenêtre aux trois tailles.
+ * Lancement seul : node src/test/e2e/reserve/test-suggestion-cloturer-2112.js
+ */
+const { chromium } = require('playwright-core');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const ENV_E2E = require('../outils/poste');
+const { connexion, cliquer, ouvrirMenu } = require('../outils/vues');
+const privilegeEssai = require('../support/privilege-essai');
+
+const res = [];
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 700) + ']' : '')); }
+const DB = ENV_E2E.BASE;
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
+const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-e', s], { encoding: 'utf8' });
+const droits = [privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_TRAITER_RESERVE'), privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_SM_RESERVE')];
+
+const SUF = String(Date.now()).slice(-6);
+const S = [1, 2, 3].map((k) => ({ id: `ZZE2E-CL${k}-${SUF}`, ref: `SR-RAY-ZC${k}${SUF.slice(-4)}` }));
+const U1 = q(`SELECT CONCAT_WS('|', lg_USER_ID, str_LOGIN, TRIM(CONCAT(IFNULL(str_FIRST_NAME, ''), ' ', IFNULL(str_LAST_NAME, '')))) FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).split('|');
+const NOM_U1 = U1[2] || U1[1];
+const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
+const P = q("SELECT s.lg_FAMILLE_ID FROM t_famille_stock s JOIN t_type_stock_famille r ON r.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND r.lg_EMPLACEMENT_ID = '1' AND r.lg_TYPE_STOCK_ID = '1'"
+  + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID WHERE s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable' AND f.str_STATUT = 'enable' AND COALESCE(f.bool_RESERVE, 0) = 0"
+  + " AND NOT EXISTS (SELECT 1 FROM t_type_stock_famille v WHERE v.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND v.lg_TYPE_STOCK_ID = '2')"
+  + " AND NOT EXISTS (SELECT 1 FROM t_mouvement_reserve m WHERE m.lg_FAMILLE_ID = s.lg_FAMILLE_ID)"
+  + " AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_FAMILLE_ID = s.lg_FAMILLE_ID)"
+  + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
+  + " ORDER BY s.lg_FAMILLE_ID LIMIT 9 OFFSET 31").split('\n').filter(Boolean);
+const LISTE = P.map((x) => `'${x}'`).join(',') || "''";
+const SAUVE = ['t_famille', 't_famille_stock', 't_type_stock_famille'];
+const MOTIF = 'Clôturée avec 3 lignes non traitées';
+
+/* [suggestion, rang du produit, rayon, reserve, proposee, retenue, etat, deplacee, motif] */
+const LIGNES = [
+  [0, 0, 0, 10, 4, 4, 'PROPOSEE', 0, null], [0, 1, 1, 8, 3, 3, 'PROPOSEE', 0, null], [0, 2, 1, 0, 5, 5, 'PROPOSEE', 0, null],
+  [0, 3, 0, 2, 6, 6, 'PROPOSEE', 0, null], [0, 4, 2, 9, 2, 0, 'MODIFIEE', 0, null], [0, 5, 3, 7, 3, 0, 'SUPPRIMEE', 0, 'ZZE2E retiree avant'],
+  [1, 6, 5, 4, 3, 3, 'TRAITEE', 3, null], [1, 7, 2, 6, 2, 2, 'PROPOSEE', 0, null],
+  [2, 8, 1, 5, 4, 4, 'PROPOSEE', 0, null]
+];
+const STATUTS = ['A_TRAITER', 'EN_COURS', 'EN_COURS'];
+
+function retirer() {
+  const ids = S.map((s) => `'${s.id}'`).join(',');
+  exec(`DELETE FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN (SELECT lg_SUGGESTION_RESERVE_DETAIL_ID FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID IN (${ids}));`
+    + ` DELETE FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}';`
+    + ` DELETE FROM HMvtProduit WHERE lg_FAMILLE_ID IN (${LISTE}) AND createdAt >= '${debut}';`
+    + ` DELETE FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID IN (${ids}); DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID IN (${ids});`
+    + ` DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-CL-%';`);
+}
+function remettre() {
+  retirer();
+  if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zze2e_cl_t_famille'") === '1') {
+    SAUVE.forEach((tb) => {
+      const cols = q(`SELECT GROUP_CONCAT(CONCAT('\`', COLUMN_NAME, '\` = VALUES(\`', COLUMN_NAME, '\`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${tb}'`);
+      exec(`INSERT INTO ${tb} SELECT * FROM zze2e_cl_${tb} ON DUPLICATE KEY UPDATE ${cols}; DROP TABLE zze2e_cl_${tb};`);
+    });
+  }
+  exec(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}';`);
+}
+function creer() {
+  SAUVE.forEach((tb) => exec(`DROP TABLE IF EXISTS zze2e_cl_${tb}; CREATE TABLE zze2e_cl_${tb} AS SELECT * FROM ${tb} WHERE lg_FAMILLE_ID IN (${LISTE});`));
+  S.forEach((s, k) => exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, lg_USER_CREATEUR_ID,`
+    + ` lg_USER_TRAITANT_ID, dt_CREATED, dt_UPDATED, dt_TRAITEE) VALUES ('${s.id}', '${s.ref}', 'RAYON', 'MANUELLE', '${STATUTS[k]}', 'ZZE2E', '1', '${U1[0]}',`
+    + ` ${k === 1 ? `'${U1[0]}'` : 'NULL'}, NOW() - INTERVAL ${k + 1} HOUR, NOW() - INTERVAL ${k + 1} HOUR, ${k === 1 ? 'NOW() - INTERVAL 30 MINUTE' : 'NULL'})`));
+  LIGNES.forEach(([k, i, rayon, reserve, prop, ret, etat, dep, motif]) => {
+    const f = P[i];
+    exec(`UPDATE t_famille SET bool_RESERVE = 1, int_SEUIL_MINI_RAYON = 5, int_SEUIL_RESERVE = 20 WHERE lg_FAMILLE_ID = '${f}';`
+      + ` UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ${rayon}, int_NUMBER = ${rayon} WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1';`
+      + ` UPDATE t_type_stock_famille SET int_NUMBER = ${rayon} WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1' AND lg_TYPE_STOCK_ID = '1';`
+      + ` INSERT INTO t_type_stock_famille (lg_TYPE_STOCK_FAMILLE_ID, lg_FAMILLE_ID, lg_TYPE_STOCK_ID, lg_EMPLACEMENT_ID, str_NAME, str_DESCRIPTION, dt_CREATED, dt_UPDATED, str_STATUT, int_NUMBER)`
+      + ` VALUES ('ZZE2E-CL-${i}', '${f}', '2', '1', 'E2E', 'E2E', NOW(), NOW(), 'enable', ${reserve});`
+      + ` INSERT INTO t_suggestion_reserve_detail (lg_SUGGESTION_RESERVE_DETAIL_ID, lg_SUGGESTION_RESERVE_ID, lg_FAMILLE_ID, int_QTE_PROPOSEE, int_QTE_RETENUE, int_QTE_DEPLACEE,`
+      + ` int_STOCK_RAYON, int_STOCK_RESERVE, int_SEUIL_DECLENCHEUR, int_CIBLE, int_DISPONIBLE, str_FORMULE, str_ETAT, str_MOTIF_LIGNE, dt_CREATED, dt_UPDATED) VALUES ('${S[k].id}-D${i}', '${S[k].id}', '${f}',`
+      + ` ${prop}, ${ret}, ${dep}, ${rayon}, ${reserve}, 5, 20, ${reserve}, 'ZZE2E', '${etat}', ${motif ? `'${motif}'` : 'NULL'}, NOW() - INTERVAL 1 HOUR, NOW() - INTERVAL 1 HOUR);`);
+  });
+}
+
+const entete = (s) => q(`SELECT CONCAT_WS('|', str_STATUT, IFNULL(lg_USER_CLOTURE_ID, '-'), dt_CLOTURE IS NOT NULL, dt_TRAITEE IS NOT NULL, IFNULL(lg_USER_VERROU_ID, '-')) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${s.id}'`);
+const lignes = (s) => q(`SELECT CONCAT_WS('|', lg_SUGGESTION_RESERVE_DETAIL_ID, str_ETAT, IFNULL(str_CODE_ECHEC, '-'), int_QTE_PROPOSEE, int_QTE_RETENUE, int_QTE_DEPLACEE, IFNULL(str_MOTIF_LIGNE, '')) FROM t_suggestion_reserve_detail`
+  + ` WHERE lg_SUGGESTION_RESERVE_ID = '${s.id}' ORDER BY lg_SUGGESTION_RESERVE_DETAIL_ID`).split('\n').filter(Boolean).map((l) => l.split('|'));
+const ligne = (s, i) => lignes(s).find((l) => l[0] === `${s.id}-D${i}`) || [];
+/* stock rayon / reserve de chaque produit, mouvements de reserve, ventes et tentatives : la cloture n'en ajoute aucun */
+const stocks = () => P.map((f, i) => q(`SELECT CONCAT(s.int_NUMBER_AVAILABLE, '/', IFNULL(r.int_NUMBER, '-')) FROM t_famille_stock s LEFT JOIN t_type_stock_famille r ON r.lg_TYPE_STOCK_FAMILLE_ID = 'ZZE2E-CL-${i}'`
+  + ` WHERE s.lg_FAMILLE_ID = '${f}' AND s.lg_EMPLACEMENT_ID = '1'`)).join(' ');
+const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE})), (SELECT COUNT(*) FROM HMvtProduit WHERE lg_FAMILLE_ID IN (${LISTE})),`
+  + ` (SELECT COUNT(*) FROM t_suggestion_reserve_tentative t JOIN t_suggestion_reserve_detail d ON d.lg_SUGGESTION_RESERVE_DETAIL_ID = t.lg_SUGGESTION_RESERVE_DETAIL_ID WHERE d.lg_FAMILLE_ID IN (${LISTE})),`
+  + ` (SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CREATED >= '${debut}'), (SELECT COUNT(*) FROM t_suggestion_reserve_detail WHERE lg_FAMILLE_ID IN (${LISTE})))`);
+
+(async () => {
+  ok('Précondition : 9 produits hors réserve, sans mouvement ni suggestion de réserve', P.length === 9, P.length);
+  if (P.length !== 9) { process.exit(1); }
+  let b = null;
+  try {
+    droits.forEach((d) => d.accorder());
+    retirer();
+    creer();
+    b = await ENV_E2E.lancer(chromium);
+    const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
+    const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
+    await connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    const libR = await p.evaluate(() => { let r = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => {
+      if (n.get('id') === 'reservemanager') { r = [n.parentNode.get('text'), n.get('text')]; return false; } }); return r; });
+    const texte = (h) => String(h).replace(/<[^>]*>/g, '').trim();
+    await ouvrirMenu(p, texte(libR[0]), texte(libR[1]));
+    await p.waitForFunction(() => { const m = Ext.getCmp('reservemanagerID'); const g = m && m.down('reservegrid'); return g && g.rendered && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+    await p.locator('.x-tab').filter({ visible: true, hasText: 'SUGGESTIONS' }).first().click();
+    const grilleListe = () => p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid'); return g && g.rendered && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+    await grilleListe();
+    /* ouvre la fenetre de traitement par double-clic sur la ligne de la liste */
+    const ouvrir = async (s) => {
+      await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().load());
+      await grilleListe();
+      await p.waitForTimeout(700);
+      await p.locator('.x-grid-row').filter({ visible: true, hasText: s.ref }).first().dblclick();
+      await p.waitForFunction(() => Ext.ComponentManager.all.getArray().some((x) => x.isXType && x.isXType('button') && /Traiter la suggestion|Deja traitee/.test(x.text || '') && x.rendered && x.isVisible(true)), null, { timeout: 30000 });
+      await p.waitForTimeout(1500);
+      return p.evaluate(() => { const w = Ext.ComponentQuery.query('window{isVisible()}').filter((x) => x.down('gridpanel') && /Traitement de la suggestion/.test(x.title || ''))[0];
+        return { fen: w.getId(), grille: w.down('gridpanel').getId() }; });
+    };
+    const fermer = async (f) => { await p.locator('#' + f.fen + ' .x-tool-close').first().click(); await p.waitForTimeout(1200); };
+    const boutonCloturer = (f) => p.evaluate((fen) => { const b = Ext.getCmp(fen).down('#btnCloturerSuggestion');
+      return b ? { id: b.getId(), visible: b.isVisible(true), texte: b.getText(), rouge: b.hasCls('prestige-confirmer-bouton') } : null; }, f.fen);
+    const vueFenetre = (f) => p.evaluate((x) => { const w = Ext.getCmp(x.fen), g = Ext.getCmp(x.grille);
+      return { entete: w.getEl().dom.querySelector('.x-component').innerText.replace(/\s+/g, ' '), traiter: (w.down('button[cls~=btn-suggestions-violet]') || w.query('button').find((bt) => /Traiter|Deja|Annulee/.test(bt.text || '')) || {}).text,
+        lignes: g.getStore().getRange().map((r) => [r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'), r.get('str_ETAT'), r.get('str_MOTIF_LIGNE') || '']),
+        cellules: Array.from(g.getView().getEl().dom.querySelectorAll('.x-grid-row')).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.innerText.replace(/\s+/g, ' ').trim())) }; }, f);
+
+    /* ---- 1. S1 a traiter, puis traitement par l'ecran ---- */
+    let f1 = await ouvrir(S[0]);
+    let bc = await boutonCloturer(f1);
+    ok('1. S1 à traiter : pas de bouton « Clôturer »', !bc || !bc.visible, JSON.stringify(bc));
+    await cliquer(p, 'button[text=Traiter la suggestion]');
+    const oui = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*Oui\s*$/ }).first();
+    await oui.waitFor({ state: 'visible', timeout: 10000 }).then(() => oui.click()).catch(() => {});
+    for (let k = 0; k < 40 && q(`SELECT COUNT(*) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '${S[0].id}' AND str_ETAT = 'PROPOSEE'`) !== '0'; k++) { await p.waitForTimeout(500); }
+    await p.waitForTimeout(2500);
+    const crId = await p.evaluate((g) => { const ws = Ext.ComponentQuery.query('window{isVisible()}').filter((w) => !w.down('#' + g) && !w.isXType('messagebox'));
+      return ws.length ? ws[ws.length - 1].getId() : null; }, f1.grille);
+    if (crId) { await p.locator('#' + crId + ' .x-btn').filter({ visible: true, hasText: /^\s*Fermer\s*$/ }).last().click(); await p.waitForTimeout(800); }
+    await p.waitForFunction((g) => !Ext.getCmp(g).getStore().isLoading(), f1.grille, { timeout: 30000 });
+    await p.waitForTimeout(1000);
+    const etats1 = lignes(S[0]).map((l) => l[1] + ':' + l[2]).join(' ');
+    ok('1. Traitement : P0 et P1 traitées, P2 sans objet, P3 en échec, P4 ignorée, P5 déjà retirée ; S1 EN_COURS',
+      etats1 === 'TRAITEE:- TRAITEE:- ECHEC:RIEN_A_ENVOYER ECHEC:STOCK_RESERVE_INSUFFISANT MODIFIEE:- SUPPRIMEE:-' && entete(S[0]).startsWith('EN_COURS|-|0'), etats1 + ' / ' + entete(S[0]));
+    const stocksAvant = stocks(), tracesAvant = traces(), lignesAvant = lignes(S[0]);
+
+    /* ---- 2. Cloturer : confirmation dans le bouton ---- */
+    bc = await boutonCloturer(f1);
+    ok('2. S1 en cours avec des lignes traitées : bouton « Clôturer » visible', !!bc && bc.visible && bc.texte === 'Clôturer', JSON.stringify(bc));
+    if (bc && bc.visible) {
+      await p.locator('#' + bc.id).click();
+      await p.waitForTimeout(700);
+      const arme = await boutonCloturer(f1);
+      ok('2. Premier clic : le bouton demande la confirmation (rouge, « Confirmer : clôturer et retirer 3 lignes non traitées ? »), sans fenêtre', arme.rouge
+        && arme.texte === 'Confirmer : clôturer et retirer 3 lignes non traitées ?' && await p.locator('.x-message-box').filter({ visible: true }).count() === 0, JSON.stringify(arme));
+      ok('2. Premier clic : rien n\'a changé en base', entete(S[0]).startsWith('EN_COURS|-|0') && JSON.stringify(lignes(S[0])) === JSON.stringify(lignesAvant), entete(S[0]));
+      await p.locator('#' + bc.id).click();
+      for (let k = 0; k < 30 && !entete(S[0]).startsWith('TRAITEE'); k++) { await p.waitForTimeout(500); }
+      await p.waitForFunction((g) => !Ext.getCmp(g).getStore().isLoading(), f1.grille, { timeout: 30000 });
+      await p.waitForTimeout(1500);
+    }
+    const e1 = entete(S[0]).split('|');
+    ok('2. Second clic : S1 TRAITEE, clôturée par l\'utilisateur, date de clôture et de traitement posées, verrou rendu',
+      e1[0] === 'TRAITEE' && e1[1] === U1[0] && e1[2] === '1' && e1[3] === '1' && e1[4] === '-', e1.join('|'));
+    const L1 = lignes(S[0]);
+    const attenduL = (i, etat, code, prop, ret, dep, motif) => { const l = L1.find((x) => x[0] === `${S[0].id}-D${i}`) || [];
+      return l.slice(1).join('|') === [etat, code, prop, ret, dep, motif].join('|') ? '' : `P${i}: ${l.slice(1).join('|')}`; };
+    const ecarts = [attenduL(0, 'TRAITEE', '-', 4, 4, 4, ''), attenduL(1, 'TRAITEE', '-', 3, 3, 3, ''),
+      attenduL(2, 'SUPPRIMEE', 'RIEN_A_ENVOYER', 5, 0, 0, MOTIF), attenduL(3, 'SUPPRIMEE', 'STOCK_RESERVE_INSUFFISANT', 6, 0, 0, MOTIF),
+      attenduL(4, 'SUPPRIMEE', '-', 2, 0, 0, MOTIF), attenduL(5, 'SUPPRIMEE', '-', 3, 0, 0, 'ZZE2E retiree avant')].filter(Boolean);
+    ok(`2. Lignes : P0 P1 traitées inchangées ; P2 P3 P4 retirées avec « ${MOTIF} » (proposition et code d'échec gardés) ; P5 inchangée`, ecarts.length === 0, ecarts.join(' ; '));
+
+    /* ---- 4. bilan (avant le rapprochement : rien ne doit bouger) ---- */
+    ok('4. Bilan : stocks rayon / réserve des 9 produits identiques avant et après la clôture', stocks() === stocksAvant, stocksAvant + ' // ' + stocks());
+    ok('4. Bilan : aucun mouvement de réserve, de stock, ni tentative, ni suggestion, ni ligne ajoutés par la clôture', traces() === tracesAvant, tracesAvant + ' // ' + traces());
+    ok('4. Bilan : le traitement, lui, a fait exactement 2 mouvements de réserve (P0 : 4, P1 : 3)', q(`SELECT GROUP_CONCAT(CONCAT(str_TYPE, int_QTE) ORDER BY int_QTE) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}'`) === 'REASSORT3,REASSORT4'
+      && stocks().split(' ').slice(0, 2).join(' ') === '4/6 4/5', stocks());
+
+    /* ---- 3. rapprochement : fenetre ---- */
+    const v1 = await vueFenetre(f1);
+    const base1 = lignes(S[0]).map((l) => [l[0], l[1], l[6]]);
+    const ecranLignes = JSON.stringify(v1.lignes.slice().sort()), baseLignes = JSON.stringify(base1.slice().sort());
+    ok('3. Fenêtre relue : états et motifs de chaque ligne = base', ecranLignes === baseLignes, ecranLignes + ' // ' + baseLignes);
+    const retirees = v1.cellules.filter((c) => c.includes('Retiree') && c.some((x) => x === MOTIF));
+    ok('3. Fenêtre : 3 lignes « Retiree » avec le motif de clôture affiché', retirees.length === 3, JSON.stringify(v1.cellules.map((c) => c.slice(-3))));
+    ok('3. Fenêtre : en-tête « Statut : TRAITEE », « Cloturee par » l\'utilisateur ; bouton « Deja traitee »', /Statut : TRAITEE/.test(v1.entete) && v1.entete.indexOf('Cloturee par ' + NOM_U1) >= 0
+      && v1.traiter === 'Deja traitee', v1.entete + ' / ' + v1.traiter);
+    bc = await boutonCloturer(f1);
+    ok('3. Fenêtre : « Clôturer » disparaît une fois la suggestion clôturée', !!bc && !bc.visible, JSON.stringify(bc));
+    /* compte rendu relu depuis le serveur */
+    await p.locator('#' + f1.fen + ' .x-btn').filter({ visible: true, hasText: /^\s*Voir le compte rendu\s*$/ }).first().click();
+    await p.waitForTimeout(2000);
+    const cr = await p.evaluate(() => { const w = Ext.ComponentQuery.query('window{isVisible()}').filter((x) => /Compte rendu/.test(x.title || '')).pop(); return w ? { id: w.getId(), t: w.getEl().dom.innerText.replace(/\s+/g, ' ') } : null; });
+    ok('3. Compte rendu : « Reussis : 2 », « Retires : 4 », statut TRAITEE, clôturée par l\'utilisateur, motif de clôture sur les 3 lignes', !!cr && /Reussis : 2\b/.test(cr.t) && /Retires : 4\b/.test(cr.t)
+      && /Statut : TRAITEE/.test(cr.t) && cr.t.indexOf('par ' + NOM_U1) >= 0 && (cr.t.split(MOTIF).length - 1) >= 3, cr && cr.t.slice(0, 900));
+    if (cr) { await p.locator('#' + cr.id + ' .x-btn').filter({ visible: true, hasText: /^\s*Fermer\s*$/ }).last().click(); await p.waitForTimeout(600); }
+    /* export Excel du compte rendu */
+    const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'zze2e-cl-'));
+    const telecharger = async (url, nom) => { const b64 = await p.evaluate(async (u) => { const r = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await r.arrayBuffer());
+      let s = ''; for (let i = 0; i < a.length; i += 8192) { s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); } return btoa(s); }, url);
+      const fic = path.join(dossier, nom); fs.writeFileSync(fic, Buffer.from(b64, 'base64')); return fic; };
+    const xlsx = await telecharger('../api/v1/suggestion-reserve/' + encodeURIComponent(S[0].id) + '/compte-rendu/excel', 'cr.xlsx');
+    let chaines = '';
+    try { chaines = execFileSync('unzip', ['-p', xlsx, 'xl/sharedStrings.xml'], { encoding: 'utf8' }); } catch (e) { chaines = ''; }
+    if (!chaines) { try { chaines = execFileSync('unzip', ['-p', xlsx, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' }); } catch (e) { chaines = ''; } }
+    const dateCl = q(`SELECT DATE_FORMAT(dt_CLOTURE, '%d/%m/%Y %H:%i') FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${S[0].id}'`);
+    ok('3. Export Excel : titre « statut TRAITEE », « cloturee le <date de la base> par <utilisateur> », 3 fois le motif de clôture', chaines.indexOf('statut TRAITEE') >= 0
+      && chaines.indexOf('cloturee le ' + dateCl + ' par ' + NOM_U1) >= 0 && (chaines.split(MOTIF).length - 1) >= 3, chaines.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 500));
+    /* PDF du compte rendu (bouton « Imprimer le compte rendu ») */
+    const pdf = await telecharger('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode=compte_rendu&id=' + encodeURIComponent(S[0].id), 'cr.pdf');
+    let txt = '';
+    try { txt = execFileSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' }); } catch (e) { txt = 'pdftotext : ' + e.message; }
+    ok('3. PDF du compte rendu : statut TRAITEE, « Cloturee le <date> » et « Validee par : <utilisateur> »', /TRAITEE/.test(txt) && txt.indexOf('Cloturee le ' + dateCl) >= 0 && txt.indexOf('Validee par : ' + NOM_U1) >= 0,
+      txt.replace(/\s+/g, ' ').slice(0, 500));
+    fs.rmSync(dossier, { recursive: true, force: true });
+    /* liste des suggestions */
+    await fermer(f1);
+    await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().load());
+    await grilleListe();
+    await p.waitForTimeout(700);
+    const liste = await p.evaluate((ref) => { const st = Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore(); const r = st.findRecord('str_REF', ref, 0, false, true, true);
+      return r ? [r.get('str_STATUT'), r.get('str_USER_CLOTURE'), r.get('dt_CLOTURE')].join('|') : 'absente'; }, S[0].ref);
+    ok('3. Liste des suggestions : S1 TRAITEE, clôturée par l\'utilisateur, à la date de la base', liste === ['TRAITEE', NOM_U1, dateCl].join('|'), liste + ' / ' + dateCl);
+
+    /* ---- 4 (suite). seconde cloture refusee, rien d'ecrit ---- */
+    const avant2 = entete(S[0]) + JSON.stringify(lignes(S[0])) + traces() + stocks();
+    const r2 = await p.evaluate(async (id) => { const r = await fetch('../api/v1/suggestion-reserve/' + encodeURIComponent(id) + '/cloturer', { method: 'PUT', headers: { 'Content-Type': 'application/json' } });
+      return { http: r.status, t: await r.text() }; }, S[0].id);
+    ok('4. Seconde clôture refusée (« deja cloturee »), rien d\'écrit', r2.http === 200 && /"success":false/.test(r2.t) && /DEJA_CLOTUREE/.test(r2.t)
+      && entete(S[0]) + JSON.stringify(lignes(S[0])) + traces() + stocks() === avant2, JSON.stringify(r2));
+
+    /* ---- 5. S2 : retrait de la derniere ligne restante ---- */
+    const stocks2 = stocks(), traces2 = traces();
+    const f2 = await ouvrir(S[1]);
+    const rangP7 = await p.evaluate(([g, id]) => Ext.getCmp(g).getStore().findExact('lg_SUGGESTION_RESERVE_DETAIL_ID', id), [f2.grille, `${S[1].id}-D7`]);
+    const colRetenue = await p.evaluate((g) => Ext.getCmp(g).headerCt.getGridColumns().filter((c) => !c.isHidden()).findIndex((c) => c.dataIndex === 'int_QTE_RETENUE'), f2.grille);
+    await p.locator('#' + f2.grille + ' .x-grid-row').nth(rangP7).locator('td').nth(colRetenue).click();
+    await p.waitForTimeout(500);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type('0');
+    await p.keyboard.press('Enter');
+    for (let k = 0; k < 30 && !entete(S[1]).startsWith('TRAITEE'); k++) { await p.waitForTimeout(500); }
+    await p.waitForTimeout(2500);
+    const e2 = entete(S[1]).split('|');
+    ok('5. 0 + Entrée sur la dernière ligne restante de S2 (déjà traitée en partie) : S2 TRAITEE, clôturée par l\'utilisateur, date de clôture posée',
+      e2[0] === 'TRAITEE' && e2[1] === U1[0] && e2[2] === '1', e2.join('|'));
+    ok('5. Lignes de S2 : P6 traitée inchangée, P7 retirée (« Retiree par l\'utilisateur »)', ligne(S[1], 6).slice(1).join('|') === 'TRAITEE|-|3|3|3|'
+      && ligne(S[1], 7).slice(1).join('|') === 'SUPPRIMEE|-|2|0|0|Retiree par l\'utilisateur', ligne(S[1], 6).join('|') + ' / ' + ligne(S[1], 7).join('|'));
+    const v2 = await vueFenetre(f2);
+    ok('5. Fenêtre relue sans action : « Statut : TRAITEE », « Cloturee par » l\'utilisateur, bouton « Deja traitee », pas de « Clôturer »', /Statut : TRAITEE/.test(v2.entete)
+      && v2.entete.indexOf('Cloturee par ' + NOM_U1) >= 0 && v2.traiter === 'Deja traitee' && !(await boutonCloturer(f2)).visible, v2.entete + ' / ' + v2.traiter);
+    ok('5. Bilan : aucun stock ni mouvement changé par le retrait', stocks() === stocks2 && traces() === traces2, traces2 + ' // ' + traces());
+    await fermer(f2);
+
+    /* ---- 6. S3 : aucune ligne traitee ---- */
+    const avant3 = entete(S[2]) + JSON.stringify(lignes(S[2]));
+    const f3 = await ouvrir(S[2]);
+    bc = await boutonCloturer(f3);
+    ok('6. S3 en cours sans ligne traitée : pas de « Clôturer »', !!bc && !bc.visible, JSON.stringify(bc));
+    /* ergonomie de la fenetre (avec S1 deja vue : boutons de la barre aux trois tailles) */
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: '#' + f3.fen, grille: '#' + f3.grille, libelle: '6. Fenêtre de traitement de la suggestion', boutonsRequis: true,
+      connus: [{ re: 'titre de colonne coupe', pourquoi: 'préexistant (titres tronqués de la fenêtre de traitement)' },
+        { re: '(window « Traitement de la suggestion »|^grid) : coupee', tailles: ['1280x600'], pourquoi: 'préexistant (fenêtre plus grande que l\'écran de 1280 x 600)' }] });
+    await fermer(f3);
+    const r3 = await p.evaluate(async (id) => { const r = await fetch('../api/v1/suggestion-reserve/' + encodeURIComponent(id) + '/cloturer', { method: 'PUT', headers: { 'Content-Type': 'application/json' } });
+      return { http: r.status, t: await r.text() }; }, S[2].id);
+    ok('6. PUT …/cloturer sur S3 refusé (« Aucune ligne … traitee »), rien d\'écrit', /"success":false/.test(r3.t) && /NON_CLOTURABLE/.test(r3.t)
+      && entete(S[2]) + JSON.stringify(lignes(S[2])) === avant3, JSON.stringify(r3) + ' / ' + entete(S[2]));
+    /* ergonomie : S3 passee « traitee en partie » (une ligne traitee, une restante) : bouton « Clôturer » aux trois tailles */
+    exec(`UPDATE t_suggestion_reserve SET str_STATUT = 'EN_COURS' WHERE lg_SUGGESTION_RESERVE_ID = '${S[2].id}'; UPDATE t_suggestion_reserve_detail SET str_ETAT = 'TRAITEE', int_QTE_DEPLACEE = 0 WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = '${S[2].id}-D8';`
+      + ` INSERT INTO t_suggestion_reserve_detail (lg_SUGGESTION_RESERVE_DETAIL_ID, lg_SUGGESTION_RESERVE_ID, lg_FAMILLE_ID, int_QTE_PROPOSEE, int_QTE_RETENUE, int_QTE_DEPLACEE, int_STOCK_RAYON, int_STOCK_RESERVE, str_FORMULE, str_ETAT, dt_CREATED)`
+      + ` SELECT '${S[2].id}-D9', '${S[2].id}', '${P[0]}', 1, 1, 0, 0, 0, 'ZZE2E', 'PROPOSEE', NOW()`);
+    for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(600);
+      const f = await ouvrir(S[2]);
+      const m = await p.evaluate((fen) => { const bt = Ext.getCmp(fen).down('#btnCloturerSuggestion'); if (!bt || !bt.isVisible(true)) { return null; }
+        const r = bt.getEl().dom.getBoundingClientRect(), wr = Ext.getCmp(fen).getEl().dom.getBoundingClientRect();
+        return { g: Math.round(r.left), d: Math.round(r.right), h: Math.round(r.top), b: Math.round(r.bottom), vw: innerWidth, vh: innerHeight, dansFenetre: r.left >= wr.left && r.right <= wr.right && r.bottom <= wr.bottom }; }, f.fen);
+      ok(`[${w}x${h}] 6. Bouton « Clôturer » entier, dans la fenêtre et dans l'écran`, !!m && m.g >= 0 && m.d <= m.vw && m.b <= m.vh && m.dansFenetre, JSON.stringify(m));
+      await fermer(f);
+    }
+    await p.setViewportSize({ width: 1366, height: 768 });
+    ok('Aucune erreur JavaScript', erreurs.length === 0, JSON.stringify(erreurs.slice(0, 3)));
+  } catch (e) {
+    ok('Le test va jusqu\'au bout', false, String(e && e.stack).slice(0, 700));
+  } finally {
+    if (b) { await b.close().catch(() => {}); }
+    remettre();
+    droits.forEach((d) => d.remettre());
+    ok('Nettoyage : suggestions, lignes, stocks de réserve et mouvements du test retirés, produits remis', q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID LIKE 'ZZE2E-CL%-${SUF}'`) === '0'
+      && q("SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-CL-%'") === '0' && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}'`) === '0'
+      && q(`SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID IN (${LISTE}) AND COALESCE(bool_RESERVE, 0) = 1`) === '0');
+    const echecs = res.filter((r) => !r.c).length;
+    console.log(`\n${res.length - echecs} PASS / ${echecs} FAIL`);
+    process.exit(echecs ? 1 : 0);
+  }
+})();

@@ -151,6 +151,13 @@ public interface SuggestionReserveService {
     JSONObject supprimerSuggestion(TUser user, String suggestionId, String motif);
 
     /**
+     * Plan du 20/12, point 4.b : termine une suggestion EN_COURS deja traitee en partie. Les mouvements faits restent ;
+     * les lignes non traitees (proposees, modifiees, en echec) sont retirees avec le motif « Clôturée avec N lignes non
+     * traitées » ; la suggestion passe TRAITEE avec la date et l'utilisateur de cloture. Aucun stock ne bouge.
+     */
+    JSONObject cloturer(TUser user, String suggestionId);
+
+    /**
      * Execute les mouvements de toutes les lignes retenues et renvoie le compte rendu detaille : totaux, liste des
      * articles traites, liste des non traites, et pour chaque echec un code et un message exploitables.
      */

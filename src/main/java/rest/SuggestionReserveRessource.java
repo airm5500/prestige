@@ -484,6 +484,28 @@ public class SuggestionReserveRessource {
         return Response.ok().entity(suggestionReserveService.supprimerSuggestion(user, id, motif).toString()).build();
     }
 
+    /**
+     * Plan du 20/12, point 4.b : cloture d'une suggestion traitee en partie (mouvements gardes, lignes non traitees
+     * retirees avec un motif). Memes droits que le traitement.
+     */
+    @PUT
+    @Path("{id}/cloturer")
+    public Response cloturer(@PathParam("id") String id) {
+        Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
+        if (refusDroit != null) {
+            return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        return Response.ok().entity(suggestionReserveService.cloturer(user, id).toString()).build();
+    }
+
     /** Execute les mouvements des lignes retenues et renvoie le compte rendu detaille. */
     @PUT
     @Path("{id}/traiter")

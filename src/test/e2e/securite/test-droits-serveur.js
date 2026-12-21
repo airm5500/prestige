@@ -28,7 +28,7 @@ const CAS = [
   {
     nom: 'Traiter la réserve', privileges: ['P_TRAITER_RESERVE', 'P_SM_RESERVE'],
     refuses: [['POST', '../api/v1/reserve/assort', { lg_FAMILLE_ID: PRODUIT, int_NUMBER: 1 }], ['POST', '../api/v1/reserve/reassort', { lg_FAMILLE_ID: PRODUIT, int_NUMBER: 1 }],
-      ['PUT', '../api/v1/suggestion-reserve/zzz-inconnue/traiter'], ['POST', '../api/v1/suggestion-reserve/creer', { categorie: 'RAYON', motifId: 1, items: [{ lg_FAMILLE_ID: PRODUIT, int_QTE: 1 }] }]],
+      ['PUT', '../api/v1/suggestion-reserve/zzz-inconnue/traiter'], ['PUT', '../api/v1/suggestion-reserve/zzz-inconnue/cloturer'], ['POST', '../api/v1/suggestion-reserve/creer', { categorie: 'RAYON', motifId: 1, items: [{ lg_FAMILLE_ID: PRODUIT, int_QTE: 1 }] }]],
     rienEcrit: () => q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE dt_CREATED >= '${DEBUT}'`) === '0' && q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CREATED >= '${DEBUT}'`) === '0',
     accepte: ['POST', '../api/v1/reserve/assort', { lg_FAMILLE_ID: PRODUIT, int_NUMBER: 0 }]
   },

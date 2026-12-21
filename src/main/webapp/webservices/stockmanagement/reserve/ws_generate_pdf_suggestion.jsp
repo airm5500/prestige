@@ -26,6 +26,10 @@
         if (u == null) {
             return "-";
         }
+        // plan du 20/12, point 1 : createur des suggestions automatiques, le compte systeme se lit Systeme
+        if ("00".equals(u.getLgUSERID())) {
+            return "Syst\u00e8me";
+        }
         String prenom = u.getStrFIRSTNAME() == null ? "" : u.getStrFIRSTNAME();
         String nom = u.getStrLASTNAME() == null ? "" : u.getStrLASTNAME();
         String complet = (prenom + " " + nom).trim();

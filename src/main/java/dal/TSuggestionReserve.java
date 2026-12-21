@@ -27,7 +27,7 @@ import javax.xml.bind.annotation.XmlRootElement;
 @XmlRootElement
 @NamedQueries({
         @NamedQuery(name = "TSuggestionReserve.findAll", query = "SELECT s FROM TSuggestionReserve s ORDER BY s.dtCREATED DESC"),
-        @NamedQuery(name = "TSuggestionReserve.findOuverteAuto", query = "SELECT s FROM TSuggestionReserve s WHERE s.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND s.strCATEGORIE = :categorie AND s.strORIGINE = :origine AND s.strSTATUT = 'A_TRAITER' AND s.dtOUVERTURE IS NULL AND (s.strCOMMENTAIRE IS NULL OR s.strCOMMENTAIRE NOT LIKE 'Entrée en stock du BL %') ORDER BY s.dtCREATED DESC") })
+        @NamedQuery(name = "TSuggestionReserve.findOuverteAuto", query = "SELECT s FROM TSuggestionReserve s WHERE s.lgEMPLACEMENTID.lgEMPLACEMENTID = :empl AND s.strCATEGORIE = :categorie AND s.strORIGINE = :origine AND s.strSTATUT = 'A_TRAITER' AND (s.lgUSERVERROUID IS NULL OR s.dtVERROU IS NULL OR s.dtVERROU < :limiteVerrou) AND (s.strCOMMENTAIRE IS NULL OR s.strCOMMENTAIRE NOT LIKE 'Entrée en stock du BL %') ORDER BY s.dtCREATED DESC") })
 public class TSuggestionReserve implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -139,9 +139,9 @@ public class TSuggestionReserve implements Serializable {
     @Temporal(TemporalType.TIMESTAMP)
     private Date dtVERROU;
     /**
-     * Plan du 15/12, point 5 : premiere ouverture pour traitement par un utilisateur. Une suggestion automatique
-     * ouverte ne recoit plus de produits (findOuverteAuto) : ce qui arrive ensuite va dans une nouvelle suggestion,
-     * comme les suggestions de commande prises en main.
+     * Plan du 15/12, point 5 : premiere ouverture pour traitement par un utilisateur. Plan du 20/12, point 1 : elle ne
+     * ferme plus la suggestion automatique aux nouveaux produits (findOuverteAuto ne la regarde plus) ; seule une
+     * suggestion en cours de saisie (verrou actif) ou deja modifiee (EN_COURS) n'en recoit plus. Gardee pour la trace.
      */
     @Column(name = "dt_OUVERTURE")
     @Temporal(TemporalType.TIMESTAMP)
