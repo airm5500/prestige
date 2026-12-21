@@ -151,10 +151,24 @@ public interface SuggestionReserveService {
     JSONObject supprimerSuggestion(TUser user, String suggestionId, String motif);
 
     /**
+     * Plan du 20/12, point 4.b : termine une suggestion EN_COURS deja traitee en partie. Les mouvements faits restent ;
+     * les lignes non traitees (proposees, modifiees, en echec) sont retirees avec le motif « Clôturée avec N lignes non
+     * traitées » ; la suggestion passe TRAITEE avec la date et l'utilisateur de cloture. Aucun stock ne bouge.
+     */
+    JSONObject cloturer(TUser user, String suggestionId);
+
+    /**
      * Execute les mouvements de toutes les lignes retenues et renvoie le compte rendu detaille : totaux, liste des
      * articles traites, liste des non traites, et pour chaque echec un code et un message exploitables.
      */
     JSONObject traiter(TUser user, String suggestionId);
+
+    /**
+     * Comme {@link #traiter(TUser, String)}, apres controle du contenu vu a l'ecran (contre-verification du 21/12) : si
+     * une ligne a traiter n'est pas dans {@code lignesVues} (produit ajoute par une vente depuis le chargement de la
+     * fenetre), rien n'est traite et le refus porte le code {@code CONTENU_MODIFIE}. {@code null} : pas de controle.
+     */
+    JSONObject traiter(TUser user, String suggestionId, java.util.Set<String> lignesVues);
 
     /** Rejoue uniquement les lignes en echec, sans retoucher aux lignes deja traitees avec succes. */
     JSONObject reessayerEchecs(TUser user, String suggestionId);
@@ -175,7 +189,8 @@ public interface SuggestionReserveService {
      * Expose pour l'appel via le proxy du bean. Doit etre VALIDE avant que les lignes ne soient traitees, sans quoi la
      * relecture finale ne verrait pas leurs modifications.
      */
-    JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs);
+    JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs,
+            java.util.Set<String> lignesVues);
 
     /**
      * Recalcule le statut puis rend le compte rendu, dans une transaction NEUVE.
