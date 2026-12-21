@@ -35,8 +35,8 @@ import rest.service.impl.VentesRateesServiceImpl;
  * Regles verifiees :
  * <ul>
  * <li>migrations rejouees telles qu'ecrites (V6.9.7 puis V8.9.3, lues dans le depot) : sur une installation neuve, la
- * liste des motifs actifs (ordre de {@code MotifVenteRatee.findActifs} : priorite puis libelle) est celle d'origine avec
- * « Manque dans nos rayons » juste avant « Autre » ;</li>
+ * liste des motifs actifs (ordre de {@code MotifVenteRatee.findActifs} : priorite puis libelle) est celle d'origine
+ * avec « Manque dans nos rayons » juste avant « Autre » ;</li>
  * <li>sur des milliers de postes tires au hasard (graine fixe), dont l'ordre des motifs a ete personnalise : seul le
  * nouveau motif s'ajoute (jamais en double, jamais ecrase s'il existait), « Autre » ne passe a 10 que s'il etait encore
  * a 9, aucun autre motif ne bouge, la migration rejouee ne change plus rien ;</li>
@@ -111,8 +111,10 @@ class MotifVenteRateeCoherenceTest {
             Matcher ins = INSERT.matcher(o);
             Matcher upd = UPDATE.matcher(o);
             if (ins.matches()) {
-                /* valeurs rangees par NOM de colonne : une liste de colonnes dans un autre ordre reste juste, une
-                   inversion entre colonnes et valeurs se voit */
+                /*
+                 * valeurs rangees par NOM de colonne : une liste de colonnes dans un autre ordre reste juste, une
+                 * inversion entre colonnes et valeurs se voit
+                 */
                 List<String> colonnes = new ArrayList<>();
                 for (String c : ins.group(1).split(",")) {
                     colonnes.add(c.trim().replace("`", ""));
@@ -143,11 +145,12 @@ class MotifVenteRateeCoherenceTest {
         }
     }
 
-    /** Ordre de MotifVenteRatee.findActifs : actifs, priorite croissante puis libelle (collation insensible a la casse). */
+    /**
+     * Ordre de MotifVenteRatee.findActifs : actifs, priorite croissante puis libelle (collation insensible a la casse).
+     */
     static List<Motif> actifs(Map<String, Motif> table) {
-        return table.values().stream().filter(m -> "enable".equals(m.statut))
-                .sorted(Comparator.<Motif> comparingInt(m -> m.priorite).thenComparing(m -> m.libelle,
-                        String.CASE_INSENSITIVE_ORDER))
+        return table.values().stream().filter(m -> "enable".equals(m.statut)).sorted(Comparator
+                .<Motif> comparingInt(m -> m.priorite).thenComparing(m -> m.libelle, String.CASE_INSENSITIVE_ORDER))
                 .collect(Collectors.toList());
     }
 
@@ -191,7 +194,10 @@ class MotifVenteRateeCoherenceTest {
         for (int cas = 0; cas < 5000; cas++) {
             Map<String, Motif> table = new LinkedHashMap<>();
             appliquer(table, creation);
-            /* la moitie des postes garde l'ordre d'origine autour d'« Autre » : priorites des autres motifs hors 9 et 10 */
+            /*
+             * la moitie des postes garde l'ordre d'origine autour d'« Autre » : priorites des autres motifs hors 9 et
+             * 10
+             */
             boolean ordreAutourDOrigine = alea.nextBoolean();
             for (Motif m : new ArrayList<>(table.values())) {
                 if (alea.nextInt(4) == 0 && !"MVR_AUTRE".equals(m.id)) {
@@ -221,8 +227,9 @@ class MotifVenteRateeCoherenceTest {
             boolean existait = alea.nextInt(8) == 0;
             if (existait) {
                 manqueDejaLa++;
-                table.put("MVR_MANQUE_RAYON", new Motif("MVR_MANQUE_RAYON", alea.nextBoolean() ? MANQUE : "Absent du rayon",
-                        alea.nextInt(13), alea.nextInt(3) == 0 ? "disable" : "enable"));
+                table.put("MVR_MANQUE_RAYON",
+                        new Motif("MVR_MANQUE_RAYON", alea.nextBoolean() ? MANQUE : "Absent du rayon", alea.nextInt(13),
+                                alea.nextInt(3) == 0 ? "disable" : "enable"));
             }
             Map<String, Motif> avant = copie(table);
 
@@ -234,7 +241,8 @@ class MotifVenteRateeCoherenceTest {
                 Motif b = table.get(a.id);
                 if ("MVR_AUTRE".equals(a.id)) {
                     int attendue = a.priorite == 9 ? 10 : a.priorite;
-                    assertEquals(a.libelle + "|" + attendue + "|" + a.statut, b.libelle + "|" + b.priorite + "|" + b.statut,
+                    assertEquals(a.libelle + "|" + attendue + "|" + a.statut,
+                            b.libelle + "|" + b.priorite + "|" + b.statut,
                             "« Autre » ne passe a 10 que s'il etait a 9 : " + contexte);
                     if (a.priorite == 9) {
                         autreDeplace++;
@@ -318,14 +326,16 @@ class MotifVenteRateeCoherenceTest {
                 JSONObject m = parMotif.getJSONObject(i);
                 assertTrue(m.getInt("demandes") > 0 && m.getInt("quantite") >= m.getInt("demandes"),
                         "jamais vide ni negatif : " + m);
-                assertTrue(lu.put(m.getString("libelle"), new int[] { m.getInt("demandes"), m.getInt("quantite") }) == null,
+                assertTrue(
+                        lu.put(m.getString("libelle"),
+                                new int[] { m.getInt("demandes"), m.getInt("quantite") }) == null,
                         "un motif une seule fois : " + m);
                 sommeDemandes += m.getInt("demandes");
                 sommeQuantites += m.getInt("quantite");
             }
             String contexte = "cas " + cas;
-            assertEquals(attendu.keySet().toString(), lu.keySet().toString(), "libelles, dans l'ordre d'apparition : "
-                    + contexte);
+            assertEquals(attendu.keySet().toString(), lu.keySet().toString(),
+                    "libelles, dans l'ordre d'apparition : " + contexte);
             attendu.forEach((k, v) -> assertEquals(v[0] + "/" + v[1], lu.get(k)[0] + "/" + lu.get(k)[1],
                     "demandes/quantite de « " + k + " » : " + contexte));
             JSONObject ind = analyse.getJSONObject("indicateurs");
