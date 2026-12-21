@@ -75,6 +75,22 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
 
         const AppController = testextjs.app.getController('App');
         orderIdRef = this.getNameintern();
+        /* decision du 21/12 : garde-fou (lignes deja commandees) lu des l'ouverture, pour que le premier clic sur
+           « Exporter CSV » ou « Commander par PharmaML » arme le bouton sans attendre le serveur. Suggestion creee dans
+           cet ecran : lue au clic (une saisie peut aller dans une suggestion existante du meme grossiste). */
+        Me_Window.gardeFouLu = {id: orderIdRef && orderIdRef !== '0' ? orderIdRef : null, texte: undefined};
+        if (Me_Window.gardeFouLu.id) {
+            Ext.Ajax.request({
+                method: 'GET',
+                url: '../api/v1/suggestion/' + encodeURIComponent(Me_Window.gardeFouLu.id) + '/garde-fou',
+                success: function (response) {
+                    var o = Ext.decode(response.responseText, true);
+                    if (o && o.success === true && Me_Window.gardeFouLu) {
+                        Me_Window.gardeFouLu.texte = o.texte || '';
+                    }
+                }
+            });
+        }
         /* Sortie des JSP (plan d'octobre) : meme recherche que ws_search_data.jsp, par l'API. Le store partage
            SearchStore garde son adresse pour les autres ecrans. */
         const store = Ext.create('testextjs.store.SearchStore', {
@@ -635,10 +651,26 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     /* retours du 10/10 (3) : « Commander par PharmaML » au bas de la suggestion ouverte, avec les autres boutons */
                     {xtype: 'button', text: 'Commander par PharmaML', id: 'btn_sugg_commander_pml', cls: 'btn-primary btn-commander-pml',
                         tooltip: 'Envoyer cette suggestion au grossiste par PharmaML ; elle passe « Commandée » à la réception de la réponse',
-                        handler: function () {
-                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(orderIdRef || Me_Window.getNameintern(), function (o) {
-                                if (o && o.success) {
-                                    Me_Window.onbtncancel();
+                        handler: function (btn) {
+                            var id = orderIdRef || Me_Window.getNameintern();
+                            var envoyer = function () {
+                                testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
+                                    if (o && o.success) {
+                                        Me_Window.onbtncancel();
+                                    }
+                                });
+                            };
+                            /* decision du 21/12 : lignes deja commandees -> garde-fou dans le bouton (deux clics) ;
+                               sinon l'envoi part comme avant */
+                            if (btn.prestigeConfirmation) {
+                                PrestigeConfirmation.bouton(btn, null, envoyer);
+                                return;
+                            }
+                            Me_Window.lireGardeFou(id, function (texte) {
+                                if (texte) {
+                                    PrestigeConfirmation.bouton(btn, texte, envoyer);
+                                } else {
+                                    envoyer();
                                 }
                             });
                         }},
@@ -981,7 +1013,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             method: 'POST',
             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/cloturer',
             callback: function () {
+              /* decision du 21/12 : la question rappelle les lignes deja commandees (fenetre d'avant, rien de plus) */
+              Me_Window.lireGardeFou(id, function (garde) {
                 Ext.MessageBox.confirm('Fin de la saisie', 'Dernier produit de la suggestion traité : la suggestion est <b>clôturée</b>.'
+                        + (garde ? '<br><br><b>' + Ext.String.htmlEncode(garde.replace(/ — cliquer encore pour commander$/, '')) + '</b>' : '')
                         + '<br><br>Voulez-vous générer le fichier CSV ?', function (btn) {
                             if (btn !== 'yes') {
                                 retour();
@@ -996,6 +1031,34 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 }
                             });
                         });
+              });
+            }
+        });
+    },
+
+    /*
+     * Decision du 21/12 : texte du garde-fou de la suggestion (lignes deja commandees, cible d'une fusion), vide sinon.
+     * Lecture impossible : rien n'est commande, le message le dit (pas de commande en double faute de verification).
+     */
+    lireGardeFou: function (id, suite) {
+        var lu = Me_Window.gardeFouLu;
+        if (lu && lu.id && lu.id === id && typeof lu.texte === 'string') {
+            suite(lu.texte);
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
+            success: function (response) {
+                var o = Ext.decode(response.responseText, true);
+                if (!o || o.success !== true) {
+                    Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
+                    return;
+                }
+                suite(o.texte || '');
+            },
+            failure: function () {
+                Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
             }
         });
     },
@@ -1117,7 +1180,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         var id = orderIdRef;
         /* plan du 17/12, point 12 : exporter = suggestion « Commandée · CSV » (comme a la fin de la saisie), pour toutes
            les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
-        PrestigeConfirmation.bouton(btn, 'Exporter : passe Commandée ?', function () {
+        var exporter = function () {
             btn.setDisabled(true);
             Ext.Ajax.request({
                 method: 'POST',
@@ -1127,6 +1190,15 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     Me_Window.onbtncancel();
                 }
             });
+        };
+        /* decision du 21/12 : lignes deja commandees -> le bouton arme affiche le garde-fou au lieu de « Exporter : passe
+           Commandée ? » ; second clic : l'export, comme avant */
+        if (btn.prestigeConfirmation) {
+            PrestigeConfirmation.bouton(btn, null, exporter);
+            return;
+        }
+        Me_Window.lireGardeFou(id, function (garde) {
+            PrestigeConfirmation.bouton(btn, garde || 'Exporter : passe Commandée ?', exporter);
         });
     },
 

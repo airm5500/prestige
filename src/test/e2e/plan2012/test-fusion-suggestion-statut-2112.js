@@ -2,31 +2,43 @@
  *
  * Demande : deux clôturées -> « CLÔTURÉE » + (i) « suggestion R1 et R2 fusionné et clôturé » ; deux commandées ->
  * « CLÔTURÉE » + (i) « suggestion R1 et R2 commandé et fusionné » ; deux commandées CSV -> « ... commandé.csv et
- * fusionné » (même logique pour PHARMAML et MANUEL). Décisions : la cible issue de clôturées / commandées est
- * VERROUILLÉE (plus de saisie, de CSV, de PharmaML, de « marquer commandée », de réouverture) ; cas mélangés :
+ * fusionné » (même logique pour PHARMAML et MANUEL). Décision du 21/12 (remplace « verrouillée ») : la cible reste
+ * MODIFIABLE ; issue de clôturées seules, elle reste clôturée après modification ; issue de commandées, elle repasse
+ * « MANUELLE » à la première modification ; la bulle (i) survit à la modification et à la réouverture. Garde-fou :
+ * commander (CSV, PharmaML, « marquer commandée ») une cible qui contient des lignes déjà commandées se fait en deux
+ * clics, le premier affichant dans le bouton « Contient des lignes déjà commandées le … (CSV) — cliquer encore pour
+ * commander », sans fenêtre ; la commande part au second clic seulement. Cas mélangés :
  * « MANUELLE » dès qu'une source est encore modifiable, la bulle dit la provenance de chaque source ; trois sources :
  * « suggestion R1, R2 et R3 ... » ; les sources sont GARDÉES au statut « fusionnée dans R » (hors de la liste par
  * défaut, retrouvées par le filtre « Fusionnée »). Défaut ancien : rouvrir une clôturée la repassait « EN COURS ».
  *
  * Parcours réel (liste des suggestions, vrais clics : cases, FUSIONNER confirmé dans le bouton, choix du grossiste,
  * filtre, survol de l'icône (i), icônes de ligne), jeu d'essai marqué ZZE2E-F21 retiré à la fin :
- *  A. deux clôturées (même produit dans les deux)            -> CLÔTURÉE verrouillée, « fusionné et clôturé » ;
- *  B. deux commandées sans mode                              -> CLÔTURÉE verrouillée, « commandé et fusionné » ;
+ *  A. deux clôturées (même produit dans les deux)            -> CLÔTURÉE, « fusionné et clôturé », sans garde-fou ;
+ *  B. deux commandées sans mode, à deux dates                -> CLÔTURÉE, « commandé et fusionné », garde-fou 2 dates ;
  *  C. deux commandées CSV de deux grossistes (choix du 2e)   -> CLÔTURÉE, « commandé.csv et fusionné », lignes au 2e ;
  *  D. clôturée + commandée PHARMAML + commandée MANUEL       -> CLÔTURÉE, provenance de chaque source ;
- *  E. en cours + commandée CSV                               -> MANUELLE, non verrouillée, provenance de chaque source ;
+ *  E. en cours + commandée CSV                               -> MANUELLE, provenance de chaque source, garde-fou ;
  *  H. trois commandées PHARMAML                              -> « suggestion R1, R2 et R3 commandé.pharmaml et fusionné » ;
  *  F. une clôturée seule, « Modifier »                       -> reste clôturée (défaut ancien : EN COURS).
+ * Puis, par les vrais clics : saisie d'une quantité dans A1 (reste CLÔTURÉE) et dans B1 (repasse MANUELLE, bulle
+ * gardée, puis gardée à la réouverture) ; « Exporter CSV » de B1 en deux clics (garde-fou au premier, rien d'envoyé) ;
+ * icônes « Marquer commandée » (H1), CSV (C2) et PharmaML (D1, laissé expirer) et bouton du bas « Commander par
+ * PharmaML » (D1, laissé expirer) ; sans garde-fou (A1) la confirmation d'avant ne change pas ; fusion d'une cible qui
+ * contient des lignes commandées (E1) avec A1 : le garde-fou est hérité.
  * Rapprochement : bulle à l'écran = texte attendu = provenance relue en base ; contenu (consultation) = base ;
- * fichier CSV de la cible non verrouillée = base. Cohérence : quantités de la cible = somme des sources par produit.
+ * garde-fou à l'écran = texte attendu = base ; fichiers CSV = base. Cohérence : quantités de la cible = somme des sources.
  * Bilan : aucune suggestion supprimée, sources gardées sans ligne, quantité totale inchangée, aucun mouvement de stock,
- * stock inchangé, une trace au journal par source commandée, aucune ligne « retirée ». Ergonomie : 1280x600.
+ * stock inchangé, une trace au journal par source commandée, aucune ligne « retirée », aucune commande créée.
+ * Ergonomie : 1280x600.
  * Lancement seul : node src/test/e2e/plan2012/test-fusion-suggestion-statut-2112.js
  */
 const A = require('../audits/commun');
 const { ok, q, exec } = A;
 
 const M = 'ZZE2E-F21-';
+/* jours avant aujourd'hui de la commande d'origine des commandées (dates variées, deux identiques dans H) */
+const JOURS = { B1: 1, B2: 2, C1: 1, C2: 3, D2: 2, D3: 4, E2: 1, H1: 1, H2: 1, H3: 2 };
 const GROUPES = {
   A: [['A1', 'cloturee', null, 1], ['A2', 'cloturee', null, 1]],
   B: [['B1', 'commandee', null, 1], ['B2', 'commandee', null, 1]],
@@ -45,12 +57,12 @@ const LIGNES = [['A1', 0, 2, 100], ['A1', 1, 4, 250], ['A2', 0, 3, 100], ['A2', 
   ['H1', 4, 1, 900], ['H2', 4, 2, 900], ['H3', 5, 3, 60],
   ['F1', 0, 2, 100], ['F1', 1, 1, 250]];
 const ATTENDU = {
-  A: { cible: 'A1', statut: 'cloturee', verrou: true, bulle: `suggestion ${M}A1 et ${M}A2 fusionné et clôturé` },
-  B: { cible: 'B1', statut: 'cloturee', verrou: true, bulle: `suggestion ${M}B1 et ${M}B2 commandé et fusionné` },
-  C: { cible: 'C2', statut: 'cloturee', verrou: true, bulle: `suggestion ${M}C2 et ${M}C1 commandé.csv et fusionné`, grossiste: 2 },
-  D: { cible: 'D1', statut: 'cloturee', verrou: true, bulle: `suggestion ${M}D1 (clôturé), ${M}D2 (commandé.pharmaml) et ${M}D3 (commandé.manuel) fusionné` },
-  E: { cible: 'E1', statut: 'is_Process', verrou: false, bulle: `suggestion ${M}E1 (en cours) et ${M}E2 (commandé.csv) fusionné` },
-  H: { cible: 'H1', statut: 'cloturee', verrou: true, bulle: `suggestion ${M}H1, ${M}H2 et ${M}H3 commandé.pharmaml et fusionné` }
+  A: { cible: 'A1', statut: 'cloturee', bulle: `suggestion ${M}A1 et ${M}A2 fusionné et clôturé` },
+  B: { cible: 'B1', statut: 'cloturee', bulle: `suggestion ${M}B1 et ${M}B2 commandé et fusionné` },
+  C: { cible: 'C2', statut: 'cloturee', bulle: `suggestion ${M}C2 et ${M}C1 commandé.csv et fusionné`, grossiste: 2 },
+  D: { cible: 'D1', statut: 'cloturee', bulle: `suggestion ${M}D1 (clôturé), ${M}D2 (commandé.pharmaml) et ${M}D3 (commandé.manuel) fusionné` },
+  E: { cible: 'E1', statut: 'is_Process', bulle: `suggestion ${M}E1 (en cours) et ${M}E2 (commandé.csv) fusionné` },
+  H: { cible: 'H1', statut: 'cloturee', bulle: `suggestion ${M}H1, ${M}H2 et ${M}H3 commandé.pharmaml et fusionné` }
 };
 const id = (k) => M + 'S' + k;
 const ref = (k) => M + k;
@@ -96,20 +108,60 @@ function bulleDepuisBase(prov) {
   return 'suggestion ' + joindre(src.map((x) => x.r + ' (' + x.l + ')')) + ' fusionné';
 }
 
+/* Garde-fou attendu, selon la règle annoncée (contrôle indépendant du code Java) : commandées dans l'ordre de la
+   provenance (cible, puis sources dans l'ordre de sélection), une mention par date et mode */
+function gardeFouAttendu(ordre, dateDe) {
+  const lib = { CSV: 'CSV', PHARMAML: 'PharmaML', MANUEL: 'manuel' };
+  const parts = [];
+  ordre.forEach(([k, st, mode]) => {
+    if (st !== 'commandee') { return; }
+    const t = 'le ' + dateDe(k) + (mode ? ' (' + lib[mode] + ')' : '');
+    if (parts.indexOf(t) < 0) { parts.push(t); }
+  });
+  if (!parts.length) { return ''; }
+  const j = parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' et ' + parts[parts.length - 1];
+  return 'Contient des lignes déjà commandées ' + j + ' — cliquer encore pour commander';
+}
+/* même texte relu depuis la colonne en base (« jj/mm/aaaa US MODE », séparées par RS) */
+function gardeFouDepuisBase(v) {
+  if (!v) { return ''; }
+  const lib = { CSV: 'CSV', PHARMAML: 'PharmaML', MANUEL: 'manuel' };
+  const parts = [];
+  v.split('\u001e').filter(Boolean).forEach((e) => { const [d, m] = e.split('\u001f');
+    const t = (d ? 'le ' + d : '') + (m ? (d ? ' ' : '') + '(' + (lib[m] || m) + ')' : ''); if (t && parts.indexOf(t) < 0) { parts.push(t); } });
+  const j = parts.length <= 1 ? (parts[0] || '') : parts.slice(0, -1).join(', ') + ' et ' + parts[parts.length - 1];
+  return 'Contient des lignes déjà commandées' + (j ? ' ' + j : '') + ' — cliquer encore pour commander';
+}
+const colonneGardeFou = () => q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_suggestion_order' AND COLUMN_NAME = 'str_DEJA_COMMANDEE'") === '1';
+const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}'`) : '');
+
 (async () => {
   nettoyerSansTable();
   const empl = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}'`);
+  /* deux grossistes actifs, et six produits qui ont un code chez les deux : le fichier CSV ne garde que les produits
+     qui ont un code chez le grossiste de la suggestion (règle existante, hors de ce point) */
+  const G = q("SELECT GROUP_CONCAT(lg_GROSSISTE_ID ORDER BY str_LIBELLE SEPARATOR '|') FROM (SELECT g.lg_GROSSISTE_ID, g.str_LIBELLE FROM t_grossiste g WHERE g.str_STATUT = 'enable'"
+    + " ORDER BY (SELECT COUNT(*) FROM t_famille_grossiste fg WHERE fg.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID) DESC, g.str_LIBELLE LIMIT 2) x").split('|');
   const P = q(`SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID SEPARATOR '|') FROM (SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '${empl}'`
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP IS NOT NULL AND f.int_CIP <> ''"
+    + ` AND EXISTS (SELECT 1 FROM t_famille_grossiste a WHERE a.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND a.lg_GROSSISTE_ID = '${G[0]}')`
+    + ` AND EXISTS (SELECT 1 FROM t_famille_grossiste b WHERE b.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND b.lg_GROSSISTE_ID = '${G[1]}')`
     + " ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'f21')) LIMIT 6) x").split('|');
-  const G = q("SELECT GROUP_CONCAT(lg_GROSSISTE_ID ORDER BY str_LIBELLE SEPARATOR '|') FROM (SELECT lg_GROSSISTE_ID, str_LIBELLE FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY str_LIBELLE LIMIT 2) x").split('|');
   const libG = G.map((g) => q(`SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '${g}'`));
   let rang = 0;
   Object.values(GROUPES).flat().forEach(([k, st, mode, g]) => {
     rang++;
     exec('INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_MODE_COMMANDE, dt_COMMANDEE, dt_CLOTURE) VALUES'
       + ` ('${id(k)}', '${ref(k)}', '${G[g - 1]}', '${st}', NOW() - INTERVAL ${rang} MINUTE, NOW() - INTERVAL ${rang} MINUTE, ${mode ? "'" + mode + "'" : 'NULL'},`
-      + ` ${st === 'commandee' ? 'NOW()' : 'NULL'}, ${st === 'cloturee' || st === 'commandee' ? 'NOW()' : 'NULL'})`);
+      + ` ${st === 'commandee' ? 'NOW() - INTERVAL ' + JOURS[k] + ' DAY' : 'NULL'}, ${st === 'cloturee' || st === 'commandee' ? 'NOW()' : 'NULL'})`);
+  });
+  const dateDe = (k) => q(`SELECT DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}'`);
+  /* garde-fou attendu de chaque cible, calculé avant la fusion (les sources perdent ensuite leurs lignes) */
+  const GARDE = {};
+  Object.keys(ATTENDU).forEach((gk) => {
+    const at = ATTENDU[gk];
+    const ordre = [at.cible].concat(GROUPES[gk].map((x) => x[0]).filter((k) => k !== at.cible)).map((k) => GROUPES[gk].find((x) => x[0] === k));
+    GARDE[gk] = gardeFouAttendu(ordre, dateDe);
   });
   LIGNES.forEach(([k, pi, n, paf], i) => exec('INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID,'
     + ' lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg)'
@@ -124,6 +176,7 @@ function bulleDepuisBase(prov) {
   const LISTE_P = P.map((x) => "'" + x + "'").join(',');
   const stockAvant = q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, ':', int_NUMBER) ORDER BY lg_FAMILLE_ID, lg_EMPLACEMENT_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE_P})`);
   const mvtAvant = q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`);
+  const commandesAvant = q('SELECT COUNT(*) FROM t_order');
   const qteTotaleAvant = q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`);
   ok(`Jeu d'essai : ${TOUS.length} suggestions, 6 produits, 2 grossistes`, P.length === 6 && G.length === 2 && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === String(TOUS.length), P.join(',') + ' / ' + G.join(','));
 
@@ -164,7 +217,7 @@ function bulleDepuisBase(prov) {
     return { statut: (cell.querySelector('.statut-sugg') || cell).textContent.trim(), info: info ? info.getAttribute('data-qtip') : null,
       celluleQtip: cell.getAttribute('data-qtip') || (cell.querySelector('[data-qtip]') || { getAttribute: () => null }).getAttribute('data-qtip'),
       modifier: vis('modifierLigne'), csv: vis('csvLigne'), pharmaml: vis('commanderPharmaMl'), marquer: vis('marquerCommandee'),
-      eclater: vis('eclaterLigne'), cloner: vis('clonerLigne'), voir: vis('voirLigne') };
+      eclater: vis('eclaterLigne'), cloner: vis('clonerLigne'), voir: vis('voirLigne'), garde: gr.getStore().getAt(i).get('str_GARDE_FOU') || '' };
   }, [GR, r]);
   const cocher = async (r) => {
     await p.evaluate(([g, r]) => { const gr = eval(g); const i = gr.getStore().findExact('str_REF', r);
@@ -270,12 +323,12 @@ function bulleDepuisBase(prov) {
       ok(`${gk}. Rapprochement : bulle (i) à l'écran = texte attendu = base`, l && l.info === at.bulle && l.info === bulleDepuisBase(prov), l && l.info);
       const tip = await survolerInfo(ref(at.cible));
       ok(`${gk}. Le survol de (i) affiche la bulle`, tip && tip.indexOf(at.bulle) >= 0, tip);
-      if (at.verrou) {
-        ok(`${gk}. Verrouillée : ni Modifier, ni CSV, ni PharmaML, ni « Marquer commandée », ni Éclater, ni Cloner ; Voir reste`,
-          l && !l.modifier && !l.csv && !l.pharmaml && !l.marquer && !l.eclater && !l.cloner && l.voir === true, JSON.stringify(l));
-      } else {
-        ok(`${gk}. Non verrouillée : Modifier, CSV et « Marquer commandée » restent`, l && l.modifier === true && l.csv === true && l.marquer === true, JSON.stringify(l));
-      }
+      /* décision du 21/12 : modifiable et commandable comme une suggestion normale */
+      ok(`${gk}. Modifiable : Modifier, CSV, PharmaML, « Marquer commandée », Cloner et Voir présents`,
+        l && l.modifier === true && l.csv === true && l.pharmaml === true && l.marquer === true && l.cloner === true && l.voir === true, JSON.stringify(l));
+      ok(`${gk}. Rapprochement : garde-fou en base = texte attendu (${GARDE[gk] ? 'lignes déjà commandées' : 'aucun'})`,
+        gardeFouDepuisBase(dejaCommandee(at.cible)) === GARDE[gk] || (!GARDE[gk] && dejaCommandee(at.cible) === ''), dejaCommandee(at.cible) + ' // ' + GARDE[gk]);
+      ok(`${gk}. Rapprochement : garde-fou de la ligne à l'écran = attendu = base`, l && l.garde === GARDE[gk], l && l.garde);
     }
 
     /* Rapprochement du contenu : consultation de la cible A1 (fenêtre en lecture seule) = base */
@@ -287,65 +340,186 @@ function bulleDepuisBase(prov) {
     const baseA1 = q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, '=', d.int_NUMBER) ORDER BY CONCAT(f.int_CIP, '=', d.int_NUMBER) SEPARATOR '|') FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
     ok('Rapprochement : consultation de la cible = base, ligne par ligne', vue === baseA1, vue + ' // ' + baseA1);
 
-    /* Rapprochement : fichier CSV de la cible non verrouillée (E1) = base ; refusé pour une verrouillée */
-    const csvE = await p.evaluate(async (i) => { const r = await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i)); return { s: r.status, t: await r.text() }; }, id('E1'));
-    /* le code d'article du fichier suit le format commande (EAN, code grossiste ou CIP) : on rapproche les quantités,
-       ligne par ligne, triées */
-    const lignesCsv = csvE.t.split(/\r?\n/).slice(1).filter(Boolean).map((x) => Number(x.split(';')[1])).sort((a, b) => a - b).join('|');
-    const baseE1 = q(`SELECT GROUP_CONCAT(d.int_NUMBER ORDER BY d.int_NUMBER SEPARATOR '|') FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
-    ok('Rapprochement : fichier CSV de la cible MANUELLE = base (une ligne par produit, mêmes quantités)', csvE.s === 200 && lignesCsv === baseE1, lignesCsv + ' // ' + baseE1);
+    /* --- Décision du 21/12 : modification permise, par les vrais clics (Modifier, cellule QTE, saisie, Entrée) --- */
+    let commandes = 0, envoisPml = 0;
+    p.on('request', (r) => { if (/suggestion\/[^/]+\/commandee/.test(r.url())) { commandes++; } if (/pharmaml/i.test(r.url()) && r.method() !== 'GET') { envoisPml++; } });
+    const ouvrirListe = async () => {
+      await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
+      await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
+      await p.waitForTimeout(1200);
+    };
+    const ouvrirSuggestion = async (k) => {
+      await chercher(ref(k));
+      await cliquerIcone(ref(k), 'modifierLigne');
+      await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && g.isVisible() && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
+      await p.waitForTimeout(1200);
+      await require('../support/question-nettoyage-suggestion').repondre(p);
+    };
+    const saisirQte = async (famille, v) => {
+      const ids = await p.evaluate((f) => { const g = Ext.getCmp('gridpanelSuggestionID'), st = g.getStore();
+        const col = g.columns.filter((c) => c.dataIndex === 'int_NUMBER' && c.getEditor && c.getEditor())[0];
+        return { ligne: g.getView().getNode(st.getAt(st.findExact('lg_FAMILLE_ID', f))).id, col: col.getId() }; }, famille);
+      const cq = p.locator('#' + ids.ligne + ' td.x-grid-cell-' + ids.col);
+      await p.waitForTimeout(600);
+      const r = await cq.evaluate((td) => { const b = td.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      await p.mouse.click(r.x, r.y);
+      await p.waitForTimeout(400);
+      await p.keyboard.press('Control+A');
+      await p.keyboard.type(String(v));
+      const rep = p.waitForResponse((x) => x.url().includes('/suggestion/item/update-qte-cmde'), { timeout: 30000 }).catch(() => null);
+      await p.keyboard.press('Enter');
+      const rr = await rep;
+      await p.waitForTimeout(800);
+      return rr ? rr.status() : null;
+    };
+    const qteLigne = (k, f) => Number(q(`SELECT IFNULL(SUM(int_NUMBER), 0) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}' AND lg_FAMILLE_ID = '${f}'`));
+    let delta = 0;
 
-    /* Codex 21/12, point 4.1 : la fusion mixte (MANUELLE) se clôture puis se commande normalement (CSV) */
-    const cloE = await api('POST', '../api/v1/suggestion/' + id('E1') + '/cloturer', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    const cmdE = await api('POST', '../api/v1/suggestion/' + id('E1') + '/commandee?mode=CSV', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    const csvE2 = await p.evaluate(async (i) => (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).status, id('E1'));
-    ok('Fusion mixte clôturée ensuite : reste commandable (commandée CSV, fichier servi)', cloE.success === true && cmdE.success === true
-      && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('E1')}'`) === 'commandee|CSV' && csvE2 === 200,
-      JSON.stringify(cmdE) + ' / ' + csvE2);
-    /* remise en manuelle pour la suite (cible modifiable des essais de verrou) */
-    exec(`UPDATE t_suggestion_order SET str_STATUT = 'is_Process', str_MODE_COMMANDE = NULL, dt_COMMANDEE = NULL, lg_USER_COMMANDE_ID = NULL WHERE lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
+    /* A1 : cible de clôturées seules -> la saisie passe, elle reste clôturée, la bulle reste */
+    await ouvrirSuggestion('A1');
+    const fA = P[0], qA = qteLigne('A1', fA);
+    const hA = await saisirQte(fA, qA + 1);
+    delta += 1;
+    ok('Modification : saisie d\'une quantité dans A1 (fusion de clôturées) acceptée et enregistrée', hA === 200 && qteLigne('A1', fA) === qA + 1, hA + ' ' + qteLigne('A1', fA));
+    ok('Modification : A1 reste « cloturee » (fusion de clôturées seules)', statut('A1') === 'cloturee', statut('A1'));
+    /* sans garde-fou, « Exporter CSV » demande comme avant « Exporter : passe Commandée ? » (rien d'envoyé) */
+    const c0 = commandes;
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(700);
+    const texteA = await p.evaluate(() => Ext.getCmp('btn_export_csv').getText());
+    ok('Sans lignes déjà commandées : premier clic « Exporter : passe Commandée ? », comme avant, rien d\'envoyé', texteA === 'Exporter : passe Commandée ?' && commandes === c0, texteA);
+    await p.waitForTimeout(5500);
+    await ouvrirListe();
+    const lA1 = (await chercher(ref('A1')), await ligne(ref('A1')));
+    ok('Modification : A1 « CLÔTURÉE », bulle (i) gardée', lA1 && lA1.statut === 'CLÔTURÉE' && lA1.info === ATTENDU.A.bulle, JSON.stringify(lA1));
 
-    /* Verrou côté serveur (A1) : aucune route ne la modifie ni ne la commande */
-    const avantA1 = statut('A1') + '|' + qteParProduit('A1');
-    const csvA = await p.evaluate(async (i) => (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).status, id('A1'));
-    const marq = await api('POST', '../api/v1/suggestion/' + id('A1') + '/commandee?mode=MANUEL', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    await api('GET', '../api/v1/suggestion/set-pending/' + id('A1'));
-    const ligneA1 = q(`SELECT lg_SUGGESTION_ORDER_DETAILS_ID FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}' LIMIT 1`);
-    const qte = await api('POST', '../api/v1/suggestion/item/update-qte-cmde', { itemId: ligneA1, qte: 99, suggestionId: id('A1') });
-    const pml = await api('POST', '../api/v1/suggestion-pharmaml/' + id('A1'));
-    const ecl = await api('POST', '../api/v1/suggestion/eclater?suggestionId=' + id('A1') + '&nombre=2', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    const ajout = await api('POST', '../api/v1/suggestion/item/add', { suggestionId: id('A1'), familleId: P[3], qte: 1 });
-    const refusSource = await api('POST', '../api/v1/suggestion/merge-selection', { suggestionId: [id('E1'), id('A2')], grossisteId: '' });
-    ok('Verrou serveur : CSV refusé', csvA === 409, csvA);
-    ok('Verrou serveur : « marquer commandée » refusé', marq.success === false, JSON.stringify(marq));
-    ok('Verrou serveur : PharmaML refusé pour le verrou (motif « lecture seule »)', pml.success === false && /lecture seule/.test(pml.msg || ''), JSON.stringify(pml));
-    ok('Verrou serveur : éclatement refusé', ecl.success === false, JSON.stringify(ecl));
-    ok('Verrou serveur : quantité et ajout refusés (400)', qte.http === 400 && ajout.http === 400, qte.http + '/' + ajout.http);
-    ok('Verrou serveur : réouverture sans effet, rien n\'a changé', statut('A1') + '|' + qteParProduit('A1') === avantA1, statut('A1'));
-    /* Codex 21/12, point 4.2 : une cible verrouillée ne rentre pas dans un résultat « manuelle » */
-    const refusCible = await api('POST', '../api/v1/suggestion/merge-selection', { suggestionId: [id('E1'), id('A1')], grossisteId: '' });
-    ok('Une cible verrouillée ne se fusionne pas avec une suggestion modifiable', refusCible.success === false && statut('A1') === 'cloturee'
-      && statut('E1') === 'is_Process' && qteParProduit('A1') === sommes.A, JSON.stringify(refusCible));
-    /* Codex 21/12, point 4.5 : retraits et nettoyage refusés ; « clôturer » ne change pas la date */
-    const cloAvant = q(`SELECT dt_CLOTURE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    /* B1 : cible de commandées -> la première saisie la repasse MANUELLE ; bulle et garde-fou gardés */
+    await ouvrirSuggestion('B1');
+    ok('Ouverture de B1 (clôturée) : statut inchangé', statut('B1') === 'cloturee', statut('B1'));
+    const fB = P[3], qB = qteLigne('B1', fB);
+    const hB = await saisirQte(fB, qB + 1);
+    delta += 1;
+    ok('Modification : saisie dans B1 (fusion de commandées) acceptée et enregistrée', hB === 200 && qteLigne('B1', fB) === qB + 1, hB + ' ' + qteLigne('B1', fB));
+    ok('Modification : B1 repasse « is_Process » (MANUELLE) dès la première modification', statut('B1') === 'is_Process', statut('B1'));
+    ok('Modification : provenance et garde-fou gardés en base', provenance('B1').split(';').length === 2 && gardeFouDepuisBase(dejaCommandee('B1')) === GARDE.B, provenance('B1') + ' / ' + dejaCommandee('B1'));
+    await ouvrirListe();
+    await chercher(ref('B1'));
+    const lB1 = await ligne(ref('B1'));
+    ok('Écran après modification : « MANUELLE », bulle (i) gardée, garde-fou gardé', lB1 && lB1.statut === 'MANUELLE' && lB1.info === ATTENDU.B.bulle && lB1.garde === GARDE.B, JSON.stringify(lB1));
+    /* réouverture (MANUELLE -> EN COURS, comme toute manuelle) : la bulle survit */
+    await ouvrirSuggestion('B1');
+    ok('Réouverture de B1 : bulle (i) et garde-fou toujours en base', provenance('B1').split(';').length === 2 && gardeFouDepuisBase(dejaCommandee('B1')) === GARDE.B, statut('B1'));
+    /* garde-fou dans « Exporter CSV » : premier clic, le bouton l'affiche, rien n'est envoyé ; second clic, l'export */
+    const statutAvantExport = statut('B1');
+    const c1 = commandes;
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(700);
+    const texteB = await p.evaluate(() => Ext.getCmp('btn_export_csv').getText());
+    const fenetres = await p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((w) => w.isVisible()));
+    ok('Garde-fou « Exporter CSV » : le premier clic affiche le texte attendu dans le bouton, sans fenêtre', texteB === GARDE.B && !fenetres, texteB);
+    ok('Garde-fou : au premier clic, aucune commande (aucun appel, statut et mode inchangés)', commandes === c1 && statut('B1') === statutAvantExport
+      && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('B1')}'`) === '', commandes - c1);
+    const dlB = p.waitForEvent('download', { timeout: 30000 });
+    await p.click('#btn_export_csv');
+    const fichierB = require('fs').readFileSync(await (await dlB).path(), 'utf8');
     await p.waitForTimeout(1500);
-    await api('POST', '../api/v1/suggestion/' + id('A1') + '/cloturer', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    const retDeja = await api('POST', '../api/v1/suggestion/' + id('A1') + '/retirer-deja-en-suggestion?attendu=1', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    await api('POST', '../api/v1/suggestion/clean?suggestionId=' + id('A1'), null, { 'Content-Type': 'application/x-www-form-urlencoded' });
-    ok('Verrou serveur : « retirer déjà en suggestion » refusé, nettoyage sans effet, date de clôture gardée', retDeja.success === false
-      && qteParProduit('A1') === sommes.A && q(`SELECT dt_CLOTURE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`) === cloAvant, JSON.stringify(retDeja));
-    ok('Une source déjà fusionnée ne se fusionne plus', refusSource.success === false && statut('A2') === 'fusionnee' && statut('E1') === 'is_Process', JSON.stringify(refusSource));
+    ok('Garde-fou : le second clic commande (commandée, mode CSV)', commandes === c1 + 1 && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('B1')}'`) === 'commandee|CSV', commandes - c1);
+    const qtesFichier = (t) => t.split(/\r?\n/).slice(1).filter((x) => /;/.test(x)).map((x) => Number(x.split(';')[1])).sort((a, b) => a - b).join('|');
+    const qtesBase = (k) => q(`SELECT GROUP_CONCAT(int_NUMBER ORDER BY int_NUMBER SEPARATOR '|') FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}'`);
+    ok('Rapprochement : fichier CSV de B1 = base (mêmes quantités, une ligne par produit)', qtesFichier(fichierB) === qtesBase('B1'), qtesFichier(fichierB) + ' // ' + qtesBase('B1'));
+    await ouvrirListe();
+
+    /* icônes de la liste : « Marquer commandée » (H1) */
+    const confirmIcone = p.locator('.prestige-confirmer-icone').first();
+    await chercher(ref('H1'));
+    const c2 = commandes;
+    await cliquerIcone(ref('H1'), 'marquerCommandee');
+    await confirmIcone.waitFor({ state: 'visible', timeout: 5000 });
+    const texteH = (await confirmIcone.textContent()).trim();
+    const fenH = await p.evaluate(() => Ext.MessageBox.isVisible());
+    ok('Garde-fou « Marquer commandée » : le premier clic affiche le texte attendu dans l\'icône, sans fenêtre, rien d\'envoyé', texteH === GARDE.H && !fenH && commandes === c2 && statut('H1') === 'cloturee', texteH);
+    await p.waitForTimeout(600);
+    await confirmIcone.click();
+    await p.waitForTimeout(1500);
+    ok('Garde-fou : le second clic marque H1 commandée (mode MANUEL)', commandes === c2 + 1 && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('H1')}'`) === 'commandee|MANUEL', commandes - c2);
+
+    /* sans garde-fou (A1) : la confirmation d'avant (fenêtre Oui / Non) ne change pas ; « Non » : rien */
+    await chercher(ref('A1'));
+    await cliquerIcone(ref('A1'), 'marquerCommandee');
+    await p.waitForTimeout(700);
+    const fenA = await p.evaluate(() => Ext.MessageBox.isVisible());
+    if (fenA) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
+    await p.waitForTimeout(500);
+    ok('Sans lignes déjà commandées : « Marquer commandée » garde sa confirmation d\'avant ; « Non » ne change rien', fenA && statut('A1') === 'cloturee', String(fenA));
+
+    /* icône CSV (C2) : garde-fou au lieu de « Confirmer ? » */
+    await chercher(ref('C2'));
+    const c3 = commandes;
+    await cliquerIcone(ref('C2'), 'csvLigne');
+    await confirmIcone.waitFor({ state: 'visible', timeout: 5000 });
+    const texteC = (await confirmIcone.textContent()).trim();
+    ok('Garde-fou icône CSV : le premier clic affiche le texte attendu, rien d\'envoyé', texteC === GARDE.C && commandes === c3 && statut('C2') === 'cloturee', texteC);
+    await p.waitForTimeout(600);
+    const dlC = p.waitForEvent('download', { timeout: 30000 });
+    await confirmIcone.click();
+    const fichierC = require('fs').readFileSync(await (await dlC).path(), 'utf8');
+    await p.waitForTimeout(1500);
+    ok('Garde-fou : le second clic commande C2 (CSV) et sert le fichier', commandes === c3 + 1 && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('C2')}'`) === 'commandee|CSV', commandes - c3);
+    ok('Rapprochement : fichier CSV de C2 = base', qtesFichier(fichierC) === qtesBase('C2'), qtesFichier(fichierC) + ' // ' + qtesBase('C2'));
+
+    /* icône PharmaML (D1) : garde-fou au premier clic ; sans second clic, l'icône revient et rien n'est envoyé */
+    await chercher(ref('D1'));
+    const p0 = envoisPml, c4 = commandes;
+    await cliquerIcone(ref('D1'), 'commanderPharmaMl');
+    await confirmIcone.waitFor({ state: 'visible', timeout: 5000 });
+    const texteD = (await confirmIcone.textContent()).trim();
+    ok('Garde-fou icône PharmaML : le premier clic affiche le texte attendu, aucune fenêtre d\'envoi', texteD === GARDE.D
+      && !(await p.evaluate(() => Ext.ComponentQuery.query('window').some((w) => w.isVisible() && /PharmaML/i.test(w.title || '')))), texteD);
+    await p.waitForTimeout(5600);
+    ok('Garde-fou : sans second clic, l\'icône revient ; rien n\'est envoyé ni commandé', !(await confirmIcone.isVisible().catch(() => false)) && envoisPml === p0 && commandes === c4 && statut('D1') === 'cloturee', envoisPml - p0);
+    /* bouton du bas « Commander par PharmaML » (D1 cochée) : garde-fou dans le bouton, laissé expirer */
+    await cocher(ref('D1'));
+    const btnPml = p.locator('.btn-commander-pml').filter({ hasText: 'Commander par PharmaML' }).first();
+    await btnPml.click();
+    await p.waitForTimeout(700);
+    const texteBas = await p.evaluate(() => { const b = Ext.ComponentQuery.query('i_sugg_manager button').filter((x) => /btn-commander-pml/.test(x.cls || ''))[0]; return b ? b.getText() : null; });
+    ok('Garde-fou bouton du bas « Commander par PharmaML » : le premier clic affiche le texte attendu', texteBas === GARDE.D
+      && !(await p.evaluate(() => Ext.ComponentQuery.query('window').some((w) => w.isVisible() && /PharmaML/i.test(w.title || '')))), texteBas);
+    await p.waitForTimeout(5600);
+    const texteBasApres = await p.evaluate(() => { const b = Ext.ComponentQuery.query('i_sugg_manager button').filter((x) => /btn-commander-pml/.test(x.cls || ''))[0]; return b ? b.getText() : null; });
+    ok('Garde-fou : sans second clic, le bouton revient ; rien n\'est envoyé', texteBasApres === 'Commander par PharmaML' && envoisPml === p0 && statut('D1') === 'cloturee', texteBasApres);
+    await cocher(ref('D1'));
+
+    /* héritage : E1 (contient des lignes commandées) fusionnée avec A1 -> la cible garde le garde-fou de E1 */
+    const gardeE1 = dejaCommandee('E1');
+    await chercher(M + '%1');
+    for (const k of ['E1', 'A1']) { await cocher(ref(k)); }
+    const msgH = await fusionner(null);
+    const cibleH = statut('E1') === 'fusionnee' ? 'A1' : 'E1', sourceH = cibleH === 'A1' ? 'E1' : 'A1';
+    ok('Héritage : fusion d\'une cible qui contient des lignes commandées avec une clôturée acceptée', !/échou|impossible|introuvable/i.test(msgH) && statut(sourceH) === 'fusionnee'
+      && statut(cibleH) === 'is_Process', msgH + ' ' + statut(cibleH));
+    ok('Héritage : le garde-fou de E1 passe à la nouvelle cible', gardeE1 !== '' && dejaCommandee(cibleH) === gardeE1 && gardeFouDepuisBase(dejaCommandee(cibleH)) === GARDE.E, dejaCommandee(cibleH));
+    await chercher(ref(cibleH));
+    const lH = await ligne(ref(cibleH));
+    ok('Héritage : garde-fou de la ligne à l\'écran = attendu', lH && lH.garde === GARDE.E, lH && lH.garde);
+
+    /* source fusionnée : toujours en lecture seule côté serveur */
+    const csvA2 = await p.evaluate(async (i) => (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).status, id('A2'));
+    const ajoutA2 = await api('POST', '../api/v1/suggestion/item/add', { suggestionId: id('A2'), familleId: P[3], qte: 1 });
+    const refusSource = await api('POST', '../api/v1/suggestion/merge-selection', { suggestionId: [id(cibleH), id('A2')], grossisteId: '' });
+    ok('Source fusionnée : CSV refusé (409), ajout refusé (400), aucune ligne', csvA2 === 409 && ajoutA2.http === 400 && nbLignes('A2') === 0, csvA2 + '/' + ajoutA2.http);
+    ok('Une source déjà fusionnée ne se fusionne plus', refusSource.success === false && statut('A2') === 'fusionnee', JSON.stringify(refusSource));
 
     /* Filtre « Fusionnée » : les sources se retrouvent, avec leur provenance */
     const fus = await chercher(M, 'Fusionnée');
-    const sourcesAttendues = Object.keys(ATTENDU).flatMap((gk) => GROUPES[gk].map((s) => s[0]).filter((k) => k !== ATTENDU[gk].cible)).map(ref).sort();
+    const sourcesAttendues = Object.keys(ATTENDU).flatMap((gk) => GROUPES[gk].map((s) => s[0]).filter((k) => k !== ATTENDU[gk].cible)).concat([sourceH]).map(ref).sort();
     ok('Filtre « Fusionnée » : toutes les sources, et elles seules', JSON.stringify(fus.slice().sort()) === JSON.stringify(sourcesAttendues), JSON.stringify(fus));
     const lA2 = await ligne(ref('A2'));
     ok('Source : « FUSIONNÉE », bulle « fusionnée dans A1 », statut d\'origine', lA2 && /FUSIONNÉE/.test(lA2.statut) && lA2.info && lA2.info.indexOf('Fusionnée dans ' + ref('A1')) >= 0
       && /clôturé/.test(lA2.info), JSON.stringify(lA2));
     const lC1 = await ligne(ref('C1'));
     ok('Source commandée CSV : bulle « fusionnée dans C2 », « commandé.csv »', lC1 && lC1.info && lC1.info.indexOf('Fusionnée dans ' + ref('C2')) >= 0 && /commandé\.csv/.test(lC1.info), JSON.stringify(lC1));
-    ok('Source : verrouillée aussi (ni Modifier, ni CSV, ni PharmaML, ni Marquer)', lA2 && !lA2.modifier && !lA2.csv && !lA2.pharmaml && !lA2.marquer, JSON.stringify(lA2));
+    ok('Source fusionnée : en lecture seule (ni Modifier, ni CSV, ni PharmaML, ni Marquer)', lA2 && !lA2.modifier && !lA2.csv && !lA2.pharmaml && !lA2.marquer, JSON.stringify(lA2));
 
     /* Ergonomie : 1280x600, l'icône (i) visible dans sa cellule et non recouverte */
     await p.setViewportSize({ width: 1280, height: 600 });
@@ -361,13 +535,14 @@ function bulleDepuisBase(prov) {
 
     /* Bilan avant / après */
     ok(`Bilan : aucune suggestion supprimée (${TOUS.length} gardées)`, q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === String(TOUS.length));
-    ok('Bilan : quantité totale inchangée (aucune ligne perdue ni doublée)', q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === qteTotaleAvant, qteTotaleAvant);
+    ok('Bilan : quantité totale = avant + les 2 saisies (aucune ligne perdue ni doublée)', Number(q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`)) === Number(qteTotaleAvant) + delta, qteTotaleAvant + ' + ' + delta);
+    ok('Bilan : aucune commande créée (CSV et « marquer » changent le statut, PharmaML non envoyé)', q('SELECT COUNT(*) FROM t_order') === commandesAvant && envoisPml === 0, commandesAvant);
     ok('Bilan : aucun mouvement de stock, stock inchangé', q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === mvtAvant
       && q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, ':', int_NUMBER) ORDER BY lg_FAMILLE_ID, lg_EMPLACEMENT_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === stockAvant);
     ok('Bilan : aucune ligne « retirée » écrite par la fusion', q(`SELECT COUNT(*) FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === '0');
     const traces = q(`SELECT IFNULL(GROUP_CONCAT(str_TYPE_LOG ORDER BY str_TYPE_LOG), '') FROM t_event_log WHERE str_TYPE_LOG IN (${REFS}) AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans ${M}%'`);
     ok('Bilan : une trace au journal par source commandée, et elles seules', traces === ['B2', 'C1', 'D2', 'D3', 'E2', 'H2', 'H3'].map(ref).join(','), traces);
-    ok('Bilan : provenance écrite pour les seules cibles (2+2+2+3+2+3 lignes)', tableProvenance() && q(`SELECT COUNT(*) FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${IDS})`) === '14');
+    ok('Bilan : provenance écrite pour les seules cibles (2+2+2+3+2+3 lignes, puis 2 pour l\'héritage)', tableProvenance() && q(`SELECT COUNT(*) FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${IDS})`) === '16');
     /* Centre de support : une source fusionnée (gardée sans ligne par construction) n'est pas « sans détail » */
     const ctrl = q("SELECT requete_sql FROM t_support_controle WHERE code = 'SUGGESTION_SANS_DETAIL'");
     ok('Bilan : le contrôle « suggestion sans ligne de détail » ne signale aucune source fusionnée',

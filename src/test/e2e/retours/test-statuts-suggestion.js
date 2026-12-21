@@ -14,7 +14,7 @@
  *  - rouvrir une suggestion commandée ne lui retire pas son statut ;
  *  - « Marquer comme commandée » sur une seconde suggestion -> commandee, mode MANUEL ; l'icone disparait ;
  *  - plan du 17/12, point 2 : une suggestion commandée se fusionne, la source est tracée au journal ; plan du 20/12,
- *    point 2 : deux commandées donnent une cible « Clôturée » (verrouillée) et la source est gardée, « fusionnee » ;
+ *    point 2 : deux commandées donnent une cible « Clôturée » (modifiable, garde-fou à la commande) et la source est gardée, « fusionnee » ;
  *  - aucune erreur JavaScript.
  */
 const { chromium } = require('playwright-core');
@@ -155,7 +155,7 @@ function poser() {
     ok('Liste : « COMMANDÉE · MANUEL », icône masquée', l3 && l3.statut === 'COMMANDÉE · MANUEL' && !l3.icone, JSON.stringify(l3));
 
     /* Plan du 17/12, point 2 (reponse Q2) : une commandee se fusionne, la source est tracee ; plan du 20/12, point 2 :
-       deux commandees -> cible « cloturee » verrouillee, source gardee « fusionnee » sans ligne */
+       deux commandees -> cible « cloturee » (modifiable), source gardee « fusionnee » sans ligne */
     const fus = await p.evaluate(async (ids) => (await fetch('../api/v1/suggestion/merge-selection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suggestionId: ids }) })).json(), [S1, S2]);
     ok('Fusion de deux suggestions commandées : acceptée, portée par la première', fus.success === true && fus.suggestionId === S1, JSON.stringify(fus));
     ok('Fusion : la cible est « Clôturée » (deux commandées)', fus.statut === 'cloturee' && statut(S1).startsWith('cloturee|1|1|CSV'), statut(S1));

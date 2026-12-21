@@ -583,14 +583,13 @@ public class CommandeRessource {
     }
 
     /**
-     * Plan du 20/12, point 2 : une suggestion en lecture seule (source fusionnee, ou cible d'une fusion de suggestions
-     * cloturees ou commandees) ne devient pas une commande : ce serait une commande en double. 409 avec le motif.
+     * Plan du 20/12, point 2 : une source fusionnee (lecture seule, sans ligne) ne devient pas une commande. 409 avec
+     * le motif. Decision du 21/12 : la cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran).
      */
     private Response refusSuggestionVerrouillee(String suggestionId) {
         String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
-        return motif == null ? null
-                : Response.status(Response.Status.CONFLICT)
-                        .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
+        return motif == null ? null : Response.status(Response.Status.CONFLICT)
+                .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
     }
 
     @GET

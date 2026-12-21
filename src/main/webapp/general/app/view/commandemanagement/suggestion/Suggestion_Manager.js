@@ -121,7 +121,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 /* plan du 20/12, point 2 : provenance d'une fusion (bulle (i)), lecture seule, cible d'une source fusionnee */
                 {name: 'str_FUSION_INFO', type: 'string'},
                 {name: 'str_FUSIONNEE_DANS', type: 'string'},
-                {name: 'bool_VERROUILLEE', type: 'boolean', defaultValue: false}
+                {name: 'bool_VERROUILLEE', type: 'boolean', defaultValue: false},
+                /* decision du 21/12 : garde-fou d'une cible qui contient des lignes deja commandees (vide sinon) */
+                {name: 'str_GARDE_FOU', type: 'string'}
             ],
             pageSize: itemsPerPage,
             autoLoad: true,
@@ -361,8 +363,13 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                                 return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
                             },
                             scope: this,
-                            handler: function (grid, rowIndex) {
-                                PrestigeConfirmation.ligne('Message', 'Générer le fichier CSV ? La suggestion passera « Commandée · CSV ».', function () {
+                            handler: function (grid, rowIndex, colIndex, item, e) {
+                                /* decision du 21/12 : lignes deja commandees -> le garde-fou remplace la confirmation, dans l'icone */
+                                const recLigne = grid.getStore().getAt(rowIndex);
+                                const confirmer = recLigne && recLigne.get('str_GARDE_FOU')
+                                        ? function (texte, action) { Me.gardeFouLigne(recLigne, e, action); }
+                                        : function (texte, action) { PrestigeConfirmation.ligne('Message', texte, action); };
+                                confirmer('Générer le fichier CSV ? La suggestion passera « Commandée · CSV ».', function () {
                                                 const rec = grid.getStore().getAt(rowIndex);
                                                 const id = rec.get('lg_SUGGESTION_ORDER_ID');
                                                 /* plan du 17/12, point 12 : le fichier envoye au grossiste = suggestion commandee (mode CSV),
@@ -1131,8 +1138,29 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         });
     },
 
+    /*
+     * Decision du 21/12 : garde-fou contre la commande en double. Suggestion qui contient des lignes deja commandees
+     * (cible d'une fusion de suggestions commandees) : premier clic, l'icone affiche « Contient des lignes déjà
+     * commandées le … (CSV) — cliquer encore pour commander » ; second clic, l'action. Sinon l'action part tout de suite
+     * (le comportement d'avant est inchange).
+     */
+    gardeFouLigne: function (rec, e, action) {
+        var texte = rec ? rec.get('str_GARDE_FOU') : '';
+        if (!texte) {
+            action();
+            return;
+        }
+        var img = e && e.getTarget ? (e.getTarget('.x-action-col-icon') || e.getTarget()) : null;
+        if (img) {
+            PrestigeConfirmation.icone(img, texte, action);
+            return;
+        }
+        /* appel sans clic sur l'icone (clavier) : la confirmation d'avant, avec le texte du garde-fou */
+        PrestigeConfirmation.ligne('Suggestion', Ext.String.htmlEncode(texte), action);
+    },
+
     /* Retours du 09/10 (2) : bouton du bas ; une suggestion cochee a la fois, chaque envoi etant confirme */
-    onCommanderPharmaMlBas: function () {
+    onCommanderPharmaMlBas: function (bouton) {
         var me = this;
         if (suggCheckedIds.length !== 1) {
             Ext.MessageBox.alert('Commander par PharmaML', suggCheckedIds.length === 0
@@ -1140,16 +1168,28 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     : suggCheckedIds.length + ' suggestions sont cochées : cochez-en une seule, chaque envoi est confirmé séparément.');
             return;
         }
-        testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(suggCheckedIds[0], function () {
-            me.getStore().reload();
-        });
+        var envoyer = function () {
+            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(suggCheckedIds[0], function () {
+                me.getStore().reload();
+            });
+        };
+        /* decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees */
+        var rec = me.getStore().findRecord('lg_SUGGESTION_ORDER_ID', suggCheckedIds[0], 0, false, true, true);
+        var texte = rec ? rec.get('str_GARDE_FOU') : '';
+        if (texte && bouton && bouton.setText) {
+            PrestigeConfirmation.bouton(bouton, texte, envoyer);
+            return;
+        }
+        envoyer();
     },
 
-    onCommanderPharmaMlClick: function (grid, rowIndex) {
+    onCommanderPharmaMlClick: function (grid, rowIndex, colIndex, item, e) {
         /* retours du 08/10 (8) : meme passation que l'ecran de traitement de la suggestion (EnvoiPharmaMl) */
         const rec = grid.getStore().getAt(rowIndex);
-        testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
-            grid.getStore().reload();
+        this.gardeFouLigne(rec, e, function () {
+            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
+                grid.getStore().reload();
+            });
         });
     },
 
@@ -1161,10 +1201,16 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         });
     },
 
-    onMarquerCommandeeClick: function (grid, rowIndex) {
+    onMarquerCommandeeClick: function (grid, rowIndex, colIndex, item, e) {
         const rec = grid.getStore().getAt(rowIndex);
-        Ext.MessageBox.confirm('Suggestion', 'Marquer la suggestion <b>' + Ext.String.htmlEncode(rec.get('str_REF'))
-                + '</b> comme commandée ?<br>Elle restera dans la liste avec la date de la commande.', function (btn) {
+        /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone (deux clics) au lieu de la fenetre */
+        const confirmer = rec.get('str_GARDE_FOU')
+                ? function (action) { Me.gardeFouLigne(rec, e, function () { action('yes'); }); }
+                : function (action) {
+                    Ext.MessageBox.confirm('Suggestion', 'Marquer la suggestion <b>' + Ext.String.htmlEncode(rec.get('str_REF'))
+                            + '</b> comme commandée ?<br>Elle restera dans la liste avec la date de la commande.', action);
+                };
+        confirmer(function (btn) {
                     if (btn !== 'yes') {
                         return;
                     }
@@ -1557,9 +1603,16 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 });
     },
 
-    onCloneSuggestionClick: function (grid, rowIndex) {
+    onCloneSuggestionClick: function (grid, rowIndex, colIndex, item, e) {
     const me = this;
     const rec = grid.getStore().getAt(rowIndex);
+    /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone avant la confirmation habituelle */
+    if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
+        me.gardeFouLigne(rec, e, function () {
+            me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
+        });
+        return;
+    }
 
     if (!rec) {
         Ext.Msg.alert('Erreur', 'Impossible de retrouver la suggestion sélectionnée.');

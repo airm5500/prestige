@@ -152,10 +152,13 @@ public interface SuggestionService {
     void setToPending(String id);
 
     /**
-     * Plan du 20/12, point 2 : motif du refus si la suggestion ne peut plus etre modifiee ni commandee (source fusionnee,
-     * ou cible verrouillee d'une fusion de suggestions cloturees ou commandees), null sinon.
+     * Plan du 20/12, point 2 : motif du refus si la suggestion ne peut plus etre modifiee ni commandee (source
+     * fusionnee), null sinon. Decision du 21/12 : la cible d'une fusion n'est plus verrouillee.
      */
     String refusVerrou(String suggestionId);
+
+    /** Decision du 21/12 : texte du garde-fou (lignes deja commandees), vide si aucune. */
+    String gardeFou(String suggestionId);
 
     JSONObject diagnosticProduit(String query, int start, int limit) throws JSONException;
 
@@ -212,10 +215,10 @@ public interface SuggestionService {
     /**
      * Fusionne les suggestions cochees (au moins deux) comme la fusion des commandes en cours : les lignes s'ajoutent,
      * les doublons de produit additionnent leurs quantites. Plan du 20/12, point 2 : les sources sont gardees, sans
-     * ligne, au statut « fusionnee » ; la provenance est ecrite dans t_suggestion_fusion ; le resultat devient
-     * « cloturee » (verrouillee) si aucune source n'est encore modifiable, « is_Process » (manuelle) sinon. Quand les suggestions melent plusieurs grossistes, grossisteCibleId designe celui
-     * qui porte la fusion ; s'il manque, la reponse liste les grossistes possibles (choixGrossisteRequis) pour que
-     * l'ecran fasse choisir.
+     * ligne, au statut « fusionnee » ; la provenance est ecrite dans t_suggestion_fusion ; le resultat devient «
+     * cloturee » (verrouillee) si aucune source n'est encore modifiable, « is_Process » (manuelle) sinon. Quand les
+     * suggestions melent plusieurs grossistes, grossisteCibleId designe celui qui porte la fusion ; s'il manque, la
+     * reponse liste les grossistes possibles (choixGrossisteRequis) pour que l'ecran fasse choisir.
      */
     JSONObject mergeSuggestionSelection(List<String> suggestionIds, String grossisteCibleId);
 

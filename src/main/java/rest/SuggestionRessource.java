@@ -66,12 +66,14 @@ public class SuggestionRessource {
     @Path("csv")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
     public Response exportToCsv(@QueryParam("id") String suggestionId) {
-        /* plan du 20/12, point 2 : suggestion en lecture seule (fusion de cloturees ou commandees) : pas de fichier a
-           envoyer au grossiste, ce serait une commande en double */
+        /*
+         * plan du 20/12, point 2 : source fusionnee (sans ligne, en lecture seule) : pas de fichier a envoyer au
+         * grossiste. La cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran, decision du 21/12).
+         */
         String verrou = suggestionService.refusVerrou(suggestionId);
         if (verrou != null) {
-            return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN + ";charset=UTF-8").entity(verrou)
-                    .build();
+            return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN + ";charset=UTF-8")
+                    .entity(verrou).build();
         }
         StreamingOutput output = (OutputStream out) -> {
             try {
@@ -377,6 +379,19 @@ public class SuggestionRessource {
     @Path("{id}/deja-en-suggestion")
     public Response dejaEnSuggestion(@PathParam("id") String id) {
         return Response.ok(this.suggestionService.dejaEnSuggestion(id).toString()).build();
+    }
+
+    /**
+     * Decision du 21/12 : texte du garde-fou d'une cible qui contient des lignes deja commandees (« Contient des lignes
+     * déjà commandées le … (CSV) — cliquer encore pour commander »), vide sinon. Lu par l'ecran de la suggestion
+     * ouverte avant d'exporter ou de commander par PharmaML.
+     */
+    @GET
+    @Path("{id}/garde-fou")
+    public Response gardeFou(@PathParam("id") String id) {
+        return Response
+                .ok(new JSONObject().put("success", true).put("texte", this.suggestionService.gardeFou(id)).toString())
+                .build();
     }
 
     /** Plan du 17/12, point 11 : les retire (recuperables) ; {@code attendu} = nombre affiche dans le bouton. */

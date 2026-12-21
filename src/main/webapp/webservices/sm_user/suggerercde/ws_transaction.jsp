@@ -139,8 +139,8 @@
     grossisteManagement OgrossisteManagement = new grossisteManagement(OdataManager);
     boolean answer_fusion = false;
 
-    /* plan du 20/12, point 2 : aucune saisie dans une suggestion en lecture seule (fusionnee, ou issue de la fusion
-       de suggestions cloturees ou commandees) */
+    /* plan du 20/12, point 2 : aucune saisie dans une suggestion fusionnee (en lecture seule, sans ligne). Decision du
+       21/12 : la cible d'une fusion reste modifiable (garde-fou a la commande seulement). */
     String verrouSuggestion = rest.service.impl.SuggestionImpl.refusVerrou(OdataManager.getEm(), lg_SUGGESTION_ORDER_ID);
     if (verrouSuggestion != null) {
         ObllBase.setMessage(commonparameter.PROCESS_FAILED);
@@ -226,6 +226,15 @@
             ObllBase.setMessage(OsuggestionManagement.getMessage());
             ObllBase.setDetailmessage(OsuggestionManagement.getDetailmessage());
 
+        }
+        /* decision du 21/12 : une saisie dans une cible cloturee issue de suggestions commandees la repasse manuelle
+           (provenance et garde-fou gardes) */
+        String modeSaisie = request.getParameter("mode");
+        if (("onEdit".equals(modeSaisie) || "create".equals(modeSaisie) || "update".equals(modeSaisie))
+                && str_ref != null && !str_ref.isEmpty()) {
+            OdataManager.BeginTransaction();
+            rest.service.impl.SuggestionImpl.marquerModifiee(OdataManager.getEm(), str_ref);
+            OdataManager.CloseTransaction();
         }  
     }
 

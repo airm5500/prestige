@@ -14,11 +14,13 @@ import util.Constant;
  * <p>
  * Regles (decisions de l'utilisateur) :
  * <ul>
- * <li>la cible devient « CLÔTURÉE » (et verrouillee : plus de saisie ni de commande) quand AUCUNE suggestion fusionnee
- * n'est encore modifiable, c'est-a-dire quand toutes sont cloturees ou commandees ; sinon elle devient « MANUELLE »
- * ;</li>
- * <li>la bulle dit toujours d'ou vient chaque suggestion : reference, statut et mode d'origine. Statut commun :
- * « suggestion R1 et R2 fusionné et clôturé », « suggestion R1 et R2 commandé et fusionné », « suggestion R1 et R2
+ * <li>la cible devient « CLÔTURÉE » quand AUCUNE suggestion fusionnee n'est encore modifiable, c'est-a-dire quand
+ * toutes sont cloturees ou commandees ; sinon elle devient « MANUELLE ». Decision du 21/12 : elle reste modifiable ;
+ * issue de suggestions commandees, elle repasse « MANUELLE » a la premiere modification ;</li>
+ * <li>garde-fou (decision du 21/12) : une cible qui contient des lignes deja commandees se commande en deux clics, le
+ * bouton arme disant « Contient des lignes déjà commandées le … (CSV) — cliquer encore pour commander » ;</li>
+ * <li>la bulle dit toujours d'ou vient chaque suggestion : reference, statut et mode d'origine. Statut commun : «
+ * suggestion R1 et R2 fusionné et clôturé », « suggestion R1 et R2 commandé et fusionné », « suggestion R1 et R2
  * commandé.csv et fusionné » ; statuts melanges : « suggestion R1 (clôturé), R2 (commandé.csv) et R3 (manuel) fusionné
  * » ; trois references ou plus : « R1, R2 et R3 ».</li>
  * </ul>
@@ -79,7 +81,8 @@ public final class FusionSuggestions {
             return "clôturé";
         }
         if (commandee(statut)) {
-            return mode == null || mode.trim().isEmpty() ? "commandé" : "commandé." + mode.trim().toLowerCase(Locale.ROOT);
+            return mode == null || mode.trim().isEmpty() ? "commandé"
+                    : "commandé." + mode.trim().toLowerCase(Locale.ROOT);
         }
         if ("pending".equals(statut)) {
             return "en cours";
@@ -153,5 +156,81 @@ public final class FusionSuggestions {
             l.add(s.ref + SEP_CHAMP + s.statut + SEP_CHAMP + s.mode);
         }
         return String.join(SEP_SOURCE, l);
+    }
+
+    /** Libelle du mode d'une commande d'origine, dans le garde-fou. */
+    static String libelleMode(String mode) {
+        String m = mode == null ? "" : mode.trim().toUpperCase(java.util.Locale.ROOT);
+        switch (m) {
+        case "PHARMAML":
+            return "PharmaML";
+        case "MANUEL":
+            return "manuel";
+        default:
+            return m;
+        }
+    }
+
+    /**
+     * Decision du 21/12 : ajoute une commande d'origine (date jj/mm/aaaa, mode) au garde-fou stocke
+     * (t_suggestion_order.str_DEJA_COMMANDEE, « date US mode » separees par RS). Une entree deja presente n'est pas
+     * repetee ; l'ordre d'arrivee est garde.
+     */
+    public static String ajouterDejaCommandee(String stocke, String date, String mode) {
+        String entree = Objects.toString(date, "").trim() + SEP_CHAMP
+                + Objects.toString(mode, "").trim().toUpperCase(java.util.Locale.ROOT);
+        List<String> l = new ArrayList<>();
+        if (stocke != null && !stocke.isEmpty()) {
+            for (String e : stocke.split(SEP_SOURCE, -1)) {
+                if (!e.isEmpty() && !l.contains(e)) {
+                    l.add(e);
+                }
+            }
+        }
+        if (!l.contains(entree)) {
+            l.add(entree);
+        }
+        return String.join(SEP_SOURCE, l);
+    }
+
+    /** Reunit deux garde-fous stockes (heritage d'une source qui contenait deja des lignes commandees). */
+    public static String reunirDejaCommandee(String a, String b) {
+        String r = a == null ? "" : a;
+        if (b != null && !b.isEmpty()) {
+            for (String e : b.split(SEP_SOURCE, -1)) {
+                if (!e.isEmpty()) {
+                    String[] c = e.split(SEP_CHAMP, -1);
+                    r = ajouterDejaCommandee(r, c[0], c.length > 1 ? c[1] : "");
+                }
+            }
+        }
+        return r;
+    }
+
+    /**
+     * Texte du bouton arme : « Contient des lignes déjà commandées le 18/12/2026 (CSV) — cliquer encore pour commander
+     * ». Plusieurs commandes : « le 18/12/2026 (CSV) et le 19/12/2026 (PharmaML) ». Vide si la suggestion ne contient
+     * aucune ligne deja commandee.
+     */
+    public static String gardeFou(String stocke) {
+        /* pas de trim : une commande sans date ni mode s'ecrit avec le seul separateur (caractere de controle) */
+        if (stocke == null || stocke.isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        for (String e : stocke.split(SEP_SOURCE, -1)) {
+            if (e.isEmpty()) {
+                continue;
+            }
+            String[] c = e.split(SEP_CHAMP, -1);
+            String date = c[0].trim(), mode = libelleMode(c.length > 1 ? c[1] : "");
+            String t = (date.isEmpty() ? "" : "le " + date)
+                    + (mode.isEmpty() ? "" : (date.isEmpty() ? "" : " ") + "(" + mode + ")");
+            if (!t.isEmpty() && !parts.contains(t)) {
+                parts.add(t);
+            }
+        }
+        return "Contient des lignes déjà commandées" + (parts.isEmpty() ? "" : " " + joindre(parts))
+                + " — cliquer encore pour commander";
     }
 }
