@@ -106,6 +106,29 @@ public class FusionSuggestionsCoherenceTest {
         }
     }
 
+    /** Relecture Codex du 21/12 (8.7) : attentes ecrites a la main, sans reutiliser la logique testee. */
+    @Test
+    public void tableIndependanteDesAttentes() {
+        String[][] cas = {
+                { "commandee:MANUEL", "commandee:MANUEL", "cloturee", "suggestion R1 et R2 commandé.manuel et fusionné" },
+                { "commandee:PHARMAML", "commandee:PHARMAML", "cloturee", "suggestion R1 et R2 commandé.pharmaml et fusionné" },
+                { "commandee:CSV", "commandee:MANUEL", "cloturee", "suggestion R1 (commandé.csv) et R2 (commandé.manuel) fusionné" },
+                { "auto:", "cloturee:", "is_Process", "suggestion R1 (auto) et R2 (clôturé) fusionné" },
+                { "is_Process:", "is_Process:", "is_Process", "suggestion R1 et R2 manuel et fusionné" },
+                { "pending:", "commandee:CSV", "is_Process", "suggestion R1 (en cours) et R2 (commandé.csv) fusionné" },
+                { "enable:", "cloturee:", "cloturee", "suggestion R1 (commandé) et R2 (clôturé) fusionné" } };
+        for (String[] c : cas) {
+            String[] a = c[0].split(":", -1), b = c[1].split(":", -1);
+            List<Source> l = Arrays.asList(s("R1", a[0], a[1]), s("R2", b[0], b[1]));
+            assertEquals(c[2], FusionSuggestions.statutResultat(l), c[0] + " + " + c[1]);
+            assertEquals(c[3], FusionSuggestions.bulle(l), c[0] + " + " + c[1]);
+        }
+        /* provenance incomplete (mode absent) : relue sans decalage */
+        List<Source> l = FusionSuggestions.decoder("R1" + FusionSuggestions.SEP_CHAMP + "cloturee" + FusionSuggestions.SEP_SOURCE
+                + "R2" + FusionSuggestions.SEP_CHAMP + "commandee" + FusionSuggestions.SEP_CHAMP + "CSV");
+        assertEquals("suggestion R1 (clôturé) et R2 (commandé.csv) fusionné", FusionSuggestions.bulle(l));
+    }
+
     @Test
     public void casLimites() {
         assertEquals("", FusionSuggestions.bulle(new ArrayList<>()));

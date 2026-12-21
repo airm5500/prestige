@@ -125,7 +125,7 @@ function bulleDepuisBase(prov) {
   const stockAvant = q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, ':', int_NUMBER) ORDER BY lg_FAMILLE_ID, lg_EMPLACEMENT_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE_P})`);
   const mvtAvant = q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`);
   const qteTotaleAvant = q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`);
-  ok('Jeu d\'essai : 16 suggestions, 6 produits, 2 grossistes', P.length === 6 && G.length === 2 && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === '16', P.join(',') + ' / ' + G.join(','));
+  ok(`Jeu d'essai : ${TOUS.length} suggestions, 6 produits, 2 grossistes`, P.length === 6 && G.length === 2 && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === String(TOUS.length), P.join(',') + ' / ' + G.join(','));
 
   const sess = await A.connecter();
   const { p, erreurs, api } = sess;
@@ -249,6 +249,8 @@ function bulleDepuisBase(prov) {
         sources.map((k) => statut(k) + '/' + nbLignes(k)).join(','));
       ok(`${gk}. Cohérence : quantités de la cible = somme des sources par produit (même produit cumulé)`, qteParProduit(at.cible) === sommes[gk],
         qteParProduit(at.cible) + ' // ' + sommes[gk]);
+      ok(`${gk}. Une seule ligne par produit dans la cible (aucun doublon)`, q(`SELECT COUNT(*) FROM (SELECT lg_FAMILLE_ID FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id(at.cible)}'`
+        + ' GROUP BY lg_FAMILLE_ID HAVING COUNT(*) > 1) x') === '0' && nbLignes(at.cible) === sommes[gk].split('|').length, nbLignes(at.cible));
       if (at.grossiste) {
         ok(`${gk}. Grossistes différents : la cible et toutes ses lignes au grossiste choisi`, q(`SELECT lg_GROSSISTE_ID FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id(at.cible)}'`) === G[at.grossiste - 1]
           && q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id(at.cible)}' AND lg_GROSSISTE_ID <> '${G[at.grossiste - 1]}'`) === '0');
@@ -289,6 +291,16 @@ function bulleDepuisBase(prov) {
     const baseE1 = q(`SELECT GROUP_CONCAT(d.int_NUMBER ORDER BY d.int_NUMBER SEPARATOR '|') FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
     ok('Rapprochement : fichier CSV de la cible MANUELLE = base (une ligne par produit, mêmes quantités)', csvE.s === 200 && lignesCsv === baseE1, lignesCsv + ' // ' + baseE1);
 
+    /* Codex 21/12, point 4.1 : la fusion mixte (MANUELLE) se clôture puis se commande normalement (CSV) */
+    const cloE = await api('POST', '../api/v1/suggestion/' + id('E1') + '/cloturer', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
+    const cmdE = await api('POST', '../api/v1/suggestion/' + id('E1') + '/commandee?mode=CSV', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
+    const csvE2 = await p.evaluate(async (i) => (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).status, id('E1'));
+    ok('Fusion mixte clôturée ensuite : reste commandable (commandée CSV, fichier servi)', cloE.success === true && cmdE.success === true
+      && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('E1')}'`) === 'commandee|CSV' && csvE2 === 200,
+      JSON.stringify(cmdE) + ' / ' + csvE2);
+    /* remise en manuelle pour la suite (cible modifiable des essais de verrou) */
+    exec(`UPDATE t_suggestion_order SET str_STATUT = 'is_Process', str_MODE_COMMANDE = NULL, dt_COMMANDEE = NULL, lg_USER_COMMANDE_ID = NULL WHERE lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
+
     /* Verrou côté serveur (A1) : aucune route ne la modifie ni ne la commande */
     const avantA1 = statut('A1') + '|' + qteParProduit('A1');
     const csvA = await p.evaluate(async (i) => (await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i))).status, id('A1'));
@@ -302,10 +314,22 @@ function bulleDepuisBase(prov) {
     const refusSource = await api('POST', '../api/v1/suggestion/merge-selection', { suggestionId: [id('E1'), id('A2')], grossisteId: '' });
     ok('Verrou serveur : CSV refusé', csvA === 409, csvA);
     ok('Verrou serveur : « marquer commandée » refusé', marq.success === false, JSON.stringify(marq));
-    ok('Verrou serveur : PharmaML refusé', pml.success === false, JSON.stringify(pml));
+    ok('Verrou serveur : PharmaML refusé pour le verrou (motif « lecture seule »)', pml.success === false && /lecture seule/.test(pml.msg || ''), JSON.stringify(pml));
     ok('Verrou serveur : éclatement refusé', ecl.success === false, JSON.stringify(ecl));
     ok('Verrou serveur : quantité et ajout refusés (400)', qte.http === 400 && ajout.http === 400, qte.http + '/' + ajout.http);
     ok('Verrou serveur : réouverture sans effet, rien n\'a changé', statut('A1') + '|' + qteParProduit('A1') === avantA1, statut('A1'));
+    /* Codex 21/12, point 4.2 : une cible verrouillée ne rentre pas dans un résultat « manuelle » */
+    const refusCible = await api('POST', '../api/v1/suggestion/merge-selection', { suggestionId: [id('E1'), id('A1')], grossisteId: '' });
+    ok('Une cible verrouillée ne se fusionne pas avec une suggestion modifiable', refusCible.success === false && statut('A1') === 'cloturee'
+      && statut('E1') === 'is_Process' && qteParProduit('A1') === sommes.A, JSON.stringify(refusCible));
+    /* Codex 21/12, point 4.5 : retraits et nettoyage refusés ; « clôturer » ne change pas la date */
+    const cloAvant = q(`SELECT dt_CLOTURE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    await p.waitForTimeout(1500);
+    await api('POST', '../api/v1/suggestion/' + id('A1') + '/cloturer', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
+    const retDeja = await api('POST', '../api/v1/suggestion/' + id('A1') + '/retirer-deja-en-suggestion?attendu=1', null, { 'Content-Type': 'application/x-www-form-urlencoded' });
+    await api('POST', '../api/v1/suggestion/clean?suggestionId=' + id('A1'), null, { 'Content-Type': 'application/x-www-form-urlencoded' });
+    ok('Verrou serveur : « retirer déjà en suggestion » refusé, nettoyage sans effet, date de clôture gardée', retDeja.success === false
+      && qteParProduit('A1') === sommes.A && q(`SELECT dt_CLOTURE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`) === cloAvant, JSON.stringify(retDeja));
     ok('Une source déjà fusionnée ne se fusionne plus', refusSource.success === false && statut('A2') === 'fusionnee' && statut('E1') === 'is_Process', JSON.stringify(refusSource));
 
     /* Filtre « Fusionnée » : les sources se retrouvent, avec leur provenance */
@@ -332,7 +356,7 @@ function bulleDepuisBase(prov) {
     ok('Ergonomie 1280x600 : (i) visible dans la cellule du statut, non recouverte', ergo && ergo.dansCellule && ergo.visible, JSON.stringify(ergo));
 
     /* Bilan avant / après */
-    ok('Bilan : aucune suggestion supprimée (16 gardées)', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === '16');
+    ok(`Bilan : aucune suggestion supprimée (${TOUS.length} gardées)`, q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === String(TOUS.length));
     ok('Bilan : quantité totale inchangée (aucune ligne perdue ni doublée)', q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === qteTotaleAvant, qteTotaleAvant);
     ok('Bilan : aucun mouvement de stock, stock inchangé', q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === mvtAvant
       && q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, ':', int_NUMBER) ORDER BY lg_FAMILLE_ID, lg_EMPLACEMENT_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === stockAvant);

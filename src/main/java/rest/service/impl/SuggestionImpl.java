@@ -78,13 +78,13 @@ public class SuggestionImpl implements SuggestionService {
      * FusionSuggestions.decoder pour la bulle (i) et pour le verrou.
      */
     static final String PROVENANCE_CIBLE = "(SELECT GROUP_CONCAT(CONCAT_WS('" + FusionSuggestions.SEP_CHAMP
-            + "', x.str_REF, IFNULL(x.str_STATUT_ORIGINE, ''), IFNULL(x.str_MODE_ORIGINE, '')) ORDER BY x.int_ORDRE"
+            + "', IFNULL(x.str_REF, ''), IFNULL(x.str_STATUT_ORIGINE, ''), IFNULL(x.str_MODE_ORIGINE, '')) ORDER BY x.int_ORDRE"
             + " SEPARATOR '" + FusionSuggestions.SEP_SOURCE + "') FROM t_suggestion_fusion x"
             + " WHERE x.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID AND x.str_LOT = (SELECT MAX(y.str_LOT)"
             + " FROM t_suggestion_fusion y WHERE y.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID))";
 
     private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture, "
-            + PROVENANCE_CIBLE + " AS fusionSources, NULL AS fusionneeDans FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+            + PROVENANCE_CIBLE + " AS fusionSources, CAST(NULL AS CHAR) AS fusionneeDans FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
     /**
      * Plan du 20/12, point 2 : les suggestions fusionnees (gardees sans ligne) ne sont pas dans la liste par defaut ;
      * le filtre « Fusionnée » les montre par cette requete, recherche sur la reference seule. Memes colonnes que
@@ -96,7 +96,7 @@ public class SuggestionImpl implements SuggestionService {
             + " 0 AS itemCount, 0 AS productCount, o.lg_GROSSISTE_ID AS grossisteId, g.str_LIBELLE AS libelleGrossiste,"
             + " IFNULL(o.str_COMMENTAIRE, '') AS commentaire, DATE_FORMAT(o.dt_COMMANDEE, '%d/%m/%Y %H:%i') AS dateCommande,"
             + " o.str_MODE_COMMANDE AS modeCommande, o.lg_ORDER_ID AS commandeId, DATE_FORMAT(o.dt_CLOTURE, '%d/%m/%Y %H:%i') AS dateCloture,"
-            + " NULL AS fusionSources, (SELECT CONCAT_WS('" + FusionSuggestions.SEP_CHAMP + "', IFNULL(x.str_REF_CIBLE, ''),"
+            + " CAST(NULL AS CHAR) AS fusionSources, (SELECT CONCAT_WS('" + FusionSuggestions.SEP_CHAMP + "', IFNULL(x.str_REF_CIBLE, ''),"
             + " IFNULL(x.str_STATUT_ORIGINE, ''), IFNULL(x.str_MODE_ORIGINE, ''), DATE_FORMAT(x.dt_FUSION, '%d/%m/%Y %H:%i'))"
             + " FROM t_suggestion_fusion x WHERE x.lg_SOURCE_ID = o.lg_SUGGESTION_ORDER_ID AND x.lg_CIBLE_ID <> o.lg_SUGGESTION_ORDER_ID"
             + " ORDER BY x.str_LOT DESC LIMIT 1) AS fusionneeDans"
@@ -1328,6 +1328,11 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public JSONObject retirerLignesCouvertes(String suggestionId, Map<String, Integer> reliquats, TUser user) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -1401,6 +1406,11 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public JSONObject retirerDejaEnSuggestion(String suggestionId, int attendu, TUser user) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -1500,7 +1510,8 @@ public class SuggestionImpl implements SuggestionService {
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
         }
-        if (estCommandee(order) || STATUT_FUSIONNEE.equals(order.getStrSTATUT())) {
+        if (estCommandee(order) || STATUT_FUSIONNEE.equals(order.getStrSTATUT())
+                || refusVerrou(getEmg(), suggestionId) != null) {
             return new JSONObject().put("success", true).put("statut", order.getStrSTATUT());
         }
         getEmg().createNativeQuery(
@@ -1581,6 +1592,11 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject ramenerLignes(String suggestionId, Map<String, Integer> quantites) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -2070,13 +2086,13 @@ public class SuggestionImpl implements SuggestionService {
     private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
         SuggestionsDTO suggestions = new SuggestionsDTO();
         suggestions.setDateButoir(t.get("dateButoir", Integer.class));
-        suggestions.setMontantAchat(nombre(t.get("montantAchat")).longValue());
-        suggestions.setMontantVente(nombre(t.get("montantVente")).longValue());
+        suggestions.setMontantAchat(nombreAgrege(t.get("montantAchat")).longValue());
+        suggestions.setMontantVente(nombreAgrege(t.get("montantVente")).longValue());
         suggestions.setLgGROSSISTEID(t.get("grossisteId", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
-        suggestions.setNbreLigne(nombre(t.get("itemCount")).intValue());
-        suggestions.setTotalQty(nombre(t.get("productCount")).intValue());
+        suggestions.setNbreLigne(nombreAgrege(t.get("itemCount")).intValue());
+        suggestions.setTotalQty(nombreAgrege(t.get("productCount")).intValue());
         suggestions.setDtCREATED(t.get("dateSuggession", String.class));
         suggestions.setDtUPDATED(t.get("heureSuggession", String.class));
         suggestions.setStrREF(t.get("reference", String.class));
@@ -2107,7 +2123,10 @@ public class SuggestionImpl implements SuggestionService {
         List<FusionSuggestions.Source> provenance = FusionSuggestions.decoder((String) t.get("fusionSources"));
         if (!provenance.isEmpty()) {
             suggestions.setFusionInfo(FusionSuggestions.bulle(provenance));
-            suggestions.setVerrouillee(STATUT_CLOTUREE.equals(suggestions.getStrSTATUT()));
+            /* Codex 21/12, point 4.1 : verrou d'apres les statuts d'ORIGINE du dernier lot (fusion entierement
+               cloturee ou commandee), pas d'apres le statut actuel : une fusion mixte cloturee ensuite reste commandable */
+            suggestions.setVerrouillee(STATUT_CLOTUREE.equals(suggestions.getStrSTATUT())
+                    && STATUT_CLOTUREE.equals(FusionSuggestions.statutResultat(provenance)));
         }
         String dans = (String) t.get("fusionneeDans");
         if (STATUT_FUSIONNEE.equals(suggestions.getStrSTATUT())) {
@@ -2120,7 +2139,7 @@ public class SuggestionImpl implements SuggestionService {
         return suggestions;
     }
 
-    private static Number nombre(Object o) {
+    private static Number nombreAgrege(Object o) {
         return o instanceof Number ? (Number) o : Integer.valueOf(0);
     }
 
@@ -2929,9 +2948,9 @@ public class SuggestionImpl implements SuggestionService {
         }
         List<?> r = em.createNativeQuery("SELECT o.str_REF, o.str_STATUT, (SELECT MAX(x.str_REF_CIBLE)"
                 + " FROM t_suggestion_fusion x WHERE x.lg_SOURCE_ID = o.lg_SUGGESTION_ORDER_ID"
-                + " AND x.lg_CIBLE_ID <> o.lg_SUGGESTION_ORDER_ID), EXISTS (SELECT 1 FROM t_suggestion_fusion y"
-                + " WHERE y.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID) FROM t_suggestion_order o"
-                + " WHERE o.lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, suggestionId).getResultList();
+                + " AND x.lg_CIBLE_ID <> o.lg_SUGGESTION_ORDER_ID), " + PROVENANCE_CIBLE
+                + " FROM t_suggestion_order o WHERE o.lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, suggestionId)
+                .getResultList();
         if (r.isEmpty()) {
             return null;
         }
@@ -2942,7 +2961,10 @@ public class SuggestionImpl implements SuggestionService {
             return "La suggestion " + ref + " a été fusionnée" + (l[2] == null ? "" : " dans " + l[2])
                     + " : elle est en lecture seule";
         }
-        if (STATUT_CLOTUREE.equals(statut) && l[3] instanceof Number && ((Number) l[3]).intValue() > 0) {
+        /* Codex 21/12, point 4.1 : seule une fusion dont toutes les suggestions etaient cloturees ou commandees verrouille */
+        List<FusionSuggestions.Source> provenance = FusionSuggestions.decoder(l[3] == null ? null : l[3].toString());
+        if (STATUT_CLOTUREE.equals(statut) && !provenance.isEmpty()
+                && STATUT_CLOTUREE.equals(FusionSuggestions.statutResultat(provenance))) {
             return "La suggestion " + ref + " est issue de la fusion de suggestions clôturées ou commandées :"
                     + " elle est en lecture seule (ni saisie, ni commande)";
         }
@@ -3045,6 +3067,19 @@ public class SuggestionImpl implements SuggestionService {
                 volumes.add(new int[] { n, qte });
             }
             String statutCible = FusionSuggestions.statutResultat(provenance);
+            /*
+             * Codex 21/12, point 4.2 : une suggestion verrouillee (fusion de cloturees ou commandees) ne peut entrer
+             * dans un resultat « manuelle » : ses produits redeviendraient commandables (commande en double).
+             */
+            if (!STATUT_CLOTUREE.equals(statutCible)) {
+                for (TSuggestionOrder s : suggestions) {
+                    String verrou = refusVerrou(this.em, s.getLgSUGGESTIONORDERID());
+                    if (verrou != null) {
+                        return new JSONObject().put("success", false).put("msg", verrou
+                                + " : elle ne peut être fusionnée qu'avec des suggestions clôturées ou commandées");
+                    }
+                }
+            }
             Date maintenant = new Date();
             Collection<TSuggestionOrderDetails> lignesCible = cible.getTSuggestionOrderDetailsCollection();
             for (int i = 1; i < suggestions.size(); i++) {
@@ -3340,6 +3375,10 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public void cleanSuggestion(String suggestionId, TUser tUser) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : rien n'est retire d'une suggestion en lecture seule */
+        if (refusVerrou(this.em, suggestionId) != null) {
+            return;
+        }
         nettoyer(suggestionId, tUser);
     }
 
@@ -3349,6 +3388,9 @@ public class SuggestionImpl implements SuggestionService {
         TParameters tp = em.find(TParameters.class, "KEY_NETTOYER_SUGGESTION_OUVERTURE");
         if (tp == null || tp.getStrVALUE() == null || !"1".equals(tp.getStrVALUE().trim())) {
             return -1;
+        }
+        if (refusVerrou(this.em, suggestionId) != null) {
+            return 0;
         }
         return nettoyer(suggestionId, tUser);
     }
