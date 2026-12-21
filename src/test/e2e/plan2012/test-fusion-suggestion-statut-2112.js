@@ -336,8 +336,9 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     await cliquerIcone(ref('A1'), 'voirLigne').catch(() => {});
     await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => w.isVisible() && /consultation seule/.test(w.title || '') && !w.down('grid').getStore().isLoading()), null, { timeout: 20000 }).catch(() => {});
     const vue = await p.evaluate(() => { const w = Ext.ComponentQuery.query('window').filter((x) => x.isVisible() && /consultation seule/.test(x.title || ''))[0];
-      if (!w) { return null; } const st = w.down('grid').getStore(); const r = st.getRange().map((x) => x.get('str_FAMILLE_CIP') + '=' + x.get('int_NUMBER')).sort().join('|'); w.close(); return r; });
-    const baseA1 = q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, '=', d.int_NUMBER) ORDER BY CONCAT(f.int_CIP, '=', d.int_NUMBER) SEPARATOR '|') FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+      if (!w) { return null; } const st = w.down('grid').getStore(); /* le code affiché est celui du grossiste quand il existe : on rapproche par l'identifiant du produit */
+      const r = st.getRange().map((x) => (x.raw.lg_FAMILLE_ID || x.get('lg_FAMILLE_ID')) + '=' + x.get('int_NUMBER')).sort().join('|'); w.close(); return r; });
+    const baseA1 = q(`SELECT GROUP_CONCAT(CONCAT(d.lg_FAMILLE_ID, '=', d.int_NUMBER) ORDER BY CONCAT(d.lg_FAMILLE_ID, '=', d.int_NUMBER) SEPARATOR '|') FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
     ok('Rapprochement : consultation de la cible = base, ligne par ligne', vue === baseA1, vue + ' // ' + baseA1);
 
     /* --- Décision du 21/12 : modification permise, par les vrais clics (Modifier, cellule QTE, saisie, Entrée) --- */
@@ -372,12 +373,15 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
       await p.waitForTimeout(800);
       return rr ? rr.status() : null;
     };
+    /* Entrée sur la DERNIÈRE ligne = fin de saisie (clôture puis question du fichier CSV, parcours d'octobre) : la
+       modification simple se fait sur la première ligne */
+    const familleLigne = (rang) => p.evaluate((n) => { const st = Ext.getCmp('gridpanelSuggestionID').getStore(); return st.getAt(n < 0 ? st.getCount() - 1 : n).get('lg_FAMILLE_ID'); }, rang);
     const qteLigne = (k, f) => Number(q(`SELECT IFNULL(SUM(int_NUMBER), 0) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}' AND lg_FAMILLE_ID = '${f}'`));
     let delta = 0;
 
     /* A1 : cible de clôturées seules -> la saisie passe, elle reste clôturée, la bulle reste */
     await ouvrirSuggestion('A1');
-    const fA = P[0], qA = qteLigne('A1', fA);
+    const fA = await familleLigne(0), qA = qteLigne('A1', fA);
     const hA = await saisirQte(fA, qA + 1);
     delta += 1;
     ok('Modification : saisie d\'une quantité dans A1 (fusion de clôturées) acceptée et enregistrée', hA === 200 && qteLigne('A1', fA) === qA + 1, hA + ' ' + qteLigne('A1', fA));
@@ -396,7 +400,7 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     /* B1 : cible de commandées -> la première saisie la repasse MANUELLE ; bulle et garde-fou gardés */
     await ouvrirSuggestion('B1');
     ok('Ouverture de B1 (clôturée) : statut inchangé', statut('B1') === 'cloturee', statut('B1'));
-    const fB = P[3], qB = qteLigne('B1', fB);
+    const fB = await familleLigne(0), qB = qteLigne('B1', fB);
     const hB = await saisirQte(fB, qB + 1);
     delta += 1;
     ok('Modification : saisie dans B1 (fusion de commandées) acceptée et enregistrée', hB === 200 && qteLigne('B1', fB) === qB + 1, hB + ' ' + qteLigne('B1', fB));
@@ -409,6 +413,20 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     /* réouverture (MANUELLE -> EN COURS, comme toute manuelle) : la bulle survit */
     await ouvrirSuggestion('B1');
     ok('Réouverture de B1 : bulle (i) et garde-fou toujours en base', provenance('B1').split(';').length === 2 && gardeFouDepuisBase(dejaCommandee('B1')) === GARDE.B, statut('B1'));
+    /* fin de saisie (Entrée sur la dernière ligne) : clôture et question d'avant, qui rappelle les lignes déjà commandées ;
+       « Non » : clôturée, rien d'envoyé */
+    const fB2 = await familleLigne(-1), qB2 = qteLigne('B1', fB2);
+    const cFin = commandes;
+    await saisirQte(fB2, qB2 + 1);
+    delta += 1;
+    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 15000 }).catch(() => {});
+    const question = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+    ok('Fin de saisie : la question du fichier CSV rappelle les lignes déjà commandées (même fenêtre qu\'avant)', question.indexOf(GARDE.B.replace(' — cliquer encore pour commander', '')) >= 0
+      && /générer le fichier CSV/.test(question), question);
+    if (question) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
+    await p.waitForTimeout(1500);
+    ok('Fin de saisie, « Non » : B1 clôturée, rien d\'envoyé', statut('B1') === 'cloturee' && commandes === cFin && qteLigne('B1', fB2) === qB2 + 1, statut('B1'));
+    await ouvrirSuggestion('B1');
     /* garde-fou dans « Exporter CSV » : premier clic, le bouton l'affiche, rien n'est envoyé ; second clic, l'export */
     const statutAvantExport = statut('B1');
     const c1 = commandes;

@@ -242,11 +242,12 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                         }
                         val = '<span class="statut-sugg" data-statut="' + Ext.String.htmlEncode(val) + '" style="display:inline-block;padding:1px 9px;border-radius:10px;'
                                 + 'font-size:11px;font-weight:700;white-space:nowrap;color:' + S[1] + ';background:' + S[2] + '">' + Ext.String.htmlEncode(S[0]) + '</span>';
-                        /* plan du 20/12, point 2 : icone (i), la bulle au survol dit d'ou vient la suggestion fusionnee */
+                        /* plan du 20/12, point 2 : icone (i), la bulle au survol dit d'ou vient la suggestion fusionnee. Placee
+                           AVANT la pastille : a 1280 px la colonne (flex) coupe la fin de la cellule, l'icone y disparaissait */
                         if (r.get('str_FUSION_INFO')) {
-                            val += ' <span class="sugg-fusion-info" data-qtip="' + Ext.String.htmlEncode(r.get('str_FUSION_INFO')) + '"'
+                            val = '<span class="sugg-fusion-info" data-qtip="' + Ext.String.htmlEncode(r.get('str_FUSION_INFO')) + '"'
                                     + ' style="display:inline-block;width:14px;height:14px;line-height:14px;border-radius:7px;text-align:center;'
-                                    + 'font:italic bold 10px Georgia,serif;color:#fff;background:#5f6b7a;cursor:help;vertical-align:middle">i</span>';
+                                    + 'font:italic bold 10px Georgia,serif;color:#fff;background:#5f6b7a;cursor:help;vertical-align:middle;margin-right:4px">i</span>' + val;
                         }
                         return val;
                     }
