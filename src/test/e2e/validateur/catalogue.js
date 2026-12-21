@@ -29,9 +29,13 @@ const MODULES = [
       t('vente/test-creation-vente-coherence-1911.js', 'unite', ['coherence']),
       t('vente/test-numerotation-ventes.js', 'api', ['non-regression'], false),
       /* plantages de Firefox par manque de memoire (Ferke, 14/12) : menu volant detruit apres le choix d'un ecran */
-      t('vente/test-menu-volant-detruit-1412.js', 'ecran', ['non-regression'], false)],
+      t('vente/test-menu-volant-detruit-1412.js', 'ecran', ['non-regression'], false),
+      /* plan du 20/12, point 3 : ventes ratees, motif « Manque dans nos rayons » (registre, liste du jour, analyse,
+         PDF, Excel, CSV et base rapproches ; non critique pour la vente elle-meme ; delais mesures sous le verrou global) */
+      Object.assign(t('retours/test-motif-manque-rayon-2112.js', 'ecran', ['rapprochement', 'bilan', 'delai', 'ergonomie'], false), { mesure: true })],
     ['CreditLigneCoherenceTest', 'LigneComptantCoherenceTest', 'LigneComptantProtectionCoherenceTest', 'ClotureVenteIdempotenceTest',
-      'AnnulationSansSortieStockTest', 'ControleVenteModifiableTest', 'RetraitLigneVenteTest', 'TicketVenteModifieeCoherenceTest']),
+      'AnnulationSansSortieStockTest', 'ControleVenteModifiableTest', 'RetraitLigneVenteTest', 'TicketVenteModifieeCoherenceTest',
+      'MotifVenteRateeCoherenceTest']),
   M('vente-assurance', 'Ventes', 'Vente assurance (tiers payant)',
     'Part organisme / part client fausse, ticket different de la base, plafond ignore, second organisme mal modifie.',
     [t('ligne-comptant/test-rapprochement-ligne-comptant.js', 'ecran', ['rapprochement']),
