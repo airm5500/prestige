@@ -70,7 +70,16 @@ const TOUS = Object.values(GROUPES).flat().map((s) => s[0]);
 const IDS = TOUS.map((k) => "'" + id(k) + "'").join(',');
 const REFS = TOUS.map((k) => "'" + ref(k) + "'").join(',');
 
+/* suggestions créées pendant le test hors du jeu d'essai (morceaux d'éclatement, copie par clonage) */
+const EXTRA = [];
+function nettoyerExtra() {
+  if (!EXTRA.length) { return; }
+  const ex = EXTRA.map((x) => "'" + x + "'").join(',');
+  exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${ex}); DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${ex});`
+    + ` DELETE FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${ex}) OR lg_SOURCE_ID IN (${ex}); DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${ex});`);
+}
 function nettoyer() {
+  nettoyerExtra();
   exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
     + ` DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
     + ` DELETE FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${IDS}) OR lg_SOURCE_ID IN (${IDS});`
@@ -80,6 +89,7 @@ function nettoyer() {
 function nettoyerSansTable() {
   /* ancien code : la table de provenance n'existe pas encore */
   try { nettoyer(); } catch (e) {
+    try { nettoyerExtra(); } catch (e2) { /* rien */ }
     exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
       + ` DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
       + ` DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
@@ -423,10 +433,19 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     const question = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
     ok('Fin de saisie : la question du fichier CSV rappelle les lignes déjà commandées (même fenêtre qu\'avant)', question.indexOf(GARDE.B.replace(' — cliquer encore pour commander', '')) >= 0
       && /générer le fichier CSV/.test(question), question);
+    /* Codex 21/12 (contre-vérification 2, point 3.5) : « Oui » se confirme dans le bouton ; le premier clic n'envoie rien */
+    if (question) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId())); }
+    await p.waitForTimeout(700);
+    const oui = await p.evaluate(() => ({ visible: Ext.MessageBox.isVisible(), texte: Ext.MessageBox.msgButtons.yes.getText() }));
+    ok('Fin de saisie : premier clic sur « Oui », le bouton affiche le garde-fou, la fenêtre reste, rien d\'envoyé', oui.visible && oui.texte === GARDE.B && commandes === cFin, JSON.stringify(oui));
     if (question) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
     await p.waitForTimeout(1500);
     ok('Fin de saisie, « Non » : B1 clôturée, rien d\'envoyé', statut('B1') === 'cloturee' && commandes === cFin && qteLigne('B1', fB2) === qB2 + 1, statut('B1'));
     await ouvrirSuggestion('B1');
+    /* Codex 21/12 (contre-vérification 2, point 11) : valider la même quantité n'est pas une modification */
+    const fB3 = await familleLigne(0), qB3 = qteLigne('B1', fB3);
+    const hB3 = await saisirQte(fB3, qB3);
+    ok('Quantité validée sans changement : B1 reste « cloturee »', statut('B1') === 'cloturee' && qteLigne('B1', fB3) === qB3, hB3 + ' ' + statut('B1'));
     /* garde-fou dans « Exporter CSV » : premier clic, le bouton l'affiche, rien n'est envoyé ; second clic, l'export */
     const statutAvantExport = statut('B1');
     const c1 = commandes;
@@ -508,6 +527,42 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     ok('Garde-fou : sans second clic, le bouton revient ; rien n\'est envoyé', texteBasApres === 'Commander par PharmaML' && envoisPml === p0 && statut('D1') === 'cloturee', texteBasApres);
     await cocher(ref('D1'));
 
+    /* Codex 21/12 (contre-vérification 2, point 14) : éclatement de D1 (icône, nombre 2, OK) : le morceau garde le garde-fou */
+    const gardeD1 = dejaCommandee('D1');
+    await chercher(ref('D1'));
+    const repEcl = p.waitForResponse((x) => x.url().includes('/suggestion/eclater'), { timeout: 30000 }).catch(() => null);
+    await cliquerIcone(ref('D1'), 'eclaterLigne');
+    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 });
+    await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId()));
+    const rEcl = await repEcl;
+    const jEcl = rEcl ? await rEcl.json().catch(() => null) : null;
+    const morceaux = jEcl && jEcl.morceaux ? jEcl.morceaux.map((m) => m.suggestionId).filter((x) => x !== id('D1')) : [];
+    morceaux.forEach((x) => EXTRA.push(x));
+    await p.waitForTimeout(1500);
+    if (await p.evaluate(() => Ext.MessageBox.isVisible())) { await p.click('#' + await p.evaluate(() => (Ext.MessageBox.msgButtons.ok.isVisible() ? Ext.MessageBox.msgButtons.ok : Ext.MessageBox.msgButtons.yes).getId())); }
+    const gardeMorceau = morceaux.length ? q(`SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${morceaux[0]}'`) : '';
+    ok('Éclatement : chaque morceau garde le garde-fou de la suggestion éclatée', morceaux.length === 1 && gardeD1 !== '' && gardeMorceau === gardeD1, JSON.stringify(jEcl) + ' / ' + gardeMorceau);
+
+    /* Codex 21/12 (contre-vérification 2, point 3.8) : clonage de C2 (garde-fou dans l'icône, puis la confirmation d'avant) */
+    await chercher(ref('C2'));
+    const repClone = p.waitForResponse((x) => x.url().includes('/clone-suggestion-order/'), { timeout: 30000 }).catch(() => null);
+    await cliquerIcone(ref('C2'), 'clonerLigne');
+    await confirmIcone.waitFor({ state: 'visible', timeout: 5000 });
+    const texteClone = (await confirmIcone.textContent()).trim();
+    ok('Garde-fou icône « Cloner » : le premier clic affiche le texte attendu', texteClone === GARDE.C, texteClone);
+    await p.waitForTimeout(600);
+    await confirmIcone.click();
+    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 });
+    await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId()));
+    const rClone = await repClone;
+    const jClone = rClone ? await rClone.json().catch(() => null) : null;
+    const copie = jClone && jClone.data ? jClone.data.lg_SUGGESTION_ORDER_ID : null;
+    if (copie) { EXTRA.push(copie); }
+    await p.waitForTimeout(1200);
+    if (await p.evaluate(() => Ext.MessageBox.isVisible())) { await p.click('#' + await p.evaluate(() => (Ext.MessageBox.msgButtons.ok.isVisible() ? Ext.MessageBox.msgButtons.ok : Ext.MessageBox.msgButtons.yes).getId())); }
+    const gardeCopie = copie ? q(`SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${copie}'`) : '';
+    ok('Clonage : la copie garde le garde-fou de C2', !!copie && gardeCopie !== '' && gardeCopie === dejaCommandee('C2'), JSON.stringify(jClone && jClone.success) + ' / ' + gardeCopie);
+
     /* héritage : E1 (contient des lignes commandées) fusionnée avec A1 -> la cible garde le garde-fou de E1 */
     const gardeE1 = dejaCommandee('E1');
     await chercher(M + '%1');
@@ -553,7 +608,8 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
 
     /* Bilan avant / après */
     ok(`Bilan : aucune suggestion supprimée (${TOUS.length} gardées)`, q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === String(TOUS.length));
-    ok('Bilan : quantité totale = avant + les 2 saisies (aucune ligne perdue ni doublée)', Number(q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`)) === Number(qteTotaleAvant) + delta, qteTotaleAvant + ' + ' + delta);
+    const idsBilan = IDS + morceaux.map((x) => ",'" + x + "'").join('');
+    ok('Bilan : quantité totale = avant + les saisies (aucune ligne perdue ni doublée ; morceaux d\'éclatement compris)', Number(q(`SELECT SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${idsBilan})`)) === Number(qteTotaleAvant) + delta, qteTotaleAvant + ' + ' + delta);
     ok('Bilan : aucune commande créée (CSV et « marquer » changent le statut, PharmaML non envoyé)', q('SELECT COUNT(*) FROM t_order') === commandesAvant && envoisPml === 0, commandesAvant);
     ok('Bilan : aucun mouvement de stock, stock inchangé', q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === mvtAvant
       && q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, ':', int_NUMBER) ORDER BY lg_FAMILLE_ID, lg_EMPLACEMENT_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === stockAvant);
