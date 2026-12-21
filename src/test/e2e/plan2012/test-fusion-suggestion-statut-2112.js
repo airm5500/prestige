@@ -146,7 +146,10 @@ function bulleDepuisBase(prov) {
   const chercher = async (texte, filtre) => {
     await choisirFiltre(filtre || 'Tous les statuts');
     await p.click('input[name=suggestion]');
-    await p.fill('input[name=suggestion]', texte);
+    await p.fill('input[name=suggestion]', '');
+    await p.type('input[name=suggestion]', texte, { delay: 20 });
+    /* le champ ExtJS relit sa valeur au fil de la frappe : on laisse passer ce relevé avant Entrée, comme l'utilisateur */
+    await p.waitForTimeout(400);
     await p.keyboard.press('Enter');
     await attendreListe();
     return p.evaluate((g) => eval(g).getStore().collect('str_REF'), GR);
@@ -223,7 +226,8 @@ function bulleDepuisBase(prov) {
     await cliquerIcone(ref('F1'), 'modifierLigne').catch(async () => {
       /* ancien code : la colonne n'a pas d'itemId, on clique l'icône « Modifier » par son image */
       await p.evaluate(([g, r]) => { const gr = eval(g); const i = gr.getStore().findExact('str_REF', r);
-        gr.getView().getNode(i).querySelector('img[src*="page_white_edit"]').setAttribute('data-e2e', 'modif-ancien'); }, [GR, ref('F1')]);
+        const col = gr.query('actioncolumn').filter((c) => c.items && c.items[0] && c.items[0].tooltip === 'Modifier')[0];
+        gr.getView().getNode(i).querySelector('.x-grid-cell-' + col.getId() + ' .x-action-col-icon').setAttribute('data-e2e', 'modif-ancien'); }, [GR, ref('F1')]);
       await p.click('[data-e2e=modif-ancien]');
     });
     await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && g.isVisible() && !g.getStore().isLoading(); }, null, { timeout: 30000 });
