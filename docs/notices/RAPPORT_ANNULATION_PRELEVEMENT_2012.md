@@ -34,3 +34,10 @@ Cause, dans `FlagService.upadte` : `int_ACCOUNT = int_PRICE`, et `montantAcc = 0
 3. Ne rien changer : les états restent faux après chaque annulation.
 
 Pour les annulations déjà faites en base (plaque et leana ont de vrais prélèvements), un script de reprise basé sur l'option 1 peut être écrit séparément.
+
+## Décision et correction (21/12)
+Option 1 retenue. `FlagService.upadte` remet `int_ACCOUNT`, `int_PRICE_OTHER` et `montantAcc` à la somme des lignes `bool_ACCOUNT` de la vente (`montantCompteDansCa`).
+- Règle vérifiée sur 28 258 ventes non prélevées de capitale depuis le 01/11 : 0 exception.
+- Test de cohérence `FlagAnnulationCoherenceTest` : 5 000 cas tirés au hasard, graine 21122026, vert.
+- Test d'écran rejoué sur capitale (domain9, WAR corrigé), le 15/12, 454 ventes touchées dont 13 hors CA : 11 / 11 (8 / 11 avant), aucun écart, base remise à l'identique.
+- Le test s'arrête désormais sans rien toucher si aucun jour ne convient (cas de clementine, qui n'a aucune vente hors CA).

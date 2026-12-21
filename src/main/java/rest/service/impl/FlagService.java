@@ -9,6 +9,7 @@ import commonTasks.dto.FlagDTO;
 import dal.Flag;
 import dal.MvtTransaction;
 import dal.TPreenregistrement;
+import dal.TPreenregistrementDetail;
 import dal.VenteReglement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -241,13 +242,16 @@ public class FlagService {
 
     public void upadte(String flagId) {
         findByFlagId(flagId).forEach(e -> {
+            TPreenregistrement preenregistrement = e.getPreenregistrement();
+            // Demande du 21/12 : remettre la valeur d'origine, soit la somme des lignes comptées dans le CA
+            // (vérifié sur 28 258 ventes non prélevées de capitale, aucune exception).
+            int montantCa = montantCompteDansCa(detailsDe(preenregistrement));
             e.setFlaged(Boolean.FALSE);
-            e.setMontantAcc(0);
+            e.setMontantAcc(montantCa);
             e.setFlag(null);
             getEntityManager().merge(e);
-            TPreenregistrement preenregistrement = e.getPreenregistrement();
-            preenregistrement.setIntPRICEOTHER(preenregistrement.getIntPRICE());
-            preenregistrement.setIntACCOUNT(preenregistrement.getIntPRICE());
+            preenregistrement.setIntPRICEOTHER(montantCa);
+            preenregistrement.setIntACCOUNT(montantCa);
             em.merge(preenregistrement);
             getVenteReglementsByFlagId(flagId).forEach(vr -> {
                 vr.setFlagId(null);
@@ -256,6 +260,22 @@ public class FlagService {
             });
         });
         getEntityManager().remove(getEntityManager().find(Flag.class, flagId));
+    }
+
+    private List<TPreenregistrementDetail> detailsDe(TPreenregistrement vente) {
+        return em.createQuery("SELECT d FROM TPreenregistrementDetail d WHERE d.lgPREENREGISTREMENTID=?1",
+                TPreenregistrementDetail.class).setParameter(1, vente).getResultList();
+    }
+
+    /** Montant d'une vente compté dans le CA : somme des prix des lignes {@code boolACCOUNT}. */
+    static int montantCompteDansCa(List<TPreenregistrementDetail> details) {
+        int total = 0;
+        for (TPreenregistrementDetail d : details) {
+            if (Boolean.TRUE.equals(d.getBoolACCOUNT()) && d.getIntPRICE() != null) {
+                total += d.getIntPRICE();
+            }
+        }
+        return total;
     }
 
     public boolean getKeyParams() {

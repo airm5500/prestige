@@ -45,6 +45,7 @@ const parId = (t) => new Map(t.map((l) => [l[0] + (l[4] ? '#' + l[4] : ''), l]))
   try {
     const horsCa = new Set(avant.ventes.filter((v) => n(v[2]) < n(v[1]) && n(v[1]) > 0).map((v) => v[0]));
     ok('Précondition : jour passé ' + D + ' hors prélèvement, ventes avec produits hors CA', !!D && horsCa.size >= 5, horsCa.size + ' ventes hors CA sur ' + avant.ventes.length);
+    if (!D || horsCa.size < 5) { throw new Error('aucun jour avec au moins 5 ventes hors CA : test non joué, base non touchée'); }
     const esp = n(q("SELECT IFNULL(SUM(vr.montant), 0) FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id WHERE" + DU + " AND p.lg_TYPE_VENTE_ID = '1' AND vr.type_regelement = '1' AND p.str_STATUT = 'is_Closed'"));
     const cible = Math.round(esp * 0.33 / 5) * 5;
 
