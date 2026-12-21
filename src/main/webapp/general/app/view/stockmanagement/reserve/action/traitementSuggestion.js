@@ -270,6 +270,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                         if (window.PrestigeToast) {
                             PrestigeToast.afficher(res.message || 'Suggestion clôturée.', {niveau: 'ok'});
                         }
+                        if (typeof refreshNotificationBadge === 'function') {
+                            refreshNotificationBadge();
+                        }
                         return;
                     }
                     focusLigne(rowIndex + 1);
@@ -523,14 +526,27 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
 
         var lancerTraitement = function (url, estReprise) {
             var progress = Ext.MessageBox.wait('Veuillez patienter...', 'Traitement en cours');
+            /* contre-verification du 21/12 : le serveur ne traite que les lignes affichees ici ; un produit ajoute
+               par une vente depuis le chargement est refuse (CONTENU_MODIFIE) et la liste est rechargee */
+            var vues = [];
+            if (!estReprise) {
+                toutAfficher();
+                store.each(function (r) {
+                    vues.push(r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'));
+                });
+            }
             Ext.Ajax.request({
                 method: 'PUT',
                 url: url,
+                jsonData: estReprise ? undefined : {lignes_vues: vues},
                 success: function (response) {
                     progress.hide();
                     var res = Ext.JSON.decode(response.responseText, true) || {};
                     if (res.success === false) {
                         Ext.MessageBox.alert('Message', res.message || 'Traitement impossible.');
+                        if (res.code === 'CONTENU_MODIFIE' || res.code === 'SUGGESTION_CLOTUREE') {
+                            charger();
+                        }
                         return;
                     }
                     charger();
@@ -770,12 +786,6 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     });
                     /* plan du 20/12, point 4.b : « Clôturer » sur une suggestion en cours deja traitee en partie
                        (memes droits que le traitement, revalides par le serveur) */
-                    me.lignesACloturer = 0;
-                    Ext.each(res.lignes || [], function (l) {
-                        if (l.str_ETAT !== 'TRAITEE' && l.str_ETAT !== 'SUPPRIMEE' && l.str_ETAT !== 'ANNULEE') {
-                            me.lignesACloturer++;
-                        }
-                    });
                     me.btnCloturer.setVisible(!!(res.entete && res.entete.str_STATUT === 'EN_COURS' && traitees > 0 && me.modifiable));
                     if (traitees > 0 && me.modifiable) {
                         Ext.Ajax.request({
@@ -923,7 +933,15 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             tooltip: 'Terminer la suggestion : les mouvements déjà faits restent, les lignes non traitées sont retirées.',
             handler: function (b) {
                 toutAfficher();
-                var n = me.lignesACloturer || 0;
+                /* contre-verification du 21/12 : compte fait au clic, sur la liste affichee (un retrait par 0 + Entree
+                   ne recharge pas la fenetre) */
+                var n = 0;
+                store.each(function (r) {
+                    var e = r.get('str_ETAT');
+                    if (e !== 'TRAITEE' && e !== 'SUPPRIMEE' && e !== 'ANNULEE') {
+                        n++;
+                    }
+                });
                 PrestigeConfirmation.bouton(b, n > 0
                         ? 'Confirmer : clôturer et retirer ' + n + (n > 1 ? ' lignes non traitées ?' : ' ligne non traitée ?')
                         : 'Confirmer : clôturer ?', function () {
@@ -938,7 +956,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                         },
                         success: function (response) {
                             var res = Ext.JSON.decode(response.responseText, true) || {};
-                            if (res.success === false || res.interdit) {
+                            // contre-verification du 21/12 : succes annonce seulement sur reponse explicite du serveur
+                            if (res.success !== true || res.interdit) {
                                 PrestigeToast.afficher(res.message || res.msg || 'Clôture impossible.', {niveau: 'erreur'});
                                 charger();
                                 return;

@@ -307,7 +307,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             JSONObject e = enteteJson(s).put("nb_produits", nb == null ? 0 : nb);
             JSONObject bl = s.getLgBONLIVRAISONID() == null ? null : bons.get(s.getLgBONLIVRAISONID());
             if (bl != null) {
-                // date et heure d'entree, operateur : ceux de la suggestion, creee par l'entree en stock elle-meme
+                // date et heure d'entree : celles de la suggestion, creee par l'entree en stock elle-meme ; operateur :
+                // l'utilisateur du BL (plan du 20/12 : le createur de la suggestion est desormais le compte systeme)
                 String operateur = bl.optString("str_OPERATEUR_BL", "");
                 e.put("bl", new JSONObject(bl.toString()).put("dt_ENTREE", dateTexte(s.getDtCREATED()))
                         .put("str_OPERATEUR", operateur.isEmpty() ? nomUtilisateur(s.getLgUSERCREATEURID()) : operateur));
@@ -626,7 +627,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         if (libre || parMoi) {
             prendreVerrou(user, s);
-            // plan du 15/12, point 5 : ouverte pour traitement, elle ne recoit plus de produits automatiques
+            // plan du 15/12, point 5 : date de premiere ouverture (depuis le plan du 20/12, point 1, une suggestion
+            // fermee sans saisie recoit de nouveau les produits automatiques : voir libreAuxAjouts)
             if (s.getDtOUVERTURE() == null) {
                 s.setDtOUVERTURE(s.getDtVERROU());
             }
@@ -755,6 +757,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null || !memeEmplacement(user, s)) {
             return echec("Suggestion introuvable.");
         }
+        // contre-verification du 21/12 : statut relu a jour (cloture faite a l'instant ailleurs), avant tout controle
+        em.refresh(s, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (!TSuggestionReserve.STATUT_A_TRAITER.equals(s.getStrSTATUT())
                 && !TSuggestionReserve.STATUT_EN_COURS.equals(s.getStrSTATUT())) {
             return echec("Cette suggestion est cloturee : elle est consultable uniquement.").put("code",
@@ -797,6 +801,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Ligne introuvable.");
         }
         relireSousVerrou(d);
+        JSONObject refusClose = refusSiCloturee(d.getLgSUGGESTIONRESERVEID());
+        if (refusClose != null) {
+            return refusClose;
+        }
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : sa quantite n'est plus modifiable.");
         }
@@ -836,6 +844,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Ligne introuvable.");
         }
         relireSousVerrou(d);
+        JSONObject refusClose = refusSiCloturee(d.getLgSUGGESTIONRESERVEID());
+        if (refusClose != null) {
+            return refusClose;
+        }
         if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
             return echec("Cette ligne a deja ete traitee : elle ne peut plus etre retiree.");
         }
@@ -873,6 +885,20 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             em.refresh(d.getLgSUGGESTIONRESERVEID(), javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         }
         em.refresh(d, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    /**
+     * Contre-verification du 21/12 : une saisie arrivee d'un autre onglet apres la cloture remettait une ligne retiree
+     * a « modifiee » dans une suggestion cloturee. Appele apres la relecture sous verrou, avant toute ecriture (une
+     * suggestion supprimee garde son propre refus, dans verifierVerrou).
+     */
+    private static JSONObject refusSiCloturee(TSuggestionReserve s) {
+        if (s != null && (TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())
+                || TSuggestionReserve.STATUT_ANNULEE.equals(s.getStrSTATUT()))) {
+            return echec("Cette suggestion est cloturee : elle est consultable uniquement.").put("code",
+                    "SUGGESTION_CLOTUREE");
+        }
+        return null;
     }
 
     /** Motif enregistre quand une suggestion manuelle est supprimee sans motif saisi (plan du 10/11, point 3). */
@@ -974,10 +1000,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Cette suggestion est deja cloturee.").put("code", "DEJA_CLOTUREE");
         }
         // lignes relues en verrou d'ecriture : une ligne traitee a l'instant sur l'autre poste est vue traitee
-        List<TSuggestionReserveDetail> lignes = em
-                .createNamedQuery("TSuggestionReserveDetail.findBySuggestion", TSuggestionReserveDetail.class)
-                .setParameter("suggestionId", suggestionId).setLockMode(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
-                .getResultList();
+        List<TSuggestionReserveDetail> lignes = lignesSousVerrou(suggestionId);
         List<String> etats = new ArrayList<>();
         for (TSuggestionReserveDetail d : lignes) {
             etats.add(d.getStrETAT());
@@ -1033,12 +1056,19 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
      *
      * @return {@code true} si la suggestion vient de passer TRAITEE
      */
+    private List<TSuggestionReserveDetail> lignesSousVerrou(String suggestionId) {
+        return em.createNamedQuery("TSuggestionReserveDetail.findBySuggestion", TSuggestionReserveDetail.class)
+                .setParameter("suggestionId", suggestionId).setLockMode(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList();
+    }
+
     private boolean terminerSiPlusRienAFaire(TSuggestionReserve s, TUser user) {
         if (s == null) {
             return false;
         }
         List<String> etats = new ArrayList<>();
-        for (TSuggestionReserveDetail d : chargerLignes(s.getLgSUGGESTIONRESERVEID())) {
+        // contre-verification du 21/12 : lignes relues en verrou d'ecriture (lecture a jour), comme dans cloturer
+        for (TSuggestionReserveDetail d : lignesSousVerrou(s.getLgSUGGESTIONRESERVEID())) {
             etats.add(d.getStrETAT());
         }
         if (!ClotureSuggestionReserve.termineeApresRetrait(s.getStrSTATUT(), etats)) {
@@ -1052,6 +1082,11 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         s.setDtCLOTURE(now);
         s.setLgUSERCLOTUREID(user);
         s.setDtUPDATED(now);
+        // contre-verification du 21/12 : verrou rendu, comme a la cloture par le bouton
+        s.setLgUSERVERROUID(null);
+        s.setDtVERROU(null);
+        s.setStrPOSTEVERROU(null);
+        s.setStrPOSTEVERROUNOM(null);
         em.merge(s);
         LOG.log(Level.INFO, "suggestion terminee par retrait de la derniere ligne={0} user={1}",
                 new Object[] { s.getLgSUGGESTIONRESERVEID(), user.getLgUSERID() });
@@ -1060,16 +1095,25 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     // ---------------------------------------------------------------- TRAITEMENT
 
+    /** Contre-verification du 21/12 : la suggestion contient une ligne a traiter que la fenetre n'a pas affichee. */
+    static final String CODE_CONTENU_MODIFIE = "CONTENU_MODIFIE";
+
     @Override
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public JSONObject traiter(TUser user, String suggestionId) {
-        return executer(user, suggestionId, false);
+        return executer(user, suggestionId, false, null);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public JSONObject traiter(TUser user, String suggestionId, java.util.Set<String> lignesVues) {
+        return executer(user, suggestionId, false, lignesVues);
     }
 
     @Override
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public JSONObject reessayerEchecs(TUser user, String suggestionId) {
-        return executer(user, suggestionId, true);
+        return executer(user, suggestionId, true, null);
     }
 
     /**
@@ -1081,10 +1125,11 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
      * Elle compterait comme ignoree une ligne pourtant deplacee, et laisserait le statut a En cours. Les trois etapes
      * s'executent donc chacune dans SA PROPRE transaction, par le proxy du bean.
      */
-    private JSONObject executer(TUser user, String suggestionId, boolean seulementEchecs) {
+    private JSONObject executer(TUser user, String suggestionId, boolean seulementEchecs,
+            java.util.Set<String> lignesVues) {
         SuggestionReserveService self = sessionContext.getBusinessObject(SuggestionReserveService.class);
 
-        JSONObject prepa = self.preparerTraitement(user, suggestionId, seulementEchecs);
+        JSONObject prepa = self.preparerTraitement(user, suggestionId, seulementEchecs, lignesVues);
         if (!prepa.optBoolean("success", false)) {
             return prepa;
         }
@@ -1112,10 +1157,21 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs) {
-        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+    public JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs,
+            java.util.Set<String> lignesVues) {
+        /*
+         * Contre-verification du 21/12 : premiere lecture en verrou d'ecriture, pour que les refus ci-dessous portent
+         * sur l'etat a jour (une cloture faite a l'instant sur l'autre onglet est vue).
+         */
+        TSuggestionReserve s = suggestionId == null ? null
+                : em.find(TSuggestionReserve.class, suggestionId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (s == null) {
             return echec("Suggestion introuvable.");
+        }
+        // une suggestion cloturee ne se traite plus : la finalisation reecrivait sa date et son auteur de cloture
+        if (TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())) {
+            return echec("Cette suggestion est cloturee : elle ne peut plus etre traitee.").put("code",
+                    "SUGGESTION_CLOTUREE");
         }
         if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
             return echec("Cette suggestion est supprimee : elle ne peut plus etre traitee.");
@@ -1130,7 +1186,27 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
 
         JSONArray ids = new JSONArray();
-        for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+        List<TSuggestionReserveDetail> lignes = chargerLignes(suggestionId);
+        /*
+         * Contre-verification du 21/12 : depuis le 20/12, une suggestion automatique fermee (ou dont le verrou a expire)
+         * recoit de nouveau les produits des ventes. Une fenetre restee ouverte ne les montre pas : on ne traite pas
+         * une ligne que l'utilisateur n'a pas vue. Refus avant tout mouvement, la fenetre recharge la liste.
+         */
+        if (lignesVues != null && !seulementEchecs) {
+            int nouvelles = 0;
+            for (TSuggestionReserveDetail d : lignes) {
+                if (estTraitable(d) && !lignesVues.contains(d.getLgSUGGESTIONRESERVEDETAILID())) {
+                    nouvelles++;
+                }
+            }
+            if (nouvelles > 0) {
+                return echec(nouvelles + (nouvelles > 1 ? " produits ont été ajoutés" : " produit a été ajouté")
+                        + " à cette suggestion depuis l'ouverture de la fenêtre : rien n'a été traité. La liste est"
+                        + " rechargée : vérifiez-la, puis relancez le traitement.").put("code", CODE_CONTENU_MODIFIE)
+                                .put("lignes_nouvelles", nouvelles);
+            }
+        }
+        for (TSuggestionReserveDetail d : lignes) {
             if (seulementEchecs) {
                 // Une ligne en echec dont on CORRIGE la quantite passe a MODIFIEE : elle n'etait
                 // donc plus reprise, et la reprise ne faisait rien tout en reaffichant l'ancien
@@ -1424,7 +1500,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         l.categorie = s.getStrCATEGORIE();
         l.reference = s.getStrREF();
         l.creation = creation;
-        l.createur = s.getLgUSERCREATEURID() != null ? s.getLgUSERCREATEURID().getStrLOGIN() : "";
+        // contre-verification du 21/12 : le compte systeme s'affiche « Système », comme dans l'en-tete
+        l.createur = s.getLgUSERCREATEURID() == null ? ""
+                : ID_UTILISATEUR_SYSTEME.equals(s.getLgUSERCREATEURID().getLgUSERID()) ? LIBELLE_UTILISATEUR_SYSTEME
+                        : s.getLgUSERCREATEURID().getStrLOGIN();
         l.rayon = nz(d.getIntSTOCKRAYON());
         l.reserve = nz(d.getIntSTOCKRESERVE());
         l.objectif = nz(d.getIntCIBLE());
@@ -1500,9 +1579,13 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     /** Recalcule le statut de l'en-tete apres un traitement, et renseigne les acteurs et les dates. */
     private void finaliserStatut(String suggestionId, TUser user) {
-        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
-        // supprimee depuis un autre poste pendant le traitement (demande du 13/11) : elle reste telle quelle
-        if (s == null || TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId,
+                javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        // supprimee depuis un autre poste pendant le traitement (demande du 13/11) : elle reste telle quelle ;
+        // contre-verification du 21/12 : cloturee ou annulee pendant le traitement, de meme (sa cloture est gardee)
+        if (s == null || TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())
+                || TSuggestionReserve.STATUT_TRAITEE.equals(s.getStrSTATUT())
+                || TSuggestionReserve.STATUT_ANNULEE.equals(s.getStrSTATUT())) {
             return;
         }
         int restant = 0;
@@ -2725,7 +2808,58 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (ajouterLigne(user, s, familleId, 0) != null) {
             LOG.log(Level.INFO, "suggestion auto: produit={0} rattache a {1} ({2})",
                     new Object[] { familleId, s.getStrREF(), categorie });
+        } else if (reproposer(user, s, familleId)) {
+            LOG.log(Level.INFO, "suggestion auto: produit={0} repropose dans {1} ({2})",
+                    new Object[] { familleId, s.getStrREF(), categorie });
         }
+    }
+
+    /**
+     * Contre-verification du 21/12 : la suggestion choisie contient deja le produit, sur une ligne retiree
+     * automatiquement (sens inverse, case reserve decochee...) sans aucun mouvement. ajouterLigne refusait alors le
+     * produit, qui n'etait plus propose nulle part. La suggestion est A_TRAITER (personne n'y a touche) : la ligne
+     * retiree est reproposee avec la proposition du moment, plutot qu'un doublon du produit.
+     *
+     * @return {@code true} si la ligne a ete reproposee
+     */
+    private boolean reproposer(TUser user, TSuggestionReserve s, String familleId) {
+        if (!TSuggestionReserve.STATUT_A_TRAITER.equals(s.getStrSTATUT())) {
+            return false;
+        }
+        List<TSuggestionReserveDetail> l = em
+                .createNamedQuery("TSuggestionReserveDetail.findBySuggestionEtFamille", TSuggestionReserveDetail.class)
+                .setParameter("suggestionId", s.getLgSUGGESTIONRESERVEID()).setParameter("familleId", familleId)
+                .setMaxResults(1).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        TSuggestionReserveDetail d = l.get(0);
+        if (!TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(d.getStrETAT()) || nz(d.getIntQTEDEPLACEE()) != 0) {
+            return false;
+        }
+        TFamille famille = d.getLgFAMILLEID();
+        if (famille == null || !Boolean.TRUE.equals(famille.getBoolRESERVE())) {
+            return false;
+        }
+        JSONObject p = reserveService.proposition(user, familleId, s.getStrCATEGORIE());
+        int proposition = p == null ? 0 : p.optInt("int_PROPOSITION", 0);
+        if (proposition <= 0) {
+            return false;
+        }
+        d.setIntQTEPROPOSEE(proposition);
+        d.setIntQTERETENUE(proposition);
+        d.setIntSTOCKRAYON(p.optInt("int_STOCK_RAYON", 0));
+        d.setIntSTOCKRESERVE(p.optInt("int_STOCK_RESERVE", 0));
+        d.setIntSEUILDECLENCHEUR(p.isNull("int_SEUIL_DECLENCHEUR") ? null : p.optInt("int_SEUIL_DECLENCHEUR"));
+        d.setIntCIBLE(p.optInt("int_CIBLE", 0));
+        d.setIntDISPONIBLE(p.optInt("int_DISPONIBLE", 0));
+        d.setStrFORMULE(p.optString("str_FORMULE", ""));
+        d.setStrETAT(TSuggestionReserveDetail.ETAT_PROPOSEE);
+        d.setStrCODEECHEC(null);
+        d.setStrMOTIFLIGNE(null);
+        d.setDtUPDATED(new Date());
+        em.merge(d);
+        return true;
     }
 
     /**

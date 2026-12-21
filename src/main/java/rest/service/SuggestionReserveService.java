@@ -163,6 +163,13 @@ public interface SuggestionReserveService {
      */
     JSONObject traiter(TUser user, String suggestionId);
 
+    /**
+     * Comme {@link #traiter(TUser, String)}, apres controle du contenu vu a l'ecran (contre-verification du 21/12) : si
+     * une ligne a traiter n'est pas dans {@code lignesVues} (produit ajoute par une vente depuis le chargement de la
+     * fenetre), rien n'est traite et le refus porte le code {@code CONTENU_MODIFIE}. {@code null} : pas de controle.
+     */
+    JSONObject traiter(TUser user, String suggestionId, java.util.Set<String> lignesVues);
+
     /** Rejoue uniquement les lignes en echec, sans retoucher aux lignes deja traitees avec succes. */
     JSONObject reessayerEchecs(TUser user, String suggestionId);
 
@@ -182,7 +189,8 @@ public interface SuggestionReserveService {
      * Expose pour l'appel via le proxy du bean. Doit etre VALIDE avant que les lignes ne soient traitees, sans quoi la
      * relecture finale ne verrait pas leurs modifications.
      */
-    JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs);
+    JSONObject preparerTraitement(TUser user, String suggestionId, boolean seulementEchecs,
+            java.util.Set<String> lignesVues);
 
     /**
      * Recalcule le statut puis rend le compte rendu, dans une transaction NEUVE.

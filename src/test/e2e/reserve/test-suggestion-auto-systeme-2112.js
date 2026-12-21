@@ -22,7 +22,14 @@
  *  5. vente de P3 : P3 va dans S2 (la plus récente à traiter, libre), pas de troisième suggestion ;
  *  6. nouvelle vente de P0 (encore à déplacer dans S1) : pas proposé une seconde fois ;
  *  7. S2 modifiée par la saisie (EN_COURS) puis fermée : vente de P4 → S1 (S2 n'en reçoit plus) ;
- *  8. rapprochement fenêtres, liste, export Excel = base ; bilan : 2 suggestions, 5 lignes, chaque produit une fois.
+ *  6 bis. ligne de P0 en échec dans S1 (encore à rejouer) : nouvelle vente, P0 n'est pas reproposé ;
+ *  8. rapprochement fenêtres, liste, export Excel = base ; bilan : 2 suggestions, 5 lignes, chaque produit une fois ;
+ *  Contre-vérification du 21/12 :
+ *  9. ligne de P1 retirée automatiquement dans S1 (à traiter, sans mouvement) : nouvelle vente de P1, P1 est reproposé dans
+ *     S1 (avant : ni dans S1, ligne déjà présente, ni ailleurs : produit perdu), sans doublon ni nouvelle suggestion ;
+ * 10. S1 ouverte dans la fenêtre, verrou périmé (fenêtre oubliée 25 min) : la vente de P5 l'ajoute à S1 ; « Traiter la
+ *     suggestion » depuis la fenêtre restée ouverte est refusé sans aucun mouvement (P5 n'a pas été vu), la liste est
+ *     rechargée et montre P5.
  * Lancement seul : node src/test/e2e/reserve/test-suggestion-auto-systeme-2112.js
  */
 const C = require('../audits/commun');
@@ -39,7 +46,7 @@ const droits = [privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_TRAITER_RESERVE'), pri
 const DEBUT_S = q('SELECT NOW() - INTERVAL 1 SECOND');
 const SANS_RESERVE = " AND COALESCE(f.bool_RESERVE, 0) = 0 AND NOT EXISTS (SELECT 1 FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2')"
   + " AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_FAMILLE_ID = f.lg_FAMILLE_ID)";
-const RESERVES = [50, 40, 30, 25, 20];
+const RESERVES = [50, 40, 30, 25, 20, 15];
 let P = [], fiches = [], parquees = [];
 
 /* suggestions automatiques creees pendant le test, emplacement 1 : id, ref, sens, statut, createur, emplacement, ouverte, lignes */
@@ -76,6 +83,12 @@ function remettre() {
   const suggs = q("SELECT IFNULL(GROUP_CONCAT(DISTINCT s.lg_SUGGESTION_RESERVE_ID), '') FROM t_suggestion_reserve s JOIN t_suggestion_reserve_detail d"
     + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ")")
     .split(',').filter(Boolean).map((x) => "'" + x + "'").join(',') || "''";
+  /* contre-vérification du 21/12 : mouvements et tentatives des seules lignes du test (aucun attendu ; ancien code) */
+  const lignesTest = "SELECT d.lg_SUGGESTION_RESERVE_DETAIL_ID FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
+    + " WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ")";
+  exec("CREATE TEMPORARY TABLE zze2e_as_l AS " + lignesTest + ";"
+    + " DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID IN (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN (SELECT lg_SUGGESTION_RESERVE_DETAIL_ID FROM zze2e_as_l) AND lg_MOUVEMENT_ID IS NOT NULL);"
+    + " DELETE FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN (SELECT lg_SUGGESTION_RESERVE_DETAIL_ID FROM zze2e_as_l);");
   exec("DELETE d FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
     + " WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ");"
     + " DELETE s FROM t_suggestion_reserve s WHERE s.lg_SUGGESTION_RESERVE_ID IN (" + suggs + ")"
@@ -87,9 +100,12 @@ function remettre() {
 }
 
 (async () => {
-  droits.forEach((d) => d.accorder ? d.accorder() : d.remettre());
+  let sess = null;
+  /* contre-vérification du 21/12 : protégé dès la première écriture (droits, fiches, verrous d'essai) */
+  try {
+  droits.forEach((d) => d.accorder());
   C.ouvrirCaisse && C.ouvrirCaisse();
-  P = [30, 31, 32, 33, 34].map((r) => C.produit(r, 6, SANS_RESERVE));
+  P = [30, 31, 32, 33, 34, 35].map((r) => C.produit(r, 6, SANS_RESERVE));
   fiches = P.map((p) => { const l = q("SELECT CONCAT_WS('|', IFNULL(bool_RESERVE, 'NULL'), IFNULL(int_SEUIL_MINI_RAYON, 'NULL'), IFNULL(int_SEUIL_RESERVE, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + p.id + "'").split('|');
     return { id: p.id, res: l[0], mini: l[1], max: l[2] }; });
   P.forEach((p, i) => exec("UPDATE t_famille SET bool_RESERVE = 1, int_SEUIL_MINI_RAYON = 5, int_SEUIL_RESERVE = 20 WHERE lg_FAMILLE_ID = '" + p.id + "';"
@@ -97,14 +113,13 @@ function remettre() {
     + " VALUES ('ZZE2E-AS-" + i + "', '" + p.id + "', '2', '1', 'E2E', 'E2E', NOW(), NOW(), 'enable', " + RESERVES[i] + ")"));
   parquer();
   const SYS = q("SELECT CONCAT_WS('|', lg_USER_ID, lg_EMPLACEMENT_ID) FROM t_user WHERE lg_USER_ID = '00'");
-  ok('Jeu d\'essai : cinq produits en réserve (rayon 6, seuil mini 5) ; compte système 00 présent ; ' + parquees.length + ' suggestion(s) auto déjà ouverte(s) tenues à l\'écart',
-    P.length === 5 && P.every((p) => C.stock(p) === 6) && SYS.startsWith('00|'), SYS);
+  ok('Jeu d\'essai : six produits en réserve (rayon 6, seuil mini 5) ; compte système 00 présent ; ' + parquees.length + ' suggestion(s) auto déjà ouverte(s) tenues à l\'écart',
+    P.length === 6 && new Set(P.map((x) => x.id)).size === 6 && P.every((p) => C.stock(p) === 6) && SYS.startsWith('00|'), SYS);
 
-  const sess = await C.connecter();
+  sess = await C.connecter();
   const { p, api, erreurs } = sess;
   const vente = C.venteComptant(api);
   const vendre = async (prod) => { const v = await vente.vendre(prod, 1); for (let k = 0; k < 20 && !ligneDe(prod.id) && v; k++) { await p.waitForTimeout(500); } return v; };
-  try {
     await p.setViewportSize({ width: 1366, height: 768 });
     /* ---- 1. vente de P0 ---- */
     ok('1. Vente de P0 clôturée, rayon 6 → 5', !!(await vendre(P[0])) && C.stock(P[0]) === 5, C.stock(P[0]));
@@ -175,6 +190,14 @@ function remettre() {
     await p.waitForTimeout(4000);
     ok('6. Nouvelle vente de P0 (encore à déplacer dans S1) : pas proposé une seconde fois', ligneDe(P[0].id).split(',').length === 1 && C.stock(P[0]) === 4, ligneDe(P[0].id));
 
+    /* ---- 6 bis. (repris du test du 15/12) ligne de P0 en echec dans S1, encore a rejouer : pas reproposee ---- */
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'ECHEC' WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "'");
+    await vente.vendre(P[0], 1);
+    await p.waitForTimeout(4000);
+    ok('6 bis. Ligne de P0 en échec dans S1 : une nouvelle vente ne le propose pas une seconde fois', ligneDe(P[0].id).split(',').length === 1 && C.stock(P[0]) === 3
+      && suggestions().length === 2, ligneDe(P[0].id));
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'PROPOSEE' WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "' AND str_ETAT = 'ECHEC'");
+
     /* ---- 7. S2 modifiee (EN_COURS) : n'en recoit plus ; P4 va dans S1 ---- */
     const f2 = await ouvrirFenetre(S2[1]);
     const colRetenue = await p.evaluate((g) => Ext.getCmp(g).headerCt.getGridColumns().filter((c) => !c.isHidden()).findIndex((c) => c.dataIndex === 'int_QTE_RETENUE'), f2.grille);
@@ -213,14 +236,22 @@ function remettre() {
     const b64 = await p.evaluate(async (u) => { const r = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await r.arrayBuffer());
       let s = ''; for (let i = 0; i < a.length; i += 8192) { s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); } return btoa(s); }, '../api/v1/suggestion-reserve/' + encodeURIComponent(S1[0]) + '/compte-rendu/excel');
     const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'zze2e-as-'));
-    const xlsx = path.join(dossier, 'cr.xlsx');
-    fs.writeFileSync(xlsx, Buffer.from(b64, 'base64'));
-    let chaines = '';
-    try { chaines = execFileSync('unzip', ['-p', xlsx, 'xl/sharedStrings.xml'], { encoding: 'utf8' }); } catch (e) { chaines = ''; }
-    if (!chaines) { try { chaines = execFileSync('unzip', ['-p', xlsx, 'xl/worksheets/sheet1.xml'], { encoding: 'utf8' }); } catch (e) { chaines = ''; } }
+    /* contre-vérification du 21/12 : vrai .xls (HSSF), lu par xlrd */
+    const xls = path.join(dossier, 'cr.xls');
+    fs.writeFileSync(xls, Buffer.from(b64, 'base64'));
+    let feuille = [];
+    try {
+      feuille = JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', "import xlrd,sys,json; ws=xlrd.open_workbook(sys.argv[1]).sheet_by_index(0); print(json.dumps([ws.row_values(i) for i in range(ws.nrows)], default=str))", xls], { encoding: 'utf8' }));
+    } catch (e) { feuille = [['lecture impossible', e.message]]; }
     fs.rmSync(dossier, { recursive: true, force: true });
     const dateS1 = q("SELECT DATE_FORMAT(dt_CREATED, '%d/%m/%Y %H:%i') FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
-    ok('8. Export Excel du compte rendu de S1 : « creee le <date de la base> par Système »', chaines.indexOf('creee le ' + dateS1 + ' par Système') >= 0, chaines.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 300));
+    const titreXl = feuille.length ? String(feuille[0][0]) : '';
+    const iEnt = feuille.findIndex((r) => r.includes('CIP') && r.includes('Qte proposee'));
+    const cips = iEnt >= 0 ? feuille.slice(iEnt + 1).map((r) => String(r[feuille[iEnt].indexOf('CIP')]) + ':' + Number(r[feuille[iEnt].indexOf('Qte proposee')])).sort() : [];
+    const cipsBase = q("SELECT GROUP_CONCAT(CONCAT(IFNULL(f.int_CIP, ''), ':', d.int_QTE_PROPOSEE)) FROM t_suggestion_reserve_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+      + " WHERE d.lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'").split(',').sort();
+    ok('8. Export Excel du compte rendu de S1 : titre « creee le <date de la base> par Système », lignes (CIP, quantité proposée) = base', titreXl.indexOf('creee le ' + dateS1 + ' par Système') >= 0
+      && JSON.stringify(cips) === JSON.stringify(cipsBase), titreXl + ' / ' + JSON.stringify(cips) + ' / ' + JSON.stringify(cipsBase));
 
     /* ---- bilan ---- */
     S = suggestions();
@@ -231,16 +262,53 @@ function remettre() {
     ok('8. Bilan : créateur 00 et emplacement 1 pour les deux ; S1 et S2 ouvertes (date d\'ouverture posée)', S.every((x) => x[4] === '00' && x[5] === '1' && x[6] === 'ouverte'), JSON.stringify(S));
     ok('8. Bilan : les suggestions déjà ouvertes avant le test n\'ont reçu aucune ligne', parquees.length === 0
       || q("SELECT COUNT(*) FROM t_suggestion_reserve_detail WHERE dt_CREATED >= '" + DEBUT_S + "' AND lg_SUGGESTION_RESERVE_ID IN (" + parquees.map((x) => "'" + x[0] + "'").join(',') + ")") === '0');
+
+    /* ---- 9. contre-vérification du 21/12 : produit retiré automatiquement puis de nouveau nécessaire ---- */
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'SUPPRIMEE', str_MOTIF_LIGNE = 'Retiree automatiquement : le stock demande maintenant le sens inverse'"
+      + " WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[1].id + "'");
+    const nbAvant9 = suggestions().length;
+    await vente.vendre(P[1], 1);
+    for (let k = 0; k < 20 && q("SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[1].id + "'") !== 'PROPOSEE'; k++) { await p.waitForTimeout(500); }
+    await p.waitForTimeout(1500);
+    const l9 = q("SELECT CONCAT_WS('|', str_ETAT, int_QTE_PROPOSEE > 0, int_QTE_RETENUE = int_QTE_PROPOSEE, IFNULL(str_MOTIF_LIGNE, '-')) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[1].id + "'");
+    ok('9. P1 retiré automatiquement dans S1 puis revendu (rayon 5 → 4) : reproposé dans S1 (proposée, quantité > 0), une seule ligne, pas de nouvelle suggestion', l9 === 'PROPOSEE|1|1|-'
+      && ligneDe(P[1].id).split(',').length === 1 && suggestions().length === nbAvant9 && C.stock(P[1]) === 4, l9 + ' / ' + ligneDe(P[1].id) + ' / ' + suggestions().length);
+
+    /* ---- 10. contre-vérification du 21/12 : produit ajouté pendant qu'une fenêtre oubliée reste ouverte ---- */
+    const mvts = () => q("SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (" + P.map((x) => "'" + x.id + "'").join(',') + ") AND dt_CREATED >= '" + DEBUT_S + "'");
+    const etatsS1 = () => q("SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', str_ETAT, ':', int_QTE_DEPLACEE) ORDER BY lg_FAMILLE_ID) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
+    const f10 = await ouvrirFenetre(S1[1]);
+    const vusAvant = f10.lignes.length;
+    exec("UPDATE t_suggestion_reserve SET dt_VERROU = NOW() - INTERVAL 25 MINUTE WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
+    await vendre(P[5]);
+    ok('10. Fenêtre de S1 oubliée (verrou périmé) : la vente de P5 l\'ajoute à S1 ; la fenêtre ouverte ne le montre pas', ligneDe(P[5].id).startsWith(S1[1] + ':') && vusAvant === 3
+      && !f10.lignes.some((x) => x.startsWith(P[5].id + ':')), ligneDe(P[5].id) + ' / ' + JSON.stringify(f10.lignes));
+    const mvtsAvant = mvts(), etatsAvant = etatsS1();
+    await p.locator('#' + f10.id + ' .x-btn').filter({ visible: true, hasText: /^\s*Traiter la suggestion\s*$/ }).first().click();
+    const oui = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*Oui\s*$/ }).first();
+    await oui.waitFor({ state: 'visible', timeout: 10000 }).then(() => oui.click()).catch(() => {});
+    await p.waitForTimeout(4000);
+    const msg10 = await p.evaluate(() => { const m = Ext.ComponentQuery.query('messagebox{isVisible()}')[0]; return m ? m.getEl().dom.innerText.replace(/\s+/g, ' ') : ''; });
+    ok('10. « Traiter la suggestion » depuis la fenêtre restée ouverte : refusé (« 1 produit a été ajouté … rien n\'a été traité »), aucun mouvement, lignes de S1 inchangées',
+      /1 produit a été ajouté/.test(msg10) && mvts() === mvtsAvant && mvts() === '0' && etatsS1() === etatsAvant, msg10 + ' / ' + mvtsAvant + ' → ' + mvts() + ' / ' + etatsAvant + ' → ' + etatsS1());
+    const okMsg = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*OK\s*$/ }).first();
+    if (await okMsg.count()) { await okMsg.click(); await p.waitForTimeout(1500); }
+    const vus10 = await p.evaluate((g) => Ext.getCmp(g).getStore().getRange().map((r) => r.get('lg_FAMILLE_ID')), f10.grille);
+    ok('10. La fenêtre a rechargé la liste : P5 y est maintenant visible (4 lignes)', vus10.includes(P[5].id) && vus10.length === 4, JSON.stringify(vus10));
+    await fermer(f10);
+
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
   } finally {
-    await sess.b.close().catch(() => {});
-    remettre();
-    C.nettoyer();
-    droits.forEach((d) => d.remettre());
+    if (sess) { await sess.b.close().catch(() => {}); }
+    try { remettre(); } catch (e) { ok('Remise des données', false, String(e.message).slice(0, 300)); }
+    try { C.nettoyer(); } catch (e) { ok('Nettoyage commun', false, String(e.message).slice(0, 300)); }
+    /* contre-vérification du 21/12 : accorder() se défait par reprendre() */
+    droits.forEach((d) => { try { d.reprendre(); } catch (e) { ok('Droits repris', false, String(e.message).slice(0, 300)); } });
     ok('Nettoyage : suggestions du test et lignes de stock réserve retirées, fiches et suggestions déjà ouvertes remises', q("SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CREATED >= '" + DEBUT_S + "' AND str_ORIGINE = 'AUTOMATIQUE'") === '0'
-      && q("SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-AS-%'") === '0' && q("SELECT COUNT(*) FROM t_suggestion_reserve WHERE str_POSTE_VERROU = 'ZZE2E-PARQUEE'") === '0');
+      && q("SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-AS-%'") === '0' && q("SELECT COUNT(*) FROM t_suggestion_reserve WHERE str_POSTE_VERROU = 'ZZE2E-PARQUEE'") === '0'
+      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('E2E-ACCORD-P_TRAITER_RESERVE', 'E2E-ACCORD-P_SM_RESERVE')") === '0');
     process.exit(C.bilan() ? 1 : 0);
   }
 })();

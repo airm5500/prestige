@@ -509,7 +509,7 @@ public class SuggestionReserveRessource {
     /** Execute les mouvements des lignes retenues et renvoie le compte rendu detaille. */
     @PUT
     @Path("{id}/traiter")
-    public Response traiter(@PathParam("id") String id) {
+    public Response traiter(@PathParam("id") String id, String payload) {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
@@ -522,7 +522,32 @@ public class SuggestionReserveRessource {
         if (user == null) {
             return deconnecte();
         }
-        return Response.ok().entity(suggestionReserveService.traiter(user, id).toString()).build();
+        // contre-verification du 21/12 : la fenetre envoie les lignes qu'elle affiche ; sans elles (ancien client),
+        // pas de controle du contenu vu
+        return Response.ok().entity(suggestionReserveService.traiter(user, id, lignesVues(payload)).toString()).build();
+    }
+
+    /** {"lignes_vues": ["id1", ...]} vers l'ensemble des identifiants ; absent ou illisible : {@code null}. */
+    static java.util.Set<String> lignesVues(String payload) {
+        if (payload == null || payload.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            org.json.JSONArray a = new org.json.JSONObject(payload).optJSONArray("lignes_vues");
+            if (a == null) {
+                return null;
+            }
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < a.length(); i++) {
+                String v = a.optString(i, "");
+                if (!v.isEmpty()) {
+                    ids.add(v);
+                }
+            }
+            return ids;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     /** Rejoue uniquement les lignes en echec, sans retoucher aux lignes deja reussies. */
