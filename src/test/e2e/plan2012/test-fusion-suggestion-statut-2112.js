@@ -283,9 +283,11 @@ function bulleDepuisBase(prov) {
 
     /* Rapprochement : fichier CSV de la cible non verrouillée (E1) = base ; refusé pour une verrouillée */
     const csvE = await p.evaluate(async (i) => { const r = await fetch('../api/v1/suggestion/csv?id=' + encodeURIComponent(i)); return { s: r.status, t: await r.text() }; }, id('E1'));
-    const lignesCsv = csvE.t.split(/\r?\n/).slice(1).filter(Boolean).map((x) => x.split(';').join('=')).sort().join('|');
-    const baseE1 = q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, '=', d.int_NUMBER) ORDER BY CONCAT(f.int_CIP, '=', d.int_NUMBER) SEPARATOR '|') FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
-    ok('Rapprochement : fichier CSV de la cible MANUELLE = base', csvE.s === 200 && lignesCsv === baseE1, lignesCsv + ' // ' + baseE1);
+    /* le code d'article du fichier suit le format commande (EAN, code grossiste ou CIP) : on rapproche les quantités,
+       ligne par ligne, triées */
+    const lignesCsv = csvE.t.split(/\r?\n/).slice(1).filter(Boolean).map((x) => Number(x.split(';')[1])).sort((a, b) => a - b).join('|');
+    const baseE1 = q(`SELECT GROUP_CONCAT(d.int_NUMBER ORDER BY d.int_NUMBER SEPARATOR '|') FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = '${id('E1')}'`);
+    ok('Rapprochement : fichier CSV de la cible MANUELLE = base (une ligne par produit, mêmes quantités)', csvE.s === 200 && lignesCsv === baseE1, lignesCsv + ' // ' + baseE1);
 
     /* Verrou côté serveur (A1) : aucune route ne la modifie ni ne la commande */
     const avantA1 = statut('A1') + '|' + qteParProduit('A1');

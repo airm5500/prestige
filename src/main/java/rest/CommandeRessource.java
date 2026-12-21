@@ -505,6 +505,10 @@ public class CommandeRessource {
     public Response cloneSuggestionOrder(@PathParam("id") String id) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id);
+        if (verrou != null) {
+            return verrou;
+        }
 
         return Response.ok().entity(this.orderService.cloneSuggestionOrder(id, tu).toString()).build();
     }
@@ -578,11 +582,26 @@ public class CommandeRessource {
         return Response.ok().build();
     }
 
+    /**
+     * Plan du 20/12, point 2 : une suggestion en lecture seule (source fusionnee, ou cible d'une fusion de suggestions
+     * cloturees ou commandees) ne devient pas une commande : ce serait une commande en double. 409 avec le motif.
+     */
+    private Response refusSuggestionVerrouillee(String suggestionId) {
+        String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
+        return motif == null ? null
+                : Response.status(Response.Status.CONFLICT)
+                        .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
+    }
+
     @GET
     @Path("transform-order/{id}")
     public Response transformSuggestionToOrder(@PathParam("id") String id) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id);
+        if (verrou != null) {
+            return verrou;
+        }
 
         this.orderService.transformSuggestionToOrder(id, tu);
         return Response.ok().build();

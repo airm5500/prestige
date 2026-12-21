@@ -1,0 +1,121 @@
+package rest.service.impl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+import rest.service.impl.FusionSuggestions.Source;
+
+/**
+ * Plan du 20/12/2026, point 2 : statut de la cible d'une fusion et texte de la bulle (i), verifies par leurs regles
+ * sur des milliers de fusions tirees au hasard (graine fixe), et sur les exemples exacts de la demande.
+ */
+public class FusionSuggestionsCoherenceTest {
+
+    private static final String[][] STATUTS = { { "cloturee", "" }, { "commandee", "" }, { "commandee", "CSV" },
+            { "commandee", "PHARMAML" }, { "commandee", "MANUEL" }, { "enable", "" }, { "auto", "" },
+            { "pending", "" }, { "is_Process", "" } };
+
+    private static Source s(String ref, String statut, String mode) {
+        return new Source(ref, statut, mode);
+    }
+
+    @Test
+    public void exemplesDeLaDemande() {
+        assertEquals("suggestion R1 et R2 fusionné et clôturé",
+                FusionSuggestions.bulle(Arrays.asList(s("R1", "cloturee", null), s("R2", "cloturee", null))));
+        assertEquals("suggestion R1 et R2 commandé et fusionné",
+                FusionSuggestions.bulle(Arrays.asList(s("R1", "commandee", null), s("R2", "commandee", ""))));
+        assertEquals("suggestion R1 et R2 commandé.csv et fusionné",
+                FusionSuggestions.bulle(Arrays.asList(s("R1", "commandee", "CSV"), s("R2", "commandee", "CSV"))));
+        assertEquals("suggestion R1, R2 et R3 commandé.pharmaml et fusionné", FusionSuggestions.bulle(Arrays
+                .asList(s("R1", "commandee", "PHARMAML"), s("R2", "commandee", "PHARMAML"), s("R3", "commandee", "PHARMAML"))));
+        assertEquals("suggestion R1 (clôturé), R2 (commandé.csv) et R3 (manuel) fusionné", FusionSuggestions.bulle(
+                Arrays.asList(s("R1", "cloturee", null), s("R2", "commandee", "CSV"), s("R3", "is_Process", null))));
+        /* ancien statut « commandee » (enable) : commande sans mode */
+        assertEquals("suggestion R1 et R2 commandé et fusionné",
+                FusionSuggestions.bulle(Arrays.asList(s("R1", "enable", null), s("R2", "commandee", null))));
+        assertEquals("cloturee", FusionSuggestions
+                .statutResultat(Arrays.asList(s("R1", "cloturee", null), s("R2", "commandee", "CSV"))));
+        assertEquals("is_Process", FusionSuggestions
+                .statutResultat(Arrays.asList(s("R1", "auto", null), s("R2", "commandee", "CSV"))));
+        assertEquals("is_Process", FusionSuggestions
+                .statutResultat(Arrays.asList(s("R1", "cloturee", null), s("R2", "pending", null))));
+        assertEquals("Fusionnée dans R1 — était commandé.csv (le 20/12/2026 10:00)",
+                FusionSuggestions.bulleSource("R1", "commandee", "CSV", "20/12/2026 10:00"));
+    }
+
+    @Test
+    public void reglesSurDesMilliersDeFusions() {
+        Random r = new Random(20122026L);
+        for (int cas = 0; cas < 20000; cas++) {
+            int n = 2 + r.nextInt(5);
+            /* un tiers des cas : un seul statut pour toutes les sources (forme courte de la bulle) */
+            boolean homogene = r.nextInt(3) == 0;
+            String[] commun = STATUTS[r.nextInt(STATUTS.length)];
+            List<Source> sources = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                String[] st = homogene ? commun : STATUTS[r.nextInt(STATUTS.length)];
+                sources.add(s("SR-" + cas + "-" + i, st[0], st[1]));
+            }
+            boolean toutesFigees = sources.stream().allMatch(x -> !FusionSuggestions.modifiable(x.statut));
+            String resultat = FusionSuggestions.statutResultat(sources);
+            /* regle 1 : cloturee (verrouillee) si et seulement si aucune source n'est modifiable */
+            assertEquals(toutesFigees ? "cloturee" : "is_Process", resultat, "cas " + cas);
+            String b = FusionSuggestions.bulle(sources);
+            assertTrue(b.startsWith("suggestion "), b);
+            /* regle 2 : chaque reference une fois, dans l'ordre de la fusion */
+            int pos = 0;
+            for (Source x : sources) {
+                int i = b.indexOf(x.ref + (b.indexOf(x.ref + " (") >= 0 ? " (" : ""), pos);
+                assertTrue(i >= pos, "ordre des references : " + b);
+                pos = i + x.ref.length();
+                assertEquals(b.indexOf(x.ref + " "), b.lastIndexOf(x.ref + " "), "reference en double : " + b);
+            }
+            /* regle 3 : « A, B et C » : n - 2 virgules entre les references, un seul « et » avant la derniere */
+            String refs = b.substring("suggestion ".length(), b.lastIndexOf(sources.get(n - 1).ref)
+                    + sources.get(n - 1).ref.length());
+            assertEquals(n - 2, refs.chars().filter(c -> c == ',').count(), b);
+            assertEquals(1, refs.split(" et ", -1).length - 1, b);
+            /* regle 4 : provenance de chaque source ; forme courte seulement si toutes ont le meme libelle */
+            String l0 = FusionSuggestions.libelle(sources.get(0).statut, sources.get(0).mode);
+            boolean memes = sources.stream().allMatch(x -> FusionSuggestions.libelle(x.statut, x.mode).equals(l0));
+            if (memes) {
+                assertTrue(b.endsWith("clôturé".equals(l0) ? " fusionné et clôturé" : " " + l0 + " et fusionné"), b);
+                assertFalse(b.contains(" ("), b);
+            } else {
+                assertTrue(b.endsWith(") fusionné"), b);
+                for (Source x : sources) {
+                    assertTrue(b.contains(x.ref + " (" + FusionSuggestions.libelle(x.statut, x.mode) + ")"), b);
+                }
+            }
+            /* regle 5 : mode de commande en minuscules derriere « commandé. », « commandé » seul sans mode */
+            for (Source x : sources) {
+                String l = FusionSuggestions.libelle(x.statut, x.mode);
+                if (FusionSuggestions.commandee(x.statut)) {
+                    assertEquals(x.mode.isEmpty() ? "commandé" : "commandé." + x.mode.toLowerCase(), l);
+                }
+            }
+            /* regle 6 : la provenance relue par la liste redonne exactement la meme bulle */
+            assertEquals(b, FusionSuggestions.bulle(FusionSuggestions.decoder(FusionSuggestions.encoder(sources))));
+        }
+    }
+
+    @Test
+    public void casLimites() {
+        assertEquals("", FusionSuggestions.bulle(new ArrayList<>()));
+        assertEquals("is_Process", FusionSuggestions.statutResultat(new ArrayList<>()));
+        assertTrue(FusionSuggestions.decoder(null).isEmpty());
+        assertTrue(FusionSuggestions.decoder("").isEmpty());
+        assertFalse(FusionSuggestions.modifiable("fusionnee"));
+        assertTrue(FusionSuggestions.modifiable("auto"));
+        assertTrue(FusionSuggestions.modifiable("pending"));
+        assertTrue(FusionSuggestions.modifiable("is_Process"));
+        assertFalse(FusionSuggestions.modifiable("enable"));
+    }
+}

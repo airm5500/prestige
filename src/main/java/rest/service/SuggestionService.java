@@ -71,6 +71,12 @@ public interface SuggestionService {
 
     String STATUT_COMMANDEE = "commandee";
 
+    /**
+     * Plan du 20/12, point 2 : suggestion versee dans une autre par une fusion. Gardee (sans ligne) pour que la
+     * provenance de la cible se verifie ; hors de la liste par defaut, retrouvee par le filtre « Fusionnée ».
+     */
+    String STATUT_FUSIONNEE = "fusionnee";
+
     String MODE_COMMANDE_CSV = "CSV";
 
     String MODE_COMMANDE_PHARMAML = "PHARMAML";
@@ -145,6 +151,12 @@ public interface SuggestionService {
 
     void setToPending(String id);
 
+    /**
+     * Plan du 20/12, point 2 : motif du refus si la suggestion ne peut plus etre modifiee ni commandee (source fusionnee,
+     * ou cible verrouillee d'une fusion de suggestions cloturees ou commandees), null sinon.
+     */
+    String refusVerrou(String suggestionId);
+
     JSONObject diagnosticProduit(String query, int start, int limit) throws JSONException;
 
     JSONObject diagnosticManques(int start, int limit) throws JSONException;
@@ -199,8 +211,9 @@ public interface SuggestionService {
 
     /**
      * Fusionne les suggestions cochees (au moins deux) comme la fusion des commandes en cours : les lignes s'ajoutent,
-     * les doublons de produit additionnent leurs quantites, les suggestions sources sont supprimees, le resultat
-     * devient manuelle (is_Process). Quand les suggestions melent plusieurs grossistes, grossisteCibleId designe celui
+     * les doublons de produit additionnent leurs quantites. Plan du 20/12, point 2 : les sources sont gardees, sans
+     * ligne, au statut « fusionnee » ; la provenance est ecrite dans t_suggestion_fusion ; le resultat devient
+     * « cloturee » (verrouillee) si aucune source n'est encore modifiable, « is_Process » (manuelle) sinon. Quand les suggestions melent plusieurs grossistes, grossisteCibleId designe celui
      * qui porte la fusion ; s'il manque, la reponse liste les grossistes possibles (choixGrossisteRequis) pour que
      * l'ecran fasse choisir.
      */

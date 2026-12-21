@@ -66,6 +66,13 @@ public class SuggestionRessource {
     @Path("csv")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
     public Response exportToCsv(@QueryParam("id") String suggestionId) {
+        /* plan du 20/12, point 2 : suggestion en lecture seule (fusion de cloturees ou commandees) : pas de fichier a
+           envoyer au grossiste, ce serait une commande en double */
+        String verrou = suggestionService.refusVerrou(suggestionId);
+        if (verrou != null) {
+            return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN + ";charset=UTF-8").entity(verrou)
+                    .build();
+        }
         StreamingOutput output = (OutputStream out) -> {
             try {
                 List<ArticleCsvDTO> detailses = suggestionService.buildBySuggestion(suggestionId);
@@ -151,7 +158,12 @@ public class SuggestionRessource {
 
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         /* Copiee dans les produits retires (recuperables) au nom de l'utilisateur connecte. */
-        this.suggestionService.removeItem(id, tu == null ? null : tu.getLgUSERID());
+        try {
+            this.suggestionService.removeItem(id, tu == null ? null : tu.getLgUSERID());
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            /* plan du 20/12, point 2 : ligne d'une suggestion en lecture seule */
+            return refus(e);
+        }
         return Response.ok().build();
     }
 

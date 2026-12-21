@@ -117,7 +117,11 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 {name: 'str_ENVOI_PHARMAML_DETAIL', type: 'string'},
                 /* lignes retenues par le grossiste apres sa reponse (absent tant qu'il n'a pas repondu) */
                 {name: 'int_LIGNES_LIVREES', type: 'auto', defaultValue: null},
-                {name: 'lg_ORDER_ID', type: 'string'}
+                {name: 'lg_ORDER_ID', type: 'string'},
+                /* plan du 20/12, point 2 : provenance d'une fusion (bulle (i)), lecture seule, cible d'une source fusionnee */
+                {name: 'str_FUSION_INFO', type: 'string'},
+                {name: 'str_FUSIONNEE_DANS', type: 'string'},
+                {name: 'bool_VERROUILLEE', type: 'boolean', defaultValue: false}
             ],
             pageSize: itemsPerPage,
             autoLoad: true,
@@ -221,7 +225,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             auto: ['AUTO', '#5b3fa0', '#efeafb'],
                             pending: ['EN COURS', '#1f5f9e', '#e4effa'],
                             cloturee: ['CLÔTURÉE', '#9a5b00', '#fdf0d2'],
-                            commandee: ['COMMANDÉE' + (r.get('str_MODE_COMMANDE') ? ' · ' + r.get('str_MODE_COMMANDE') : ''), '#17795f', '#e3f6ef']
+                            commandee: ['COMMANDÉE' + (r.get('str_MODE_COMMANDE') ? ' · ' + r.get('str_MODE_COMMANDE') : ''), '#17795f', '#e3f6ef'],
+                            /* plan du 20/12, point 2 : versee dans une autre suggestion, gardee en lecture seule */
+                            fusionnee: ['FUSIONNÉE', '#5f6b7a', '#eceff3']
                         }[val];
                         if (val === 'cloturee') {
                             m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode('Clôturée le ' + r.get('dt_CLOTURE')) + '"';
@@ -234,6 +240,12 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                         }
                         val = '<span class="statut-sugg" data-statut="' + Ext.String.htmlEncode(val) + '" style="display:inline-block;padding:1px 9px;border-radius:10px;'
                                 + 'font-size:11px;font-weight:700;white-space:nowrap;color:' + S[1] + ';background:' + S[2] + '">' + Ext.String.htmlEncode(S[0]) + '</span>';
+                        /* plan du 20/12, point 2 : icone (i), la bulle au survol dit d'ou vient la suggestion fusionnee */
+                        if (r.get('str_FUSION_INFO')) {
+                            val += ' <span class="sugg-fusion-info" data-qtip="' + Ext.String.htmlEncode(r.get('str_FUSION_INFO')) + '"'
+                                    + ' style="display:inline-block;width:14px;height:14px;line-height:14px;border-radius:7px;text-align:center;'
+                                    + 'font:italic bold 10px Georgia,serif;color:#fff;background:#5f6b7a;cursor:help;vertical-align:middle">i</span>';
+                        }
                         return val;
                     }
                 },
@@ -273,12 +285,16 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     items: [{
                             icon: 'resources/images/icons/fam/folder_go.png',
                             tooltip: 'Commander',
+                            getClass: function (v, meta, rec) {
+                                return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
+                            },
                             scope: this,
                             handler: this.onMakeOrderClick
                         }]
                 },
                 {
                     xtype: 'actioncolumn',
+                    itemId: 'voirLigne',
                     width: 30,
                     sortable: false,
                     menuDisabled: true,
@@ -291,12 +307,18 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 },
                 {
                     xtype: 'actioncolumn',
+                    itemId: 'modifierLigne',
                     width: 30,
                     sortable: false,
                     menuDisabled: true,
                     items: [{
                             icon: 'resources/images/icons/fam/page_white_edit.png',
                             tooltip: 'Modifier',
+                            /* plan du 20/12, point 2 : suggestion en lecture seule (fusionnee, ou issue de la fusion de
+                               clôturées ou commandées) : « Voir le contenu » seulement */
+                            getClass: function (v, meta, rec) {
+                                return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
+                            },
                             scope: this,
                             handler: this.onManageDetailsClick
                         }]
@@ -328,12 +350,16 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
 
                 {
                     xtype: 'actioncolumn',
+                    itemId: 'csvLigne',
                     width: 30,
                     sortable: false,
                     menuDisabled: true,
                     items: [{
                             icon: 'resources/images/icons/fam/excel_csv.png',
                             tooltip: 'Generer le fichier CSV',
+                            getClass: function (v, meta, rec) {
+                                return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
+                            },
                             scope: this,
                             handler: function (grid, rowIndex) {
                                 PrestigeConfirmation.ligne('Message', 'Générer le fichier CSV ? La suggestion passera « Commandée · CSV ».', function () {
@@ -355,12 +381,16 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 },
                 {
                     xtype: 'actioncolumn',
+                    itemId: 'clonerLigne',
                     width: 30,
                     sortable: false,
                     menuDisabled: true,
                     items: [{
                             icon: 'resources/images/icons/fam/page_copy.png',
                             tooltip: 'Cloner en commande',
+                            getClass: function (v, meta, rec) {
+                                return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
+                            },
                             scope: this,
                             handler: this.onCloneSuggestionClick
                         }]
@@ -377,7 +407,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             tooltip: 'Commander par PharmaML (la suggestion est conservée, statut « Commandée »)',
                             getClass: function (v, meta, rec) {
                                 /* deja commandee, ou envoi recu par le grossiste en attente de reponse : pas de renvoi */
-                                return rec.get('str_STATUT') === 'commandee' || rec.get('str_STATUT') === 'enable'
+                                return rec.get('str_STATUT') === 'commandee' || rec.get('str_STATUT') === 'enable' || rec.get('bool_VERROUILLEE')
                                         || rec.get('str_ENVOI_PHARMAML') === 'EN_ATTENTE' ? 'x-hide-display' : 'act-ico act-envoyer';
                             },
                             scope: this,
@@ -415,7 +445,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             iconCls: 'act-ico act-valider',
                             tooltip: 'Marquer comme commandée',
                             getClass: function (v, meta, rec) {
-                                return rec.get('str_STATUT') === 'commandee' || rec.get('str_STATUT') === 'enable' ? 'x-hide-display' : 'act-ico act-valider';
+                                return rec.get('str_STATUT') === 'commandee' || rec.get('str_STATUT') === 'enable' || rec.get('bool_VERROUILLEE') ? 'x-hide-display' : 'act-ico act-valider';
                             },
                             scope: this,
                             handler: this.onMarquerCommandeeClick
@@ -433,7 +463,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                             iconCls: 'act-ico act-eclater',
                             tooltip: 'Éclater cette suggestion en plusieurs suggestions de même nombre de lignes',
                             getClass: function (v, meta, rec) {
-                                return Number(rec.get('int_NOMBRE_ARTICLES') || 0) >= 2 ? 'act-ico act-eclater' : 'x-hide-display';
+                                return Number(rec.get('int_NOMBRE_ARTICLES') || 0) >= 2 && !rec.get('bool_VERROUILLEE') ? 'act-ico act-eclater' : 'x-hide-display';
                             },
                             scope: this,
                             handler: this.onEclaterLigneClick
@@ -493,7 +523,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                      * fusion des commandes en cours (au moins deux, meme grossiste). */
                     text: 'FUSIONNER',
                     iconCls: 'fusionicon',
-                    tooltip: 'Fusionner les suggestions cochées (au moins deux, quel que soit leur statut, commandées comprises)',
+                    tooltip: 'Fusionner les suggestions cochées (au moins deux, quel que soit leur statut, commandées comprises).'
+                            + ' Toutes clôturées ou commandées : le résultat est « Clôturée », en lecture seule ; sinon « Manuelle ».'
+                            + ' Les suggestions versées restent, au statut « Fusionnée » (filtre).',
                     scope: this,
                     handler: this.onFusionnerSuggestions
                 }, '-',
@@ -533,7 +565,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     store: Ext.create('Ext.data.Store', {
                         fields: ['statut', 'libelle'],
                         data: [{statut: '', libelle: 'Tous les statuts'}, {statut: 'auto', libelle: 'Auto'}, {statut: 'is_Process', libelle: 'Manuelle'},
-                            {statut: 'pending', libelle: 'En cours'}, {statut: 'cloturee', libelle: 'Clôturée'}, {statut: 'commandee', libelle: 'Commandée'}]
+                            {statut: 'pending', libelle: 'En cours'}, {statut: 'cloturee', libelle: 'Clôturée'}, {statut: 'commandee', libelle: 'Commandée'},
+                            {statut: 'fusionnee', libelle: 'Fusionnée'}]
                     }),
                     listeners: {
                         select: function () {
@@ -944,21 +977,17 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         });
     },
 
-    onFusionnerSuggestions: function () {
+    onFusionnerSuggestions: function (bouton) {
         const me = this;
         if (suggCheckedIds.length < 2) {
             Ext.MessageBox.alert('Avertissement',
                     'Veuillez sélectionner au moins deux suggestions à fusionner');
             return;
         }
-        Ext.MessageBox.confirm('Message',
-                'Fusionner les ' + suggCheckedIds.length + ' suggestions cochées ?',
-                function (btn) {
-                    if (btn !== 'yes') {
-                        return;
-                    }
-                    me.envoyerFusion(null);
-                });
+        /* plan du 20/12, point 2 : confirmation dans le bouton (regle : aucune fenetre surgissante pour une modification) */
+        PrestigeConfirmation.bouton(bouton, 'Confirmer : fusionner ' + suggCheckedIds.length + ' ?', function () {
+            me.envoyerFusion(null);
+        });
     },
     envoyerFusion: function (grossisteId) {
         const me = this;
@@ -975,8 +1004,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 if (result && result.success) {
                     suggCheckedIds = [];
                     Me.majCompteurCoches();
-                    Ext.MessageBox.alert('Info',
-                            'Fusion effectuée avec succès dans la suggestion ' + (result.ref || ''));
+                    /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre (statut et bulle (i)) */
                     me.getStore().load();
                 } else if (result && result.choixGrossisteRequis) {
                     me.choisirGrossisteFusion(result.grossistes || []);
