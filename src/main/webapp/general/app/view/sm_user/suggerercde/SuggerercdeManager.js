@@ -661,6 +661,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
                                     if (o && o.success) {
                                         Me_Window.onbtncancel();
+                                    } else if (o && o.code === 'GARDE_FOU') {
+                                        Me_Window.oublierGardeFou(id);
                                     }
                                 }, confirme === true);
                             };
@@ -1071,6 +1073,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
      * Decision du 21/12 : texte du garde-fou de la suggestion (lignes deja commandees, cible d'une fusion), vide sinon.
      * Lecture impossible : rien n'est commande, le message le dit (pas de commande en double faute de verification).
      */
+    /** Garde-fou lu a l'ouverture oublie (refus du serveur) : la prochaine commande le relit. */
+    oublierGardeFou: function (id) {
+        var lu = Me_Window.gardeFouLu;
+        if (lu && lu.id === id) {
+            lu.texte = undefined;
+        }
+    },
+
     lireGardeFou: function (id, suite, bouton) {
         var lu = Me_Window.gardeFouLu;
         if (lu && lu.id && lu.id === id && typeof lu.texte === 'string') {
@@ -1239,8 +1249,13 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
                 if (fait) {
                     Me_Window.onbtncancel();
-                } else if (!btn.isDestroyed) {
-                    btn.setDisabled(false);
+                } else {
+                    /* Codex 21/12 (contre-verification 4, point 15.1) : refus du garde-fou (apparu entre-temps) : le clic
+                       suivant relit le garde-fou au lieu de reproposer la confirmation ordinaire */
+                    Me_Window.oublierGardeFou(id);
+                    if (!btn.isDestroyed) {
+                        btn.setDisabled(false);
+                    }
                 }
             });
         };

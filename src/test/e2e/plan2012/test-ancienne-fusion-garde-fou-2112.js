@@ -98,6 +98,16 @@ const entrees = (v) => (v || '').split('\u001e').filter(Boolean).map((e) => { co
     await p.waitForFunction(() => Ext.MessageBox.isVisible() && /fusionner/i.test(Ext.MessageBox.msg.getEl().dom.textContent), null, { timeout: 30000 }).catch(() => {});
     const question = await p.evaluate(() => Ext.MessageBox.msg.getEl().dom.textContent);
     ok('Changement de répartiteur : la fusion est proposée (règle d\'avant)', /fusionner/i.test(question), question);
+    /* Codex 21/12 (contre-vérification 4, point 20.2) : l'ancienne fusion absorbe TOUTES les suggestions du grossiste ;
+       juste avant « Oui » : grossiste choisi = G2 et G2 ne porte que B, C et A (sinon « Non », rien n'est fusionné) */
+    const choisi = await p.evaluate(() => Ext.getCmp('lg_GROSSISTE_ID').getValue());
+    const chezG2 = q(`SELECT IFNULL(GROUP_CONCAT(lg_SUGGESTION_ORDER_ID ORDER BY lg_SUGGESTION_ORDER_ID), '') FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G2}'`);
+    const sur = choisi === G2 && chezG2 === [id('A'), id('B'), id('C')].sort().join(',');
+    ok('Précondition éliminatoire : grossiste choisi = G2, et G2 ne porte que les suggestions du test', sur, choisi + ' / ' + chezG2);
+    if (!sur) {
+      await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId()));
+      throw new Error('précondition non remplie : fusion non lancée');
+    }
     const rep = p.waitForResponse((x) => x.url().includes('/suggestion/merge-suggestion'), { timeout: 60000 });
     await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId()));
     const r = await rep;

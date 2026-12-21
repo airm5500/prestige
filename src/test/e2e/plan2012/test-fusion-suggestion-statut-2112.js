@@ -152,7 +152,10 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
   const empl = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}'`);
   /* deux grossistes actifs, et six produits qui ont un code chez les deux : le fichier CSV ne garde que les produits
      qui ont un code chez le grossiste de la suggestion (règle existante, hors de ce point) */
+  /* Codex 21/12 (contre-vérification 4, point 21.4) : jamais un grossiste relié à un vrai serveur PharmaML (aucun envoi
+     possible, même en cas de régression) */
   const G = q("SELECT GROUP_CONCAT(lg_GROSSISTE_ID ORDER BY str_LIBELLE SEPARATOR '|') FROM (SELECT g.lg_GROSSISTE_ID, g.str_LIBELLE FROM t_grossiste g WHERE g.str_STATUT = 'enable'"
+    + " AND IFNULL(g.str_URL_PHARMAML, '') = '' AND IFNULL(g.str_URL_PHARMAML_SECOURS, '') = ''"
     + " ORDER BY (SELECT COUNT(*) FROM t_famille_grossiste fg WHERE fg.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID) DESC, g.str_LIBELLE LIMIT 2) x").split('|');
   const P = q(`SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID SEPARATOR '|') FROM (SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '${empl}'`
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP IS NOT NULL AND f.int_CIP <> ''"
@@ -405,6 +408,25 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     const texteA = await p.evaluate(() => Ext.getCmp('btn_export_csv').getText());
     ok('Sans lignes déjà commandées : premier clic « Exporter : passe Commandée ? », comme avant, rien d\'envoyé', texteA === 'Exporter : passe Commandée ?' && commandes === c0, texteA);
     await p.waitForTimeout(5500);
+    /* Codex 21/12 (contre-vérification 4, point 15.1) : un autre poste fusionne une commandée dans A1 pendant que l'écran
+       est ouvert (garde-fou lu vide à l'ouverture) : le serveur refuse l'export confirmé sans garde-fou ; le clic
+       suivant relit le garde-fou et le montre (l'utilisateur n'est pas bloqué sur un refus répété) */
+    exec(`UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = CONCAT('19/12/2026', CHAR(31), 'CSV') WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(700);
+    await p.click('#btn_export_csv');
+    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 }).catch(() => {});
+    const refusConcurrent = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+    if (refusConcurrent) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId())); }
+    await p.waitForTimeout(500);
+    ok('Garde-fou apparu entre-temps : export confirmé refusé par le serveur, rien de commandé', /déjà commandées/.test(refusConcurrent)
+      && statut('A1') === 'cloturee' && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`) === '', refusConcurrent);
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(900);
+    const texteRelu = await p.evaluate(() => Ext.getCmp('btn_export_csv').getText());
+    ok('Après ce refus, le clic suivant relit le garde-fou et l\'affiche dans le bouton', texteRelu === 'Contient des lignes déjà commandées le 19/12/2026 (CSV) — cliquer encore pour commander', texteRelu);
+    await p.waitForTimeout(5500);
+    exec(`UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = NULL WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
     await ouvrirListe();
     const lA1 = (await chercher(ref('A1')), await ligne(ref('A1')));
     ok('Modification : A1 « CLÔTURÉE », bulle (i) gardée', lA1 && lA1.statut === 'CLÔTURÉE' && lA1.info === ATTENDU.A.bulle, JSON.stringify(lA1));
@@ -530,7 +552,11 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
        (lignes déjà commandées) : tous refusés, rien d'écrit (statut, mode, commande, suggestion, envoi) */
     const avantDirect = { st: statut('D1'), mode: q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`),
       ordres: q('SELECT COUNT(*) FROM t_order'), sugg: q('SELECT COUNT(*) FROM t_suggestion_order'), lignes: nbLignes('D1') };
-    const direct = await p.evaluate(async (sid) => {
+    const sansPharmaMl = q(`SELECT COUNT(*) FROM t_suggestion_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE o.lg_SUGGESTION_ORDER_ID = '${id('D1')}'`
+      + " AND IFNULL(g.str_URL_PHARMAML, '') = '' AND IFNULL(g.str_URL_PHARMAML_SECOURS, '') = ''") === '1';
+    ok('Garde-fou serveur (précondition) : le grossiste de D1 n\'a aucun lien PharmaML (aucun envoi réel possible)', sansPharmaMl);
+    const attenteAvant = q("SELECT COUNT(*) FROM t_pharmaml_attente");
+    const direct = !sansPharmaMl ? {} : await p.evaluate(async (sid) => {
       const e = encodeURIComponent(sid), b = '../api/v1/';
       const appel = async (m, u) => { const r = await fetch(b + u, { method: m, headers: { 'Content-Type': /\/commandee/.test(u) ? 'application/x-www-form-urlencoded' : 'application/json' } });
         const t = await r.text(); let o = null; try { o = JSON.parse(t); } catch (x) { o = null; } return { s: r.status, code: o && o.code, ok: o && o.success, t: t.slice(0, 160) }; };
@@ -546,12 +572,15 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
       }
       return res;
     }, id('D1'));
-    const refuse = (x) => x && (x.s === 409 || (x.ok === false && x.code === 'GARDE_FOU')) && /déjà commandées/.test(x.t);
+    /* contrat exact par route : 409 (REST de commande) ; 200 avec success:false et code GARDE_FOU (PharmaML, comme ses
+       autres refus) */
+    const refuse = (x, k) => x && (/^pharmaml/.test(k) ? x.s === 200 && x.ok === false && x.code === 'GARDE_FOU' : x.s === 409) && /déjà commandées/.test(x.t);
     ok('Garde-fou serveur : sans l\'indicateur du second clic, les 7 appels directs (CSV, marquer, fichier, PharmaML x2, Commander, Cloner) sont refusés',
-      Object.keys(direct).length === 7 && Object.values(direct).every(refuse), JSON.stringify(direct));
+      Object.keys(direct).length === 7 && Object.keys(direct).every((k) => refuse(direct[k], k)), JSON.stringify(direct));
     ok('Garde-fou serveur : rien d\'écrit (statut, mode, lignes, aucune commande, aucune suggestion créée)', statut('D1') === avantDirect.st
       && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === avantDirect.mode
-      && nbLignes('D1') === avantDirect.lignes && q('SELECT COUNT(*) FROM t_order') === avantDirect.ordres && q('SELECT COUNT(*) FROM t_suggestion_order') === avantDirect.sugg,
+      && nbLignes('D1') === avantDirect.lignes && q('SELECT COUNT(*) FROM t_order') === avantDirect.ordres && q('SELECT COUNT(*) FROM t_suggestion_order') === avantDirect.sugg
+      && q("SELECT COUNT(*) FROM t_pharmaml_attente") === attenteAvant && q(`SELECT IFNULL(lg_ORDER_ID, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === '',
       JSON.stringify(avantDirect));
 
     /* icône PharmaML (D1) : garde-fou au premier clic ; sans second clic, l'icône revient et rien n'est envoyé */
