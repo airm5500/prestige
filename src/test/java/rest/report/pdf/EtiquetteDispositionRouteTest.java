@@ -87,7 +87,7 @@ class EtiquetteDispositionRouteTest {
                 }
             }
             LabelSheetPdf.SourceDisposition enregistrees = (t, ll, hh) -> base.get(Disposition.cle(t, ll, hh));
-            LabelSheetPdf.SourceDisposition route = Etiquete.dispositionsDeLaRoute(enregistrees);
+            LabelSheetPdf.SourceDisposition route = RegleDisposition.route(enregistrees);
             String type = r.nextInt(10) == 0 ? "INCONNU" : TYPES[r.nextInt(TYPES.length)];
             Disposition attendue = base.get(Disposition.cle(type, dim[0], dim[1]));
             Disposition obtenue = MoteurEtiquettes.dispositionEffective(type, f, route);
@@ -166,7 +166,7 @@ class EtiquetteDispositionRouteTest {
                 ? enBase : null;
         LabelSheetPdf.LabelData e = new LabelSheetPdf.LabelData("PHCIE ESSAI", "COPHARMED", "DOLIPRANE 1000MG",
                 "3400930000014", "1 250 CFA", "21/12/2026");
-        String t = texte(pdf(Collections.singletonList(e), f, Etiquete.dispositionsDeLaRoute(enregistrees)));
+        String t = texte(pdf(Collections.singletonList(e), f, RegleDisposition.route(enregistrees)));
         assertFalse(t.contains("COPHARMED"), t);
         assertTrue(t.contains("21/12/2026") && t.contains("1 250 CFA") && t.contains("3400930000014"), t);
         /* l'ancienne regle l'imprimait (dessin d'origine « grossiste - date ») */
@@ -184,11 +184,11 @@ class EtiquetteDispositionRouteTest {
             float[] dim = LabelSheetPdf.dimension(f);
             Map<ElementEtiquette, Boolean> coches = new HashMap<>();
             Disposition d = dispositionAuHasard(r, LabelSheetPdf.CODE_BARRES, dim[0], dim[1], coches);
-            LabelSheetPdf.SourceDisposition enregistrees = (t, l, h) -> LabelSheetPdf.CODE_BARRES.equals(t)
-                    && Disposition.cle(t, l, h).equals(d.cle()) ? d : null;
+            LabelSheetPdf.SourceDisposition enregistrees = (t, l,
+                    h) -> LabelSheetPdf.CODE_BARRES.equals(t) && Disposition.cle(t, l, h).equals(d.cle()) ? d : null;
             boolean panier = r.nextBoolean();
             LabelSheetPdf.LabelData e = etiquette(r, i, panier);
-            String t = texte(pdf(Collections.singletonList(e), f, Etiquete.dispositionsDeLaRoute(enregistrees)));
+            String t = texte(pdf(Collections.singletonList(e), f, RegleDisposition.route(enregistrees)));
             Map<ElementEtiquette, String> v = e.valeurs();
             String cas = "cas " + i + " " + coches + " panier=" + panier + " -> " + t;
             for (ElementEtiquette el : TEXTES) {
@@ -227,7 +227,7 @@ class EtiquetteDispositionRouteTest {
                 labels.add(etiquette(r, k, r.nextBoolean()));
             }
             LabelSheetPdf.SourceDisposition aucune = (t, l, h) -> null;
-            byte[] nouveau = pdf(labels, f, Etiquete.dispositionsDeLaRoute(aucune));
+            byte[] nouveau = pdf(labels, f, RegleDisposition.route(aucune));
             byte[] ancien = pdf(labels, f, ancienneRegle(aucune));
             assertArrayEquals(contenu(ancien), contenu(nouveau), "cas " + i);
             assertEquals(texte(ancien), texte(nouveau), "cas " + i);
@@ -255,7 +255,7 @@ class EtiquetteDispositionRouteTest {
                 labels.add(e);
             }
             assertArrayEquals(contenu(pdf(labels, f, ancienneRegle(enregistrees))),
-                    contenu(pdf(labels, f, Etiquete.dispositionsDeLaRoute(enregistrees))), "cas " + i);
+                    contenu(pdf(labels, f, RegleDisposition.route(enregistrees))), "cas " + i);
         }
     }
 
