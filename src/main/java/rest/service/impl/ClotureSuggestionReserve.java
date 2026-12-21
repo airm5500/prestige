@@ -9,9 +9,9 @@ import java.util.Collection;
  * (verifiees par ClotureSuggestionReserveCoherenceTest).
  *
  * <p>
- * Une ligne est « resolue » quand plus rien ne peut lui arriver : traitee (mouvement fait), retiree, ou annulee (mouvement
- * fait puis defait). Toute autre ligne (proposee, modifiee, en echec) reste a faire. Cloturer garde les mouvements
- * deja faits et retire les lignes restant a faire, avec un motif qui dit combien.
+ * Une ligne est « resolue » quand plus rien ne peut lui arriver : traitee (mouvement fait), retiree, ou annulee
+ * (mouvement fait puis defait). Toute autre ligne (proposee, modifiee, en echec) reste a faire. Cloturer garde les
+ * mouvements deja faits et retire les lignes restant a faire, avec un motif qui dit combien.
  */
 final class ClotureSuggestionReserve {
 
@@ -20,7 +20,8 @@ final class ClotureSuggestionReserve {
 
     /** Plus rien ne peut arriver a la ligne : elle n'est ni retiree ni comptee par la cloture. */
     static boolean resolue(String etat) {
-        return TSuggestionReserveDetail.ETAT_TRAITEE.equals(etat) || TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(etat)
+        return TSuggestionReserveDetail.ETAT_TRAITEE.equals(etat)
+                || TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(etat)
                 || TSuggestionReserveDetail.ETAT_ANNULEE.equals(etat);
     }
 
@@ -63,6 +64,7 @@ final class ClotureSuggestionReserve {
 
     /** Motif pose sur chaque ligne retiree par la cloture (colonne de 255 caracteres). */
     static String motif(int lignesNonTraitees) {
-        return "Clôturée avec " + lignesNonTraitees + (lignesNonTraitees > 1 ? " lignes non traitées" : " ligne non traitée");
+        return "Clôturée avec " + lignesNonTraitees
+                + (lignesNonTraitees > 1 ? " lignes non traitées" : " ligne non traitée");
     }
 }

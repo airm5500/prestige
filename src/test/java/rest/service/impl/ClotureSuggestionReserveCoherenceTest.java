@@ -134,8 +134,7 @@ class ClotureSuggestionReserveCoherenceTest {
         for (int cas = 0; cas < 10000; cas++) {
             String statut = STATUTS[alea.nextInt(STATUTS.length)];
             boolean pose = alea.nextBoolean();
-            Date dt = alea.nextInt(5) == 0 ? null
-                    : new Date(maintenant - (long) (alea.nextDouble() * 2 * expiration));
+            Date dt = alea.nextInt(5) == 0 ? null : new Date(maintenant - (long) (alea.nextDouble() * 2 * expiration));
             boolean actif = pose && dt != null && maintenant - dt.getTime() <= expiration;
             boolean attendu = TSuggestionReserve.STATUT_A_TRAITER.equals(statut) && !actif;
             assertEquals(attendu, SuggestionReserveServiceImpl.saisieLibre(statut, pose, dt, maintenant),
