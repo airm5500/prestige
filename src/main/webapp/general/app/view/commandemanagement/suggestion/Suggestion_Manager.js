@@ -774,11 +774,15 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         window.open(linkUrl);
     },
     onMakeOrderClick: function (grid, rowIndex, colIndex, item, e) {
-        const rec = grid.getStore().getAt(rowIndex);
+        /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
+        const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
+        if (!rec) {
+            return;
+        }
         /* Codex 21/12 (contre-verification 2, point 3.6) : colonne facultative « Commander », meme garde-fou */
-        if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
+        if (rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
             this.gardeFouLigne(rec, e, Ext.bind(function () {
-                this.onMakeOrderClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
+                this.onMakeOrderClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
             }, this));
             return;
         }
@@ -1178,8 +1182,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     : suggCheckedIds.length + ' suggestions sont cochées : cochez-en une seule, chaque envoi est confirmé séparément.');
             return;
         }
+        /* Codex 21/12 (contre-verification 3, point 7.3) : la suggestion verifiee est celle qui est envoyee */
+        var idCoche = suggCheckedIds[0];
         var envoyer = function () {
-            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(suggCheckedIds[0], function () {
+            if (suggCheckedIds.length !== 1 || suggCheckedIds[0] !== idCoche) {
+                Ext.MessageBox.alert('Commander par PharmaML', 'La suggestion cochée a changé : rien n\'a été envoyé, recliquez.');
+                return;
+            }
+            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
                 me.getStore().reload();
             });
         };
@@ -1643,11 +1653,12 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
 
     onCloneSuggestionClick: function (grid, rowIndex, colIndex, item, e) {
     const me = this;
-    const rec = grid.getStore().getAt(rowIndex);
+    /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
+    const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
     /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone avant la confirmation habituelle */
-    if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
+    if (rec && rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
         me.gardeFouLigne(rec, e, function () {
-            me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
+            me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
         });
         return;
     }

@@ -1018,10 +1018,17 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             callback: function () {
               /* decision du 21/12 : la question rappelle les lignes deja commandees (fenetre d'avant, rien de plus) */
               Me_Window.lireGardeFou(id, function (garde) {
-                Ext.MessageBox.confirm('Fin de la saisie', 'Dernier produit de la suggestion traité : la suggestion est <b>clôturée</b>.'
+                /* Codex 21/12 (contre-verification 3, point 6.2) : avec un garde-fou, une boite dediee (meme apparence) :
+                   le « Oui » en deux clics ne touche pas la boite partagee Ext.MessageBox des autres ecrans */
+                var boite = garde ? Ext.create('Ext.window.MessageBox', {cls: 'sugg-fin-saisie-garde-fou'}) : Ext.MessageBox;
+                boite.confirm('Fin de la saisie', 'Dernier produit de la suggestion traité : la suggestion est <b>clôturée</b>.'
                         + (garde ? '<br><br><b>' + Ext.String.htmlEncode(garde.replace(/ — cliquer encore pour commander$/, '')) + '</b>' : '')
                         + '<br><br>Voulez-vous générer le fichier CSV ?', function (btn) {
-                            Me_Window.rendreOuiFinSaisie();
+                            if (boite !== Ext.MessageBox) {
+                                Ext.defer(function () {
+                                    boite.destroy();
+                                }, 1);
+                            }
                             if (btn !== 'yes') {
                                 retour();
                                 return;
@@ -1038,36 +1045,26 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, « Oui » se confirme
                    dans le bouton lui-meme (premier clic : le texte du garde-fou ; second clic : le fichier) */
                 if (garde) {
-                    Me_Window.armerOuiFinSaisie(garde);
+                    Me_Window.armerOuiFinSaisie(boite, garde);
                 }
               });
             }
         });
     },
 
-    armerOuiFinSaisie: function (garde) {
-        var oui = Ext.MessageBox.msgButtons && Ext.MessageBox.msgButtons.yes;
-        if (!oui || oui.gardeFouOrigine) {
+    /* « Oui » de la boite dediee de fin de saisie : premier clic, le texte du garde-fou ; second clic, la reponse « yes » */
+    armerOuiFinSaisie: function (boite, garde) {
+        var oui = boite && boite !== Ext.MessageBox && boite.msgButtons && boite.msgButtons.yes;
+        if (!oui) {
             return;
         }
-        oui.gardeFouOrigine = {handler: oui.handler, scope: oui.scope};
+        var origine = {handler: oui.handler, scope: oui.scope};
         oui.handler = function (b, e) {
-            var orig = oui.gardeFouOrigine;
             PrestigeConfirmation.bouton(oui, garde, function () {
-                Me_Window.rendreOuiFinSaisie();
-                orig.handler.call(orig.scope || oui, oui, e);
+                PrestigeConfirmation.rendre(oui);
+                origine.handler.call(origine.scope || oui, oui, e);
             });
         };
-    },
-
-    rendreOuiFinSaisie: function () {
-        var oui = Ext.MessageBox.msgButtons && Ext.MessageBox.msgButtons.yes;
-        if (oui && oui.gardeFouOrigine) {
-            oui.handler = oui.gardeFouOrigine.handler;
-            oui.scope = oui.gardeFouOrigine.scope;
-            oui.gardeFouOrigine = null;
-            PrestigeConfirmation.rendre(oui);
-        }
     },
 
     /*
@@ -1090,12 +1087,18 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 bouton.setDisabled(false);
             }
         };
+        /* Codex 21/12 (contre-verification 3, point 5.4) : ecran ferme entre-temps (bouton detruit) : rien ne part */
+        var ecranFerme = function () {
+            return bouton && bouton.isDestroyed;
+        };
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
-            failure: rendre,
             success: function (response) {
                 rendre();
+                if (ecranFerme()) {
+                    return;
+                }
                 var o = Ext.decode(response.responseText, true);
                 if (!o || o.success !== true) {
                     Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
@@ -1103,8 +1106,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 }
                 suite(o.texte || '');
             },
+            /* Codex 21/12 (contre-verification 3, point 5.2) : un seul gestionnaire d'echec, qui rend le bouton */
             failure: function () {
-                Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
+                rendre();
+                if (!ecranFerme()) {
+                    Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
+                }
             }
         });
     },

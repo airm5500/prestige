@@ -37,6 +37,8 @@ const A = require('../audits/commun');
 const { ok, q, exec } = A;
 
 const M = 'ZZE2E-F21-';
+/* lecture du garde-fou (ExtJS ajoute ?_dc=… aux GET) */
+const ROUTE_GARDE_FOU = /\/garde-fou(\?|$)/;
 /* jours avant aujourd'hui de la commande d'origine des commandées (dates variées, deux identiques dans H) */
 const JOURS = { B1: 1, B2: 2, C1: 1, C2: 3, D2: 2, D3: 4, E2: 1, H1: 1, H2: 1, H3: 2 };
 const GROUPES = {
@@ -429,24 +431,43 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     const cFin = commandes;
     await saisirQte(fB2, qB2 + 1);
     delta += 1;
-    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 15000 }).catch(() => {});
-    const question = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+    /* la fenêtre de fin de saisie : celle qui est affichée (boîte dédiée quand il y a un garde-fou) */
+    const boite = '(Ext.ComponentQuery.query("messagebox").filter((w) => w.isVisible())[0])';
+    const ouiPartage = await p.evaluateHandle(() => Ext.MessageBox.msgButtons.yes.handler);
+    await p.waitForFunction((b) => !!eval(b), boite, { timeout: 15000 }).catch(() => {});
+    const question = await p.evaluate((b) => { const w = eval(b); return w ? w.msg.getEl().dom.textContent : ''; }, boite);
     ok('Fin de saisie : la question du fichier CSV rappelle les lignes déjà commandées (même fenêtre qu\'avant)', question.indexOf(GARDE.B.replace(' — cliquer encore pour commander', '')) >= 0
       && /générer le fichier CSV/.test(question), question);
     /* Codex 21/12 (contre-vérification 2, point 3.5) : « Oui » se confirme dans le bouton ; le premier clic n'envoie rien */
-    if (question) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId())); }
+    if (question) { await p.click('#' + await p.evaluate((b) => eval(b).msgButtons.yes.getId(), boite)); }
     await p.waitForTimeout(700);
-    const oui = await p.evaluate(() => ({ visible: Ext.MessageBox.isVisible(), texte: Ext.MessageBox.msgButtons.yes.getText() }));
+    const oui = await p.evaluate((b) => { const w = eval(b); return { visible: !!w, texte: w ? w.msgButtons.yes.getText() : null }; }, boite);
     ok('Fin de saisie : premier clic sur « Oui », le bouton affiche le garde-fou, la fenêtre reste, rien d\'envoyé', oui.visible && oui.texte === GARDE.B && commandes === cFin, JSON.stringify(oui));
-    if (await p.evaluate(() => Ext.MessageBox.isVisible())) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.no.getId())); }
+    /* Codex 21/12 (contre-vérification 3, point 6.2) : le « Oui » armé ne touche pas la boîte partagée des autres écrans */
+    ok('Fin de saisie : la boîte partagée Ext.MessageBox garde son « Oui » d\'origine (autres fenêtres non touchées)',
+      await p.evaluate((h) => Ext.MessageBox.msgButtons.yes.handler === h && !Ext.MessageBox.msgButtons.yes.prestigeConfirmation, ouiPartage));
+    if (await p.evaluate((b) => !!eval(b), boite)) { await p.click('#' + await p.evaluate((b) => eval(b).msgButtons.no.getId(), boite)); }
     await p.waitForTimeout(1500);
     if (await p.evaluate(() => !Ext.ComponentQuery.query('i_sugg_manager').some((x) => x.isVisible()))) { await ouvrirListe(); }
     ok('Fin de saisie, « Non » : B1 clôturée, rien d\'envoyé', statut('B1') === 'cloturee' && commandes === cFin && qteLigne('B1', fB2) === qB2 + 1, statut('B1'));
+    /* Codex 21/12 (contre-vérification 3, point 5.2) : lecture du garde-fou en échec (réseau) : rien n'est commandé, et le
+       bouton reste utilisable une fois l'alerte fermée */
+    await p.route(ROUTE_GARDE_FOU, (r) => r.fulfill({ status: 500, body: 'erreur' }));
     await ouvrirSuggestion('B1');
     /* Codex 21/12 (contre-vérification 2, point 11) : valider la même quantité n'est pas une modification */
     const fB3 = await familleLigne(0), qB3 = qteLigne('B1', fB3);
     const hB3 = await saisirQte(fB3, qB3);
     ok('Quantité validée sans changement : B1 reste « cloturee »', statut('B1') === 'cloturee' && qteLigne('B1', fB3) === qB3, hB3 + ' ' + statut('B1'));
+    const cPanne = commandes;
+    await p.click('#btn_export_csv');
+    await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 }).catch(() => {});
+    const alertePanne = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+    if (alertePanne) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId())); }
+    await p.waitForTimeout(400);
+    const btnPanne = await p.evaluate(() => ({ actif: !Ext.getCmp('btn_export_csv').isDisabled(), texte: Ext.getCmp('btn_export_csv').getText() }));
+    ok('Garde-fou illisible (panne réseau) : alerte, rien de commandé, bouton « Exporter CSV » rendu utilisable', /rien n'a été commandé/.test(alertePanne)
+      && btnPanne.actif && commandes === cPanne && statut('B1') === 'cloturee', JSON.stringify(btnPanne) + ' ' + alertePanne);
+    await p.unroute(ROUTE_GARDE_FOU);
     /* garde-fou dans « Exporter CSV » : premier clic, le bouton l'affiche, rien n'est envoyé ; second clic, l'export */
     const statutAvantExport = statut('B1');
     const c1 = commandes;
@@ -527,6 +548,38 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     const texteBasApres = await p.evaluate(() => { const b = Ext.ComponentQuery.query('i_sugg_manager button').filter((x) => /btn-commander-pml/.test(x.cls || ''))[0]; return b ? b.getText() : null; });
     ok('Garde-fou : sans second clic, le bouton revient ; rien n\'est envoyé', texteBasApres === 'Commander par PharmaML' && envoisPml === p0 && statut('D1') === 'cloturee', texteBasApres);
     await cocher(ref('D1'));
+    /* Codex 21/12 (contre-vérification 3, point 7.3) : coche changée pendant la lecture du garde-fou de A1 (sans garde-fou)
+       pour D1 (avec garde-fou) : rien ne part pour D1 sans son propre garde-fou */
+    const listeTout = await chercher(M);
+    if (listeTout.indexOf(ref('A1')) >= 0 && listeTout.indexOf(ref('D1')) >= 0) {
+      const lectures = [];
+      const surRequete = (r) => { if (/suggestion-pharmaml\//.test(r.url())) { lectures.push(r.url()); } };
+      p.on('request', surRequete);
+      await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('i_sugg_manager #btnToutDecocher')[0].getId()));
+      await p.waitForTimeout(500);
+      await p.route(ROUTE_GARDE_FOU, async (r) => { await new Promise((f) => setTimeout(f, 2500)); await r.continue(); });
+      await cocher(ref('A1'));
+      const cochesDepart = await p.evaluate(() => suggCheckedIds.length);
+      await btnPml.click();
+      await cocher(ref('A1'));
+      await cocher(ref('D1'));
+      await p.waitForTimeout(3500);
+      const alerte = await p.evaluate(() => (Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : ''));
+      ok('Bouton du bas : coche changée pendant la vérification, rien ne part pour l\'autre suggestion (aucune lecture PharmaML, alerte)',
+        cochesDepart === 1 && lectures.length === 0 && /a changé/.test(alerte) && envoisPml === p0, cochesDepart + ' ' + JSON.stringify(lectures) + ' ' + alerte);
+      if (alerte) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId())); }
+      /* fenêtre PharmaML ouverte par l'ancien code : refermée (« Non »), rien n'est envoyé */
+      for (let i = 0; i < 3 && await p.evaluate(() => Ext.MessageBox.isVisible()); i++) {
+        await p.click('#' + await p.evaluate(() => (Ext.MessageBox.msgButtons.no.isVisible() ? Ext.MessageBox.msgButtons.no : Ext.MessageBox.msgButtons.ok).getId()));
+        await p.waitForTimeout(400);
+      }
+      p.off('request', surRequete);
+      await p.unroute(ROUTE_GARDE_FOU);
+      await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('i_sugg_manager #btnToutDecocher')[0].getId()));
+      await p.waitForTimeout(500);
+    } else {
+      ok('Bouton du bas : A1 et D1 sur la même page de la liste (précondition)', false, JSON.stringify(listeTout));
+    }
 
     /* Codex 21/12 (contre-vérification 2, point 14) : éclatement de D1 (icône, nombre 2, OK) : le morceau garde le garde-fou */
     const gardeD1 = dejaCommandee('D1');
