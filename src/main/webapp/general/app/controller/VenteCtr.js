@@ -2960,19 +2960,33 @@ Ext.define('testextjs.controller.VenteCtr', {
      * reponse : une Entree arrivee avant un minuteur de 150 ms pose a la reponse est encore la seconde Entree (avant, elle
      * tombait dans la quantite jusqu'au retour du curseur, minuteur de 100 ms pose a la reponse, et etait ignoree ; un
      * minuteur ne part qu'apres la tache de la reponse, si longue soit-elle) ; plus tard, elle demande le net, comme avant.
+     * Video du 21/12 : le nom envoye, selectionne, restait surligne en bleu jusqu'a la reponse (bien visible sur un serveur
+     * lent). Le champ est desormais vide a l'envoi (texte affiche seulement : le produit choisi reste la valeur du champ) :
+     * le code tape s'y ecrit de meme, rien n'est surligne. Ajout refuse ou en panne : le nom revient (restaurerTexteEnvoye).
      */
     curseurAuProduitPendantAjout: function (field, combo, texteEnvoye) {
         const me = this;
         /* seulement depuis l'Entree de la quantite : un ajout de la douchette ou rejoue par la file ne retient rien */
         me._texteAjoutEnvoye = null;
         if (me.modeEffet() === 'actuel' || !combo || combo.isDestroyed || !combo.inputEl || !field || !field.inputEl) {
-            return;
+            return false;
         }
         if (document.activeElement !== field.inputEl.dom) {
-            return;
+            return false;
         }
         me._texteAjoutEnvoye = texteEnvoye;
-        combo.focus(true);
+        combo.focus(false);
+        combo.setRawValue('');
+        return true;
+    },
+    /* ajout refuse ou en panne : le nom vide a l'envoi revient dans « Produit » si rien n'y a ete tape entre-temps */
+    restaurerTexteEnvoye: function (combo, texteEnvoye) {
+        if (!texteEnvoye || !combo || combo.isDestroyed || !combo.getRawValue || !combo.setRawValue) {
+            return;
+        }
+        if (String(combo.getRawValue() || '') === '') {
+            combo.setRawValue(texteEnvoye);
+        }
     },
     entreeSurProduitEnvoye: function (combo) {
         const me = this;
@@ -3463,7 +3477,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
-        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
+        const produitVide = me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
@@ -3515,6 +3529,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     // comptant : net à payer recalculé automatiquement à chaque ajout
                     me.autoComputeNetVno();
                 } else {
+                    if (produitVide) {
+                        me.restaurerTexteEnvoye(comboxProduit, texteEnvoye);
+                    }
                     Ext.MessageBox.show({
                         title: 'Produit non ajouté',
                         width: 550,
@@ -3540,6 +3557,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
+                if (produitVide) {
+                    me.restaurerTexteEnvoye(comboxProduit, texteEnvoye);
+                }
                 Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);
@@ -10154,7 +10174,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
-        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
+        const produitVide = me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
@@ -10204,6 +10224,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     }
                     me.apresAjout(result);
                 } else {
+                    if (produitVide) {
+                        me.restaurerTexteEnvoye(comboxProduit, texteEnvoye);
+                    }
                     Ext.MessageBox.show({
                         title: 'Produit non ajouté',
                         width: 550,
@@ -10228,6 +10251,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
+                if (produitVide) {
+                    me.restaurerTexteEnvoye(comboxProduit, texteEnvoye);
+                }
                 Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);

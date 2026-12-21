@@ -36,7 +36,9 @@ const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente
   'venteFermee', 'envoiVente', 'reponsePerimee',
   /* gels du 12/12 : reponse de l'ajout jouee en une seule mise en page, suites de la file reportees apres elle */
   'enUneMiseEnPage', 'apresMiseEnPage', 'jouerSuitesApresMiseEnPage', 'apresAjoutCore',
-  'curseurAuProduitPendantAjout', 'entreeSurProduitEnvoye', 'ouvrirFenetreSecondeEntree'];
+  'curseurAuProduitPendantAjout', 'entreeSurProduitEnvoye', 'ouvrirFenetreSecondeEntree',
+  /* video du 21/12 : nom vide a l'envoi au lieu d'etre surligne, remis si l'ajout est refuse */
+  'restaurerTexteEnvoye'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 
