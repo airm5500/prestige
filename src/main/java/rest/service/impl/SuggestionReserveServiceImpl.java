@@ -731,8 +731,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
         /*
-         * Contre-verification du 21/12 : cloturee (ou annulee) entre-temps, depuis l'autre onglet. Sans ce refus, un
-         * « Traiter » relance la finalisation (date et auteur de cloture reecrits) et une saisie tardive remet une ligne
+         * Contre-verification du 21/12 : cloturee (ou annulee) entre-temps, depuis l'autre onglet. Sans ce refus, un «
+         * Traiter » relance la finalisation (date et auteur de cloture reecrits) et une saisie tardive remet une ligne
          * retiree a « modifiee ». Lecture a jour ci-dessus, aucune ecriture avant le refus.
          */
         JSONObject refusClose = refusSiCloturee(s);
@@ -2840,11 +2840,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         // contre-verification n°2 : encore a deplacer ailleurs (suggestion d'un BL comprise, qui a repris la ligne) :
         // la reproposer ici ferait deux fois le meme deplacement
-        Number ailleurs = (Number) em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_detail x"
-                + " JOIN t_suggestion_reserve y ON y.lg_SUGGESTION_RESERVE_ID = x.lg_SUGGESTION_RESERVE_ID"
-                + " WHERE x.lg_FAMILLE_ID = ?1 AND x.str_ETAT IN (?2, ?3, ?4) AND y.str_CATEGORIE = ?5"
-                + " AND y.str_STATUT IN (?6, ?7) AND y.lg_EMPLACEMENT_ID = ?8").setParameter(1, familleId)
-                .setParameter(2, TSuggestionReserveDetail.ETAT_PROPOSEE)
+        Number ailleurs = (Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_detail x"
+                        + " JOIN t_suggestion_reserve y ON y.lg_SUGGESTION_RESERVE_ID = x.lg_SUGGESTION_RESERVE_ID"
+                        + " WHERE x.lg_FAMILLE_ID = ?1 AND x.str_ETAT IN (?2, ?3, ?4) AND y.str_CATEGORIE = ?5"
+                        + " AND y.str_STATUT IN (?6, ?7) AND y.lg_EMPLACEMENT_ID = ?8")
+                .setParameter(1, familleId).setParameter(2, TSuggestionReserveDetail.ETAT_PROPOSEE)
                 .setParameter(3, TSuggestionReserveDetail.ETAT_MODIFIEE)
                 .setParameter(4, TSuggestionReserveDetail.ETAT_ECHEC).setParameter(5, s.getStrCATEGORIE())
                 .setParameter(6, TSuggestionReserve.STATUT_A_TRAITER)
