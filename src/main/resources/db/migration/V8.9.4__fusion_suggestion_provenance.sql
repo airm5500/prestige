@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS `t_suggestion_fusion` (
 -- source commandee, ou une source qui en contenait elle-meme) garde ici la date et le mode de chaque commande
 -- d'origine (« jj/mm/aaaa US MODE », separees par RS). Lu par la liste (bouton de commande en deux clics) et par la
 -- saisie (une cible « cloturee » issue de commandees repasse « manuelle » a la premiere modification). Rejouable.
-ALTER TABLE `t_suggestion_order` ADD COLUMN IF NOT EXISTS `str_DEJA_COMMANDEE` VARCHAR(1000) NULL;
+ALTER TABLE `t_suggestion_order` ADD COLUMN IF NOT EXISTS `str_DEJA_COMMANDEE` TEXT NULL;
 
 -- Controle de coherence du Centre de support « Suggestion de commande sans ligne de detail » : une suggestion
 -- fusionnee est gardee sans ligne par construction, ce n'est pas une anomalie. Rejouable (sans effet la seconde fois).

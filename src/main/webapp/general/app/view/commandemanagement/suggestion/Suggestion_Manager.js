@@ -317,8 +317,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     items: [{
                             icon: 'resources/images/icons/fam/page_white_edit.png',
                             tooltip: 'Modifier',
-                            /* plan du 20/12, point 2 : suggestion en lecture seule (fusionnee, ou issue de la fusion de
-                               clôturées ou commandées) : « Voir le contenu » seulement */
+                            /* plan du 20/12, point 2 : source fusionnee (lecture seule, sans ligne) : « Voir le contenu » seulement */
                             getClass: function (v, meta, rec) {
                                 return rec.get('bool_VERROUILLEE') ? 'x-hide-display' : '';
                             },
@@ -371,7 +370,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                                         ? function (texte, action) { Me.gardeFouLigne(recLigne, e, action); }
                                         : function (texte, action) { PrestigeConfirmation.ligne('Message', texte, action); };
                                 confirmer('Générer le fichier CSV ? La suggestion passera « Commandée · CSV ».', function () {
-                                                const rec = grid.getStore().getAt(rowIndex);
+                                                /* Codex 21/12 (contre-verification 2, point 3.4) : la ligne confirmee, pas
+                                                   celle qui occupe ce rang apres une actualisation de la liste */
+                                                const rec = recLigne;
                                                 const id = rec.get('lg_SUGGESTION_ORDER_ID');
                                                 /* plan du 17/12, point 12 : le fichier envoye au grossiste = suggestion commandee (mode CSV),
                                                    comme a la fin de la saisie ; deja commandee : le fichier est quand meme genere */
@@ -532,7 +533,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     text: 'FUSIONNER',
                     iconCls: 'fusionicon',
                     tooltip: 'Fusionner les suggestions cochées (au moins deux, quel que soit leur statut, commandées comprises).'
-                            + ' Toutes clôturées ou commandées : le résultat est « Clôturée », en lecture seule ; sinon « Manuelle ».'
+                            + ' Toutes clôturées ou commandées : le résultat est « Clôturée » (modifiable) ; sinon « Manuelle ».'
+                            + ' Avec des lignes déjà commandées, la commander demande un second clic.'
                             + ' Les suggestions versées restent, au statut « Fusionnée » (filtre).',
                     scope: this,
                     handler: this.onFusionnerSuggestions
@@ -771,8 +773,15 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         let linkUrl = "../webservices/sm_user/suggerercde/ws_generate_pdf.jsp?lg_SUGGESTION_ORDER_ID=" + lg_SUGGESTION_ORDER_ID;
         window.open(linkUrl);
     },
-    onMakeOrderClick: function (grid, rowIndex) {
+    onMakeOrderClick: function (grid, rowIndex, colIndex, item, e) {
         const rec = grid.getStore().getAt(rowIndex);
+        /* Codex 21/12 (contre-verification 2, point 3.6) : colonne facultative « Commander », meme garde-fou */
+        if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
+            this.gardeFouLigne(rec, e, Ext.bind(function () {
+                this.onMakeOrderClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
+            }, this));
+            return;
+        }
 
         testextjs.app.getController('App').ShowWaitingProcess();
         Ext.Ajax.request({
@@ -1174,14 +1183,42 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 me.getStore().reload();
             });
         };
-        /* decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees */
-        var rec = me.getStore().findRecord('lg_SUGGESTION_ORDER_ID', suggCheckedIds[0], 0, false, true, true);
-        var texte = rec ? rec.get('str_GARDE_FOU') : '';
-        if (texte && bouton && bouton.setText) {
-            PrestigeConfirmation.bouton(bouton, texte, envoyer);
+        /*
+         * Decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees.
+         * Codex 21/12 (contre-verification 2, points 3.2 et 3.3) : le texte est relu au serveur (la suggestion cochee peut
+         * etre sur une autre page) ; un bouton arme pour une autre suggestion est rendu et rearme pour celle-ci.
+         */
+        var id = suggCheckedIds[0];
+        if (!bouton || !bouton.setText) {
+            envoyer();
             return;
         }
-        envoyer();
+        if (bouton.prestigeConfirmation) {
+            if (bouton.gardeFouId === id) {
+                PrestigeConfirmation.bouton(bouton, null, envoyer);
+                return;
+            }
+            PrestigeConfirmation.rendre(bouton);
+        }
+        bouton.setDisabled(true);
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
+            callback: function (opts, ok, response) {
+                bouton.setDisabled(false);
+                var o = ok ? Ext.decode(response.responseText, true) : null;
+                if (!o || o.success !== true) {
+                    Ext.MessageBox.alert('Commander par PharmaML', 'Vérification des lignes déjà commandées impossible : rien n\'a été envoyé, réessayez.');
+                    return;
+                }
+                if (o.texte) {
+                    bouton.gardeFouId = id;
+                    PrestigeConfirmation.bouton(bouton, o.texte, envoyer);
+                    return;
+                }
+                envoyer();
+            }
+        });
     },
 
     onCommanderPharmaMlClick: function (grid, rowIndex, colIndex, item, e) {

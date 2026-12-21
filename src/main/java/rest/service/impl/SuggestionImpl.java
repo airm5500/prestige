@@ -1371,6 +1371,12 @@ public class SuggestionImpl implements SuggestionService {
         journaliserRetrait(sansReliquat, MOTIF_SUPPRESSION_EQUIVALENCE_DCI, userId, null);
         journaliserRetrait(avecReliquat, MOTIF_SUPPRESSION_EQUIVALENCE_DCI, userId,
                 reliquat == null ? null : reliquat.getLgSUGGESTIONORDERID());
+        if (reliquat != null) {
+            /* Codex 21/12 (contre-verification 2, point 4.4) : le reliquat vient de lignes de cette suggestion */
+            getEmg().flush();
+            heriterDejaCommandee(getEmg(), order.getLgSUGGESTIONORDERID(),
+                    Collections.singletonList(reliquat.getLgSUGGESTIONORDERID()));
+        }
         List<String> tous = new ArrayList<>(sansReliquat);
         tous.addAll(avecReliquat);
         getEmg().createNativeQuery(
@@ -1810,8 +1816,11 @@ public class SuggestionImpl implements SuggestionService {
         }
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
-            refuserSiVerrouillee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
             refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+            if (!Objects.equals(suggestionOrderDetails.getIntNUMBER(), suggestionOrderDetail.getQte())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
             suggestionOrderDetails.setIntPRICE(
                     montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
@@ -1826,10 +1835,13 @@ public class SuggestionImpl implements SuggestionService {
         refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
-            refuserSiVerrouillee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
             refuser(refusMontant(
                     suggestionOrderDetails.getIntNUMBER() == null ? 0 : suggestionOrderDetails.getIntNUMBER(),
                     suggestionOrderDetail.getPrixPaf()));
+            if (!Objects.equals(suggestionOrderDetails.getIntPAFDETAIL(), suggestionOrderDetail.getPrixPaf())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
             suggestionOrderDetails
                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
@@ -1843,7 +1855,10 @@ public class SuggestionImpl implements SuggestionService {
         refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
-            refuserSiVerrouillee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            if (!Objects.equals(suggestionOrderDetails.getIntPRICEDETAIL(), suggestionOrderDetail.getPrixVente())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntPRICEDETAIL(suggestionOrderDetail.getPrixVente());
             suggestionOrderDetails.setDtUPDATED(new Date());
             getEmg().merge(suggestionOrderDetails);
@@ -2827,6 +2842,11 @@ public class SuggestionImpl implements SuggestionService {
             return false;
         }
         boolean existAnother = existAnotherSuggesstion(grossiste);
+        /* Codex 21/12 (contre-verification 2, point 10) : changer de grossiste est une modification */
+        if (!grossiste.getLgGROSSISTEID().equals(suggestionOrder.getLgGROSSISTEID() == null ? null
+                : suggestionOrder.getLgGROSSISTEID().getLgGROSSISTEID())) {
+            marquerModifiee(suggestionOrder);
+        }
         suggestionOrder.setLgGROSSISTEID(grossiste);
         suggestionOrder.setDtUPDATED(new Date());
         this.em.merge(suggestionOrder);
@@ -2891,6 +2911,10 @@ public class SuggestionImpl implements SuggestionService {
 
                 }
             }
+            /* Codex 21/12 (contre-verification 2, point 13) : les lignes absorbees emportent leur garde-fou */
+            heriterDejaCommandee(this.em, order0.getLgSUGGESTIONORDERID(),
+                    Collections.singletonList(suggestionOrder.getLgSUGGESTIONORDERID()));
+            marquerModifiee(suggestionOrder);
             this.em.remove(order0);
             suggestionOrder.setDtUPDATED(new Date());
             this.em.merge(suggestionOrder);
@@ -2990,6 +3014,34 @@ public class SuggestionImpl implements SuggestionService {
                 .setParameter(3, STATUT_CLOTUREE).executeUpdate();
     }
 
+    /**
+     * Codex 21/12 (contre-verification 2, points 13, 14, 15, 4.4) : des lignes qui quittent une suggestion protegee
+     * (ancienne fusion, eclatement, clonage, reliquat de substitution) emportent son garde-fou : la suggestion d'arrivee
+     * le reunit au sien. Requetes natives dans la transaction de l'appelant (les suggestions d'arrivee doivent etre
+     * ecrites : flush avant).
+     */
+    public static void heriterDejaCommandee(EntityManager em, String depuisId, Collection<String> versIds) {
+        if (depuisId == null || versIds == null || versIds.isEmpty()) {
+            return;
+        }
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, depuisId).getResultList();
+        String garde = r.isEmpty() || r.get(0) == null ? "" : r.get(0).toString();
+        if (garde.isEmpty()) {
+            return;
+        }
+        for (String vers : versIds) {
+            List<?> c = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                    .setParameter(1, vers).getResultList();
+            if (c.isEmpty()) {
+                continue;
+            }
+            em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                    .setParameter(1, FusionSuggestions.reunirDejaCommandee(c.get(0) == null ? "" : c.get(0).toString(), garde))
+                    .setParameter(2, vers).executeUpdate();
+        }
+    }
+
     /** Meme regle pour une entite deja chargee (son statut en memoire suit, rien n'est reecrit par-dessus). */
     private void marquerModifiee(TSuggestionOrder order) {
         if (order == null || !STATUT_CLOTUREE.equals(order.getStrSTATUT())) {
@@ -3026,6 +3078,16 @@ public class SuggestionImpl implements SuggestionService {
         if (order != null) {
             refuser(refusVerrou(this.em, order.getLgSUGGESTIONORDERID()));
             marquerModifiee(order);
+        }
+    }
+
+    /**
+     * Codex 21/12 (contre-verification 2, point 11) : refus seul. La quantite ou le prix valides sans changement (Entree
+     * sur la meme valeur) ne sont pas une modification : l'appelant marque la suggestion seulement si la valeur change.
+     */
+    private void refuserSiFusionnee(TSuggestionOrder order) {
+        if (order != null) {
+            refuser(refusVerrou(this.em, order.getLgSUGGESTIONORDERID()));
         }
     }
 
@@ -3314,6 +3376,13 @@ public class SuggestionImpl implements SuggestionService {
                         .put("suggestionId", cible.getLgSUGGESTIONORDERID()).put("lignes", tailles[i]));
             }
             this.em.merge(source);
+            /* Codex 21/12 (contre-verification 2, point 14) : chaque morceau garde le garde-fou de la suggestion eclatee */
+            this.em.flush();
+            List<String> nouveaux = new ArrayList<>();
+            for (int i = 1; i < morceaux.length(); i++) {
+                nouveaux.add(morceaux.getJSONObject(i).getString("suggestionId"));
+            }
+            heriterDejaCommandee(this.em, source.getLgSUGGESTIONORDERID(), nouveaux);
             return new JSONObject().put("success", true).put("total", total).put("nombre", nombre)
                     .put("ref", source.getStrREF()).put("morceaux", morceaux);
         } catch (Exception e) {

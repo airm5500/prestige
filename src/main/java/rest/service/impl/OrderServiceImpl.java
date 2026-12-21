@@ -3327,6 +3327,12 @@ public class OrderServiceImpl implements OrderService {
                 nombreLignes++;
             }
 
+            /* Codex 21/12 (contre-verification 2, point 3.8) : la copie d'une suggestion qui contient des lignes deja
+               commandees garde le meme garde-fou (commande en deux clics) */
+            this.em.flush();
+            SuggestionImpl.heriterDejaCommandee(this.em, suggestionId,
+                    java.util.Collections.singletonList(newSuggestion.getLgSUGGESTIONORDERID()));
+
             JSONObject data = new JSONObject();
             data.put("lg_SUGGESTION_ORDER_ID", newSuggestion.getLgSUGGESTIONORDERID());
             data.put("str_REF", newSuggestion.getStrREF());
