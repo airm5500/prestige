@@ -139,7 +139,15 @@
     grossisteManagement OgrossisteManagement = new grossisteManagement(OdataManager);
     boolean answer_fusion = false;
 
-    if (request.getParameter("mode") != null) {
+    /* plan du 20/12, point 2 : aucune saisie dans une suggestion en lecture seule (fusionnee, ou issue de la fusion
+       de suggestions cloturees ou commandees) */
+    String verrouSuggestion = rest.service.impl.SuggestionImpl.refusVerrou(OdataManager.getEm(), lg_SUGGESTION_ORDER_ID);
+    if (verrouSuggestion != null) {
+        ObllBase.setMessage(commonparameter.PROCESS_FAILED);
+        ObllBase.setDetailmessage(verrouSuggestion);
+    }
+
+    if (request.getParameter("mode") != null && verrouSuggestion == null) {
 
         if (request.getParameter("mode").equals("onEdit")) {
             OTFamille = new familleManagement(OdataManager).getTFamille(lg_FAMILLE_ID);
