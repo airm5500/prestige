@@ -35,8 +35,13 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
-const FAMILLE = 'ZZE2EMR'; // marque de ce test : restes d'un lancement interrompu retires au depart
-const RUN = FAMILLE + String(Date.now()).slice(-6); // marque de ce lancement
+const FAMILLE = 'ZZE2EMR'; // marque de ce test
+/* marque de ce lancement, 6 chiffres (des lettres, plus larges, font passer le client sur deux lignes dans le PDF) :
+   instant + 2 chiffres tires au hasard ; son absence de la base est verifiee au depart, le test s'arrete sinon */
+const RUN = FAMILLE + String(Date.now() % 10000).padStart(4, '0') + String(Math.floor(Math.random() * 100)).padStart(2, '0');
+/* forme exacte des clients poses par ce test (anciens lancements : 6 chiffres) ; seule cette forme est exclue du bilan
+   et peut etre retiree comme reste d'un lancement interrompu */
+const FORME_TEST = '^' + FAMILLE + '[0-9A-Z]{6,12} L[0-9]$';
 const MANQUE = 'Manque dans nos rayons';
 const PLAFOND_IMPRESSION = 10000; // ms entre le clic et le fichier recu (une journee de registre)
 const TMP = fs.mkdtempSync(path.join(ENV_E2E.TMP, 'motif-manque-'));
@@ -52,7 +57,13 @@ const tableMotifs = () => q("SELECT CONCAT_WS('|', lg_MOTIF_ID, HEX(str_LIBELLE)
 /* empreinte des autres lignes du registre : toutes les colonnes, une empreinte par ligne (pas de GROUP_CONCAT tronque) */
 const COLONNES = q("SELECT GROUP_CONCAT(CONCAT('IFNULL(HEX(`', COLUMN_NAME, '`), ''~'')') ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_vente_ratee'");
 const autresLignes = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CAST(CONV(SUBSTRING(MD5(CONCAT_WS('|', ${COLONNES})), 1, 15), 16, 10) AS UNSIGNED)), 0), ':', IFNULL(BIT_XOR(CRC32(CONCAT_WS('|', ${COLONNES}))), 0))`
-  + ` FROM t_vente_ratee WHERE str_NOM_CLIENT IS NULL OR str_NOM_CLIENT NOT LIKE '${FAMILLE}%'`);
+  + ` FROM t_vente_ratee WHERE str_NOM_CLIENT IS NULL OR str_NOM_CLIENT NOT REGEXP BINARY '${FORME_TEST}'`);
+/* « simple enregistrement, aucun declencheur » : aucune commande, suggestion, mouvement ni stock touche (nombre de
+   lignes des tables, et toutes les colonnes du stock des produits saisis) */
+const TABLES_ANNEXES = q("SELECT GROUP_CONCAT(TABLE_NAME ORDER BY TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('t_order','t_order_detail','t_suggestion_order','t_suggestion_order_details','t_suggestion_reserve','t_suggestion_reserve_detail','t_mouvement_reserve','t_mouvement','t_mvt_produit')").split(',').filter(Boolean);
+const COLONNES_STOCK = q("SELECT GROUP_CONCAT(CONCAT('IFNULL(HEX(`', COLUMN_NAME, '`), ''~'')') ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_famille_stock'");
+const effetsAnnexes = (familles) => TABLES_ANNEXES.map((t) => t + '=' + q(`SELECT COUNT(*) FROM ${t}`)).join(' ')
+  + ' stock=' + q(`SELECT IFNULL(GROUP_CONCAT(MD5(CONCAT_WS('|', ${COLONNES_STOCK})) ORDER BY lg_FAMILLE_STOCK_ID), '-') FROM t_famille_stock WHERE lg_FAMILLE_ID IN ('${familles.join("','")}')`);
 const droitsRoles = () => q(`SELECT CONCAT_WS('|', lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID) FROM t_role_privelege WHERE lg_ROLE_ID IN ('${ROLES.join("','")}') ORDER BY lg_ROLE_PRIVILEGE`);
 /* lignes du lancement, en liste (un doublon reste visible) */
 const lignesBase = () => q("SELECT CONCAT_WS('|', v.lg_VENTE_RATEE_ID, v.str_NOM_CLIENT, IFNULL(v.lg_MOTIF_ID, '-'), IFNULL(v.str_MOTIF, '-'), HEX(v.str_MOTIF), v.int_QUANTITE, v.str_STATUT, IFNULL(m.str_LIBELLE, '-'), IFNULL(v.lg_FAMILLE_ID, '-'), v.lg_USER_ID)"
@@ -138,14 +149,26 @@ function lireCsv(texte) {
   let b = null;
   const err = [];
   let motifsAvant = null, autresAvant = null, droitsAvant = null;
+  const ids = {}; // identifiants des demandes creees par ce lancement (reponses du POST)
   try {
-    /* restes d'un lancement interrompu de ce test (marque ZZE2EMR seulement), avant les photographies du bilan */
-    exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${FAMILLE}%'; DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%';`);
+    /* photographies du bilan AVANT tout retrait : seules les lignes de la forme exacte du test en sont exclues */
     motifsAvant = tableMotifs();
     autresAvant = autresLignes();
+    if (q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${RUN}%'`) !== '0') { throw new Error('marque ' + RUN + ' déjà présente en base'); }
+    /* restes d'un lancement interrompu : forme exacte du test et plus d'une heure (un lancement en cours n'est pas
+       touche : le test s'arrete) ; droits poses par le test, meme regle */
+    const recents = q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT REGEXP BINARY '${FORME_TEST}' AND dt_CREATED >= NOW() - INTERVAL 1 HOUR`);
+    if (recents !== '0') { throw new Error(recents + ' ligne(s) d\'un autre lancement de ce test de moins d\'une heure : lancement concurrent ?'); }
+    const restes = q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT REGEXP BINARY '${FORME_TEST}'`);
+    const restesDroits = q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%' AND dt_CREATED < NOW() - INTERVAL 1 HOUR`);
+    if (restes !== '0' || restesDroits !== '0') {
+      console.log('restes d\'un lancement interrompu retirés : ' + restes + ' ligne(s), ' + restesDroits + ' droit(s)');
+      exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT REGEXP BINARY '${FORME_TEST}'; DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%' AND dt_CREATED < NOW() - INTERVAL 1 HOUR;`);
+    }
     droitsAvant = droitsRoles();
     const anaAvant = analyseBase();
     const P = produits();
+    const annexesAvant = effetsAnnexes(P.map((x) => x[0]));
     ok('Précondition : deux produits connus dont le CIP ne désigne qu\'eux', P.length === 2, JSON.stringify(P));
     const flyway = q("SELECT IFNULL((SELECT CONCAT(success, '') FROM flyway_schema_history WHERE version = '8.9.3' LIMIT 1), 'absente')");
     ok('Migration V8.9.3 appliquée par le WAR (historique Flyway, succès)', flyway === '1', flyway);
@@ -213,7 +236,7 @@ function lireCsv(texte) {
     ok('Ergonomie : chaque motif tient en entier dans la liste de saisie (aucun libellé coupé)', listeSaisie.length > 0 && listeSaisie.every((x) => !x.coupe), JSON.stringify(listeSaisie.filter((x) => x.coupe)));
 
     /* ----- 2. saisie a la chaine des 7 demandes ----- */
-    const ids = {};
+    // ids : declare hors du try (retrait final par identifiant)
     for (const l of LIGNES) {
       const cProd = await champ('Produit demandé');
       if (l.libre) {
@@ -396,8 +419,11 @@ function lireCsv(texte) {
     const exports = async (titre, attendues) => {
       const pdf = await fichier('ventesrateesmanager #btnImprimer', /recherche\/print/);
       delais.push(['PDF du registre' + titre, pdf.delai]);
-      const lp = pdf.chemin ? lignesPdfRegistre(pdfTexte(pdf.chemin)) : null;
-      ok('PDF du registre' + titre + ' : chaque demande une fois, motif et quantité = base, aucune autre ligne', lp && ecarts(lp, attendues).length === 0, JSON.stringify(lp ? ecarts(lp, attendues) : 'pas de PDF'));
+      const tp = pdf.chemin ? pdfTexte(pdf.chemin) : '';
+      const lp = pdf.chemin ? lignesPdfRegistre(tp) : null;
+      /* « aucune autre ligne » : le sous-titre donne le nombre de demandes exportees (VentesRateesRessource.sousTitre) */
+      const nbPdf = (/(\d+) demande\(s\)/.exec(tp) || [])[1];
+      ok('PDF du registre' + titre + ' : chaque demande une fois, motif et quantité = base, aucune autre ligne (' + nbPdf + ' demande(s) annoncées)', lp && ecarts(lp, attendues).length === 0 && Number(nbPdf) === attendues.length, JSON.stringify(lp ? ecarts(lp, attendues) : 'pas de PDF'));
       const xl = await fichier('ventesrateesmanager #btnExcel', /recherche\/excel/);
       delais.push(['Excel du registre' + titre, xl.delai]);
       const lx = xl.chemin ? lignesTableur(xls(xl.chemin)) : null;
@@ -488,8 +514,15 @@ function lireCsv(texte) {
     await connexion(p2, ENV_E2E.LOGIN, 'e2etest');
     await ouvrirMenu(p2, menu.parent.replace(/<[^>]*>/g, '').trim(), menu.entree.replace(/<[^>]*>/g, '').trim());
     await p2.waitForFunction(() => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return m && m.down('#grilleRegistre') && !m.storeRegistre.isLoading(); }, null, { timeout: 60000 });
-    /* la marque du lancement suffit a isoler les demandes du test : pas de dates a saisir sur ce petit ecran */
-    await saisir(p2, 'ventesrateesmanager #filtreClient', RUN + ' L');
+    /* la marque du lancement suffit a isoler les demandes du test : pas de dates a saisir sur ce petit ecran. Le champ
+       produit prend la main a l'ouverture de l'ecran (focus differe) : les filtres sont relus et ressaisis au besoin */
+    await p2.waitForTimeout(1000);
+    for (let essai = 0; essai < 3; essai++) {
+      await saisir(p2, 'ventesrateesmanager #filtreClient', RUN + ' L');
+      const f = await p2.evaluate(() => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return { produit: m.down('#filtreProduit').getValue() || '', client: m.down('#filtreClient').getValue() || '' }; });
+      if (f.client === RUN + ' L' && !f.produit) { break; }
+      if (f.produit) { await cliquer(p2, 'ventesrateesmanager #filtreProduit'); await p2.keyboard.press('Control+A'); await p2.keyboard.press('Delete'); await p2.keyboard.press('Tab'); }
+    }
     for (let essai = 0; essai < 3; essai++) {
       await Promise.all([p2.waitForResponse((r) => /ventes-ratees\/recherche\?/.test(r.url()), { timeout: 30000 }), cliquer(p2, 'ventesrateesmanager #btnRechercher')]);
       const vu = await p2.waitForFunction((n) => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return !m.storeRegistre.isLoading() && m.storeRegistre.getCount() === n; }, ACTIVES.length, { timeout: 10000 }).then(() => true).catch(() => false);
@@ -517,6 +550,8 @@ function lireCsv(texte) {
     ok('Bilan : exactement les 7 lignes du test (6 actives, 1 supprimée), aucune autre ligne du registre touchée (toutes colonnes)',
       fin.length === 7 && fin.filter((x) => x.statut === 'enable').length === 6 && fin.filter((x) => x.statut === 'delete').length === 1 && autresLignes() === autresAvant,
       JSON.stringify({ lignes: fin.length, autresAvant, autresApres: autresLignes() }));
+    const annexesApres = effetsAnnexes(P.map((x) => x[0]));
+    ok('Bilan : aucun effet annexe (commandes, suggestions de réappro et de réserve, mouvements, stock des produits saisis inchangés)', annexesApres === annexesAvant, annexesAvant + ' -> ' + annexesApres);
     ok('Bilan : table des motifs inchangée par le test (aucun motif ajouté, supprimé ni modifié)', tableMotifs() === motifsAvant);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) {
@@ -525,15 +560,17 @@ function lireCsv(texte) {
     /* chaque retrait est tente meme si le precedent echoue */
     const tenter = async (f) => { try { await f(); } catch (e) { console.log('retrait en échec : ' + e.message); } };
     await tenter(async () => { if (b) { await b.close(); } });
-    await tenter(() => exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${RUN} L%';`));
+    /* lignes de ce lancement : par identifiant, et par la marque du lancement (absente de la base au depart) pour une
+       saisie dont la reponse n'aurait pas ete lue */
+    await tenter(() => { const cr = Object.values(ids); exec(`DELETE FROM t_vente_ratee WHERE ${cr.length ? `lg_VENTE_RATEE_ID IN ('${cr.join("','")}') OR ` : ''}str_NOM_CLIENT LIKE '${RUN} L%';`); });
     await tenter(() => { if (privPoses.length) { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${privPoses.join("','")}');`); } });
     await tenter(() => fs.rmSync(TMP, { recursive: true, force: true }));
     let propre = false;
     try {
-      propre = q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${FAMILLE}%'`) === '0' && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%'`) === '0'
+      propre = q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${RUN}%'`) === '0' && (!privPoses.length || q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${privPoses.join("','")}')`) === '0')
         && (motifsAvant === null || tableMotifs() === motifsAvant) && (autresAvant === null || autresLignes() === autresAvant) && (droitsAvant === null || droitsRoles() === droitsAvant);
     } catch (e) { console.log(e.message); }
-    ok('Jeu d\'essai retiré : aucune ligne ZZE2EMR, droits des rôles revenus à l\'identique, motifs et autres lignes intacts', propre);
+    ok('Jeu d\'essai retiré : aucune ligne du lancement, droits des rôles revenus à l\'identique, motifs et autres lignes intacts', propre);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
