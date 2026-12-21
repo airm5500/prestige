@@ -579,6 +579,12 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
        (lignes déjà commandées) : tous refusés, rien d'écrit (statut, mode, commande, suggestion, envoi) */
     const avantDirect = { st: statut('D1'), mode: q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`),
       ordres: q('SELECT COUNT(*) FROM t_order'), sugg: q('SELECT COUNT(*) FROM t_suggestion_order'), lignes: nbLignes('D1') };
+    /* Codex 21/12 (contre-vérification 5, point 21.3) : photo des colonnes métier de D1 et de ses lignes */
+    const photoD1 = () => q(`SELECT CONCAT_WS('|', str_STATUT, IFNULL(str_MODE_COMMANDE, ''), IFNULL(dt_COMMANDEE, ''), IFNULL(dt_CLOTURE, ''), IFNULL(dt_UPDATED, ''),`
+      + ` IFNULL(lg_USER_COMMANDE_ID, ''), IFNULL(lg_ORDER_ID, ''), IFNULL(HEX(str_DEJA_COMMANDEE), ''), lg_GROSSISTE_ID) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`)
+      + ' / ' + q(`SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(':', lg_SUGGESTION_ORDER_DETAILS_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PAF_DETAIL, int_PRICE_DETAIL, IFNULL(dt_UPDATED, ''))`
+      + ` ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID SEPARATOR ';'), '') FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`);
+    const photoAvant = photoD1();
     const sansPharmaMl = q(`SELECT COUNT(*) FROM t_suggestion_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE o.lg_SUGGESTION_ORDER_ID = '${id('D1')}'`
       + " AND IFNULL(g.str_URL_PHARMAML, '') = '' AND IFNULL(g.str_URL_PHARMAML_SECOURS, '') = ''") === '1';
     ok('Garde-fou serveur (précondition) : le grossiste de D1 n\'a aucun lien PharmaML (aucun envoi réel possible)', sansPharmaMl);
@@ -607,7 +613,7 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     ok('Garde-fou serveur : rien d\'écrit (statut, mode, lignes, aucune commande, aucune suggestion créée)', statut('D1') === avantDirect.st
       && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === avantDirect.mode
       && nbLignes('D1') === avantDirect.lignes && q('SELECT COUNT(*) FROM t_order') === avantDirect.ordres && q('SELECT COUNT(*) FROM t_suggestion_order') === avantDirect.sugg
-      && q("SELECT COUNT(*) FROM t_pharmaml_attente") === attenteAvant && q(`SELECT IFNULL(lg_ORDER_ID, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === '',
+      && q("SELECT COUNT(*) FROM t_pharmaml_attente") === attenteAvant && photoD1() === photoAvant && q(`SELECT IFNULL(lg_ORDER_ID, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === '',
       JSON.stringify(avantDirect));
 
     /* icône PharmaML (D1) : garde-fou au premier clic ; sans second clic, l'icône revient et rien n'est envoyé */
