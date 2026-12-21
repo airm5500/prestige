@@ -29,7 +29,12 @@
  *     S1 (avant : ni dans S1, ligne déjà présente, ni ailleurs : produit perdu), sans doublon ni nouvelle suggestion ;
  * 10. S1 ouverte dans la fenêtre, verrou périmé (fenêtre oubliée 25 min) : la vente de P5 l'ajoute à S1 ; « Traiter la
  *     suggestion » depuis la fenêtre restée ouverte est refusé sans aucun mouvement (P5 n'a pas été vu), la liste est
- *     rechargée et montre P5.
+ *     rechargée et montre P5 ;
+ *  Contre-vérification n°2 :
+ *  9 bis. P0 repris par une suggestion de BL (ligne de S1 retirée « Reprise dans la suggestion … du BL ») : une nouvelle
+ *     vente de P0 ne le repropose pas dans S1 (il resterait à déplacer deux fois) ;
+ * 11. P4 retiré automatiquement dans S1, fenêtre ouverte (P4 affiché « retiré »), verrou périmé : la vente de P4 le
+ *     repropose ; « Traiter » depuis la fenêtre est refusé sans mouvement (P4 n'a pas été vu à traiter).
  * Lancement seul : node src/test/e2e/reserve/test-suggestion-auto-systeme-2112.js
  */
 const C = require('../audits/commun');
@@ -276,14 +281,32 @@ function remettre() {
     ok('9. P1 retiré automatiquement dans S1 puis revendu (rayon 5 → 4) : reproposé dans S1 (proposée, quantité > 0), une seule ligne, pas de nouvelle suggestion', l9 === 'PROPOSEE|1|1|-'
       && ligneDe(P[1].id).split(',').length === 1 && suggestions().length === nbAvant9 && C.stock(P[1]) === 4, l9 + ' / ' + ligneDe(P[1].id) + ' / ' + suggestions().length);
 
+    /* ---- 9 bis. contre-vérification n°2 : produit repris par une suggestion de BL ---- */
+    const BL = 'ZZE2E-ASBL-' + String(Date.now()).slice(-6);
+    exec("INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, lg_USER_CREATEUR_ID, dt_CREATED, dt_UPDATED)"
+      + " VALUES ('" + BL + "', 'SR-RAY-ZZBL', 'RAYON', 'AUTOMATIQUE', 'A_TRAITER', 'Entrée en stock du BL ZZE2E', '1', '00', NOW(), NOW());"
+      + " INSERT INTO t_suggestion_reserve_detail (lg_SUGGESTION_RESERVE_DETAIL_ID, lg_SUGGESTION_RESERVE_ID, lg_FAMILLE_ID, int_QTE_PROPOSEE, int_QTE_RETENUE, int_QTE_DEPLACEE, int_STOCK_RAYON, int_STOCK_RESERVE, str_FORMULE, str_ETAT, dt_CREATED)"
+      + " VALUES ('" + BL + "-D0', '" + BL + "', '" + P[0].id + "', 2, 2, 0, 3, 50, 'ZZE2E', 'PROPOSEE', NOW());"
+      + " UPDATE t_suggestion_reserve_detail SET str_ETAT = 'SUPPRIMEE', str_MOTIF_LIGNE = 'Reprise dans la suggestion SR-RAY-ZZBL du BL ZZE2E'"
+      + " WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "'");
+    try {
+      await vente.vendre(P[0], 1);
+      await p.waitForTimeout(4000);
+      const l9b = q("SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "'");
+      const nbP0 = q("SELECT COUNT(*) FROM t_suggestion_reserve_detail WHERE lg_FAMILLE_ID = '" + P[0].id + "' AND str_ETAT IN ('PROPOSEE', 'MODIFIEE', 'ECHEC')");
+      ok('9 bis. P0 repris par la suggestion du BL puis revendu : pas reproposé dans S1 (ligne toujours retirée), une seule ligne à déplacer (celle du BL)', l9b === 'SUPPRIMEE' && nbP0 === '1', l9b + ' / ' + nbP0);
+    } finally {
+      exec("DELETE FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + BL + "'; DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '" + BL + "'");
+    }
+
     /* ---- 10. contre-vérification du 21/12 : produit ajouté pendant qu'une fenêtre oubliée reste ouverte ---- */
     const mvts = () => q("SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (" + P.map((x) => "'" + x.id + "'").join(',') + ") AND dt_CREATED >= '" + DEBUT_S + "'");
     const etatsS1 = () => q("SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', str_ETAT, ':', int_QTE_DEPLACEE) ORDER BY lg_FAMILLE_ID) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
     const f10 = await ouvrirFenetre(S1[1]);
-    const vusAvant = f10.lignes.length;
+    const vusAvant = await p.evaluate((g) => Ext.getCmp(g).getStore().getRange().filter((r) => r.get('str_ETAT') !== 'SUPPRIMEE').length, f10.grille);
     exec("UPDATE t_suggestion_reserve SET dt_VERROU = NOW() - INTERVAL 25 MINUTE WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
     await vendre(P[5]);
-    ok('10. Fenêtre de S1 oubliée (verrou périmé) : la vente de P5 l\'ajoute à S1 ; la fenêtre ouverte ne le montre pas', ligneDe(P[5].id).startsWith(S1[1] + ':') && vusAvant === 3
+    ok('10. Fenêtre de S1 oubliée (verrou périmé) : la vente de P5 l\'ajoute à S1 ; la fenêtre ouverte ne le montre pas (2 lignes à traiter affichées)', ligneDe(P[5].id).startsWith(S1[1] + ':') && vusAvant === 2
       && !f10.lignes.some((x) => x.startsWith(P[5].id + ':')), ligneDe(P[5].id) + ' / ' + JSON.stringify(f10.lignes));
     const mvtsAvant = mvts(), etatsAvant = etatsS1();
     await p.locator('#' + f10.id + ' .x-btn').filter({ visible: true, hasText: /^\s*Traiter la suggestion\s*$/ }).first().click();
@@ -298,6 +321,28 @@ function remettre() {
     const vus10 = await p.evaluate((g) => Ext.getCmp(g).getStore().getRange().map((r) => r.get('lg_FAMILLE_ID')), f10.grille);
     ok('10. La fenêtre a rechargé la liste : P5 y est maintenant visible (4 lignes)', vus10.includes(P[5].id) && vus10.length === 4, JSON.stringify(vus10));
     await fermer(f10);
+
+    /* ---- 11. contre-vérification n°2 : ligne affichée « retirée », reproposée pendant que la fenêtre reste ouverte ---- */
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'SUPPRIMEE', str_MOTIF_LIGNE = 'Retiree automatiquement : le stock demande maintenant le sens inverse'"
+      + " WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[4].id + "'");
+    const f11 = await ouvrirFenetre(S1[1]);
+    const etatP4Vu = await p.evaluate(([g, id]) => { const r = Ext.getCmp(g).getStore().findRecord('lg_FAMILLE_ID', id, 0, false, true, true); return r ? r.get('str_ETAT') : 'absente'; }, [f11.grille, P[4].id]);
+    exec("UPDATE t_suggestion_reserve SET dt_VERROU = NOW() - INTERVAL 25 MINUTE WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "'");
+    await vente.vendre(P[4], 1);
+    for (let k = 0; k < 20 && q("SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[4].id + "'") !== 'PROPOSEE'; k++) { await p.waitForTimeout(500); }
+    ok('11. P4 affiché « retiré » dans la fenêtre ouverte ; verrou périmé, la vente de P4 le repropose dans S1', etatP4Vu === 'SUPPRIMEE'
+      && q("SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[4].id + "'") === 'PROPOSEE', etatP4Vu);
+    const mvts11 = mvts(), etats11 = etatsS1();
+    await p.locator('#' + f11.id + ' .x-btn').filter({ visible: true, hasText: /^\s*Traiter la suggestion\s*$/ }).first().click();
+    const oui11 = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*Oui\s*$/ }).first();
+    await oui11.waitFor({ state: 'visible', timeout: 10000 }).then(() => oui11.click()).catch(() => {});
+    await p.waitForTimeout(4000);
+    const msg11 = await p.evaluate(() => { const m = Ext.ComponentQuery.query('messagebox{isVisible()}')[0]; return m ? m.getEl().dom.innerText.replace(/\s+/g, ' ') : ''; });
+    ok('11. « Traiter » depuis la fenêtre : refusé (« 1 produit a été ajouté »), aucun mouvement, lignes de S1 inchangées', /1 produit a été ajouté/.test(msg11)
+      && mvts() === mvts11 && mvts() === '0' && etatsS1() === etats11, msg11 + ' / ' + mvts11 + ' → ' + mvts() + ' / ' + etats11 + ' → ' + etatsS1());
+    const ok11 = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*OK\s*$/ }).first();
+    if (await ok11.count()) { await ok11.click(); await p.waitForTimeout(1500); }
+    await fermer(f11);
 
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {

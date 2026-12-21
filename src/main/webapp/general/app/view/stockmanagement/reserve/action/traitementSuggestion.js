@@ -531,8 +531,13 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             var vues = [];
             if (!estReprise) {
                 toutAfficher();
+                /* seulement les lignes affichees comme a traiter : une ligne retiree ici puis reproposee par une vente
+                   n'a pas ete vue a traiter (contre-verification n°2) */
                 store.each(function (r) {
-                    vues.push(r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'));
+                    var e = r.get('str_ETAT');
+                    if (e !== 'SUPPRIMEE' && e !== 'TRAITEE' && e !== 'ANNULEE') {
+                        vues.push(r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'));
+                    }
                 });
             }
             Ext.Ajax.request({

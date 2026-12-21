@@ -2838,6 +2838,21 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (famille == null || !Boolean.TRUE.equals(famille.getBoolRESERVE())) {
             return false;
         }
+        // contre-verification n°2 : encore a deplacer ailleurs (suggestion d'un BL comprise, qui a repris la ligne) :
+        // la reproposer ici ferait deux fois le meme deplacement
+        Number ailleurs = (Number) em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_detail x"
+                + " JOIN t_suggestion_reserve y ON y.lg_SUGGESTION_RESERVE_ID = x.lg_SUGGESTION_RESERVE_ID"
+                + " WHERE x.lg_FAMILLE_ID = ?1 AND x.str_ETAT IN (?2, ?3, ?4) AND y.str_CATEGORIE = ?5"
+                + " AND y.str_STATUT IN (?6, ?7) AND y.lg_EMPLACEMENT_ID = ?8").setParameter(1, familleId)
+                .setParameter(2, TSuggestionReserveDetail.ETAT_PROPOSEE)
+                .setParameter(3, TSuggestionReserveDetail.ETAT_MODIFIEE)
+                .setParameter(4, TSuggestionReserveDetail.ETAT_ECHEC).setParameter(5, s.getStrCATEGORIE())
+                .setParameter(6, TSuggestionReserve.STATUT_A_TRAITER)
+                .setParameter(7, TSuggestionReserve.STATUT_EN_COURS)
+                .setParameter(8, s.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getSingleResult();
+        if (ailleurs != null && ailleurs.intValue() > 0) {
+            return false;
+        }
         JSONObject p = reserveService.proposition(user, familleId, s.getStrCATEGORIE());
         int proposition = p == null ? 0 : p.optInt("int_PROPOSITION", 0);
         if (proposition <= 0) {
