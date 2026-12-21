@@ -85,12 +85,12 @@ function remettre() {
     .split(',').filter(Boolean).map((x) => "'" + x + "'").join(',') || "''";
   /* contre-vérification du 21/12 : mouvements et tentatives des seules lignes du test (aucun attendu ; ancien code) */
   const lignesTest = "SELECT d.lg_SUGGESTION_RESERVE_DETAIL_ID FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
-    + " WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ")";
+    + " WHERE (s.dt_CREATED >= '" + DEBUT_S + "' OR d.dt_CREATED >= '" + DEBUT_S + "') AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ")";
   exec("CREATE TEMPORARY TABLE zze2e_as_l AS " + lignesTest + ";"
     + " DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID IN (SELECT lg_MOUVEMENT_ID FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN (SELECT lg_SUGGESTION_RESERVE_DETAIL_ID FROM zze2e_as_l) AND lg_MOUVEMENT_ID IS NOT NULL);"
     + " DELETE FROM t_suggestion_reserve_tentative WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN (SELECT lg_SUGGESTION_RESERVE_DETAIL_ID FROM zze2e_as_l);");
   exec("DELETE d FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
-    + " WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ");"
+    + " WHERE (s.dt_CREATED >= '" + DEBUT_S + "' OR d.dt_CREATED >= '" + DEBUT_S + "') AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ");"
     + " DELETE s FROM t_suggestion_reserve s WHERE s.lg_SUGGESTION_RESERVE_ID IN (" + suggs + ")"
     + " AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_SUGGESTION_RESERVE_ID = s.lg_SUGGESTION_RESERVE_ID);"
     + " DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-AS-%';");
@@ -308,7 +308,8 @@ function remettre() {
     droits.forEach((d) => { try { d.reprendre(); } catch (e) { ok('Droits repris', false, String(e.message).slice(0, 300)); } });
     ok('Nettoyage : suggestions du test et lignes de stock réserve retirées, fiches et suggestions déjà ouvertes remises', q("SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CREATED >= '" + DEBUT_S + "' AND str_ORIGINE = 'AUTOMATIQUE'") === '0'
       && q("SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-AS-%'") === '0' && q("SELECT COUNT(*) FROM t_suggestion_reserve WHERE str_POSTE_VERROU = 'ZZE2E-PARQUEE'") === '0'
-      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('E2E-ACCORD-P_TRAITER_RESERVE', 'E2E-ACCORD-P_SM_RESERVE')") === '0');
+      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('E2E-ACCORD-P_TRAITER_RESERVE', 'E2E-ACCORD-P_SM_RESERVE')") === '0'
+      && (!P.length || q("SELECT COUNT(*) FROM t_suggestion_reserve_detail WHERE dt_CREATED >= '" + DEBUT_S + "' AND lg_FAMILLE_ID IN (" + P.map((x) => "'" + x.id + "'").join(',') + ")") === '0'));
     process.exit(C.bilan() ? 1 : 0);
   }
 })();
