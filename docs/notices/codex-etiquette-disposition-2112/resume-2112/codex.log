@@ -1,0 +1,3234 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a297f7-0254-7c73-b6f7-1be5cf658909
+--------
+user
+Lis D:/projet/p3/prestige/.claude/worktrees/agent-ae2f908ba3f07ceec/docs/notices/codex-etiquette-disposition-2112/resume-2112/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes et les fichiers qu’elles indiquent, puis je donnerai ma réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'D:/projet/p3/prestige/.claude/worktrees/agent-ae2f908ba3f07ceec/docs/notices/codex-etiquette-disposition-2112/resume-2112/CONSIGNES_CODEX.md' -Raw -Encoding UTF8" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 469ms:
+# Contre-v�rification : r�sum� d'Impression Prestige effac� par celui du panier (plaque, 21/12)
+
+Lecture seule : ne modifie aucun fichier, n'�cris dans aucune base, ne lance ni build ni d�ploiement.
+Branche PRES-/etiquette-disposition-2112, commit de la correction : le dernier qui touche
+`src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js` (`git log -1 -p -- <fichier>`).
+
+Constat (domain7, base plaque, prouv� par `src/test/e2e/retours/test-etiquette-disposition-route-2112.js`, contr�le
+� r�sum� du bon affich� (2 �tiquettes) �) : apr�s une entr�e en stock, Impression Prestige s'ouvre sur le bon choisi
+mais affiche � 0 �tiquette �, � G�n�rer le PDF � gris�. R�ponses `impression/resume` re�ues dans l'ordre :
+BL=2, BL=2, PANIER=0. � l'ouverture (`ouvrir`), les `setValue` de `#impCode` et `#impParProduit` d�clenchent
+`resume()` avec la source par d�faut (PANIER) avant `appliquerPreset` ; sur plaque (98 000 lignes t_etiquette) le
+r�sum� du panier r�pond en dernier et remplace celui du bon. M�me d�faut avec l'ancien WAR a6897d742.
+
+Correction : chaque appel de `resume()` re�oit un num�ro ; une r�ponse n'est affich�e que si elle est la plus r�cente
+et si sa source est celle affich�e.
+
+� v�rifier :
+1. La correction couvre-t-elle tous les chemins (ouverture sans pr�r�glage, pr�r�glage PANIER / LIGNE / BL, changement
+   de source, de bon, de code, de � selon le type �, apr�s � G�n�rer le PDF � qui rappelle `resume`) ? Un r�sum�
+   pourrait-il ne plus jamais s'afficher (�cran bloqu� sur l'ancien �tat) ?
+2. Le cas � BL sans bon choisi � (sortie anticip�e) invalide-t-il correctement une r�ponse en cours ?
+3. Autres appels concurrents du m�me �cran (`impression/bons` dans `appliquerPreset` et `majSource`) : m�me d�faut ?
+4. Le test d'�cran prouve-t-il le d�faut (attente de la bonne r�ponse, pas d'un d�lai fixe) ?
+5. Toute r�gression.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec le fichier et la ligne cit�s.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content -LiteralPath 'docs/notices/codex-etiquette-disposition-2112/resume-2112/CONSIGNES_CODEX.md' -Raw -Encoding UTF8; git branch --show-current; git log -1 -p -- src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js; Get-ChildItem -Name 'docs/notices/codex-etiquette-disposition-2112/resume-2112'; Get-ChildItem -Name AGENTS.md -ErrorAction SilentlyContinue" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ exited 1 in 409ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : r�sum� d'Impression Prestige effac� par celui du panier (plaque, 21/12)
+
+Lecture seule : ne modifie aucun fichier, n'�cris dans aucune base, ne lance ni build ni d�ploiement.
+Branche PRES-/etiquette-disposition-2112, commit de la correction : le dernier qui touche
+`src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js` (`git log -1 -p -- <fichier>`).
+
+Constat (domain7, base plaque, prouv� par `src/test/e2e/retours/test-etiquette-disposition-route-2112.js`, contr�le
+� r�sum� du bon affich� (2 �tiquettes) �) : apr�s une entr�e en stock, Impression Prestige s'ouvre sur le bon choisi
+mais affiche � 0 �tiquette �, � G�n�rer le PDF � gris�. R�ponses `impression/resume` re�ues dans l'ordre :
+BL=2, BL=2, PANIER=0. � l'ouverture (`ouvrir`), les `setValue` de `#impCode` et `#impParProduit` d�clenchent
+`resume()` avec la source par d�faut (PANIER) avant `appliquerPreset` ; sur plaque (98 000 lignes t_etiquette) le
+r�sum� du panier r�pond en dernier et remplace celui du bon. M�me d�faut avec l'ancien WAR a6897d742.
+
+Correction : chaque appel de `resume()` re�oit un num�ro ; une r�ponse n'est affich�e que si elle est la plus r�cente
+et si sa source est celle affich�e.
+
+� v�rifier :
+1. La correction couvre-t-elle tous les chemins (ouverture sans pr�r�glage, pr�r�glage PANIER / LIGNE / BL, changement
+   de source, de bon, de code, de � selon le type �, apr�s � G�n�rer le PDF � qui rappelle `resume`) ? Un r�sum�
+   pourrait-il ne plus jamais s'afficher (�cran bloqu� sur l'ancien �tat) ?
+2. Le cas � BL sans bon choisi � (sortie anticip�e) invalide-t-il correctement une r�ponse en cours ?
+3. Autres appels concurrents du m�me �cran (`impression/bons` dans `appliquerPreset` et `majSource`) : m�me d�faut ?
+4. Le test d'�cran prouve-t-il le d�faut (attente de la bonne r�ponse, pas d'un d�lai fixe) ?
+5. Toute r�gression.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec le fichier et la ligne cit�s.
+
+PRES-/etiquette-disposition-2112
+commit 4dc757dd55eb0daaabe51ff566253e7f252bf94d
+Author: Airman <hermannzi@outlook.fr>
+Date:   Mon Dec 21 09:37:44 2026 +0000
+
+    Etiquettes : Impression Prestige n affiche que le resume le plus recent de la source choisie (plaque : le resume du panier effacait celui du bon apres une entree en stock)
+
+diff --git a/src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js b/src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js
+index cfa84a5a7..831ab6153 100644
+--- a/src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js
++++ b/src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js
+@@ -205,6 +205,8 @@ Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+             return;
+         }
+         var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
++        /* un resume demande avant celui-ci ne doit plus s'afficher (voir plus bas) */
++        var numero = me.numeroResume = (me.numeroResume || 0) + 1;
+         if (me.source() === 'BL' && !id) {
+             me.etat = {total: 0, parType: {}, produits: 0};
+             me.majApercu();
+@@ -212,8 +214,13 @@ Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+         }
+         var demande = {source: me.source(), id: id || '', parProduit: me.down('#impParProduit').getValue(),
+             code: me.down('#impCode').getValue().impcode || 'CODE128'};
++        /*
++         * plan du 20/12 (plaque) : a l'ouverture apres une entree en stock, les reglages declenchent un resume du panier
++         * avant que le bon soit choisi ; sur une grosse base il repondait en dernier et effacait celui du bon
++         * (« 0 etiquette », « Generer le PDF » grise). Seul le resume le plus recent, pour la source affichee, compte.
++         */
+         me.ecran.appel('impression/resume', demande, function (o) {
+-            if (me.isDestroyed) {
++            if (me.isDestroyed || numero !== me.numeroResume || demande.source !== me.source()) {
+                 return;
+             }
+             /* source du resume : un resume plus ancien ne doit pas passer pour celui de la source affichee */
+codex.log
+CONSIGNES_CODEX.md
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js' | ForEach-Object { "'$n++; if ($n -ge 1 -and $n -le 99999) { '"'{0,4} {1}' -f "'$n, $_ } }' in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 472ms:
+   1 /* global Ext */
+   2 /*
+   3  * Etiquettage Pro, onglet � Impression Prestige � (retours du 11/10) : apercu avant impression des etiquettes de
+   4  * Prestige (panier de l'etiquetage massif, bon de livraison), comme l'etape 4 de l'assistant. Les reglages de Prestige
+   5  * (parametres KEY_ETIQUETTE_*) s'affichent et se reglent a l'ecran ; la planche se voit (cases deja utilisees,
+   6  * etiquettes a imprimer, clic sur une case = position de depart) ; le resume donne le nombre d'etiquettes par type
+   7  * (� selon le type de chaque produit � ou le code force). Page de test et PDF par le moteur de Prestige (/Etiquete),
+   8  * avec les reglages de l'ecran. � Enregistrer comme r�glages par d�faut � : administrateur seulement. Aucune fenetre.
+   9  */
+  10 Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+  11     extend: 'Ext.form.Panel',
+  12     xtype: 'etqimpression',
+  13     border: false,
+  14     autoScroll: true,
+  15     bodyPadding: 12,
+  16     layout: {type: 'hbox', align: 'stretchmax'},
+  17 
+  18     COULEURS: {CODE128: '#7d8b99', DATAMATRIX: '#0b5e78', QR: '#3f7d3a', DATAMATRIX_PLUS: '#8a4b9a', QR_PLUS: '#b26a00'},
+  19     LIBELLES: {CODE128: 'Code-barres', DATAMATRIX: 'DataMatrix', QR: 'QR code', DATAMATRIX_PLUS: 'DataMatrix+', QR_PLUS: 'QR+'},
+  20 
+  21     initComponent: function () {
+  22         var me = this, ecran = me.ecran;
+  23         me.bonsStore = Ext.create('Ext.data.Store', {fields: ['id', 'ref', 'date', 'grossiste', {name: 'etiquettes', type: 'int'},
+  24                 {name: 'libelle', convert: function (v, r) {
+  25                         return r.get('ref') + ' - ' + r.get('date') + ' - ' + r.get('grossiste') + ' (' + r.get('etiquettes') + ' �tiq.)';
+  26                     }}], proxy: {type: 'memory'}});
+  27         var reglages = ecran.REGLAGES.map(function (r) {
+  28             return {xtype: 'numberfield', itemId: 'imp' + r[0], name: r[0], fieldLabel: r[1], minValue: r[2], maxValue: r[3],
+  29                 decimalPrecision: r[4], allowDecimals: r[4] > 0, decimalSeparator: ',', labelWidth: 160, width: 260,
+  30                 listeners: {change: function () {
+  31                         me.majApercu();
+  32                     }}};
+  33         });
+  34         me.items = [
+  35             {xtype: 'container', width: 470, layout: 'anchor', defaults: {anchor: '100%', labelWidth: 150}, items: [
+  36                     {xtype: 'radiogroup', itemId: 'impSource', fieldLabel: '�tiquettes � imprimer', columns: 1, items: [
+  37                             {boxLabel: 'Panier de l\'�tiquetage massif (gestion des �tiquettes)', name: 'source', inputValue: 'PANIER', checked: true},
+  38                             {boxLabel: 'Bon de livraison (quantit�s re�ues)', name: 'source', inputValue: 'BL'},
+  39                             {boxLabel: 'Ligne d\'�tiquette choisie (gestion des �tiquettes)', name: 'source', inputValue: 'LIGNE', itemId: 'impSourceLigne', hidden: true}
+  40                         ], listeners: {change: function () {
+  41                                 me.majSource();
+  42                             }}},
+  43                     {xtype: 'combobox', itemId: 'impBon', fieldLabel: 'Bon de livraison', store: me.bonsStore, valueField: 'id', displayField: 'libelle',
+  44                         queryMode: 'local', hidden: true, editable: true, anyMatch: true, forceSelection: true, emptyText: 'R�f�rence du bon.',
+  45                         listeners: {select: function () {
+  46                                 me.resume();
+  47                             }}},
+  48                     {xtype: 'checkbox', itemId: 'impParProduit', fieldLabel: 'Type de code', boxLabel: 'Selon le type d\'�tiquette de chaque produit',
+  49                         checked: true, listeners: {change: function () {
+  50                                 me.resume();
+  51                             }}},
+  52                     {xtype: 'radiogroup', itemId: 'impCode', fieldLabel: 'Sinon (produits sans type)', columns: 1, items: [
+  53                             {boxLabel: 'Code-barres standard (CIP)', name: 'impcode', inputValue: 'CODE128'},
+  54                             {boxLabel: 'DataMatrix (GS1)', name: 'impcode', inputValue: 'DATAMATRIX'},
+  55                             {boxLabel: 'QR code (GS1)', name: 'impcode', inputValue: 'QR'}
+  56                         ], listeners: {change: function () {
+  57                                 me.resume();
+  58                             }}},
+  59                     {xtype: 'combobox', itemId: 'impModele', fieldLabel: 'Planche', store: ecran.modelesStore, valueField: 'id', displayField: 'libelle',
+  60                         queryMode: 'local', editable: false, listeners: {change: function () {
+  61                                 me.majFormat();
+  62                             }}},
+  63                     {xtype: 'numberfield', itemId: 'impPosition', fieldLabel: 'Commencer � la position', minValue: 1, value: 1, allowDecimals: false,
+  64                         listeners: {change: function () {
+  65                                 me.majApercu();
+  66                             }}},
+  67                     {xtype: 'displayfield', itemId: 'impOfficine', fieldLabel: 'Nom de la pharmacie'},
+  68                     {xtype: 'textfield', itemId: 'impDate', fieldLabel: 'Date d\'�dition', maxLength: 20, emptyText: 'vide : pas de date imprim�e'},
+  69                     {xtype: 'component', itemId: 'impResume', margin: '10 0', html: ''},
+  70                     {xtype: 'container', layout: 'hbox', items: [
+  71                             {xtype: 'button', text: 'Page de test', itemId: 'impTest', margin: '0 10 0 0', handler: function () {
+  72                                     me.imprimer(true);
+  73                                 }},
+  74                             {xtype: 'button', text: 'G�n�rer le PDF', itemId: 'impPdf', cls: 'btn-primary', scale: 'medium', handler: function () {
+  75                                     me.imprimer(false);
+  76                                 }}
+  77                         ]},
+  78                     {xtype: 'button', text: 'Enregistrer comme r�glages par d�faut', itemId: 'impEnregistrer', margin: '12 0 0 0',
+  79                         tooltip: 'Les r�glages de cet �cran deviennent ceux de toutes les impressions d\'�tiquettes de Prestige', handler: function () {
+  80                             me.enregistrer();
+  81                         }}
+  82                 ]},
+  83             {xtype: 'fieldset', itemId: 'impReglages', title: 'Format de la planche et calage', margin: '0 0 0 20', width: 300, items: reglages},
+  84             {xtype: 'panel', itemId: 'impPlanche', title: 'Aper�u de la planche (cliquez une case pour commencer l�)', margin: '0 0 0 20', flex: 1,
+  85                 minWidth: 260, bodyPadding: 10, html: ''}
+  86         ];
+  87         me.callParent(arguments);
+  88     },
+  89 
+  90     /**
+  91      * Appelee par l'ecran a l'ouverture de l'onglet : reglages de Prestige. {@code preset} (retours du 11/10) : impression
+  92      * demandee depuis un ancien bouton (panier, ligne, bon de livraison) - source, bon ou ligne, position, code et planche
+  93      * deja choisis. Voir Passerelle.
+  94      */
+  95     ouvrir: function (preset) {
+  96         var me = this;
+  97         me.preset = preset || null;
+  98         me.imprime = false;
+  99         me.ligneId = preset && preset.source === 'LIGNE' ? preset.id : null;
+ 100         me.down('#impSourceLigne').setVisible(!!me.ligneId);
+ 101         if (!me.ligneId && me.source() === 'LIGNE') {
+ 102             me.down('#impSource').setValue({source: 'PANIER'});
+ 103         }
+ 104         if (!preset) {
+ 105             me.down('#impPosition').setValue(1);
+ 106         }
+ 107         me.ecran.appel('impression/reglages', null, function (o) {
+ 108             me.cfg = o;
+ 109             me.down('#impCode').setValue({impcode: o.code});
+ 110             me.down('#impParProduit').setValue(o.parProduit);
+ 111             me.down('#impModele').setValue(o.modele);
+ 112             me.down('#impOfficine').setValue(Ext.String.htmlEncode(o.officine));
+ 113             if (!me.down('#impDate').getValue()) {
+ 114                 me.down('#impDate').setValue(o.date);
+ 115             }
+ 116             Ext.Object.each(o.reglages, function (k, v) {
+ 117                 var f = me.down('#imp' + k);
+ 118                 if (f) {
+ 119                     f.setValue(v === '' ? null : Number(String(v).replace(',', '.')));
+ 120                 }
+ 121             });
+ 122             me.down('#impEnregistrer').setVisible(o.peutEnregistrer);
+ 123             if (me.preset) {
+ 124                 me.appliquerPreset(me.preset);
+ 125                 return;
+ 126             }
+ 127             me.majFormat();
+ 128             me.majSource();
+ 129         });
+ 130     },
+ 131 
+ 132     /** Choix faits sur l'ancien ecran, repris tels quels dans l'apercu. */
+ 133     appliquerPreset: function (p) {
+ 134         var me = this, src = me.down('#impSource');
+ 135         if (p.code) {
+ 136             me.down('#impCode').setValue({impcode: p.code});
+ 137         }
+ 138         if (p.modele && me.ecran.modelesStore.findExact('id', p.modele) >= 0) {
+ 139             me.down('#impModele').setValue(p.modele);
+ 140         }
+ 141         if (p.position) {
+ 142             me.down('#impPosition').setValue(Number(p.position) || 1);
+ 143         }
+ 144         src.suspendEvents();
+ 145         src.setValue({source: p.source});
+ 146         src.resumeEvents();
+ 147         me.majFormat();
+ 148         if (p.source === 'BL') {
+ 149             me.down('#impBon').show();
+ 150             me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+ 151                 if (me.isDestroyed) {
+ 152                     return;
+ 153                 }
+ 154                 me.bonsStore.loadData(o.bons);
+ 155                 me.down('#impBon').setValue(p.id);
+ 156                 me.resume();
+ 157             });
+ 158             return;
+ 159         }
+ 160         me.down('#impBon').hide();
+ 161         me.resume();
+ 162     },
+ 163 
+ 164     source: function () {
+ 165         return this.down('#impSource').getValue().source || 'PANIER';
+ 166     },
+ 167 
+ 168     majSource: function () {
+ 169         var me = this, bl = me.source() === 'BL';
+ 170         me.down('#impBon').setVisible(bl);
+ 171         if (bl && !me.bonsStore.getCount()) {
+ 172             me.ecran.appel('impression/bons', null, function (o) {
+ 173                 me.bonsStore.loadData(o.bons);
+ 174             });
+ 175         }
+ 176         me.resume();
+ 177     },
+ 178 
+ 179     majFormat: function () {
+ 180         var me = this, libre = me.down('#impModele').getValue() === 'PERSONNALISE';
+ 181         Ext.each(me.ecran.DIMENSIONS, function (k) {
+ 182             me.down('#imp' + k).setDisabled(!libre);
+ 183         });
+ 184         me.majApercu();
+ 185     },
+ 186 
+ 187     /** Geometrie de la planche affichee : modele de Prestige, ou format libre de l'ecran. */
+ 188     geometrie: function () {
+ 189         var me = this, m = me.down('#impModele').getValue(), v = function (k, d) {
+ 190             var x = me.down('#imp' + k).getValue();
+ 191             return x === null || x === undefined || x === '' ? d : Number(x);
+ 192         };
+ 193         if (m === 'PERSONNALISE') {
+ 194             return {col: Math.max(1, v('KEY_ETIQUETTE_NB_COLONNES', 5)), lig: Math.max(1, v('KEY_ETIQUETTE_NB_LIGNES', 13)),
+ 195                 l: v('KEY_ETIQUETTE_LARGEUR_MM', 38), h: v('KEY_ETIQUETTE_HAUTEUR_MM', 21.2)};
+ 196         }
+ 197         return m === 'CARRE_38_1X21_2' ? {col: 5, lig: 13, l: 38.1, h: 21.2} : m === 'ARRONDI_38X21' ? {col: 5, lig: 13, l: 38, h: 21}
+ 198                 : {col: 5, lig: 13, l: 38, h: 21.2};
+ 199     },
+ 200 
+ 201     resume: function () {
+ 202         var me = this;
+ 203         /* appel differe (apres une impression) alors que l'ecran a ete quitte */
+ 204         if (me.isDestroyed || !me.cfg) {
+ 205             return;
+ 206         }
+ 207         var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
+ 208         /* un resume demande avant celui-ci ne doit plus s'afficher (voir plus bas) */
+ 209         var numero = me.numeroResume = (me.numeroResume || 0) + 1;
+ 210         if (me.source() === 'BL' && !id) {
+ 211             me.etat = {total: 0, parType: {}, produits: 0};
+ 212             me.majApercu();
+ 213             return;
+ 214         }
+ 215         var demande = {source: me.source(), id: id || '', parProduit: me.down('#impParProduit').getValue(),
+ 216             code: me.down('#impCode').getValue().impcode || 'CODE128'};
+ 217         /*
+ 218          * plan du 20/12 (plaque) : a l'ouverture apres une entree en stock, les reglages declenchent un resume du panier
+ 219          * avant que le bon soit choisi ; sur une grosse base il repondait en dernier et effacait celui du bon
+ 220          * (� 0 etiquette �, � Generer le PDF � grise). Seul le resume le plus recent, pour la source affichee, compte.
+ 221          */
+ 222         me.ecran.appel('impression/resume', demande, function (o) {
+ 223             if (me.isDestroyed || numero !== me.numeroResume || demande.source !== me.source()) {
+ 224                 return;
+ 225             }
+ 226             /* source du resume : un resume plus ancien ne doit pas passer pour celui de la source affichee */
+ 227             o.pourSource = demande.source;
+ 228             o.pourId = demande.id;
+ 229             me.etat = o;
+ 230             me.majApercu();
+ 231         });
+ 232     },
+ 233 
+ 234     /** Planche dessinee a l'echelle : cases deja utilisees en gris, etiquettes a imprimer en couleur par type. */
+ 235     majApercu: function () {
+ 236         var me = this, p = me.down('#impPlanche');
+ 237         if (!p || !p.body || !me.etat) {
+ 238             return;
+ 239         }
+ 240         var g = me.geometrie(), parPage = g.col * g.lig, pos = Math.min(Math.max(me.down('#impPosition').getValue() || 1, 1), parPage);
+ 241         me.down('#impPosition').setMaxValue(parPage);
+ 242         var types = [], total = me.etat.total || 0;
+ 243         Ext.Object.each(me.etat.parType || {}, function (t, n) {
+ 244             for (var i = 0; i < n && types.length < parPage - pos + 1; i++) {
+ 245                 types.push(t);
+ 246             }
+ 247         });
+ 248         var largeur = Math.min(360, p.body.getWidth() - 20 || 320), k = largeur / (g.col * g.l), html = '<div class="etqp-planche" style="display:grid;'
+ 249                 + 'grid-template-columns:repeat(' + g.col + ',' + (g.l * k) + 'px);gap:2px;background:#e9edf1;padding:6px;width:max-content">';
+ 250         for (var i = 1; i <= parPage; i++) {
+ 251             var t = i >= pos ? types[i - pos] : null, fond = i < pos ? '#c9d1d9' : t ? me.COULEURS[t] || '#7d8b99' : '#fff';
+ 252             html += '<div class="etqp-case" data-position="' + i + '" title="Position ' + i + (t ? ' - ' + (me.LIBELLES[t] || t) : '') + '" style="height:'
+ 253                     + Math.max(8, g.h * k) + 'px;background:' + fond + ';border:1px solid #b8c1cb;cursor:pointer;font-size:9px;color:#fff;'
+ 254                     + (i === pos ? 'outline:3px solid #0b5e78;outline-offset:-3px;font-size:12px;color:' + (t ? '#fff' : '#0b5e78') + ';' : '')
+ 255                     + 'display:flex;align-items:center;justify-content:center">' + (i === pos ? '?' : '') + '</div>';
+ 256         }
+ 257         html += '</div>';
+ 258         var legende = Ext.Object.getKeys(me.etat.parType || {}).map(function (t) {
+ 259             return '<span style="display:inline-block;margin-right:10px"><span style="display:inline-block;width:10px;height:10px;background:'
+ 260                     + (me.COULEURS[t] || '#7d8b99') + ';margin-right:4px"></span>' + (me.LIBELLES[t] || t) + ' : <b>' + me.etat.parType[t] + '</b></span>';
+ 261         }).join('');
+ 262         p.update('<div style="margin-bottom:6px;font-size:12px">' + (legende || '<i>Aucune �tiquette</i>') + '</div>' + html
+ 263                 + '<div style="font-size:12px;color:#5b6b7b;margin-top:6px">Gris : cases d�j� utilis�es ; ? : premi�re �tiquette. Premi�re planche montr�e.</div>');
+ 264         Ext.each(p.body.dom.querySelectorAll('.etqp-case'), function (c) {
+ 265             c.addEventListener('click', function () {
+ 266                 me.down('#impPosition').setValue(Number(c.getAttribute('data-position')));
+ 267             });
+ 268         });
+ 269         var pages = total ? Math.ceil((total + pos - 1) / parPage) : 0;
+ 270         me.down('#impResume').update('<div class="etqp-resume"><b>' + total + '</b> �tiquette(s) pour <b>' + (me.etat.produits || 0) + '</b> produit(s), '
+ 271                 + parPage + ' par planche : <b>' + pages + '</b> planche(s).'
+ 272                 + '<br><span class="etqp-depart">D�part : position <b>' + pos + '</b> (ligne ' + Math.ceil(pos / g.col) + ', colonne ' + ((pos - 1) % g.col + 1) + ')</span>'
+ 273                 + (total === 0 && me.imprime ? '<br><span style="color:#17795f">? Planche g�n�r�e : le panier est sold�, il n'y a plus rien � imprimer.</span>' : total === 0
+ 274                 ? '<br><span style="color:#b42318">Aucune �tiquette � imprimer' + (me.source() === 'BL' && !me.down('#impBon').getValue() ? ' : choisissez un bon.' : '.') + '</span>'
+ 275                 : '') + '</div>');
+ 276         /* retour du 15/11 : apres l'impression du panier, le bouton dit pourquoi il est grise */
+ 277         me.down('#impPdf').setText(total === 0 && me.imprime ? '? Planche g�n�r�e' : 'G�n�rer le PDF');
+ 278         me.down('#impPdf').setDisabled(total === 0);
+ 279     },
+ 280 
+ 281     /** Parametres envoyes au moteur de Prestige (reglages de l'ecran prioritaires sur la configuration). */
+ 282     parametres: function (test) {
+ 283         var me = this, q = {modele_ETIQUETTE: me.down('#impModele').getValue(), code: me.down('#impCode').getValue().impcode || 'CODE128',
+ 284             parProduit: me.down('#impParProduit').getValue() ? '1' : '0', date: me.down('#impDate').getValue() || ''};
+ 285         Ext.each(me.ecran.REGLAGES, function (r) {
+ 286             var f = me.down('#imp' + r[0]);
+ 287             if (!f.isDisabled() && f.getValue() !== null && f.getValue() !== '') {
+ 288                 q[r[0]] = String(f.getValue());
+ 289             }
+ 290         });
+ 291         var pos = me.down('#impPosition').getValue() || 1;
+ 292         if (test) {
+ 293             q.test = '1';
+ 294         } else if (me.source() === 'BL') {
+ 295             q.lg_BON_LIVRAISON_ID = me.down('#impBon').getValue();
+ 296             q.int_NUMBER = pos;
+ 297         } else if (me.source() === 'LIGNE') {
+ 298             q.lg_ETIQUETTE_ID = me.ligneId;
+ 299             q.begin = pos;
+ 300         } else {
+ 301             q.etiquettes = 'EN_PREPARATION';
+ 302             q.int_NUMBER = pos;
+ 303         }
+ 304         return q;
+ 305     },
+ 306 
+ 307     imprimer: function (test) {
+ 308         var me = this, ecran = me.ecran;
+ 309         window.open('../Etiquete?' + Ext.Object.toQueryString(me.parametres(test)));
+ 310         /* retour du 15/11 : ouvert depuis une autre page, l'impression y ramene */
+ 311         var retour = !test && ecran.aUnePageDOrigine();
+ 312         ecran.message(test ? 'Page de test envoy�e : imprimez-la � 100 % et superposez-la sur une planche.'
+ 313                 : 'Planche envoy�e (' + ((me.etat && me.etat.total) || 0) + ' �tiquette(s)).' + (me.source() === 'PANIER' ? ' Le panier est sold�.' : '')
+ 314                 + (retour ? ' Retour � la page pr�c�dente.' : ''));
+ 315         if (retour) {
+ 316             me.down('#impPdf').disable();
+ 317             Ext.defer(function () {
+ 318                 if (!ecran.isDestroyed) {
+ 319                     ecran.revenir();
+ 320                 }
+ 321             }, 1500);
+ 322             return;
+ 323         }
+ 324         if (!test) {
+ 325             me.imprime = true;
+ 326         }
+ 327         if (!test && me.source() === 'PANIER') {
+ 328             Ext.defer(function () {
+ 329                 me.resume();
+ 330             }, 1500);
+ 331         }
+ 332     },
+ 333 
+ 334     enregistrer: function () {
+ 335         var me = this, reglages = {};
+ 336         Ext.each(me.ecran.REGLAGES, function (r) {
+ 337             var f = me.down('#imp' + r[0]);
+ 338             reglages[r[0]] = f.getValue() === null || f.getValue() === undefined ? '' : String(f.getValue());
+ 339         });
+ 340         me.ecran.appel('impression/reglages/enregistrer', {code: me.down('#impCode').getValue().impcode || 'CODE128',
+ 341             parProduit: me.down('#impParProduit').getValue(), modele: me.down('#impModele').getValue(), reglages: reglages}, function (o) {
+ 342             me.ecran.message(o.msg);
+ 343         });
+ 344     }
+ 345 });
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/test/e2e/retours/test-etiquette-disposition-route-2112.js' | ForEach-Object { "'$n++; if ($n -ge 1 -and $n -le 99999) { '"'{0,4} {1}' -f "'$n, $_ } }; Get-ChildItem -Name src/main/webapp/general/app/view/stockmanagement/etiquetagepro; rg -n '"'etqimpression|ImpressionPrestige|appel: function|\\.ouvrir\\(' src/main/webapp/general/app/view/stockmanagement/etiquetagepro" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 461ms:
+   1 /* ETIQUETTE PERSONNALISEE A L'IMPRESSION APRES UNE ENTREE EN STOCK (plan du 20/12, point 5). Par l'ecran, admin.
+   2  * Defaut : � si a la fin d'une entree en stock je personnalise mon etiquette (je retire le grossiste) et que j'imprime,
+   3  * il garde le grossiste �. La disposition du code-barres (Etiquettage Pro > Personnalisation) etait ignoree par /Etiquete.
+   4  * Deroule :
+   5  *  A. sans disposition du code-barres 38 x 21,2 : vraie entree d'un BL d'essai (ZZE2E), � imprimer les etiquettes � Oui,
+   6  *     Impression Prestige, � Generer le PDF � : dessin d'origine (grossiste - date), texte et positions identiques a la
+   7  *     reference relevee sur l'ancien code (EDR_REF : fichier ecrit au 1er passage, compare ensuite) ;
+   8  *  B. Personnalisation : type Code-barres, planche 38 x 21,2, Grossiste decoche, Valider (enregistre en base) ;
+   9  *  C. 2e vraie entree de BL, � Generer le PDF � : le grossiste n'y est plus ; pharmacie, designation, CIP, prix, date y
+  10  *     sont ; le code-barres se lit (decodeur independant) et donne le CIP ; delai d'affichage plafonne ;
+  11  *  D. panier (Impression Prestige, source panier) et ligne de la gestion des etiquettes : meme contenu ;
+  12  *  E. impression interne d'Etiquettage Pro (assistant) pour le meme produit : meme contenu ;
+  13  *  F. bilan : la ligne t_etiquette_disposition remise exactement, BL, commandes, lots, mouvements, etiquettes retires,
+  14  *     produit et stock remis.
+  15  */
+  16 const { chromium } = require('playwright-core');
+  17 const ENV_E2E = require('../outils/poste');
+  18 const { execFileSync } = require('child_process');
+  19 const { ouvrirMenu } = require('../outils/vues');
+  20 const fs = require('fs');
+  21 const os = require('os');
+  22 const path = require('path');
+  23 const res = [];
+  24 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+  25 const BASE = ENV_E2E.BASE;
+  26 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+  27 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'edr-'));
+  28 const PLAFOND_MS = 6000;
+  29 const CLE = 'CODE128|38.0x21.2';
+  30 const ID = 'ZZE2E-EDR';
+  31 const ETQ = ID + '-ETQ';
+  32 const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
+  33 const STAMP = String(Date.now()).slice(-6);
+  34 const BLS = [1, 2].map((n) => ({ BL: `${ID}-BL${n}`, DET: `${ID}-BLD${n}`, ORD: `${ID}-ORD${n}`, REF: `ZZE2E${n}${STAMP}` }));
+  35 const [P, G, STOCK, CIP, GNOM, PNOM, PPRIX] = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.lg_GROSSISTE_ID, s.int_NUMBER_AVAILABLE, f.int_CIP, g.str_LIBELLE, f.str_DESCRIPTION, f.int_PRICE) FROM t_famille f"
+  36   + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
+  37   + " JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_LIBELLE REGEXP '^[A-Z][A-Z]{3,9}$'"
+  38   + " LEFT JOIN t_typeetiquette t ON t.lg_TYPEETIQUETTE_ID = f.lg_TYPEETIQUETTE_ID"
+  39   + " WHERE f.str_STATUT = 'enable' AND f.bool_RESERVE = 0 AND f.int_PRICE > 0 AND f.int_PAF > 0 AND s.int_NUMBER_AVAILABLE BETWEEN 3 AND 50"
+  40   + " AND (t.str_CODE IS NULL OR t.str_CODE = 'CODE128') AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.str_DESCRIPTION REGEXP '^[A-Z]{4}'"
+  41   + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
+  42   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1"
+  43   + " ORDER BY f.lg_FAMILLE_ID LIMIT 1").split('|');
+  44 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
+  45 const DISPOS_AVANT = q('SELECT IFNULL(GROUP_CONCAT(CONCAT(cle, MD5(contenu), IFNULL(modifie_par, \'\'), dt_UPDATED) ORDER BY cle), \'\') FROM t_etiquette_disposition');
+  46 
+  47 function sauver() {
+  48   q('DROP TABLE IF EXISTS e2e_edr_disposition; CREATE TABLE e2e_edr_disposition AS SELECT * FROM t_etiquette_disposition;');
+  49   /* panier d'un autre (s'il y en a) : statut et date remis exactement, l'impression du panier les solde */
+  50   q("DROP TABLE IF EXISTS e2e_edr_panier; CREATE TABLE e2e_edr_panier AS SELECT lg_ETIQUETTE_ID, str_STATUT, dt_UPDATED FROM t_etiquette WHERE str_STATUT = 'is_Process';");
+  51   SAUVE.forEach((t) => q(`DROP TABLE IF EXISTS e2e_edr_${t}; CREATE TABLE e2e_edr_${t} AS SELECT * FROM ${t} WHERE lg_FAMILLE_ID = '${P}';`));
+  52 }
+  53 function remettre() {
+  54   BLS.forEach(({ BL, DET, ORD, REF }) => {
+  55     q(`DELETE FROM HMvtProduit WHERE pkey = '${DET}'; DELETE FROM MvtTransaction WHERE pkey = '${BL}';`
+  56       + `DELETE FROM t_lot WHERE str_REF_LIVRAISON = '${REF}'; DELETE FROM notification WHERE entity_ref = '${BL}';`
+  57       + `DELETE FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${REF}%';`
+  58       + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID = '${BL}'; DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BL}';`
+  59       + `DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${ORD}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${ORD}';`);
+  60   });
+  61   if (P) {
+  62     const susp = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", s.lg_SUGGESTION_RESERVE_ID, "'")), "''") FROM t_suggestion_reserve s WHERE s.dt_CREATED >= '${debut}' AND s.str_ORIGINE = 'AUTOMATIQUE'`
+  63       + ` AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_SUGGESTION_RESERVE_ID = s.lg_SUGGESTION_RESERVE_ID AND d.lg_FAMILLE_ID <> '${P}')`);
+  64     q(`DELETE FROM t_suggestion_reserve_detail WHERE lg_FAMILLE_ID = '${P}' AND dt_CREATED >= '${debut}'; DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID IN (${susp});`);
+  65   }
+  66   q(`DELETE FROM t_etiquette WHERE lg_ETIQUETTE_ID LIKE '${ID}%';`);
+  67   if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'e2e_edr_panier'") === '1') {
+  68     q('UPDATE t_etiquette t JOIN e2e_edr_panier s ON s.lg_ETIQUETTE_ID = t.lg_ETIQUETTE_ID SET t.str_STATUT = s.str_STATUT, t.dt_UPDATED = s.dt_UPDATED; DROP TABLE e2e_edr_panier;');
+  69   }
+  70   if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'e2e_edr_disposition'") === '1') {
+  71     /* table globale : remise exacte de toutes ses lignes */
+  72     q('DELETE FROM t_etiquette_disposition; INSERT INTO t_etiquette_disposition SELECT * FROM e2e_edr_disposition; DROP TABLE e2e_edr_disposition;');
+  73   }
+  74   if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'e2e_edr_t_famille'") === '1') {
+  75     SAUVE.forEach((t) => {
+  76       const cols = q(`SELECT GROUP_CONCAT(CONCAT('\`', COLUMN_NAME, '\` = VALUES(\`', COLUMN_NAME, '\`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}'`);
+  77       q(`INSERT INTO ${t} SELECT * FROM e2e_edr_${t} ON DUPLICATE KEY UPDATE ${cols}; DROP TABLE e2e_edr_${t};`);
+  78     });
+  79   }
+  80 }
+  81 function creerBL({ BL, DET, ORD, REF }) {
+  82   q(`INSERT INTO t_order (lg_ORDER_ID, str_REF_ORDER, int_LINE, lg_GROSSISTE_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu, direct_import)`
+  83     + ` SELECT '${ORD}', '${REF}', 1, '${G}', u.lg_USER_ID, 'is_Process', NOW(), NOW(), 0, 0, 0 FROM t_user u WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}';`
+  84     + `INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)`
+  85     + ` SELECT '${BL}', '${REF}', NOW(), 2 * f.int_PAF, 0, 2 * f.int_PAF, '${ORD}', 'enable', NOW(), NOW(), u.lg_USER_ID FROM t_famille f, t_user u WHERE f.lg_FAMILLE_ID = '${P}' AND u.str_LOGIN = '${ENV_E2E.LOGIN}';`
+  86     + `INSERT INTO t_bon_livraison_detail (lg_BON_LIVRAISON_DETAIL, lg_GROSSISTE_ID, lg_FAMILLE_ID, lg_BON_LIVRAISON_ID, int_QTE_CMDE, int_QTE_UG, int_QTE_RECUE, int_PRIX_REFERENCE, int_PRIX_VENTE, int_PAF, int_PA_REEL, lg_ZONE_GEO_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_QTE_MANQUANT, int_QTE_RETURN, int_INITSTOCK)`
+  87     + ` SELECT '${DET}', '${G}', f.lg_FAMILLE_ID, '${BL}', 2, 0, 0, f.int_PRICE, f.int_PRICE, f.int_PAF, f.int_PAF, f.lg_ZONE_GEO_ID, 'enable', NOW(), NOW(), 0, 0, (SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = f.lg_FAMILLE_ID AND lg_EMPLACEMENT_ID = '1') FROM t_famille f WHERE f.lg_FAMILLE_ID = '${P}';`);
+  88 }
+  89 function ecrirePdf(binaire, nom) {
+  90   const f = path.join(DOSSIER, nom + '-' + Date.now() + '.pdf');
+  91   fs.writeFileSync(f, Buffer.from(binaire, 'latin1'));
+  92   return f;
+  93 }
+  94 const texteDuPdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', '-f', '1', '-l', '1', f, '-'], { encoding: 'utf8' });
+  95 /* mots de la 1re page avec leur position (pdftotext -bbox), pour comparer au dessin d'origine */
+  96 function motsPositions(f) {
+  97   const h = execFileSync('pdftotext', ['-enc', 'UTF-8', '-bbox', '-f', '1', '-l', '1', f, '-'], { encoding: 'utf8' });
+  98   return [...h.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => [m[5], m[1], m[2], m[3], m[4]].join(' '));
+  99 }
+ 100 function decoder(f) {
+ 101   execFileSync('pdftoppm', ['-r', '600', '-png', '-f', '1', '-l', '1', f, f.replace('.pdf', '')]);
+ 102   const png = fs.readdirSync(DOSSIER).filter((x) => x.startsWith(path.basename(f, '.pdf') + '-') && x.endsWith('.png')).map((x) => path.join(DOSSIER, x))[0];
+ 103   return JSON.parse(execFileSync('python3', ['-I', '-c', 'import sys, json, zxingcpp\nfrom PIL import Image\nprint(json.dumps([{"format": str(x.format), "texte": x.text}'
+ 104     + ' for x in zxingcpp.read_barcodes(Image.open(sys.argv[1]))]))', png], { encoding: 'utf8' }));
+ 105 }
+ 106 
+ 107 (async () => {
+ 108   remettre();
+ 109   ok('Pr�condition : produit en stock, CIP unique � 7 chiffres, grossiste au nom distinctif, type code-barres', !!P && !!GNOM && Number(STOCK) >= 3, [P, CIP, GNOM, PNOM].join(' / '));
+ 110   if (!P) { process.exit(1); }
+ 111   const err = [];
+ 112   let b = null;
+ 113   try {
+ 114     sauver();
+ 115     /* A : pas de disposition du code-barres 38 x 21,2 (les autres restent) */
+ 116     q(`DELETE FROM t_etiquette_disposition WHERE cle = '${CLE}'`);
+ 117     b = await ENV_E2E.lancer(chromium);
+ 118     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
+ 119     const p = await ctx.newPage();
+ 120     p.on('pageerror', (e) => err.push(e.message));
+ 121     /* resumes de l'apercu (impression/resume), dans l'ordre d'arrivee des reponses */
+ 122     const resumes = [];
+ 123     p.on('response', async (r) => { if (/impression\/resume/.test(r.url())) { try { const o = await r.json(); resumes.push({ demande: JSON.parse(r.request().postData() || '{}'), total: o.total }); } catch (e) { /* rien */ } } });
+ 124     let capture = null, tCapture = 0;
+ 125     await ctx.route('**/Etiquete?**', (route) => { if (route.request().resourceType() === 'document') { capture = route.request().url(); tCapture = Date.now(); return route.abort(); } return route.continue(); });
+ 126     ctx.on('page', (pop) => { if (pop !== p) { pop.close().catch(() => {}); } });
+ 127     const attendre = async () => { await p.waitForTimeout(250); await p.waitForFunction(() => !Ext.Ajax.isLoading(), null, { timeout: 60000 }); await p.waitForTimeout(300); };
+ 128     /* vrai clic sur un bouton ExtJS */
+ 129     const cliquer = async (sel) => {
+ 130       const id = await p.evaluate((s) => { const x = Ext.ComponentQuery.query(s).filter((c) => c.isVisible(true))[0]; return x ? x.getEl().id : null; }, sel);
+ 131       if (!id) { throw new Error('bouton introuvable : ' + sel); }
+ 132       await p.click('#' + id); await attendre();
+ 133     };
+ 134     /* PDF ouvert par l'ecran : requete capturee, puis lue ; delai = clic -> PDF recu */
+ 135     const pdfApres = async (action, nom, urlDirecte) => {
+ 136       capture = urlDirecte || null;
+ 137       const t0 = Date.now();
+ 138       await action();
+ 139       for (let i = 0; i < 100 && !capture; i++) { await p.waitForTimeout(100); }
+ 140       const r = await p.evaluate(async (u) => { const x = await fetch(u); const t = new Uint8Array(await x.arrayBuffer()); let s = ''; for (let i = 0; i < t.length; i++) { s += String.fromCharCode(t[i]); } return s; }, capture || 'about:blank');
+ 141       const delai = Date.now() - t0;
+ 142       const estPdf = r.startsWith('%PDF');
+ 143       const f = estPdf ? ecrirePdf(r, nom) : null;
+ 144       return { url: capture, pdf: estPdf, delai, f, texte: f ? texteDuPdf(f) : r.slice(0, 300) };
+ 145     };
+ 146     const repondre = async (motif, bouton) => {
+ 147       await p.waitForFunction((m) => Ext.Msg.isVisible() && new RegExp(m).test(Ext.Msg.msg.getEl().dom.innerText), motif, { timeout: 60000 });
+ 148       const id = await p.evaluate((x) => Ext.Msg.down('button[itemId=' + x + ']').getEl().id, bouton);
+ 149       await p.click('#' + id);
+ 150       await p.waitForTimeout(300);
+ 151     };
+ 152     const entreeEnStock = async ({ BL }) => {
+ 153       await p.evaluate(() => { Ext.ComponentQuery.query('etiquetagepro').forEach((c) => c.destroy()); testextjs.app.getController('App').onLoadNewComponent('bonlivraisonmanager', 'Bon de livraison', ''); });
+ 154       await p.waitForFunction((bl) => { const g = Ext.ComponentQuery.query('bonlivraisonmanager')[0]; return g && !g.getStore().isLoading() && g.getStore().findExact('lg_BON_LIVRAISON_ID', bl) >= 0; }, BL, { timeout: 60000 });
+ 155       await p.evaluate((bl) => { const g = Ext.ComponentQuery.query('bonlivraisonmanager')[0]; g.onManageDetailsClick(g, g.getStore().findExact('lg_BON_LIVRAISON_ID', bl)); }, BL);
+ 156       await p.waitForFunction(() => Ext.getCmp('btn_enterstock') && Ext.getCmp('int_NUMBER_ETIQUETTE'), null, { timeout: 30000 });
+ 157       await p.waitForTimeout(1500);
+ 158       await p.evaluate(() => { if (!Ext.getCmp('int_NUMBER_ETIQUETTE').getValue()) { Ext.getCmp('int_NUMBER_ETIQUETTE').setValue(1); } });
+ 159       await p.click('#' + await p.evaluate(() => Ext.getCmp('btn_enterstock').getEl().id));
+ 160       await repondre('UNIT�S GRATUITES', 'yes');
+ 161       await repondre("Confirmer l'entr�e en stock", 'yes');
+ 162       await repondre('impression des entr�es', 'yes');
+ 163       await repondre('imprimer les �tiquettes', 'yes');
+ 164       await p.waitForFunction(() => { const e = Ext.ComponentQuery.query('etiquetagepro')[0]; return e && e.isVisible(true) && e.down('#cartes').getLayout().getActiveItem().itemId === 'impressionPrestige'; }, null, { timeout: 60000 });
+ 165       await attendre();
+ 166       await p.waitForTimeout(800);
+ 167     };
+ 168     const genererBL = async (nom, bl) => {
+ 169       const etat = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { source: i.source(), bon: i.down('#impBon').getValue(), code: i.down('#impCode').getValue().impcode, modele: i.down('#impModele').getValue(), date: i.down('#impDate').getValue() }; });
+ 170       ok(nom + ' : Impression Prestige pr�remplie (bon, code-barres, 38 � 21,2)', etat.source === 'BL' && etat.bon === bl && etat.modele === 'CARRE_38X21_2', JSON.stringify(etat));
+ 171       /* ce que voit l'utilisateur : le resume du bon choisi (2 etiquettes) et � Generer le PDF � actif, quel que soit
+ 172          l'ordre d'arrivee des resumes demandes a l'ouverture (panier par defaut, puis bon) */
+ 173       const vu = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { total: i.etat && i.etat.total, resume: i.down('#impResume').getEl().dom.textContent, actif: !i.down('#impPdf').isDisabled() }; });
+ 174       ok(nom + ' : r�sum� du bon affich� (2 �tiquettes), � G�n�rer le PDF � actif', vu.total === 2 && vu.actif && /^2 �tiquette/.test(vu.resume.trim()), JSON.stringify(vu));
+ 175       if (vu.total !== 2) { console.log('  resumes re�us : ' + resumes.map((x) => x.demande.source + ':' + x.demande.id + '=' + x.total).join(' , ')); }
+ 176       resumes.splice(0);
+ 177       return Object.assign(await pdfApres(() => cliquer('etiquetagepro #impPdf'), nom), { date: etat.date });
+ 178     };
+ 179 
+ 180     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.html', { waitUntil: 'domcontentloaded' });
+ 181     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+ 182     await p.waitForURL('**/general/**', { timeout: 60000 });
+ 183     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
+ 184     await p.waitForTimeout(1500);
+ 185 
+ 186     /* ---------------------------------------------------------------- A. sans disposition */
+ 187     creerBL(BLS[0]);
+ 188     await entreeEnStock(BLS[0]);
+ 189     ok('A : entr�e en stock faite (bon cl�tur�)', q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BLS[0].BL}'`) === 'is_Closed');
+ 190     const a = await genererBL('A', BLS[0].BL);
+ 191     ok('A : sans disposition, PDF du dessin d\'origine avec � grossiste - date �', a.pdf && a.texte.includes(a.date ? GNOM + ' - ' + a.date : GNOM) && a.texte.includes(CIP), a.texte.slice(0, 200));
+ 192     ok('A : d�lai d\'affichage du PDF sous ' + PLAFOND_MS + ' ms', a.pdf && a.delai < PLAFOND_MS, a.delai + ' ms');
+ 193     if (a.pdf && process.env.EDR_REF) {
+ 194       /* positions des mots de la 1re etiquette (2 exemplaires identiques) ; la date du jour est la meme d'un passage a l'autre */
+ 195       const mots = motsPositions(a.f).join('\n');
+ 196       if (!fs.existsSync(process.env.EDR_REF)) {
+ 197         fs.writeFileSync(process.env.EDR_REF, mots);
+ 198         ok('A : r�f�rence du dessin d\'origine relev�e (' + process.env.EDR_REF + ')', mots.length > 0);
+ 199       } else {
+ 200         const ref = fs.readFileSync(process.env.EDR_REF, 'utf8');
+ 201         ok('A : sans disposition, texte et positions identiques � la r�f�rence de l\'ancien code', ref === mots, ref === mots ? '' : ref.slice(0, 200) + ' <> ' + mots.slice(0, 200));
+ 202       }
+ 203     }
+ 204 
+ 205     /* ---------------------------------------------------------------- B. personnalisation (Etiquettage Pro du menu :
+ 206        apres une entree en stock, l'ecran n'affiche que l'impression) */
+ 207     await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
+ 208     await ouvrirMenu(p, 'GESTION DU STOCK', '�tiquettage Pro');
+ 209     await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
+ 210     await attendre();
+ 211     await cliquer('etiquetagepro #outilPerso');
+ 212     await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('etqpersonnalisation')[0]; return c && c.isVisible(true) && c.disp; }, null, { timeout: 30000 });
+ 213     const choisir = async (sel, libelle) => {
+ 214       const id = await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].triggerEl.first().id, sel);
+ 215       await p.click('#' + id);
+ 216       await p.waitForTimeout(400);
+ 217       await p.locator('.x-boundlist:visible .x-boundlist-item', { hasText: libelle }).first().click();
+ 218       await attendre();
+ 219     };
+ 220     await choisir('etqpersonnalisation #persoType', 'Code-barres');
+ 221     const libPlanche = await p.evaluate(() => { const s = Ext.ComponentQuery.query('etiquetagepro')[0].modelesStore; const r = s.findRecord('id', 'CARRE_38X21_2'); return r.get('libelle'); });
+ 222     await choisir('etqpersonnalisation #persoModele', libPlanche);
+ 223     let s = await p.evaluate(() => { const c = Ext.ComponentQuery.query('etqpersonnalisation')[0]; return { type: c.down('#persoType').getValue(), modele: c.down('#persoModele').getValue(), source: c.down('#persoSource').getEl().dom.textContent,
+ 224       gro: c.disp.elements.find((x) => x.element === 'GROSSISTE').imprime }; });
+ 225     ok('B : Personnalisation sur Code-barres 38 � 21,2, sans disposition enregistr�e, grossiste coch�', s.type === 'CODE128' && s.modele === 'CARRE_38X21_2' && /Aucune disposition enregistr�e/.test(s.source) && s.gro, JSON.stringify(s));
+ 226     await p.evaluate(() => { const c = Ext.ComponentQuery.query('etqpersonnalisation')[0], g = c.down('#persoElements');
+ 227       g.getView().getNode(c.elementsStore.findRecord('id', 'GROSSISTE')).querySelector('.x-grid-cell-colImprime').setAttribute('data-e2e', 'imp-GROSSISTE'); });
+ 228     await p.click('[data-e2e=imp-GROSSISTE] .x-grid-checkcolumn'); await attendre();
+ 229     await cliquer('etqpersonnalisation #persoValider');
+ 230     const enBase = q(`SELECT contenu FROM t_etiquette_disposition WHERE cle = '${CLE}'`);
+ 231     const groBase = enBase ? JSON.parse(enBase).elements.find((x) => x.element === 'GROSSISTE') : null;
+ 232     ok('B : � Valider � enregistre la disposition du code-barres, grossiste d�coch�', !!groBase && groBase.imprime === false, enBase.slice(0, 200));
+ 233 
+ 234     /* ---------------------------------------------------------------- C. 2e entree de BL */
+ 235     creerBL(BLS[1]);
+ 236     await entreeEnStock(BLS[1]);
+ 237     ok('C : 2e entr�e en stock faite', q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BLS[1].BL}'`) === 'is_Closed');
+ 238     const c = await genererBL('C', BLS[1].BL);
+ 239     ok('C : grossiste d�coch�, il n\'est plus sur l\'�tiquette du BL', c.pdf && !c.texte.includes(GNOM), c.texte.slice(0, 300));
+ 240     const contenuOk = (t, date) => t.includes(CIP) && t.includes(PNOM.split(' ')[0]) && (!date || t.includes(date)) && /CFA/.test(t);
+ 241     ok('C : pharmacie, d�signation, CIP, prix et date toujours imprim�s', c.pdf && contenuOk(c.texte, c.date), c.texte.replace(/\n/g, ' | ').slice(0, 300));
+ 242     ok('C : 2 �tiquettes (quantit� re�ue)', c.pdf && c.texte.split(CIP).length - 1 === 2, c.texte.split(CIP).length - 1);
+ 243     const lus = c.pdf ? decoder(c.f) : [];
+ 244     ok('C : le code-barres se lit (d�codeur ind�pendant) et donne le CIP, sur chaque �tiquette', lus.filter((x) => x.texte === CIP).length === 2, JSON.stringify(lus));
+ 245     ok('C : d�lai d\'affichage du PDF sous ' + PLAFOND_MS + ' ms', c.pdf && c.delai < PLAFOND_MS, c.delai + ' ms');
+ 246 
+ 247     /* ---------------------------------------------------------------- D. panier et ligne */
+ 248     q(`INSERT INTO t_etiquette (lg_ETIQUETTE_ID, str_CODE, str_NAME, str_STATUT, int_NUMBER, dt_CREATED, dt_UPDATED, lg_FAMILLE_ID, lg_EMPLACEMENT_ID)`
+ 249       + ` VALUES ('${ETQ}1', '${CIP}', 'ZZE2E', 'is_Process', '2', NOW(), NOW(), '${P}', '1'), ('${ETQ}2', '${CIP}', 'ZZE2E', 'enable', '2', NOW(), NOW(), '${P}', '1')`);
+ 250     /* panier : Etiquettage Pro du menu, onglet � Impression Prestige � (apres une entree en stock, la source est figee sur le BL) */
+ 251     await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
+ 252     await ouvrirMenu(p, 'GESTION DU STOCK', '�tiquettage Pro');
+ 253     await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
+ 254     await attendre();
+ 255     await cliquer('etiquetagepro #outilImpression');
+ 256     await p.evaluate((dt) => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; i.down('#impModele').setValue('CARRE_38X21_2'); i.down('#impDate').setValue(dt); }, c.date);
+ 257     const idPanier = await p.evaluate(() => Ext.ComponentQuery.query('radiofield').filter((r) => r.name === 'source' && r.inputValue === 'PANIER' && r.isVisible(true))[0].inputEl.id);
+ 258     await p.click('#' + idPanier); await attendre();
+ 259     const d = await pdfApres(() => cliquer('etiquetagepro #impPdf'), 'panier');
+ 260     ok('D : panier - grossiste absent, m�me contenu que le BL', d.pdf && !d.texte.includes(GNOM) && contenuOk(d.texte, c.date), d.texte.replace(/\n/g, ' | ').slice(0, 300));
+ 261     ok('D : panier sold� (ligne �dit�e)', q(`SELECT str_STATUT FROM t_etiquette WHERE lg_ETIQUETTE_ID = '${ETQ}1'`) === 'Read');
+ 262     /* ligne de la gestion des etiquettes : meme route, memes reglages que l'ecran */
+ 263     const urlLigne = c.url.replace(/lg_BON_LIVRAISON_ID=[^&]*/, 'lg_ETIQUETTE_ID=' + encodeURIComponent(ETQ + '2')).replace(/int_NUMBER=/, 'begin=');
+ 264     const l = await pdfApres(async () => {}, 'ligne', urlLigne);
+ 265     ok('D : ligne de la gestion des �tiquettes - grossiste absent, m�me contenu', l.pdf && !l.texte.includes(GNOM) && contenuOk(l.texte, c.date), l.texte.replace(/\n/g, ' | ').slice(0, 300));
+ 266     const sansDate = (t) => t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+ 267     ok('D : BL, panier et ligne : textes identiques ligne � ligne', JSON.stringify(sansDate(c.texte)) === JSON.stringify(sansDate(d.texte)) && JSON.stringify(sansDate(c.texte)) === JSON.stringify(sansDate(l.texte)),
+ 268       JSON.stringify([sansDate(c.texte), sansDate(d.texte), sansDate(l.texte)]).slice(0, 400));
+ 269 
+ 270     /* ---------------------------------------------------------------- E. impression interne d'Etiquettage Pro */
+ 271     await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').forEach((x) => x.destroy()));
+ 272     await ouvrirMenu(p, 'GESTION DU STOCK', '�tiquettage Pro');
+ 273     await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('etiquetagepro')[0]; return x && x.isVisible(true) && x.cfg; }, null, { timeout: 30000 });
+ 274     await attendre();
+ 275     await cliquer('etiquetagepro #etape0');
+ 276     await cliquer('etiquetagepro #saisie');
+ 277     await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro #grilleProduits')[0].getPlugin('editionProduits').cancelEdit());
+ 278     await p.evaluate((cip) => { const r = Ext.ComponentQuery.query('etiquetagepro #grilleProduits')[0].getStore().getAt(0); r.set('CIP', cip); }, CIP);
+ 279     await cliquer('etiquetagepro #completer');
+ 280     await cliquer('etiquetagepro #suivant');
+ 281     await p.evaluate((dt) => { Ext.ComponentQuery.query('etiquetagepro #code')[0].setValue({ code: 'CODE128' }); Ext.ComponentQuery.query('etiquetagepro #modele')[0].setValue('CARRE_38X21_2');
+ 282       Ext.ComponentQuery.query('etiquetagepro #date')[0].setValue(dt); }, c.date);
+ 283     let interne = null;
+ 284     await ctx.route('**/etiquetage-pro/pdf', (route) => { interne = route.request(); return route.abort(); });
+ 285     await cliquer('etiquetagepro #imprimer').catch(() => {});
+ 286     for (let i = 0; i < 50 && !interne; i++) { await p.waitForTimeout(100); }
+ 287     await ctx.unroute('**/etiquetage-pro/pdf');
+ 288     const ri = interne ? await p.evaluate(async (a) => { const x = await fetch(a.url, { method: 'POST', headers: { 'Content-Type': a.type }, body: a.corps }); const t = new Uint8Array(await x.arrayBuffer()); let s = ''; for (let i = 0; i < t.length; i++) { s += String.fromCharCode(t[i]); } return s; },
+ 289       { url: interne.url(), corps: interne.postData() || '', type: interne.headers()['content-type'] || 'application/json' }) : '';
+ 290     const ti = ri.startsWith('%PDF') ? texteDuPdf(ecrirePdf(ri, 'interne')) : ri.slice(0, 200);
+ 291     ok('E : impression interne d\'�tiquettage Pro du m�me produit : grossiste absent, m�me contenu que la route', ri.startsWith('%PDF') && !ti.includes(GNOM) && contenuOk(ti, c.date), ti.replace(/\n/g, ' | ').slice(0, 300));
+ 292     const sansPharmacie = (t) => [...new Set(sansDate(t).filter((x) => x.includes(CIP) || (c.date && x.includes(c.date)) || /CFA/.test(x)))];
+ 293     ok('E : CIP, date, prix : m�mes lignes que la route', JSON.stringify(sansPharmacie(ti)) === JSON.stringify(sansPharmacie(c.texte)), JSON.stringify([sansPharmacie(ti), sansPharmacie(c.texte)]));
+ 294     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
+ 295   } catch (x) {
+ 296     ok('D�roul� sans erreur', false, x.stack);
+ 297   } finally {
+ 298     if (b) { await b.close().catch(() => {}); }
+ 299     remettre();
+ 300     ok('F : bilan - dispositions remises exactement, BL, commandes, lots, mouvements, �tiquettes retir�s, stock remis',
+ 301       q('SELECT IFNULL(GROUP_CONCAT(CONCAT(cle, MD5(contenu), IFNULL(modifie_par, \'\'), dt_UPDATED) ORDER BY cle), \'\') FROM t_etiquette_disposition') === DISPOS_AVANT
+ 302       && q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID LIKE '${ID}%'`) === '0'
+ 303       && q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID LIKE '${ID}%'`) === '0'
+ 304       && q(`SELECT COUNT(*) FROM t_lot WHERE str_REF_LIVRAISON LIKE 'ZZE2E_${STAMP}'`) === '0'
+ 305       && q(`SELECT COUNT(*) FROM t_etiquette WHERE lg_ETIQUETTE_ID LIKE '${ID}%'`) === '0'
+ 306       && q(`SELECT COUNT(*) FROM HMvtProduit WHERE pkey LIKE '${ID}%'`) === '0'
+ 307       && q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${P}' AND lg_EMPLACEMENT_ID = '1'`) === STOCK);
+ 308     fs.rmSync(DOSSIER, { recursive: true, force: true });
+ 309   }
+ 310   const ko = res.filter((x) => !x.c).length;
+ 311   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
+ 312   process.exit(ko ? 1 : 0);
+ 313 })();
+EtiquetagePro.js
+ImpressionPrestige.js
+LectureEtiquette.js
+Passerelle.js
+Personnalisation.js
+TypesEtiquette.js
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\ImpressionPrestige.js:10:Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\ImpressionPrestige.js:12:    xtype: 'etqimpression',
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:23:        'testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige'],
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:98:                    {xtype: 'etqimpression', itemId: 'impressionPrestige', ecran: me}
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:147:    appel: function (chemin, corps, ok) {
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:256:     * bouton en bas a droite ramene a cette page, et l'impression du PDF y ramene d'elle-meme (ImpressionPrestige).
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:289:        carte.ouvrir(preset);
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:1071:                                        me.ouvrir('test');
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\EtiquetagePro.js:1074:                                        me.ouvrir('pdf');
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\TypesEtiquette.js:280:            me.ouvrir();
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\TypesEtiquette.js:291:            me.ouvrir();
+src/main/webapp/general/app/view/stockmanagement/etiquetagepro\TypesEtiquette.js:335:            me.ouvrir();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/main/webapp/general/app/view/stockmanagement/etiquetagepro/EtiquetagePro.js' | ForEach-Object { "'$n++; if ($n -ge 95 -and $n -le 322) { '"'{0,4} {1}' -f "'$n, $_ } }; $n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/main/webapp/general/app/view/stockmanagement/etiquetagepro/Passerelle.js' | ForEach-Object { "'$n++; if ($n -ge 1 -and $n -le 99999) { '"'{0,4} {1}' -f "'$n, $_ } }; rg -n '"'impression/(bons|resume)|pourSource|pourId|impBon' src/main/java src/main/webapp/general/app src/test/e2e/retours -g '*.js' -g '*.java' | Select-Object -First 100; git log -1 --oneline; git diff --stat HEAD -- src/main/webapp/general/app/view/stockmanagement/etiquetagepro src/test/e2e/retours/test-etiquette-disposition-route-2112.js; rg --files src/main/webapp | rg '(/|\\\\)(ComboBox|Connection|RadioGroup|ext-all-debug|ext-debug|ext-all-dev|ext-all-debug-w-comments)\\.js"'$'"' | Select-Object -First 40" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ exited 1 in 8287ms:
+  95                     {xtype: 'etqpersonnalisation', itemId: 'personnalisation', ecran: me},
+  96                     {xtype: 'etqlecture', itemId: 'lecture', ecran: me},
+  97                     {xtype: 'etqtypes', itemId: 'types', ecran: me},
+  98                     {xtype: 'etqimpression', itemId: 'impressionPrestige', ecran: me}
+  99                 ]},
+ 100             {xtype: 'toolbar', itemId: 'navigation', dock: 'bottom', items: [
+ 101                     {text: '� Pr�c�dent', itemId: 'precedent', disabled: true, handler: function () {
+ 102                             me.allerA(me.etape - 1);
+ 103                         }},
+ 104                     {xtype: 'tbtext', itemId: 'etat', text: ''},
+ 105                     '->',
+ 106                     {text: 'Suivant �', itemId: 'suivant', cls: 'btn-primary', disabled: true, handler: function () {
+ 107                             me.suivant();
+ 108                         }}
+ 109                 ]},
+ 110             /* retours du 25/10 (point 6) : ouvert apres une entree en stock seulement (modeApresEntree) */
+ 111             {xtype: 'toolbar', itemId: 'barreRetour', dock: 'bottom', hidden: true, items: ['->',
+ 112                     /* retour du 31/10 : sans infobulle ; collee au coin de l'ecran, elle se posait sur le bouton et prenait
+ 113                        le clic (le libelle dit deja tout) */
+ 114                     {text: 'Retour � commande en cours', itemId: 'retourCommande', cls: 'btn-primary', iconCls: 'retour',
+ 115                         handler: function () {
+ 116                             me.revenir();
+ 117                         }}]}
+ 118         ];
+ 119         if (!Ext.get('etqp-styles')) {
+ 120             Ext.util.CSS.createStyleSheet('.etqp-ligne-erreur .x-grid-cell{background-color:#fdecea !important}'
+ 121                     + '.etqp-aide{color:#5b6b7b}.etqp-info{padding:6px 10px;background:#eef4fb;border-radius:4px}'
+ 122                     + '.etqp-etapes .x-btn-pressed{font-weight:bold}'
+ 123                     + '.etqp-col{border-collapse:collapse;width:100%;font-size:12px}.etqp-col th,.etqp-col td{border:1px solid #d5dde6;padding:3px 5px;text-align:left;vertical-align:top}'
+ 124                     + '.etqp-col th{background:#eef4fb}.etqp-col-titre{margin:4px 0}'
+ 125                     + '.etqp-etapes .x-btn.etqp-btn-vert{background:#1e8449 !important;border-color:#1e8449 !important;background-image:none !important}'
+ 126                     + '.etqp-etapes .x-btn.etqp-btn-vert .x-btn-inner{color:#fff !important}', 'etqp-styles');
+ 127         }
+ 128         me.callParent(arguments);
+ 129         me.etape = 0;
+ 130         me.on('afterrender', function () {
+ 131             me.down('#etape0').toggle(true, true);
+ 132             me.chargerConfig();
+ 133         });
+ 134     },
+ 135 
+ 136     /* ------------------------------------------------------------------ outils */
+ 137 
+ 138     champsProduits: function (ajoutees) {
+ 139         var f = ['numero', 'CIP', 'DESIGNATION', 'PRIX', 'GROSSISTE', 'LOT', 'PEREMPTION', 'EAN', 'NOMBRE', 'DATE', 'MENTION', 'CODE_GEO',
+ 140             'erreurs', 'avertissements', {name: 'imprimable', type: 'boolean', defaultValue: true}, {name: 'etiquettes', type: 'int'}];
+ 141         Ext.each(ajoutees, function (a) {
+ 142             f.push('A:' + a);
+ 143         });
+ 144         return f;
+ 145     },
+ 146 
+ 147     appel: function (chemin, corps, ok) {
+ 148         var me = this;
+ 149         Ext.Ajax.request({
+ 150             url: me.URL + chemin, method: corps ? 'POST' : 'GET', jsonData: corps || undefined, timeout: 300000,
+ 151             success: function (r) {
+ 152                 var o = Ext.JSON.decode(r.responseText, true) || {};
+ 153                 if (o.success) {
+ 154                     ok(o);
+ 155                 } else {
+ 156                     me.message(o.msg || 'Op�ration impossible.', true);
+ 157                 }
+ 158             },
+ 159             failure: function () {
+ 160                 me.message('Le serveur ne r�pond pas.', true);
+ 161             }
+ 162         });
+ 163     },
+ 164 
+ 165     /** Message dans la barre du bas (pas de fenetre). */
+ 166     message: function (texte, erreur) {
+ 167         var e = this.down('#etat');
+ 168         if (e) {
+ 169             e.setText('<span class="' + (erreur ? 'etqp-msg-erreur' : 'etqp-msg') + '" style="color:' + (erreur ? '#b42318' : '#17795f')
+ 170                     + ';font-weight:bold">' + Ext.String.htmlEncode(texte) + '</span>');
+ 171         }
+ 172     },
+ 173 
+ 174     normaliser: function (s) {
+ 175         return String(s || '').normalize ? String(s || '').normalize('NFD').replace(/['-?]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+ 176                 : String(s || '').toLowerCase();
+ 177     },
+ 178 
+ 179     /** Meme regle que le serveur : {Colonne} ou {zone ajoutee} remplaces, le reste tel quel. */
+ 180     evaluer: function (modele, cellules, ajoutees) {
+ 181         var me = this;
+ 182         if (!modele) {
+ 183             return '';
+ 184         }
+ 185         var reference = false, renseigne = false;
+ 186         var r = String(modele).replace(/\{([^{}]+)\}/g, function (m, ref) {
+ 187             reference = true;
+ 188             var n = me.normaliser(ref), v = null;
+ 189             Ext.Object.each(ajoutees || {}, function (k, x) {
+ 190                 if (me.normaliser(k) === n) {
+ 191                     v = x;
+ 192                 }
+ 193             });
+ 194             if (v === null && me.tableau) {
+ 195                 var i = Ext.Array.findBy(me.tableau.colonnes, function (c) {
+ 196                     return me.normaliser(c) === n;
+ 197                 });
+ 198                 v = i ? cellules[me.tableau.colonnes.indexOf(i)] : '';
+ 199             }
+ 200             v = v === null || v === undefined ? '' : v;
+ 201             renseigne = renseigne || String(v).trim() !== '';
+ 202             return v;
+ 203         }).replace(/\s{2,}/g, ' ').trim();
+ 204         /* � Lot {Lot} � sans lot : zone vide (meme regle que le serveur) */
+ 205         return reference && !renseigne ? '' : r;
+ 206     },
+ 207 
+ 208     /** Ouvre l'edition d'une cellule une fois la grille affichee (changement d'etape en cours). */
+ 209     editer: function (grille, plugin, record, colonne) {
+ 210         Ext.defer(function () {
+ 211             var c = grille.headerCt.getGridColumns()[colonne];
+ 212             if (record && c && grille.isVisible(true)) {
+ 213                 grille.getPlugin(plugin).startEdit(record, c);
+ 214             }
+ 215         }, 100);
+ 216     },
+ 217 
+ 218     /* ----------------------------------------------------------------- etapes */
+ 219 
+ 220     allerA: function (i) {
+ 221         var me = this;
+ 222         if (i < 0 || i > 3) {
+ 223             return;
+ 224         }
+ 225         if (i === 2 && me.etape !== 2) {
+ 226             me.preparerProduits();
+ 227         }
+ 228         if (i === 3) {
+ 229             me.majResume();
+ 230         }
+ 231         me.etape = i;
+ 232         me.down('#navigation').show();
+ 233         me.down('#cartes').getLayout().setActiveItem(i);
+ 234         me.down('#etape' + i).toggle(true, true);
+ 235         me.down('#precedent').setDisabled(i === 0);
+ 236         me.down('#suivant').setVisible(i < 3);
+ 237         me.majSuivant();
+ 238     },
+ 239 
+ 240     /**
+ 241      * Retours du 25/10 (point 6) : ouvert apres une entree en stock (� imprimer les �tiquettes �). Seuls les outils
+ 242      * utiles restent : l'assistant (Source, Zones, Produits, Impression) et Types d'etiquette sont caches, � Impression
+ 243      * Prestige � est en vert, et � Retour � commande en cours � apparait en bas a droite.
+ 244      */
+ 245     modeApresEntree: function () {
+ 246         var me = this;
+ 247         Ext.each(['#etape0', '#etape1', '#etape2', '#etape3', '#outilTypes'], function (s) {
+ 248             me.down(s).hide();
+ 249         });
+ 250         me.down('#outilImpression').addCls('etqp-btn-vert');
+ 251         me.down('#barreRetour').show();
+ 252     },
+ 253 
+ 254     /**
+ 255      * Retour du 15/11 : ouvert depuis une autre page (ancien bouton d'impression : panier, ligne d'etiquette...) ; le
+ 256      * bouton en bas a droite ramene a cette page, et l'impression du PDF y ramene d'elle-meme (ImpressionPrestige).
+ 257      */
+ 258     modeRetour: function (retour) {
+ 259         var me = this;
+ 260         me.retour = retour;
+ 261         me.down('#retourCommande').setText('Retour � ' + (retour.titre || 'la page pr�c�dente'));
+ 262         me.down('#barreRetour').show();
+ 263     },
+ 264 
+ 265     /** Page d'origine : celle de modeRetour, sinon � Commande en cours � (apres une entree en stock). */
+ 266     revenir: function () {
+ 267         var r = this.retour, app = testextjs.app.getController('App');
+ 268         if (!r) {
+ 269             app.onLoadNewComponent('i_order_manager', 'Commande en cours', '');
+ 270         } else if (r.odatasource !== undefined && r.odatasource !== null && r.odatasource !== '') {
+ 271             app.onLoadNewComponentWithDataSource(r.xtype, r.titre, r.nameintern, r.odatasource);
+ 272         } else {
+ 273             app.onLoadNewComponent(r.xtype, r.titre, r.nameintern);
+ 274         }
+ 275     },
+ 276 
+ 277     /** Apres un PDF : retour a la page d'origine s'il y en a une (ouvert par un ancien bouton ou apres une entree). */
+ 278     aUnePageDOrigine: function () {
+ 279         return !!this.retour || this.down('#barreRetour').isVisible();
+ 280     },
+ 281 
+ 282     /** Onglets Personnalisation (4) et Lire une etiquette (5) : hors de l'assistant, ils ne perdent rien de l'assistant. */
+ 283     ouvrirOutil: function (i, preset) {
+ 284         var me = this, outils = {4: ['#personnalisation', '#outilPerso'], 5: ['#lecture', '#outilLecture'], 6: ['#types', '#outilTypes'],
+ 285             7: ['#impressionPrestige', '#outilImpression']}, o = outils[i], carte = me.down(o[0]);
+ 286         me.down('#navigation').hide();
+ 287         me.down('#cartes').getLayout().setActiveItem(carte);
+ 288         me.down(o[1]).toggle(true, true);
+ 289         carte.ouvrir(preset);
+ 290     },
+ 291 
+ 292     majSuivant: function () {
+ 293         var me = this, ok = false;
+ 294         if (me.etape === 0) {
+ 295             ok = !!me.tableau;
+ 296         } else if (me.etape === 1) {
+ 297             ok = !!me.tableau && !!me.zonesStore.findRecord('id', 'CIP').get('source');
+ 298         } else if (me.etape === 2) {
+ 299             ok = me.produitsStore.getCount() > 0;
+ 300         }
+ 301         me.down('#suivant').setDisabled(!ok);
+ 302     },
+ 303 
+ 304     suivant: function () {
+ 305         var me = this;
+ 306         if (me.etape === 1) {
+ 307             me.appliquer(function () {
+ 308                 me.debloquer(2);
+ 309                 me.allerA(2);
+ 310             });
+ 311             return;
+ 312         }
+ 313         me.debloquer(me.etape + 1);
+ 314         me.allerA(me.etape + 1);
+ 315     },
+ 316 
+ 317     debloquer: function (i) {
+ 318         for (var k = 0; k <= i; k++) {
+ 319             this.down('#etape' + k).setDisabled(false);
+ 320         }
+ 321     },
+ 322 
+   1 /* global Ext, testextjs */
+   2 /*
+   3  * Passerelle des anciens boutons d'impression d'etiquettes vers Etiquettage Pro (retours du 11/10) : � tout le monde
+   4  * passe par Etiquettage Pro ; si aucune donnee, on imprime comme l'existant directement pour ne pas casser un processus
+   5  * qui fonctionne �.
+   6  *
+   7  * imprimer(preset, repli) :
+   8  *  - preset : {source: 'PANIER' | 'LIGNE' | 'BL', id, position, code, modele} - les choix faits sur l'ancien ecran ;
+   9  *  - Etiquettage Pro est interroge (resume de l'impression) : s'il a des etiquettes a imprimer pour cette source, son
+  10  *    apercu � Impression Prestige � s'ouvre avec ces choix deja poses, et l'impression se fait depuis l'apercu ;
+  11  *  - sinon (aucune etiquette, droit Etiquettage Pro absent, erreur, serveur muet) : repli() - l'impression historique,
+  12  *    sans changement.
+  13  * Rend true si l'apercu s'ouvre (l'appelant ne fait alors pas sa suite habituelle), false si le repli a ete pris.
+  14  */
+  15 Ext.define('testextjs.view.stockmanagement.etiquetagepro.Passerelle', {
+  16     singleton: true,
+  17 
+  18     imprimer: function (preset, repli) {
+  19         var me = this, o = null;
+  20         /*
+  21          * Appel SYNCHRONE, volontairement : le repli ouvre le PDF dans un nouvel onglet (window.open), ce que le
+  22          * navigateur n'autorise que pendant le clic de l'utilisateur ; apres un appel asynchrone, l'onglet serait
+  23          * bloque et l'impression historique perdue.
+  24          */
+  25         try {
+  26             Ext.Ajax.request({
+  27                 url: '../api/v1/etiquetage-pro/impression/resume', method: 'POST', async: false, timeout: 20000,
+  28                 jsonData: {source: preset.source, id: preset.id || '', parProduit: true, code: preset.code || 'CODE128'},
+  29                 success: function (r) {
+  30                     o = Ext.JSON.decode(r.responseText, true);
+  31                 }
+  32             });
+  33         } catch (e) {
+  34             o = null;
+  35         }
+  36         if (o && o.success && o.total > 0) {
+  37             try {
+  38                 me.ouvrirApercu(preset);
+  39                 return true;
+  40             } catch (e) {
+  41                 // Etiquettage Pro indisponible : impression historique
+  42             }
+  43         }
+  44         repli();
+  45         return false;
+  46     },
+  47 
+  48     /** Ouvre Etiquettage Pro sur l'apercu � Impression Prestige �, choix de l'ancien ecran deja poses. */
+  49     ouvrirApercu: function (preset) {
+  50         Ext.each(Ext.ComponentQuery.query('window'), function (w) {
+  51             if (w.isVisible() && !w.isXType('messagebox')) {
+  52                 w.close();
+  53             }
+  54         });
+  55         var app = testextjs.app.getController('App'), retour = preset.apresEntree ? null : this.pageCourante(app);
+  56         app.onLoadNewComponent('etiquetagepro', '�tiquettage Pro', '');
+  57         var ecran = Ext.ComponentQuery.query('etiquetagepro')[0];
+  58         if (!ecran) {
+  59             throw new Error('�tiquettage Pro indisponible');
+  60         }
+  61         var ouvrir = function () {
+  62             ecran.ouvrirOutil(7, preset);
+  63             if (preset.apresEntree) {
+  64                 ecran.modeApresEntree();
+  65             } else if (retour) {
+  66                 ecran.modeRetour(retour);
+  67             }
+  68         };
+  69         if (ecran.rendered) {
+  70             Ext.defer(ouvrir, 1);
+  71         } else {
+  72             ecran.on('afterrender', function () {
+  73                 Ext.defer(ouvrir, 1);
+  74             }, null, {single: true});
+  75         }
+  76     },
+  77 
+  78     /**
+  79      * Retour du 15/11 : � apr�s �dition on doit revenir � la page pr�c�dente qui a conduit � �tiquettage Pro �. Page
+  80      * affichee au moment du clic (liste des etiquettes, gestion des etiquettes...), avec ce qui l'avait ouverte.
+  81      */
+  82     pageCourante: function (app) {
+  83         var c = app.getContentPanel() && app.getContentPanel().items.first();
+  84         if (!c || c.isXType('etiquetagepro')) {
+  85             return null;
+  86         }
+  87         return {xtype: c.getXType(), titre: c.titre || '', nameintern: c.nameintern || '', odatasource: c.odatasource};
+  88     }
+  89 });
+src/main/java\rest\EtiquetageProRessource.java:1102:    @Path("impression/resume")
+src/main/java\rest\EtiquetageProRessource.java:1129:    @Path("impression/bons")
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\Passerelle.js:27:                url: '../api/v1/etiquetage-pro/impression/resume', method: 'POST', async: false, timeout: 20000,
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:43:                    {xtype: 'combobox', itemId: 'impBon', fieldLabel: 'Bon de livraison', store: me.bonsStore, valueField: 'id', displayField: 'libelle',
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:149:            me.down('#impBon').show();
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:150:            me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:155:                me.down('#impBon').setValue(p.id);
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:160:        me.down('#impBon').hide();
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:170:        me.down('#impBon').setVisible(bl);
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:172:            me.ecran.appel('impression/bons', null, function (o) {
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:207:        var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:222:        me.ecran.appel('impression/resume', demande, function (o) {
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:227:            o.pourSource = demande.source;
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:228:            o.pourId = demande.id;
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:274:                ? '<br><span style="color:#b42318">Aucune étiquette à imprimer' + (me.source() === 'BL' && !me.down('#impBon').getValue() ? ' : choisissez un bon.' : '.') + '</span>'
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\ImpressionPrestige.js:295:            q.lg_BON_LIVRAISON_ID = me.down('#impBon').getValue();
+src/test/e2e/retours\test-etiquette-disposition-route-2112.js:121:    /* resumes de l'apercu (impression/resume), dans l'ordre d'arrivee des reponses */
+src/test/e2e/retours\test-etiquette-disposition-route-2112.js:169:      const etat = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { source: i.source(), bon: i.down('#impBon').getValue(), code: i.down('#impCode').getValue().impcode, modele: i.down('#impModele').getValue(), date: i.down('#impDate').getValue() }; });
+src/test/e2e/retours\test-passerelle-etiquettes.js:48:      bon: v.down('#impBon').getValue(), ecran: Ext.ComponentQuery.query('etiquetagepro').length === 1 } : null; });
+src/test/e2e/retours\test-passerelle-etiquettes.js:129:    await p.waitForFunction(() => { const v = Ext.ComponentQuery.query('etqimpression')[0]; return v.etat && v.etat.pourSource === 'PANIER'; }, null, { timeout: 15000 });
+src/test/e2e/retours\test-passerelle-etiquettes.js:138:    await p.waitForFunction((bl) => { const v = Ext.ComponentQuery.query('etqimpression')[0]; return v.down('#impBon').getValue() === bl && v.etat.pourSource === 'BL' && v.etat.pourId === bl; }, BL, { timeout: 20000 });
+4dc757dd5 Etiquettes : Impression Prestige n affiche que le resume le plus recent de la source choisie (plaque : le resume du panier effacait celui du bon apres une entree en stock)
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git ls-files | rg -i '(ext(-all)?(-debug|-dev|-debug-w-comments)?\\.js"'$|/ComboBox'"\\.js"'$|/Connection'"\\.js"'$|/RadioGroup'"\\.js"'$|/ext[''^/]+/.*ext-all.*js$)'"' | Select-Object -First 65; rg -n 'ext(-all)?(-debug|-dev)?\\.js|extjs' src/main/webapp/general/index*; "'$n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/main/java/rest/EtiquetageProRessource.java' | ForEach-Object { "'$n++; if ($n -ge 1090 -and $n -le 1190) { '"'{0,4} {1}' -f "'$n, $_ } }; $n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/test/e2e/retours/test-passerelle-etiquettes.js' | ForEach-Object { "'$n++; if ($n -ge 110 -and $n -le 151) { '"'{0,4} {1}' -f "'$n, $_ } }; git show --stat -1; rg -n '"'apresEntree: true|source: .BL.' src/main/webapp/general/app/view/stockmanagement | Select-Object -First 35" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 603ms:
+rg: src/main/webapp/general/index*: IO error for operation on src/main/webapp/general/index*: La syntaxe du nom de fichier, de répertoire ou de volume est incorrecte. (os error 123)
+1090         service.ecrireParametre("KEY_ETIQUETTE_CODE_PAR_PRODUIT", d.optBoolean("parProduit", true) ? "1" : "0",
+1091                 "Etiquettes : imprimer selon le type d'etiquette de chaque produit (1) ou le code choisi (0)");
+1092         service.ecrireParametre(LabelSheetPdf.KEY_MODELE, modele, "Modele de planche d'etiquettes");
+1093         for (java.util.Map.Entry<String, String> e : valeurs.entrySet()) {
+1094             service.ecrireParametre(e.getKey(), e.getValue(), "Reglage des planches d'etiquettes");
+1095         }
+1096         return json(new JSONObject().put("success", true).put("msg",
+1097                 "R�glages enregistr�s : ils servent d�sormais � toutes les impressions d'�tiquettes de Prestige."));
+1098     }
+1099 
+1100     /** Source de l'apercu : etiquettes par type (selon les types des produits ou le code choisi) et planches. */
+1101     @POST
+1102     @Path("impression/resume")
+1103     @Consumes(MediaType.APPLICATION_JSON)
+1104     public Response resumeImpression(String corps) {
+1105         JSONObject r = refus();
+1106         if (r != null) {
+1107             return json(r);
+1108         }
+1109         JSONObject d = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+1110         String source = d.optString("source", "PANIER");
+1111         java.util.Map<String, Integer> parProduit = service.etiquettesParProduit(source, d.optString("id"));
+1112         String code = LabelSheetPdf.typeCode(d.optString("code"));
+1113         java.util.Map<String, String> codes = d.optBoolean("parProduit", true)
+1114                 ? typeService.codesDesProduits(parProduit.keySet()) : new java.util.HashMap<>();
+1115         JSONObject parType = new JSONObject();
+1116         int total = 0;
+1117         for (java.util.Map.Entry<String, Integer> e : parProduit.entrySet()) {
+1118             String t = codes.getOrDefault(e.getKey(), code);
+1119             parType.put(t, parType.optInt(t) + e.getValue());
+1120             total += e.getValue();
+1121         }
+1122         return json(new JSONObject().put("success", true).put("total", total).put("produits", parProduit.size())
+1123                 .put("parType", parType).put("bons", "BL".equals(source) && StringUtils.isBlank(d.optString("id"))
+1124                         ? service.bonsPourEtiquettes(d.optString("recherche")) : new JSONArray()));
+1125     }
+1126 
+1127     /** Bons de livraison (recents ou par reference) pour l'apercu. */
+1128     @GET
+1129     @Path("impression/bons")
+1130     public Response bons(@javax.ws.rs.QueryParam("recherche") String recherche) {
+1131         JSONObject r = refus();
+1132         if (r != null) {
+1133             return json(r);
+1134         }
+1135         return json(new JSONObject().put("success", true).put("bons", service.bonsPourEtiquettes(recherche)));
+1136     }
+1137 }
+ 110     q(`UPDATE t_etiquette SET str_STATUT = 'is_Process' WHERE lg_ETIQUETTE_ID IN ('${MARQUE}-1', '${MARQUE}-2')`);
+ 111 
+ 112     /* ---------------------------------------------------------------- ligne */
+ 113     await p.evaluate(() => { window.__ouverts = []; });
+ 114     await imprimerLigne(p, 'QR');
+ 115     await attendreApercu(p);
+ 116     a = await apercu(p);
+ 117     ok('Gestion des �tiquettes > ligne : aper�u d\'�tiquettage Pro (source ligne, position 7, QR, 1 �tiquette)',
+ 118       a && a.source === 'LIGNE' && a.position === 7 && a.code === 'QR' && a.total === 1 && (await ouverts(p)).length === 0, JSON.stringify(a));
+ 119     const ligneVisible = await p.evaluate(() => Ext.ComponentQuery.query('etqimpression #impSourceLigne')[0].isVisible());
+ 120     ok('. le choix � Ligne d\'�tiquette choisie � est montr� seulement dans ce cas', ligneVisible);
+ 121     await p.evaluate(() => { Ext.ComponentQuery.query('etqimpression #impPdf')[0].btnEl.dom.setAttribute('data-e2e', 'pdf'); });
+ 122     await p.click('[data-e2e=pdf]');
+ 123     u = (await ouverts(p)).pop() || '';
+ 124     ok('. PDF de la ligne (lg_ETIQUETTE_ID, position de d�part, code)', new RegExp('lg_ETIQUETTE_ID=' + MARQUE + '-L').test(u) && /begin=7/.test(u) && /code=QR/.test(u), u);
+ 125     /* outil ouvert ensuite depuis Etiquettage Pro lui-meme : sans preset, retour au panier */
+ 126     await p.evaluate(() => { Ext.ComponentQuery.query('etiquetagepro')[0].ouvrirOutil(7); });
+ 127     await attendreApercu(p);
+ 128     a = await apercu(p);
+ 129     await p.waitForFunction(() => { const v = Ext.ComponentQuery.query('etqimpression')[0]; return v.etat && v.etat.pourSource === 'PANIER'; }, null, { timeout: 15000 });
+ 130     a = await apercu(p);
+ 131     ok('Aper�u rouvert depuis �tiquettage Pro : source panier (3 �tiquettes), position 1, � ligne � masqu�e', a.source === 'PANIER' && a.position === 1 && a.total === 3
+ 132       && !(await p.evaluate(() => Ext.ComponentQuery.query('etqimpression #impSourceLigne')[0].isVisible())), JSON.stringify(a));
+ 133 
+ 134     /* ---------------------------------------------------------------- bon de livraison */
+ 135     await p.evaluate(() => { window.__ouverts = []; });
+ 136     await imprimerBon(p, 5);
+ 137     await attendreApercu(p);
+ 138     await p.waitForFunction((bl) => { const v = Ext.ComponentQuery.query('etqimpression')[0]; return v.down('#impBon').getValue() === bl && v.etat.pourSource === 'BL' && v.etat.pourId === bl; }, BL, { timeout: 20000 });
+ 139     a = await apercu(p);
+ 140     ok('�tats de contr�le > r��diter les �tiquettes d\'une entr�e : aper�u, bon choisi, position 5, ' + QTE_BL + ' �tiquettes',
+ 141       a.source === 'BL' && a.bon === BL && a.position === 5 && String(a.total) === QTE_BL && (await ouverts(p)).length === 0
+ 142       && await p.evaluate(() => !Ext.ComponentQuery.query('window').some((w) => w.isVisible() && w.down('#int_NUMBER'))), JSON.stringify(a));
+ 143     await p.evaluate(() => { Ext.ComponentQuery.query('etqimpression #impPdf')[0].btnEl.dom.setAttribute('data-e2e', 'pdf'); });
+ 144     await p.click('[data-e2e=pdf]');
+ 145     u = (await ouverts(p)).pop() || '';
+ 146     ok('. PDF du bon (moteur de Prestige, bon et position)', new RegExp('lg_BON_LIVRAISON_ID=' + BL).test(u) && /int_NUMBER=5/.test(u), u);
+ 147     await s.c.close();
+ 148 
+ 149     /* ---------------------------------------------------------------- sans le droit Etiquettage Pro */
+ 150     droitPro.retirer();
+ 151     s = await session(); p = s.p;
+commit 4dc757dd55eb0daaabe51ff566253e7f252bf94d
+Author: Airman <hermannzi@outlook.fr>
+Date:   Mon Dec 21 09:37:44 2026 +0000
+
+    Etiquettes : Impression Prestige n affiche que le resume le plus recent de la source choisie (plaque : le resume du panier effacait celui du bon apres une entree en stock)
+
+ .../app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+src/main/webapp/general/app/view/stockmanagement\etiquette\action\add.js:108:        var preset = {source: 'BL', id: ref, position: Ext.getCmp('int_NUMBER').getValue()};
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git ls-files | Select-String -Pattern 'ext-all.*\\.js"'$|/ComboBox'"\\.js"'$|/Connection'"\\.js"'$|/RadioGroup'"\\.js"'$'"' | Select-Object -First 40; Get-ChildItem -Name src/main/webapp/general | Select-Object -First 70; rg -n 'apresEntree|Passerelle\\.imprimer' src/main/webapp/general/app | Select-Object -First 45; rg -n 'bonsPourEtiquettes\\(' src/main/java; rg -n 'isLoading\\(\\)|impression/resume|PANIER.*BL|BL.*PANIER' docs/notices/codex-etiquette-disposition-2112 -g '"'!codex.log'"' | Select-Object -First 35" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ exited 1 in 622ms:
+
+src/main/webapp/general/ext/builds/ext-all-rtl-sandbox-debug-w-comments.js
+src/main/webapp/general/ext/builds/ext-all-rtl-sandbox-debug.js
+src/main/webapp/general/ext/builds/ext-all-rtl-sandbox-dev.js
+src/main/webapp/general/ext/builds/ext-all-rtl-sandbox.js
+src/main/webapp/general/ext/builds/ext-all-sandbox-debug-w-comments.js
+src/main/webapp/general/ext/builds/ext-all-sandbox-debug.js
+src/main/webapp/general/ext/builds/ext-all-sandbox-dev.js
+src/main/webapp/general/ext/builds/ext-all-sandbox.js
+src/main/webapp/general/ext/ext-all-debug-w-comments.js
+src/main/webapp/general/ext/ext-all-debug.js
+src/main/webapp/general/ext/ext-all-dev.js
+src/main/webapp/general/ext/ext-all-rtl-debug-w-comments.js
+src/main/webapp/general/ext/ext-all-rtl-debug.js
+src/main/webapp/general/ext/ext-all-rtl-dev.js
+src/main/webapp/general/ext/ext-all-rtl.js
+src/main/webapp/general/ext/ext-all.js
+src/main/webapp/general/ext/src/data/Connection.js
+src/main/webapp/general/ext/src/form/RadioGroup.js
+src/main/webapp/general/ext/src/form/field/ComboBox.js
+src/main/webapp/general/ext/src/layout/component/field/ComboBox.js
+app
+build
+ext
+home
+iframe
+metro
+resources
+sass
+achats.html
+app.js
+app.json
+bootstrap.css
+bootstrap.js
+build.xml
+chiffesaffaire.html
+dashboard.html
+include-ext.js
+index.html
+index.jsp
+Readme.md
+reserveprint.html
+ticketzview.html
+src/main/webapp/general/app\view\commandemanagement\AvoirsBonFenetre.js:61:                    var w = Ext.create('testextjs.view.commandemanagement.AvoirsBonFenetre', {bonId: bonId, donnees: r, apresEntree: true});
+src/main/webapp/general/app\view\commandemanagement\AvoirsBonFenetre.js:199:                        + enc(me.apresEntree ? (e.canalFermeture ? 'Sans envoi ici, les messages partent à la fermeture par ' + (nom[e.canalFermeture] || e.canalFermeture)
+src/main/webapp/general/app\view\stockmanagement\etiquette\action\printEtiquette.js:159:            if (!testextjs.view.stockmanagement.etiquetagepro.Passerelle.imprimer(preset, function () {
+src/main/webapp/general/app\view\stockmanagement\etiquette\action\addBis.js:496:                        var apercu = testextjs.view.stockmanagement.etiquetagepro.Passerelle.imprimer({source: 'PANIER',
+src/main/webapp/general/app\view\commandemanagement\bonlivraison\action\add.js:712:                                            /* retours du 25/10 (point 6) : apresEntree -> ecran epure et « Retour à commande en cours » */
+src/main/webapp/general/app\view\commandemanagement\bonlivraison\action\add.js:713:                                            if (!testextjs.view.stockmanagement.etiquetagepro.Passerelle.imprimer({source: 'BL', id: lg_BON_LIVRAISON_ID, apresEntree: true,
+src/main/webapp/general/app\view\stockmanagement\etiquette\action\add.js:111:        testextjs.view.stockmanagement.etiquetagepro.Passerelle.imprimer(preset, function () {
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\Passerelle.js:55:        var app = testextjs.app.getController('App'), retour = preset.apresEntree ? null : this.pageCourante(app);
+src/main/webapp/general/app\view\stockmanagement\etiquetagepro\Passerelle.js:63:            if (preset.apresEntree) {
+src/main/java\rest\EtiquetageProRessource.java:1124:                        ? service.bonsPourEtiquettes(d.optString("recherche")) : new JSONArray()));
+src/main/java\rest\EtiquetageProRessource.java:1135:        return json(new JSONObject().put("success", true).put("bons", service.bonsPourEtiquettes(recherche)));
+src/main/java\rest\report\pdf\EtiquetteEditionService.java:350:    public org.json.JSONArray bonsPourEtiquettes(String recherche) {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -C 6 'isLoading:|getLatest:|getRequest:|latestId|delete.*requests' src/main/webapp/general/ext/src/data/Connection.js; rg -n 'assertValue:|beforeBlur:|onBlur:|onSelectionChange:|fireEvent\\(.select|clearValue:|getValue:|onStore|onLoad:|onChange:|onListSelectionChange:|lastSelection|onKeyUp:' src/main/webapp/general/ext/src/form/field/ComboBox.js; "'$n=0; Get-Content -Encoding UTF8 -LiteralPath '"'src/main/java/rest/report/pdf/EtiquetteEditionService.java' | ForEach-Object { "'$n++; if ($n -ge 340 -and $n -le 397) { '"'{0,4} {1}' -f "'$n, $_ } }; rg -n '"'ext-all|include-ext|bootstrap' src/main/webapp/general/index.html src/main/webapp/general/index.jsp; rg -n 'isLoading: function\\(request\\)' src/main/webapp/general/ext/ext-all-debug.js; git log -3 --oneline -- src/test/e2e/retours/test-etiquette-disposition-route-2112.js" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 462ms:
+342-                    request.timedout = true;
+343-                    me.abort(request);
+344-                }, options.timeout || me.timeout)
+345-            };
+346-
+347-            me.requests[request.id] = request;
+348:            me.latestId = request.id;
+349-            // bind our statechange listener
+350-            if (async) {
+351-                if (!me.isXdr) {
+352-                    xhr.onreadystatechange = Ext.Function.bind(me.onStateChange, me, [request]);
+353-                }
+354-            }
+--
+958-    
+959-    /**
+960-     * Gets the most recent request
+961-     * @private
+962-     * @return {Object} The request. Null if there is no recent request
+963-     */
+964:    getLatest: function(){
+965:        var id = this.latestId,
+966-            request;
+967-            
+968-        if (id) {
+969-            request = this.requests[id];
+970-        }
+971-        return request || null;
+--
+1044-                response = me.createResponse(request);
+1045-            }
+1046-            me.fireEvent('requestexception', me, response, options);
+1047-            Ext.callback(options.failure, options.scope, [response, options]);
+1048-        }
+1049-        Ext.callback(options.callback, options.scope, [options, success, response]);
+1050:        delete me.requests[request.id];
+1051-        return response;
+1052-    },
+1053-
+1054-    /**
+1055-     * Checks if the response status was successful
+1056-     * @param {Number} status The status code
+657:    beforeBlur: function() {
+663:    assertValue: function() {
+673:                    me.setValue(me.lastSelection);
+687:                    me.setValue(me.lastSelection);
+805:    onLoad: function(store, records, success) {
+1116:    onKeyUp: function(e, t) {
+1260:    onListSelectionChange: function(list, selectedRecords) {
+1279:                me.fireEvent('select', me, selectedRecords);
+1365:            me.fireEvent('select', me, r);
+1466:        me.lastSelection = me.valueModels = matchedRecords;
+1534:    getValue: function() {
+1590:    clearValue: function() {
+ 340         for (TEtiquette e : etiquettes) {
+ 341             if (e.getLgFAMILLEID() != null) {
+ 342                 m.merge(e.getLgFAMILLEID().getLgFAMILLEID(), nombreExemplaires(e.getIntNUMBER()), Integer::sum);
+ 343             }
+ 344         }
+ 345         return m;
+ 346     }
+ 347 
+ 348     /** Bons de livraison recents (ou cherches par reference ou identifiant), pour l'apercu avant impression. */
+ 349     @SuppressWarnings("unchecked")
+ 350     public org.json.JSONArray bonsPourEtiquettes(String recherche) {
+ 351         org.json.JSONArray a = new org.json.JSONArray();
+ 352         String r = StringUtils.trimToEmpty(recherche);
+ 353         javax.persistence.Query q = em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
+ 354                 + " DATE_FORMAT(b.dt_DATE_LIVRAISON, '%d/%m/%Y'), IFNULL(g.str_LIBELLE, ''),"
+ 355                 + " (SELECT IFNULL(SUM(d.int_QTE_RECUE), 0) FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_ID ="
+ 356                 + " b.lg_BON_LIVRAISON_ID) FROM t_bon_livraison b LEFT JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+ 357                 + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE b.str_STATUT <> 'delete'"
+ 358                 + (r.isEmpty() ? "" : " AND (b.str_REF_LIVRAISON LIKE ?1 OR b.lg_BON_LIVRAISON_ID = ?2)")
+ 359                 + " ORDER BY b.dt_DATE_LIVRAISON DESC, b.dt_CREATED DESC");
+ 360         if (!r.isEmpty()) {
+ 361             q.setParameter(1, r + "%").setParameter(2, r);
+ 362         }
+ 363         for (Object[] x : (List<Object[]>) q.setMaxResults(50).getResultList()) {
+ 364             a.put(new org.json.JSONObject().put("id", x[0]).put("ref", StringUtils.defaultString((String) x[1]))
+ 365                     .put("date", StringUtils.defaultString((String) x[2])).put("grossiste", x[3])
+ 366                     .put("etiquettes", ((Number) x[4]).intValue()));
+ 367         }
+ 368         return a;
+ 369     }
+ 370 
+ 371     /** Ecrit un parametre de Prestige (cree s'il manque). */
+ 372     public void ecrireParametre(String cle, String valeur, String description) {
+ 373         em.createNativeQuery("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT,"
+ 374                 + " dt_CREATED, dt_UPDATED) VALUES (?1, ?2, ?3, 'CUSTOMER', 'enable', NOW(), NOW())"
+ 375                 + " ON DUPLICATE KEY UPDATE str_VALUE = VALUES(str_VALUE), dt_UPDATED = NOW()").setParameter(1, cle)
+ 376                 .setParameter(2, StringUtils.defaultString(valeur))
+ 377                 .setParameter(3, StringUtils.defaultString(description)).executeUpdate();
+ 378     }
+ 379 
+ 380     /* ------------------------------------------------- personnalisation */
+ 381 
+ 382     /** Disposition enregistree pour ce type de code et cette dimension, sinon null (dessin historique). */
+ 383     @SuppressWarnings("unchecked")
+ 384     public etiquetagepro.disposition.Disposition dispositionEnregistree(String type, float largeur, float hauteur) {
+ 385         try {
+ 386             List<Object> r = em.createNativeQuery("SELECT contenu FROM t_etiquette_disposition WHERE cle = ?1")
+ 387                     .setParameter(1, etiquetagepro.disposition.Disposition.cle(type, largeur, hauteur)).getResultList();
+ 388             return r.isEmpty() ? null
+ 389                     : etiquetagepro.disposition.Disposition.lire(new org.json.JSONObject(String.valueOf(r.get(0))));
+ 390         } catch (Exception e) {
+ 391             /* une disposition illisible ne doit pas empecher l'impression : dessin historique */
+ 392             LOG.log(Level.WARNING, "dispositionEnregistree " + type, e);
+ 393             return null;
+ 394         }
+ 395     }
+ 396 
+ 397     /** Dispositions enregistrees du meme type (autres dimensions), la plus recente d'abord. */
+src/main/webapp/general/index.jsp:65:        <!-- <x-bootstrap> -->
+src/main/webapp/general/index.jsp:81:        <link rel="stylesheet" href="bootstrap.css?v=<%= JetonDeploiement.JETON %>">
+src/main/webapp/general/index.jsp:83:             charge APRES bootstrap.css pour primer sur le theme KitchenSink -->
+src/main/webapp/general/index.jsp:90:        <script src="ext/ext-all.js"></script>
+src/main/webapp/general/index.jsp:99:             apres ext-all.js. -->
+src/main/webapp/general/index.jsp:123:        <script src="bootstrap.js?v=<%= JetonDeploiement.JETON %>"></script>
+src/main/webapp/general/index.jsp:125:        <!-- </x-bootstrap> -->
+src/main/webapp/general/index.jsp:128:         <%-- ExtJS est deja charge par ext/ext-all.js ci-dessus. Ne pas charger include-ext.js ici :
+src/main/webapp/general/index.jsp:131:         <script type="text/javascript" src="include-ext.js"></script>
+src/main/webapp/general/index.html:10:        <!-- <x-bootstrap> -->
+src/main/webapp/general/index.html:11:        <link rel="stylesheet" href="bootstrap.css">
+src/main/webapp/general/index.html:12:        <script src="ext/ext-all.js"></script>
+src/main/webapp/general/index.html:13:        <script src="bootstrap.js"></script>
+src/main/webapp/general/index.html:14:        <!-- </x-bootstrap> -->
+4d3afec4c Etiquettes : test d ecran, controle du resume du bon affiche (2 etiquettes) apres une entree en stock, resumes recus en cas d echec
+dbd0eddfe Etiquettes : une seule lecture de disposition par type et dimension et par impression (contre-verification), remise en etat du test d ecran renforcee
+bb4b88532 Etiquettes : test d ecran de la disposition apres entree en stock (panier et Etiquettage Pro ouverts depuis le menu) 23/23
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -C 7 'isLoading\\s*:|isLoading\\s*=|getLatest\\(' src/main/webapp/general/ext/src/data/Connection.js; rg -o '.{0,45}isLoading:function\\(.{0,180}' src/main/webapp/general/ext/ext-all.js | Select-Object -First 10; "'$n=0; Get-Content src/main/webapp/general/ext/src/form/field/ComboBox.js | ForEach-Object { $n++; if (($n -ge 657 -and $n -le 694) -or ($n -ge 1259 -and $n -le 1285) -or ($n -ge 1421 -and $n -le 1478) -or ($n -ge 1534 -and $n -le 1566)) { '"'{0,4} {1}' -f "'$n, $_ } }; rg -n '"'isLoading\\s*[:=]|Ext.Ajax.isLoading\\s*=' src/main/webapp/general/app.js src/main/webapp/general/app/ -g '*.js' | Select-Object -First 15; git show -1 --format=short 4d3afec4c -- src/test/e2e/retours/test-etiquette-disposition-route-2112.js " in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 557ms:
+890-    }()),
+891-
+892-    /**
+893-     * Determines whether this object has a request outstanding.
+894-     * @param {Object} [request] Defaults to the last transaction
+895-     * @return {Boolean} True if there is an outstanding request.
+896-     */
+897:    isLoading : function(request) {
+898-        if (!request) {
+899:            request = this.getLatest();
+900-        }
+901-        if (!(request && request.xhr)) {
+902-            return false;
+903-        }
+904-        // if there is a connection and readyState is not 0 or 4, or in case of BinaryXHR, not 4
+905-        var state = request.xhr.readyState;
+906-        return ((request.xhr instanceof Ext.data.flash.BinaryXhr) && state != 4) || !(state === 0 || state == 4);
+--
+911-     * @param {Object} [request] Defaults to the last request
+912-     */
+913-    abort : function(request) {
+914-        var me = this,
+915-            xhr;
+916-        
+917-        if (!request) {
+918:            request = me.getLatest();
+919-        }
+920-
+921-        if (request && me.isLoading(request)) {
+922-            /*
+923-             * Clear out the onreadystatechange here, this allows us
+924-             * greater control, the browser may/may not fire the function
+925-             * depending on a series of conditions.
+try{g=b[c];g();break}catch(d){}}return g}()),isLoading:function(a){if(!a){a=this.getLatest()}if(!(a&&a.xhr)){return false}var b=a.xhr.readyState;return((a.xhr instanceof Ext.data.flash.BinaryXhr)&&b!=4)||!(b===0||b==4)},abort:function(b){var a=
+Fn,getById:Ext.emptyFn,removeAll:Ext.emptyFn,isLoading:function(){return !!this.loading},suspendAutoSync:function(){this.autoSyncSuspended=true},resumeAutoSync:function(){this.autoSyncSuspended=false}},1,0,0,0,0,[["observable",Ext.util.Observab
+Loaded:function(){return this.get("loaded")},isLoading:function(){return this.get("loading")},isRoot:function(){return !this.parentNode},isVisible:function(){var b=this.parentNode;while(b){if(!b.isExpanded()){return false}b=b.parentNode}return 
+ 657     beforeBlur: function() {
+ 658         this.doQueryTask.cancel();
+ 659         this.assertValue();
+ 660     },
+ 661 
+ 662     // private
+ 663     assertValue: function() {
+ 664         var me = this,
+ 665             value = me.getRawValue(),
+ 666             rec, currentValue;
+ 667 
+ 668         if (me.forceSelection) {
+ 669             if (me.multiSelect) {
+ 670                 // For multiselect, check that the current displayed value matches the current
+ 671                 // selection, if it does not then revert to the most recent selection.
+ 672                 if (value !== me.getDisplayValue()) {
+ 673                     me.setValue(me.lastSelection);
+ 674                 }
+ 675             } else {
+ 676                 // For single-select, match the displayed value to a record and select it,
+ 677                 // if it does not match a record then revert to the most recent selection.
+ 678                 rec = me.findRecordByDisplay(value);
+ 679                 if (rec) {
+ 680                     currentValue = me.value;
+ 681                     // Prevent an issue where we have duplicate display values with
+ 682                     // different underlying values.
+ 683                     if (!me.findRecordByValue(currentValue)) {
+ 684                         me.select(rec, true);
+ 685                     }
+ 686                 } else {
+ 687                     me.setValue(me.lastSelection);
+ 688                 }
+ 689             }
+ 690         }
+ 691         me.collapse();
+ 692     },
+ 693 
+ 694     onTypeAhead: function() {
+1259 
+1260     onListSelectionChange: function(list, selectedRecords) {
+1261         var me = this,
+1262             isMulti = me.multiSelect,
+1263             hasRecords = selectedRecords.length > 0;
+1264         // Only react to selection if it is not called from setValue, and if our list is
+1265         // expanded (ignores changes to the selection model triggered elsewhere)
+1266         if (!me.ignoreSelection && me.isExpanded) {
+1267             if (!isMulti) {
+1268                 Ext.defer(me.collapse, 1, me);
+1269             }
+1270             /*
+1271              * Only set the value here if we're in multi selection mode or we have
+1272              * a selection. Otherwise setValue will be called with an empty value
+1273              * which will cause the change event to fire twice.
+1274              */
+1275             if (isMulti || hasRecords) {
+1276                 me.setValue(selectedRecords, false);
+1277             }
+1278             if (hasRecords) {
+1279                 me.fireEvent('select', me, selectedRecords);
+1280             }
+1281             me.inputEl.focus();
+1282         }
+1283     },
+1284 
+1285     /**
+1421             me.setHiddenValue(me.value);
+1422             return me;
+1423         }
+1424 
+1425         // This method processes multi-values, so ensure value is an array.
+1426         value = Ext.Array.from(value);
+1427 
+1428         // Loop through values, matching each from the Store, and collecting matched records
+1429         for (i = 0, len = value.length; i < len; i++) {
+1430             record = value[i];
+1431             if (!record || !record.isModel) {
+1432                 record = me.findRecordByValue(record);
+1433             }
+1434             // record found, select it.
+1435             if (record) {
+1436                 matchedRecords.push(record);
+1437                 displayTplData.push(record.data);
+1438                 processedValue.push(record.get(me.valueField));
+1439             }
+1440             // record was not found, this could happen because
+1441             // store is not loaded or they set a value not in the store
+1442             else {
+1443                 // If we are allowing insertion of values not represented in the Store, then push the value and
+1444                 // create a fake record data object to push as a display value for use by the displayTpl
+1445                 if (!me.forceSelection) {
+1446                     processedValue.push(value[i]);
+1447                     dataObj = {};
+1448                     dataObj[me.displayField] = value[i];
+1449                     displayTplData.push(dataObj);
+1450                     // TODO: Add config to create new records on selection of a value that has no match in the Store
+1451                 }
+1452                 // Else, if valueNotFoundText is defined, display it, otherwise display nothing for this value
+1453                 else if (Ext.isDefined(valueNotFoundText)) {
+1454                     displayTplData.push(valueNotFoundText);
+1455                 }
+1456             }
+1457         }
+1458 
+1459         // Set the value of this field. If we are multiselecting, then that is an array.
+1460         me.setHiddenValue(processedValue);
+1461         me.value = me.multiSelect ? processedValue : processedValue[0];
+1462         if (!Ext.isDefined(me.value)) {
+1463             me.value = null;
+1464         }
+1465         me.displayTplData = displayTplData; //store for getDisplayValue method
+1466         me.lastSelection = me.valueModels = matchedRecords;
+1467 
+1468         if (inputEl && me.emptyText && !Ext.isEmpty(value)) {
+1469             inputEl.removeCls(me.emptyCls);
+1470         }
+1471 
+1472         // Calculate raw value from the collection of Model data
+1473         me.setRawValue(me.getDisplayValue());
+1474         me.checkChange();
+1475 
+1476         if (doSelect !== false) {
+1477             me.syncSelection();
+1478         }
+1534     getValue: function() {
+1535         // If the user has not changed the raw field value since a value was selected from the list,
+1536         // then return the structured value from the selection. If the raw field value is different
+1537         // than what would be displayed due to selection, return that raw value.
+1538         var me = this,
+1539             picker = me.picker,
+1540             rawValue = me.getRawValue(), //current value of text field
+1541             value = me.value; //stored value from last selection or setValue() call
+1542 
+1543         if (me.getDisplayValue() !== rawValue) {
+1544             value = rawValue;
+1545             me.value = me.displayTplData = me.valueModels = null;
+1546             if (picker) {
+1547                 me.ignoreSelection++;
+1548                 picker.getSelectionModel().deselectAll();
+1549                 me.ignoreSelection--;
+1550             }
+1551         }
+1552 
+1553         return value;
+1554     },
+1555 
+1556     getSubmitValue: function() {
+1557         var value = this.getValue();
+1558         // If the value is null/undefined, we still return an empty string. If we
+1559         // don't, the field will never get posted to the server since nulls are ignored.
+1560         if (Ext.isEmpty(value)) {
+1561             value = '';
+1562         }
+1563         return value;
+1564     },
+1565 
+1566     isEqual: function(v1, v2) {
+commit 4d3afec4c9e20d9c95acc9e6815fa0b719df1a29
+Author: Airman <hermannzi@outlook.fr>
+
+    Etiquettes : test d ecran, controle du resume du bon affiche (2 etiquettes) apres une entree en stock, resumes recus en cas d echec
+
+diff --git a/src/test/e2e/retours/test-etiquette-disposition-route-2112.js b/src/test/e2e/retours/test-etiquette-disposition-route-2112.js
+index 578352490..b5f0ec030 100644
+--- a/src/test/e2e/retours/test-etiquette-disposition-route-2112.js
++++ b/src/test/e2e/retours/test-etiquette-disposition-route-2112.js
+@@ -118,6 +118,9 @@ function decoder(f) {
+     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
+     const p = await ctx.newPage();
+     p.on('pageerror', (e) => err.push(e.message));
++    /* resumes de l'apercu (impression/resume), dans l'ordre d'arrivee des reponses */
++    const resumes = [];
++    p.on('response', async (r) => { if (/impression\/resume/.test(r.url())) { try { const o = await r.json(); resumes.push({ demande: JSON.parse(r.request().postData() || '{}'), total: o.total }); } catch (e) { /* rien */ } } });
+     let capture = null, tCapture = 0;
+     await ctx.route('**/Etiquete?**', (route) => { if (route.request().resourceType() === 'document') { capture = route.request().url(); tCapture = Date.now(); return route.abort(); } return route.continue(); });
+     ctx.on('page', (pop) => { if (pop !== p) { pop.close().catch(() => {}); } });
+@@ -165,6 +168,12 @@ function decoder(f) {
+     const genererBL = async (nom, bl) => {
+       const etat = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { source: i.source(), bon: i.down('#impBon').getValue(), code: i.down('#impCode').getValue().impcode, modele: i.down('#impModele').getValue(), date: i.down('#impDate').getValue() }; });
+       ok(nom + ' : Impression Prestige préremplie (bon, code-barres, 38 × 21,2)', etat.source === 'BL' && etat.bon === bl && etat.modele === 'CARRE_38X21_2', JSON.stringify(etat));
++      /* ce que voit l'utilisateur : le resume du bon choisi (2 etiquettes) et « Generer le PDF » actif, quel que soit
++         l'ordre d'arrivee des resumes demandes a l'ouverture (panier par defaut, puis bon) */
++      const vu = await p.evaluate(() => { const i = Ext.ComponentQuery.query('etiquetagepro #impressionPrestige')[0]; return { total: i.etat && i.etat.total, resume: i.down('#impResume').getEl().dom.textContent, actif: !i.down('#impPdf').isDisabled() }; });
++      ok(nom + ' : résumé du bon affiché (2 étiquettes), « Générer le PDF » actif', vu.total === 2 && vu.actif && /^2 étiquette/.test(vu.resume.trim()), JSON.stringify(vu));
++      if (vu.total !== 2) { console.log('  resumes reçus : ' + resumes.map((x) => x.demande.source + ':' + x.demande.id + '=' + x.total).join(' , ')); }
++      resumes.splice(0);
+       return Object.assign(await pdfApres(() => cliquer('etiquetagepro #impPdf'), nom), { date: etat.date });
+     };
+ 
+
+codex
+Le compteur invalide bien les réponses en cours quand aucun bon n’est choisi. J’ai aussi vérifié qu’Ext JS ne suit que la dernière requête avec `isLoading()` sans argument. Je vais rejouer les ordres de réponse en mémoire pour distinguer ce que garantit le correctif de ce que prouve le test d’écran.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show "HEAD:src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js"' in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 25ms:
+/* global Ext */
+/*
+ * Etiquettage Pro, onglet « Impression Prestige » (retours du 11/10) : apercu avant impression des etiquettes de
+ * Prestige (panier de l'etiquetage massif, bon de livraison), comme l'etape 4 de l'assistant. Les reglages de Prestige
+ * (parametres KEY_ETIQUETTE_*) s'affichent et se reglent a l'ecran ; la planche se voit (cases deja utilisees,
+ * etiquettes a imprimer, clic sur une case = position de depart) ; le resume donne le nombre d'etiquettes par type
+ * (« selon le type de chaque produit » ou le code force). Page de test et PDF par le moteur de Prestige (/Etiquete),
+ * avec les reglages de l'ecran. « Enregistrer comme réglages par défaut » : administrateur seulement. Aucune fenetre.
+ */
+Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+    extend: 'Ext.form.Panel',
+    xtype: 'etqimpression',
+    border: false,
+    autoScroll: true,
+    bodyPadding: 12,
+    layout: {type: 'hbox', align: 'stretchmax'},
+
+    COULEURS: {CODE128: '#7d8b99', DATAMATRIX: '#0b5e78', QR: '#3f7d3a', DATAMATRIX_PLUS: '#8a4b9a', QR_PLUS: '#b26a00'},
+    LIBELLES: {CODE128: 'Code-barres', DATAMATRIX: 'DataMatrix', QR: 'QR code', DATAMATRIX_PLUS: 'DataMatrix+', QR_PLUS: 'QR+'},
+
+    initComponent: function () {
+        var me = this, ecran = me.ecran;
+        me.bonsStore = Ext.create('Ext.data.Store', {fields: ['id', 'ref', 'date', 'grossiste', {name: 'etiquettes', type: 'int'},
+                {name: 'libelle', convert: function (v, r) {
+                        return r.get('ref') + ' — ' + r.get('date') + ' — ' + r.get('grossiste') + ' (' + r.get('etiquettes') + ' étiq.)';
+                    }}], proxy: {type: 'memory'}});
+        var reglages = ecran.REGLAGES.map(function (r) {
+            return {xtype: 'numberfield', itemId: 'imp' + r[0], name: r[0], fieldLabel: r[1], minValue: r[2], maxValue: r[3],
+                decimalPrecision: r[4], allowDecimals: r[4] > 0, decimalSeparator: ',', labelWidth: 160, width: 260,
+                listeners: {change: function () {
+                        me.majApercu();
+                    }}};
+        });
+        me.items = [
+            {xtype: 'container', width: 470, layout: 'anchor', defaults: {anchor: '100%', labelWidth: 150}, items: [
+                    {xtype: 'radiogroup', itemId: 'impSource', fieldLabel: 'Étiquettes à imprimer', columns: 1, items: [
+                            {boxLabel: 'Panier de l\'étiquetage massif (gestion des étiquettes)', name: 'source', inputValue: 'PANIER', checked: true},
+                            {boxLabel: 'Bon de livraison (quantités reçues)', name: 'source', inputValue: 'BL'},
+                            {boxLabel: 'Ligne d\'étiquette choisie (gestion des étiquettes)', name: 'source', inputValue: 'LIGNE', itemId: 'impSourceLigne', hidden: true}
+                        ], listeners: {change: function () {
+                                me.majSource();
+                            }}},
+                    {xtype: 'combobox', itemId: 'impBon', fieldLabel: 'Bon de livraison', store: me.bonsStore, valueField: 'id', displayField: 'libelle',
+                        queryMode: 'local', hidden: true, editable: true, anyMatch: true, forceSelection: true, emptyText: 'Référence du bon…',
+                        listeners: {select: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'checkbox', itemId: 'impParProduit', fieldLabel: 'Type de code', boxLabel: 'Selon le type d\'étiquette de chaque produit',
+                        checked: true, listeners: {change: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'radiogroup', itemId: 'impCode', fieldLabel: 'Sinon (produits sans type)', columns: 1, items: [
+                            {boxLabel: 'Code-barres standard (CIP)', name: 'impcode', inputValue: 'CODE128'},
+                            {boxLabel: 'DataMatrix (GS1)', name: 'impcode', inputValue: 'DATAMATRIX'},
+                            {boxLabel: 'QR code (GS1)', name: 'impcode', inputValue: 'QR'}
+                        ], listeners: {change: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'combobox', itemId: 'impModele', fieldLabel: 'Planche', store: ecran.modelesStore, valueField: 'id', displayField: 'libelle',
+                        queryMode: 'local', editable: false, listeners: {change: function () {
+                                me.majFormat();
+                            }}},
+                    {xtype: 'numberfield', itemId: 'impPosition', fieldLabel: 'Commencer à la position', minValue: 1, value: 1, allowDecimals: false,
+                        listeners: {change: function () {
+                                me.majApercu();
+                            }}},
+                    {xtype: 'displayfield', itemId: 'impOfficine', fieldLabel: 'Nom de la pharmacie'},
+                    {xtype: 'textfield', itemId: 'impDate', fieldLabel: 'Date d\'édition', maxLength: 20, emptyText: 'vide : pas de date imprimée'},
+                    {xtype: 'component', itemId: 'impResume', margin: '10 0', html: ''},
+                    {xtype: 'container', layout: 'hbox', items: [
+                            {xtype: 'button', text: 'Page de test', itemId: 'impTest', margin: '0 10 0 0', handler: function () {
+                                    me.imprimer(true);
+                                }},
+                            {xtype: 'button', text: 'Générer le PDF', itemId: 'impPdf', cls: 'btn-primary', scale: 'medium', handler: function () {
+                                    me.imprimer(false);
+                                }}
+                        ]},
+                    {xtype: 'button', text: 'Enregistrer comme réglages par défaut', itemId: 'impEnregistrer', margin: '12 0 0 0',
+                        tooltip: 'Les réglages de cet écran deviennent ceux de toutes les impressions d\'étiquettes de Prestige', handler: function () {
+                            me.enregistrer();
+                        }}
+                ]},
+            {xtype: 'fieldset', itemId: 'impReglages', title: 'Format de la planche et calage', margin: '0 0 0 20', width: 300, items: reglages},
+            {xtype: 'panel', itemId: 'impPlanche', title: 'Aperçu de la planche (cliquez une case pour commencer là)', margin: '0 0 0 20', flex: 1,
+                minWidth: 260, bodyPadding: 10, html: ''}
+        ];
+        me.callParent(arguments);
+    },
+
+    /**
+     * Appelee par l'ecran a l'ouverture de l'onglet : reglages de Prestige. {@code preset} (retours du 11/10) : impression
+     * demandee depuis un ancien bouton (panier, ligne, bon de livraison) - source, bon ou ligne, position, code et planche
+     * deja choisis. Voir Passerelle.
+     */
+    ouvrir: function (preset) {
+        var me = this;
+        me.preset = preset || null;
+        me.imprime = false;
+        me.ligneId = preset && preset.source === 'LIGNE' ? preset.id : null;
+        me.down('#impSourceLigne').setVisible(!!me.ligneId);
+        if (!me.ligneId && me.source() === 'LIGNE') {
+            me.down('#impSource').setValue({source: 'PANIER'});
+        }
+        if (!preset) {
+            me.down('#impPosition').setValue(1);
+        }
+        me.ecran.appel('impression/reglages', null, function (o) {
+            me.cfg = o;
+            me.down('#impCode').setValue({impcode: o.code});
+            me.down('#impParProduit').setValue(o.parProduit);
+            me.down('#impModele').setValue(o.modele);
+            me.down('#impOfficine').setValue(Ext.String.htmlEncode(o.officine));
+            if (!me.down('#impDate').getValue()) {
+                me.down('#impDate').setValue(o.date);
+            }
+            Ext.Object.each(o.reglages, function (k, v) {
+                var f = me.down('#imp' + k);
+                if (f) {
+                    f.setValue(v === '' ? null : Number(String(v).replace(',', '.')));
+                }
+            });
+            me.down('#impEnregistrer').setVisible(o.peutEnregistrer);
+            if (me.preset) {
+                me.appliquerPreset(me.preset);
+                return;
+            }
+            me.majFormat();
+            me.majSource();
+        });
+    },
+
+    /** Choix faits sur l'ancien ecran, repris tels quels dans l'apercu. */
+    appliquerPreset: function (p) {
+        var me = this, src = me.down('#impSource');
+        if (p.code) {
+            me.down('#impCode').setValue({impcode: p.code});
+        }
+        if (p.modele && me.ecran.modelesStore.findExact('id', p.modele) >= 0) {
+            me.down('#impModele').setValue(p.modele);
+        }
+        if (p.position) {
+            me.down('#impPosition').setValue(Number(p.position) || 1);
+        }
+        src.suspendEvents();
+        src.setValue({source: p.source});
+        src.resumeEvents();
+        me.majFormat();
+        if (p.source === 'BL') {
+            me.down('#impBon').show();
+            me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                me.bonsStore.loadData(o.bons);
+                me.down('#impBon').setValue(p.id);
+                me.resume();
+            });
+            return;
+        }
+        me.down('#impBon').hide();
+        me.resume();
+    },
+
+    source: function () {
+        return this.down('#impSource').getValue().source || 'PANIER';
+    },
+
+    majSource: function () {
+        var me = this, bl = me.source() === 'BL';
+        me.down('#impBon').setVisible(bl);
+        if (bl && !me.bonsStore.getCount()) {
+            me.ecran.appel('impression/bons', null, function (o) {
+                me.bonsStore.loadData(o.bons);
+            });
+        }
+        me.resume();
+    },
+
+    majFormat: function () {
+        var me = this, libre = me.down('#impModele').getValue() === 'PERSONNALISE';
+        Ext.each(me.ecran.DIMENSIONS, function (k) {
+            me.down('#imp' + k).setDisabled(!libre);
+        });
+        me.majApercu();
+    },
+
+    /** Geometrie de la planche affichee : modele de Prestige, ou format libre de l'ecran. */
+    geometrie: function () {
+        var me = this, m = me.down('#impModele').getValue(), v = function (k, d) {
+            var x = me.down('#imp' + k).getValue();
+            return x === null || x === undefined || x === '' ? d : Number(x);
+        };
+        if (m === 'PERSONNALISE') {
+            return {col: Math.max(1, v('KEY_ETIQUETTE_NB_COLONNES', 5)), lig: Math.max(1, v('KEY_ETIQUETTE_NB_LIGNES', 13)),
+                l: v('KEY_ETIQUETTE_LARGEUR_MM', 38), h: v('KEY_ETIQUETTE_HAUTEUR_MM', 21.2)};
+        }
+        return m === 'CARRE_38_1X21_2' ? {col: 5, lig: 13, l: 38.1, h: 21.2} : m === 'ARRONDI_38X21' ? {col: 5, lig: 13, l: 38, h: 21}
+                : {col: 5, lig: 13, l: 38, h: 21.2};
+    },
+
+    resume: function () {
+        var me = this;
+        /* appel differe (apres une impression) alors que l'ecran a ete quitte */
+        if (me.isDestroyed || !me.cfg) {
+            return;
+        }
+        var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
+        /* un resume demande avant celui-ci ne doit plus s'afficher (voir plus bas) */
+        var numero = me.numeroResume = (me.numeroResume || 0) + 1;
+        if (me.source() === 'BL' && !id) {
+            me.etat = {total: 0, parType: {}, produits: 0};
+            me.majApercu();
+            return;
+        }
+        var demande = {source: me.source(), id: id || '', parProduit: me.down('#impParProduit').getValue(),
+            code: me.down('#impCode').getValue().impcode || 'CODE128'};
+        /*
+         * plan du 20/12 (plaque) : a l'ouverture apres une entree en stock, les reglages declenchent un resume du panier
+         * avant que le bon soit choisi ; sur une grosse base il repondait en dernier et effacait celui du bon
+         * (« 0 etiquette », « Generer le PDF » grise). Seul le resume le plus recent, pour la source affichee, compte.
+         */
+        me.ecran.appel('impression/resume', demande, function (o) {
+            if (me.isDestroyed || numero !== me.numeroResume || demande.source !== me.source()) {
+                return;
+            }
+            /* source du resume : un resume plus ancien ne doit pas passer pour celui de la source affichee */
+            o.pourSource = demande.source;
+            o.pourId = demande.id;
+            me.etat = o;
+            me.majApercu();
+        });
+    },
+
+    /** Planche dessinee a l'echelle : cases deja utilisees en gris, etiquettes a imprimer en couleur par type. */
+    majApercu: function () {
+        var me = this, p = me.down('#impPlanche');
+        if (!p || !p.body || !me.etat) {
+            return;
+        }
+        var g = me.geometrie(), parPage = g.col * g.lig, pos = Math.min(Math.max(me.down('#impPosition').getValue() || 1, 1), parPage);
+        me.down('#impPosition').setMaxValue(parPage);
+        var types = [], total = me.etat.total || 0;
+        Ext.Object.each(me.etat.parType || {}, function (t, n) {
+            for (var i = 0; i < n && types.length < parPage - pos + 1; i++) {
+                types.push(t);
+            }
+        });
+        var largeur = Math.min(360, p.body.getWidth() - 20 || 320), k = largeur / (g.col * g.l), html = '<div class="etqp-planche" style="display:grid;'
+                + 'grid-template-columns:repeat(' + g.col + ',' + (g.l * k) + 'px);gap:2px;background:#e9edf1;padding:6px;width:max-content">';
+        for (var i = 1; i <= parPage; i++) {
+            var t = i >= pos ? types[i - pos] : null, fond = i < pos ? '#c9d1d9' : t ? me.COULEURS[t] || '#7d8b99' : '#fff';
+            html += '<div class="etqp-case" data-position="' + i + '" title="Position ' + i + (t ? ' — ' + (me.LIBELLES[t] || t) : '') + '" style="height:'
+                    + Math.max(8, g.h * k) + 'px;background:' + fond + ';border:1px solid #b8c1cb;cursor:pointer;font-size:9px;color:#fff;'
+                    + (i === pos ? 'outline:3px solid #0b5e78;outline-offset:-3px;font-size:12px;color:' + (t ? '#fff' : '#0b5e78') + ';' : '')
+                    + 'display:flex;align-items:center;justify-content:center">' + (i === pos ? '▶' : '') + '</div>';
+        }
+        html += '</div>';
+        var legende = Ext.Object.getKeys(me.etat.parType || {}).map(function (t) {
+            return '<span style="display:inline-block;margin-right:10px"><span style="display:inline-block;width:10px;height:10px;background:'
+                    + (me.COULEURS[t] || '#7d8b99') + ';margin-right:4px"></span>' + (me.LIBELLES[t] || t) + ' : <b>' + me.etat.parType[t] + '</b></span>';
+        }).join('');
+        p.update('<div style="margin-bottom:6px;font-size:12px">' + (legende || '<i>Aucune étiquette</i>') + '</div>' + html
+                + '<div style="font-size:12px;color:#5b6b7b;margin-top:6px">Gris : cases déjà utilisées ; ▶ : première étiquette. Première planche montrée.</div>');
+        Ext.each(p.body.dom.querySelectorAll('.etqp-case'), function (c) {
+            c.addEventListener('click', function () {
+                me.down('#impPosition').setValue(Number(c.getAttribute('data-position')));
+            });
+        });
+        var pages = total ? Math.ceil((total + pos - 1) / parPage) : 0;
+        me.down('#impResume').update('<div class="etqp-resume"><b>' + total + '</b> étiquette(s) pour <b>' + (me.etat.produits || 0) + '</b> produit(s), '
+                + parPage + ' par planche : <b>' + pages + '</b> planche(s).'
+                + '<br><span class="etqp-depart">Départ : position <b>' + pos + '</b> (ligne ' + Math.ceil(pos / g.col) + ', colonne ' + ((pos - 1) % g.col + 1) + ')</span>'
+                + (total === 0 && me.imprime ? '<br><span style="color:#17795f">✔ Planche générée : le panier est soldé, il n’y a plus rien à imprimer.</span>' : total === 0
+                ? '<br><span style="color:#b42318">Aucune étiquette à imprimer' + (me.source() === 'BL' && !me.down('#impBon').getValue() ? ' : choisissez un bon.' : '.') + '</span>'
+                : '') + '</div>');
+        /* retour du 15/11 : apres l'impression du panier, le bouton dit pourquoi il est grise */
+        me.down('#impPdf').setText(total === 0 && me.imprime ? '✔ Planche générée' : 'Générer le PDF');
+        me.down('#impPdf').setDisabled(total === 0);
+    },
+
+    /** Parametres envoyes au moteur de Prestige (reglages de l'ecran prioritaires sur la configuration). */
+    parametres: function (test) {
+        var me = this, q = {modele_ETIQUETTE: me.down('#impModele').getValue(), code: me.down('#impCode').getValue().impcode || 'CODE128',
+            parProduit: me.down('#impParProduit').getValue() ? '1' : '0', date: me.down('#impDate').getValue() || ''};
+        Ext.each(me.ecran.REGLAGES, function (r) {
+            var f = me.down('#imp' + r[0]);
+            if (!f.isDisabled() && f.getValue() !== null && f.getValue() !== '') {
+                q[r[0]] = String(f.getValue());
+            }
+        });
+        var pos = me.down('#impPosition').getValue() || 1;
+        if (test) {
+            q.test = '1';
+        } else if (me.source() === 'BL') {
+            q.lg_BON_LIVRAISON_ID = me.down('#impBon').getValue();
+            q.int_NUMBER = pos;
+        } else if (me.source() === 'LIGNE') {
+            q.lg_ETIQUETTE_ID = me.ligneId;
+            q.begin = pos;
+        } else {
+            q.etiquettes = 'EN_PREPARATION';
+            q.int_NUMBER = pos;
+        }
+        return q;
+    },
+
+    imprimer: function (test) {
+        var me = this, ecran = me.ecran;
+        window.open('../Etiquete?' + Ext.Object.toQueryString(me.parametres(test)));
+        /* retour du 15/11 : ouvert depuis une autre page, l'impression y ramene */
+        var retour = !test && ecran.aUnePageDOrigine();
+        ecran.message(test ? 'Page de test envoyée : imprimez-la à 100 % et superposez-la sur une planche.'
+                : 'Planche envoyée (' + ((me.etat && me.etat.total) || 0) + ' étiquette(s)).' + (me.source() === 'PANIER' ? ' Le panier est soldé.' : '')
+                + (retour ? ' Retour à la page précédente…' : ''));
+        if (retour) {
+            me.down('#impPdf').disable();
+            Ext.defer(function () {
+                if (!ecran.isDestroyed) {
+                    ecran.revenir();
+                }
+            }, 1500);
+            return;
+        }
+        if (!test) {
+            me.imprime = true;
+        }
+        if (!test && me.source() === 'PANIER') {
+            Ext.defer(function () {
+                me.resume();
+            }, 1500);
+        }
+    },
+
+    enregistrer: function () {
+        var me = this, reglages = {};
+        Ext.each(me.ecran.REGLAGES, function (r) {
+            var f = me.down('#imp' + r[0]);
+            reglages[r[0]] = f.getValue() === null || f.getValue() === undefined ? '' : String(f.getValue());
+        });
+        me.ecran.appel('impression/reglages/enregistrer', {code: me.down('#impCode').getValue().impcode || 'CODE128',
+            parProduit: me.down('#impParProduit').getValue(), modele: me.down('#impModele').getValue(), reglages: reglages}, function (o) {
+            me.ecran.message(o.msg);
+        });
+    }
+});
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show "HEAD''^:src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js"' in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 30ms:
+/* global Ext */
+/*
+ * Etiquettage Pro, onglet « Impression Prestige » (retours du 11/10) : apercu avant impression des etiquettes de
+ * Prestige (panier de l'etiquetage massif, bon de livraison), comme l'etape 4 de l'assistant. Les reglages de Prestige
+ * (parametres KEY_ETIQUETTE_*) s'affichent et se reglent a l'ecran ; la planche se voit (cases deja utilisees,
+ * etiquettes a imprimer, clic sur une case = position de depart) ; le resume donne le nombre d'etiquettes par type
+ * (« selon le type de chaque produit » ou le code force). Page de test et PDF par le moteur de Prestige (/Etiquete),
+ * avec les reglages de l'ecran. « Enregistrer comme réglages par défaut » : administrateur seulement. Aucune fenetre.
+ */
+Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
+    extend: 'Ext.form.Panel',
+    xtype: 'etqimpression',
+    border: false,
+    autoScroll: true,
+    bodyPadding: 12,
+    layout: {type: 'hbox', align: 'stretchmax'},
+
+    COULEURS: {CODE128: '#7d8b99', DATAMATRIX: '#0b5e78', QR: '#3f7d3a', DATAMATRIX_PLUS: '#8a4b9a', QR_PLUS: '#b26a00'},
+    LIBELLES: {CODE128: 'Code-barres', DATAMATRIX: 'DataMatrix', QR: 'QR code', DATAMATRIX_PLUS: 'DataMatrix+', QR_PLUS: 'QR+'},
+
+    initComponent: function () {
+        var me = this, ecran = me.ecran;
+        me.bonsStore = Ext.create('Ext.data.Store', {fields: ['id', 'ref', 'date', 'grossiste', {name: 'etiquettes', type: 'int'},
+                {name: 'libelle', convert: function (v, r) {
+                        return r.get('ref') + ' — ' + r.get('date') + ' — ' + r.get('grossiste') + ' (' + r.get('etiquettes') + ' étiq.)';
+                    }}], proxy: {type: 'memory'}});
+        var reglages = ecran.REGLAGES.map(function (r) {
+            return {xtype: 'numberfield', itemId: 'imp' + r[0], name: r[0], fieldLabel: r[1], minValue: r[2], maxValue: r[3],
+                decimalPrecision: r[4], allowDecimals: r[4] > 0, decimalSeparator: ',', labelWidth: 160, width: 260,
+                listeners: {change: function () {
+                        me.majApercu();
+                    }}};
+        });
+        me.items = [
+            {xtype: 'container', width: 470, layout: 'anchor', defaults: {anchor: '100%', labelWidth: 150}, items: [
+                    {xtype: 'radiogroup', itemId: 'impSource', fieldLabel: 'Étiquettes à imprimer', columns: 1, items: [
+                            {boxLabel: 'Panier de l\'étiquetage massif (gestion des étiquettes)', name: 'source', inputValue: 'PANIER', checked: true},
+                            {boxLabel: 'Bon de livraison (quantités reçues)', name: 'source', inputValue: 'BL'},
+                            {boxLabel: 'Ligne d\'étiquette choisie (gestion des étiquettes)', name: 'source', inputValue: 'LIGNE', itemId: 'impSourceLigne', hidden: true}
+                        ], listeners: {change: function () {
+                                me.majSource();
+                            }}},
+                    {xtype: 'combobox', itemId: 'impBon', fieldLabel: 'Bon de livraison', store: me.bonsStore, valueField: 'id', displayField: 'libelle',
+                        queryMode: 'local', hidden: true, editable: true, anyMatch: true, forceSelection: true, emptyText: 'Référence du bon…',
+                        listeners: {select: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'checkbox', itemId: 'impParProduit', fieldLabel: 'Type de code', boxLabel: 'Selon le type d\'étiquette de chaque produit',
+                        checked: true, listeners: {change: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'radiogroup', itemId: 'impCode', fieldLabel: 'Sinon (produits sans type)', columns: 1, items: [
+                            {boxLabel: 'Code-barres standard (CIP)', name: 'impcode', inputValue: 'CODE128'},
+                            {boxLabel: 'DataMatrix (GS1)', name: 'impcode', inputValue: 'DATAMATRIX'},
+                            {boxLabel: 'QR code (GS1)', name: 'impcode', inputValue: 'QR'}
+                        ], listeners: {change: function () {
+                                me.resume();
+                            }}},
+                    {xtype: 'combobox', itemId: 'impModele', fieldLabel: 'Planche', store: ecran.modelesStore, valueField: 'id', displayField: 'libelle',
+                        queryMode: 'local', editable: false, listeners: {change: function () {
+                                me.majFormat();
+                            }}},
+                    {xtype: 'numberfield', itemId: 'impPosition', fieldLabel: 'Commencer à la position', minValue: 1, value: 1, allowDecimals: false,
+                        listeners: {change: function () {
+                                me.majApercu();
+                            }}},
+                    {xtype: 'displayfield', itemId: 'impOfficine', fieldLabel: 'Nom de la pharmacie'},
+                    {xtype: 'textfield', itemId: 'impDate', fieldLabel: 'Date d\'édition', maxLength: 20, emptyText: 'vide : pas de date imprimée'},
+                    {xtype: 'component', itemId: 'impResume', margin: '10 0', html: ''},
+                    {xtype: 'container', layout: 'hbox', items: [
+                            {xtype: 'button', text: 'Page de test', itemId: 'impTest', margin: '0 10 0 0', handler: function () {
+                                    me.imprimer(true);
+                                }},
+                            {xtype: 'button', text: 'Générer le PDF', itemId: 'impPdf', cls: 'btn-primary', scale: 'medium', handler: function () {
+                                    me.imprimer(false);
+                                }}
+                        ]},
+                    {xtype: 'button', text: 'Enregistrer comme réglages par défaut', itemId: 'impEnregistrer', margin: '12 0 0 0',
+                        tooltip: 'Les réglages de cet écran deviennent ceux de toutes les impressions d\'étiquettes de Prestige', handler: function () {
+                            me.enregistrer();
+                        }}
+                ]},
+            {xtype: 'fieldset', itemId: 'impReglages', title: 'Format de la planche et calage', margin: '0 0 0 20', width: 300, items: reglages},
+            {xtype: 'panel', itemId: 'impPlanche', title: 'Aperçu de la planche (cliquez une case pour commencer là)', margin: '0 0 0 20', flex: 1,
+                minWidth: 260, bodyPadding: 10, html: ''}
+        ];
+        me.callParent(arguments);
+    },
+
+    /**
+     * Appelee par l'ecran a l'ouverture de l'onglet : reglages de Prestige. {@code preset} (retours du 11/10) : impression
+     * demandee depuis un ancien bouton (panier, ligne, bon de livraison) - source, bon ou ligne, position, code et planche
+     * deja choisis. Voir Passerelle.
+     */
+    ouvrir: function (preset) {
+        var me = this;
+        me.preset = preset || null;
+        me.imprime = false;
+        me.ligneId = preset && preset.source === 'LIGNE' ? preset.id : null;
+        me.down('#impSourceLigne').setVisible(!!me.ligneId);
+        if (!me.ligneId && me.source() === 'LIGNE') {
+            me.down('#impSource').setValue({source: 'PANIER'});
+        }
+        if (!preset) {
+            me.down('#impPosition').setValue(1);
+        }
+        me.ecran.appel('impression/reglages', null, function (o) {
+            me.cfg = o;
+            me.down('#impCode').setValue({impcode: o.code});
+            me.down('#impParProduit').setValue(o.parProduit);
+            me.down('#impModele').setValue(o.modele);
+            me.down('#impOfficine').setValue(Ext.String.htmlEncode(o.officine));
+            if (!me.down('#impDate').getValue()) {
+                me.down('#impDate').setValue(o.date);
+            }
+            Ext.Object.each(o.reglages, function (k, v) {
+                var f = me.down('#imp' + k);
+                if (f) {
+                    f.setValue(v === '' ? null : Number(String(v).replace(',', '.')));
+                }
+            });
+            me.down('#impEnregistrer').setVisible(o.peutEnregistrer);
+            if (me.preset) {
+                me.appliquerPreset(me.preset);
+                return;
+            }
+            me.majFormat();
+            me.majSource();
+        });
+    },
+
+    /** Choix faits sur l'ancien ecran, repris tels quels dans l'apercu. */
+    appliquerPreset: function (p) {
+        var me = this, src = me.down('#impSource');
+        if (p.code) {
+            me.down('#impCode').setValue({impcode: p.code});
+        }
+        if (p.modele && me.ecran.modelesStore.findExact('id', p.modele) >= 0) {
+            me.down('#impModele').setValue(p.modele);
+        }
+        if (p.position) {
+            me.down('#impPosition').setValue(Number(p.position) || 1);
+        }
+        src.suspendEvents();
+        src.setValue({source: p.source});
+        src.resumeEvents();
+        me.majFormat();
+        if (p.source === 'BL') {
+            me.down('#impBon').show();
+            me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                me.bonsStore.loadData(o.bons);
+                me.down('#impBon').setValue(p.id);
+                me.resume();
+            });
+            return;
+        }
+        me.down('#impBon').hide();
+        me.resume();
+    },
+
+    source: function () {
+        return this.down('#impSource').getValue().source || 'PANIER';
+    },
+
+    majSource: function () {
+        var me = this, bl = me.source() === 'BL';
+        me.down('#impBon').setVisible(bl);
+        if (bl && !me.bonsStore.getCount()) {
+            me.ecran.appel('impression/bons', null, function (o) {
+                me.bonsStore.loadData(o.bons);
+            });
+        }
+        me.resume();
+    },
+
+    majFormat: function () {
+        var me = this, libre = me.down('#impModele').getValue() === 'PERSONNALISE';
+        Ext.each(me.ecran.DIMENSIONS, function (k) {
+            me.down('#imp' + k).setDisabled(!libre);
+        });
+        me.majApercu();
+    },
+
+    /** Geometrie de la planche affichee : modele de Prestige, ou format libre de l'ecran. */
+    geometrie: function () {
+        var me = this, m = me.down('#impModele').getValue(), v = function (k, d) {
+            var x = me.down('#imp' + k).getValue();
+            return x === null || x === undefined || x === '' ? d : Number(x);
+        };
+        if (m === 'PERSONNALISE') {
+            return {col: Math.max(1, v('KEY_ETIQUETTE_NB_COLONNES', 5)), lig: Math.max(1, v('KEY_ETIQUETTE_NB_LIGNES', 13)),
+                l: v('KEY_ETIQUETTE_LARGEUR_MM', 38), h: v('KEY_ETIQUETTE_HAUTEUR_MM', 21.2)};
+        }
+        return m === 'CARRE_38_1X21_2' ? {col: 5, lig: 13, l: 38.1, h: 21.2} : m === 'ARRONDI_38X21' ? {col: 5, lig: 13, l: 38, h: 21}
+                : {col: 5, lig: 13, l: 38, h: 21.2};
+    },
+
+    resume: function () {
+        var me = this;
+        /* appel differe (apres une impression) alors que l'ecran a ete quitte */
+        if (me.isDestroyed || !me.cfg) {
+            return;
+        }
+        var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
+        if (me.source() === 'BL' && !id) {
+            me.etat = {total: 0, parType: {}, produits: 0};
+            me.majApercu();
+            return;
+        }
+        var demande = {source: me.source(), id: id || '', parProduit: me.down('#impParProduit').getValue(),
+            code: me.down('#impCode').getValue().impcode || 'CODE128'};
+        me.ecran.appel('impression/resume', demande, function (o) {
+            if (me.isDestroyed) {
+                return;
+            }
+            /* source du resume : un resume plus ancien ne doit pas passer pour celui de la source affichee */
+            o.pourSource = demande.source;
+            o.pourId = demande.id;
+            me.etat = o;
+            me.majApercu();
+        });
+    },
+
+    /** Planche dessinee a l'echelle : cases deja utilisees en gris, etiquettes a imprimer en couleur par type. */
+    majApercu: function () {
+        var me = this, p = me.down('#impPlanche');
+        if (!p || !p.body || !me.etat) {
+            return;
+        }
+        var g = me.geometrie(), parPage = g.col * g.lig, pos = Math.min(Math.max(me.down('#impPosition').getValue() || 1, 1), parPage);
+        me.down('#impPosition').setMaxValue(parPage);
+        var types = [], total = me.etat.total || 0;
+        Ext.Object.each(me.etat.parType || {}, function (t, n) {
+            for (var i = 0; i < n && types.length < parPage - pos + 1; i++) {
+                types.push(t);
+            }
+        });
+        var largeur = Math.min(360, p.body.getWidth() - 20 || 320), k = largeur / (g.col * g.l), html = '<div class="etqp-planche" style="display:grid;'
+                + 'grid-template-columns:repeat(' + g.col + ',' + (g.l * k) + 'px);gap:2px;background:#e9edf1;padding:6px;width:max-content">';
+        for (var i = 1; i <= parPage; i++) {
+            var t = i >= pos ? types[i - pos] : null, fond = i < pos ? '#c9d1d9' : t ? me.COULEURS[t] || '#7d8b99' : '#fff';
+            html += '<div class="etqp-case" data-position="' + i + '" title="Position ' + i + (t ? ' — ' + (me.LIBELLES[t] || t) : '') + '" style="height:'
+                    + Math.max(8, g.h * k) + 'px;background:' + fond + ';border:1px solid #b8c1cb;cursor:pointer;font-size:9px;color:#fff;'
+                    + (i === pos ? 'outline:3px solid #0b5e78;outline-offset:-3px;font-size:12px;color:' + (t ? '#fff' : '#0b5e78') + ';' : '')
+                    + 'display:flex;align-items:center;justify-content:center">' + (i === pos ? '▶' : '') + '</div>';
+        }
+        html += '</div>';
+        var legende = Ext.Object.getKeys(me.etat.parType || {}).map(function (t) {
+            return '<span style="display:inline-block;margin-right:10px"><span style="display:inline-block;width:10px;height:10px;background:'
+                    + (me.COULEURS[t] || '#7d8b99') + ';margin-right:4px"></span>' + (me.LIBELLES[t] || t) + ' : <b>' + me.etat.parType[t] + '</b></span>';
+        }).join('');
+        p.update('<div style="margin-bottom:6px;font-size:12px">' + (legende || '<i>Aucune étiquette</i>') + '</div>' + html
+                + '<div style="font-size:12px;color:#5b6b7b;margin-top:6px">Gris : cases déjà utilisées ; ▶ : première étiquette. Première planche montrée.</div>');
+        Ext.each(p.body.dom.querySelectorAll('.etqp-case'), function (c) {
+            c.addEventListener('click', function () {
+                me.down('#impPosition').setValue(Number(c.getAttribute('data-position')));
+            });
+        });
+        var pages = total ? Math.ceil((total + pos - 1) / parPage) : 0;
+        me.down('#impResume').update('<div class="etqp-resume"><b>' + total + '</b> étiquette(s) pour <b>' + (me.etat.produits || 0) + '</b> produit(s), '
+                + parPage + ' par planche : <b>' + pages + '</b> planche(s).'
+                + '<br><span class="etqp-depart">Départ : position <b>' + pos + '</b> (ligne ' + Math.ceil(pos / g.col) + ', colonne ' + ((pos - 1) % g.col + 1) + ')</span>'
+                + (total === 0 && me.imprime ? '<br><span style="color:#17795f">✔ Planche générée : le panier est soldé, il n’y a plus rien à imprimer.</span>' : total === 0
+                ? '<br><span style="color:#b42318">Aucune étiquette à imprimer' + (me.source() === 'BL' && !me.down('#impBon').getValue() ? ' : choisissez un bon.' : '.') + '</span>'
+                : '') + '</div>');
+        /* retour du 15/11 : apres l'impression du panier, le bouton dit pourquoi il est grise */
+        me.down('#impPdf').setText(total === 0 && me.imprime ? '✔ Planche générée' : 'Générer le PDF');
+        me.down('#impPdf').setDisabled(total === 0);
+    },
+
+    /** Parametres envoyes au moteur de Prestige (reglages de l'ecran prioritaires sur la configuration). */
+    parametres: function (test) {
+        var me = this, q = {modele_ETIQUETTE: me.down('#impModele').getValue(), code: me.down('#impCode').getValue().impcode || 'CODE128',
+            parProduit: me.down('#impParProduit').getValue() ? '1' : '0', date: me.down('#impDate').getValue() || ''};
+        Ext.each(me.ecran.REGLAGES, function (r) {
+            var f = me.down('#imp' + r[0]);
+            if (!f.isDisabled() && f.getValue() !== null && f.getValue() !== '') {
+                q[r[0]] = String(f.getValue());
+            }
+        });
+        var pos = me.down('#impPosition').getValue() || 1;
+        if (test) {
+            q.test = '1';
+        } else if (me.source() === 'BL') {
+            q.lg_BON_LIVRAISON_ID = me.down('#impBon').getValue();
+            q.int_NUMBER = pos;
+        } else if (me.source() === 'LIGNE') {
+            q.lg_ETIQUETTE_ID = me.ligneId;
+            q.begin = pos;
+        } else {
+            q.etiquettes = 'EN_PREPARATION';
+            q.int_NUMBER = pos;
+        }
+        return q;
+    },
+
+    imprimer: function (test) {
+        var me = this, ecran = me.ecran;
+        window.open('../Etiquete?' + Ext.Object.toQueryString(me.parametres(test)));
+        /* retour du 15/11 : ouvert depuis une autre page, l'impression y ramene */
+        var retour = !test && ecran.aUnePageDOrigine();
+        ecran.message(test ? 'Page de test envoyée : imprimez-la à 100 % et superposez-la sur une planche.'
+                : 'Planche envoyée (' + ((me.etat && me.etat.total) || 0) + ' étiquette(s)).' + (me.source() === 'PANIER' ? ' Le panier est soldé.' : '')
+                + (retour ? ' Retour à la page précédente…' : ''));
+        if (retour) {
+            me.down('#impPdf').disable();
+            Ext.defer(function () {
+                if (!ecran.isDestroyed) {
+                    ecran.revenir();
+                }
+            }, 1500);
+            return;
+        }
+        if (!test) {
+            me.imprime = true;
+        }
+        if (!test && me.source() === 'PANIER') {
+            Ext.defer(function () {
+                me.resume();
+            }, 1500);
+        }
+    },
+
+    enregistrer: function () {
+        var me = this, reglages = {};
+        Ext.each(me.ecran.REGLAGES, function (r) {
+            var f = me.down('#imp' + r[0]);
+            reglages[r[0]] = f.getValue() === null || f.getValue() === undefined ? '' : String(f.getValue());
+        });
+        me.ecran.appel('impression/reglages/enregistrer', {code: me.down('#impCode').getValue().impcode || 'CODE128',
+            parProduit: me.down('#impParProduit').getValue(), modele: me.down('#impModele').getValue(), reglages: reglages}, function (o) {
+            me.ecran.message(o.msg);
+        });
+    }
+});
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git show HEAD:src/main/webapp/general/app/view/commandemanagement/bonlivraison/action/add.js | Select-Object -Skip 704 -First 22; git show HEAD:src/main/webapp/general/app/view/stockmanagement/etiquetagepro/EtiquetagePro.js | Select-Object -Skip 61 -First 33; rg -n -C 4 'isLoading\\s*: function\\(request\\)|getLatest: function\\(' src/main/webapp/general/ext/ext-all-debug.js | Select-Object -First 28; rg -n '("'^'"\\s*public .*etiquettesParProduit|if \\(\"BL\"|if \\(\"LIGNE\")' src/main/java/rest/report/pdf/EtiquetteEditionService.java; git status --short --untracked-files=no -- src/main/webapp/general/app/view/stockmanagement/etiquetagepro/ImpressionPrestige.js src/test/e2e/retours/test-etiquette-disposition-route-2112.js" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 386ms:
+                                    cls: 'custom-messagebox',
+                                    fn: function (btn) {
+                                        if (btn === 'yes') {
+                                            var modeleEtiquette = Ext.getCmp('modele_ETIQUETTE_BL') ? (Ext.getCmp('modele_ETIQUETTE_BL').getValue() || '') : '';
+                                            const linkUrl = url_services_pdf_fiche_etiquette + '?lg_BON_LIVRAISON_ID=' + lg_BON_LIVRAISON_ID + "&int_NUMBER=" + Ext.getCmp('int_NUMBER_ETIQUETTE').getValue() + "&modele_ETIQUETTE=" + encodeURIComponent(modeleEtiquette)
+                                                    + "&code=" + encodeURIComponent(Ext.getCmp('code_ETIQUETTE_BL') ? (Ext.getCmp('code_ETIQUETTE_BL').getValue() || '') : '');
+                                            /* retours du 11/10 : apercu d'Etiquettage Pro pour ce bon, sinon impression historique */
+                                            /* retours du 25/10 (point 6) : apresEntree -> ecran epure et « Retour à commande en cours » */
+                                            if (!testextjs.view.stockmanagement.etiquetagepro.Passerelle.imprimer({source: 'BL', id: lg_BON_LIVRAISON_ID, apresEntree: true,
+                                                position: Ext.getCmp('int_NUMBER_ETIQUETTE').getValue(), modele: modeleEtiquette,
+                                                code: Ext.getCmp('code_ETIQUETTE_BL') ? (Ext.getCmp('code_ETIQUETTE_BL').getValue() || '') : ''}, function () {
+                                                onPdfBLClick(linkUrl);
+                                            })) {
+                                                finEntree(function () {
+                                                    testextjs.app.getController('App').onLoadNewComponentWithDataSource("bonlivraisonmanager", "", "", "");
+                                                });
+                                            } else {
+                                                finEntree(null);
+                                            }
+                                        } else {
+                                            finEntree(retourSansEtiquettes);
+                                        }
+        me.rechercheStore = Ext.create('Ext.data.Store', {fields: ['cip', 'designation', 'prix', 'ean', 'grossiste', 'codeGeo'],
+            proxy: {type: 'ajax', url: me.URL + 'recherche', reader: {type: 'json', root: 'data'}}});
+        me.lotsStore = Ext.create('Ext.data.Store', {fields: ['lot', 'peremption', 'stock'],
+            proxy: {type: 'ajax', url: me.URL + 'lots', reader: {type: 'json', root: 'data'}}});
+
+        me.items = [
+            {xtype: 'toolbar', itemId: 'etapes', cls: 'etqp-etapes', items: me.ETAPES.map(function (t, i) {
+                    return {text: (i + 1) + '. ' + t, itemId: 'etape' + i, enableToggle: true, toggleGroup: 'etqp-etape-' + me.id,
+                        allowDepress: false, disabled: i > 0, handler: function () {
+                            me.allerA(i);
+                        }};
+                }).concat(['->', {text: 'Personnalisation', itemId: 'outilPerso', enableToggle: true, toggleGroup: 'etqp-etape-' + me.id,
+                        allowDepress: false, tooltip: 'Disposition des informations et du code sur l\'étiquette, vue réelle',
+                        handler: function () {
+                            me.ouvrirOutil(4);
+                        }},
+                    {text: 'Types d\'étiquette', itemId: 'outilTypes', enableToggle: true, toggleGroup: 'etqp-etape-' + me.id,
+                        allowDepress: false, tooltip: 'Types d\'étiquette des produits et mise à jour sélective',
+                        handler: function () {
+                            me.ouvrirOutil(6);
+                        }},
+                    {text: 'Impression Prestige', itemId: 'outilImpression', enableToggle: true, toggleGroup: 'etqp-etape-' + me.id,
+                        allowDepress: false, tooltip: 'Aperçu et réglages des impressions d\'étiquettes de Prestige (panier, bons de livraison)',
+                        handler: function () {
+                            me.ouvrirOutil(7);
+                        }},
+                    {text: 'Lire une étiquette', itemId: 'outilLecture', enableToggle: true, toggleGroup: 'etqp-etape-' + me.id,
+                        allowDepress: false, tooltip: 'Scanner une étiquette (DataMatrix+, QR+, GS1, CIP) et voir toutes ses informations',
+                        handler: function () {
+                            me.ouvrirOutil(5);
+                        }}])},
+            {xtype: 'container', itemId: 'cartes', flex: 1, layout: 'card', items: [
+                    me.carteSource(), me.carteZones(), me.carteProduits(), me.carteImpression(),
+32816-        return xhr;
+32817-    }()),
+32818-
+32819-    
+32820:    isLoading : function(request) {
+32821-        if (!request) {
+32822-            request = this.getLatest();
+32823-        }
+32824-        if (!(request && request.xhr)) {
+--
+32870-        }
+32871-    },
+32872-    
+32873-    
+32874:    getLatest: function(){
+32875-        var id = this.latestId,
+32876-            request;
+32877-            
+32878-        if (id) {
+317:    public java.util.Map<String, Integer> etiquettesParProduit(String source, String id) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'disabled\\s*:\\s*false' src/main/webapp/general/ext/src/AbstractComponent.js src/main/webapp/general/ext/src/button/Button.js; rg -n 'isDisabled\\s*:' src/main/webapp/general/ext/src/AbstractComponent.js; git show HEAD:src/main/java/rest/report/pdf/EtiquetteEditionService.java | Select-Object -Skip 316 -First 25; git show HEAD:src/main/webapp/general/ext/src/form/RadioGroup.js | Select-Object -Last 85" in D:\projet\p3\prestige\.claude\worktrees\agent-ae2f908ba3f07ceec
+ succeeded in 532ms:
+src/main/webapp/general/ext/src/button/Button.js:192:    disabled: false,
+src/main/webapp/general/ext/src/AbstractComponent.js:733:    disabled: false,
+2884:    isDisabled : function() {
+    public java.util.Map<String, Integer> etiquettesParProduit(String source, String id) {
+        java.util.Map<String, Integer> m = new java.util.LinkedHashMap<>();
+        if ("BL".equals(source)) {
+            for (Object[] r : (List<Object[]>) em
+                    .createNativeQuery("SELECT lg_FAMILLE_ID, SUM(IFNULL(int_QTE_RECUE, 0))"
+                            + " FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID = ?1 AND lg_FAMILLE_ID IS NOT NULL"
+                            + " GROUP BY lg_FAMILLE_ID")
+                    .setParameter(1, StringUtils.defaultString(id)).getResultList()) {
+                int n = ((Number) r[1]).intValue();
+                if (n > 0) {
+                    m.put((String) r[0], n);
+                }
+            }
+            return m;
+        }
+        List<TEtiquette> etiquettes;
+        if ("LIGNE".equals(source)) {
+            TEtiquette e = id == null ? null : em.find(TEtiquette.class, id);
+            etiquettes = e == null ? new ArrayList<>() : Collections.singletonList(e);
+        } else {
+            etiquettes = em.createQuery("SELECT t FROM TEtiquette t WHERE t.strSTATUT = ?1", TEtiquette.class)
+                    .setParameter(1, commonparameter.statut_is_Process).getResultList();
+        }
+        for (TEtiquette e : etiquettes) {
+            if (e.getLgFAMILLEID() != null) {
+ *                 { boxLabel: 'Item 6', name: 'rb', inputValue: '6' }
+ *             ]
+ *         }]
+ *     });
+ *
+ */
+Ext.define('Ext.form.RadioGroup', {
+    extend: 'Ext.form.CheckboxGroup',
+    alias: 'widget.radiogroup',
+
+    requires: [
+        'Ext.form.field.Radio'
+    ],
+
+    /**
+     * @cfg {Ext.form.field.Radio[]/Object[]} items
+     * An Array of {@link Ext.form.field.Radio Radio}s or Radio config objects to arrange in the group.
+     */
+    /**
+     * @cfg {Boolean} allowBlank
+     * True to allow every item in the group to be blank.
+     * If allowBlank = false and no items are selected at validation time, {@link #blankText} will
+     * be used as the error text.
+     */
+    allowBlank : true,
+    //<locale>
+    /**
+     * @cfg {String} blankText
+     * Error text to display if the {@link #allowBlank} validation fails
+     */
+    blankText : 'You must select one item in this group',
+    //</locale>
+
+    // private
+    defaultType : 'radiofield',
+
+    // private
+    groupCls : Ext.baseCSSPrefix + 'form-radio-group',
+
+    getBoxes: function(query) {
+        return this.query('[isRadio]' + (query||''));
+    },
+    
+    checkChange: function() {
+        var value = this.getValue(),
+            key = Ext.Object.getKeys(value)[0];
+            
+        // If the value is an array we skip out here because it's during a change
+        // between multiple items, so we never want to fire a change
+        if (Ext.isArray(value[key])) {
+            return;
+        }
+        this.callParent(arguments);    
+    },
+
+    /**
+     * Sets the value of the radio group. The radio with corresponding name and value will be set.
+     * This method is simpler than {@link Ext.form.CheckboxGroup#setValue} because only 1 value is allowed
+     * for each name.
+     * 
+     * @param {Object} value The map from names to values to be set.
+     * @return {Ext.form.CheckboxGroup} this
+     */
+    setValue: function(value) {
+        var cbValue, first, formId, radios,
+            i, len, name;
+
+        if (Ext.isObject(value)) {
+            for (name in value) {
+                if (value.hasOwnProperty(name)) {
+                    cbValue = value[name];
+                    first = this.items.first();
+                    formId = first ? first.getFormId() : null;
+                    radios = Ext.form.RadioManager.getWithValue(name, cbValue, formId).items;
+                    len = radios.length;
+
+                    for (i = 0; i < len; ++i) {
+                        radios[i].setValue(true);
+                    }
+                }
+            }
+        }
+        return this;
+    }
+});
+
+codex
+J’ai reproduit l’écrasement avec la version précédente. Le correctif conserve les deux étiquettes du bon dans le même scénario. La simulation a aussi révélé deux cas distincts où l’affichage peut rester incorrect, une recherche de bon tardive et l’échec de la dernière demande de résumé.
+codex
+# Contre-vérification du correctif du 21/12
+
+**Branche** `PRES-/etiquette-disposition-2112`  
+**Commit vérifié** `4dc757dd55eb0daaabe51ff566253e7f252bf94d`
+
+**Verdict global — Correctif validé pour le défaut signalé sur plaque.** Deux risques subsistent dans la gestion des appels concurrents et des erreurs. Le test d’écran détecte le défaut lorsqu’il se manifeste, mais ne garantit pas sa reproduction.
+
+J’ai comparé le code avant et après correction et exécuté une simulation en mémoire des méthodes JavaScript avec des composants Ext JS simulés et des réponses contrôlées. Les 212 permutations vérifiées avec des réponses réussies passent après correction.
+
+Aucun fichier modifié, aucune écriture en base, aucun build ni déploiement. Le test E2E réel n’a pas été exécuté puisqu’il écrit en base.
+
+## 1. Couverture des chemins de `resume()`
+
+### CONFIRMÉ — Le correctif couvre les chemins normaux
+
+Fichier `ImpressionPrestige.js`, lignes **201-231**.
+
+Le numéro est propre à chaque instance du composant. Chaque nouvel appel valide de `resume()` incrémente `numeroResume`. La réponse est ignorée si le composant est détruit, si une demande plus récente existe ou si la source affichée a changé.
+
+| Chemin | Verdict | Lignes | Vérification |
+|---|---|---|---|
+| Ouverture sans préréglage | Confirmé | 95-129, 168-176 | `majSource()` termine l’initialisation par un nouveau résumé. |
+| Préréglage PANIER | Confirmé | 133-161 | Appel explicite après application des réglages. |
+| Préréglage LIGNE | Confirmé | 99-103, 144-161, 207 | L’identifiant est mémorisé et repris dans la dernière demande. |
+| Préréglage BL | Confirmé | 144-158 | Le résumé est demandé après chargement et sélection du bon. |
+| Changement de source | Confirmé | 36-42, 168-176 | Le changement appelle `majSource()`, puis `resume()`. |
+| Changement de bon par sélection | Confirmé | 43-47 | L’événement `select` déclenche un nouveau résumé. |
+| Changement de code | Confirmé | 52-58 | L’événement `change` déclenche un nouveau résumé. |
+| Changement de « Selon le type » | Confirmé | 48-51 | Même protection par numéro. |
+| Après génération du PDF | Confirmé | 307-331 | Le rappel différé utilise la source courante et reçoit un nouveau numéro. |
+
+La suspension des événements pendant l’application du préréglage, lignes **144-146**, est correctement compensée par les appels explicites des lignes **156** et **161**.
+
+Le contrôle de la source est particulièrement utile pendant le chargement asynchrone du bon, avant même que le résumé BL ait été demandé.
+
+### Reproduction du défaut initial
+
+Simulation avec les méthodes du composant avant et après correction.
+
+| Réponse reçue | Avant correction | Après correction |
+|---|---|---|
+| BL choisi, 2 étiquettes | 2, PDF actif | 2, PDF actif |
+| Ancienne réponse PANIER, 0 étiquette | **0, PDF grisé** | **2, PDF actif** |
+
+L’ancienne réponse PANIER est désormais rejetée à la ligne **223**.
+
+### FAUX POSITIF — Blocage systématique du résumé par le compteur
+
+Aucun chemin normal examiné ne laisse définitivement l’écran sans résumé lorsque la dernière demande aboutit et que le bon a été correctement chargé.
+
+Le retour anticipé lorsque `!me.cfg`, lignes **203-206**, est également cohérent. L’initialisation affecte `me.cfg` ligne **108**, puis demande le résumé définitif.
+
+### CONFIRMÉ — Risque d’état périmé si la dernière demande échoue
+
+Fichiers concernés :
+
+- `ImpressionPrestige.js`, lignes **209-231**, **235-239**, **270-278**.
+- `EtiquetagePro.js`, lignes **147-162**, **283-289**.
+
+Le compteur invalide immédiatement les demandes précédentes. En revanche, `ecran.appel()` n’appelle la fonction de traitement que si `o.success` est vrai. En cas d’erreur HTTP ou fonctionnelle, seul un message est émis.
+
+Scénario reproduit en mémoire :
+
+1. Le bon A affiche deux étiquettes.
+2. L’utilisateur sélectionne le bon B.
+3. Il change immédiatement de code.
+4. La dernière demande échoue.
+5. La première réponse valide du bon B arrive et est rejetée par le compteur.
+
+L’écran peut alors conserver les deux étiquettes du bon A alors que le sélecteur affiche B.
+
+Ce comportement peut durer jusqu’à une nouvelle interaction. Lors d’une première ouverture, le résumé peut également rester vide.
+
+**Recommandation.** Prévoir un état de chargement et un traitement d’échec associé au numéro courant. Désactiver l’impression tant que le résumé correspondant aux choix actuels n’est pas disponible.
+
+## 2. BL sans bon choisi
+
+### CONFIRMÉ — L’invalidation est correctement placée
+
+Fichier `ImpressionPrestige.js`, lignes **207-214**.
+
+```javascript
+var numero = me.numeroResume = (me.numeroResume || 0) + 1;
+if (me.source() === 'BL' && !id) {
+    me.etat = {total: 0, parType: {}, produits: 0};
+    me.majApercu();
+    return;
+}
+```
+
+L’incrémentation intervient avant la sortie anticipée.
+
+Même lorsque l’ancienne demande concerne également la source BL, son numéro devient périmé.
+
+Simulation effectuée :
+
+| Étape | Avant correction | Après correction |
+|---|---|---|
+| Résumé BL en cours | En attente | En attente |
+| Appel de `resume()` sans bon | 0, PDF grisé | 0, PDF grisé |
+| Ancienne réponse BL de 3 étiquettes | **3, PDF actif** | **0, PDF grisé** |
+
+La correction est donc efficace sur ce cas.
+
+### SUSPECTÉ — Modification manuelle du champ du bon
+
+Fichiers concernés :
+
+- `ImpressionPrestige.js`, lignes **43-47**.
+- `ext/src/form/field/ComboBox.js`, lignes **657-691**, **1534-1553**.
+
+Le champ est éditable avec `forceSelection: true`, mais seul l’événement `select` déclenche `resume()`.
+
+Pendant une saisie libre ou un effacement, la valeur brute peut temporairement différer de la sélection. Ext JS restaure normalement la sélection précédente à la perte de focus si la saisie est invalide.
+
+La sortie anticipée fonctionne correctement lorsqu’elle est appelée. Il reste à vérifier dans le navigateur les interactions clavier susceptibles de modifier temporairement la valeur sans déclencher `select`.
+
+Ce risque existait avant le correctif.
+
+## 3. Concurrence des appels `impression/bons`
+
+### CONFIRMÉ — Une course analogue subsiste
+
+Fichier `ImpressionPrestige.js`, lignes **148-157** et **168-176**.
+
+Dans `appliquerPreset` :
+
+```javascript
+me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+    if (me.isDestroyed) {
+        return;
+    }
+    me.bonsStore.loadData(o.bons);
+    me.down('#impBon').setValue(p.id);
+    me.resume();
+});
+```
+
+Dans `majSource` :
+
+```javascript
+me.ecran.appel('impression/bons', null, function (o) {
+    me.bonsStore.loadData(o.bons);
+});
+```
+
+Ces deux appels peuvent modifier le même magasin sans contrôle de fraîcheur.
+
+Le serveur renvoie effectivement des ensembles différents selon la recherche, avec une limite de 50 bons.
+
+Références :
+
+- `EtiquetageProRessource.java`, lignes **1127-1136**.
+- `EtiquetteEditionService.java`, lignes **350-368**.
+
+### Scénario reproduit en mémoire
+
+1. Ouverture avec le préréglage du bon A.
+2. La recherche ciblée du bon A reste en attente.
+3. L’utilisateur passe sur PANIER puis revient sur BL.
+4. La liste générale des bons arrive.
+5. L’utilisateur sélectionne B et obtient son résumé.
+6. L’ancienne recherche ciblée de A arrive.
+7. Elle recharge le magasin, rétablit A et appelle `resume()`.
+
+| État | Bon sélectionné | Résumé |
+|---|---|---|
+| Avant la réponse tardive | B | 3 étiquettes |
+| Après la réponse tardive | **A** | **2 étiquettes** |
+
+Le nouveau compteur accepte légitimement cette dernière demande puisque celle-ci vient d’être émise. Le choix de l’utilisateur a déjà été écrasé en amont.
+
+**Ce défaut est antérieur au commit `4dc757dd5`.**
+
+### CONFIRMÉ — Protection incomplète après destruction
+
+`ImpressionPrestige.js`, lignes **150-154** et **172-174**.
+
+Le rappel de `appliquerPreset` vérifie `me.isDestroyed`. Celui de `majSource` ne le vérifie pas.
+
+Le chargement des réglages, lignes **107-129**, ne possède pas non plus de protection contre une réponse tardive après destruction ou réouverture.
+
+**Recommandation.** Ajouter un mécanisme indépendant de suivi des demandes de bons, invalider le préréglage en attente lors d’un changement manuel et contrôler la destruction du composant dans chaque rappel.
+
+## 4. Le test d’écran prouve-t-il le défaut ?
+
+### CONFIRMÉ — Le contrôle vérifie le résultat visible
+
+Fichier `src/test/e2e/retours/test-etiquette-disposition-route-2112.js`, lignes **168-176**.
+
+Le contrôle vérifie simultanément :
+
+- le total interne égal à 2 ;
+- le texte réellement affiché commençant par « 2 étiquette » ;
+- le bouton de génération du PDF actif.
+
+C’est un contrôle fonctionnel pertinent. Il permet de constater précisément le défaut lorsque celui-ci s’est déjà produit.
+
+### CONFIRMÉ — L’attente n’est pas déterministe
+
+Même fichier, lignes **121-127** et **164-166**.
+
+```javascript
+const attendre = async () => {
+    await p.waitForTimeout(250);
+    await p.waitForFunction(() => !Ext.Ajax.isLoading(), null, { timeout: 60000 });
+    await p.waitForTimeout(300);
+};
+```
+
+Puis :
+
+```javascript
+await attendre();
+await p.waitForTimeout(800);
+```
+
+Le point important est le comportement de la version Ext JS livrée avec Prestige.
+
+Fichier `src/main/webapp/general/ext/src/data/Connection.js`, lignes **897-906** :
+
+```javascript
+isLoading : function(request) {
+    if (!request) {
+        request = this.getLatest();
+    }
+```
+
+`getLatest()`, lignes **964-971**, consulte uniquement la dernière requête enregistrée. Une requête terminée est retirée du registre ligne **1050**.
+
+Par conséquent, `Ext.Ajax.isLoading()` peut retourner `false` alors qu’une ancienne requête PANIER est toujours en cours.
+
+Le test peut ainsi réussir sur l’ancien code si la réponse PANIER arrive après le contrôle.
+
+L’écouteur `p.on('response')`, lignes **121-123**, enregistre les réponses à titre diagnostique. Il ne constitue pas une condition d’attente.
+
+### CONFIRMÉ — Les deux réponses BL ont une explication
+
+Fichiers :
+
+- `bonlivraison/action/add.js`, lignes **712-715**.
+- `Passerelle.js`, lignes **25-38**.
+- `ImpressionPrestige.js`, lignes **150-156**, **222-231**.
+
+La passerelle effectue d’abord un appel synchrone à `impression/resume` pour décider d’ouvrir l’aperçu. Le composant demande ensuite son propre résumé.
+
+L’ordre observé `BL=2, BL=2, PANIER=0` est donc cohérent avec le code.
+
+La première réponse BL sert à la passerelle et ne met pas directement à jour l’aperçu.
+
+### Renforcement recommandé du test
+
+Pour obtenir un véritable test de non-régression déterministe :
+
+1. Intercepter la demande PANIER avant l’ouverture de l’aperçu.
+2. Retenir sa réponse.
+3. Attendre que le résumé BL du bon attendu soit effectivement affiché.
+4. Libérer la réponse PANIER.
+5. Attendre la fin de son traitement par Ext JS.
+6. Vérifier de nouveau les deux étiquettes, le bouton actif et l’identité du résumé.
+
+La condition intermédiaire peut reprendre celle de `test-passerelle-etiquettes.js`, ligne **138**, en vérifiant notamment :
+
+```javascript
+v.etat &&
+v.etat.pourSource === 'BL' &&
+v.etat.pourId === bl &&
+v.etat.total === 2
+```
+
+Cette condition seule reste insuffisante si la réponse PANIER n’a pas encore été traitée.
+
+Le test renforcé doit échouer avec le parent du commit et réussir avec `4dc757dd5`, indépendamment de la vitesse de la base.
+
+## 5. Autres régressions
+
+### CONFIRMÉ — Risque supplémentaire en cas d’échec de la dernière demande
+
+Comme indiqué au point 1, le rejet systématique des réponses précédentes peut laisser un ancien état visible lorsqu’une demande plus récente échoue.
+
+La comparaison avant/après confirme cette différence de comportement. Accepter une réponse périmée serait également incorrect. La solution consiste à rendre explicite l’état indisponible ou en erreur.
+
+### CONFIRMÉ — Le bouton PDF peut rester actif sans résumé valide
+
+Fichier `ImpressionPrestige.js`, lignes **74-76**, **235-239**, **277-278**, **294-309**.
+
+Le bouton n’est pas initialement désactivé. Sa désactivation dépend de `majApercu()`, qui quitte immédiatement la fonction lorsque `me.etat` est absent.
+
+Si le résumé définitif n’arrive jamais, le bouton peut conserver son état initial ou précédent. En outre, les paramètres d’impression sont construits à partir des champs courants, indépendamment de l’identité du résumé affiché.
+
+Ce risque était déjà présent. La gestion des réponses périmées rend plus importante la gestion explicite des erreurs.
+
+### FAUX POSITIF — Le rappel après PDF réafficherait forcément le panier
+
+Fichier `ImpressionPrestige.js`, lignes **307-331**.
+
+Le rappel différé appelle `me.resume()` sans mémoriser l’ancienne source.
+
+Si l’utilisateur est passé sur BL entre-temps, la demande différée porte sur le BL courant. Ce comportement a été vérifié en simulation.
+
+Lorsqu’une page d’origine existe, le code désactive le bouton et organise le retour, puis quitte la fonction avant le rappel du résumé.
+
+### SUSPECTÉ — Synchronisation du panier après impression
+
+Fichier `ImpressionPrestige.js`, lignes **325-330**.
+
+Le délai de 1 500 ms après impression du panier suppose que son traitement serveur est terminé. Sur une base lente, le résumé pourrait être demandé avant que le panier soit soldé.
+
+Il s’agit d’un risque préexistant, indépendant du compteur. Son occurrence réelle sur plaque reste à vérifier.
+
+### FAUX POSITIF — Régression du moteur PDF ou des dispositions
+
+Le commit `4dc757dd5` modifie exclusivement `ImpressionPrestige.js`, avec huit insertions et une suppression.
+
+Aucune modification du moteur PDF, des paramètres d’impression, de la gestion des dispositions ou des requêtes SQL.
+
+## Synthèse finale
+
+| Point | Verdict | Priorité |
+|---|---|---|
+| Écrasement du résumé BL par PANIER | **Corrigé** | Principal |
+| Inversion de réponses pour une même source | **Corrigé** | Principal |
+| BL sans bon choisi | **Corrigé** | Principal |
+| Blocage systématique introduit par le compteur | **Faux positif** | — |
+| Échec de la dernière demande laissant un état périmé | **Confirmé** | Haute |
+| Concurrence des recherches de bons | **Confirmé, préexistant** | Haute |
+| Attente déterministe du test E2E | **Insuffisante** | Haute |
+| Modification manuelle du champ BL | **Suspecté** | Moyenne |
+| Rafraîchissement trop précoce après impression | **Suspecté, préexistant** | Moyenne |
+| Régression directe du moteur PDF | **Faux positif** | — |
+
+**Conclusion :** le commit `4dc757dd5` corrige correctement la cause identifiée sur plaque. Je recommande de le conserver, de renforcer le test E2E en maîtrisant l’ordre des réponses et de traiter séparément la concurrence des chargements de bons ainsi que l’échec du dernier résumé. La validation réelle sur domain7 et la base plaque reste à effectuer dans un environnement autorisant les écritures du test.
+tokens used
+51 069
+# Contre-vérification du correctif du 21/12
+
+**Branche** `PRES-/etiquette-disposition-2112`  
+**Commit vérifié** `4dc757dd55eb0daaabe51ff566253e7f252bf94d`
+
+**Verdict global — Correctif validé pour le défaut signalé sur plaque.** Deux risques subsistent dans la gestion des appels concurrents et des erreurs. Le test d’écran détecte le défaut lorsqu’il se manifeste, mais ne garantit pas sa reproduction.
+
+J’ai comparé le code avant et après correction et exécuté une simulation en mémoire des méthodes JavaScript avec des composants Ext JS simulés et des réponses contrôlées. Les 212 permutations vérifiées avec des réponses réussies passent après correction.
+
+Aucun fichier modifié, aucune écriture en base, aucun build ni déploiement. Le test E2E réel n’a pas été exécuté puisqu’il écrit en base.
+
+## 1. Couverture des chemins de `resume()`
+
+### CONFIRMÉ — Le correctif couvre les chemins normaux
+
+Fichier `ImpressionPrestige.js`, lignes **201-231**.
+
+Le numéro est propre à chaque instance du composant. Chaque nouvel appel valide de `resume()` incrémente `numeroResume`. La réponse est ignorée si le composant est détruit, si une demande plus récente existe ou si la source affichée a changé.
+
+| Chemin | Verdict | Lignes | Vérification |
+|---|---|---|---|
+| Ouverture sans préréglage | Confirmé | 95-129, 168-176 | `majSource()` termine l’initialisation par un nouveau résumé. |
+| Préréglage PANIER | Confirmé | 133-161 | Appel explicite après application des réglages. |
+| Préréglage LIGNE | Confirmé | 99-103, 144-161, 207 | L’identifiant est mémorisé et repris dans la dernière demande. |
+| Préréglage BL | Confirmé | 144-158 | Le résumé est demandé après chargement et sélection du bon. |
+| Changement de source | Confirmé | 36-42, 168-176 | Le changement appelle `majSource()`, puis `resume()`. |
+| Changement de bon par sélection | Confirmé | 43-47 | L’événement `select` déclenche un nouveau résumé. |
+| Changement de code | Confirmé | 52-58 | L’événement `change` déclenche un nouveau résumé. |
+| Changement de « Selon le type » | Confirmé | 48-51 | Même protection par numéro. |
+| Après génération du PDF | Confirmé | 307-331 | Le rappel différé utilise la source courante et reçoit un nouveau numéro. |
+
+La suspension des événements pendant l’application du préréglage, lignes **144-146**, est correctement compensée par les appels explicites des lignes **156** et **161**.
+
+Le contrôle de la source est particulièrement utile pendant le chargement asynchrone du bon, avant même que le résumé BL ait été demandé.
+
+### Reproduction du défaut initial
+
+Simulation avec les méthodes du composant avant et après correction.
+
+| Réponse reçue | Avant correction | Après correction |
+|---|---|---|
+| BL choisi, 2 étiquettes | 2, PDF actif | 2, PDF actif |
+| Ancienne réponse PANIER, 0 étiquette | **0, PDF grisé** | **2, PDF actif** |
+
+L’ancienne réponse PANIER est désormais rejetée à la ligne **223**.
+
+### FAUX POSITIF — Blocage systématique du résumé par le compteur
+
+Aucun chemin normal examiné ne laisse définitivement l’écran sans résumé lorsque la dernière demande aboutit et que le bon a été correctement chargé.
+
+Le retour anticipé lorsque `!me.cfg`, lignes **203-206**, est également cohérent. L’initialisation affecte `me.cfg` ligne **108**, puis demande le résumé définitif.
+
+### CONFIRMÉ — Risque d’état périmé si la dernière demande échoue
+
+Fichiers concernés :
+
+- `ImpressionPrestige.js`, lignes **209-231**, **235-239**, **270-278**.
+- `EtiquetagePro.js`, lignes **147-162**, **283-289**.
+
+Le compteur invalide immédiatement les demandes précédentes. En revanche, `ecran.appel()` n’appelle la fonction de traitement que si `o.success` est vrai. En cas d’erreur HTTP ou fonctionnelle, seul un message est émis.
+
+Scénario reproduit en mémoire :
+
+1. Le bon A affiche deux étiquettes.
+2. L’utilisateur sélectionne le bon B.
+3. Il change immédiatement de code.
+4. La dernière demande échoue.
+5. La première réponse valide du bon B arrive et est rejetée par le compteur.
+
+L’écran peut alors conserver les deux étiquettes du bon A alors que le sélecteur affiche B.
+
+Ce comportement peut durer jusqu’à une nouvelle interaction. Lors d’une première ouverture, le résumé peut également rester vide.
+
+**Recommandation.** Prévoir un état de chargement et un traitement d’échec associé au numéro courant. Désactiver l’impression tant que le résumé correspondant aux choix actuels n’est pas disponible.
+
+## 2. BL sans bon choisi
+
+### CONFIRMÉ — L’invalidation est correctement placée
+
+Fichier `ImpressionPrestige.js`, lignes **207-214**.
+
+```javascript
+var numero = me.numeroResume = (me.numeroResume || 0) + 1;
+if (me.source() === 'BL' && !id) {
+    me.etat = {total: 0, parType: {}, produits: 0};
+    me.majApercu();
+    return;
+}
+```
+
+L’incrémentation intervient avant la sortie anticipée.
+
+Même lorsque l’ancienne demande concerne également la source BL, son numéro devient périmé.
+
+Simulation effectuée :
+
+| Étape | Avant correction | Après correction |
+|---|---|---|
+| Résumé BL en cours | En attente | En attente |
+| Appel de `resume()` sans bon | 0, PDF grisé | 0, PDF grisé |
+| Ancienne réponse BL de 3 étiquettes | **3, PDF actif** | **0, PDF grisé** |
+
+La correction est donc efficace sur ce cas.
+
+### SUSPECTÉ — Modification manuelle du champ du bon
+
+Fichiers concernés :
+
+- `ImpressionPrestige.js`, lignes **43-47**.
+- `ext/src/form/field/ComboBox.js`, lignes **657-691**, **1534-1553**.
+
+Le champ est éditable avec `forceSelection: true`, mais seul l’événement `select` déclenche `resume()`.
+
+Pendant une saisie libre ou un effacement, la valeur brute peut temporairement différer de la sélection. Ext JS restaure normalement la sélection précédente à la perte de focus si la saisie est invalide.
+
+La sortie anticipée fonctionne correctement lorsqu’elle est appelée. Il reste à vérifier dans le navigateur les interactions clavier susceptibles de modifier temporairement la valeur sans déclencher `select`.
+
+Ce risque existait avant le correctif.
+
+## 3. Concurrence des appels `impression/bons`
+
+### CONFIRMÉ — Une course analogue subsiste
+
+Fichier `ImpressionPrestige.js`, lignes **148-157** et **168-176**.
+
+Dans `appliquerPreset` :
+
+```javascript
+me.ecran.appel('impression/bons?recherche=' + encodeURIComponent(p.id), null, function (o) {
+    if (me.isDestroyed) {
+        return;
+    }
+    me.bonsStore.loadData(o.bons);
+    me.down('#impBon').setValue(p.id);
+    me.resume();
+});
+```
+
+Dans `majSource` :
+
+```javascript
+me.ecran.appel('impression/bons', null, function (o) {
+    me.bonsStore.loadData(o.bons);
+});
+```
+
+Ces deux appels peuvent modifier le même magasin sans contrôle de fraîcheur.
+
+Le serveur renvoie effectivement des ensembles différents selon la recherche, avec une limite de 50 bons.
+
+Références :
+
+- `EtiquetageProRessource.java`, lignes **1127-1136**.
+- `EtiquetteEditionService.java`, lignes **350-368**.
+
+### Scénario reproduit en mémoire
+
+1. Ouverture avec le préréglage du bon A.
+2. La recherche ciblée du bon A reste en attente.
+3. L’utilisateur passe sur PANIER puis revient sur BL.
+4. La liste générale des bons arrive.
+5. L’utilisateur sélectionne B et obtient son résumé.
+6. L’ancienne recherche ciblée de A arrive.
+7. Elle recharge le magasin, rétablit A et appelle `resume()`.
+
+| État | Bon sélectionné | Résumé |
+|---|---|---|
+| Avant la réponse tardive | B | 3 étiquettes |
+| Après la réponse tardive | **A** | **2 étiquettes** |
+
+Le nouveau compteur accepte légitimement cette dernière demande puisque celle-ci vient d’être émise. Le choix de l’utilisateur a déjà été écrasé en amont.
+
+**Ce défaut est antérieur au commit `4dc757dd5`.**
+
+### CONFIRMÉ — Protection incomplète après destruction
+
+`ImpressionPrestige.js`, lignes **150-154** et **172-174**.
+
+Le rappel de `appliquerPreset` vérifie `me.isDestroyed`. Celui de `majSource` ne le vérifie pas.
+
+Le chargement des réglages, lignes **107-129**, ne possède pas non plus de protection contre une réponse tardive après destruction ou réouverture.
+
+**Recommandation.** Ajouter un mécanisme indépendant de suivi des demandes de bons, invalider le préréglage en attente lors d’un changement manuel et contrôler la destruction du composant dans chaque rappel.
+
+## 4. Le test d’écran prouve-t-il le défaut ?
+
+### CONFIRMÉ — Le contrôle vérifie le résultat visible
+
+Fichier `src/test/e2e/retours/test-etiquette-disposition-route-2112.js`, lignes **168-176**.
+
+Le contrôle vérifie simultanément :
+
+- le total interne égal à 2 ;
+- le texte réellement affiché commençant par « 2 étiquette » ;
+- le bouton de génération du PDF actif.
+
+C’est un contrôle fonctionnel pertinent. Il permet de constater précisément le défaut lorsque celui-ci s’est déjà produit.
+
+### CONFIRMÉ — L’attente n’est pas déterministe
+
+Même fichier, lignes **121-127** et **164-166**.
+
+```javascript
+const attendre = async () => {
+    await p.waitForTimeout(250);
+    await p.waitForFunction(() => !Ext.Ajax.isLoading(), null, { timeout: 60000 });
+    await p.waitForTimeout(300);
+};
+```
+
+Puis :
+
+```javascript
+await attendre();
+await p.waitForTimeout(800);
+```
+
+Le point important est le comportement de la version Ext JS livrée avec Prestige.
+
+Fichier `src/main/webapp/general/ext/src/data/Connection.js`, lignes **897-906** :
+
+```javascript
+isLoading : function(request) {
+    if (!request) {
+        request = this.getLatest();
+    }
+```
+
+`getLatest()`, lignes **964-971**, consulte uniquement la dernière requête enregistrée. Une requête terminée est retirée du registre ligne **1050**.
+
+Par conséquent, `Ext.Ajax.isLoading()` peut retourner `false` alors qu’une ancienne requête PANIER est toujours en cours.
+
+Le test peut ainsi réussir sur l’ancien code si la réponse PANIER arrive après le contrôle.
+
+L’écouteur `p.on('response')`, lignes **121-123**, enregistre les réponses à titre diagnostique. Il ne constitue pas une condition d’attente.
+
+### CONFIRMÉ — Les deux réponses BL ont une explication
+
+Fichiers :
+
+- `bonlivraison/action/add.js`, lignes **712-715**.
+- `Passerelle.js`, lignes **25-38**.
+- `ImpressionPrestige.js`, lignes **150-156**, **222-231**.
+
+La passerelle effectue d’abord un appel synchrone à `impression/resume` pour décider d’ouvrir l’aperçu. Le composant demande ensuite son propre résumé.
+
+L’ordre observé `BL=2, BL=2, PANIER=0` est donc cohérent avec le code.
+
+La première réponse BL sert à la passerelle et ne met pas directement à jour l’aperçu.
+
+### Renforcement recommandé du test
+
+Pour obtenir un véritable test de non-régression déterministe :
+
+1. Intercepter la demande PANIER avant l’ouverture de l’aperçu.
+2. Retenir sa réponse.
+3. Attendre que le résumé BL du bon attendu soit effectivement affiché.
+4. Libérer la réponse PANIER.
+5. Attendre la fin de son traitement par Ext JS.
+6. Vérifier de nouveau les deux étiquettes, le bouton actif et l’identité du résumé.
+
+La condition intermédiaire peut reprendre celle de `test-passerelle-etiquettes.js`, ligne **138**, en vérifiant notamment :
+
+```javascript
+v.etat &&
+v.etat.pourSource === 'BL' &&
+v.etat.pourId === bl &&
+v.etat.total === 2
+```
+
+Cette condition seule reste insuffisante si la réponse PANIER n’a pas encore été traitée.
+
+Le test renforcé doit échouer avec le parent du commit et réussir avec `4dc757dd5`, indépendamment de la vitesse de la base.
+
+## 5. Autres régressions
+
+### CONFIRMÉ — Risque supplémentaire en cas d’échec de la dernière demande
+
+Comme indiqué au point 1, le rejet systématique des réponses précédentes peut laisser un ancien état visible lorsqu’une demande plus récente échoue.
+
+La comparaison avant/après confirme cette différence de comportement. Accepter une réponse périmée serait également incorrect. La solution consiste à rendre explicite l’état indisponible ou en erreur.
+
+### CONFIRMÉ — Le bouton PDF peut rester actif sans résumé valide
+
+Fichier `ImpressionPrestige.js`, lignes **74-76**, **235-239**, **277-278**, **294-309**.
+
+Le bouton n’est pas initialement désactivé. Sa désactivation dépend de `majApercu()`, qui quitte immédiatement la fonction lorsque `me.etat` est absent.
+
+Si le résumé définitif n’arrive jamais, le bouton peut conserver son état initial ou précédent. En outre, les paramètres d’impression sont construits à partir des champs courants, indépendamment de l’identité du résumé affiché.
+
+Ce risque était déjà présent. La gestion des réponses périmées rend plus importante la gestion explicite des erreurs.
+
+### FAUX POSITIF — Le rappel après PDF réafficherait forcément le panier
+
+Fichier `ImpressionPrestige.js`, lignes **307-331**.
+
+Le rappel différé appelle `me.resume()` sans mémoriser l’ancienne source.
+
+Si l’utilisateur est passé sur BL entre-temps, la demande différée porte sur le BL courant. Ce comportement a été vérifié en simulation.
+
+Lorsqu’une page d’origine existe, le code désactive le bouton et organise le retour, puis quitte la fonction avant le rappel du résumé.
+
+### SUSPECTÉ — Synchronisation du panier après impression
+
+Fichier `ImpressionPrestige.js`, lignes **325-330**.
+
+Le délai de 1 500 ms après impression du panier suppose que son traitement serveur est terminé. Sur une base lente, le résumé pourrait être demandé avant que le panier soit soldé.
+
+Il s’agit d’un risque préexistant, indépendant du compteur. Son occurrence réelle sur plaque reste à vérifier.
+
+### FAUX POSITIF — Régression du moteur PDF ou des dispositions
+
+Le commit `4dc757dd5` modifie exclusivement `ImpressionPrestige.js`, avec huit insertions et une suppression.
+
+Aucune modification du moteur PDF, des paramètres d’impression, de la gestion des dispositions ou des requêtes SQL.
+
+## Synthèse finale
+
+| Point | Verdict | Priorité |
+|---|---|---|
+| Écrasement du résumé BL par PANIER | **Corrigé** | Principal |
+| Inversion de réponses pour une même source | **Corrigé** | Principal |
+| BL sans bon choisi | **Corrigé** | Principal |
+| Blocage systématique introduit par le compteur | **Faux positif** | — |
+| Échec de la dernière demande laissant un état périmé | **Confirmé** | Haute |
+| Concurrence des recherches de bons | **Confirmé, préexistant** | Haute |
+| Attente déterministe du test E2E | **Insuffisante** | Haute |
+| Modification manuelle du champ BL | **Suspecté** | Moyenne |
+| Rafraîchissement trop précoce après impression | **Suspecté, préexistant** | Moyenne |
+| Régression directe du moteur PDF | **Faux positif** | — |
+
+**Conclusion :** le commit `4dc757dd5` corrige correctement la cause identifiée sur plaque. Je recommande de le conserver, de renforcer le test E2E en maîtrisant l’ordre des réponses et de traiter séparément la concurrence des chargements de bons ainsi que l’échec du dernier résumé. La validation réelle sur domain7 et la base plaque reste à effectuer dans un environnement autorisant les écritures du test.
