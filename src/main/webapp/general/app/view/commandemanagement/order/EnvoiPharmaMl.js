@@ -163,7 +163,15 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
             method: 'POST',
             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV' + suffixe,
             callback: function (opts, ok, response) {
-                if (response && response.status === 409) {
+                /* Codex 21/12 (contre-verification 5, point 18) : refus d'etat (suggestion fusionnee entre-temps, en lecture
+                   seule) : pas de fichier non plus ; « deja commandee » (sans code) regenere le fichier, comme avant */
+                var o = null;
+                try {
+                    o = response && response.responseText ? JSON.parse(response.responseText) : null;
+                } catch (e) {
+                    o = null;
+                }
+                if (response && (response.status === 409 || (o && o.success === false && o.code === 'ETAT'))) {
                     Ext.MessageBox.alert('Suggestion', PrestigeErreur.texte(response, 'Rien n\'a été commandé.'));
                     if (apres) {
                         apres(false);

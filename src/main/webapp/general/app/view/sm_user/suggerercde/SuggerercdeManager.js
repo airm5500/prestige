@@ -1077,7 +1077,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
     oublierGardeFou: function (id) {
         var lu = Me_Window.gardeFouLu;
         if (lu && lu.id === id) {
-            lu.texte = undefined;
+            /* Codex 21/12 (contre-verification 5, point 2.4) : nouvel objet, une lecture d'ouverture encore en route ne
+               remet pas l'ancienne valeur */
+            Me_Window.gardeFouLu = {id: id, texte: undefined};
         }
     },
 

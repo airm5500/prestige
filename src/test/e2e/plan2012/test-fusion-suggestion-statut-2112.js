@@ -427,6 +427,33 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
     ok('Après ce refus, le clic suivant relit le garde-fou et l\'affiche dans le bouton', texteRelu === 'Contient des lignes déjà commandées le 19/12/2026 (CSV) — cliquer encore pour commander', texteRelu);
     await p.waitForTimeout(5500);
     exec(`UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = NULL WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    /* Codex 21/12 (contre-vérification 5, point 18) : A1 fusionnée ailleurs pendant que son écran est ouvert (source en
+       lecture seule) : l'export est refusé avec un message ; pas de fichier, l'application reste affichée */
+    exec(`UPDATE t_suggestion_order SET str_STATUT = 'fusionnee' WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    const urlAvant = p.url();
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(700);
+    await p.click('#btn_export_csv');
+    await p.waitForTimeout(2500);
+    const etat18 = await p.evaluate(() => ({ app: typeof Ext !== 'undefined', alerte: typeof Ext !== 'undefined' && Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : '' })).catch(() => ({ app: false, alerte: '' }));
+    ok('Suggestion fusionnée entre-temps : export refusé avec un message, pas de fichier, l\'application reste affichée',
+      etat18.app && p.url() === urlAvant && /fusionnée/.test(etat18.alerte) && statut('A1') === 'fusionnee', JSON.stringify(etat18) + ' ' + p.url());
+    if (etat18.alerte) { await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.ok.getId())); }
+    exec(`UPDATE t_suggestion_order SET str_STATUT = 'cloturee' WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    /* Codex 21/12 (contre-vérification 5, point 12.3) : demande mobile rejouée (même X-Client-Ref) après l'apparition d'un
+       garde-fou : la même demande rend son jeton d'origine (rien n'est relancé) ; grossiste sans lien PharmaML */
+    const cle = M + 'REF-' + Date.now();
+    const envoi = (k) => p.evaluate(async ([sid, k]) => (await fetch('../api/v1/suggestion-pharmaml/' + encodeURIComponent(sid) + '/envoi?e2e=direct',
+      { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Ref': k } })).json(), [id('A1'), k]);
+    const e1 = await envoi(cle);
+    await p.waitForTimeout(2500);
+    exec(`UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = CONCAT('19/12/2026', CHAR(31), 'CSV') WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'`);
+    const e2 = await envoi(cle);
+    const e3 = await envoi(cle + '-autre');
+    ok('Demande mobile rejouée après un garde-fou : même jeton rendu ; une nouvelle demande est refusée (GARDE_FOU)',
+      e1.success === true && !!e1.jeton && e2.jeton === e1.jeton && e3.success === false && e3.code === 'GARDE_FOU' && q('SELECT COUNT(*) FROM t_order') === commandesAvant,
+      JSON.stringify([e1, e2, e3]));
+    exec(`UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = NULL WHERE lg_SUGGESTION_ORDER_ID = '${id('A1')}'; DELETE FROM mobile_client_ref WHERE ref LIKE '${M}REF-%';`);
     await ouvrirListe();
     const lA1 = (await chercher(ref('A1')), await ligne(ref('A1')));
     ok('Modification : A1 « CLÔTURÉE », bulle (i) gardée', lA1 && lA1.statut === 'CLÔTURÉE' && lA1.info === ATTENDU.A.bulle, JSON.stringify(lA1));
