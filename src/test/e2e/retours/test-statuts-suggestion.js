@@ -9,11 +9,12 @@
  *  - grille de traitement : colonne COLIS. (12 pour le produit qui en a un, « — » sinon) ;
  *  - validation (Entree) de la quantite du dernier produit -> statut cloturee + date ; question CSV ; « Non » -> reste
  *    clôturée, retour a la liste ;
- *  - rouvrir une suggestion clôturée la remet « En cours » (comme avant) ; dernier produit puis « Oui » -> commandee,
- *    mode CSV, date, utilisateur ; le fichier CSV est bien demande ;
+ *  - rouvrir une suggestion clôturée la laisse « Clôturée » (plan du 20/12, point 2 : elle repassait « En cours ») ;
+ *    dernier produit puis « Oui » -> commandee, mode CSV, date, utilisateur ; le fichier CSV est bien demande ;
  *  - rouvrir une suggestion commandée ne lui retire pas son statut ;
  *  - « Marquer comme commandée » sur une seconde suggestion -> commandee, mode MANUEL ; l'icone disparait ;
- *  - plan du 17/12, point 2 : une suggestion commandée se fusionne ; la source est supprimée et tracée au journal ;
+ *  - plan du 17/12, point 2 : une suggestion commandée se fusionne, la source est tracée au journal ; plan du 20/12,
+ *    point 2 : deux commandées donnent une cible « Clôturée » (modifiable, garde-fou à la commande) et la source est gardée, « fusionnee » ;
  *  - aucune erreur JavaScript.
  */
 const { chromium } = require('playwright-core');
@@ -32,6 +33,7 @@ let p1, p2, colisAvant;
 function nettoyer() {
   exec("DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
     + "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
+    + "DELETE FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN ('" + S1 + "','" + S2 + "') OR lg_SOURCE_ID IN ('" + S1 + "','" + S2 + "');"
     + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + S1 + "','" + S2 + "');"
     + "DELETE FROM t_event_log WHERE str_TYPE_LOG = '" + R2 + "' AND str_DESCRIPTION LIKE 'Fusion d''une suggestion commandée dans " + R1 + "%';");
   if (p1) { exec("UPDATE t_famille SET int_COLISAGE = " + (colisAvant === 'NULL' || colisAvant === '' ? 'NULL' : colisAvant) + " WHERE lg_FAMILLE_ID = '" + p1 + "'"); }
@@ -122,9 +124,9 @@ function poser() {
     const l1 = await liste(R1, 'cloturee');
     ok('Liste : « CLÔTURÉE », trouvée par le filtre', l1 && l1.statut === 'CLÔTURÉE', JSON.stringify(l1));
 
-    /* Rouvrir -> En cours ; dernier produit -> Oui -> commandee CSV */
+    /* Rouvrir -> reste clôturée (plan du 20/12, point 2) ; dernier produit -> Oui -> commandee CSV */
     await ouvrir(R1, 2);
-    ok('Rouvrir une suggestion clôturée : « En cours » (comme avant)', statut(S1).startsWith('pending'), statut(S1));
+    ok('Rouvrir une suggestion clôturée : elle reste « Clôturée », avec sa date', statut(S1).startsWith('cloturee|1|0'), statut(S1));
     await validerDernier();
     await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId()));
     await p.waitForFunction(() => true, null, { timeout: 1000 });
@@ -152,11 +154,13 @@ function poser() {
     const l3 = await liste(R2, '');
     ok('Liste : « COMMANDÉE · MANUEL », icône masquée', l3 && l3.statut === 'COMMANDÉE · MANUEL' && !l3.icone, JSON.stringify(l3));
 
-    /* Plan du 17/12, point 2 (reponse Q2) : une commandee se fusionne ; la source est supprimee et tracee */
+    /* Plan du 17/12, point 2 (reponse Q2) : une commandee se fusionne, la source est tracee ; plan du 20/12, point 2 :
+       deux commandees -> cible « cloturee » (modifiable), source gardee « fusionnee » sans ligne */
     const fus = await p.evaluate(async (ids) => (await fetch('../api/v1/suggestion/merge-selection', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ suggestionId: ids }) })).json(), [S1, S2]);
     ok('Fusion de deux suggestions commandées : acceptée, portée par la première', fus.success === true && fus.suggestionId === S1, JSON.stringify(fus));
-    ok('Fusion : la source est supprimée, ses lignes passent dans la cible',
-      q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + S2 + "'") === '0'
+    ok('Fusion : la cible est « Clôturée » (deux commandées)', fus.statut === 'cloturee' && statut(S1).startsWith('cloturee|1|1|CSV'), statut(S1));
+    ok('Fusion : la source est gardée (« fusionnee »), ses lignes passent dans la cible',
+      q("SELECT IFNULL(str_STATUT, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + S2 + "'") === 'fusionnee'
       && q("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + S2 + "'") === '0'
       && Number(q("SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + S1 + "'")) >= 2);
     ok('Fusion : la source commandée est tracée au journal (une trace)',

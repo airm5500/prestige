@@ -1,0 +1,2650 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a29678-67fa-7d52-9898-e88fc2d83248
+--------
+user
+Lis docs/notices/codex-fusion-suggestion-2112/CONSIGNES_CODEX_4.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes et les fichiers qu’elles désignent, puis fournir ma réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -LiteralPath 'docs/notices/codex-fusion-suggestion-2112/CONSIGNES_CODEX_4.md' -Raw -Encoding UTF8" in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 705ms:
+# Contre-v�rification n� 4 (lecture seule)
+
+Ne rien modifier. Ne rien �crire en base. Ne pas ouvrir `D:\CONF\LABOREX\CONF`. Branche `PRES-/fusion-suggestion-statut-2112`.
+Ton avis pr�c�dent : `codex-3.log` ; suite donn�e : `RETOUR_CODEX.md` (m�me dossier).
+
+## A. Reconfirmer les 5 corrections de la relecture 3 (`git diff 6b7cffb48..b5593d136 -- src/main`)
+5.2 (un seul `failure` dans `lireGardeFou`), 6.2 (bo�te d�di�e `Ext.window.MessageBox` pour le � Oui � de fin de saisie),
+7.3 (bouton du bas : identifiant captur�, refus si la coche a chang�), 7.5 (Commander et Cloner sur l'enregistrement
+confirm�), 5.4 (rien ne part si l'�cran est ferm�). Chaque correction est-elle juste, compl�te, sans r�gression ?
+
+## B. Relire les changements depuis b5593d136 (`git diff b5593d136..HEAD -- src/main src/test/e2e/plan2012`)
+1. Point 3.2.1 : `SuggestionImpl.mergeSuggestion` + `ajouterCommandeDirecte` (ancienne fusion apr�s changement de
+   grossiste : une suggestion command�e directement passe sa date et son mode au garde-fou de la cible). Test :
+   `plan2012/test-ancienne-fusion-garde-fou-2112.js` (�choue sur l'ancien code : garde-fou vide).
+2. Garde-fou c�t� serveur : `SuggestionImpl.refusGardeFou` / `PARAM_CONFIRME` (`confirmeDejaCommandee=1`), contr�l�
+   dans `SuggestionRessource` (POST `{id}/commandee`, GET `csv`), `SuggestionPharmaMlRessource` (POST `{id}` et
+   `{id}/envoi`), `CommandeRessource` (`transform-order`, `clone-suggestion-order`). L'�cran envoie le param�tre
+   seulement apr�s le second clic : `EnvoiPharmaMl.commanderCsv` / `commanderSuggestion(id, apres, confirme)`,
+   `Suggestion_Manager.js`, `SuggerercdeManager.js`.
+   - Une route de commande manque-t-elle (autre chemin qui cr�e une commande ou marque command�e une suggestion) ?
+   - Une suggestion SANS garde-fou peut-elle �tre refus�e (non-r�gression, y compris les applications mobiles qui
+     appellent `v1/suggestion-pharmaml`) ?
+   - Un parcours d'�cran confirm� en deux clics peut-il ne pas envoyer le param�tre (refus inattendu) ou l'envoyer
+     sans second clic (contournement) ?
+   - R�ponse 409 c�t� �cran : message affich�, rien de navigu� vers une page d'erreur ?
+   Test : bloc � Garde-fou serveur � de `plan2012/test-fusion-suggestion-statut-2112.js` (appels directs refus�s,
+   rien d'�crit ; �choue sur l'ancien code : l'appel direct marque la suggestion command�e).
+
+Pour chaque point : constat, gravit� (bloquant / � corriger / mineur), d�faut introduit ou pr�existant, essai qui le
+prouverait. Conclure par un avis (favorable / d�favorable). R�ponse compl�te en sortie, en fran�ais.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; git status -sb; git branch --list '*fusion-suggestion*'; git log -5 --oneline; Get-ChildItem docs/notices/codex-fusion-suggestion-2112 | Select-Object Name,Length; git diff --stat 6b7cffb48..b5593d136 -- src/main; git diff --stat b5593d136..HEAD -- src/main src/test/e2e/plan2012" in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 705ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; git status  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+## PRES-/fusion-suggestion-statut-2112...origin/PRES-/fusion-suggestion-statut-2112
+?? docs/notices/codex-fusion-suggestion-2112/codex-4.log
+* PRES-/fusion-suggestion-statut-2112
+98b744c83 Fusion de suggestions : garde-fou controle cote serveur (CSV, fichier, marquer commandee, PharmaML, Commander, Cloner refusent sans confirmeDejaCommandee=1 envoye par le second clic), ancienne fusion : une suggestion commandee directement absorbee passe sa commande au garde-fou (Codex 3, point 3.2.1) ; tests
+798662ccb Fusion de suggestions : consignes et retours des trois contre-verifications Codex, suite donnee point par point
+b5593d136 Fusion de suggestions, contre-verification Codex 3 : boite dediee pour le Oui de fin de saisie (boite partagee intacte), un seul gestionnaire d echec qui rend le bouton, rien ne part si l ecran est ferme, bouton du bas : la suggestion verifiee est celle envoyee, Commander et Cloner sur l enregistrement confirme ; tests panne reseau, boite partagee, coche changee pendant la verification
+6b7cffb48 Test fusion : fin de saisie sans plantage si la fenetre est deja fermee
+b1085cf5f Test fusion : Oui de fin de saisie en deux clics, quantite validee sans changement, eclatement et clonage gardent le garde-fou
+
+ .../suggestion/Suggestion_Manager.js               | 25 ++++++++---
+ .../view/sm_user/suggerercde/SuggerercdeManager.js | 51 ++++++++++++----------
+ 2 files changed, 47 insertions(+), 29 deletions(-)
+ src/main/java/rest/CommandeRessource.java          |  16 ++-
+ .../java/rest/SuggestionPharmaMlRessource.java     |  16 ++-
+ src/main/java/rest/SuggestionRessource.java        |  18 ++-
+ src/main/java/rest/service/SuggestionService.java  |   6 +
+ .../java/rest/service/impl/SuggestionImpl.java     |  50 +++++++
+ .../view/commandemanagement/order/EnvoiPharmaMl.js |  36 +++++-
+ .../suggestion/Suggestion_Manager.js               |  48 ++++---
+ .../view/sm_user/suggerercde/SuggerercdeManager.js |  37 +++---
+ .../test-ancienne-fusion-garde-fou-2112.js         | 143 +++++++++++++++++++++
+ .../plan2012/test-fusion-suggestion-statut-2112.js |  30 ++++-
+ 10 files changed, 350 insertions(+), 50 deletions(-)
+Name                 Length
+----                 ------
+codex-2.log          675986
+codex-3.log          494419
+codex-4.log               0
+codex.log            686585
+CONSIGNES_CODEX.md     5760
+CONSIGNES_CODEX_2.md   4836
+CONSIGNES_CODEX_3.md   1788
+CONSIGNES_CODEX_4.md   2648
+RETOUR_CODEX.md        9001
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content docs/notices/codex-fusion-suggestion-2112/RETOUR_CODEX.md -Raw -Encoding UTF8; Get-Content docs/notices/codex-fusion-suggestion-2112/codex-3.log -Tail 65 -Encoding UTF8; git diff 6b7cffb48..b5593d136 -- src/main' in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 300ms:
+# Fusion de suggestions (plan du 20/12, point 2) : retours de Codex et suite donn�e
+
+Branche `PRES-/fusion-suggestion-statut-2112`. Sorties brutes : `codex.log` (relecture 1, cible verrouill�e),
+`codex-2.log` (relecture 2, d�cision du 21/12 : cible modifiable + garde-fou), `codex-3.log` (relecture 3, corrections).
+
+## Relecture 1 (cible verrouill�e, avant la d�cision du 21/12)
+
+| Point | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Deux m�thodes `nombre(Object)` : ne compile pas | Confirm� (code relu) | Renomm�e `nombreAgrege` |
+| 2 | Colonnes NULL non typ�es | Pr�ventif | `CAST(NULL AS CHAR)` |
+| 4.1, 4.2, 4.4, 4.5 | Verrou incomplet | Confirm� � l'�poque | Sans objet depuis le 21/12 (plus de verrou de la cible) |
+| 6 | Ancienne fusion `merge-suggestion` supprime les sources | Pr�existant | Garde-fou d�sormais h�rit� (relecture 2, point 13) ; suppression des sources : inchang�e, question ouverte |
+| 7 | Deux fusions concurrentes | Pr�existant | Non corrig�, ouvert |
+| 8 | Le fichier CSV omet un produit sans code chez le grossiste | Pr�existant (`getSuggestionDetail`, jointure interne sur `t_famille_grossiste`) | Non corrig�, ouvert |
+| 9 | D�passement des montants (int) | Pr�existant | Non corrig� |
+| 10 | Purge `JobCalendar.removeSuggestionO` apr�s un mois, tous statuts | Pr�existant | Dur�e de conservation � d�cider |
+| 11 | `existAnotherSuggesstion` propose une fusion sans candidat admissible | Pr�existant | Non corrig� |
+| 12, 13, 8.7 | Faiblesses des tests | Confirm� | Tests compl�t�s |
+
+## Relecture 2 (d�cision du 21/12) : 21 points
+
+Seul un point prouv� (test qui �choue, ou reproduit par Codex) est corrig�.
+
+| Point | Avis | Reconfirmation | Test | Suite |
+|---|---|---|---|---|
+| 1.3 / 1.4 Export : 3e clic, ou deux clics avant la lecture du garde-fou | Introduit, reproduit par Codex (simulation) | Confirm� : l'armement attendait la r�ponse HTTP | Codex | Bouton d�sactiv� pendant la lecture ; lecture faite � l'ouverture de l'�cran |
+| 1.5 R�ponse tardive appliqu�e � une autre suggestion | Introduit, reproduit | Confirm� : `Me_Window.gardeFouLu` relu dans le rappel | Codex | Objet de l'ouverture captur� |
+| 3.2 Bouton du bas : suggestion coch�e hors page, sans garde-fou | Introduit, reproduit | Confirm� | Codex | Texte relu au serveur |
+| 3.3 Bouton arm� r�utilis� apr�s changement de s�lection | Introduit, reproduit | Confirm� | Codex | R�arm� si la suggestion coch�e change |
+| 3.4 Ic�ne CSV : autre ligne apr�s actualisation | Pr�existant aggrav�, reproduit | Confirm� | Codex | L'enregistrement confirm� est gard� |
+| 3.5 Fin de saisie : commande d'un seul � Oui � | Adaptation incompl�te | Confirm� | e2e : �choue sur 23150e03a (`{"visible":false,"texte":"Oui"}`), passe ensuite | � Oui � en deux clics, dans le bouton |
+| 3.6 Colonne facultative � Commander � sans garde-fou | R�gression | Confirm� (code relu ; colonne masqu�e par d�faut) | Pas de test d'�cran (colonne masqu�e) | Garde-fou ajout� |
+| 3.7 / 3.8A PharmaML et clonage : une fen�tre de plus apr�s les deux clics | Adaptation incompl�te | Fen�tres pr�existantes (aper�u PharmaML, confirmation du clonage) | - | Gard�es telles quelles : question ouverte |
+| 3.8B Clonage : la copie perd le garde-fou | Pr�existant aggrav� | Confirm� | e2e : �choue sur 23150e03a, passe ensuite | H�rit� |
+| 3.9 Ancienne commande PharmaML li�e reprise apr�s fusion | Pr�existant | Non reproduit | - | Ouvert |
+| 3.10 Garde-fou c�t� �cran seulement | Choix de conception | Exact : le serveur ne contr�le pas le second clic | - | Ouvert : contr�le serveur � d�cider (param�tre de confirmation sur `/commandee`, CSV, PharmaML) |
+| 2.5 / 11 Quantit� valid�e sans changement  MANUELLE | Introduit | Confirm� (code relu) | e2e ajout� ; sur 23150e03a il �choue, mais en cascade (la suggestion �tait d�j� command�e par le d�faut 3.5) : preuve indirecte | Marquage seulement si la valeur change |
+| 2.6 / 10 Changement de grossiste sans MANUELLE | Introduit | Confirm� (code relu) | Pas de test d'�cran | Corrig� (modification) |
+| 2.7 Modification du seuil | Pr�existant | Le seuil est celui du produit, pas de la suggestion | - | Non trait� |
+| 2.8 / 12 JSP : saisie et statut dans deux transactions | Introduit | Exact, risque faible | - | Ouvert |
+| 2.9 Ramener partiel, nettoyage au nombre th�orique | Pr�existant | Exact | - | Ouvert |
+| 13 Ancienne fusion perd le garde-fou | Pr�existant aggrav� | Confirm� (code relu) | Pas de test d'�cran | H�rit� |
+| 14 �clatement perd le garde-fou | R�gression | Confirm� | e2e : �choue sur 23150e03a, passe ensuite | H�rit� |
+| 4.4 Reliquat de substitution sans garde-fou | Interaction nouvelle | Confirm� (code relu) | Pas de test d'�cran | H�rit� |
+| 18 / 4.6 Colonne de 1 000 caract�res | Introduit | Confirm� (20 caract�res par commande) | - | TEXT (migration non encore appliqu�e en production) |
+| 4.7 Texte long dans le bouton arm� | Introduit | Exact pour de nombreuses dates | - | Ouvert (r�sum� � d�cider) |
+| 4.8 Garde-fou port� par l'en-t�te, pas par ligne | Conception | Exact | - | Ouvert |
+| 19 Provenance orpheline apr�s purge ou suppression | Pr�existant | Exact | - | Ouvert |
+| 20 Assurance des tests | Introduit | En partie | Contr�les ajout�s (fin de saisie, quantit� inchang�e, �clatement, clonage) | - |
+| 21 Infobulle de FUSIONNER � en lecture seule � | Devenu faux | Confirm� | - | Texte corrig� |
+
+Ergonomie (hors liste Codex) : l'ic�ne (i) �tait coup�e � 1280 px (test d'�cran en �chec sur 23150e03a :
+`{"dansCellule":false,"visible":false}`). Elle est plac�e avant la pastille ; le test passe.
+
+## Relecture 3 (corrections de la relecture 2, r�vision 6b7cffb48) : avis d�favorable
+
+Codex valide : h�ritage (`heriterDejaCommandee`), �clatement, clonage, reliquat, quantit�/prix inchang�s, changement de
+grossiste, capture de `gardeFouLu`, bouton du bas hors page, ic�ne CSV apr�s actualisation, migration en TEXT.
+
+| Point | Avis | Reconfirmation | Test | Suite |
+|---|---|---|---|---|
+| 5.2 Deux `failure` dans `lireGardeFou` : bouton rest� gris� apr�s une panne | Introduit, reproduit (simulation) | Confirm� (code relu, deux cl�s `failure`) | e2e � panne r�seau � : �choue sur 6b7cffb48 (`actif:false`), passe ensuite | Un seul gestionnaire, qui rend le bouton |
+| 6.2 � Oui � arm� pos� sur la bo�te partag�e `Ext.MessageBox` : peut contaminer d'autres fen�tres | Introduit, reproduit (simulation) | Confirm� | e2e � bo�te partag�e intacte � : �choue sur 6b7cffb48, passe ensuite | Bo�te d�di�e `Ext.window.MessageBox` pour la fin de saisie avec garde-fou (m�me apparence) |
+| 7.3 Bouton du bas : coche chang�e pendant la v�rification, envoi de l'autre suggestion | Introduit, reproduit (simulation) | Confirm� (`envoyer` relisait `suggCheckedIds[0]`) | e2e � coche chang�e � ajout� ; sur 6b7cffb48 non atteint (arr�t en cascade apr�s 5.2) : preuve = reproduction Codex | Id captur� ; si la coche a chang�, alerte, rien ne part |
+| 7.5 Colonne � Commander � et Cloner : rappel par le rang, autre suggestion apr�s actualisation | Introduit, reproduit (simulation) | Confirm� (`getAt(rowIndex)` relu au second clic) | Pas de test d'�cran (colonne masqu�e par d�faut ; actualisation entre deux clics) : preuve = reproduction Codex | Enregistrement confirm� transmis |
+| 5.4 R�ponse tardive apr�s fermeture de l'�cran | Introduit, reproduit (simulation) | Confirm� | Pas de test d'�cran : preuve = reproduction Codex | Rien ne part si le bouton est d�truit |
+| 3.2.1 Ancienne fusion (changement de grossiste) : une suggestion directement command�e absorb�e ne transmet pas sa commande | Lecture de code | Plausible, non reproduit ici | - | **Non corrig�** (r�gle : pas de correction sans preuve) ; � tester puis corriger |
+| 3.2.2-3.2.4 Ancienne fusion : sources supprim�es, statut, montants | Pr�existant | Exact | - | Ouvert |
+| 5.5 Bouton de saisie arm�, identifiant qui change sans recr�er l'�cran | Simulation, fr�quence r�elle inconnue | Dans l'�cran r�el l'ouverture d'une autre suggestion recr�e la vue | - | Ouvert |
+| 6.3 �chec de cl�ture ou du marquage CSV non contr�l� | Pr�existant | Exact | - | Ouvert |
+| 8.2 / 8.3 Aper�us PharmaML multiples, fen�tre PharmaML apr�s les deux clics | Pr�existant | Exact | - | Ouvert |
+| 9.2 Base ayant d�j� ex�cut� l'ancienne V8.9.4 (VARCHAR) | Introduit | Seules les bases d'essai sont concern�es (jamais d�ploy� en production) | - | Sur providence : colonne supprim�e puis migration rejou�e (TEXT v�rifi�) |
+| 4.4 Ancienne route JSP sans le contr�le � valeur inchang�e � | Introduit | Exact : la JSP marque toute saisie | - | Ouvert (JSP gel�es, l'�cran passe par REST) |
+| 4.7 / 4.8 Texte long, garde-fou par en-t�te | Conception | Exact | - | Ouvert |
+
+| Prix d'achat et de vente inchang�s | P1 |
+| Changement r�el et fictif de grossiste | P1 |
+| Reliquat de substitution prot�g� | P1 |
+| Suggestion ordinaire avec cache indisponible | P1 |
+| Base poss�dant d�j� `VARCHAR(1000)` | P1 |
+
+---
+
+# 11. Ordre de correction recommand�
+
+## P0 - Avant int�gration
+
+| Priorit� | Correction |
+|---|---|
+| P0.1 | Corriger l'ancienne fusion pour prendre en compte les suggestions directement command�es et conserver les sources |
+| P0.2 | Capturer l'identifiant du bouton PharmaML du bas et invalider la r�ponse lorsque la s�lection change |
+| P0.3 | Supprimer la relecture de `rowIndex` apr�s confirmation dans � Commander � et � Cloner � |
+| P0.4 | Supprimer la double d�claration `failure` de `lireGardeFou` |
+| P0.5 | Isoler le bouton Oui de fin de saisie du singleton partag� `Ext.MessageBox` |
+| P0.6 | Emp�cher les r�ponses provenant d'une vue d�truite de lancer une action |
+| P0.7 | S�curiser la reprise d'une commande PharmaML apr�s modification de la suggestion ou du grossiste |
+| P0.8 | Ajouter les tests de concurrence et d'erreur permettant de reproduire ces anomalies |
+
+## P1 - Coh�rence fonctionnelle
+
+- Harmoniser les anciennes routes JSP avec les contr�les REST.
+- Garantir l'annulation des retraits partiels et des cr�ations de reliquats incompl�tes.
+- V�rifier les statuts et la provenance apr�s �clatement et clonage.
+- �viter les aper�us PharmaML multiples.
+- Contr�ler les r�ponses de cl�ture et de marquage CSV.
+- Pr�voir la migration des colonnes d�j� cr��es en `VARCHAR(1000)`.
+- Compl�ter les rapprochements par produit et les essais de prix inchang�s.
+
+## P2 - Ergonomie
+
+- Rendre imm�diatement les boutons arm�s lorsque la s�lection change.
+- V�rifier la lisibilit� des historiques longs.
+- V�rifier le rendu du bouton Oui apr�s augmentation de son texte, notamment avec la largeur maximale de 600 pixels d�finie dans `MessageBox.js:134-137`.
+- V�rifier la visibilit� simultan�e de l'ic�ne (i) et de la pastille de statut sur les petits �crans.
+
+---
+
+# Conclusion
+
+Les corrections suivantes sont solides dans leur p�rim�tre :
+
+- Transmission d'un garde-fou existant aux nouveaux morceaux, copies et reliquats.
+- Conservation du statut apr�s validation d'une quantit� ou d'un prix inchang� sur les routes REST.
+- Passage � MANUELLE lors d'un v�ritable changement de grossiste.
+- Isolation de l'objet de pr�chargement `gardeFouLu`.
+- Protection contre les clics physiques pendant une lecture en cours.
+- Conservation de l'identifiant confirm� pour l'ic�ne CSV.
+- Lecture du garde-fou d'une suggestion coch�e hors page.
+- Passage � `TEXT` pour une nouvelle installation.
+
+**Quatre anomalies particuli�rement importantes ont �t� reproduites en simulation JavaScript :**
+
+1. Un �chec r�seau laisse d�finitivement d�sactiv�s les boutons CSV et PharmaML de saisie tant que la vue reste ouverte.
+2. La v�rification du garde-fou de A peut d�clencher l'aper�u PharmaML de B.
+3. La confirmation de transformation de A peut envoyer une demande de transformation de B, avec suppression potentielle de B.
+4. Le gestionnaire temporaire du bouton Oui peut affecter une autre fen�tre apr�s masquage ou remplacement de la confirmation initiale.
+
+� cela s'ajoute le d�faut Java de l'ancienne fusion, qui peut encore absorber une suggestion directement command�e, la supprimer et rendre ses produits commandables sans avertissement.
+
+**Avis final : ne pas consid�rer la contre-v�rification n� 2 comme enti�rement sold�e. Corriger les points P0, puis refaire une validation avec interception r�seau, contr�le des identifiants et rapprochement des produits sur une base de test isol�e.**
+diff --git a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+index 31ddae3c6..9cfc89b52 100644
+--- a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
++++ b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+@@ -774,11 +774,15 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         window.open(linkUrl);
+     },
+     onMakeOrderClick: function (grid, rowIndex, colIndex, item, e) {
+-        const rec = grid.getStore().getAt(rowIndex);
++        /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
++        const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
++        if (!rec) {
++            return;
++        }
+         /* Codex 21/12 (contre-verification 2, point 3.6) : colonne facultative « Commander », meme garde-fou */
+-        if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
++        if (rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
+             this.gardeFouLigne(rec, e, Ext.bind(function () {
+-                this.onMakeOrderClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
++                this.onMakeOrderClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
+             }, this));
+             return;
+         }
+@@ -1178,8 +1182,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                     : suggCheckedIds.length + ' suggestions sont cochées : cochez-en une seule, chaque envoi est confirmé séparément.');
+             return;
+         }
++        /* Codex 21/12 (contre-verification 3, point 7.3) : la suggestion verifiee est celle qui est envoyee */
++        var idCoche = suggCheckedIds[0];
+         var envoyer = function () {
+-            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(suggCheckedIds[0], function () {
++            if (suggCheckedIds.length !== 1 || suggCheckedIds[0] !== idCoche) {
++                Ext.MessageBox.alert('Commander par PharmaML', 'La suggestion cochée a changé : rien n\'a été envoyé, recliquez.');
++                return;
++            }
++            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
+                 me.getStore().reload();
+             });
+         };
+@@ -1643,11 +1653,12 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+ 
+     onCloneSuggestionClick: function (grid, rowIndex, colIndex, item, e) {
+     const me = this;
+-    const rec = grid.getStore().getAt(rowIndex);
++    /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
++    const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
+     /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone avant la confirmation habituelle */
+-    if (rec && rec.get('str_GARDE_FOU') && !(e && e.gardeFouPasse)) {
++    if (rec && rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
+         me.gardeFouLigne(rec, e, function () {
+-            me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {gardeFouPasse: true});
++            me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
+         });
+         return;
+     }
+diff --git a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+index 217ecf4e8..7d86ff7cf 100644
+--- a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
++++ b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+@@ -1018,10 +1018,17 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             callback: function () {
+               /* decision du 21/12 : la question rappelle les lignes deja commandees (fenetre d'avant, rien de plus) */
+               Me_Window.lireGardeFou(id, function (garde) {
+-                Ext.MessageBox.confirm('Fin de la saisie', 'Dernier produit de la suggestion traité : la suggestion est <b>clôturée</b>.'
++                /* Codex 21/12 (contre-verification 3, point 6.2) : avec un garde-fou, une boite dediee (meme apparence) :
++                   le « Oui » en deux clics ne touche pas la boite partagee Ext.MessageBox des autres ecrans */
++                var boite = garde ? Ext.create('Ext.window.MessageBox', {cls: 'sugg-fin-saisie-garde-fou'}) : Ext.MessageBox;
++                boite.confirm('Fin de la saisie', 'Dernier produit de la suggestion traité : la suggestion est <b>clôturée</b>.'
+                         + (garde ? '<br><br><b>' + Ext.String.htmlEncode(garde.replace(/ — cliquer encore pour commander$/, '')) + '</b>' : '')
+                         + '<br><br>Voulez-vous générer le fichier CSV ?', function (btn) {
+-                            Me_Window.rendreOuiFinSaisie();
++                            if (boite !== Ext.MessageBox) {
++                                Ext.defer(function () {
++                                    boite.destroy();
++                                }, 1);
++                            }
+                             if (btn !== 'yes') {
+                                 retour();
+                                 return;
+@@ -1038,38 +1045,28 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, « Oui » se confirme
+                    dans le bouton lui-meme (premier clic : le texte du garde-fou ; second clic : le fichier) */
+                 if (garde) {
+-                    Me_Window.armerOuiFinSaisie(garde);
++                    Me_Window.armerOuiFinSaisie(boite, garde);
+                 }
+               });
+             }
+         });
+     },
+ 
+-    armerOuiFinSaisie: function (garde) {
+-        var oui = Ext.MessageBox.msgButtons && Ext.MessageBox.msgButtons.yes;
+-        if (!oui || oui.gardeFouOrigine) {
++    /* « Oui » de la boite dediee de fin de saisie : premier clic, le texte du garde-fou ; second clic, la reponse « yes » */
++    armerOuiFinSaisie: function (boite, garde) {
++        var oui = boite && boite !== Ext.MessageBox && boite.msgButtons && boite.msgButtons.yes;
++        if (!oui) {
+             return;
+         }
+-        oui.gardeFouOrigine = {handler: oui.handler, scope: oui.scope};
++        var origine = {handler: oui.handler, scope: oui.scope};
+         oui.handler = function (b, e) {
+-            var orig = oui.gardeFouOrigine;
+             PrestigeConfirmation.bouton(oui, garde, function () {
+-                Me_Window.rendreOuiFinSaisie();
+-                orig.handler.call(orig.scope || oui, oui, e);
++                PrestigeConfirmation.rendre(oui);
++                origine.handler.call(origine.scope || oui, oui, e);
+             });
+         };
+     },
+ 
+-    rendreOuiFinSaisie: function () {
+-        var oui = Ext.MessageBox.msgButtons && Ext.MessageBox.msgButtons.yes;
+-        if (oui && oui.gardeFouOrigine) {
+-            oui.handler = oui.gardeFouOrigine.handler;
+-            oui.scope = oui.gardeFouOrigine.scope;
+-            oui.gardeFouOrigine = null;
+-            PrestigeConfirmation.rendre(oui);
+-        }
+-    },
+-
+     /*
+      * Decision du 21/12 : texte du garde-fou de la suggestion (lignes deja commandees, cible d'une fusion), vide sinon.
+      * Lecture impossible : rien n'est commande, le message le dit (pas de commande en double faute de verification).
+@@ -1090,12 +1087,18 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                 bouton.setDisabled(false);
+             }
+         };
++        /* Codex 21/12 (contre-verification 3, point 5.4) : ecran ferme entre-temps (bouton detruit) : rien ne part */
++        var ecranFerme = function () {
++            return bouton && bouton.isDestroyed;
++        };
+         Ext.Ajax.request({
+             method: 'GET',
+             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
+-            failure: rendre,
+             success: function (response) {
+                 rendre();
++                if (ecranFerme()) {
++                    return;
++                }
+                 var o = Ext.decode(response.responseText, true);
+                 if (!o || o.success !== true) {
+                     Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
+@@ -1103,8 +1106,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                 }
+                 suite(o.texte || '');
+             },
++            /* Codex 21/12 (contre-verification 3, point 5.2) : un seul gestionnaire d'echec, qui rend le bouton */
+             failure: function () {
+-                Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
++                rendre();
++                if (!ecranFerme()) {
++                    Ext.MessageBox.alert('Suggestion', 'Vérification des lignes déjà commandées impossible : rien n\'a été commandé, réessayez.');
++                }
+             }
+         });
+     },
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff b5593d136..HEAD -- src/main src/test/e2e/plan2012' in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 86ms:
+diff --git a/src/main/java/rest/CommandeRessource.java b/src/main/java/rest/CommandeRessource.java
+index e0a56a2a5..36bca21a7 100644
+--- a/src/main/java/rest/CommandeRessource.java
++++ b/src/main/java/rest/CommandeRessource.java
+@@ -502,10 +502,11 @@ public class CommandeRessource {
+ 
+     @PUT
+     @Path("clone-suggestion-order/{id}")
+-    public Response cloneSuggestionOrder(@PathParam("id") String id) throws JSONException {
++    public Response cloneSuggestionOrder(@PathParam("id") String id,
++            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
+         HttpSession hs = servletRequest.getSession();
+         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+-        Response verrou = refusSuggestionVerrouillee(id);
++        Response verrou = refusSuggestionVerrouillee(id, confirme);
+         if (verrou != null) {
+             return verrou;
+         }
+@@ -586,18 +587,23 @@ public class CommandeRessource {
+      * Plan du 20/12, point 2 : une source fusionnee (lecture seule, sans ligne) ne devient pas une commande. 409 avec
+      * le motif. Decision du 21/12 : la cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran).
+      */
+-    private Response refusSuggestionVerrouillee(String suggestionId) {
++    private Response refusSuggestionVerrouillee(String suggestionId, String confirme) {
+         String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
++        if (motif == null) {
++            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
++            motif = rest.service.impl.SuggestionImpl.refusGardeFou(em, suggestionId, confirme);
++        }
+         return motif == null ? null : Response.status(Response.Status.CONFLICT)
+                 .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
+     }
+ 
+     @GET
+     @Path("transform-order/{id}")
+-    public Response transformSuggestionToOrder(@PathParam("id") String id) throws JSONException {
++    public Response transformSuggestionToOrder(@PathParam("id") String id,
++            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
+         HttpSession hs = servletRequest.getSession();
+         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+-        Response verrou = refusSuggestionVerrouillee(id);
++        Response verrou = refusSuggestionVerrouillee(id, confirme);
+         if (verrou != null) {
+             return verrou;
+         }
+diff --git a/src/main/java/rest/SuggestionPharmaMlRessource.java b/src/main/java/rest/SuggestionPharmaMlRessource.java
+index 8efb2d469..41d97c25d 100644
+--- a/src/main/java/rest/SuggestionPharmaMlRessource.java
++++ b/src/main/java/rest/SuggestionPharmaMlRessource.java
+@@ -83,7 +83,8 @@ public class SuggestionPharmaMlRessource {
+     @POST
+     @Path("{id}/envoi")
+     public Response commanderArrierePlan(@PathParam("id") String id,
+-            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef) {
++            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef,
++            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
+         TUser u = utilisateur();
+         if (u == null) {
+             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+@@ -93,6 +94,11 @@ public class SuggestionPharmaMlRessource {
+         if (refusDroit != null) {
+             return refusDroit;
+         }
++        /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est lance */
++        String garde = suggestionService.refusGardeFou(id, confirme);
++        if (garde != null) {
++            return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
++        }
+         // meme X-Client-Ref : meme jeton, rien de relance
+         return Response
+                 .ok(mobileClientRefService
+@@ -106,7 +112,8 @@ public class SuggestionPharmaMlRessource {
+ 
+     @POST
+     @Path("{id}")
+-    public Response commander(@PathParam("id") String id) {
++    public Response commander(@PathParam("id") String id,
++            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
+         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
+         if (refusDroit != null) {
+             return refusDroit;
+@@ -115,6 +122,11 @@ public class SuggestionPharmaMlRessource {
+         if (u == null) {
+             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+         }
++        /* garde-fou cote serveur (21/12) */
++        String garde = suggestionService.refusGardeFou(id, confirme);
++        if (garde != null) {
++            return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
++        }
+         return json(commanderMaintenant(id, u));
+     }
+ 
+diff --git a/src/main/java/rest/SuggestionRessource.java b/src/main/java/rest/SuggestionRessource.java
+index 879dc78a0..5b8b0f156 100644
+--- a/src/main/java/rest/SuggestionRessource.java
++++ b/src/main/java/rest/SuggestionRessource.java
+@@ -42,6 +42,7 @@ import org.apache.commons.csv.CSVPrinter;
+ import org.json.JSONException;
+ import org.json.JSONObject;
+ import rest.service.SuggestionService;
++import rest.service.impl.SuggestionImpl;
+ import rest.service.dto.ArticleCsvDTO;
+ import rest.service.dto.SuggestionDTO;
+ import rest.service.dto.SuggestionOrderDetailDTO;
+@@ -65,12 +66,17 @@ public class SuggestionRessource {
+     @GET
+     @Path("csv")
+     @Produces(MediaType.APPLICATION_OCTET_STREAM)
+-    public Response exportToCsv(@QueryParam("id") String suggestionId) {
++    public Response exportToCsv(@QueryParam("id") String suggestionId,
++            @QueryParam(SuggestionImpl.PARAM_CONFIRME) String confirme) {
+         /*
+          * plan du 20/12, point 2 : source fusionnee (sans ligne, en lecture seule) : pas de fichier a envoyer au
+          * grossiste. La cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran, decision du 21/12).
+          */
+         String verrou = suggestionService.refusVerrou(suggestionId);
++        if (verrou == null) {
++            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige */
++            verrou = suggestionService.refusGardeFou(suggestionId, confirme);
++        }
+         if (verrou != null) {
+             return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN + ";charset=UTF-8")
+                     .entity(verrou).build();
+@@ -285,13 +291,21 @@ public class SuggestionRessource {
+     @POST
+     @Path("{id}/commandee")
+     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+-    public Response commandee(@PathParam("id") String id, @QueryParam("mode") String mode) {
++    public Response commandee(@PathParam("id") String id, @QueryParam("mode") String mode,
++            @QueryParam(SuggestionImpl.PARAM_CONFIRME) String confirme) {
+         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+         if (tu == null) {
+             return Response
+                     .ok(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                     .build();
+         }
++        /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
++        String garde = suggestionService.refusGardeFou(id, confirme);
++        if (garde != null) {
++            return Response.status(Response.Status.CONFLICT)
++                    .entity(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde).toString())
++                    .build();
++        }
+         String m = SuggestionService.MODE_COMMANDE_PHARMAML.equals(mode) ? SuggestionService.MODE_COMMANDE_MANUEL
+                 : mode;
+         return Response.ok(suggestionService.marquerCommandee(id, m, null, tu).toString()).build();
+diff --git a/src/main/java/rest/service/SuggestionService.java b/src/main/java/rest/service/SuggestionService.java
+index d66141ba6..225429640 100644
+--- a/src/main/java/rest/service/SuggestionService.java
++++ b/src/main/java/rest/service/SuggestionService.java
+@@ -160,6 +160,12 @@ public interface SuggestionService {
+     /** Decision du 21/12 : texte du garde-fou (lignes deja commandees), vide si aucune. */
+     String gardeFou(String suggestionId);
+ 
++    /**
++     * Garde-fou cote serveur (21/12) : motif du refus si la suggestion contient des lignes deja commandees et que la
++     * commande n'a pas ete confirmee par le second clic de l'ecran ({@code confirmeDejaCommandee=1}), null sinon.
++     */
++    String refusGardeFou(String suggestionId, String confirme);
++
+     JSONObject diagnosticProduit(String query, int start, int limit) throws JSONException;
+ 
+     JSONObject diagnosticManques(int start, int limit) throws JSONException;
+diff --git a/src/main/java/rest/service/impl/SuggestionImpl.java b/src/main/java/rest/service/impl/SuggestionImpl.java
+index ae62d398d..89f29502b 100644
+--- a/src/main/java/rest/service/impl/SuggestionImpl.java
++++ b/src/main/java/rest/service/impl/SuggestionImpl.java
+@@ -2914,6 +2914,11 @@ public class SuggestionImpl implements SuggestionService {
+             /* Codex 21/12 (contre-verification 2, point 13) : les lignes absorbees emportent leur garde-fou */
+             heriterDejaCommandee(this.em, order0.getLgSUGGESTIONORDERID(),
+                     Collections.singletonList(suggestionOrder.getLgSUGGESTIONORDERID()));
++            /* Codex 21/12 (contre-verification 3, point 3.2.1) : une suggestion commandee directement (sans garde-fou
++               herite) ajoute sa propre commande (date, mode) au garde-fou de la cible, comme dans FUSIONNER */
++            if (estCommandee(order0)) {
++                ajouterCommandeDirecte(order0.getLgSUGGESTIONORDERID(), suggestionOrder.getLgSUGGESTIONORDERID());
++            }
+             marquerModifiee(suggestionOrder);
+             this.em.remove(order0);
+             suggestionOrder.setDtUPDATED(new Date());
+@@ -3042,6 +3047,23 @@ public class SuggestionImpl implements SuggestionService {
+         }
+     }
+ 
++    /** Ajoute au garde-fou de {@code versId} la commande (date, mode) de la suggestion commandee {@code depuisId}. */
++    private void ajouterCommandeDirecte(String depuisId, String versId) {
++        List<?> c = this.em.createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
++                + " IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
++                .setParameter(1, depuisId).getResultList();
++        List<?> v = this.em.createNativeQuery("SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order"
++                + " WHERE lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, versId).getResultList();
++        if (c.isEmpty() || v.isEmpty()) {
++            return;
++        }
++        Object[] d = (Object[]) c.get(0);
++        this.em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
++                .setParameter(1, FusionSuggestions.ajouterDejaCommandee(Objects.toString(v.get(0), ""),
++                        Objects.toString(d[0], ""), Objects.toString(d[1], "")))
++                .setParameter(2, versId).executeUpdate();
++    }
++
+     /** Meme regle pour une entite deja chargee (son statut en memoire suit, rien n'est reecrit par-dessus). */
+     private void marquerModifiee(TSuggestionOrder order) {
+         if (order == null || !STATUT_CLOTUREE.equals(order.getStrSTATUT())) {
+@@ -3057,6 +3079,34 @@ public class SuggestionImpl implements SuggestionService {
+         return refusVerrou(this.em, suggestionId);
+     }
+ 
++    /** Parametre envoye par le second clic de l'ecran pour commander une suggestion qui porte un garde-fou. */
++    public static final String PARAM_CONFIRME = "confirmeDejaCommandee";
++
++    /**
++     * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande (CSV,
++     * marquer commandee, PharmaML, Commander, Cloner) qu'avec {@code confirmeDejaCommandee=1}, envoye par le second
++     * clic de l'ecran. Sans garde-fou : rien ne change (null). Longueur testee explicitement (entree vide = \u001f).
++     */
++    public static String refusGardeFou(EntityManager em, String suggestionId, String confirme) {
++        if (suggestionId == null || suggestionId.isEmpty() || "1".equals(confirme)) {
++            return null;
++        }
++        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order"
++                + " WHERE lg_SUGGESTION_ORDER_ID = ?1 AND LENGTH(IFNULL(str_DEJA_COMMANDEE, '')) > 0")
++                .setParameter(1, suggestionId).getResultList();
++        if (r.isEmpty()) {
++            return null;
++        }
++        String texte = FusionSuggestions.gardeFou(r.get(0) == null ? null : r.get(0).toString());
++        return texte.replace(" — cliquer encore pour commander", "")
++                + " : rien n'a été commandé ; confirmez à l'écran par un second clic.";
++    }
++
++    @Override
++    public String refusGardeFou(String suggestionId, String confirme) {
++        return refusGardeFou(this.em, suggestionId, confirme);
++    }
++
+     @Override
+     public String gardeFou(String suggestionId) {
+         if (suggestionId == null || suggestionId.isEmpty()) {
+diff --git a/src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js b/src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js
+index e60c03212..62de8a386 100644
+--- a/src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js
++++ b/src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js
+@@ -147,7 +147,38 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
+      * Passation d'une SUGGESTION par PharmaML (meme chemin que l'action de la liste des suggestions) : apercu, confirmation,
+      * envoi ; la suggestion passe « Commandee » a la reception de la reponse. apres(resultat).
+      */
+-    commanderSuggestion: function (id, apres) {
++    /*
++     * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande qu'avec ce
++     * parametre, envoye seulement apres le second clic de confirmation (sans garde-fou : rien ne change).
++     */
++    PARAM_CONFIRME: 'confirmeDejaCommandee=1',
++
++    /**
++     * Commande CSV d'une suggestion (marquee « Commandée · CSV », puis le fichier), comme avant ; {@code confirme} :
++     * second clic du garde-fou fait. Refus du garde-fou (409) : message, pas de fichier ; apres(ok).
++     */
++    commanderCsv: function (id, confirme, apres) {
++        var suffixe = confirme ? '&' + this.PARAM_CONFIRME : '';
++        Ext.Ajax.request({
++            method: 'POST',
++            url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV' + suffixe,
++            callback: function (opts, ok, response) {
++                if (response && response.status === 409) {
++                    Ext.MessageBox.alert('Suggestion', PrestigeErreur.texte(response, 'Rien n\'a été commandé.'));
++                    if (apres) {
++                        apres(false);
++                    }
++                    return;
++                }
++                window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id) + suffixe;
++                if (apres) {
++                    apres(true);
++                }
++            }
++        });
++    },
++
++    commanderSuggestion: function (id, apres, confirme) {
+         var enc = Ext.String.htmlEncode, App = testextjs.app.getController('App');
+         Ext.Ajax.request({
+             method: 'GET', url: '../api/v1/suggestion-pharmaml/' + encodeURIComponent(id),
+@@ -170,7 +201,8 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
+                             if (btn !== 'yes') {
+                                 return;
+                             }
+-                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi',
++                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi'
++                                    + (confirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+                                     'Suggestion ' + (a.reference || ''), function (o) {
+                                     if (!o.success) {
+                                         Ext.MessageBox.alert('Commander par PharmaML', enc(o.msg || 'L\'envoi n\'a pas abouti.'));
+diff --git a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+index 9cfc89b52..765d4fe52 100644
+--- a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
++++ b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+@@ -376,13 +376,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                                                 const id = rec.get('lg_SUGGESTION_ORDER_ID');
+                                                 /* plan du 17/12, point 12 : le fichier envoye au grossiste = suggestion commandee (mode CSV),
+                                                    comme a la fin de la saisie ; deja commandee : le fichier est quand meme genere */
+-                                                Ext.Ajax.request({
+-                                                    method: 'POST',
+-                                                    url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                                                    callback: function () {
+-                                                        window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+-                                                        grid.getStore().reload();
+-                                                    }
++                                                /* garde-fou cote serveur (21/12) : ligne avec garde-fou -> second clic fait */
++                                                testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!rec.get('str_GARDE_FOU'), function () {
++                                                    grid.getStore().reload();
+                                                 });
+                                             });
+                             }
+@@ -789,7 +785,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+ 
+         testextjs.app.getController('App').ShowWaitingProcess();
+         Ext.Ajax.request({
+-            url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID'),
++            /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
++            url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID')
++                    + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+             timeout: 24000000,
+             success: function (response)
+             {
+@@ -1184,14 +1182,18 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         }
+         /* Codex 21/12 (contre-verification 3, point 7.3) : la suggestion verifiee est celle qui est envoyee */
+         var idCoche = suggCheckedIds[0];
+-        var envoyer = function () {
++        /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
++        var envoyer = function (confirme) {
+             if (suggCheckedIds.length !== 1 || suggCheckedIds[0] !== idCoche) {
+                 Ext.MessageBox.alert('Commander par PharmaML', 'La suggestion cochée a changé : rien n\'a été envoyé, recliquez.');
+                 return;
+             }
+             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
+                 me.getStore().reload();
+-            });
++            }, confirme === true);
++        };
++        var envoyerConfirme = function () {
++            envoyer(true);
+         };
+         /*
+          * Decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees.
+@@ -1205,7 +1207,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         }
+         if (bouton.prestigeConfirmation) {
+             if (bouton.gardeFouId === id) {
+-                PrestigeConfirmation.bouton(bouton, null, envoyer);
++                PrestigeConfirmation.bouton(bouton, null, envoyerConfirme);
+                 return;
+             }
+             PrestigeConfirmation.rendre(bouton);
+@@ -1223,10 +1225,10 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                 }
+                 if (o.texte) {
+                     bouton.gardeFouId = id;
+-                    PrestigeConfirmation.bouton(bouton, o.texte, envoyer);
++                    PrestigeConfirmation.bouton(bouton, o.texte, envoyerConfirme);
+                     return;
+                 }
+-                envoyer();
++                envoyer(false);
+             }
+         });
+     },
+@@ -1237,7 +1239,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         this.gardeFouLigne(rec, e, function () {
+             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
+                 grid.getStore().reload();
+-            });
++            }, !!rec.get('str_GARDE_FOU'));
+         });
+     },
+ 
+@@ -1264,7 +1266,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                     }
+                     Ext.Ajax.request({
+                         method: 'POST',
+-                        url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL',
++                        /* garde-fou cote serveur (21/12) : ligne avec garde-fou -> second clic fait */
++                        url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL'
++                                + (rec.get('str_GARDE_FOU') ? '&' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+                         success: function (response) {
+                             const r = Ext.decode(response.responseText, true) || {};
+                             if (!r.success) {
+@@ -1273,8 +1277,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                             }
+                             grid.getStore().reload();
+                         },
+-                        failure: function () {
+-                            Ext.MessageBox.alert('Suggestion', 'Le statut n\'a pas pu être changé.');
++                        failure: function (response) {
++                            Ext.MessageBox.alert('Suggestion', response && response.status === 409
++                                    ? PrestigeErreur.texte(response) : 'Le statut n\'a pas pu être changé.');
+                         }
+                     });
+                 });
+@@ -1684,7 +1689,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                 }
+ 
+                 Ext.Ajax.request({
+-                    url: '../api/v1/commande/clone-suggestion-order/' + suggestionId,
++                    /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
++                    url: '../api/v1/commande/clone-suggestion-order/' + suggestionId
++                            + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+                     method: 'PUT',
+                     success: function (response) {
+                         let result = {};
+@@ -1713,8 +1720,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                             Ext.Msg.alert('Erreur', result.msg || 'Erreur lors du clonage de la suggestion.');
+                         }
+                     },
+-                    failure: function () {
+-                        Ext.Msg.alert('Erreur', 'Erreur de communication avec le serveur.');
++                    failure: function (response) {
++                        Ext.Msg.alert('Erreur', response && response.status === 409
++                                ? PrestigeErreur.texte(response) : 'Erreur de communication avec le serveur.');
+                     }
+                 });
+             }
+diff --git a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+index 7d86ff7cf..eb25380e2 100644
+--- a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
++++ b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+@@ -656,24 +656,28 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                         tooltip: 'Envoyer cette suggestion au grossiste par PharmaML ; elle passe « Commandée » à la réception de la réponse',
+                         handler: function (btn) {
+                             var id = orderIdRef || Me_Window.getNameintern();
+-                            var envoyer = function () {
++                            /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
++                            var envoyer = function (confirme) {
+                                 testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
+                                     if (o && o.success) {
+                                         Me_Window.onbtncancel();
+                                     }
+-                                });
++                                }, confirme === true);
++                            };
++                            var envoyerConfirme = function () {
++                                envoyer(true);
+                             };
+                             /* decision du 21/12 : lignes deja commandees -> garde-fou dans le bouton (deux clics) ;
+-                               sinon l'envoi part comme avant */
++                               sinon l'envoi part comme avant (le bouton n'est arme qu'avec un garde-fou) */
+                             if (btn.prestigeConfirmation) {
+-                                PrestigeConfirmation.bouton(btn, null, envoyer);
++                                PrestigeConfirmation.bouton(btn, null, envoyerConfirme);
+                                 return;
+                             }
+                             Me_Window.lireGardeFou(id, function (texte) {
+                                 if (texte) {
+-                                    PrestigeConfirmation.bouton(btn, texte, envoyer);
++                                    PrestigeConfirmation.bouton(btn, texte, envoyerConfirme);
+                                 } else {
+-                                    envoyer();
++                                    envoyer(false);
+                                 }
+                             }, btn);
+                         }},
+@@ -1033,13 +1037,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                                 retour();
+                                 return;
+                             }
+-                            Ext.Ajax.request({
+-                                method: 'POST',
+-                                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                                callback: function () {
+-                                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+-                                    retour();
+-                                }
++                            /* garde-fou cote serveur (21/12) : avec un garde-fou, le « Oui » a ete confirme en deux clics */
++                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!garde, function () {
++                                retour();
+                             });
+                         });
+                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, « Oui » se confirme
+@@ -1235,12 +1235,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+            les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
+         var exporter = function () {
+             btn.setDisabled(true);
+-            Ext.Ajax.request({
+-                method: 'POST',
+-                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                callback: function () {
+-                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
++            /* garde-fou cote serveur (21/12) : le bouton a ete arme avec le garde-fou -> second clic fait */
++            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
++                if (fait) {
+                     Me_Window.onbtncancel();
++                } else if (!btn.isDestroyed) {
++                    btn.setDisabled(false);
+                 }
+             });
+         };
+@@ -1251,6 +1251,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             return;
+         }
+         Me_Window.lireGardeFou(id, function (garde) {
++            btn.gardeFouArme = garde || '';
+             PrestigeConfirmation.bouton(btn, garde || 'Exporter : passe Commandée ?', exporter);
+         }, btn);
+     },
+diff --git a/src/test/e2e/plan2012/test-ancienne-fusion-garde-fou-2112.js b/src/test/e2e/plan2012/test-ancienne-fusion-garde-fou-2112.js
+new file mode 100644
+index 000000000..ce68087b1
+--- /dev/null
++++ b/src/test/e2e/plan2012/test-ancienne-fusion-garde-fou-2112.js
+@@ -0,0 +1,143 @@
++/* PLAN DU 20/12, POINT 2 (CONTRE-VÉRIFICATION CODEX 3, POINT 3.2.1) : ANCIENNE FUSION ET GARDE-FOU.
++ *
++ * Écran de saisie d'une suggestion : changer de répartiteur pour un grossiste qui a déjà des suggestions propose
++ * « Voulez-vous les fusionner » ; « Oui » absorbe ces suggestions dans celle qui est ouverte puis les SUPPRIME (règle
++ * d'avant, gardée). Défaut soupçonné : une suggestion commandée directement (statut, date et mode de commande, sans
++ * garde-fou hérité) absorbée ne transmet pas sa commande au garde-fou de la cible : ses produits peuvent être
++ * recommandés sans avertissement.
++ *
++ * Parcours réel (vrais clics : liste, « Modifier », liste déroulante du répartiteur, « Oui ») ; jeu d'essai ZZE2E-AF21 :
++ *  A : manuelle chez G1, 2 produits ; B : commandée CSV il y a 3 jours chez G2 ; C : commandée « manuel » il y a 6 jours
++ *  chez G2 (G2 : grossiste sans autre suggestion, pour ne rien absorber d'autre).
++ * Rapprochement : garde-fou de A en base = garde-fou lu par l'écran (route garde-fou, liste) = texte attendu.
++ * Cohérence : quantités de A = somme des trois par produit. Bilan : B et C supprimées (règle d'avant), aucune commande
++ * créée, aucun mouvement de stock. Cas variés : deux modes, deux dates, un produit commun, quantités > 1.
++ * Lancement seul : node src/test/e2e/plan2012/test-ancienne-fusion-garde-fou-2112.js
++ */
++const A = require('../audits/commun');
++const { ok, q, exec } = A;
++
++const M = 'ZZE2E-AF21-';
++const id = (k) => M + 'S' + k;
++const ref = (k) => M + k;
++const TOUS = ['A', 'B', 'C'];
++const IDS = TOUS.map((k) => "'" + id(k) + "'").join(',');
++const LIB = { CSV: 'CSV', PHARMAML: 'PharmaML', MANUEL: 'manuel' };
++
++function nettoyer() {
++  exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
++    + ` DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`
++    + ` DELETE FROM t_suggestion_fusion WHERE lg_CIBLE_ID IN (${IDS}) OR lg_SOURCE_ID IN (${IDS});`
++    + ` DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS});`);
++}
++/* entrées « date (mode) » relues de la colonne, en ensemble trié (l'ordre d'absorption n'est pas garanti) */
++const entrees = (v) => (v || '').split('\u001e').filter(Boolean).map((e) => { const [d, m] = e.split('\u001f'); return d + ' (' + (LIB[m] || m) + ')'; }).sort();
++
++(async () => {
++  nettoyer();
++  /* G2 : grossiste actif sans aucune suggestion (l'ancienne fusion absorbe TOUTES celles du grossiste choisi) */
++  const G2 = q("SELECT g.lg_GROSSISTE_ID FROM t_grossiste g WHERE g.str_STATUT = 'enable' AND NOT EXISTS (SELECT 1 FROM t_suggestion_order o WHERE o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID)"
++    + " ORDER BY (SELECT COUNT(*) FROM t_famille_grossiste fg WHERE fg.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID) DESC, g.str_LIBELLE LIMIT 1");
++  const G1 = q(`SELECT g.lg_GROSSISTE_ID FROM t_grossiste g WHERE g.str_STATUT = 'enable' AND g.lg_GROSSISTE_ID <> '${G2}'`
++    + " ORDER BY (SELECT COUNT(*) FROM t_famille_grossiste fg WHERE fg.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID) DESC LIMIT 1");
++  const libG2 = q(`SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G2}'`);
++  const empl = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}'`);
++  const P = q(`SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID SEPARATOR '|') FROM (SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '${empl}'`
++    + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP IS NOT NULL AND f.int_CIP <> ''"
++    + " ORDER BY MD5(CONCAT(f.lg_FAMILLE_ID, 'af21')) LIMIT 3) x").split('|');
++  const SUGG = [['A', G1, 'is_Process', null, null], ['B', G2, 'commandee', 'CSV', 3], ['C', G2, 'commandee', 'MANUEL', 6]];
++  SUGG.forEach(([k, g, st, mode, jours], i) => exec('INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_MODE_COMMANDE, dt_COMMANDEE, dt_CLOTURE) VALUES'
++    + ` ('${id(k)}', '${ref(k)}', '${g}', '${st}', NOW() - INTERVAL ${i + 1} MINUTE, NOW() - INTERVAL ${i + 1} MINUTE, ${mode ? "'" + mode + "'" : 'NULL'},`
++    + ` ${jours ? 'NOW() - INTERVAL ' + jours + ' DAY' : 'NULL'}, ${jours ? 'NOW() - INTERVAL ' + jours + ' DAY' : 'NULL'})`));
++  /* A : P0 x2, P1 x3 ; B : P0 x4, P2 x5 ; C : P2 x7 */
++  const LIGNES = [['A', 0, 2, 900], ['A', 1, 3, 1200], ['B', 0, 4, 900], ['B', 2, 5, 2500], ['C', 2, 7, 2500]];
++  LIGNES.forEach(([k, pi, n, paf], i) => exec('INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID,'
++    + ' lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg)'
++    + ` VALUES ('${M}L${i}', '${id(k)}', '${SUGG.find((s) => s[0] === k)[1]}', '${P[pi]}', ${n}, ${n * paf}, ${paf + 50}, ${paf}, NOW(), NOW(), 'is_Process', 0)`));
++  const dateDe = (k) => q(`SELECT DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id(k)}'`);
++  const ATTENDU = [dateDe('B') + ' (CSV)', dateDe('C') + ' (manuel)'].sort();
++  const somme = {};
++  LIGNES.forEach(([, pi, n]) => { somme[P[pi]] = (somme[P[pi]] || 0) + n; });
++  const sommeAttendue = Object.keys(somme).sort().map((f) => f + '=' + somme[f]).join('|');
++  const LISTE_P = P.map((x) => "'" + x + "'").join(',');
++  const commandesAvant = q('SELECT COUNT(*) FROM t_order');
++  const mvtAvant = q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`);
++  ok('Jeu d\'essai : 3 suggestions, 3 produits, G2 sans autre suggestion', P.length === 3 && G1 && G2
++    && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_GROSSISTE_ID = '${G2}'`) === '2', G1 + ' / ' + G2 + ' / ' + P.join(','));
++  ok('Précondition : B et C commandées directement, sans garde-fou hérité', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${id('B')}', '${id('C')}')`
++    + " AND str_STATUT = 'commandee' AND dt_COMMANDEE IS NOT NULL AND IFNULL(str_DEJA_COMMANDEE, '') = ''") === '2');
++
++  const sess = await A.connecter();
++  const { p, erreurs } = sess;
++  await require('../support/question-nettoyage-suggestion').garder(p);
++  try {
++    const GR = "Ext.ComponentQuery.query('i_sugg_manager')[0]";
++    await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
++    await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
++    await p.waitForTimeout(1200);
++    await p.click('input[name=suggestion]');
++    await p.type('input[name=suggestion]', ref('A'), { delay: 20 });
++    await p.waitForTimeout(400);
++    await p.keyboard.press('Enter');
++    await p.waitForFunction((g) => { const s = eval(g).getStore(); return !s.isLoading() && s.getCount() === 1; }, GR, { timeout: 30000 });
++    await p.evaluate((g) => { const gr = eval(g);
++      const ic = Array.from(gr.getView().getNode(0).querySelectorAll('.x-grid-cell-modifierLigne .x-action-col-icon')).filter((x) => !x.classList.contains('x-hide-display'))[0];
++      ic.setAttribute('data-e2e', 'modifier-A'); }, GR);
++    await p.click('[data-e2e="modifier-A"]');
++    await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && g.isVisible() && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
++    await p.waitForTimeout(1200);
++    await require('../support/question-nettoyage-suggestion').repondre(p);
++    /* répartiteur : liste déroulante, saisie du nom, choix dans la liste */
++    const champ = await p.evaluate(() => Ext.getCmp('lg_GROSSISTE_ID').inputEl.dom.id);
++    await p.click('#' + champ);
++    await p.keyboard.press('Control+A');
++    await p.keyboard.type(libG2, { delay: 30 });
++    const choix = p.locator('.x-boundlist:visible li', { hasText: libG2 }).first();
++    await choix.waitFor({ state: 'visible', timeout: 15000 });
++    await choix.click();
++    await p.waitForFunction(() => Ext.MessageBox.isVisible() && /fusionner/i.test(Ext.MessageBox.msg.getEl().dom.textContent), null, { timeout: 30000 }).catch(() => {});
++    const question = await p.evaluate(() => Ext.MessageBox.msg.getEl().dom.textContent);
++    ok('Changement de répartiteur : la fusion est proposée (règle d\'avant)', /fusionner/i.test(question), question);
++    const rep = p.waitForResponse((x) => x.url().includes('/suggestion/merge-suggestion'), { timeout: 60000 });
++    await p.click('#' + await p.evaluate(() => Ext.MessageBox.msgButtons.yes.getId()));
++    const r = await rep;
++    await p.waitForTimeout(1500);
++    ok('Fusion : réponse 2xx', r.status() >= 200 && r.status() < 300, r.status());
++
++    /* rapprochement : base = écran (route du garde-fou, liste) = attendu */
++    const base = q(`SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A')}'`);
++    ok('Garde-fou de A en base : la date et le mode de B et de C y sont passés', JSON.stringify(entrees(base)) === JSON.stringify(ATTENDU), JSON.stringify(entrees(base)) + ' // ' + JSON.stringify(ATTENDU));
++    const lu = await p.evaluate(async (sid) => (await fetch('../api/v1/suggestion/' + encodeURIComponent(sid) + '/garde-fou')).json(), id('A'));
++    const contient = (t) => ATTENDU.every((x) => t.indexOf('le ' + x) >= 0) && / — cliquer encore pour commander$/.test(t);
++    ok('Garde-fou lu par l\'écran (route garde-fou) : les deux commandes, texte du garde-fou', lu && lu.success === true && contient(lu.texte || ''), JSON.stringify(lu));
++    await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
++    await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
++    await p.waitForTimeout(1200);
++    await p.click('input[name=suggestion]');
++    await p.fill('input[name=suggestion]', '');
++    await p.type('input[name=suggestion]', ref('A'), { delay: 20 });
++    await p.waitForTimeout(400);
++    await p.keyboard.press('Enter');
++    await p.waitForFunction((g) => { const s = eval(g).getStore(); return !s.isLoading() && s.getCount() === 1; }, GR, { timeout: 30000 });
++    const liste = await p.evaluate((g) => eval(g).getStore().getAt(0).get('str_GARDE_FOU') || '', GR);
++    ok('Liste : garde-fou de A = celui de la route = attendu', liste === (lu && lu.texte) && contient(liste), liste);
++
++    /* cohérence et bilan */
++    const qte = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, '=', s) ORDER BY lg_FAMILLE_ID SEPARATOR '|'), '') FROM (SELECT lg_FAMILLE_ID, SUM(int_NUMBER) s`
++      + ` FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${id('A')}' GROUP BY lg_FAMILLE_ID) x`);
++    ok('Cohérence : quantités de A = somme des trois suggestions par produit', qte === sommeAttendue, qte + ' // ' + sommeAttendue);
++    ok('Bilan : B et C absorbées puis supprimées (règle d\'avant), A gardée chez G2', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${id('B')}', '${id('C')}')`) === '0'
++      && q(`SELECT lg_GROSSISTE_ID FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('A')}'`) === G2);
++    ok('Bilan : aucune commande créée, aucun mouvement de stock', q('SELECT COUNT(*) FROM t_order') === commandesAvant
++      && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${LISTE_P})`) === mvtAvant);
++    ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
++  } catch (e) {
++    ok('Parcours sans exception', false, e.stack);
++  } finally {
++    await sess.b.close().catch(() => {});
++    nettoyer();
++    ok('Jeu d\'essai retiré', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === '0'
++      && q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${IDS})`) === '0');
++    process.exit(A.bilan() ? 1 : 0);
++  }
++})();
+diff --git a/src/test/e2e/plan2012/test-fusion-suggestion-statut-2112.js b/src/test/e2e/plan2012/test-fusion-suggestion-statut-2112.js
+index 8b4fc0fbe..a14838037 100644
+--- a/src/test/e2e/plan2012/test-fusion-suggestion-statut-2112.js
++++ b/src/test/e2e/plan2012/test-fusion-suggestion-statut-2112.js
+@@ -355,7 +355,7 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
+ 
+     /* --- Décision du 21/12 : modification permise, par les vrais clics (Modifier, cellule QTE, saisie, Entrée) --- */
+     let commandes = 0, envoisPml = 0;
+-    p.on('request', (r) => { if (/suggestion\/[^/]+\/commandee/.test(r.url())) { commandes++; } if (/pharmaml/i.test(r.url()) && r.method() !== 'GET') { envoisPml++; } });
++    p.on('request', (r) => { if (/e2e=direct/.test(r.url())) { return; } if (/suggestion\/[^/]+\/commandee/.test(r.url())) { commandes++; } if (/pharmaml/i.test(r.url()) && r.method() !== 'GET') { envoisPml++; } });
+     const ouvrirListe = async () => {
+       await p.evaluate(() => { testextjs.app.getController('App').onRedirectTo('i_sugg_manager', {}); });
+       await p.waitForFunction(() => Ext.ComponentQuery.query('i_sugg_manager').length > 0 && Ext.ComponentQuery.query('i_sugg_manager')[0].isVisible(), null, { timeout: 30000 });
+@@ -526,6 +526,34 @@ const dejaCommandee = (k) => (colonneGardeFou() ? q(`SELECT IFNULL(str_DEJA_COMM
+     ok('Garde-fou : le second clic commande C2 (CSV) et sert le fichier', commandes === c3 + 1 && q(`SELECT CONCAT(str_STATUT, '|', IFNULL(str_MODE_COMMANDE, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('C2')}'`) === 'commandee|CSV', commandes - c3);
+     ok('Rapprochement : fichier CSV de C2 = base', qtesFichier(fichierC) === qtesBase('C2'), qtesFichier(fichierC) + ' // ' + qtesBase('C2'));
+ 
++    /* Garde-fou côté serveur (21/12) : appels directs des routes de commande, sans l'indicateur du second clic, sur D1
++       (lignes déjà commandées) : tous refusés, rien d'écrit (statut, mode, commande, suggestion, envoi) */
++    const avantDirect = { st: statut('D1'), mode: q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`),
++      ordres: q('SELECT COUNT(*) FROM t_order'), sugg: q('SELECT COUNT(*) FROM t_suggestion_order'), lignes: nbLignes('D1') };
++    const direct = await p.evaluate(async (sid) => {
++      const e = encodeURIComponent(sid), b = '../api/v1/';
++      const appel = async (m, u) => { const r = await fetch(b + u, { method: m, headers: { 'Content-Type': /\/commandee/.test(u) ? 'application/x-www-form-urlencoded' : 'application/json' } });
++        const t = await r.text(); let o = null; try { o = JSON.parse(t); } catch (x) { o = null; } return { s: r.status, code: o && o.code, ok: o && o.success, t: t.slice(0, 160) }; };
++      /* du plus anodin au plus lourd ; arrêt au premier appel accepté (ancien code : rien d'irréversible n'est tenté) */
++      const routes = [['commandeeManuel', 'POST', 'suggestion/' + e + '/commandee?mode=MANUEL&e2e=direct'],
++        ['commandeeCsv', 'POST', 'suggestion/' + e + '/commandee?mode=CSV&e2e=direct'], ['fichierCsv', 'GET', 'suggestion/csv?id=' + e + '&e2e=direct'],
++        ['cloner', 'PUT', 'commande/clone-suggestion-order/' + e + '?e2e=direct'], ['commander', 'GET', 'commande/transform-order/' + e + '?e2e=direct'],
++        ['pharmaml', 'POST', 'suggestion-pharmaml/' + e + '?e2e=direct'], ['pharmamlEnvoi', 'POST', 'suggestion-pharmaml/' + e + '/envoi?e2e=direct']];
++      const res = {};
++      for (const [k, m, u] of routes) {
++        res[k] = await appel(m, u);
++        if (!(res[k].s === 409 || (res[k].ok === false && res[k].code === 'GARDE_FOU'))) { break; }
++      }
++      return res;
++    }, id('D1'));
++    const refuse = (x) => x && (x.s === 409 || (x.ok === false && x.code === 'GARDE_FOU')) && /déjà commandées/.test(x.t);
++    ok('Garde-fou serveur : sans l\'indicateur du second clic, les 7 appels directs (CSV, marquer, fichier, PharmaML x2, Commander, Cloner) sont refusés',
++      Object.keys(direct).length === 7 && Object.values(direct).every(refuse), JSON.stringify(direct));
++    ok('Garde-fou serveur : rien d\'écrit (statut, mode, lignes, aucune commande, aucune suggestion créée)', statut('D1') === avantDirect.st
++      && q(`SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id('D1')}'`) === avantDirect.mode
++      && nbLignes('D1') === avantDirect.lignes && q('SELECT COUNT(*) FROM t_order') === avantDirect.ordres && q('SELECT COUNT(*) FROM t_suggestion_order') === avantDirect.sugg,
++      JSON.stringify(avantDirect));
++
+     /* icône PharmaML (D1) : garde-fou au premier clic ; sans second clic, l'icône revient et rien n'est envoyé */
+     await chercher(ref('D1'));
+     const p0 = envoisPml, c4 = commandes;
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff b5593d136..HEAD -- '*Manager.js'; rg -n 'marquerCommandee\\(|transformSuggestionToOrder\\(|cloneSuggestionOrder\\(|MODE_COMMANDE_PHARMAML|setStrSTATUT\\(.*COMMANDEE|dt_COMMANDEE\\s*=' src/main/java; rg -n -i 'suggestion-pharmaml|/commandee\\?|suggestion/csv\\?|transform-order/|clone-suggestion-order/|commanderSuggestion\\(' src/main -g'*.js' -g'*.jsp' -g'*.ts' -g'"'!*-all*'"' --max-columns 240" in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 280ms:
+diff --git a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+index 9cfc89b52..765d4fe52 100644
+--- a/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
++++ b/src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js
+@@ -376,13 +376,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                                                 const id = rec.get('lg_SUGGESTION_ORDER_ID');
+                                                 /* plan du 17/12, point 12 : le fichier envoye au grossiste = suggestion commandee (mode CSV),
+                                                    comme a la fin de la saisie ; deja commandee : le fichier est quand meme genere */
+-                                                Ext.Ajax.request({
+-                                                    method: 'POST',
+-                                                    url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                                                    callback: function () {
+-                                                        window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+-                                                        grid.getStore().reload();
+-                                                    }
++                                                /* garde-fou cote serveur (21/12) : ligne avec garde-fou -> second clic fait */
++                                                testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!rec.get('str_GARDE_FOU'), function () {
++                                                    grid.getStore().reload();
+                                                 });
+                                             });
+                             }
+@@ -789,7 +785,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+ 
+         testextjs.app.getController('App').ShowWaitingProcess();
+         Ext.Ajax.request({
+-            url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID'),
++            /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
++            url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID')
++                    + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+             timeout: 24000000,
+             success: function (response)
+             {
+@@ -1184,14 +1182,18 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         }
+         /* Codex 21/12 (contre-verification 3, point 7.3) : la suggestion verifiee est celle qui est envoyee */
+         var idCoche = suggCheckedIds[0];
+-        var envoyer = function () {
++        /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
++        var envoyer = function (confirme) {
+             if (suggCheckedIds.length !== 1 || suggCheckedIds[0] !== idCoche) {
+                 Ext.MessageBox.alert('Commander par PharmaML', 'La suggestion cochée a changé : rien n\'a été envoyé, recliquez.');
+                 return;
+             }
+             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
+                 me.getStore().reload();
+-            });
++            }, confirme === true);
++        };
++        var envoyerConfirme = function () {
++            envoyer(true);
+         };
+         /*
+          * Decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees.
+@@ -1205,7 +1207,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         }
+         if (bouton.prestigeConfirmation) {
+             if (bouton.gardeFouId === id) {
+-                PrestigeConfirmation.bouton(bouton, null, envoyer);
++                PrestigeConfirmation.bouton(bouton, null, envoyerConfirme);
+                 return;
+             }
+             PrestigeConfirmation.rendre(bouton);
+@@ -1223,10 +1225,10 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                 }
+                 if (o.texte) {
+                     bouton.gardeFouId = id;
+-                    PrestigeConfirmation.bouton(bouton, o.texte, envoyer);
++                    PrestigeConfirmation.bouton(bouton, o.texte, envoyerConfirme);
+                     return;
+                 }
+-                envoyer();
++                envoyer(false);
+             }
+         });
+     },
+@@ -1237,7 +1239,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+         this.gardeFouLigne(rec, e, function () {
+             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
+                 grid.getStore().reload();
+-            });
++            }, !!rec.get('str_GARDE_FOU'));
+         });
+     },
+ 
+@@ -1264,7 +1266,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                     }
+                     Ext.Ajax.request({
+                         method: 'POST',
+-                        url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL',
++                        /* garde-fou cote serveur (21/12) : ligne avec garde-fou -> second clic fait */
++                        url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL'
++                                + (rec.get('str_GARDE_FOU') ? '&' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+                         success: function (response) {
+                             const r = Ext.decode(response.responseText, true) || {};
+                             if (!r.success) {
+@@ -1273,8 +1277,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                             }
+                             grid.getStore().reload();
+                         },
+-                        failure: function () {
+-                            Ext.MessageBox.alert('Suggestion', 'Le statut n\'a pas pu être changé.');
++                        failure: function (response) {
++                            Ext.MessageBox.alert('Suggestion', response && response.status === 409
++                                    ? PrestigeErreur.texte(response) : 'Le statut n\'a pas pu être changé.');
+                         }
+                     });
+                 });
+@@ -1684,7 +1689,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                 }
+ 
+                 Ext.Ajax.request({
+-                    url: '../api/v1/commande/clone-suggestion-order/' + suggestionId,
++                    /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
++                    url: '../api/v1/commande/clone-suggestion-order/' + suggestionId
++                            + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+                     method: 'PUT',
+                     success: function (response) {
+                         let result = {};
+@@ -1713,8 +1720,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
+                             Ext.Msg.alert('Erreur', result.msg || 'Erreur lors du clonage de la suggestion.');
+                         }
+                     },
+-                    failure: function () {
+-                        Ext.Msg.alert('Erreur', 'Erreur de communication avec le serveur.');
++                    failure: function (response) {
++                        Ext.Msg.alert('Erreur', response && response.status === 409
++                                ? PrestigeErreur.texte(response) : 'Erreur de communication avec le serveur.');
+                     }
+                 });
+             }
+diff --git a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+index 7d86ff7cf..eb25380e2 100644
+--- a/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
++++ b/src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js
+@@ -656,24 +656,28 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                         tooltip: 'Envoyer cette suggestion au grossiste par PharmaML ; elle passe « Commandée » à la réception de la réponse',
+                         handler: function (btn) {
+                             var id = orderIdRef || Me_Window.getNameintern();
+-                            var envoyer = function () {
++                            /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
++                            var envoyer = function (confirme) {
+                                 testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
+                                     if (o && o.success) {
+                                         Me_Window.onbtncancel();
+                                     }
+-                                });
++                                }, confirme === true);
++                            };
++                            var envoyerConfirme = function () {
++                                envoyer(true);
+                             };
+                             /* decision du 21/12 : lignes deja commandees -> garde-fou dans le bouton (deux clics) ;
+-                               sinon l'envoi part comme avant */
++                               sinon l'envoi part comme avant (le bouton n'est arme qu'avec un garde-fou) */
+                             if (btn.prestigeConfirmation) {
+-                                PrestigeConfirmation.bouton(btn, null, envoyer);
++                                PrestigeConfirmation.bouton(btn, null, envoyerConfirme);
+                                 return;
+                             }
+                             Me_Window.lireGardeFou(id, function (texte) {
+                                 if (texte) {
+-                                    PrestigeConfirmation.bouton(btn, texte, envoyer);
++                                    PrestigeConfirmation.bouton(btn, texte, envoyerConfirme);
+                                 } else {
+-                                    envoyer();
++                                    envoyer(false);
+                                 }
+                             }, btn);
+                         }},
+@@ -1033,13 +1037,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+                                 retour();
+                                 return;
+                             }
+-                            Ext.Ajax.request({
+-                                method: 'POST',
+-                                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                                callback: function () {
+-                                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
+-                                    retour();
+-                                }
++                            /* garde-fou cote serveur (21/12) : avec un garde-fou, le « Oui » a ete confirme en deux clics */
++                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!garde, function () {
++                                retour();
+                             });
+                         });
+                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, « Oui » se confirme
+@@ -1235,12 +1235,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+            les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
+         var exporter = function () {
+             btn.setDisabled(true);
+-            Ext.Ajax.request({
+-                method: 'POST',
+-                url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV',
+-                callback: function () {
+-                    window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id);
++            /* garde-fou cote serveur (21/12) : le bouton a ete arme avec le garde-fou -> second clic fait */
++            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
++                if (fait) {
+                     Me_Window.onbtncancel();
++                } else if (!btn.isDestroyed) {
++                    btn.setDisabled(false);
+                 }
+             });
+         };
+@@ -1251,6 +1251,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
+             return;
+         }
+         Me_Window.lireGardeFou(id, function (garde) {
++            btn.gardeFouArme = garde || '';
+             PrestigeConfirmation.bouton(btn, garde || 'Exporter : passe Commandée ?', exporter);
+         }, btn);
+     },
+src/main/java\rest\CommandeRessource.java:505:    public Response cloneSuggestionOrder(@PathParam("id") String id,
+src/main/java\rest\CommandeRessource.java:514:        return Response.ok().entity(this.orderService.cloneSuggestionOrder(id, tu).toString()).build();
+src/main/java\rest\CommandeRessource.java:602:    public Response transformSuggestionToOrder(@PathParam("id") String id,
+src/main/java\rest\CommandeRessource.java:611:        this.orderService.transformSuggestionToOrder(id, tu);
+src/main/java\rest\SuggestionPharmaMlRessource.java:176:            JSONObject statut = suggestionService.marquerCommandee(id, SuggestionService.MODE_COMMANDE_PHARMAML,
+src/main/java\rest\SuggestionRessource.java:309:        String m = SuggestionService.MODE_COMMANDE_PHARMAML.equals(mode) ? SuggestionService.MODE_COMMANDE_MANUEL
+src/main/java\rest\SuggestionRessource.java:311:        return Response.ok(suggestionService.marquerCommandee(id, m, null, tu).toString()).build();
+src/main/java\rest\service\OrderService.java:118:    void transformSuggestionToOrder(String suggestionId, TUser user);
+src/main/java\rest\service\OrderService.java:162:    JSONObject cloneSuggestionOrder(String suggestionId, TUser user) throws JSONException;
+src/main/java\rest\service\SuggestionService.java:82:    String MODE_COMMANDE_PHARMAML = "PHARMAML";
+src/main/java\rest\service\SuggestionService.java:86:    java.util.Set<String> MODES_COMMANDE = java.util.Set.of(MODE_COMMANDE_CSV, MODE_COMMANDE_PHARMAML,
+src/main/java\rest\service\SuggestionService.java:93:    JSONObject marquerCommandee(String suggestionId, String mode, String orderId, TUser user);
+src/main/java\rest\service\impl\OrderServiceImpl.java:1521:    public void transformSuggestionToOrder(String suggestionId, TUser user) {
+src/main/java\rest\service\impl\OrderServiceImpl.java:3259:    public JSONObject cloneSuggestionOrder(String suggestionId, TUser user) throws JSONException {
+src/main/java\rest\service\impl\PharmaMlServiceImpl.java:761:            suggestionService.marquerCommandee((String) id, rest.service.SuggestionService.MODE_COMMANDE_PHARMAML,
+src/main/java\rest\service\impl\SuggestionImpl.java:1537:    public JSONObject marquerCommandee(String suggestionId, String mode, String orderId, TUser user) {
+src/main/java\rest\service\impl\SuggestionImpl.java:1550:        getEmg().createNativeQuery("UPDATE t_suggestion_order SET str_STATUT = :s, dt_COMMANDEE = NOW(),"
+src/main\webapp\general\app\view\commandemanagement\suggestion\Suggestion_Manager.js:789:            url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID')
+src/main\webapp\general\app\view\commandemanagement\suggestion\Suggestion_Manager.js:1191:            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
+src/main\webapp\general\app\view\commandemanagement\suggestion\Suggestion_Manager.js:1240:            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
+src/main\webapp\general\app\view\commandemanagement\suggestion\Suggestion_Manager.js:1270:                        url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL'
+src/main\webapp\general\app\view\commandemanagement\suggestion\Suggestion_Manager.js:1693:                    url: '../api/v1/commande/clone-suggestion-order/' + suggestionId
+src/main\webapp\general\app\view\commandemanagement\order\EnvoiPharmaMl.js:164:            url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV' + suffixe,
+src/main\webapp\general\app\view\commandemanagement\order\EnvoiPharmaMl.js:173:                window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id) + suffixe;
+src/main\webapp\general\app\view\commandemanagement\order\EnvoiPharmaMl.js:184:            method: 'GET', url: '../api/v1/suggestion-pharmaml/' + encodeURIComponent(id),
+src/main\webapp\general\app\view\commandemanagement\order\EnvoiPharmaMl.js:204:                            testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi'
+src/main\webapp\general\app\view\sm_user\suggerercde\SuggerercdeManager.js:661:                                testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(id, function (o) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js'; "'$w='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js'; "'$e='"'src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js'; "'$j='"'src/main/java/rest/service/impl/SuggestionImpl.java'; "'$o='"'src/main/java/rest/service/impl/OrderServiceImpl.java'; "'$ph='"'src/main/java/rest/service/impl/PharmaMlServiceImpl.java'; function Show-Lines("'$f,$l,$h) { $i=0; Get-Content -LiteralPath $f -Encoding UTF8 | ForEach-Object { $i++; if ($i -ge $l -and $i -le $h) { "$i $_" } } }; Show-Lines $s 770 829; Show-Lines $s 1130 1295; Show-Lines $s 1650 1733; Show-Lines $w 990 1120; Show-Lines $w 1220 1264; rg -n '"'gardeFou|orderIdRef|merge-suggestion|onbtncancel|Me_Window =' "'$w; rg -n '"'PrestigeConfirmation =|PrestigeErreur =' src/main/webapp -g'*.js' --max-columns 200" in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 569ms:
+770         window.open(linkUrl);
+771     },
+772     onMakeOrderClick: function (grid, rowIndex, colIndex, item, e) {
+773         /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
+774         const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
+775         if (!rec) {
+776             return;
+777         }
+778         /* Codex 21/12 (contre-verification 2, point 3.6) : colonne facultative � Commander �, meme garde-fou */
+779         if (rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
+780             this.gardeFouLigne(rec, e, Ext.bind(function () {
+781                 this.onMakeOrderClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
+782             }, this));
+783             return;
+784         }
+785 
+786         testextjs.app.getController('App').ShowWaitingProcess();
+787         Ext.Ajax.request({
+788             /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
+789             url: '../api/v1/commande/transform-order/' + rec.get('lg_SUGGESTION_ORDER_ID')
+790                     + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+791             timeout: 24000000,
+792             success: function (response)
+793             {
+794                 testextjs.app.getController('App').StopWaitingProcess();
+795                 /* plan du 15/12, point 3 : plus de message de reussite, la liste le montre */
+796                 grid.getStore().reload();
+797 
+798             },
+799             failure: function (response)
+800             {
+801                 testextjs.app.getController('App').StopWaitingProcess();
+802                 Ext.MessageBox.alert('Commande non cr��e', PrestigeErreur.texte(response, 'La suggestion n\'a pas �t� transform�e en commande'));
+803 
+804             }
+805         });
+806     },
+807     onManageDetailsClick: function (grid, rowIndex) {
+808         const rec = grid.getStore().getAt(rowIndex);
+809         const xtype = "suggerercdemanager";
+810 
+811         Ext.Ajax.request({
+812             url: '../api/v1/suggestion/set-pending/' + rec.get('lg_SUGGESTION_ORDER_ID'),
+813             success: function (response)
+814             {
+815                 testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "Suggestion de commande", rec.get('lg_SUGGESTION_ORDER_ID'), rec.data);
+816             },
+817             failure: function (response)
+818             {
+819                 Ext.MessageBox.alert('Error Message', response.responseText);
+820 
+821             }
+822         });
+823 
+824     },
+825     onAddClick: function () {
+826         const xtype = "suggerercdemanager";
+827 
+828         testextjs.app.getController('App').onLoadNewComponent(xtype, "Ajouter detail commande", "0");
+829 
+1130         const rec = grid.getStore().getAt(rowIndex);
+1131         new testextjs.view.sm_user.preenregistrement.action.add({
+1132             odatasource: rec.data,
+1133             parentview: this,
+1134             mode: "update",
+1135             titre: "Modification Suggestion  [" + rec.get('lg_SUGGESTION_ORDER_ID') + "]"
+1136         });
+1137 
+1138 
+1139 
+1140     },
+1141     onRechClick: function () {
+1142         const val = Ext.getCmp('rechecher');
+1143         const filtre = Me.down('#filtreStatut');
+1144         /* Le statut choisi reste applique aux pages suivantes (parametre du proxy). */
+1145         Me.getStore().getProxy().setExtraParam('statut', filtre ? (filtre.getValue() || '') : '');
+1146         Me.getStore().load({
+1147             params: {
+1148                 query: val.value
+1149             }
+1150         });
+1151     },
+1152 
+1153     /*
+1154      * Decision du 21/12 : garde-fou contre la commande en double. Suggestion qui contient des lignes deja commandees
+1155      * (cible d'une fusion de suggestions commandees) : premier clic, l'icone affiche � Contient des lignes d�j�
+1156      * command�es le . (CSV) - cliquer encore pour commander � ; second clic, l'action. Sinon l'action part tout de suite
+1157      * (le comportement d'avant est inchange).
+1158      */
+1159     gardeFouLigne: function (rec, e, action) {
+1160         var texte = rec ? rec.get('str_GARDE_FOU') : '';
+1161         if (!texte) {
+1162             action();
+1163             return;
+1164         }
+1165         var img = e && e.getTarget ? (e.getTarget('.x-action-col-icon') || e.getTarget()) : null;
+1166         if (img) {
+1167             PrestigeConfirmation.icone(img, texte, action);
+1168             return;
+1169         }
+1170         /* appel sans clic sur l'icone (clavier) : la confirmation d'avant, avec le texte du garde-fou */
+1171         PrestigeConfirmation.ligne('Suggestion', Ext.String.htmlEncode(texte), action);
+1172     },
+1173 
+1174     /* Retours du 09/10 (2) : bouton du bas ; une suggestion cochee a la fois, chaque envoi etant confirme */
+1175     onCommanderPharmaMlBas: function (bouton) {
+1176         var me = this;
+1177         if (suggCheckedIds.length !== 1) {
+1178             Ext.MessageBox.alert('Commander par PharmaML', suggCheckedIds.length === 0
+1179                     ? 'Cochez la suggestion � commander.'
+1180                     : suggCheckedIds.length + ' suggestions sont coch�es : cochez-en une seule, chaque envoi est confirm� s�par�ment.');
+1181             return;
+1182         }
+1183         /* Codex 21/12 (contre-verification 3, point 7.3) : la suggestion verifiee est celle qui est envoyee */
+1184         var idCoche = suggCheckedIds[0];
+1185         /* confirme : second clic du garde-fou fait (parametre exige par le serveur, 21/12) */
+1186         var envoyer = function (confirme) {
+1187             if (suggCheckedIds.length !== 1 || suggCheckedIds[0] !== idCoche) {
+1188                 Ext.MessageBox.alert('Commander par PharmaML', 'La suggestion coch�e a chang� : rien n\'a �t� envoy�, recliquez.');
+1189                 return;
+1190             }
+1191             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(idCoche, function () {
+1192                 me.getStore().reload();
+1193             }, confirme === true);
+1194         };
+1195         var envoyerConfirme = function () {
+1196             envoyer(true);
+1197         };
+1198         /*
+1199          * Decision du 21/12 : garde-fou dans le bouton (deux clics) si la suggestion contient des lignes deja commandees.
+1200          * Codex 21/12 (contre-verification 2, points 3.2 et 3.3) : le texte est relu au serveur (la suggestion cochee peut
+1201          * etre sur une autre page) ; un bouton arme pour une autre suggestion est rendu et rearme pour celle-ci.
+1202          */
+1203         var id = suggCheckedIds[0];
+1204         if (!bouton || !bouton.setText) {
+1205             envoyer();
+1206             return;
+1207         }
+1208         if (bouton.prestigeConfirmation) {
+1209             if (bouton.gardeFouId === id) {
+1210                 PrestigeConfirmation.bouton(bouton, null, envoyerConfirme);
+1211                 return;
+1212             }
+1213             PrestigeConfirmation.rendre(bouton);
+1214         }
+1215         bouton.setDisabled(true);
+1216         Ext.Ajax.request({
+1217             method: 'GET',
+1218             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
+1219             callback: function (opts, ok, response) {
+1220                 bouton.setDisabled(false);
+1221                 var o = ok ? Ext.decode(response.responseText, true) : null;
+1222                 if (!o || o.success !== true) {
+1223                     Ext.MessageBox.alert('Commander par PharmaML', 'V�rification des lignes d�j� command�es impossible : rien n\'a �t� envoy�, r�essayez.');
+1224                     return;
+1225                 }
+1226                 if (o.texte) {
+1227                     bouton.gardeFouId = id;
+1228                     PrestigeConfirmation.bouton(bouton, o.texte, envoyerConfirme);
+1229                     return;
+1230                 }
+1231                 envoyer(false);
+1232             }
+1233         });
+1234     },
+1235 
+1236     onCommanderPharmaMlClick: function (grid, rowIndex, colIndex, item, e) {
+1237         /* retours du 08/10 (8) : meme passation que l'ecran de traitement de la suggestion (EnvoiPharmaMl) */
+1238         const rec = grid.getStore().getAt(rowIndex);
+1239         this.gardeFouLigne(rec, e, function () {
+1240             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderSuggestion(rec.get('lg_SUGGESTION_ORDER_ID'), function () {
+1241                 grid.getStore().reload();
+1242             }, !!rec.get('str_GARDE_FOU'));
+1243         });
+1244     },
+1245 
+1246     /* Retours du 08/10 : la suggestion passe � Command�e � des que la reponse est appliquee. */
+1247     onRecupererReponseClick: function (grid, rowIndex) {
+1248         const rec = grid.getStore().getAt(rowIndex);
+1249         testextjs.view.commandemanagement.order.EnvoiPharmaMl.recuperer(rec.get('lgGROSSISTEID'), function () {
+1250             grid.getStore().reload();
+1251         });
+1252     },
+1253 
+1254     onMarquerCommandeeClick: function (grid, rowIndex, colIndex, item, e) {
+1255         const rec = grid.getStore().getAt(rowIndex);
+1256         /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone (deux clics) au lieu de la fenetre */
+1257         const confirmer = rec.get('str_GARDE_FOU')
+1258                 ? function (action) { Me.gardeFouLigne(rec, e, function () { action('yes'); }); }
+1259                 : function (action) {
+1260                     Ext.MessageBox.confirm('Suggestion', 'Marquer la suggestion <b>' + Ext.String.htmlEncode(rec.get('str_REF'))
+1261                             + '</b> comme command�e ?<br>Elle restera dans la liste avec la date de la commande.', action);
+1262                 };
+1263         confirmer(function (btn) {
+1264                     if (btn !== 'yes') {
+1265                         return;
+1266                     }
+1267                     Ext.Ajax.request({
+1268                         method: 'POST',
+1269                         /* garde-fou cote serveur (21/12) : ligne avec garde-fou -> second clic fait */
+1270                         url: '../api/v1/suggestion/' + encodeURIComponent(rec.get('lg_SUGGESTION_ORDER_ID')) + '/commandee?mode=MANUEL'
+1271                                 + (rec.get('str_GARDE_FOU') ? '&' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+1272                         success: function (response) {
+1273                             const r = Ext.decode(response.responseText, true) || {};
+1274                             if (!r.success) {
+1275                                 Ext.MessageBox.alert('Suggestion', r.msg || 'Le statut n\'a pas pu �tre chang�.');
+1276                                 return;
+1277                             }
+1278                             grid.getStore().reload();
+1279                         },
+1280                         failure: function (response) {
+1281                             Ext.MessageBox.alert('Suggestion', response && response.status === 409
+1282                                     ? PrestigeErreur.texte(response) : 'Le statut n\'a pas pu �tre chang�.');
+1283                         }
+1284                     });
+1285                 });
+1286     },
+1287 
+1288     // Consultation d'une suggestion en LECTURE SEULE : n'appelle pas set-pending, la suggestion
+1289     // garde son statut (une suggestion auto reste aliment�e automatiquement).
+1290     onViewSuggestionClick: function (grid, rowIndex) {
+1291         const rec = grid.getStore().getAt(rowIndex);
+1292         const suggestionId = rec.get('lg_SUGGESTION_ORDER_ID');
+1293         const itemsStore = new Ext.data.Store({
+1294             fields: ['str_FAMILLE_CIP', 'str_FAMILLE_NAME', 'int_STOCK', 'int_SEUIL', 'int_NUMBER',
+1295                 'int_PAF_SUGG', 'lg_FAMILLE_PRIX_VENTE'],
+1650                         Ext.Ajax.request({
+1651                             url: '../api/v1/suggestion/suggestion/' + id,
+1652                             method: 'DELETE',
+1653                             callback: done
+1654                         });
+1655                     });
+1656                 });
+1657     },
+1658 
+1659     onCloneSuggestionClick: function (grid, rowIndex, colIndex, item, e) {
+1660     const me = this;
+1661     /* Codex 21/12 (contre-verification 3, point 7.5) : apres le garde-fou, l'enregistrement confirme, pas le rang */
+1662     const rec = (e && e.recConfirme) || grid.getStore().getAt(rowIndex);
+1663     /* decision du 21/12 : lignes deja commandees -> garde-fou dans l'icone avant la confirmation habituelle */
+1664     if (rec && rec.get('str_GARDE_FOU') && !(e && e.recConfirme)) {
+1665         me.gardeFouLigne(rec, e, function () {
+1666             me.onCloneSuggestionClick(grid, rowIndex, colIndex, item, {recConfirme: rec});
+1667         });
+1668         return;
+1669     }
+1670 
+1671     if (!rec) {
+1672         Ext.Msg.alert('Erreur', 'Impossible de retrouver la suggestion s�lectionn�e.');
+1673         return;
+1674     }
+1675 
+1676     const suggestionId = rec.get('lg_SUGGESTION_ORDER_ID') || rec.get('lgSUGGESTIONORDERID');
+1677 
+1678     if (!suggestionId) {
+1679         Ext.Msg.alert('Erreur', 'Identifiant de la suggestion introuvable.');
+1680         return;
+1681     }
+1682 
+1683     Ext.MessageBox.confirm(
+1684             'Confirmation',
+1685             'Voulez-vous cloner cette suggestion en nouvelle commande ?',
+1686             function (btn) {
+1687                 if (btn !== 'yes') {
+1688                     return;
+1689                 }
+1690 
+1691                 Ext.Ajax.request({
+1692                     /* garde-fou cote serveur (21/12) : apres le second clic, le parametre de confirmation */
+1693                     url: '../api/v1/commande/clone-suggestion-order/' + suggestionId
+1694                             + (e && e.recConfirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+1695                     method: 'PUT',
+1696                     success: function (response) {
+1697                         let result = {};
+1698 
+1699                         try {
+1700                             result = Ext.decode(response.responseText);
+1701                         } catch (e) {
+1702                             Ext.Msg.alert('Erreur', 'R�ponse serveur invalide.');
+1703                             return;
+1704                         }
+1705 
+1706                         if (result.success) {
+1707                             const ref = result.data && result.data.str_REF_ORDER
+1708                                     ? result.data.str_REF_ORDER
+1709                                     : '';
+1710 
+1711                             Ext.Msg.alert(
+1712                                     'Succ�s',
+1713                                     ref
+1714                                             ? 'Suggestion clon�e en commande avec succ�s. Nouvelle r�f�rence : ' + ref
+1715                                             : 'Suggestion clon�e en commande avec succ�s.'
+1716                             );
+1717 
+1718                             grid.getStore().reload();
+1719                         } else {
+1720                             Ext.Msg.alert('Erreur', result.msg || 'Erreur lors du clonage de la suggestion.');
+1721                         }
+1722                     },
+1723                     failure: function (response) {
+1724                         Ext.Msg.alert('Erreur', response && response.status === 409
+1725                                 ? PrestigeErreur.texte(response) : 'Erreur de communication avec le serveur.');
+1726                     }
+1727                 });
+1728             }
+1729     );
+1730 }
+1731 
+1732 });
+990         }, familleId);
+991     },
+992 
+993     /* Dernier etat connu, lu une fois a l'ouverture (une requete legere). */
+994     chargerDispo: function () {
+995         if (!orderIdRef || orderIdRef === '0') {
+996             return;
+997         }
+998         testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.chargerEtat('SUGGESTION', orderIdRef, function (etat, active) {
+999             Me_Window.etatDispo = etat;
+1000             Me_Window.dispoActive = active;
+1001             testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.appliquerActive(active, ['btn_dispo_verifier']);
+1002             var g = Ext.getCmp('gridpanelSuggestionID');
+1003             if (g && g.rendered) {
+1004                 g.getView().refresh();
+1005             }
+1006         });
+1007     },
+1008 
+1009     /*
+1010      * Plan d'octobre 1.3 : dernier produit traite -> statut � Cl�tur�e �, puis la question du fichier CSV. Oui : le
+1011      * fichier est genere et la suggestion passe � Command�e � (mode CSV). Non : elle reste cl�tur�e. Retour a la liste
+1012      * dans les deux cas, comme avant.
+1013      */
+1014     cloturerPuisProposerCsv: function () {
+1015         var id = orderIdRef;
+1016         var retour = function () {
+1017             Me_Window.onbtncancel();
+1018         };
+1019         Ext.Ajax.request({
+1020             method: 'POST',
+1021             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/cloturer',
+1022             callback: function () {
+1023               /* decision du 21/12 : la question rappelle les lignes deja commandees (fenetre d'avant, rien de plus) */
+1024               Me_Window.lireGardeFou(id, function (garde) {
+1025                 /* Codex 21/12 (contre-verification 3, point 6.2) : avec un garde-fou, une boite dediee (meme apparence) :
+1026                    le � Oui � en deux clics ne touche pas la boite partagee Ext.MessageBox des autres ecrans */
+1027                 var boite = garde ? Ext.create('Ext.window.MessageBox', {cls: 'sugg-fin-saisie-garde-fou'}) : Ext.MessageBox;
+1028                 boite.confirm('Fin de la saisie', 'Dernier produit de la suggestion trait� : la suggestion est <b>cl�tur�e</b>.'
+1029                         + (garde ? '<br><br><b>' + Ext.String.htmlEncode(garde.replace(/ - cliquer encore pour commander$/, '')) + '</b>' : '')
+1030                         + '<br><br>Voulez-vous g�n�rer le fichier CSV ?', function (btn) {
+1031                             if (boite !== Ext.MessageBox) {
+1032                                 Ext.defer(function () {
+1033                                     boite.destroy();
+1034                                 }, 1);
+1035                             }
+1036                             if (btn !== 'yes') {
+1037                                 retour();
+1038                                 return;
+1039                             }
+1040                             /* garde-fou cote serveur (21/12) : avec un garde-fou, le � Oui � a ete confirme en deux clics */
+1041                             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!garde, function () {
+1042                                 retour();
+1043                             });
+1044                         });
+1045                 /* Codex 21/12 (contre-verification 2, point 3.5) : avec des lignes deja commandees, � Oui � se confirme
+1046                    dans le bouton lui-meme (premier clic : le texte du garde-fou ; second clic : le fichier) */
+1047                 if (garde) {
+1048                     Me_Window.armerOuiFinSaisie(boite, garde);
+1049                 }
+1050               });
+1051             }
+1052         });
+1053     },
+1054 
+1055     /* � Oui � de la boite dediee de fin de saisie : premier clic, le texte du garde-fou ; second clic, la reponse � yes � */
+1056     armerOuiFinSaisie: function (boite, garde) {
+1057         var oui = boite && boite !== Ext.MessageBox && boite.msgButtons && boite.msgButtons.yes;
+1058         if (!oui) {
+1059             return;
+1060         }
+1061         var origine = {handler: oui.handler, scope: oui.scope};
+1062         oui.handler = function (b, e) {
+1063             PrestigeConfirmation.bouton(oui, garde, function () {
+1064                 PrestigeConfirmation.rendre(oui);
+1065                 origine.handler.call(origine.scope || oui, oui, e);
+1066             });
+1067         };
+1068     },
+1069 
+1070     /*
+1071      * Decision du 21/12 : texte du garde-fou de la suggestion (lignes deja commandees, cible d'une fusion), vide sinon.
+1072      * Lecture impossible : rien n'est commande, le message le dit (pas de commande en double faute de verification).
+1073      */
+1074     lireGardeFou: function (id, suite, bouton) {
+1075         var lu = Me_Window.gardeFouLu;
+1076         if (lu && lu.id && lu.id === id && typeof lu.texte === 'string') {
+1077             suite(lu.texte);
+1078             return;
+1079         }
+1080         /* Codex 21/12 (contre-verification 2, points 1.3 et 1.4) : texte pas encore lu, le bouton est desactive le temps
+1081            de la lecture : un second clic pendant ce temps ne peut ni commander ni etre compte */
+1082         if (bouton && bouton.setDisabled) {
+1083             bouton.setDisabled(true);
+1084         }
+1085         var rendre = function () {
+1086             if (bouton && bouton.setDisabled && !bouton.isDestroyed) {
+1087                 bouton.setDisabled(false);
+1088             }
+1089         };
+1090         /* Codex 21/12 (contre-verification 3, point 5.4) : ecran ferme entre-temps (bouton detruit) : rien ne part */
+1091         var ecranFerme = function () {
+1092             return bouton && bouton.isDestroyed;
+1093         };
+1094         Ext.Ajax.request({
+1095             method: 'GET',
+1096             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/garde-fou',
+1097             success: function (response) {
+1098                 rendre();
+1099                 if (ecranFerme()) {
+1100                     return;
+1101                 }
+1102                 var o = Ext.decode(response.responseText, true);
+1103                 if (!o || o.success !== true) {
+1104                     Ext.MessageBox.alert('Suggestion', 'V�rification des lignes d�j� command�es impossible : rien n\'a �t� command�, r�essayez.');
+1105                     return;
+1106                 }
+1107                 suite(o.texte || '');
+1108             },
+1109             /* Codex 21/12 (contre-verification 3, point 5.2) : un seul gestionnaire d'echec, qui rend le bouton */
+1110             failure: function () {
+1111                 rendre();
+1112                 if (!ecranFerme()) {
+1113                     Ext.MessageBox.alert('Suggestion', 'V�rification des lignes d�j� command�es impossible : rien n\'a �t� command�, r�essayez.');
+1114                 }
+1115             }
+1116         });
+1117     },
+1118 
+1119     /* Plan d'octobre 1.1 : analyse par bouton seulement, dans une fenetre modale. */
+1120     onEquivalentsDci: function (bouton, e, itemId) {
+1220     onPdfClick: function (lg_SUGGESTION_ORDER_ID) {
+1221         var linkUrl = url_services_pdf_liste_suggerercde + "?lg_SUGGESTION_ORDER_ID=" + lg_SUGGESTION_ORDER_ID;
+1222         window.open(linkUrl);
+1223     },
+1224 
+1225     /* Export CSV de la suggestion ouverte : le fichier (CIP;QTE) que l'officine envoie au
+1226      * grossiste. Le telechargement part du clic lui-meme, sans passer par un retour de
+1227      * requete : rien a debloquer cote navigateur. */
+1228     onbtnexportcsv: function (btn) {
+1229         if (!orderIdRef) {
+1230             Ext.MessageBox.alert('Message', "Aucune suggestion ouverte : rien � exporter.");
+1231             return;
+1232         }
+1233         var id = orderIdRef;
+1234         /* plan du 17/12, point 12 : exporter = suggestion � Command�e � CSV � (comme a la fin de la saisie), pour toutes
+1235            les suggestions, manuelles comprises ; confirmation dans le bouton ; retour a la liste ensuite */
+1236         var exporter = function () {
+1237             btn.setDisabled(true);
+1238             /* garde-fou cote serveur (21/12) : le bouton a ete arme avec le garde-fou -> second clic fait */
+1239             testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
+1240                 if (fait) {
+1241                     Me_Window.onbtncancel();
+1242                 } else if (!btn.isDestroyed) {
+1243                     btn.setDisabled(false);
+1244                 }
+1245             });
+1246         };
+1247         /* decision du 21/12 : lignes deja commandees -> le bouton arme affiche le garde-fou au lieu de � Exporter : passe
+1248            Command�e ? � ; second clic : l'export, comme avant */
+1249         if (btn.prestigeConfirmation) {
+1250             PrestigeConfirmation.bouton(btn, null, exporter);
+1251             return;
+1252         }
+1253         Me_Window.lireGardeFou(id, function (garde) {
+1254             btn.gardeFouArme = garde || '';
+1255             PrestigeConfirmation.bouton(btn, garde || 'Exporter : passe Command�e ?', exporter);
+1256         }, btn);
+1257     },
+1258 
+1259     setTitleFrame: function (str_data) {
+1260         this.title = this.title + " :: Ref " + str_data;
+1261     },
+1262 
+1263     onfiltercheck: function () {
+1264         var str_name = Ext.getCmp('str_NAME').getValue();
+8:var orderIdRef;
+64:        Me_Window = this;
+77:        orderIdRef = this.getNameintern();
+83:        var gardeFouLu = {id: orderIdRef && orderIdRef !== '0' ? orderIdRef : null, texte: undefined};
+84:        Me_Window.gardeFouLu = gardeFouLu;
+85:        if (gardeFouLu.id) {
+88:                url: '../api/v1/suggestion/' + encodeURIComponent(gardeFouLu.id) + '/garde-fou',
+92:                        gardeFouLu.texte = o.texte || '';
+148:                    Me_Window.getSuggestionAmount(orderIdRef);
+587:                                    myProxy.params = {query: '', orderId: orderIdRef};
+589:                                    myProxy.setExtraParam('orderId', orderIdRef);
+603:                        {text: 'Retour', id: 'btn_cancel',cls: 'btn-primary', scope: this, hidden: false, handler: this.onbtncancel},
+621:                                testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.imprimer('SUGGESTION', orderIdRef,
+658:                            var id = orderIdRef || Me_Window.getNameintern();
+663:                                        Me_Window.onbtncancel();
+705:            testextjs.view.commandemanagement.analyse.FenetrePrevision.actualiser('SUGGESTION', orderIdRef);
+974:            source: 'SUGGESTION', id: orderIdRef, indisponibles: indisponibles,
+985:            source: 'SUGGESTION', id: orderIdRef,
+995:        if (!orderIdRef || orderIdRef === '0') {
+998:        testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.chargerEtat('SUGGESTION', orderIdRef, function (etat, active) {
+1015:        var id = orderIdRef;
+1017:            Me_Window.onbtncancel();
+1075:        var lu = Me_Window.gardeFouLu;
+1123:            suggestionId: orderIdRef,
+1157:            url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/deja-en-suggestion',
+1175:                        url: '../api/v1/suggestion/' + encodeURIComponent(orderIdRef) + '/retirer-deja-en-suggestion?attendu=' + n,
+1204:            suggestionId: orderIdRef,
+1215:                        Me_Window.onPdfClick(orderIdRef);
+1229:        if (!orderIdRef) {
+1233:        var id = orderIdRef;
+1239:            testextjs.view.commandemanagement.order.EnvoiPharmaMl.commanderCsv(id, !!btn.gardeFouArme, function (fait) {
+1241:                    Me_Window.onbtncancel();
+1254:            btn.gardeFouArme = garde || '';
+1271:        if (orderIdRef === "" || orderIdRef === undefined) {
+1272:            orderIdRef = null;
+1285:                    lg_SUGGESTION_ORDER_ID: orderIdRef,
+1296:                        orderIdRef = object.ref;
+1313:    if (!orderIdRef) {
+1329:        const suggestionId = orderIdRef || me.getNameintern(); 
+1363:                    // Si c'est le premier ajout, on met à jour la variable globale orderIdRef
+1364:                    if (!orderIdRef && JsorResponse.suggestionId) {
+1365:                        orderIdRef = JsorResponse.suggestionId;
+1366:                        me.setNameintern(orderIdRef);
+1367:                        me.setTitleFrame(orderIdRef);
+1373:                    store.getProxy().setExtraParam('orderId', orderIdRef);
+1437:            params: {suggestionId: orderIdRef, grossisteId: lg_GROSSISTE_ID},
+1445:                                    Me_Window.doFusion(orderIdRef, lg_GROSSISTE_ID);
+1464:            url: '../api/v1/suggestion/merge-suggestion',
+1469:                Me_Window.onbtncancel();
+1642:    onbtncancel: function () {
+1676:                                    Me_Window.onbtncancel();
+1681:                            Me_Window.onbtncancel();
+1725:        px.setExtraParam('orderId', orderIdRef);
+1735:            grid.getStore().load({params: {orderId: orderIdRef, query: null}});
+1737:        if (!orderIdRef) {
+1742:            url: '../api/v1/suggestion/ouverture?suggestionId=' + encodeURIComponent(orderIdRef), method: 'POST',
+1757:                    grid.getStore().load({params: {orderId: orderIdRef, query: null}});
+1826:            url: '../api/v1/suggestion/clean?suggestionId=' + orderIdRef,
+1836:                        params: {orderId: orderIdRef, query: Ext.getCmp('rechercherDetail').getValue()}
+1838:                    me.getSuggestionAmount(orderIdRef);
+1851:                me.getSuggestionAmount(orderIdRef);
+1865:                orderId: orderIdRef,
+src/main/webapp\general\resources\js\correctifs-affichage.js:2940:window.PrestigeConfirmation = (function () {
+src/main/webapp\general\resources\js\correctifs-affichage.js:3184:window.PrestigeErreur = {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$s='"'src/main/webapp/general/app/view/commandemanagement/suggestion/Suggestion_Manager.js'; "'$w='"'src/main/webapp/general/app/view/sm_user/suggerercde/SuggerercdeManager.js'; "'$e='"'src/main/webapp/general/app/view/commandemanagement/order/EnvoiPharmaMl.js'; "'$j='"'src/main/java/rest/service/impl/SuggestionImpl.java'; "'$o='"'src/main/java/rest/service/impl/OrderServiceImpl.java'; "'$ph='"'src/main/java/rest/service/impl/PharmaMlServiceImpl.java'; function Show-Lines("'$f,$l,$h) { $i=0; Get-Content -LiteralPath $f -Encoding UTF8 | ForEach-Object { $i++; if ($i -ge $l -and $i -le $h) { "$i $_" } } }; $c='"'src/main/webapp/general/resources/js/correctifs-affichage.js'; Show-Lines "'$c 2940 3123; Show-Lines $c 3184 3230; Show-Lines $e 1 227; Show-Lines src/main/java/rest/SuggestionPharmaMlRessource.java 1 240; Show-Lines $ph 697 789' in D:\projet\p3\prestige\.claude\worktrees\agent-a6cb51b8a64a34f9d
+ succeeded in 456ms:
+2940 window.PrestigeConfirmation = (function () {
+2941     var DELAI = 5000, GARDE = 400;
+2942     /* plan du 09/11, point 18 : une seule couleur pour tout bouton arme (rouge, texte blanc), quel que soit l'ecran */
+2943     (function () {
+2944         if (document.getElementById('prestige-confirmer-style')) {
+2945             return;
+2946         }
+2947         var st = document.createElement('style');
+2948         st.id = 'prestige-confirmer-style';
+2949         st.textContent = '.x-btn.prestige-confirmer-bouton,.x-btn.prestige-confirmer-bouton.x-btn-over,'
+2950                 + '.x-btn.prestige-confirmer-bouton.x-btn-focus,.x-btn.prestige-confirmer-bouton.x-btn-pressed'
+2951                 + '{background:#c0392b !important;background-image:none !important;border-color:#922b21 !important}'
+2952                 + '.x-btn.prestige-confirmer-bouton .x-btn-inner{color:#fff !important}';
+2953         (document.head || document.documentElement).appendChild(st);
+2954     })();
+2955     /* meme rendu que PrestigeConfirmation.bouton : le style pose sur le bouton l'emporte sur les regles du theme */
+2956     function armer(btn) {
+2957         if (!btn || btn.isDestroyed || !btn.addCls) {
+2958             return;
+2959         }
+2960         btn.addCls('prestige-confirmer-bouton');
+2961         if (btn.getEl()) {
+2962             btn.getEl().setStyle({background: '#c0392b', borderColor: '#c0392b'});
+2963             btn.getEl().select('.x-btn-inner').setStyle('color', '#fff');
+2964         }
+2965     }
+2966     function desarmer(btn) {
+2967         if (!btn || btn.isDestroyed || !btn.removeCls || !btn.hasCls('prestige-confirmer-bouton')) {
+2968             return;
+2969         }
+2970         btn.removeCls('prestige-confirmer-bouton');
+2971         if (btn.getEl()) {
+2972             btn.getEl().setStyle({background: '', borderColor: ''});
+2973             btn.getEl().select('.x-btn-inner').setStyle('color', '');
+2974         }
+2975     }
+2976     function icone(img, texte, action) {
+2977         if (!img || !img.parentNode || img.prestigeConfirmation) {
+2978             return;
+2979         }
+2980         var bouton = document.createElement('span'), ouvert = Date.now(), fini = false, r = img.getBoundingClientRect();
+2981         bouton.className = 'prestige-confirmer-icone';
+2982         bouton.setAttribute('role', 'button');
+2983         bouton.tabIndex = 0;
+2984         bouton.textContent = texte || 'Confirmer ?';
+2985         /* pose sur la page, au-dessus de l'icone, aligne sur son bord droit : une cellule etroite (colonne d'une
+2986            seule icone) le couperait */
+2987         bouton.style.cssText = 'position:fixed;z-index:30000;top:' + Math.round(r.top) + 'px;height:' + Math.round(r.height) + 'px;'
+2988                 + 'line-height:' + Math.round(r.height) + 'px;right:' + Math.round(window.innerWidth - r.right) + 'px;'
+2989                 + 'padding:0 8px;border-radius:4px;background:#c0392b;color:#fff;font-weight:bold;font-size:11px;'
+2990                 + 'white-space:nowrap;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)';
+2991         img.prestigeConfirmation = bouton;
+2992         document.body.appendChild(bouton);
+2993         function rendre() {
+2994             if (!fini) {
+2995                 fini = true;
+2996                 img.prestigeConfirmation = null;
+2997                 if (bouton.parentNode) {
+2998                     bouton.parentNode.removeChild(bouton);
+2999                 }
+3000                 window.removeEventListener('wheel', rendre, true);
+3001             }
+3002         }
+3003         /* la liste defile : le bouton ne doit pas rester sur une autre ligne */
+3004         window.addEventListener('wheel', rendre, true);
+3005         var minuterie = setTimeout(rendre, DELAI);
+3006         function valider(ev) {
+3007             /* le clic ne remonte pas a la grille (selection de ligne, autres icones) */
+3008             ev.stopPropagation();
+3009             ev.preventDefault();
+3010             if (fini || Date.now() - ouvert < GARDE) {
+3011                 return;
+3012             }
+3013             clearTimeout(minuterie);
+3014             rendre();
+3015             action();
+3016         }
+3017         bouton.addEventListener('click', valider);
+3018         bouton.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+3019         bouton.addEventListener('keydown', function (ev) {
+3020             if (ev.key === 'Enter' || ev.key === ' ') {
+3021                 valider(ev);
+3022             } else if (ev.key === 'Escape') {
+3023                 clearTimeout(minuterie);
+3024                 rendre();
+3025             }
+3026         });
+3027     }
+3028     /*
+3029      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
+3030      * PrestigeConfirmation.ligne : la confirmation se fait dans cette icone si l'appel suit directement le clic.
+3031      */
+3032     var dernierClic = {el: null, t: 0};
+3033     document.addEventListener('click', function (ev) {
+3034         var el = ev.target && ev.target.closest ? ev.target.closest('.x-action-col-icon') : null;
+3035         dernierClic = {el: el, t: Date.now()};
+3036     }, true);
+3037     /*
+3038      * Remplace Ext.MessageBox.confirm(titre, message, function (btn) { if (btn === 'yes') { ... } }) sur les icones
+3039      * de ligne. Appel issu directement d'un clic sur une icone de ligne : confirmation dans l'icone. Sinon (clavier,
+3040      * bouton de barre, reponse du serveur intercalee) : la meme fenetre qu'avant, rien ne change.
+3041      */
+3042     function ligne(titre, message, action) {
+3043         var el = dernierClic.el;
+3044         if (el && document.body.contains(el) && Date.now() - dernierClic.t < 1000 && el.offsetWidth > 0) {
+3045             dernierClic = {el: null, t: 0};
+3046             icone(el, 'Confirmer ?', action);
+3047             return;
+3048         }
+3049         Ext.MessageBox.confirm(titre, message, function (btn) {
+3050             if (btn === 'yes') {
+3051                 action();
+3052             }
+3053         });
+3054     }
+3055     /*
+3056      * Plan du 08/11 : la meme confirmation dans un bouton de barre (Ext.button.Button). Premier clic : le bouton
+3057      * affiche � texte � en rouge ; second clic (apres 400 ms) : l'action. Sans second clic, il revient au bout de 5 s.
+3058      *   handler: function (b) { PrestigeConfirmation.bouton(b, 'Confirmer : supprimer 3 ?', function () { ... }); }
+3059      */
+3060     function bouton(btn, texte, action) {
+3061         if (!btn || btn.isDestroyed) {
+3062             return;
+3063         }
+3064         var etat = btn.prestigeConfirmation;
+3065         if (etat) {
+3066             if (Date.now() - etat.ouvert < GARDE) {
+3067                 return;
+3068             }
+3069             clearTimeout(etat.minuterie);
+3070             rendreBouton(btn);
+3071             action();
+3072             return;
+3073         }
+3074         btn.prestigeConfirmation = {ouvert: Date.now(), texte: btn.getText(), infobulle: btn.tooltip, minuterie: setTimeout(function () {
+3075                 rendreBouton(btn);
+3076             }, DELAI)};
+3077         /* plan du 08/11, point 11.3 : l'infobulle du bouton s'affichait sous la souris, par-dessus le bouton, et
+3078            prenait le second clic ; elle est retiree le temps de la confirmation */
+3079         if (btn.tooltip && btn.setTooltip) {
+3080             btn.setTooltip('');
+3081         }
+3082         if (Ext.tip && Ext.tip.QuickTipManager && Ext.tip.QuickTipManager.getQuickTip()) {
+3083             Ext.tip.QuickTipManager.getQuickTip().hide();
+3084         }
+3085         btn.setText(texte || 'Confirmer ?');
+3086         btn.addCls('prestige-confirmer-bouton');
+3087         if (btn.getEl()) {
+3088             btn.getEl().setStyle({background: '#c0392b', borderColor: '#c0392b'});
+3089             btn.getEl().select('.x-btn-inner').setStyle('color', '#fff');
+3090         }
+3091     }
+3092     function rendreBouton(btn) {
+3093         var etat = btn.prestigeConfirmation;
+3094         if (!etat || btn.isDestroyed) {
+3095             return;
+3096         }
+3097         btn.prestigeConfirmation = null;
+3098         if (etat.infobulle && btn.setTooltip) {
+3099             btn.setTooltip(etat.infobulle);
+3100         }
+3101         btn.removeCls('prestige-confirmer-bouton');
+3102         if (btn.getEl()) {
+3103             btn.getEl().setStyle({background: '', borderColor: ''});
+3104             btn.getEl().select('.x-btn-inner').setStyle('color', '');
+3105         }
+3106         btn.setText(etat.texte);
+3107     }
+3108     /* demande du 13/12 : rendre un bouton arme avant la fin du delai (la saisie qu'il confirmait a change) */
+3109     return {icone: icone, ligne: ligne, bouton: bouton, armer: armer, desarmer: desarmer, rendre: rendreBouton};
+3110 })();
+3111 
+3112 /*
+3113  * Cas d'officine du 17/10 : un compte se connecte dans un autre onglet du meme navigateur (session partagee) ;
+3114  * l'onglet deja ouvert gardait ses boutons mais le serveur agissait au nom du nouveau compte. Chaque requete vers
+3115  * l'application porte l'utilisateur de la page ; le serveur refuse (409, sessionChangee) si la session a change de
+3116  * compte, sans rien executer. La page l'annonce, puis se recharge au nom du compte connecte.
+3117  */
+3118 window.PrestigeSessionOnglet = (function () {
+3119     var ENTETE = 'X-Prestige-Utilisateur', annonce = false;
+3120     function interne(url) {
+3121         var u = String(url || '');
+3122         return !/^[a-z][a-z0-9+.-]*:/i.test(u) || u.indexOf(window.location.origin + '/') === 0;
+3123     }
+3184 window.PrestigeErreur = {
+3185     texte: function (reponse, defaut) {
+3186         /* contre-verification de Codex : JSON.parse (Ext.JSON.decode passe par eval dans cette version d'ExtJS) */
+3187         var t = reponse && reponse.responseText, o = null, m;
+3188         try { o = t ? JSON.parse(t) : null; } catch (e) { o = null; }
+3189         m = o && typeof o === 'object' && (o.msg || o.message || o.errors);
+3190         if (!m && t && t.length < 200 && t.indexOf('<') < 0) {
+3191             m = t;
+3192         }
+3193         if (!m) {
+3194             m = (defaut || 'L\'op�ration n\'a pas abouti')
+3195                     + (reponse && reponse.status ? ' (erreur du serveur ' + reponse.status + ').' : ' : le serveur ne r�pond pas.');
+3196         }
+3197         return Ext.String.htmlEncode(String(m));
+3198     }
+3199 };
+3200 
+3201 window.PrestigeToast = (function () {
+3202     var COULEURS = {erreur: '#c62828', alerte: '#e67e22', ok: '#1b7f3b', info: '#1e3a5f'};
+3203     var ICONES = {erreur: '?', alerte: '?', ok: '?', info: '?'};
+3204     function pile() {
+3205         var p = document.getElementById('prestige-toasts');
+3206         if (!p) {
+3207             p = document.createElement('div');
+3208             p.id = 'prestige-toasts';
+3209             p.style.cssText = 'position:fixed;top:78px;right:16px;z-index:100000;display:flex;flex-direction:column;gap:8px;'
+3210                     + 'width:360px;max-width:calc(100vw - 32px);pointer-events:none;';
+3211             document.body.appendChild(p);
+3212         }
+3213         return p;
+3214     }
+3215     function fermer(el) {
+3216         if (!el.parentNode || el.fermeture) {
+3217             return;
+3218         }
+3219         el.fermeture = true;
+3220         el.style.opacity = '0';
+3221         el.style.transform = 'translateX(30px)';
+3222         setTimeout(function () {
+3223             if (el.parentNode) {
+3224                 el.parentNode.removeChild(el);
+3225             }
+3226         }, 300);
+3227     }
+3228     function afficher(texte, options) {
+3229         var o = options || {}, niveau = COULEURS[o.niveau] ? o.niveau : 'info', duree = o.duree || (niveau === 'erreur' ? 8000 : 6000);
+3230         var p = pile(), el = document.createElement('div'), restant = duree, depart = Date.now(), minuteur;
+1 /* global Ext */
+2 
+3 /*
+4  * Retours du 08/10 : statut du dernier envoi PharmaML et recuperation de la reponse, communs a la liste des commandes
+5  * et a la liste des suggestions (memes effets d'un ecran a l'autre).
+6  *
+7  * Recuperation � sur la ligne � : le protocole PharmaML ne permet pas de demander la reponse d'UNE commande ; on vide le
+8  * depot du grossiste (VIDAGE), qui rend ses reponses en attente une par une. Le bouton de la ligne interroge donc le
+9  * grossiste de cette commande (ses autres commandes en attente recoivent aussi leur reponse) ; le bouton du haut
+10  * interroge tous les grossistes ayant un envoi en attente.
+11  */
+12 Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
+13     singleton: true,
+14 
+15     STATUTS: {
+16         EN_ATTENTE: ['En attente', '#b26a00', '#fff4e0'],
+17         REPONDUE: ['R�pondue', '#17795f', '#e3f6ef'],
+18         PARTIELLE: ['Partielle', '#8a5a00', '#fdf0d2'],
+19         RUPTURE: ['Rupture', '#b42318', '#fde7e6'],
+20         REFUSEE: ['Refus�e', '#b42318', '#fde7e6'],
+21         NON_ENVOYEE: ['Non envoy�e', '#b42318', '#fde7e6'],
+22         ERREUR: ['Erreur', '#b42318', '#fde7e6']
+23     },
+24 
+25     /** Pastille de la colonne � PharmaML � ; info-bulle : date et detail. */
+26     rendu: function (v, meta, r) {
+27         var S = this.STATUTS[v];
+28         if (!S) {
+29             return '';
+30         }
+31         var info = S[0] + ' � ' + (r.get('dt_ENVOI_PHARMAML') || '')
+32                 + (r.get('str_ENVOI_PHARMAML_DETAIL') ? '<br>' + Ext.String.htmlEncode(r.get('str_ENVOI_PHARMAML_DETAIL')) : '');
+33         if (v === 'EN_ATTENTE') {
+34             info += '<br>Bouton � r�cup�rer la r�ponse � sur la ligne';
+35         }
+36         var n = r.get('int_PROPOSITIONS') || 0;
+37         if (n > 0) {
+38             info += '<br>' + n + ' �quivalent(s) propos�(s) par le grossiste � d�cider (clic sur la pastille)';
+39         }
+40         meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(info) + '"';
+41         return '<span class="envoi-pml" data-envoi="' + v + '" style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;color:'
+42                 + S[1] + ';background:' + S[2] + '">' + S[0] + '</span>'
+43                 /* retours du 08/10 (7) : equivalents a decider, clic = liste des ruptures sur cette commande */
+44                 + (n > 0 ? ' <span class="pml-a-decider" data-a-decider="' + n + '" style="display:inline-block;cursor:pointer;padding:1px 6px;border-radius:10px;'
+45                         + 'font-size:10.5px;font-weight:700;color:#fff;background:#b26a00">' + n + ' � d�cider</span>' : '');
+46     },
+47 
+48     /**
+49      * Retours du 10/10 : l'envoi part en ARRIERE-PLAN. Le serveur rend un jeton ; on demande ou en est l'envoi toutes
+50      * les 2 s, avec un bandeau discret � envoi en cours � : l'ecran reste utilisable pendant que le grossiste repond.
+51      * fini(resultat) recoit la meme reponse qu'avant (succes, attente, refus...).
+52      */
+53     suivre: function (urlDemarrage, libelle, fini) {
+54         var me = this, enc = Ext.String.htmlEncode;
+55         var bandeau = Ext.create('Ext.Component', {
+56             floating: true, shadow: false, cls: 'pml-envoi-en-cours', renderTo: Ext.getBody(),
+57             style: 'background:#1f5f9e;color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.25)',
+58             html: enc(libelle) + ' : envoi au grossiste en cours.'
+59         });
+60         bandeau.show();
+61         bandeau.alignTo(Ext.getBody(), 'br-br', [-20, -20]);
+62         var terminer = function (r) {
+63             bandeau.destroy();
+64             fini(r || {success: false, msg: 'Envoi impossible.'});
+65         };
+66         var erreurs = 0;
+67         var interroger = function (jeton) {
+68             Ext.Ajax.request({
+69                 method: 'GET', url: '../api/v1/pharma/envoi/' + encodeURIComponent(jeton),
+70                 success: function (response) {
+71                     erreurs = 0;
+72                     var r = Ext.JSON.decode(response.responseText, true) || {};
+73                     if (r.enCours) {
+74                         if (!bandeau.isDestroyed) {
+75                             bandeau.update(enc(libelle) + ' : envoi au grossiste en cours. (' + (r.secondes || 0) + ' s)');
+76                         }
+77                         Ext.defer(interroger, 2000, me, [jeton]);
+78                     } else {
+79                         terminer(r);
+80                     }
+81                 },
+82                 failure: function () {
+83                     /* coupure passagere : on reessaie, l'envoi continue sur le serveur */
+84                     if (++erreurs < 30) {
+85                         Ext.defer(interroger, 3000, me, [jeton]);
+86                     } else {
+87                         terminer({success: false, msg: 'Le serveur ne r�pond plus : regardez le statut PharmaML de la commande avant tout nouvel envoi.'});
+88                     }
+89                 }
+90             });
+91         };
+92         Ext.Ajax.request({
+93             method: 'POST', url: urlDemarrage, headers: {'Content-Type': 'application/json'},
+94             success: function (response) {
+95                 var r = Ext.JSON.decode(response.responseText, true) || {};
+96                 if (r.jeton) {
+97                     interroger(r.jeton);
+98                 } else {
+99                     terminer(r);
+100                 }
+101             },
+102             failure: function (response) {
+103                 terminer({success: false, msg: 'Erreur du serveur ' + response.status});
+104             }
+105         });
+106     },
+107 
+108     /** Envoi deja recu ou repondu par le grossiste : pas de renvoi (doublon, double commande). */
+109     ENVOIS_CLOS: {EN_ATTENTE: 're�ue par le grossiste, r�ponse en attente', REPONDUE: 'd�j� r�pondue par le grossiste',
+110         PARTIELLE: 'd�j� r�pondue par le grossiste', RUPTURE: 'd�j� r�pondue par le grossiste'},
+111 
+112     /**
+113      * Retours du 08/10 (8) : passation d'une COMMANDE par PharmaML, commune a la liste et a l'ecran de la commande.
+114      * cfg : commandeId, reference, grossiste, lignes (affichage de la confirmation) ; apres(resultat).
+115      */
+116     envoyerCommande: function (cfg, apres) {
+117         var enc = Ext.String.htmlEncode;
+118         Ext.MessageBox.confirm('Commander par PharmaML', 'Envoyer la commande <b>' + enc(cfg.reference || '') + '</b> � <b>' + enc(cfg.grossiste || '')
+119                 + '</b> par PharmaML ?' + (cfg.lignes !== undefined ? '<br><br>' + cfg.lignes + ' ligne(s).' : '')
+120                 + '<br><br>Les produits non livr�s iront dans la liste des ruptures.', function (btn) {
+121                     if (btn !== 'yes') {
+122                         return;
+123                     }
+124                     testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/pharma/' + encodeURIComponent(cfg.commandeId) + '/envoi',
+125                             'Commande ' + (cfg.reference || ''), function (r) {
+126                             var message;
+127                             if (r.success && r.enAttente) {
+128                                 message = r.msg;
+129                             } else if (r.success) {
+130                                 message = 'R�ponse du grossiste re�ue : ' + r.nbreproduit + '/' + r.totalProduit + ' produit(s) pris en compte'
+131                                         + (r.nbrerupture > 0 ? ', ' + r.nbrerupture + ' en rupture (liste des ruptures)' : '') + '.';
+132                             } else {
+133                                 message = r.msg || 'Envoi impossible.';
+134                             }
+135                             Ext.defer(function () {
+136                                 Ext.MessageBox.show({title: r.success ? 'Commander par PharmaML' : 'Envoi PharmaML impossible', width: 520,
+137                                     msg: enc(message), buttons: Ext.MessageBox.OK, icon: r.success ? Ext.MessageBox.INFO : Ext.MessageBox.ERROR});
+138                             }, 60);
+139                             if (apres) {
+140                                 apres(r);
+141                             }
+142                         });
+143                 });
+144     },
+145 
+146     /**
+147      * Passation d'une SUGGESTION par PharmaML (meme chemin que l'action de la liste des suggestions) : apercu, confirmation,
+148      * envoi ; la suggestion passe � Commandee � a la reception de la reponse. apres(resultat).
+149      */
+150     /*
+151      * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande qu'avec ce
+152      * parametre, envoye seulement apres le second clic de confirmation (sans garde-fou : rien ne change).
+153      */
+154     PARAM_CONFIRME: 'confirmeDejaCommandee=1',
+155 
+156     /**
+157      * Commande CSV d'une suggestion (marquee � Command�e � CSV �, puis le fichier), comme avant ; {@code confirme} :
+158      * second clic du garde-fou fait. Refus du garde-fou (409) : message, pas de fichier ; apres(ok).
+159      */
+160     commanderCsv: function (id, confirme, apres) {
+161         var suffixe = confirme ? '&' + this.PARAM_CONFIRME : '';
+162         Ext.Ajax.request({
+163             method: 'POST',
+164             url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/commandee?mode=CSV' + suffixe,
+165             callback: function (opts, ok, response) {
+166                 if (response && response.status === 409) {
+167                     Ext.MessageBox.alert('Suggestion', PrestigeErreur.texte(response, 'Rien n\'a �t� command�.'));
+168                     if (apres) {
+169                         apres(false);
+170                     }
+171                     return;
+172                 }
+173                 window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id) + suffixe;
+174                 if (apres) {
+175                     apres(true);
+176                 }
+177             }
+178         });
+179     },
+180 
+181     commanderSuggestion: function (id, apres, confirme) {
+182         var enc = Ext.String.htmlEncode, App = testextjs.app.getController('App');
+183         Ext.Ajax.request({
+184             method: 'GET', url: '../api/v1/suggestion-pharmaml/' + encodeURIComponent(id),
+185             success: function (response) {
+186                 var a = Ext.decode(response.responseText, true) || {};
+187                 if (!a.success) {
+188                     Ext.MessageBox.alert('Commander par PharmaML', enc(a.msg || 'Lecture impossible.'));
+189                     return;
+190                 }
+191                 if (!a.pharmaml) {
+192                     Ext.MessageBox.alert('Commander par PharmaML', 'Le grossiste <b>' + enc(a.grossiste) + '</b> n\'a pas de lien PharmaML (fiche grossiste).');
+193                     return;
+194                 }
+195                 Ext.MessageBox.confirm('Commander par PharmaML',
+196                         'Envoyer la suggestion <b>' + enc(a.reference) + '</b> � <b>' + enc(a.grossiste) + '</b> ?<br><br>'
+197                         + a.lignes + ' ligne(s), valeur ' + Math.round(a.valeur || 0).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' (achat), protocole ' + a.version + '.'
+198                         + (a.commandeRef ? '<br><br>La commande <b>' + enc(a.commandeRef) + '</b> d�j� cr��e lors d\'un essai pr�c�dent sera renvoy�e.' : '')
+199                         + '<br><br>La suggestion passera au statut � Command�e � � la r�ception de la r�ponse du grossiste.',
+200                         function (btn) {
+201                             if (btn !== 'yes') {
+202                                 return;
+203                             }
+204                             testextjs.view.commandemanagement.order.EnvoiPharmaMl.suivre('../api/v1/suggestion-pharmaml/' + encodeURIComponent(id) + '/envoi'
+205                                     + (confirme ? '?' + testextjs.view.commandemanagement.order.EnvoiPharmaMl.PARAM_CONFIRME : ''),
+206                                     'Suggestion ' + (a.reference || ''), function (o) {
+207                                     if (!o.success) {
+208                                         Ext.MessageBox.alert('Commander par PharmaML', enc(o.msg || 'L\'envoi n\'a pas abouti.'));
+209                                     } else if (o.enAttente) {
+210                                         Ext.MessageBox.alert('Commander par PharmaML', enc(o.msg || 'Commande re�ue par le grossiste, r�ponse en attente.')
+211                                                 + '<br><br>La suggestion passera au statut � Command�e � � la r�ception de cette r�ponse.');
+212                                     } else {
+213                                         var e = o.envoi || {};
+214                                         Ext.MessageBox.alert('Commander par PharmaML', 'R�ponse du grossiste re�ue : la suggestion est <b>command�e</b>.<br>'
+215                                                 + (e.nbreproduit !== undefined ? e.nbreproduit + ' produit(s) pris en compte, ' + e.nbrerupture + ' en rupture sur ' + e.totalProduit + '.' : ''));
+216                                     }
+217                                     if (apres) {
+218                                         apres(o);
+219                                     }
+220                                 });
+221                         });
+222             }
+223         });
+224     },
+225 
+226     /* Retours du 08/10 (10) : avancement de la commande chez le grossiste (tableau 11 de la specification) */
+227     AVANCEMENTS: {
+1 package rest;
+2 
+3 import dal.TUser;
+4 import java.time.LocalDate;
+5 import java.util.logging.Level;
+6 import java.util.logging.Logger;
+7 import javax.ejb.EJB;
+8 import javax.inject.Inject;
+9 import javax.servlet.http.HttpServletRequest;
+10 import javax.ws.rs.GET;
+11 import javax.ws.rs.POST;
+12 import javax.ws.rs.Path;
+13 import javax.ws.rs.PathParam;
+14 import javax.ws.rs.Produces;
+15 import javax.ws.rs.core.MediaType;
+16 import javax.ws.rs.core.Response;
+17 import org.json.JSONObject;
+18 import rest.service.OrderService;
+19 import rest.service.PharmaMlService;
+20 import rest.service.SuggestionService;
+21 import toolkits.parameters.commonparameter;
+22 import util.Constant;
+23 
+24 /**
+25  * COMMANDER UNE SUGGESTION PAR PHARMAML depuis la liste des suggestions (plan d'octobre 1.5, decision Q-C).
+26  *
+27  * <ol>
+28  * <li>GET {id} : ce que la confirmation affiche (grossiste, lignes, valeur, version) ;</li>
+29  * <li>POST {id} : commande creee par le service existant, la suggestion etant CONSERVEE ; envoi par le service PharmaML
+30  * existant ; si l'envoi aboutit, la suggestion passe � Command�e � (mode PHARMAML, commande liee).</li>
+31  * </ol>
+32  * Si l'envoi echoue, la commande reste dans les commandes en cours et un nouvel essai la reprend (pas de doublon). Le
+33  * bouton � Commander � historique (qui supprime la suggestion) n'est pas modifie.
+34  */
+35 @Path("v1/suggestion-pharmaml")
+36 @Produces(MediaType.APPLICATION_JSON)
+37 public class SuggestionPharmaMlRessource {
+38 
+39     private static final Logger LOG = Logger.getLogger(SuggestionPharmaMlRessource.class.getName());
+40 
+41     @Inject
+42     private HttpServletRequest servletRequest;
+43     @EJB
+44     private rest.service.mobile.MobileClientRefService mobileClientRefService;
+45 
+46     @EJB
+47     private SuggestionService suggestionService;
+48 
+49     @EJB
+50     private OrderService orderService;
+51 
+52     @EJB
+53     private PharmaMlService pharmaMlService;
+54 
+55     private TUser utilisateur() {
+56         return (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
+57     }
+58 
+59     private static Response json(JSONObject o) {
+60         return Response.ok(o.toString()).build();
+61     }
+62 
+63     @GET
+64     @Path("{id}")
+65     public Response apercu(@PathParam("id") String id) {
+66         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
+67         if (refusDroit != null) {
+68             return refusDroit;
+69         }
+70         if (utilisateur() == null) {
+71             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+72         }
+73         return json(suggestionService.apercuCommandePharmaMl(id));
+74     }
+75 
+76     @javax.annotation.Resource(name = "concurrent/__defaultManagedExecutorService")
+77     private javax.enterprise.concurrent.ManagedExecutorService executeur;
+78 
+79     /**
+80      * Retours du 10/10 : commande de la suggestion en arriere-plan (l'ecran n'attend plus la reponse du grossiste) ; le
+81      * jeton se suit par GET v1/pharma/envoi/{jeton}. Une suggestion deja en cours d'envoi n'est pas renvoyee.
+82      */
+83     @POST
+84     @Path("{id}/envoi")
+85     public Response commanderArrierePlan(@PathParam("id") String id,
+86             @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef,
+87             @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
+88         TUser u = utilisateur();
+89         if (u == null) {
+90             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+91         }
+92         // demandes des applications mobiles (2) : engagement financier -> droit des commandes verifie ici
+93         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
+94         if (refusDroit != null) {
+95             return refusDroit;
+96         }
+97         /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est lance */
+98         String garde = suggestionService.refusGardeFou(id, confirme);
+99         if (garde != null) {
+100             return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
+101         }
+102         // meme X-Client-Ref : meme jeton, rien de relance
+103         return Response
+104                 .ok(mobileClientRefService
+105                         .uneFois(clientRef, rest.service.mobile.MobileClientRefService.TYPE_ENVOI_PHARMAML,
+106                                 () -> new JSONObject().put("success", true).put("jeton",
+107                                         rest.service.impl.EnvoisPharmaMlEnCours.lancer("suggestion:" + id, executeur,
+108                                                 () -> commanderMaintenant(id, u))),
+109                                 r -> r.optString("jeton", null)))
+110                 .build();
+111     }
+112 
+113     @POST
+114     @Path("{id}")
+115     public Response commander(@PathParam("id") String id,
+116             @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
+117         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
+118         if (refusDroit != null) {
+119             return refusDroit;
+120         }
+121         TUser u = utilisateur();
+122         if (u == null) {
+123             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
+124         }
+125         /* garde-fou cote serveur (21/12) */
+126         String garde = suggestionService.refusGardeFou(id, confirme);
+127         if (garde != null) {
+128             return json(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde));
+129         }
+130         return json(commanderMaintenant(id, u));
+131     }
+132 
+133     private JSONObject commanderMaintenant(String id, TUser u) {
+134         JSONObject a = suggestionService.apercuCommandePharmaMl(id);
+135         if (!a.optBoolean("success")) {
+136             return (a);
+137         }
+138         if (a.optBoolean("commandee")) {
+139             /* demande 2 des applications mobiles : refus d'etat explicite, dans tous les cas */
+140             return (new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg",
+141                     "La suggestion est d�j� command�e"));
+142         }
+143         if (a.optInt("lignes") == 0) {
+144             return (new JSONObject().put("success", false).put("msg", "La suggestion n'a aucune ligne"));
+145         }
+146         if (!a.optBoolean("pharmaml")) {
+147             return (new JSONObject().put("success", false).put("msg",
+148                     "Le grossiste " + a.optString("grossiste") + " n'a pas de lien PharmaML (fiche grossiste)"));
+149         }
+150         String orderId = a.optString("commandeId");
+151         boolean reprise = !orderId.isEmpty();
+152         try {
+153             if (!reprise) {
+154                 orderId = orderService.creerCommandeDepuisSuggestion(id, u);
+155                 suggestionService.lierCommande(id, orderId);
+156             }
+157             JSONObject envoi = pharmaMlService.envoiCommande(orderId, LocalDate.now().plusDays(1), 0, null, null);
+158             if (envoi != null && envoi.optBoolean("dejaRepondue")) {
+159                 /* la commande liee a deja ete envoyee ET repondue : la renvoyer commanderait une seconde fois */
+160                 return (new JSONObject().put("success", false).put("code", Constant.CODE_ETAT)
+161                         .put("commandeId", orderId).put("msg", envoi.optString("msg")));
+162             }
+163             if (envoi == null || !envoi.optBoolean("success")) {
+164                 return (new JSONObject().put("success", false).put("commandeCreee", true).put("reprise", reprise).put(
+165                         "msg",
+166                         "L'envoi PharmaML n'a pas abouti"
+167                                 + (envoi != null && envoi.has("msg") ? " : " + envoi.optString("msg") : "")
+168                                 + ". La commande reste dans les commandes en cours ;"
+169                                 + " un nouvel essai la reprendra."));
+170             }
+171             if (envoi.optBoolean("enAttente")) {
+172                 /* recue par le grossiste, reponse differee : � Commandee � seulement a l'arrivee de la reponse */
+173                 return (new JSONObject().put("success", true).put("reprise", reprise).put("commandeId", orderId)
+174                         .put("enAttente", true).put("msg", envoi.optString("msg")).put("envoi", envoi));
+175             }
+176             JSONObject statut = suggestionService.marquerCommandee(id, SuggestionService.MODE_COMMANDE_PHARMAML,
+177                     orderId, u);
+178             return (new JSONObject().put("success", true).put("reprise", reprise).put("commandeId", orderId)
+179                     .put("statut", statut.optString("statut")).put("envoi", envoi));
+180         } catch (Exception e) {
+181             LOG.log(Level.SEVERE, "commander une suggestion par PharmaML", e);
+182             return (new JSONObject().put("success", false).put("msg", "La commande n'a pas pu �tre pass�e."));
+183         }
+184     }
+185 }
+697             return r.put("statut", ORPHELINE);
+698         }
+699         if (attente == null) {
+700             /* reponse a un envoi inconnu : archivee, acquittee, signalee (rattachement manuel) */
+701             em.createNativeQuery("INSERT INTO t_pharmaml_attente (lg_ID, lg_GROSSISTE_ID, str_SOURCE, str_REF_MESSAGE,"
+702                     + " str_STATUT, str_DETAIL, dt_ENVOI, dt_REPONSE) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NOW(), NOW())")
+703                     .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, grossisteId)
+704                     .setParameter(3, env.repCommande ? SOURCE_COMMANDE : "MESSAGE").setParameter(4, env.enReponseA)
+705                     .setParameter(5, ORPHELINE).setParameter(6, StringUtils.left("R�ponse non rattach�e, archiv�e : "
+706                             + archive + ".xml" + (erreur == null ? "" : " - " + erreur), 500))
+707                     .executeUpdate();
+708             return r.put("statut", ORPHELINE);
+709         }
+710         String idAttente = (String) attente[0], source = (String) attente[1], sourceId = (String) attente[2];
+711         JSONObject resultat;
+712         String statut;
+713         if (SOURCE_RECLAM.equals(source)) {
+714             /* reponse a une reclamation : prise en compte (ou refus) ; le detail reste dans l'archive */
+715             statut = erreur != null ? ERREUR : TRAITEE;
+716             String libre = PharmaMlMessages.commentaireLibre(xml);
+717             resultat = new JSONObject().put("msg", erreur != null ? "r�clamation refus�e : " + erreur
+718                     : "r�ponse � la r�clamation" + (libre.isEmpty() ? " : prise en compte" : " : � " + libre + " �"));
+719             RetourPharmaMl.reponseReclamation(em, sourceId, erreur != null, resultat.optString("msg"));
+720         } else if (erreur != null || !env.repCommande) {
+721             statut = ERREUR;
+722             resultat = new JSONObject().put("msg", erreur == null ? "message sans r�ponse de commande" : erreur);
+723         } else {
+724             CsrpEnveloppeResponse reponse = lireReponseCommande(xml, (String) attente[3]);
+725             if (reponse == null || getLigneNReponses(reponse).isEmpty()) {
+726                 statut = ERREUR;
+727                 resultat = new JSONObject().put("msg", SANS_LIGNE);
+728             } else if (SOURCE_RUPTURE.equals(source)) {
+729                 Rupture rupture = em.find(Rupture.class, sourceId);
+730                 resultat = traiterCommandeRepondue(rupture, orderService.ruptureDetaisDtoByRupture(sourceId), g,
+731                         reponse);
+732                 statut = TRAITEE;
+733             } else {
+734                 TOrder order = em.find(TOrder.class, sourceId);
+735                 resultat = order == null ? new JSONObject().put("msg", "commande introuvable")
+736                         : traiterCommandeRepondue(order, reponse);
+737                 statut = order == null ? ERREUR : TRAITEE;
+738                 if (order != null) {
+739                     suggestionCommandee(order);
+740                 }
+741             }
+742         }
+743         em.createNativeQuery("UPDATE t_pharmaml_attente SET str_STATUT = ?1, str_DETAIL = ?2, dt_REPONSE = NOW()"
+744                 + " WHERE lg_ID = ?3").setParameter(1, statut)
+745                 .setParameter(2, StringUtils.left(resultat.toString(), 500)).setParameter(3, idAttente).executeUpdate();
+746         return r.put("statut", statut).put("source", source).put("sourceId", sourceId).put("resultat", resultat);
+747     }
+748 
+749     /**
+750      * Retours du 08/10 : une suggestion envoyee par PharmaML ne passe � Commandee � qu'a la reponse du grossiste. Pour
+751      * une reponse differee (FIN_SERVICE puis vidage), c'est ici.
+752      */
+753     @SuppressWarnings("unchecked")
+754     private void suggestionCommandee(TOrder order) {
+755         List<Object> ids = em
+756                 .createNativeQuery("SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order"
+757                         + " WHERE lg_ORDER_ID = ?1 AND str_STATUT <> ?2")
+758                 .setParameter(1, order.getLgORDERID()).setParameter(2, rest.service.SuggestionService.STATUT_COMMANDEE)
+759                 .getResultList();
+760         for (Object id : ids) {
+761             suggestionService.marquerCommandee((String) id, rest.service.SuggestionService.MODE_COMMANDE_PHARMAML,
+762                     order.getLgORDERID(), order.getLgUSERID());
+763         }
+764     }
+765 
+766     private CsrpEnveloppeResponse lireReponseCommande(String xml, String version) {
+767         try {
+768             String corps = PharmaMlMessages.V3.equals(version)
+769                     || xml.contains("SRP_ENVELOPPE") && !xml.contains("CSRP_ENVELOPPE")
+770                             ? PharmaMlMessages.reponseV3VersV1(xml) : xml;
+771             return (CsrpEnveloppeResponse) JAXBContext.newInstance(CsrpEnveloppeResponse.class).createUnmarshaller()
+772                     .unmarshal(new StringReader(corps));
+773         } catch (JAXBException ex) {
+774             LOG.log(Level.WARNING, "PharmaML : reponse differee illisible", ex);
+775             return null;
+776         }
+777     }
+778 
+779     @Override
+780     @SuppressWarnings("unchecked")
+781     public JSONObject attentes() {
+782         JSONArray a = new JSONArray();
+783         for (Object[] l : (List<Object[]>) em
+784                 .createNativeQuery("SELECT a.lg_SOURCE_ID, a.str_SOURCE, g.str_LIBELLE,"
+785                         + " DATE_FORMAT(a.dt_ENVOI, '%d/%m/%Y %H:%i'), IFNULL(o.str_REF_ORDER, ''), a.str_STATUT"
+786                         + " FROM t_pharmaml_attente a JOIN t_grossiste g ON g.lg_GROSSISTE_ID = a.lg_GROSSISTE_ID"
+787                         + " LEFT JOIN t_order o ON o.lg_ORDER_ID = a.lg_SOURCE_ID WHERE a.str_STATUT IN (?1, ?2)"
+788                         + " ORDER BY a.dt_ENVOI")
+789                 .setParameter(1, EN_ATTENTE).setParameter(2, ORPHELINE).getResultList()) {
+
+ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 5:16 AM.
+ERROR: You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 5:16 AM.
+tokens used
+41 330

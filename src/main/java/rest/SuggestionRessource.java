@@ -42,6 +42,7 @@ import org.apache.commons.csv.CSVPrinter;
 import org.json.JSONException;
 import org.json.JSONObject;
 import rest.service.SuggestionService;
+import rest.service.impl.SuggestionImpl;
 import rest.service.dto.ArticleCsvDTO;
 import rest.service.dto.SuggestionDTO;
 import rest.service.dto.SuggestionOrderDetailDTO;
@@ -65,7 +66,21 @@ public class SuggestionRessource {
     @GET
     @Path("csv")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
-    public Response exportToCsv(@QueryParam("id") String suggestionId) {
+    public Response exportToCsv(@QueryParam("id") String suggestionId,
+            @QueryParam(SuggestionImpl.PARAM_CONFIRME) String confirme) {
+        /*
+         * plan du 20/12, point 2 : source fusionnee (sans ligne, en lecture seule) : pas de fichier a envoyer au
+         * grossiste. La cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran, decision du 21/12).
+         */
+        String verrou = suggestionService.refusVerrou(suggestionId);
+        if (verrou == null) {
+            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige */
+            verrou = suggestionService.refusGardeFou(suggestionId, confirme);
+        }
+        if (verrou != null) {
+            return Response.status(Response.Status.CONFLICT).type(MediaType.TEXT_PLAIN + ";charset=UTF-8")
+                    .entity(verrou).build();
+        }
         StreamingOutput output = (OutputStream out) -> {
             try {
                 List<ArticleCsvDTO> detailses = suggestionService.buildBySuggestion(suggestionId);
@@ -151,7 +166,12 @@ public class SuggestionRessource {
 
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         /* Copiee dans les produits retires (recuperables) au nom de l'utilisateur connecte. */
-        this.suggestionService.removeItem(id, tu == null ? null : tu.getLgUSERID());
+        try {
+            this.suggestionService.removeItem(id, tu == null ? null : tu.getLgUSERID());
+        } catch (rest.service.impl.SaisieSuggestionRefusee e) {
+            /* plan du 20/12, point 2 : ligne d'une suggestion en lecture seule */
+            return refus(e);
+        }
         return Response.ok().build();
     }
 
@@ -271,11 +291,19 @@ public class SuggestionRessource {
     @POST
     @Path("{id}/commandee")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
-    public Response commandee(@PathParam("id") String id, @QueryParam("mode") String mode) {
+    public Response commandee(@PathParam("id") String id, @QueryParam("mode") String mode,
+            @QueryParam(SuggestionImpl.PARAM_CONFIRME) String confirme) {
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
             return Response
                     .ok(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
+        String garde = suggestionService.refusGardeFou(id, confirme);
+        if (garde != null) {
+            return Response.status(Response.Status.CONFLICT)
+                    .entity(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde).toString())
                     .build();
         }
         String m = SuggestionService.MODE_COMMANDE_PHARMAML.equals(mode) ? SuggestionService.MODE_COMMANDE_MANUEL
@@ -365,6 +393,19 @@ public class SuggestionRessource {
     @Path("{id}/deja-en-suggestion")
     public Response dejaEnSuggestion(@PathParam("id") String id) {
         return Response.ok(this.suggestionService.dejaEnSuggestion(id).toString()).build();
+    }
+
+    /**
+     * Decision du 21/12 : texte du garde-fou d'une cible qui contient des lignes deja commandees (« Contient des lignes
+     * déjà commandées le … (CSV) — cliquer encore pour commander »), vide sinon. Lu par l'ecran de la suggestion
+     * ouverte avant d'exporter ou de commander par PharmaML.
+     */
+    @GET
+    @Path("{id}/garde-fou")
+    public Response gardeFou(@PathParam("id") String id) {
+        return Response
+                .ok(new JSONObject().put("success", true).put("texte", this.suggestionService.gardeFou(id)).toString())
+                .build();
     }
 
     /** Plan du 17/12, point 11 : les retire (recuperables) ; {@code attendu} = nombre affiche dans le bouton. */

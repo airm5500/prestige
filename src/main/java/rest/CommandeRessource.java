@@ -502,9 +502,14 @@ public class CommandeRessource {
 
     @PUT
     @Path("clone-suggestion-order/{id}")
-    public Response cloneSuggestionOrder(@PathParam("id") String id) throws JSONException {
+    public Response cloneSuggestionOrder(@PathParam("id") String id,
+            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id, confirme);
+        if (verrou != null) {
+            return verrou;
+        }
 
         return Response.ok().entity(this.orderService.cloneSuggestionOrder(id, tu).toString()).build();
     }
@@ -578,11 +583,30 @@ public class CommandeRessource {
         return Response.ok().build();
     }
 
+    /**
+     * Plan du 20/12, point 2 : une source fusionnee (lecture seule, sans ligne) ne devient pas une commande. 409 avec
+     * le motif. Decision du 21/12 : la cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran).
+     */
+    private Response refusSuggestionVerrouillee(String suggestionId, String confirme) {
+        String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
+        if (motif == null) {
+            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
+            motif = rest.service.impl.SuggestionImpl.refusGardeFou(em, suggestionId, confirme);
+        }
+        return motif == null ? null : Response.status(Response.Status.CONFLICT)
+                .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
+    }
+
     @GET
     @Path("transform-order/{id}")
-    public Response transformSuggestionToOrder(@PathParam("id") String id) throws JSONException {
+    public Response transformSuggestionToOrder(@PathParam("id") String id,
+            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id, confirme);
+        if (verrou != null) {
+            return verrou;
+        }
 
         this.orderService.transformSuggestionToOrder(id, tu);
         return Response.ok().build();

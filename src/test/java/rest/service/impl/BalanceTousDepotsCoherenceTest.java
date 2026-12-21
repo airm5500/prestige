@@ -21,9 +21,9 @@ import rest.service.MagasinService;
 
 /**
  * Balance Depot, choix « Tous les depots » (retour du 20/12) : le resume global doit etre le cumul des resumes de
- * chaque depot, case par case. Avant correction, treize cases visibles du « Resume global detaille » restaient a 0 (montant
- * differe, differe regle, HT, TVA, remise, panier moyen, ratios, reglements TP, virement, fonds de caisse, entrees,
- * sorties).
+ * chaque depot, case par case. Avant correction, treize cases visibles du « Resume global detaille » restaient a 0
+ * (montant differe, differe regle, HT, TVA, remise, panier moyen, ratios, reglements TP, virement, fonds de caisse,
+ * entrees, sorties).
  *
  * <p>
  * Regles verifiees sur 2 000 tirages (graine fixe), de 0 a 4 depots, montants varies, depot sans vente compris : chaque

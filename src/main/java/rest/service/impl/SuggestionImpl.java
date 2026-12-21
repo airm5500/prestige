@@ -68,7 +68,46 @@ import util.FunctionUtils;
 public class SuggestionImpl implements SuggestionService {
 
     private static final Logger LOG = Logger.getLogger(SuggestionImpl.class.getName());
-    private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+
+    /** Plan du 20/12, point 2 : annulation de toute la fusion en cas d'echec (voir mergeSuggestionSelection). */
+    @javax.annotation.Resource
+    private javax.ejb.SessionContext contexteFusion;
+    /**
+     * Plan du 20/12, point 2 : provenance du dernier lot de fusion dont la suggestion est la cible (reference, statut
+     * et mode d'origine de chaque suggestion fusionnee, dans l'ordre), null si elle n'est pas issue d'une fusion. Relue
+     * par FusionSuggestions.decoder pour la bulle (i).
+     */
+    static final String PROVENANCE_CIBLE = "(SELECT GROUP_CONCAT(CONCAT_WS('" + FusionSuggestions.SEP_CHAMP
+            + "', IFNULL(x.str_REF, ''), IFNULL(x.str_STATUT_ORIGINE, ''), IFNULL(x.str_MODE_ORIGINE, '')) ORDER BY x.int_ORDRE"
+            + " SEPARATOR '" + FusionSuggestions.SEP_SOURCE + "') FROM t_suggestion_fusion x"
+            + " WHERE x.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID AND x.str_LOT = (SELECT MAX(y.str_LOT)"
+            + " FROM t_suggestion_fusion y WHERE y.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID))";
+
+    private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture, "
+            + PROVENANCE_CIBLE
+            + " AS fusionSources, CAST(NULL AS CHAR) AS fusionneeDans, o.str_DEJA_COMMANDEE AS dejaCommandee FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+    /**
+     * Plan du 20/12, point 2 : les suggestions fusionnees (gardees sans ligne) ne sont pas dans la liste par defaut ;
+     * le filtre « Fusionnée » les montre par cette requete, recherche sur la reference seule. Memes colonnes que
+     * SUGGESTION_QUERY ; fusionneeDans : reference de la cible, statut et mode d'origine, date de la fusion.
+     */
+    private static final String SUGGESTION_FUSIONNEES_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, 0 AS montantVente,"
+            + " 0 AS montantAchat, o.lg_SUGGESTION_ORDER_ID AS id, o.str_REF AS reference, o.str_STATUT AS statut,"
+            + " DATE_FORMAT(o.dt_CREATED, '%d/%m/%Y') AS dateSuggession, DATE_FORMAT(o.dt_CREATED, '%k:%i:%s') AS heureSuggession,"
+            + " 0 AS itemCount, 0 AS productCount, o.lg_GROSSISTE_ID AS grossisteId, g.str_LIBELLE AS libelleGrossiste,"
+            + " IFNULL(o.str_COMMENTAIRE, '') AS commentaire, DATE_FORMAT(o.dt_COMMANDEE, '%d/%m/%Y %H:%i') AS dateCommande,"
+            + " o.str_MODE_COMMANDE AS modeCommande, o.lg_ORDER_ID AS commandeId, DATE_FORMAT(o.dt_CLOTURE, '%d/%m/%Y %H:%i') AS dateCloture,"
+            + " CAST(NULL AS CHAR) AS fusionSources, (SELECT CONCAT_WS('" + FusionSuggestions.SEP_CHAMP
+            + "', IFNULL(x.str_REF_CIBLE, ''),"
+            + " IFNULL(x.str_STATUT_ORIGINE, ''), IFNULL(x.str_MODE_ORIGINE, ''), DATE_FORMAT(x.dt_FUSION, '%d/%m/%Y %H:%i'))"
+            + " FROM t_suggestion_fusion x WHERE x.lg_SOURCE_ID = o.lg_SUGGESTION_ORDER_ID AND x.lg_CIBLE_ID <> o.lg_SUGGESTION_ORDER_ID"
+            + " ORDER BY x.str_LOT DESC LIMIT 1) AS fusionneeDans, CAST(NULL AS CHAR) AS dejaCommandee"
+            + " FROM t_suggestion_order o JOIN t_grossiste g ON o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID"
+            + " WHERE o.str_STATUT = 'fusionnee' AND o.str_REF LIKE ?1 ORDER BY o.dt_UPDATED DESC";
+
+    private static final String SUGGESTION_FUSIONNEES_COUNT = "SELECT COUNT(*) FROM t_suggestion_order o"
+            + " JOIN t_grossiste g ON o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID WHERE o.str_STATUT = 'fusionnee' AND o.str_REF LIKE ?1";
+
     private static final String SUGGESTION_QUERY_COUNT = "SELECT COUNT( distinct o.`lg_SUGGESTION_ORDER_ID`) AS COUNT_SUGGESTION  FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1)";
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -1250,6 +1289,7 @@ public class SuggestionImpl implements SuggestionService {
 
         TSuggestionOrderDetails item = getItem(itemId);
         if (Objects.nonNull(item)) {
+            refuserSiVerrouillee(item.getLgSUGGESTIONORDERID());
             /* Copie dans les produits retires (recuperables), dans la meme transaction que la suppression. */
             journaliserRetrait(Collections.singletonList(itemId), MOTIF_SUPPRESSION_USER, userId, null);
             getEmg().remove(item);
@@ -1290,6 +1330,11 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public JSONObject retirerLignesCouvertes(String suggestionId, Map<String, Integer> reliquats, TUser user) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -1326,11 +1371,19 @@ public class SuggestionImpl implements SuggestionService {
         journaliserRetrait(sansReliquat, MOTIF_SUPPRESSION_EQUIVALENCE_DCI, userId, null);
         journaliserRetrait(avecReliquat, MOTIF_SUPPRESSION_EQUIVALENCE_DCI, userId,
                 reliquat == null ? null : reliquat.getLgSUGGESTIONORDERID());
+        if (reliquat != null) {
+            /* Codex 21/12 (contre-verification 2, point 4.4) : le reliquat vient de lignes de cette suggestion */
+            getEmg().flush();
+            heriterDejaCommandee(getEmg(), order.getLgSUGGESTIONORDERID(),
+                    Collections.singletonList(reliquat.getLgSUGGESTIONORDERID()));
+        }
         List<String> tous = new ArrayList<>(sansReliquat);
         tous.addAll(avecReliquat);
         getEmg().createNativeQuery(
                 "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID IN (:ids)")
                 .setParameter("ids", tous).executeUpdate();
+        /* decision du 21/12 : retrait ou ajout de lignes = modification (cible issue de commandees -> manuelle) */
+        marquerModifiee(order);
         order.setDtUPDATED(new Date());
         getEmg().merge(order);
         JSONObject r = new JSONObject().put("success", true).put("retirees", tous.size());
@@ -1363,6 +1416,11 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public JSONObject retirerDejaEnSuggestion(String suggestionId, int attendu, TUser user) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -1383,6 +1441,8 @@ public class SuggestionImpl implements SuggestionService {
         getEmg().createNativeQuery(
                 "DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID IN (:ids)")
                 .setParameter("ids", ids).executeUpdate();
+        /* decision du 21/12 : retrait ou ajout de lignes = modification (cible issue de commandees -> manuelle) */
+        marquerModifiee(order);
         order.setDtUPDATED(new Date());
         getEmg().merge(order);
         return new JSONObject().put("success", true).put("retirees", ids.size());
@@ -1462,7 +1522,8 @@ public class SuggestionImpl implements SuggestionService {
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
         }
-        if (estCommandee(order)) {
+        if (estCommandee(order) || STATUT_FUSIONNEE.equals(order.getStrSTATUT())
+                || refusVerrou(getEmg(), suggestionId) != null) {
             return new JSONObject().put("success", true).put("statut", order.getStrSTATUT());
         }
         getEmg().createNativeQuery(
@@ -1480,6 +1541,10 @@ public class SuggestionImpl implements SuggestionService {
         }
         if (estCommandee(order)) {
             return new JSONObject().put("success", false).put("msg", "La suggestion est déjà commandée");
+        }
+        String verrou = refusVerrou(getEmg(), suggestionId);
+        if (verrou != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrou);
         }
         String m = MODES_COMMANDE.contains(mode) ? mode : MODE_COMMANDE_MANUEL;
         getEmg().createNativeQuery("UPDATE t_suggestion_order SET str_STATUT = :s, dt_COMMANDEE = NOW(),"
@@ -1506,6 +1571,10 @@ public class SuggestionImpl implements SuggestionService {
                 .getResultList();
         if (r.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
+        }
+        String verrou = refusVerrou(getEmg(), suggestionId);
+        if (verrou != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrou);
         }
         Tuple t = r.get(0);
         String statut = (String) t.get("statut");
@@ -1535,6 +1604,11 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject ramenerLignes(String suggestionId, Map<String, Integer> quantites) {
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : suggestion en lecture seule */
+        String verrouLecture = refusVerrou(getEmg(), suggestionId);
+        if (verrouLecture != null) {
+            return new JSONObject().put("success", false).put("code", Constant.CODE_ETAT).put("msg", verrouLecture);
+        }
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionId);
         if (order == null) {
             return new JSONObject().put("success", false).put("msg", "Suggestion introuvable");
@@ -1575,6 +1649,8 @@ public class SuggestionImpl implements SuggestionService {
             getEmg().createNativeQuery("UPDATE t_suggestion_ligne_retiree SET dt_RAMENE = NOW() WHERE lg_ID = :id")
                     .setParameter("id", e.getKey()).executeUpdate();
         }
+        /* decision du 21/12 : retrait ou ajout de lignes = modification (cible issue de commandees -> manuelle) */
+        marquerModifiee(order);
         order.setDtUPDATED(new Date());
         getEmg().merge(order);
         return new JSONObject().put("success", true).put("ajoutes", ajoutes).put("completes", completes);
@@ -1606,6 +1682,7 @@ public class SuggestionImpl implements SuggestionService {
         /* 16/12 : une quantite vide donnait une erreur 500, une negative creait ou diminuait la ligne */
         refuser(refusQuantiteAjout(suggestionOrderDetail.getQte()));
         TSuggestionOrder order = getEmg().find(TSuggestionOrder.class, suggestionOrderDetail.getSuggestionId());
+        refuserSiVerrouillee(order);
         TGrossiste grossiste = order.getLgGROSSISTEID();
         TFamille famille = getEmg().find(TFamille.class, suggestionOrderDetail.getFamilleId());
         TSuggestionOrderDetails suggestionOrderDetails = isProductExist(famille.getLgFAMILLEID(),
@@ -1739,7 +1816,11 @@ public class SuggestionImpl implements SuggestionService {
         }
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
             refuser(refusMontant(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
+            if (!Objects.equals(suggestionOrderDetails.getIntNUMBER(), suggestionOrderDetail.getQte())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntNUMBER(suggestionOrderDetail.getQte());
             suggestionOrderDetails.setIntPRICE(
                     montantAchatLigne(suggestionOrderDetail.getQte(), suggestionOrderDetails.getIntPAFDETAIL()));
@@ -1754,9 +1835,13 @@ public class SuggestionImpl implements SuggestionService {
         refuser(refusValeur(suggestionOrderDetail.getPrixPaf(), "le prix d'achat"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
             refuser(refusMontant(
                     suggestionOrderDetails.getIntNUMBER() == null ? 0 : suggestionOrderDetails.getIntNUMBER(),
                     suggestionOrderDetail.getPrixPaf()));
+            if (!Objects.equals(suggestionOrderDetails.getIntPAFDETAIL(), suggestionOrderDetail.getPrixPaf())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntPAFDETAIL(suggestionOrderDetail.getPrixPaf());
             suggestionOrderDetails
                     .setIntPRICE(suggestionOrderDetails.getIntNUMBER() * suggestionOrderDetails.getIntPAFDETAIL());
@@ -1770,6 +1855,10 @@ public class SuggestionImpl implements SuggestionService {
         refuser(refusValeur(suggestionOrderDetail.getPrixVente(), "le prix de vente"));
         TSuggestionOrderDetails suggestionOrderDetails = getItem(suggestionOrderDetail.getItemId());
         if (Objects.nonNull(suggestionOrderDetails)) {
+            refuserSiFusionnee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            if (!Objects.equals(suggestionOrderDetails.getIntPRICEDETAIL(), suggestionOrderDetail.getPrixVente())) {
+                marquerModifiee(suggestionOrderDetails.getLgSUGGESTIONORDERID());
+            }
             suggestionOrderDetails.setIntPRICEDETAIL(suggestionOrderDetail.getPrixVente());
             suggestionOrderDetails.setDtUPDATED(new Date());
             getEmg().merge(suggestionOrderDetails);
@@ -1824,6 +1913,13 @@ public class SuggestionImpl implements SuggestionService {
         TSuggestionOrder order = this.getEmg().find(TSuggestionOrder.class, id);
         /* Une suggestion commandee le reste : la rouvrir ne doit pas effacer la preuve de la commande. */
         if (STATUT_COMMANDEE.equals(order.getStrSTATUT())) {
+            return;
+        }
+        /*
+         * Plan du 20/12, point 2 : rouvrir une suggestion cloturee la repassait « En cours » (aucune cloturee dans
+         * plaque) ; elle reste cloturee, avec sa date. Source fusionnee : rien ne change.
+         */
+        if (STATUT_CLOTUREE.equals(order.getStrSTATUT()) || STATUT_FUSIONNEE.equals(order.getStrSTATUT())) {
             return;
         }
         order.setStrSTATUT(STATUT_PENDING);
@@ -1982,8 +2078,10 @@ public class SuggestionImpl implements SuggestionService {
 
     private List<Tuple> getListSuggestion(String query, String statut, int start, int limit) {
         try {
-            Query q = em.createNativeQuery(SUGGESTION_QUERY, Tuple.class).setParameter(1, query).setParameter(2,
-                    statut);
+            Query q = STATUT_FUSIONNEE.equals(statut)
+                    ? em.createNativeQuery(SUGGESTION_FUSIONNEES_QUERY, Tuple.class).setParameter(1, query)
+                    : em.createNativeQuery(SUGGESTION_QUERY, Tuple.class).setParameter(1, query).setParameter(2,
+                            statut);
             q.setFirstResult(start);
             q.setMaxResults(limit);
             return q.getResultList();
@@ -1996,7 +2094,9 @@ public class SuggestionImpl implements SuggestionService {
 
     private int getSuggestionCount(String query, String statut) {
         try {
-            Query q = em.createNativeQuery(SUGGESTION_QUERY_COUNT).setParameter(1, query).setParameter(2, statut);
+            Query q = STATUT_FUSIONNEE.equals(statut)
+                    ? em.createNativeQuery(SUGGESTION_FUSIONNEES_COUNT).setParameter(1, query)
+                    : em.createNativeQuery(SUGGESTION_QUERY_COUNT).setParameter(1, query).setParameter(2, statut);
 
             return ((Number) q.getSingleResult()).intValue();
 
@@ -2009,13 +2109,13 @@ public class SuggestionImpl implements SuggestionService {
     private SuggestionsDTO buildSuggestionsFromTuple(Tuple t) {
         SuggestionsDTO suggestions = new SuggestionsDTO();
         suggestions.setDateButoir(t.get("dateButoir", Integer.class));
-        suggestions.setMontantAchat(t.get("montantAchat", BigDecimal.class).longValue());
-        suggestions.setMontantVente(t.get("montantVente", BigDecimal.class).longValue());
+        suggestions.setMontantAchat(nombreAgrege(t.get("montantAchat")).longValue());
+        suggestions.setMontantVente(nombreAgrege(t.get("montantVente")).longValue());
         suggestions.setLgGROSSISTEID(t.get("grossisteId", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
         suggestions.setGrossisteId(t.get("libelleGrossiste", String.class));
-        suggestions.setNbreLigne(t.get("itemCount", BigInteger.class).intValue());
-        suggestions.setTotalQty(t.get("productCount", BigDecimal.class).intValue());
+        suggestions.setNbreLigne(nombreAgrege(t.get("itemCount")).intValue());
+        suggestions.setTotalQty(nombreAgrege(t.get("productCount")).intValue());
         suggestions.setDtCREATED(t.get("dateSuggession", String.class));
         suggestions.setDtUPDATED(t.get("heureSuggession", String.class));
         suggestions.setStrREF(t.get("reference", String.class));
@@ -2042,7 +2142,29 @@ public class SuggestionImpl implements SuggestionService {
             LOG.log(Level.WARNING, "statut d''envoi PharmaML : {0}", ex.getMessage());
         }
         suggestions.setDateCloture(t.get("dateCloture", String.class));
+        /*
+         * Plan du 20/12, point 2 : bulle (i) de la cible (provenance relue en base) ; source fusionnee en lecture
+         * seule. Decision du 21/12 : la cible reste modifiable ; garde-fou (commande en deux clics) si elle contient
+         * des lignes deja commandees.
+         */
+        List<FusionSuggestions.Source> provenance = FusionSuggestions.decoder((String) t.get("fusionSources"));
+        if (!provenance.isEmpty()) {
+            suggestions.setFusionInfo(FusionSuggestions.bulle(provenance));
+        }
+        suggestions.setGardeFou(FusionSuggestions.gardeFou((String) t.get("dejaCommandee")));
+        String dans = (String) t.get("fusionneeDans");
+        if (STATUT_FUSIONNEE.equals(suggestions.getStrSTATUT())) {
+            String[] c = dans == null ? new String[0] : dans.split(FusionSuggestions.SEP_CHAMP, -1);
+            suggestions.setFusionneeDans(c.length > 0 ? c[0] : "");
+            suggestions.setFusionInfo(FusionSuggestions.bulleSource(c.length > 0 ? c[0] : "", c.length > 1 ? c[1] : "",
+                    c.length > 2 ? c[2] : "", c.length > 3 ? c[3] : ""));
+            suggestions.setVerrouillee(true);
+        }
         return suggestions;
+    }
+
+    private static Number nombreAgrege(Object o) {
+        return o instanceof Number ? (Number) o : Integer.valueOf(0);
     }
 
     private List<TSuggestionOrderDetails> fetchSuggestionOrderDetails(String searchValue, String suggOrder, int start,
@@ -2715,7 +2837,16 @@ public class SuggestionImpl implements SuggestionService {
             /* suggestion ou grossiste inconnu : rien n'est change (controle de saisie du 07/10) */
             return false;
         }
+        if (refusVerrou(this.em, suggestionId) != null) {
+            /* plan du 20/12, point 2 : suggestion en lecture seule, rien n'est change */
+            return false;
+        }
         boolean existAnother = existAnotherSuggesstion(grossiste);
+        /* Codex 21/12 (contre-verification 2, point 10) : changer de grossiste est une modification */
+        if (!grossiste.getLgGROSSISTEID().equals(suggestionOrder.getLgGROSSISTEID() == null ? null
+                : suggestionOrder.getLgGROSSISTEID().getLgGROSSISTEID())) {
+            marquerModifiee(suggestionOrder);
+        }
         suggestionOrder.setLgGROSSISTEID(grossiste);
         suggestionOrder.setDtUPDATED(new Date());
         this.em.merge(suggestionOrder);
@@ -2739,7 +2870,9 @@ public class SuggestionImpl implements SuggestionService {
             TypedQuery<TSuggestionOrder> query = this.em.createQuery(
                     "SELECT o FROM TSuggestionOrder o WHERE o.lgGROSSISTEID.lgGROSSISTEID=?1 AND o.lgSUGGESTIONORDERID <>?2 ",
                     TSuggestionOrder.class).setParameter(1, grossiste.getLgGROSSISTEID()).setParameter(2, suggestionId);
-            return query.getResultList();
+            /* plan du 20/12, point 2 : une source fusionnee (lecture seule, sans ligne) n'est pas reprise */
+            return query.getResultList().stream().filter(o -> refusVerrou(this.em, o.getLgSUGGESTIONORDERID()) == null)
+                    .collect(Collectors.toList());
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return Collections.emptyList();
@@ -2748,6 +2881,9 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public void mergeSuggestion(String suggestionId, String grossisteId) {
+        if (refusVerrou(this.em, suggestionId) != null) {
+            return;
+        }
         TSuggestionOrder suggestionOrder = this.em.find(TSuggestionOrder.class, suggestionId);
         TGrossiste grossiste = this.em.find(TGrossiste.class, grossisteId);
         Collection<TSuggestionOrderDetails> tOrderDetailCollection = suggestionOrder
@@ -2775,6 +2911,15 @@ public class SuggestionImpl implements SuggestionService {
 
                 }
             }
+            /* Codex 21/12 (contre-verification 2, point 13) : les lignes absorbees emportent leur garde-fou */
+            heriterDejaCommandee(this.em, order0.getLgSUGGESTIONORDERID(),
+                    Collections.singletonList(suggestionOrder.getLgSUGGESTIONORDERID()));
+            /* Codex 21/12 (contre-verification 3, point 3.2.1) : une suggestion commandee directement (sans garde-fou
+               herite) ajoute sa propre commande (date, mode) au garde-fou de la cible, comme dans FUSIONNER */
+            if (estCommandee(order0)) {
+                ajouterCommandeDirecte(order0.getLgSUGGESTIONORDERID(), suggestionOrder.getLgSUGGESTIONORDERID());
+            }
+            marquerModifiee(suggestionOrder);
             this.em.remove(order0);
             suggestionOrder.setDtUPDATED(new Date());
             this.em.merge(suggestionOrder);
@@ -2798,6 +2943,204 @@ public class SuggestionImpl implements SuggestionService {
         }
     }
 
+    /** Mode de commande enregistre (colonne non mappee de l'entite), vide si aucun. */
+    private String modeCommande(String suggestionId) {
+        List<?> r = this.em.createNativeQuery(
+                "SELECT IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        return r.isEmpty() || r.get(0) == null ? "" : r.get(0).toString();
+    }
+
+    /**
+     * Plan du 20/12, point 2 : une ligne par suggestion fusionnee (cible en premier, ordre 0), toutes du meme lot. Le
+     * lot commence par l'horodatage : le plus grand est la derniere fusion de la cible.
+     */
+    private void ecrireProvenance(TSuggestionOrder cible, List<TSuggestionOrder> suggestions,
+            List<FusionSuggestions.Source> provenance, List<int[]> volumes) {
+        String lot = new java.text.SimpleDateFormat("yyyyMMddHHmmssSSS").format(new Date()) + "-"
+                + UUID.randomUUID().toString().substring(0, 8);
+        String user = utilisateurCourant();
+        for (int i = 0; i < suggestions.size(); i++) {
+            TSuggestionOrder s = suggestions.get(i);
+            FusionSuggestions.Source p = provenance.get(i);
+            this.em.createNativeQuery("INSERT INTO t_suggestion_fusion (lg_ID, str_LOT, lg_CIBLE_ID, str_REF_CIBLE,"
+                    + " lg_SOURCE_ID, str_REF, str_STATUT_ORIGINE, str_MODE_ORIGINE, int_ORDRE, int_LIGNES, int_QUANTITE,"
+                    + " dt_FUSION, lg_USER_ID) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NOW(), ?12)")
+                    .setParameter(1, UUID.randomUUID().toString()).setParameter(2, lot)
+                    .setParameter(3, cible.getLgSUGGESTIONORDERID()).setParameter(4, cible.getStrREF())
+                    .setParameter(5, s.getLgSUGGESTIONORDERID()).setParameter(6, p.ref).setParameter(7, p.statut)
+                    .setParameter(8, p.mode.isEmpty() ? null : p.mode).setParameter(9, i)
+                    .setParameter(10, volumes.get(i)[0]).setParameter(11, volumes.get(i)[1]).setParameter(12, user)
+                    .executeUpdate();
+        }
+    }
+
+    /**
+     * Plan du 20/12, point 2 : motif du refus si la suggestion est en lecture seule, null sinon. Lecture seule : source
+     * deja fusionnee (sans ligne, sa cible porte ses produits). Decision du 21/12 : la cible d'une fusion n'est plus
+     * verrouillee (modifiable, avec un garde-fou a la commande).
+     */
+    public static String refusVerrou(EntityManager em, String suggestionId) {
+        if (suggestionId == null || suggestionId.isEmpty()) {
+            return null;
+        }
+        List<?> r = em
+                .createNativeQuery("SELECT o.str_REF, o.str_STATUT, (SELECT MAX(x.str_REF_CIBLE)"
+                        + " FROM t_suggestion_fusion x WHERE x.lg_SOURCE_ID = o.lg_SUGGESTION_ORDER_ID"
+                        + " AND x.lg_CIBLE_ID <> o.lg_SUGGESTION_ORDER_ID)"
+                        + " FROM t_suggestion_order o WHERE o.lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        if (r.isEmpty()) {
+            return null;
+        }
+        Object[] l = (Object[]) r.get(0);
+        String ref = l[0] == null ? "" : l[0].toString();
+        String statut = l[1] == null ? "" : l[1].toString();
+        if (STATUT_FUSIONNEE.equals(statut)) {
+            return "La suggestion " + ref + " a été fusionnée" + (l[2] == null ? "" : " dans " + l[2])
+                    + " : elle est en lecture seule";
+        }
+        return null;
+    }
+
+    /**
+     * Decision du 21/12 : une cible « cloturee » qui contient des lignes deja commandees repasse « manuelle » a sa
+     * premiere modification (saisie, quantite, prix, ajout ou retrait de ligne). Sa provenance (bulle (i)) et son
+     * garde-fou restent. Une cible issue de suggestions seulement cloturees reste cloturee, comme toute cloturee.
+     * Requete native dans la transaction de l'appelant ; renvoie le nombre de suggestions changees (0 ou 1).
+     */
+    public static int marquerModifiee(EntityManager em, String suggestionId) {
+        if (suggestionId == null || suggestionId.isEmpty()) {
+            return 0;
+        }
+        return em.createNativeQuery("UPDATE t_suggestion_order SET str_STATUT = ?1, dt_UPDATED = NOW()"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?2 AND str_STATUT = ?3 AND IFNULL(str_DEJA_COMMANDEE, '') <> ''")
+                .setParameter(1, Constant.STATUT_IS_PROGRESS).setParameter(2, suggestionId)
+                .setParameter(3, STATUT_CLOTUREE).executeUpdate();
+    }
+
+    /**
+     * Codex 21/12 (contre-verification 2, points 13, 14, 15, 4.4) : des lignes qui quittent une suggestion protegee
+     * (ancienne fusion, eclatement, clonage, reliquat de substitution) emportent son garde-fou : la suggestion d'arrivee
+     * le reunit au sien. Requetes natives dans la transaction de l'appelant (les suggestions d'arrivee doivent etre
+     * ecrites : flush avant).
+     */
+    public static void heriterDejaCommandee(EntityManager em, String depuisId, Collection<String> versIds) {
+        if (depuisId == null || versIds == null || versIds.isEmpty()) {
+            return;
+        }
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, depuisId).getResultList();
+        String garde = r.isEmpty() || r.get(0) == null ? "" : r.get(0).toString();
+        if (garde.isEmpty()) {
+            return;
+        }
+        for (String vers : versIds) {
+            List<?> c = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                    .setParameter(1, vers).getResultList();
+            if (c.isEmpty()) {
+                continue;
+            }
+            em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                    .setParameter(1, FusionSuggestions.reunirDejaCommandee(c.get(0) == null ? "" : c.get(0).toString(), garde))
+                    .setParameter(2, vers).executeUpdate();
+        }
+    }
+
+    /** Ajoute au garde-fou de {@code versId} la commande (date, mode) de la suggestion commandee {@code depuisId}. */
+    private void ajouterCommandeDirecte(String depuisId, String versId) {
+        List<?> c = this.em.createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
+                + " IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, depuisId).getResultList();
+        List<?> v = this.em.createNativeQuery("SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, versId).getResultList();
+        if (c.isEmpty() || v.isEmpty()) {
+            return;
+        }
+        Object[] d = (Object[]) c.get(0);
+        this.em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                .setParameter(1, FusionSuggestions.ajouterDejaCommandee(Objects.toString(v.get(0), ""),
+                        Objects.toString(d[0], ""), Objects.toString(d[1], "")))
+                .setParameter(2, versId).executeUpdate();
+    }
+
+    /** Meme regle pour une entite deja chargee (son statut en memoire suit, rien n'est reecrit par-dessus). */
+    private void marquerModifiee(TSuggestionOrder order) {
+        if (order == null || !STATUT_CLOTUREE.equals(order.getStrSTATUT())) {
+            return;
+        }
+        if (marquerModifiee(this.em, order.getLgSUGGESTIONORDERID()) > 0) {
+            order.setStrSTATUT(Constant.STATUT_IS_PROGRESS);
+        }
+    }
+
+    @Override
+    public String refusVerrou(String suggestionId) {
+        return refusVerrou(this.em, suggestionId);
+    }
+
+    /** Parametre envoye par le second clic de l'ecran pour commander une suggestion qui porte un garde-fou. */
+    public static final String PARAM_CONFIRME = "confirmeDejaCommandee";
+
+    /**
+     * Garde-fou cote serveur (21/12) : une suggestion qui contient des lignes deja commandees ne se commande (CSV,
+     * marquer commandee, PharmaML, Commander, Cloner) qu'avec {@code confirmeDejaCommandee=1}, envoye par le second
+     * clic de l'ecran. Sans garde-fou : rien ne change (null). Longueur testee explicitement (entree vide = \u001f).
+     */
+    public static String refusGardeFou(EntityManager em, String suggestionId, String confirme) {
+        if (suggestionId == null || suggestionId.isEmpty() || "1".equals(confirme)) {
+            return null;
+        }
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1 AND LENGTH(IFNULL(str_DEJA_COMMANDEE, '')) > 0")
+                .setParameter(1, suggestionId).getResultList();
+        if (r.isEmpty()) {
+            return null;
+        }
+        String texte = FusionSuggestions.gardeFou(r.get(0) == null ? null : r.get(0).toString());
+        return texte.replace(" — cliquer encore pour commander", "")
+                + " : rien n'a été commandé ; confirmez à l'écran par un second clic.";
+    }
+
+    @Override
+    public String refusGardeFou(String suggestionId, String confirme) {
+        return refusGardeFou(this.em, suggestionId, confirme);
+    }
+
+    @Override
+    public String gardeFou(String suggestionId) {
+        if (suggestionId == null || suggestionId.isEmpty()) {
+            return "";
+        }
+        List<?> r = this.em
+                .createNativeQuery(
+                        "SELECT str_DEJA_COMMANDEE FROM t_suggestion_order" + " WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        return r.isEmpty() ? "" : FusionSuggestions.gardeFou(r.get(0) == null ? null : r.get(0).toString());
+    }
+
+    /**
+     * Refus de saisie (400) pour une ligne d'une suggestion en lecture seule (source fusionnee) ; sinon la saisie est
+     * une modification (decision du 21/12 : cible issue de commandees repassee « manuelle »). Un refus plus loin annule
+     * la transaction, ce passage compris (SaisieSuggestionRefusee : rollback).
+     */
+    private void refuserSiVerrouillee(TSuggestionOrder order) {
+        if (order != null) {
+            refuser(refusVerrou(this.em, order.getLgSUGGESTIONORDERID()));
+            marquerModifiee(order);
+        }
+    }
+
+    /**
+     * Codex 21/12 (contre-verification 2, point 11) : refus seul. La quantite ou le prix valides sans changement (Entree
+     * sur la meme valeur) ne sont pas une modification : l'appelant marque la suggestion seulement si la valeur change.
+     */
+    private void refuserSiFusionnee(TSuggestionOrder order) {
+        if (order != null) {
+            refuser(refusVerrou(this.em, order.getLgSUGGESTIONORDERID()));
+        }
+    }
+
     @Override
     public JSONObject mergeSuggestionSelection(List<String> suggestionIds, String grossisteCibleId) {
         try {
@@ -2814,7 +3157,15 @@ public class SuggestionImpl implements SuggestionService {
                     return new JSONObject().put("success", false).put("msg", "Suggestion introuvable : " + id);
                 }
                 // Plan du 17/12, point 2 (reponse Q2) : fusion quel que soit le statut, commandee comprise ; une
-                // source commandee supprimee par la fusion est tracee au journal (sa commande n'est pas perdue de vue).
+                // source commandee versee dans une autre est tracee au journal (sa commande n'est pas perdue de vue).
+                // Plan du 20/12, point 2 : une suggestion deja fusionnee (gardee sans ligne) ne se fusionne plus.
+                if (STATUT_FUSIONNEE.equals(s.getStrSTATUT())) {
+                    return new JSONObject().put("success", false).put("msg",
+                            "La suggestion " + s.getStrREF() + " est déjà fusionnée : elle ne peut plus l'être");
+                }
+                if (suggestions.contains(s)) {
+                    continue;
+                }
                 TGrossiste g = s.getLgGROSSISTEID();
                 grossistes.put(g != null ? g.getLgGROSSISTEID() : "", g != null ? g.getStrLIBELLE() : "");
                 suggestions.add(s);
@@ -2851,6 +3202,51 @@ public class SuggestionImpl implements SuggestionService {
                 suggestions.add(0, choisie);
                 cible = choisie;
             }
+            if (suggestions.size() < 2) {
+                return new JSONObject().put("success", false).put("msg",
+                        "Sélectionnez au moins deux suggestions à fusionner");
+            }
+            /*
+             * Plan du 20/12, point 2 : provenance relevee AVANT la fusion (statut, mode, lignes et quantites d'origine,
+             * cible en premier) ; elle decide du statut de la cible et s'ecrit dans t_suggestion_fusion.
+             */
+            List<FusionSuggestions.Source> provenance = new ArrayList<>();
+            for (TSuggestionOrder s : suggestions) {
+                provenance.add(new FusionSuggestions.Source(s.getStrREF(), s.getStrSTATUT(),
+                        modeCommande(s.getLgSUGGESTIONORDERID())));
+            }
+            List<int[]> volumes = new ArrayList<>();
+            for (TSuggestionOrder s : suggestions) {
+                int n = 0, qte = 0;
+                for (TSuggestionOrderDetails l : s.getTSuggestionOrderDetailsCollection()) {
+                    n++;
+                    qte += l.getIntNUMBER() == null ? 0 : l.getIntNUMBER();
+                }
+                volumes.add(new int[] { n, qte });
+            }
+            String statutCible = FusionSuggestions.statutResultat(provenance);
+            /*
+             * Decision du 21/12 : garde-fou contre la commande en double. Chaque suggestion commandee apporte sa date
+             * et son mode de commande ; une suggestion qui contenait deja des lignes commandees (cible d'une fusion
+             * precedente) transmet les siennes. Releve avant la fusion, ecrit sur la cible apres.
+             */
+            String dejaCommandee = "";
+            for (TSuggestionOrder s : suggestions) {
+                List<?> c = this.em.createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
+                        + " IFNULL(str_MODE_COMMANDE, ''), IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order"
+                        + " WHERE lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, s.getLgSUGGESTIONORDERID())
+                        .getResultList();
+                if (c.isEmpty()) {
+                    continue;
+                }
+                Object[] v = (Object[]) c.get(0);
+                dejaCommandee = FusionSuggestions.reunirDejaCommandee(dejaCommandee, Objects.toString(v[2], ""));
+                if (estCommandee(s)) {
+                    dejaCommandee = FusionSuggestions.ajouterDejaCommandee(dejaCommandee, Objects.toString(v[0], ""),
+                            Objects.toString(v[1], ""));
+                }
+            }
+            Date maintenant = new Date();
             Collection<TSuggestionOrderDetails> lignesCible = cible.getTSuggestionOrderDetailsCollection();
             for (int i = 1; i < suggestions.size(); i++) {
                 TSuggestionOrder source = suggestions.get(i);
@@ -2874,16 +3270,50 @@ public class SuggestionImpl implements SuggestionService {
                 if (estCommandee(source)) {
                     journaliserFusionCommandee(source, cible);
                 }
-                this.em.remove(source);
+                /*
+                 * Plan du 20/12, point 2 : la source n'est plus supprimee. Ses lignes, recopiees ou cumulees dans la
+                 * cible, la quittent (aucune ligne en double) ; elle reste, au statut « fusionnee », pour que la
+                 * provenance de la cible se verifie.
+                 */
+                for (TSuggestionOrderDetails ligne : new ArrayList<>(source.getTSuggestionOrderDetailsCollection())) {
+                    this.em.remove(ligne);
+                }
+                source.getTSuggestionOrderDetailsCollection().clear();
+                source.setStrSTATUT(STATUT_FUSIONNEE);
+                source.setDtUPDATED(maintenant);
+                this.em.merge(source);
             }
-            // Le resultat a ete retouche par un humain : il devient une suggestion manuelle
-            cible.setStrSTATUT(STATUT_IS_PROGRESS);
-            cible.setDtUPDATED(new Date());
+            /*
+             * Plan du 20/12, point 2 : « cloturee » si aucune suggestion fusionnee n'etait encore modifiable (toutes
+             * cloturees ou commandees) ; sinon manuelle, comme avant. Decision du 21/12 : modifiable dans les deux cas.
+             */
+            cible.setStrSTATUT(statutCible);
+            cible.setDtUPDATED(maintenant);
             this.em.merge(cible);
-            return new JSONObject().put("success", true).put("ref", cible.getStrREF()).put("suggestionId",
-                    cible.getLgSUGGESTIONORDERID());
+            this.em.flush();
+            if (STATUT_CLOTUREE.equals(statutCible)) {
+                this.em.createNativeQuery(
+                        "UPDATE t_suggestion_order SET dt_CLOTURE = NOW() WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                        .setParameter(1, cible.getLgSUGGESTIONORDERID()).executeUpdate();
+            }
+            this.em.createNativeQuery(
+                    "UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                    .setParameter(1, dejaCommandee.isEmpty() ? null : dejaCommandee)
+                    .setParameter(2, cible.getLgSUGGESTIONORDERID()).executeUpdate();
+            ecrireProvenance(cible, suggestions, provenance, volumes);
+            return new JSONObject().put("success", true).put("ref", cible.getStrREF())
+                    .put("suggestionId", cible.getLgSUGGESTIONORDERID()).put("statut", statutCible)
+                    .put("bulle", FusionSuggestions.bulle(provenance))
+                    .put("gardeFou", FusionSuggestions.gardeFou(dejaCommandee));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Fusion des suggestions impossible", e);
+            /*
+             * Plan du 20/12, point 2 : lignes deplacees, statuts et provenance vont ensemble ; un echec en cours de
+             * route annule tout (sinon des lignes deplacees sans provenance, ou une source sans ses lignes).
+             */
+            if (contexteFusion != null) {
+                contexteFusion.setRollbackOnly();
+            }
             return new JSONObject().put("success", false).put("msg", "La fusion a échoué");
         }
     }
@@ -2936,6 +3366,10 @@ public class SuggestionImpl implements SuggestionService {
             if (estCommandee(source)) {
                 return new JSONObject().put("success", false).put("msg",
                         "La suggestion " + source.getStrREF() + " est déjà commandée : éclatement impossible");
+            }
+            String verrou = refusVerrou(this.em, suggestionId);
+            if (verrou != null) {
+                return new JSONObject().put("success", false).put("msg", verrou);
             }
             List<TSuggestionOrderDetails> lignes = new ArrayList<>(source.getTSuggestionOrderDetailsCollection());
             // Ordre des designations : chaque morceau est lisible, et deux eclatements de la meme
@@ -2992,6 +3426,13 @@ public class SuggestionImpl implements SuggestionService {
                         .put("suggestionId", cible.getLgSUGGESTIONORDERID()).put("lignes", tailles[i]));
             }
             this.em.merge(source);
+            /* Codex 21/12 (contre-verification 2, point 14) : chaque morceau garde le garde-fou de la suggestion eclatee */
+            this.em.flush();
+            List<String> nouveaux = new ArrayList<>();
+            for (int i = 1; i < morceaux.length(); i++) {
+                nouveaux.add(morceaux.getJSONObject(i).getString("suggestionId"));
+            }
+            heriterDejaCommandee(this.em, source.getLgSUGGESTIONORDERID(), nouveaux);
             return new JSONObject().put("success", true).put("total", total).put("nombre", nombre)
                     .put("ref", source.getStrREF()).put("morceaux", morceaux);
         } catch (Exception e) {
@@ -3113,7 +3554,13 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public void cleanSuggestion(String suggestionId, TUser tUser) {
-        nettoyer(suggestionId, tUser);
+        /* plan du 20/12, point 2 (Codex 21/12, point 4.5) : rien n'est retire d'une suggestion en lecture seule */
+        if (refusVerrou(this.em, suggestionId) != null) {
+            return;
+        }
+        if (nettoyer(suggestionId, tUser) > 0) {
+            marquerModifiee(this.em, suggestionId);
+        }
     }
 
     @Override
@@ -3123,7 +3570,14 @@ public class SuggestionImpl implements SuggestionService {
         if (tp == null || tp.getStrVALUE() == null || !"1".equals(tp.getStrVALUE().trim())) {
             return -1;
         }
-        return nettoyer(suggestionId, tUser);
+        if (refusVerrou(this.em, suggestionId) != null) {
+            return 0;
+        }
+        int retirees = nettoyer(suggestionId, tUser);
+        if (retirees > 0) {
+            marquerModifiee(this.em, suggestionId);
+        }
+        return retirees;
     }
 
     @Override
