@@ -77,10 +77,11 @@ class MotifVenteRateeCoherenceTest {
     }
 
     private static final Pattern INSERT = Pattern.compile(
-            "INSERT\\s+IGNORE\\s+INTO\\s+t_motif_vente_ratee\\s*\\([^)]*\\)\\s*VALUES\\s*(.*)",
+            "INSERT\\s+IGNORE\\s+INTO\\s+t_motif_vente_ratee\\s*\\(([^)]*)\\)\\s*VALUES\\s*(.*)",
             Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
-    private static final Pattern TUPLE = Pattern
-            .compile("\\(\\s*'([^']*)'\\s*,\\s*'([^']*)'\\s*,\\s*(\\d+)\\s*,\\s*'([^']*)'\\s*,[^)]*\\)\\)?");
+    /** Un tuple de valeurs : chaines entre apostrophes, NOW(), nombres. */
+    private static final Pattern TUPLE = Pattern.compile("\\(((?:'[^']*'|NOW\\(\\)|[^()'])*)\\)");
+    private static final Pattern VALEUR = Pattern.compile("\\s*('([^']*)'|[^,]+?)\\s*(,|$)");
     private static final Pattern UPDATE = Pattern.compile(
             "UPDATE\\s+t_motif_vente_ratee\\s+SET\\s+int_PRIORITY\\s*=\\s*(\\d+)(?:\\s*,\\s*dt_UPDATED\\s*=\\s*NOW\\(\\))?"
                     + "\\s+WHERE\\s+lg_MOTIF_ID\\s*=\\s*'([^']*)'\\s+AND\\s+int_PRIORITY\\s*=\\s*(\\d+)\\s*",
@@ -110,12 +111,25 @@ class MotifVenteRateeCoherenceTest {
             Matcher ins = INSERT.matcher(o);
             Matcher upd = UPDATE.matcher(o);
             if (ins.matches()) {
-                Matcher t = TUPLE.matcher(ins.group(1));
+                /* valeurs rangees par NOM de colonne : une liste de colonnes dans un autre ordre reste juste, une
+                   inversion entre colonnes et valeurs se voit */
+                List<String> colonnes = new ArrayList<>();
+                for (String c : ins.group(1).split(",")) {
+                    colonnes.add(c.trim().replace("`", ""));
+                }
+                Matcher t = TUPLE.matcher(ins.group(2));
                 int n = 0;
                 while (t.find()) {
+                    Map<String, String> v = new LinkedHashMap<>();
+                    Matcher val = VALEUR.matcher(t.group(1));
+                    int i = 0;
+                    while (i < colonnes.size() && val.find()) {
+                        v.put(colonnes.get(i++), val.group(2) != null ? val.group(2) : val.group(1).trim());
+                    }
+                    assertEquals(colonnes.size(), v.size(), "autant de valeurs que de colonnes : " + t.group());
                     n++;
-                    table.putIfAbsent(t.group(1), new Motif(t.group(1), t.group(2), Integer.parseInt(t.group(3)),
-                            t.group(4)));
+                    table.putIfAbsent(v.get("lg_MOTIF_ID"), new Motif(v.get("lg_MOTIF_ID"), v.get("str_LIBELLE"),
+                            Integer.parseInt(v.get("int_PRIORITY")), v.get("str_STATUT")));
                 }
                 assertTrue(n > 0, "INSERT sans valeurs lisibles : " + o);
             } else if (upd.matches()) {
@@ -194,16 +208,21 @@ class MotifVenteRateeCoherenceTest {
             if (!ordreAutourDOrigine && alea.nextInt(3) == 0) {
                 table.get("MVR_AUTRE").priorite = alea.nextInt(13); // « Autre » deplace par le poste
             }
+            if (!ordreAutourDOrigine && alea.nextInt(8) == 0) {
+                table.get("MVR_AUTRE").statut = "disable"; // « Autre » desactive par le poste
+            }
             int ajouts = alea.nextInt(3);
             for (int k = 0; k < ajouts; k++) {
                 int p = ordreAutourDOrigine ? 1 + alea.nextInt(8) : alea.nextInt(13);
-                table.put("MVR_POSTE_" + k, new Motif("MVR_POSTE_" + k, "Motif du poste " + k, p, "enable"));
+                /* parfois le meme libelle que le nouveau motif sous un autre identifiant (motif local) */
+                String libelle = !ordreAutourDOrigine && alea.nextInt(6) == 0 ? MANQUE : "Motif du poste " + k;
+                table.put("MVR_POSTE_" + k, new Motif("MVR_POSTE_" + k, libelle, p, "enable"));
             }
             boolean existait = alea.nextInt(8) == 0;
             if (existait) {
                 manqueDejaLa++;
-                table.put("MVR_MANQUE_RAYON",
-                        new Motif("MVR_MANQUE_RAYON", "Absent du rayon", alea.nextInt(13), "enable"));
+                table.put("MVR_MANQUE_RAYON", new Motif("MVR_MANQUE_RAYON", alea.nextBoolean() ? MANQUE : "Absent du rayon",
+                        alea.nextInt(13), alea.nextInt(3) == 0 ? "disable" : "enable"));
             }
             Map<String, Motif> avant = copie(table);
 

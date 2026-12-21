@@ -1,22 +1,26 @@
 /* PLAN DU 20/12, POINT 3 : MOTIF DE VENTE RATEE « MANQUE DANS NOS RAYONS », JUSTE AVANT « AUTRE ».
  * Le produit est en stock (en reserve) mais absent du rayon : simple enregistrement, aucun declencheur.
  *
- * Par l'ecran « Ventes ratées » (menu SERVICE CLIENT), compte d'essai, marque ZZE2EMR (clients « ZZE2EMR Lx ») :
- *  1. listes des motifs (fenetre « Nouvelle vente ratée » et filtre « Motif » du registre) = base, dans l'ordre de
- *     MotifVenteRatee.findActifs (actifs, priorite puis libelle) ; « Manque dans nos rayons » juste avant « Autre »,
- *     libelle entier dans la liste ;
+ * Par l'ecran « Ventes ratées » (menu SERVICE CLIENT), compte d'essai, marque unique par lancement ZZE2EMR<n>
+ * (clients « ZZE2EMR<n> Lx ») :
+ *  1. migration V8.9.3 appliquee par le WAR (historique Flyway) ; listes des motifs (fenetre « Nouvelle vente ratée »
+ *     et filtre « Motif » du registre) = base, dans l'ordre de MotifVenteRatee.findActifs (actifs, priorite puis
+ *     libelle) ; « Manque dans nos rayons » juste avant « Autre », libelle entier dans la liste ;
  *  2. saisie de 7 demandes variees par « Nouvelle demande » (saisie a la chaine) :
  *       L1 saisie libre, qte 3, Manque dans nos rayons      L2 produit connu, qte 2, Manque dans nos rayons
  *       L3 saisie libre, qte 1, Rupture de stock            L4 saisie libre, qte 4, Autre -> modifiee en Manque
  *       L5 produit connu, qte 5, Prix refusé par le client (libelle accentue, table latin1)
  *       L6 saisie libre, qte 2, Manque -> supprimee par la croix
  *       L7 saisie libre, qte 1, Manque -> modifiee en Délai trop long, qte 2
- *  3. rapprochement ligne par ligne (client -> motif, quantite) : registre (colonne Motif), registre filtre sur le
- *     motif, liste du jour (bouton panier du bandeau), PDF, Excel et CSV du registre, base (lg_MOTIF_ID, str_MOTIF,
- *     octets latin1) ; analyse « Principaux motifs » (ecran, PDF, Excel) = base, motif par motif, sur la journee ;
- *  4. delai d'affichage des impressions et exports (clic -> fichier recu) plafonne ;
- *  5. bilan avant / apres : seules les 7 lignes du test (6 actives, 1 supprimee), aucun motif ajoute ni modifie par le
- *     test, aucune autre ligne du registre touchee ; tout est retire a la fin (lignes, droits poses pour le test).
+ *  3. rapprochement ligne par ligne, par l'identifiant de chaque demande (rendu a la creation) ou son client, sans
+ *     doublon : registre (colonne Motif), registre filtre sur le motif, liste du jour (bouton panier du bandeau),
+ *     PDF, Excel et CSV du registre (sans filtre de motif, puis filtre « Manque dans nos rayons »), base (lg_MOTIF_ID,
+ *     str_MOTIF, octets latin1) ; analyse « Principaux motifs » (ecran, PDF, Excel) = base, motif par motif, et
+ *     apport exact du test (avant / apres) ;
+ *  4. delai d'affichage des impressions et exports (clic -> fichier recu) plafonne ; ergonomie : libelle du motif
+ *     visible en entier (liste, registre, liste du jour) ;
+ *  5. bilan avant / apres : seules les 7 lignes du test (6 actives, 1 supprimee), aucune autre ligne du registre
+ *     touchee (toutes colonnes), table des motifs et droits des roles inchanges ; tout est retire a la fin.
  */
 const { chromium } = require('playwright-core');
 const fs = require('fs');
@@ -26,90 +30,127 @@ const { execFileSync } = require('child_process');
 const { connexion, ouvrirMenu, cliquer, saisir, attendreMessage, repondre } = require('../outils/vues');
 
 const res = [];
-function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 700) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
-const URL = process.env.BASE || 'http://localhost:8080/prestige';
-const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
-const MARQUE = 'ZZE2EMR';
+const FAMILLE = 'ZZE2EMR'; // marque de ce test : restes d'un lancement interrompu retires au depart
+const RUN = FAMILLE + String(Date.now()).slice(-6); // marque de ce lancement
 const MANQUE = 'Manque dans nos rayons';
 const PLAFOND_IMPRESSION = 10000; // ms entre le clic et le fichier recu (une journee de registre)
 const TMP = fs.mkdtempSync(path.join(ENV_E2E.TMP, 'motif-manque-'));
 const ADMIN = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
 const JOUR = q("SELECT DATE_FORMAT(CURDATE(), '%d/%m/%Y')");
 const JOUR_SQL = q('SELECT CURDATE()');
-const restaurations = [];
+const ROLES = q(`SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = '${ADMIN}'`).split('\n').filter(Boolean);
+const privPoses = []; // lignes de t_role_privelege posees par CE lancement
 
-const nettoyer = () => exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${MARQUE} L%';`);
 const motifsBase = () => q("SELECT CONCAT_WS('|', lg_MOTIF_ID, str_LIBELLE) FROM t_motif_vente_ratee WHERE str_STATUT = 'enable' ORDER BY int_PRIORITY, str_LIBELLE")
   .split('\n').filter(Boolean).map((l) => { const c = l.split('|'); return { id: c[0], libelle: c[1] }; });
-const tableMotifs = () => q("SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOTIF_ID, HEX(str_LIBELLE), int_PRIORITY, str_STATUT, IFNULL(dt_CREATED, '-'), IFNULL(dt_UPDATED, '-')) ORDER BY lg_MOTIF_ID SEPARATOR ';') FROM t_motif_vente_ratee");
-const autresLignes = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(MD5(GROUP_CONCAT(CONCAT_WS('|', lg_VENTE_RATEE_ID, IFNULL(lg_MOTIF_ID, '-'), IFNULL(HEX(str_MOTIF), '-'), int_QUANTITE, str_STATUT, IFNULL(dt_UPDATED, '-'), bool_COMMANDE) ORDER BY lg_VENTE_RATEE_ID)), '-')) FROM t_vente_ratee WHERE str_NOM_CLIENT IS NULL OR str_NOM_CLIENT NOT LIKE '${MARQUE} L%'`);
-const lignesBase = () => {
-  const o = {};
-  q("SELECT CONCAT_WS('|', v.str_NOM_CLIENT, IFNULL(v.lg_MOTIF_ID, '-'), IFNULL(v.str_MOTIF, '-'), HEX(v.str_MOTIF), v.int_QUANTITE, v.str_STATUT, IFNULL(m.str_LIBELLE, '-'), IFNULL(v.lg_FAMILLE_ID, '-'), v.lg_USER_ID)"
-    + ` FROM t_vente_ratee v LEFT JOIN t_motif_vente_ratee m ON m.lg_MOTIF_ID = v.lg_MOTIF_ID WHERE v.str_NOM_CLIENT LIKE '${MARQUE} L%'`)
-    .split('\n').filter(Boolean).forEach((l) => { const c = l.split('|'); o[c[0]] = { motifId: c[1], motif: c[2], hex: c[3], qte: Number(c[4]), statut: c[5], libelleMotif: c[6], famille: c[7], user: c[8] }; });
-  return o;
-};
+const tableMotifs = () => q("SELECT CONCAT_WS('|', lg_MOTIF_ID, HEX(str_LIBELLE), int_PRIORITY, str_STATUT, IFNULL(dt_CREATED, '-'), IFNULL(dt_UPDATED, '-')) FROM t_motif_vente_ratee ORDER BY lg_MOTIF_ID");
+/* empreinte des autres lignes du registre : toutes les colonnes, une empreinte par ligne (pas de GROUP_CONCAT tronque) */
+const COLONNES = q("SELECT GROUP_CONCAT(CONCAT('IFNULL(HEX(`', COLUMN_NAME, '`), ''~'')') ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_vente_ratee'");
+const autresLignes = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CAST(CONV(SUBSTRING(MD5(CONCAT_WS('|', ${COLONNES})), 1, 15), 16, 10) AS UNSIGNED)), 0), ':', IFNULL(BIT_XOR(CRC32(CONCAT_WS('|', ${COLONNES}))), 0))`
+  + ` FROM t_vente_ratee WHERE str_NOM_CLIENT IS NULL OR str_NOM_CLIENT NOT LIKE '${FAMILLE}%'`);
+const droitsRoles = () => q(`SELECT CONCAT_WS('|', lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID) FROM t_role_privelege WHERE lg_ROLE_ID IN ('${ROLES.join("','")}') ORDER BY lg_ROLE_PRIVILEGE`);
+/* lignes du lancement, en liste (un doublon reste visible) */
+const lignesBase = () => q("SELECT CONCAT_WS('|', v.lg_VENTE_RATEE_ID, v.str_NOM_CLIENT, IFNULL(v.lg_MOTIF_ID, '-'), IFNULL(v.str_MOTIF, '-'), HEX(v.str_MOTIF), v.int_QUANTITE, v.str_STATUT, IFNULL(m.str_LIBELLE, '-'), IFNULL(v.lg_FAMILLE_ID, '-'), v.lg_USER_ID)"
+  + ` FROM t_vente_ratee v LEFT JOIN t_motif_vente_ratee m ON m.lg_MOTIF_ID = v.lg_MOTIF_ID WHERE v.str_NOM_CLIENT LIKE '${RUN} L%' ORDER BY v.str_NOM_CLIENT`)
+  .split('\n').filter(Boolean).map((l) => { const c = l.split('|'); return { id: c[0], client: c[1], motifId: c[2], motif: c[3], hex: c[4], qte: Number(c[5]), statut: c[6], libelleMotif: c[7], famille: c[8], user: c[9] }; });
 /* analyse de la journee en base : comme le service (lignes actives du jour, motif copie, « (sans motif) » si vide) */
 const analyseBase = () => {
   const o = {};
   q(`SELECT CONCAT_WS('|', IF(IFNULL(str_MOTIF, '') = '', '(sans motif)', str_MOTIF), COUNT(*), SUM(int_QUANTITE)) FROM t_vente_ratee WHERE str_STATUT = 'enable'`
     + ` AND dt_CREATED >= '${JOUR_SQL} 00:00:00' AND dt_CREATED <= '${JOUR_SQL} 23:59:59' GROUP BY BINARY IF(IFNULL(str_MOTIF, '') = '', '(sans motif)', str_MOTIF)`)
-    .split('\n').filter(Boolean).forEach((l) => { const c = l.split('|'); o[c[0]] = c[1] + '/' + c[2]; });
+    .split('\n').filter(Boolean).forEach((l) => { const c = l.split('|'); o[c[0]] = [Number(c[1]), Number(c[2])]; });
   return o;
 };
 
 /* droits du menu et de la croix pour les roles du compte d'essai qui ne les ont pas : poses avant la connexion (le
-   menu est lu a la connexion), retires a la fin ; seules les lignes posees ici sont supprimees */
+   menu est lu a la connexion), retires a la fin ; seules les lignes posees par ce lancement sont supprimees */
 function accorderDroits() {
-  const roles = q(`SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = '${ADMIN}'`).split('\n').filter(Boolean);
   ['P_SM_VENTES_RATEES', 'P_BTN_SUPPRIMER_VENTE_RATEE'].forEach((nom, k) => {
     const priv = q(`SELECT IFNULL((SELECT lg_PRIVELEGE_ID FROM t_privilege WHERE str_NAME = '${nom}' LIMIT 1), '')`);
-    roles.forEach((r, i) => {
+    ROLES.forEach((r, i) => {
       if (priv && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_ID = '${r}' AND lg_PRIVILEGE_ID = '${priv}'`) === '0') {
-        const id = MARQUE + '-PRIV-' + k + '-' + i;
-        restaurations.push(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${id}'`);
+        const id = FAMILLE + '-PRIV-' + RUN.slice(-6) + '-' + k + '-' + i;
+        privPoses.push(id);
         exec(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('${id}', '${r}', '${priv}', NOW(), NOW())`);
       }
     });
   });
 }
-const retirerDroits = () => { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${MARQUE}-PRIV-%';`); };
 
 /* deux produits connus, CIP a 7 chiffres que la recherche « contient » ne confond avec aucun autre */
 const produits = () => q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP) FROM t_famille f WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$'"
-  + " AND f.str_NAME NOT LIKE '%''%' AND f.str_NAME NOT LIKE '%\\\\%%' ORDER BY f.lg_FAMILLE_ID LIMIT 40 OFFSET 17").split('\n').filter(Boolean)
+  + " AND f.str_NAME NOT LIKE '%''%' AND f.str_NAME NOT LIKE '%;%' ORDER BY f.lg_FAMILLE_ID LIMIT 40 OFFSET 17").split('\n').filter(Boolean)
   .map((l) => l.split('|')).filter(([, cip]) => q(`SELECT COUNT(*) FROM t_famille WHERE str_STATUT = 'enable' AND (int_CIP LIKE '%${cip}%' OR str_NAME LIKE '%${cip}%' OR int_EAN13 LIKE '%${cip}%')`) === '1')
   .slice(0, 2);
 
 const LIGNES = [
-  { c: 'L1', libre: 'ZZE2EMR SIROP ESSAI A', qte: 3, motif: MANQUE, tel: '0701010101' },
+  { c: 'L1', libre: RUN + ' SIROP ESSAI A', qte: 3, motif: MANQUE, tel: '0701010101' },
   { c: 'L2', produit: 0, qte: 2, motif: MANQUE },
-  { c: 'L3', libre: 'ZZE2EMR CREME ESSAI B', qte: 1, motif: 'Rupture de stock' },
-  { c: 'L4', libre: 'ZZE2EMR GEL ESSAI C', qte: 4, motif: 'Autre', modif: { motif: MANQUE } },
+  { c: 'L3', libre: RUN + ' CREME ESSAI B', qte: 1, motif: 'Rupture de stock' },
+  { c: 'L4', libre: RUN + ' GEL ESSAI C', qte: 4, motif: 'Autre', modif: { motif: MANQUE } },
   { c: 'L5', produit: 1, qte: 5, motif: 'Prix refusé par le client', tel: '0505050505' },
-  { c: 'L6', libre: 'ZZE2EMR SPRAY ESSAI D', qte: 2, motif: MANQUE, supprimer: true },
-  { c: 'L7', libre: 'ZZE2EMR COLLYRE ESSAI E', qte: 1, motif: MANQUE, modif: { motif: 'Délai trop long', qte: 2 } }
+  { c: 'L6', libre: RUN + ' SPRAY ESSAI D', qte: 2, motif: MANQUE, supprimer: true },
+  { c: 'L7', libre: RUN + ' COLLYRE ESSAI E', qte: 1, motif: MANQUE, modif: { motif: 'Délai trop long', qte: 2 } }
 ];
-const client = (l) => MARQUE + ' ' + l.c;
+const client = (l) => RUN + ' ' + l.c;
 const attendu = (l) => ({ motif: (l.modif && l.modif.motif) || l.motif, qte: (l.modif && l.modif.qte) || l.qte });
 const ACTIVES = LIGNES.filter((l) => !l.supprimer);
+const MANQUES = ACTIVES.filter((l) => attendu(l).motif === MANQUE);
+/* apport attendu du test a l'analyse de la journee : motif -> [demandes, quantite] */
+const APPORT = {};
+ACTIVES.forEach((l) => { const a = attendu(l); APPORT[a.motif] = APPORT[a.motif] || [0, 0]; APPORT[a.motif][0]++; APPORT[a.motif][1] += a.qte; });
+
+/* rapprochement d'une sortie (liste de { client, motif, qte }) avec l'attendu : chaque demande une seule fois, rien d'autre */
+function ecarts(lignes, attendues) {
+  const parClient = {};
+  lignes.forEach((x) => { (parClient[x.client] = parClient[x.client] || []).push(x); });
+  const fautes = [];
+  attendues.forEach((l) => {
+    const t = parClient[client(l)] || [];
+    if (t.length !== 1) { fautes.push(l.c + ' vue ' + t.length + ' fois'); return; }
+    if (t[0].motif !== attendu(l).motif || Number(t[0].qte) !== attendu(l).qte) { fautes.push(l.c + ' ' + JSON.stringify(t[0])); }
+  });
+  const etrangeres = lignes.filter((x) => !attendues.some((l) => client(l) === x.client));
+  if (etrangeres.length) { fautes.push('lignes en trop : ' + JSON.stringify(etrangeres.slice(0, 3))); }
+  return fautes;
+}
+/* CSV de Prestige : « ; », champs entre guillemets si besoin (guillemets doubles), lignes CRLF */
+function lireCsv(texte) {
+  const lignes = []; let ligne = [], champ = '', guillemets = false;
+  for (let i = 0; i < texte.length; i++) {
+    const ch = texte[i];
+    if (guillemets) {
+      if (ch === '"' && texte[i + 1] === '"') { champ += '"'; i++; } else if (ch === '"') { guillemets = false; } else { champ += ch; }
+    } else if (ch === '"') { guillemets = true; } else if (ch === ';') { ligne.push(champ); champ = ''; } else if (ch === '\r' && texte[i + 1] === '\n') {
+      ligne.push(champ); lignes.push(ligne); ligne = []; champ = ''; i++;
+    } else { champ += ch; }
+  }
+  if (champ || ligne.length) { ligne.push(champ); lignes.push(ligne); }
+  return lignes;
+}
 
 (async () => {
-  nettoyer();
-  retirerDroits();
-  const motifsAvant = tableMotifs();
-  const autresAvant = autresLignes();
-  const P = produits();
-  ok('Précondition : deux produits connus dont le CIP ne désigne qu\'eux', P.length === 2, JSON.stringify(P));
-  accorderDroits();
-  const b = await ENV_E2E.lancer(chromium);
+  let b = null;
   const err = [];
-  let ctx = null;
+  let motifsAvant = null, autresAvant = null, droitsAvant = null;
   try {
-    ctx = await b.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true });
+    /* restes d'un lancement interrompu de ce test (marque ZZE2EMR seulement), avant les photographies du bilan */
+    exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${FAMILLE}%'; DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%';`);
+    motifsAvant = tableMotifs();
+    autresAvant = autresLignes();
+    droitsAvant = droitsRoles();
+    const anaAvant = analyseBase();
+    const P = produits();
+    ok('Précondition : deux produits connus dont le CIP ne désigne qu\'eux', P.length === 2, JSON.stringify(P));
+    const flyway = q("SELECT IFNULL((SELECT CONCAT(success, '') FROM flyway_schema_history WHERE version = '8.9.3' LIMIT 1), 'absente')");
+    ok('Migration V8.9.3 appliquée par le WAR (historique Flyway, succès)', flyway === '1', flyway);
+    accorderDroits();
+    b = await ENV_E2E.lancer(chromium);
+    const ctx = await b.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => err.push(e.message));
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
@@ -164,14 +205,14 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
     const libelles = listeSaisie.map((x) => x.t);
     ok('Liste des motifs de la saisie = base, dans l\'ordre (priorité puis libellé)', JSON.stringify(libelles) === JSON.stringify(base0.map((m) => m.libelle)), JSON.stringify({ ecran: libelles, base: base0.map((m) => m.libelle) }));
     const iM = libelles.indexOf(MANQUE);
-    ok('« ' + MANQUE + ' » présent, juste avant « Autre » (dernier)', iM >= 0 && libelles[iM + 1] === 'Autre' && iM + 2 === libelles.length,
-      JSON.stringify(libelles.slice(-3)));
+    ok('« ' + MANQUE + ' » présent, juste avant « Autre »', iM >= 0 && libelles[iM + 1] === 'Autre', JSON.stringify(libelles.slice(-3)));
     const mBase = base0.find((m) => m.libelle === MANQUE);
     ok('Base : motif MVR_MANQUE_RAYON actif, libellé exact (octets latin1 = ASCII)', mBase && mBase.id === 'MVR_MANQUE_RAYON'
       && q("SELECT HEX(str_LIBELLE) FROM t_motif_vente_ratee WHERE lg_MOTIF_ID = 'MVR_MANQUE_RAYON'") === Buffer.from(MANQUE, 'latin1').toString('hex').toUpperCase(), JSON.stringify(mBase));
-    ok('Ergonomie : chaque motif tient en entier dans la liste (aucun libellé coupé)', listeSaisie.length > 0 && listeSaisie.every((x) => !x.coupe), JSON.stringify(listeSaisie.filter((x) => x.coupe)));
+    ok('Ergonomie : chaque motif tient en entier dans la liste de saisie (aucun libellé coupé)', listeSaisie.length > 0 && listeSaisie.every((x) => !x.coupe), JSON.stringify(listeSaisie.filter((x) => x.coupe)));
 
     /* ----- 2. saisie a la chaine des 7 demandes ----- */
+    const ids = {};
     for (const l of LIGNES) {
       const cProd = await champ('Produit demandé');
       if (l.libre) {
@@ -193,30 +234,36 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
         p.click('#' + await bouton('Ajouter'))]);
       const j = await rep.json();
       if (!j.success) { throw new Error('Ajout refusé pour ' + l.c + ' : ' + j.msg); }
+      ids[l.c] = j.id;
       await p.waitForFunction((id) => { const c = Ext.getCmp(id); return c && !c.getRawValue(); }, cProd.input.replace(/-inputEl$/, ''), { timeout: 10000 }).catch(() => {});
       await p.waitForTimeout(400);
     }
     await p.click('#' + await bouton('Fermer'));
     const saisies = lignesBase();
-    ok('Base : 7 demandes saisies par l\'écran, motif choisi, libellé copié = libellé du motif, utilisateur = compte d\'essai',
-      LIGNES.every((l) => { const x = saisies[client(l)]; return x && x.motif === l.motif && x.libelleMotif === l.motif && x.qte === l.qte && x.user === ADMIN && (l.libre ? x.famille === '-' : x.famille === P[l.produit][0]); }),
+    const parId = (liste) => { const o = {}; liste.forEach((x) => { o[x.id] = x; }); return o; };
+    const s = parId(saisies);
+    ok('Base : exactement 7 demandes, une par saisie (identifiant rendu à la création), motif choisi, libellé copié = libellé du motif, utilisateur = compte d\'essai',
+      saisies.length === 7 && LIGNES.every((l) => { const x = s[ids[l.c]]; return x && x.client === client(l) && x.motif === l.motif && x.libelleMotif === l.motif && x.qte === l.qte && x.user === ADMIN && (l.libre ? x.famille === '-' : x.famille === P[l.produit][0]); }),
       JSON.stringify(saisies));
 
-    /* ----- registre filtre sur les clients du test ----- */
+    /* ----- registre filtre sur les clients du lancement ----- */
     const grille = async () => { await p.waitForFunction(() => { const m = Ext.ComponentQuery.query('ventesrateesmanager')[0]; return !m.storeRegistre.isLoading(); }, null, { timeout: 30000 });
       await p.waitForTimeout(500);
-      return p.evaluate(() => { const g = Ext.ComponentQuery.query('ventesrateesmanager #grilleRegistre')[0], v = g.getView(), o = {};
+      return p.evaluate(() => { const g = Ext.ComponentQuery.query('ventesrateesmanager #grilleRegistre')[0], v = g.getView(), o = [];
         const col = (d) => g.columns.find((c) => c.dataIndex === d);
         g.getStore().getRange().forEach((r, i) => { const n = v.getNode(i); if (!n) { return; }
-          const cel = (d) => { const td = n.querySelector('.x-grid-cell-' + col(d).id); return td ? td.innerText.trim() : null; };
-          o[cel('nomClient')] = { motif: cel('motif'), qte: Number(cel('quantite')), id: r.get('id') }; });
+          const td = (d) => n.querySelector('.x-grid-cell-' + col(d).id);
+          const cel = (d) => { const x = td(d); return x ? x.innerText.trim() : null; };
+          const inner = td('motif') && td('motif').querySelector('.x-grid-cell-inner');
+          o.push({ id: r.get('id'), client: cel('nomClient'), motif: cel('motif'), qte: Number(cel('quantite')), coupe: inner ? inner.scrollWidth > inner.clientWidth + 1 : null }); });
         return o; }); };
     const rechercher = async () => { await Promise.all([p.waitForResponse((r) => /ventes-ratees\/recherche\?/.test(r.url()), { timeout: 30000 }), cliquer(p, 'ventesrateesmanager #btnRechercher')]); return grille(); };
     await saisir(p, 'ventesrateesmanager #filtreDebut', JOUR);
     await saisir(p, 'ventesrateesmanager #filtreFin', JOUR);
-    await saisir(p, 'ventesrateesmanager #filtreClient', MARQUE + ' L');
+    await saisir(p, 'ventesrateesmanager #filtreClient', RUN + ' L');
     let reg = await rechercher();
-    ok('Registre : les 7 demandes du test, motif et quantité saisis', LIGNES.every((l) => reg[client(l)] && reg[client(l)].motif === l.motif && reg[client(l)].qte === l.qte), JSON.stringify(reg));
+    ok('Registre : les 7 demandes du test, une fois chacune, motif et quantité saisis', ecarts(reg, LIGNES.map((l) => Object.assign({}, l, { modif: null }))).length === 0,
+      JSON.stringify(ecarts(reg, LIGNES.map((l) => Object.assign({}, l, { modif: null })))));
 
     /* ----- modifications (L4, L7) par « Modifier », suppression (L6) par la croix ----- */
     const ligneGrille = async (cl) => {
@@ -239,7 +286,7 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
       await choisirDansListe(await champ('Motif *'), l.modif.motif);
       if (l.modif.qte) { await taper('Quantité', l.modif.qte); }
       const [rep] = await Promise.all([
-        p.waitForResponse((r) => /\/api\/v1\/ventes-ratees\/[^/?]+$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 30000 }),
+        p.waitForResponse((r) => r.url().indexOf('/api/v1/ventes-ratees/' + ids[l.c]) >= 0 && r.request().method() === 'PUT', { timeout: 30000 }),
         p.click('#' + await bouton('Enregistrer'))]);
       const j = await rep.json();
       if (!j.success) { throw new Error('Modification refusée pour ' + l.c + ' : ' + j.msg); }
@@ -251,50 +298,43 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
       await ligne.locator('.x-action-col-icon').first().click();
       const m = await attendreMessage(p, 'Retirer', 10000);
       if (!m) { throw new Error('Confirmation de suppression absente'); }
-      await Promise.all([p.waitForResponse((r) => r.request().method() === 'DELETE' && /ventes-ratees\//.test(r.url()), { timeout: 30000 }), repondre(p, 'yes')]);
+      await Promise.all([p.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().indexOf('/api/v1/ventes-ratees/' + ids[l.c]) >= 0, { timeout: 30000 }), repondre(p, 'yes')]);
       await grille();
     }
     reg = await rechercher();
     const base = lignesBase();
-    const ecartsReg = LIGNES.filter((l) => {
-      const x = reg[client(l)], y = base[client(l)], a = attendu(l);
-      if (l.supprimer) { return !!x || !y || y.statut !== 'delete'; }
-      return !x || !y || x.motif !== a.motif || x.qte !== a.qte || y.motif !== a.motif || y.libelleMotif !== a.motif || y.qte !== a.qte || y.statut !== 'enable';
-    });
-    ok('Registre (colonne Motif, Qté) = base (str_MOTIF, libellé de lg_MOTIF_ID, quantité), ligne par ligne ; L4 et L7 modifiées, L6 retirée',
-      ecartsReg.length === 0 && Object.keys(reg).length === ACTIVES.length, JSON.stringify({ ecarts: ecartsReg.map((l) => ({ l: l.c, ecran: reg[client(l)], base: base[client(l)] })), reg }));
-    ok('Base : identifiants des motifs (L1, L2, L4 -> MVR_MANQUE_RAYON ; L7 -> MVR_DELAI ; L5 -> MVR_PRIX)',
-      ['L1', 'L2', 'L4'].every((c) => base[MARQUE + ' ' + c].motifId === 'MVR_MANQUE_RAYON') && base[MARQUE + ' L7'].motifId === 'MVR_DELAI' && base[MARQUE + ' L5'].motifId === 'MVR_PRIX',
-      JSON.stringify(Object.keys(base).map((k) => k + '=' + base[k].motifId)));
+    const b2 = parId(base);
+    const ecartsBase = LIGNES.filter((l) => { const y = b2[ids[l.c]], a = attendu(l);
+      if (!y || y.client !== client(l)) { return true; }
+      if (l.supprimer) { return y.statut !== 'delete' || y.motif !== l.motif || y.qte !== l.qte; }
+      return y.motif !== a.motif || y.libelleMotif !== a.motif || y.qte !== a.qte || y.statut !== 'enable'; });
+    ok('Base après modifications : 7 lignes ; L4 et L7 modifiées (motif copié = libellé du motif) ; L6 supprimée (statut delete, motif et quantité gardés)',
+      base.length === 7 && ecartsBase.length === 0, JSON.stringify(base));
+    const eReg = ecarts(reg, ACTIVES);
+    ok('Registre (colonne Motif, Qté) = base, ligne par ligne ; L6 retirée', eReg.length === 0 && reg.every((x) => b2[x.id] && b2[x.id].client === x.client), JSON.stringify(eReg));
+    ok('Base : identifiants des motifs (L1, L2, L4 -> MVR_MANQUE_RAYON ; L3 -> MVR_RUPTURE ; L5 -> MVR_PRIX ; L7 -> MVR_DELAI)',
+      MANQUES.every((l) => b2[ids[l.c]].motifId === 'MVR_MANQUE_RAYON') && b2[ids.L3].motifId === 'MVR_RUPTURE' && b2[ids.L5].motifId === 'MVR_PRIX' && b2[ids.L7].motifId === 'MVR_DELAI',
+      JSON.stringify(base.map((x) => x.client + '=' + x.motifId)));
     ok('Encodage : « Prix refusé par le client » stocké en latin1 (é = E9, pas de double encodage), restitué à l\'identique à l\'écran',
-      base[MARQUE + ' L5'].hex === Buffer.from('Prix refusé par le client', 'latin1').toString('hex').toUpperCase() && reg[MARQUE + ' L5'].motif === 'Prix refusé par le client', base[MARQUE + ' L5'].hex);
-
-    /* ----- registre filtre sur le motif « Manque dans nos rayons » ----- */
-    const cFiltre = await p.evaluate(() => { const f = Ext.ComponentQuery.query('ventesrateesmanager #filtreMotif')[0];
-      const t = f.triggerEl.item ? f.triggerEl.item(0) : f.triggerEl.first(); return { trigger: t.dom.id, picker: f.getPicker().getId() }; });
-    await ouvrirListe(cFiltre);
-    const listeFiltre = (await lireListe(cFiltre)).map((x) => x.t);
-    await fermerListe(cFiltre);
-    ok('Filtre « Motif » du registre : même liste que la base, dans l\'ordre', JSON.stringify(listeFiltre) === JSON.stringify(base0.map((m) => m.libelle)), JSON.stringify(listeFiltre));
-    await choisirDansListe(cFiltre, MANQUE);
-    const regManque = await rechercher();
-    const attManque = ACTIVES.filter((l) => attendu(l).motif === MANQUE).map(client).sort();
-    ok('Registre filtré sur « ' + MANQUE + ' » : exactement L1, L2, L4 (base : lg_MOTIF_ID = MVR_MANQUE_RAYON, actives)',
-      JSON.stringify(Object.keys(regManque).sort()) === JSON.stringify(attManque) && attManque.every((c) => regManque[c].motif === MANQUE)
-      && JSON.stringify(Object.keys(base).filter((c) => base[c].motifId === 'MVR_MANQUE_RAYON' && base[c].statut === 'enable').sort()) === JSON.stringify(attManque),
-      JSON.stringify(regManque));
+      b2[ids.L5].hex === Buffer.from('Prix refusé par le client', 'latin1').toString('hex').toUpperCase() && (reg.find((x) => x.client === client(LIGNES[4])) || {}).motif === 'Prix refusé par le client', b2[ids.L5].hex);
+    const coupeReg = reg.filter((x) => x.coupe);
+    ok('Ergonomie : le motif tient en entier dans la colonne Motif du registre (1600 px)', coupeReg.length === 0, JSON.stringify(coupeReg));
 
     /* ----- impressions et exports : clic -> fichier recu, delai plafonne ----- */
     const fichier = async (requete, motifUrl) => {
       const t0 = Date.now();
       let fin = 0, resoudre = null;
       const recu = new Promise((resolve) => { resoudre = resolve; });
-      const surDl = async (d) => { const f = path.join(TMP, Date.now() + '-' + d.suggestedFilename()); await d.saveAs(f); fin = fin || Date.now(); resoudre(f); };
+      const surDl = async (d) => {
+        if (!motifUrl.test(d.url()) && !/\.pdf(\?|$)/i.test(d.url())) { return; } // telechargement d'une autre action
+        const f = path.join(TMP, Date.now() + '-' + d.suggestedFilename()); await d.saveAs(f); fin = fin || Date.now(); resoudre(f);
+      };
       const surPage = (pg) => pg.on('download', surDl);
-      /* PDF affiche dans l'onglet (navigateur avec visionneuse) : la reponse du fichier suffit */
+      /* PDF affiche dans l'onglet (navigateur avec visionneuse) : la reponse du fichier marque l'arrivee */
       const surRep = async (r) => {
-        if (!(motifUrl.test(r.url()) && /\.pdf(\?|$)/i.test(r.url()) && r.status() === 200)) { return; }
-        try { const f = path.join(TMP, Date.now() + '.pdf'); fs.writeFileSync(f, await (await ctx.request.get(r.url())).body()); fin = fin || Date.now(); resoudre(f); } catch (e) { /* le telechargement prendra le relais */ }
+        if (!(/\.pdf(\?|$)/i.test(r.url()) && r.status() === 200)) { return; }
+        const t = Date.now();
+        try { const f = path.join(TMP, t + '.pdf'); fs.writeFileSync(f, await r.body()); fin = fin || t; resoudre(f); } catch (e) { /* le telechargement prendra le relais */ }
       };
       ctx.on('page', surPage); p.on('download', surDl); ctx.on('response', surRep);
       const minuterie = setTimeout(() => resoudre(''), 60000);
@@ -309,39 +349,50 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
     const pdfTexte = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8' }).replace(/\r/g, '');
     const xls = (f) => JSON.parse(execFileSync('python', ['-X', 'utf8', path.resolve(__dirname, '../outils/lire_xls.py'), f], { encoding: 'utf8' }))[0].lignes;
     const delais = [];
+    const echap = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    /* PDF du registre : une ligne par demande (client du lancement), motif et quantite sur la meme ligne */
+    const lignesPdfRegistre = (txt) => txt.split('\n').filter((x) => x.indexOf(RUN + ' L') >= 0).map((x) => {
+      const cl = new RegExp('(' + echap(RUN) + ' L\\d+)(?!\\d)').exec(x)[1];
+      const motif = base0.map((m) => m.libelle).filter((lib) => x.indexOf(lib) >= 0).sort((a, z) => z.length - a.length)[0] || null;
+      /* quantite : colonne « Qté », juste avant le client */
+      const qm = new RegExp('\\s(\\d+)\\s+' + echap(cl) + '(?!\\d)').exec(x);
+      return { client: cl, motif, qte: qm ? Number(qm[1]) : null };
+    });
+    const lignesTableur = (rows) => {
+      const iEnt = rows.findIndex((r) => r.indexOf('Motif') >= 0 && r.indexOf('Client') >= 0);
+      if (iEnt < 0) { return null; }
+      const ent = rows[iEnt];
+      return rows.slice(iEnt + 1).filter((r) => r.some((v) => String(v).trim() !== '')).map((r) => ({ client: String(r[ent.indexOf('Client')]), motif: String(r[ent.indexOf('Motif')]), qte: Number(r[ent.indexOf('Qté')]) }));
+    };
+    const exports = async (titre, attendues) => {
+      const pdf = await fichier('ventesrateesmanager #btnImprimer', /recherche\/print/);
+      delais.push(['PDF du registre' + titre, pdf.delai]);
+      const lp = pdf.chemin ? lignesPdfRegistre(pdfTexte(pdf.chemin)) : null;
+      ok('PDF du registre' + titre + ' : chaque demande une fois, motif et quantité = base, aucune autre ligne', lp && ecarts(lp, attendues).length === 0, JSON.stringify(lp ? ecarts(lp, attendues) : 'pas de PDF'));
+      const xl = await fichier('ventesrateesmanager #btnExcel', /recherche\/excel/);
+      delais.push(['Excel du registre' + titre, xl.delai]);
+      const lx = xl.chemin ? lignesTableur(xls(xl.chemin)) : null;
+      ok('Excel du registre' + titre + ' : chaque demande une fois, motif et quantité = base, aucune autre ligne', lx && ecarts(lx, attendues).length === 0, JSON.stringify(lx ? ecarts(lx, attendues) : 'pas d\'Excel'));
+      const csv = await fichier('ventesrateesmanager #btnCsv', /recherche\/csv/);
+      delais.push(['CSV du registre' + titre, csv.delai]);
+      const lc = csv.chemin ? lignesTableur(lireCsv(fs.readFileSync(csv.chemin, 'utf8').replace(/^\ufeff/, ''))) : null;
+      ok('CSV du registre' + titre + ' (UTF-8) : chaque demande une fois, motif et quantité = base, accents intacts, aucune autre ligne', lc && ecarts(lc, attendues).length === 0, JSON.stringify(lc ? ecarts(lc, attendues) : 'pas de CSV'));
+    };
+    await exports('', ACTIVES);
 
-    /* filtres remis a « tous les motifs » comme l'utilisateur : Vider, puis la journee et les clients du test */
-    await cliquer(p, 'ventesrateesmanager #btnVider');
-    await grille();
-    await saisir(p, 'ventesrateesmanager #filtreDebut', JOUR);
-    await saisir(p, 'ventesrateesmanager #filtreFin', JOUR);
-    await saisir(p, 'ventesrateesmanager #filtreClient', MARQUE + ' L');
-    reg = await rechercher();
-
-    const pdfR = await fichier('ventesrateesmanager #btnImprimer', /reports|pdf/i);
-    delais.push(['PDF du registre', pdfR.delai]);
-    const txtR = pdfR.chemin ? pdfTexte(pdfR.chemin) : '';
-    const ecartsPdf = ACTIVES.filter((l) => { const ligne = txtR.split('\n').find((x) => x.indexOf(client(l)) >= 0) || '';
-      return ligne.indexOf(attendu(l).motif) < 0 || !new RegExp('\\s' + attendu(l).qte + '\\s').test(ligne); });
-    ok('PDF du registre : chaque demande (client) porte son motif et sa quantité = base ; L6 absente', !!txtR && ecartsPdf.length === 0 && txtR.indexOf(MARQUE + ' L6') < 0,
-      JSON.stringify(ecartsPdf.map((l) => l.c)) + ' ' + txtR.split('\n').filter((x) => x.indexOf(MARQUE) >= 0).join(' / '));
-
-    const xlsR = await fichier('ventesrateesmanager #btnExcel', /recherche\/excel/);
-    delais.push(['Excel du registre', xlsR.delai]);
-    const fx = xlsR.chemin ? xls(xlsR.chemin) : [];
-    const iEnt = fx.findIndex((r) => r.indexOf('Motif') >= 0 && r.indexOf('Client') >= 0);
-    const ent = fx[iEnt] || [];
-    const xlR = {}; fx.slice(iEnt + 1).forEach((r) => { if (String(r[ent.indexOf('Client')] || '').indexOf(MARQUE) === 0) { xlR[r[ent.indexOf('Client')]] = { motif: r[ent.indexOf('Motif')], qte: Number(r[ent.indexOf('Qté')]) }; } });
-    const ecartsXl = ACTIVES.filter((l) => !xlR[client(l)] || xlR[client(l)].motif !== attendu(l).motif || xlR[client(l)].qte !== attendu(l).qte);
-    ok('Excel du registre : motif et quantité = base, ligne par ligne ; L6 absente', iEnt >= 0 && ecartsXl.length === 0 && Object.keys(xlR).length === ACTIVES.length, JSON.stringify(xlR));
-
-    const csvR = await fichier('ventesrateesmanager #btnCsv', /recherche\/csv/);
-    delais.push(['CSV du registre', csvR.delai]);
-    const lignesCsv = csvR.chemin ? fs.readFileSync(csvR.chemin, 'utf8').replace(/^\ufeff/, '').split(/\r\n/).filter(Boolean).map((l) => l.split(';')) : [];
-    const ec = lignesCsv[0] || [];
-    const csvL = {}; lignesCsv.slice(1).forEach((c) => { if ((c[ec.indexOf('Client')] || '').indexOf(MARQUE) === 0) { csvL[c[ec.indexOf('Client')]] = { motif: c[ec.indexOf('Motif')], qte: Number(c[ec.indexOf('Qté')]) }; } });
-    const ecartsCsv = ACTIVES.filter((l) => !csvL[client(l)] || csvL[client(l)].motif !== attendu(l).motif || csvL[client(l)].qte !== attendu(l).qte);
-    ok('CSV du registre (UTF-8) : motif et quantité = base, ligne par ligne, accents intacts', ecartsCsv.length === 0 && Object.keys(csvL).length === ACTIVES.length, JSON.stringify(csvL));
+    /* ----- registre filtre sur le motif « Manque dans nos rayons », puis memes exports ----- */
+    const cFiltre = await p.evaluate(() => { const f = Ext.ComponentQuery.query('ventesrateesmanager #filtreMotif')[0];
+      const t = f.triggerEl.item ? f.triggerEl.item(0) : f.triggerEl.first(); return { trigger: t.dom.id, picker: f.getPicker().getId() }; });
+    await ouvrirListe(cFiltre);
+    const listeFiltre = await lireListe(cFiltre);
+    await fermerListe(cFiltre);
+    ok('Filtre « Motif » du registre : même liste que la base, dans l\'ordre, aucun libellé coupé', JSON.stringify(listeFiltre.map((x) => x.t)) === JSON.stringify(base0.map((m) => m.libelle)) && listeFiltre.every((x) => !x.coupe), JSON.stringify(listeFiltre));
+    await choisirDansListe(cFiltre, MANQUE);
+    const regManque = await rechercher();
+    const enBase = base.filter((x) => x.motifId === 'MVR_MANQUE_RAYON' && x.statut === 'enable').map((x) => x.client).sort();
+    ok('Registre filtré sur « ' + MANQUE + ' » : exactement L1, L2, L4, une fois chacune (base : lg_MOTIF_ID = MVR_MANQUE_RAYON, actives)',
+      ecarts(regManque, MANQUES).length === 0 && JSON.stringify(enBase) === JSON.stringify(MANQUES.map(client).sort()), JSON.stringify({ ecarts: ecarts(regManque, MANQUES), enBase }));
+    await exports(' filtré sur « ' + MANQUE + ' »', MANQUES);
 
     /* ----- liste du jour (bouton panier du bandeau) ----- */
     await p.locator('.hdr-panier').first().click();
@@ -350,15 +401,18 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
     await p.click('#' + await bouton('Fermer'));
     await p.waitForFunction(() => { const g = Ext.getCmp('vr-modale').query('gridpanel')[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 20000 });
     await p.waitForTimeout(500);
-    const jour = await p.evaluate(() => { const g = Ext.getCmp('vr-modale').query('gridpanel')[0], v = g.getView(), o = {};
+    const jour = await p.evaluate(() => { const g = Ext.getCmp('vr-modale').query('gridpanel')[0], v = g.getView(), o = [];
       const col = (d) => g.columns.find((c) => c.dataIndex === d);
       g.getStore().getRange().forEach((r, i) => { const n = v.getNode(i); if (!n) { return; }
-        const cel = (d) => { const td = n.querySelector('.x-grid-cell-' + col(d).id); return td ? td.innerText.trim() : null; };
-        o[cel('nomClient')] = { motif: cel('motif'), qte: Number(cel('quantite')) }; });
+        const td = (d) => n.querySelector('.x-grid-cell-' + col(d).id);
+        const cel = (d) => { const x = td(d); return x ? x.innerText.trim() : null; };
+        const inner = td('motif') && td('motif').querySelector('.x-grid-cell-inner');
+        o.push({ id: r.get('id'), client: cel('nomClient'), motif: cel('motif'), qte: Number(cel('quantite')), coupe: inner ? inner.scrollWidth > inner.clientWidth + 1 : null }); });
       return o; });
-    const ecartsJour = ACTIVES.filter((l) => !jour[client(l)] || jour[client(l)].motif !== attendu(l).motif || jour[client(l)].qte !== attendu(l).qte);
-    ok('Liste du jour (panier du bandeau) : motif et quantité = base, ligne par ligne ; L6 absente', ecartsJour.length === 0 && !jour[MARQUE + ' L6'],
-      JSON.stringify(Object.keys(jour).filter((k) => k.indexOf(MARQUE) === 0).map((k) => k + '=' + jour[k].motif + '/' + jour[k].qte)));
+    const jourTest = jour.filter((x) => String(x.client).indexOf(RUN) === 0);
+    ok('Liste du jour (panier du bandeau) : motif et quantité = base, une fois chacune ; L6 absente', ecarts(jourTest, ACTIVES).length === 0, JSON.stringify(ecarts(jourTest, ACTIVES)));
+    const coupeJour = jourTest.filter((x) => x.coupe).map((x) => x.client + ' : ' + x.motif);
+    ok('Ergonomie : le motif tient en entier dans la colonne Motif de la liste du jour', coupeJour.length === 0, JSON.stringify(coupeJour));
     await p.locator('#vr-modale .x-tool-close').first().click();
     await p.waitForTimeout(500);
 
@@ -371,51 +425,55 @@ const ACTIVES = LIGNES.filter((l) => !l.supprimer);
     const anaEcran = await p.evaluate(() => { const o = {};
       const bloc = Array.from(document.querySelectorAll('#vr-analyse > div')).find((d) => d.firstChild && d.firstChild.innerText === 'Principaux motifs');
       if (!bloc) { return null; }
-      Array.from(bloc.querySelectorAll('tr')).slice(1).forEach((tr) => { const td = tr.querySelectorAll('td'); if (td.length >= 3) { o[td[0].innerText.trim()] = td[1].innerText.trim() + '/' + td[2].innerText.trim(); } });
+      Array.from(bloc.querySelectorAll('tr')).slice(1).forEach((tr) => { const td = tr.querySelectorAll('td'); if (td.length >= 3) { o[td[0].innerText.trim()] = [Number(td[1].innerText), Number(td[2].innerText)]; } });
       return o; });
     const anaBase = analyseBase();
-    const tri = (o) => JSON.stringify(Object.keys(o || {}).sort().map((k) => k + '=' + o[k]));
+    const tri = (o) => JSON.stringify(Object.keys(o || {}).sort().map((k) => k + '=' + (o[k] || []).join('/')));
     ok('Analyse « Principaux motifs » (écran) = base, motif par motif (demandes/quantité de la journée)', !!anaEcran && tri(anaEcran) === tri(anaBase), JSON.stringify({ ecran: anaEcran, base: anaBase }));
-    const nbManqueTest = ACTIVES.filter((l) => attendu(l).motif === MANQUE);
-    ok('Analyse : « ' + MANQUE + ' » compte au moins les 3 demandes du test (L1, L2, L4 : quantité 9)', anaEcran && anaEcran[MANQUE]
-      && Number(anaEcran[MANQUE].split('/')[0]) >= nbManqueTest.length && Number(anaEcran[MANQUE].split('/')[1]) >= nbManqueTest.reduce((s, l) => s + attendu(l).qte, 0), anaEcran && anaEcran[MANQUE]);
+    const apport = {};
+    new Set(Object.keys(anaBase).concat(Object.keys(anaAvant))).forEach((k) => { const a = anaBase[k] || [0, 0], v = anaAvant[k] || [0, 0]; if (a[0] !== v[0] || a[1] !== v[1]) { apport[k] = [a[0] - v[0], a[1] - v[1]]; } });
+    ok('Analyse : apport exact du test (après - avant) = Manque 3/9, Rupture 1/1, Prix refusé 1/5, Délai 1/2 ; rien d\'autre', tri(apport) === tri(APPORT), JSON.stringify({ apport, attendu: APPORT }));
 
-    const pdfA = await fichier('ventesrateesmanager #btnAnalysePdf', /reports|pdf/i);
+    const pdfA = await fichier('ventesrateesmanager #btnAnalysePdf', /analyse\/print/);
     delais.push(['PDF de l\'analyse', pdfA.delai]);
     const txtA = pdfA.chemin ? pdfTexte(pdfA.chemin).split('\n') : [];
     const debut = txtA.findIndex((x) => x.trim() === 'Principaux motifs');
     const finA = txtA.findIndex((x, i) => i > debut && x.trim() === 'Demandes par jour');
     const anaPdf = {};
-    txtA.slice(debut + 1, finA > 0 ? finA : undefined).forEach((x) => { const m = /^\s*(.+?)\s{2,}(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(x); if (m) { anaPdf[m[1].trim()] = m[2] + '/' + m[3]; } });
+    txtA.slice(debut + 1, finA > 0 ? finA : undefined).forEach((x) => { const m = /^\s*(.+?)\s{2,}(\d+)\s+(\d+)\s+(\d+)\s*$/.exec(x); if (m) { anaPdf[m[1].trim()] = [Number(m[2]), Number(m[3])]; } });
     ok('PDF de l\'analyse, section « Principaux motifs » = base, motif par motif', debut >= 0 && tri(anaPdf) === tri(anaBase), JSON.stringify({ pdf: anaPdf, base: anaBase }));
 
     const xlsA = await fichier('ventesrateesmanager #btnAnalyseExcel', /analyse\/excel/);
     delais.push(['Excel de l\'analyse', xlsA.delai]);
     const fa = xlsA.chemin ? xls(xlsA.chemin) : [];
-    const anaXl = {}; fa.filter((r) => r[0] === 'Principaux motifs').forEach((r) => { anaXl[r[1]] = r[2] + '/' + r[3]; });
+    const anaXl = {}; fa.filter((r) => r[0] === 'Principaux motifs').forEach((r) => { anaXl[r[1]] = [Number(r[2]), Number(r[3])]; });
     ok('Excel de l\'analyse, section « Principaux motifs » = base, motif par motif', fa.length > 0 && tri(anaXl) === tri(anaBase), JSON.stringify({ excel: anaXl, base: anaBase }));
 
-    ok('Délai d\'affichage des impressions et exports (clic -> fichier reçu) sous ' + PLAFOND_IMPRESSION / 1000 + ' s', delais.every(([, d]) => d !== null && d <= PLAFOND_IMPRESSION),
+    ok('Délai d\'affichage des impressions et exports (clic -> fichier reçu) sous ' + PLAFOND_IMPRESSION / 1000 + ' s', delais.length === 8 && delais.every(([, d]) => d !== null && d <= PLAFOND_IMPRESSION),
       delais.map(([n, d]) => n + ' ' + (d === null ? 'jamais reçu' : d + ' ms')).join(', '));
 
     /* ----- bilan avant / apres (avant le retrait) ----- */
     const fin = lignesBase();
-    ok('Bilan : exactement les 7 lignes du test (6 actives, 1 supprimée), aucune autre ligne du registre touchée',
-      Object.keys(fin).length === 7 && Object.values(fin).filter((x) => x.statut === 'enable').length === 6 && Object.values(fin).filter((x) => x.statut === 'delete').length === 1 && autresLignes() === autresAvant,
-      JSON.stringify({ lignes: Object.keys(fin).length, autresAvant, autresApres: autresLignes() }));
+    ok('Bilan : exactement les 7 lignes du test (6 actives, 1 supprimée), aucune autre ligne du registre touchée (toutes colonnes)',
+      fin.length === 7 && fin.filter((x) => x.statut === 'enable').length === 6 && fin.filter((x) => x.statut === 'delete').length === 1 && autresLignes() === autresAvant,
+      JSON.stringify({ lignes: fin.length, autresAvant, autresApres: autresLignes() }));
     ok('Bilan : table des motifs inchangée par le test (aucun motif ajouté, supprimé ni modifié)', tableMotifs() === motifsAvant);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
   } finally {
-    await b.close();
-    nettoyer();
-    restaurations.forEach((s) => exec(s));
-    retirerDroits();
-    fs.rmSync(TMP, { recursive: true, force: true });
-    ok('Jeu d\'essai retiré : aucune ligne ZZE2EMR, droits posés retirés, motifs et autres lignes intacts',
-      q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${MARQUE} L%'`) === '0' && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${MARQUE}-PRIV-%'`) === '0'
-      && tableMotifs() === motifsAvant && autresLignes() === autresAvant);
+    /* chaque retrait est tente meme si le precedent echoue */
+    const tenter = async (f) => { try { await f(); } catch (e) { console.log('retrait en échec : ' + e.message); } };
+    await tenter(async () => { if (b) { await b.close(); } });
+    await tenter(() => exec(`DELETE FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${RUN} L%';`));
+    await tenter(() => { if (privPoses.length) { exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE IN ('${privPoses.join("','")}');`); } });
+    await tenter(() => fs.rmSync(TMP, { recursive: true, force: true }));
+    let propre = false;
+    try {
+      propre = q(`SELECT COUNT(*) FROM t_vente_ratee WHERE str_NOM_CLIENT LIKE '${FAMILLE}%'`) === '0' && q(`SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${FAMILLE}-PRIV-%'`) === '0'
+        && (motifsAvant === null || tableMotifs() === motifsAvant) && (autresAvant === null || autresLignes() === autresAvant) && (droitsAvant === null || droitsRoles() === droitsAvant);
+    } catch (e) { console.log(e.message); }
+    ok('Jeu d\'essai retiré : aucune ligne ZZE2EMR, droits des rôles revenus à l\'identique, motifs et autres lignes intacts', propre);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));

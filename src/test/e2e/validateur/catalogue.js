@@ -29,8 +29,8 @@ const MODULES = [
       t('vente/test-creation-vente-coherence-1911.js', 'unite', ['coherence']),
       t('vente/test-numerotation-ventes.js', 'api', ['non-regression'], false),
       /* plan du 20/12, point 3 : ventes ratees, motif « Manque dans nos rayons » (registre, liste du jour, analyse,
-         PDF, Excel, CSV et base rapproches ; non critique pour la vente elle-meme) */
-      t('retours/test-motif-manque-rayon-2112.js', 'ecran', ['rapprochement', 'bilan', 'delai'], false)],
+         PDF, Excel, CSV et base rapproches ; non critique pour la vente elle-meme ; delais mesures sous le verrou global) */
+      Object.assign(t('retours/test-motif-manque-rayon-2112.js', 'ecran', ['rapprochement', 'bilan', 'delai', 'ergonomie'], false), { mesure: true })],
     ['CreditLigneCoherenceTest', 'LigneComptantCoherenceTest', 'LigneComptantProtectionCoherenceTest', 'ClotureVenteIdempotenceTest',
       'AnnulationSansSortieStockTest', 'ControleVenteModifiableTest', 'RetraitLigneVenteTest', 'TicketVenteModifieeCoherenceTest',
       'MotifVenteRateeCoherenceTest']),
