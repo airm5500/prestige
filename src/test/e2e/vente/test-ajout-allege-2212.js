@@ -96,8 +96,8 @@ async function suiteReglements(p, P, idA, tri) {
   await p.waitForTimeout(1500);
   if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
     await p.evaluate((nom) => { const st = Ext.ComponentQuery.query('clientLambda #lambdaClientGrid')[0].getStore();
-      st.getProxy().extraParams = Ext.apply(st.getProxy().extraParams || {}, { query: nom }); st.load(); }, A.MARQUE + ' ALLEGECPT');
-    const l = p.locator('.x-window:visible .x-grid-row').filter({ hasText: 'ALLEGECPT' }).first();
+      st.getProxy().extraParams = Ext.apply(st.getProxy().extraParams || {}, { query: nom }); st.load(); }, 'ZZALLEGE');
+    const l = p.locator('.x-window:visible .x-grid-row').filter({ hasText: 'ZZALLEGE' }).first();
     await l.waitFor({ timeout: 20000 }); await l.locator('.x-action-col-icon').first().click();
     await p.waitForTimeout(1500); await fermer(p);
   }
@@ -144,7 +144,8 @@ async function suiteReglements(p, P, idA, tri) {
     const { p, api, erreurs } = s;
 
     /* A. comptant */
-    await A.clientAssure(api, 'ALLEGECPT', []);
+    /* client standard (type 6), seul type propose par la fenetre du paiement mobile */
+    await api('POST', '../api/v1/client/add/lambda', { strFIRSTNAME: 'ZZALLEGE', strLASTNAME: A.MARQUE + ' ALLEGECPT', strADRESSE: '', lgTYPECLIENTID: '6', consentSms: 'false' });
     await L.nouvelleVente(p);
     await G.instrumenter(p, []);
     const qtes = [1, 2, 3, 12]; let r;
