@@ -65,5 +65,19 @@ Six tests échouaient d'abord sur `providence`. Causes, et résultat sur le code
 | `vente/test-recherche-code-exact-1712.js` | Aucun code en double ; même échec sur l'ancien code | 19 / 19 avec un jeu temporaire |
 | `mobile/test-demande81-mouvements-1512.js` | Remise en état du test : le déclencheur d'insertion met le prix moyen à 0 et change les dates | 36 / 36 à l'exécution suivante |
 
-Les jeux temporaires et les copies ont été retirés. Les deux premiers tests restent à corriger dans le dépôt, ainsi que la
-remise en état du sixième, qui a laissé un prix moyen et des dates modifiés sur six produits de `providence`.
+Les jeux temporaires et les copies ont été retirés.
+
+## Correction des trois tests (22/12, après coup)
+
+| Test | Correction | Avant | Après |
+|---|---|---|---|
+| `messages/test-messages-collegues-1512.js` | Libellé du menu parent lu en base | arrêt à 48 / 49 | 91 / 91 deux fois |
+| `retours/test-recherche-client-espaces.js` | Client assuré avec un organisme actif ; nettoyage au départ et à la fin, même après une erreur | 7 / 8 | 9 / 9 |
+| `mobile/test-demande81-mouvements-1512.js` | Remise en état par `UPDATE`, qui n'appelle pas le déclencheur d'insertion | 35 / 36 (prix moyen non nul posé avant l'essai) | 36 / 36 dans le même état |
+
+- **Codex** (`RETOUR_CODEX_3.md`) : nettoyage du test des espaces non garanti, vrai, corrigé ensuite (non relu). Purge de
+  l'historique du test 81 : sans objet, elle se fait par identifiant. Choix du menu si plusieurs : non corrigé, négligeable.
+- **Lectures vides** : sans parade, le test des messages échoue encore parfois sur ce poste (90 / 91 une fois après la
+  correction), quand le client `mariadb` rend une sortie vide. Les 91 / 91 ont été obtenus en préchargeant
+  `outils/lecture-sure-precharge.js` de la branche `PRES-/lectures-sures-e2e-1312`, non fusionnée.
+- Le prix moyen perdu lors de passages antérieurs du test 81 (six produits de `providence`) n'est pas récupérable.

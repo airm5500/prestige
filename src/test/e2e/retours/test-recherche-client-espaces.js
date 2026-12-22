@@ -2,7 +2,8 @@
  *
  * Une fiche dont le nom a ete saisi avec une espace de trop en tete (« ␣MIENHESSIMANI ») doit se retrouver en tapant
  * « MIENHE », dans la recherche des ordonnances clients comme dans celles de la caisse (client standard, assure,
- * liste des clients). Deux clients de test, retires a la fin ; aucune fiche existante n'est modifiee.
+ * liste des clients). Le client assure a un organisme actif, sans quoi la vente ne le propose pas (regle du 02/11).
+ * Deux clients de test, retires a la fin ; aucune fiche existante n'est modifiee.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -14,14 +15,27 @@ const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
 
+/* fiches de cet essai seulement (identifiants fixes) : retirees aussi au depart, si un essai precedent a ete coupe */
+function retirer() {
+  exec("DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = 'e2e-esp-tp'; DELETE FROM t_compte_client WHERE lg_COMPTE_CLIENT_ID = 'e2e-esp-cc';"
+    + " DELETE FROM t_client WHERE lg_CLIENT_ID IN ('e2e-esp-std', 'e2e-esp-ass')");
+}
+
 (async () => {
-  /* standard (type 6) et assure (type 1), noms avec espaces parasites en tete et en fin */
-  exec("INSERT INTO t_client (lg_CLIENT_ID, str_FIRST_NAME, str_LAST_NAME, str_STATUT, lg_TYPE_CLIENT_ID, dt_CREATED) VALUES"
-    + " ('e2e-esp-std', '  ZZESPSTD', ' QWYXPREN ', 'enable', '6', NOW()), ('e2e-esp-ass', ' ZZESPASS', 'QWYXASS  ', 'enable', '1', NOW())");
-  const b = await ENV_E2E.lancer(chromium);
-  const p = await b.newPage();
-  const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
+  let b = null;
+  const err = [];
+  retirer();
   try {
+    /* standard (type 6) et assure (type 1), noms avec espaces parasites en tete et en fin */
+    exec("INSERT INTO t_client (lg_CLIENT_ID, str_FIRST_NAME, str_LAST_NAME, str_STATUT, lg_TYPE_CLIENT_ID, dt_CREATED) VALUES"
+      + " ('e2e-esp-std', '  ZZESPSTD', ' QWYXPREN ', 'enable', '6', NOW()), ('e2e-esp-ass', ' ZZESPASS', 'QWYXASS  ', 'enable', '1', NOW())");
+    exec("INSERT INTO t_compte_client (lg_COMPTE_CLIENT_ID, lg_CLIENT_ID, str_STATUT, dt_CREATED) VALUES ('e2e-esp-cc', 'e2e-esp-ass', 'enable', NOW());"
+      + " INSERT INTO t_compte_client_tiers_payant (lg_COMPTE_CLIENT_TIERS_PAYANT_ID, lg_COMPTE_CLIENT_ID, lg_TIERS_PAYANT_ID, int_POURCENTAGE, int_PRIORITY, str_STATUT, dt_CREATED)"
+      + " SELECT 'e2e-esp-tp', 'e2e-esp-cc', lg_TIERS_PAYANT_ID, 70, 1, 'enable', NOW() FROM t_tiers_payant WHERE str_STATUT = 'enable' ORDER BY lg_TIERS_PAYANT_ID LIMIT 1");
+    ok('Précondition : le client assuré a un organisme actif', q("SELECT COUNT(*) FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = 'e2e-esp-tp'") === '1');
+    b = await ENV_E2E.lancer(chromium);
+    const p = await b.newPage();
+    p.on('pageerror', (e) => err.push(String(e.message)));
     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 60000 });
@@ -43,9 +57,10 @@ const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-char
   } catch (e) {
     ok('Parcours sans exception', false, e.message);
   } finally {
-    await b.close();
-    exec("DELETE FROM t_client WHERE lg_CLIENT_ID IN ('e2e-esp-std', 'e2e-esp-ass')");
-    ok('Clients de test retirés', q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN ('e2e-esp-std', 'e2e-esp-ass')") === '0');
+    if (b) { await b.close().catch(() => {}); }
+    retirer();
+    ok('Clients de test retirés', q("SELECT (SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN ('e2e-esp-std', 'e2e-esp-ass')) + (SELECT COUNT(*) FROM t_compte_client WHERE lg_COMPTE_CLIENT_ID = 'e2e-esp-cc')"
+      + " + (SELECT COUNT(*) FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = 'e2e-esp-tp')") === '0');
     const ko = res.filter((r) => !r.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
     process.exit(ko ? 1 : 0);
