@@ -21,10 +21,10 @@ Pour l'application :
 - l'effacement des copies locales ne doit donc pas attendre `BL_CLOS` : effacez une copie dès que son envoi a reçu 200 ;
 - « Expliquer l'écart » doit rester possible sur un BL entré en stock, avec le droit et si le BL n'est pas tenu ailleurs.
 
-Votre message du 22/12 demande encore une explication figée après la clôture : ce point est donc en désaccord avec la
-décision ci-dessus. Il sera confirmé avant de coder.
+Votre message du 22/12 demandait une explication figée après la clôture. La décision ci-dessus a été confirmée après sa
+lecture : elle le remplace sur ce point.
 
-Vous pouvez garder le traitement de `BL_CLOS` dans le code : il ne servira pas si la décision est confirmée.
+Vous pouvez garder le traitement de `BL_CLOS` dans le code : il ne servira pas.
 
 ## Ce qui est prévu
 
