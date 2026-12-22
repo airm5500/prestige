@@ -38,3 +38,11 @@ charge apres le retour au bouton generique.
 - Construction complete : 3722 tests unitaires, aucun echec.
 - Version finale sur domain6 : les 6 tests du plan passent. Sur l'ancien code, les 6 echouent.
 - 3e passe de Codex : plus de point bloquant dans le code.
+
+## Non-regression (domain6, laborex_v1_db)
+26 tests. 17 passent d'emblee ; 9 echecs rejoues avec la version 4ed97a21f sur la meme base :
+- 8 echouent de la meme facon : messagerie (menu introuvable), RH connexions, borne de pointage, bons par organisme (clic),
+  annulation (2 tests), reconciliation (TVA Copharmed lue dans le fichier), style des icones de la caisse ;
+- `test-import-bl-masse-0112` passait sur l'ancienne version : le client de base avait rendu une reponse vide au test. Rejoue
+  sur la version finale : 86/86.
+Version finale 3f05d78de : cinq fichiers seulement reformates, remis a l'identique avant la derniere construction.

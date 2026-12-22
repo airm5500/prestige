@@ -10,3 +10,6 @@ Branche `PRES-/demarrage-sans-base-2212`, non fusionnee.
 Points non bloquants laisses, releves par Codex : base qui tombe dans les 5 s apres un controle reussi ; compteur
 partage entre appelants ; rattrapage concurrent pris pour un succes ; le test de coupure peut accepter une photographie
 de trop ; detail d'un mois annule ecrit dans des transactions separees.
+
+Pilotage (`test-pilotage-a-suivre-progressif`) : 8/8 au calme ; echecs seulement poste charge ou juste apres un deploiement
+(5 s au lieu de 1,5 s) ; second passage de suite : 7/8, le calcul etait deja en cache (condition de depart du test).
