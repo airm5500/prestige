@@ -219,6 +219,9 @@ public class VenteRessource {
         JSONObject json = salesService.updateVenteClotureAssurance(clotureVenteParams);
         if (json.optBoolean("success", false) && clotureVenteParams != null) {
             json.put("rne", rneVenteService.certifierSiActif(clotureVenteParams.getVenteId()));
+            if (json.has("venteLiee")) {
+                json.put("rneVenteLiee", rneVenteService.certifierSiActif(json.optString("venteLiee")));
+            }
         }
         return Response.ok().entity(json.toString()).build();
     }

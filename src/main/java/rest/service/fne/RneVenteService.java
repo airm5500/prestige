@@ -81,6 +81,7 @@ public class RneVenteService {
             return certifier(venteId);
         } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "RNE : certification de la vente " + venteId, e);
+            traceErreur(venteId);
             return new JSONObject().put("actif", true).put("statut", NON_CERTIFIE);
         }
     }
@@ -92,22 +93,35 @@ public class RneVenteService {
             return new JSONObject().put("success", false).put("msg",
                     "Le ticket RNE est désactivé (paramètre KEY_RNE_TICKET à 0).");
         }
-        JSONObject r = certifier(venteId);
+        JSONObject r;
+        try {
+            r = certifier(venteId);
+        } catch (RuntimeException e) {
+            LOG.log(Level.SEVERE, "RNE : relance de la vente " + venteId, e);
+            traceErreur(venteId);
+            r = new JSONObject().put("statut", NON_CERTIFIE).put("msg", "Erreur technique : vente non certifiée.");
+        }
         return r.put("success", CERTIFIE.equals(r.optString("statut")));
     }
 
     private JSONObject certifier(String venteId) {
+        TPreenregistrement vente = em.find(TPreenregistrement.class, venteId);
+        if (vente == null) {
+            return new JSONObject().put("actif", true).put("statut", NON_CERTIFIE).put("msg", "Vente introuvable");
+        }
+        if (Boolean.TRUE.equals(vente.getBISCANCEL())) {
+            Object[] l = ligne(venteId);
+            return new JSONObject().put("actif", true).put("statut", l == null ? SANS_OBJET : l[0]).put("msg",
+                    "Vente annulée : elle n'est pas certifiée.");
+        }
+        verrouiller(venteId);
         Object[] deja = ligne(venteId);
         if (deja != null && (CERTIFIE.equals(deja[0]) || String.valueOf(deja[0]).startsWith("AVOIR"))) {
             return new JSONObject().put("actif", true).put("statut", deja[0]).put("msg",
                     "Vente déjà certifiée : elle n'est pas renvoyée.");
         }
-        TPreenregistrement vente = em.find(TPreenregistrement.class, venteId);
-        if (vente == null) {
-            return new JSONObject().put("actif", true).put("statut", NON_CERTIFIE).put("msg", "Vente introuvable");
-        }
         MvtTransaction mvt = mouvement(venteId);
-        int paye = mvt == null ? 0 : montantPaye(mvt.getMontantNet());
+        int paye = montantPaye(montantClient(vente, mvt));
         boolean differe = Constant.DIFFERE.equalsIgnoreCase(vente.getStrSTATUTVENTE());
         String moyen = RneCalcul.moyenPaiement(
                 mvt == null || mvt.getReglement() == null ? null : mvt.getReglement().getLgTYPEREGLEMENTID(), differe);
@@ -118,7 +132,7 @@ public class RneVenteService {
         }
         List<RneCalcul.LigneRne> lignes = RneCalcul.repartir(lignes(venteId), paye);
         FneInvoice invoice = construire(lignes, moyen, vente);
-        Reponse rep = envoyer(new JSONObject(invoice).toString(), AppParameters.getInstance().fneUrl);
+        Reponse rep = envoyer(payloadB2c(invoice).toString(), AppParameters.getInstance().fneUrl);
         if (rep.ok) {
             JSONObject json = new JSONObject(rep.corps);
             String reference = json.optString("reference", null);
@@ -137,10 +151,35 @@ public class RneVenteService {
                 paye);
     }
 
+    /**
+     * Montant du par le client : vente au comptant, le net du mouvement ; vente avec assurance, la part client
+     * (intCUSTPART), jamais la part des organismes.
+     */
+    static Integer montantClient(TPreenregistrement vente, MvtTransaction mvt) {
+        boolean comptant = vente.getLgTYPEVENTEID() == null
+                || Constant.VENTE_COMPTANT_ID.equals(vente.getLgTYPEVENTEID().getLgTYPEVENTEID());
+        if (comptant) {
+            return mvt == null ? Integer.valueOf(0) : mvt.getMontantNet();
+        }
+        return vente.getIntCUSTPART() == null ? Integer.valueOf(0) : Math.max(0, vente.getIntCUSTPART());
+    }
+
     /** Montant paye par le client : le « Net a payer » du ticket (net arrondi a 5 F). */
     public static int montantPaye(Integer montantNet) {
         int n = montantNet == null ? 0 : montantNet;
         return n <= 0 ? 0 : util.DateConverter.arrondiModuloOfNumber(n, 5);
+    }
+
+    /**
+     * Corps envoye a la FNE. La procedure API de la DGI marque obligatoires isRne, clientPhone et clientEmail : client
+     * de passage, donc isRne = false et coordonnees vides (jamais de donnee nominative inventee).
+     */
+    static JSONObject payloadB2c(FneInvoice invoice) {
+        JSONObject j = new JSONObject(invoice);
+        j.put("isRne", false);
+        j.put("clientPhone", StringUtils.defaultString(invoice.getClientPhone()));
+        j.put("clientEmail", StringUtils.defaultString(invoice.getClientEmail()));
+        return j;
     }
 
     private FneInvoice construire(List<RneCalcul.LigneRne> lignes, String moyen, TPreenregistrement vente) {
@@ -167,6 +206,14 @@ public class RneVenteService {
     /** Annulation d'une vente certifiee : avoir total RNE. Jamais d'exception (l'annulation est deja faite). */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject avoirSiCertifiee(String venteId) {
+        if (StringUtils.isEmpty(venteId) || ligne(venteId) == null) {
+            return new JSONObject().put("avoir", false);
+        }
+        TPreenregistrement v = em.find(TPreenregistrement.class, venteId);
+        if (v == null || !Boolean.TRUE.equals(v.getBISCANCEL())) {
+            return new JSONObject().put("avoir", false).put("msg", "Vente non annulée : pas d'avoir.");
+        }
+        verrouiller(venteId);
         Object[] l = ligne(venteId);
         if (l == null || !(CERTIFIE.equals(l[0]) || AVOIR_ECHEC.equals(l[0]))) {
             return new JSONObject().put("avoir", false);
@@ -309,6 +356,30 @@ public class RneVenteService {
     }
 
     @SuppressWarnings("unchecked")
+    /** Serialise deux certifications ou deux avoirs simultanes d'une meme vente (verrou de ligne). */
+    private void verrouiller(String venteId) {
+        Date now = new Date();
+        em.createNativeQuery(
+                "INSERT IGNORE INTO t_rne_vente (vente_id, statut, montant, essais, created_at, updated_at) "
+                        + "VALUES (?1, ?2, 0, 0, ?3, ?3)")
+                .setParameter(1, venteId).setParameter(2, NON_CERTIFIE).setParameter(3, now).executeUpdate();
+        em.createNativeQuery("SELECT vente_id FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE").setParameter(1, venteId)
+                .getResultList();
+    }
+
+    /** Erreur technique : la vente reste visible comme non certifiee dans le suivi. */
+    private void traceErreur(String venteId) {
+        try {
+            Date now = new Date();
+            em.createNativeQuery("INSERT INTO t_rne_vente (vente_id, statut, montant, message, essais, created_at, "
+                    + "updated_at) VALUES (?1, ?2, 0, ?3, 1, ?4, ?4) ON DUPLICATE KEY UPDATE message = ?3, "
+                    + "essais = essais + 1, updated_at = ?4").setParameter(1, venteId).setParameter(2, NON_CERTIFIE)
+                    .setParameter(3, "Erreur technique : vente non certifiée").setParameter(4, now).executeUpdate();
+        } catch (RuntimeException e) {
+            LOG.log(Level.SEVERE, "RNE : trace d'erreur de la vente " + venteId, e);
+        }
+    }
+
     private Object[] ligne(String venteId) {
         List<Object[]> l = em
                 .createNativeQuery("SELECT statut, fne_invoice_id, reponse FROM t_rne_vente WHERE vente_id = ?1")
