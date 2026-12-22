@@ -21,7 +21,10 @@ Pour l'application :
 - l'effacement des copies locales ne doit donc pas attendre `BL_CLOS` : effacez une copie dès que son envoi a reçu 200 ;
 - « Expliquer l'écart » doit rester possible sur un BL entré en stock, avec le droit et si le BL n'est pas tenu ailleurs.
 
-Vous pouvez garder le traitement de `BL_CLOS` dans le code : il ne servira pas.
+Votre message du 22/12 demande encore une explication figée après la clôture : ce point est donc en désaccord avec la
+décision ci-dessus. Il sera confirmé avant de coder.
+
+Vous pouvez garder le traitement de `BL_CLOS` dans le code : il ne servira pas si la décision est confirmée.
 
 ## Ce qui est prévu
 
@@ -32,7 +35,7 @@ Les trois routes, les champs et la liste des motifs sont repris de votre demande
 | Droits | écrire et effacer : `P_BL_MODIFIER_POINTAGE` ; lire : la session |
 | BL tenu par un autre terminal | 409 `BL_OCCUPE`, mêmes champs qu'à la demande 88, rien n'est écrit |
 | Appareil | `PUT` : champ `appareil` dans le corps ; `DELETE` : `?appareil=…` |
-| Commentaire | plus de 120 caractères : 400, rien d'enregistré ; retours à la ligne remplacés par une espace |
+| Commentaire | plus de 200 caractères (votre seconde version du 22/12) : 400, rien d'enregistré ; retours à la ligne remplacés par une espace |
 | Émojis | retirés, comme à la demande 85 ; un commentaire fait seulement d'émojis est refusé (400) |
 | Auteur et date | pris dans la session et à l'heure du serveur, à chaque écriture |
 | Journaux | le commentaire n'y est jamais écrit |
