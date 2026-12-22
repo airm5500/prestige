@@ -111,6 +111,7 @@ window.PrestigeMetroIcones = {
     "tachesinternes": "clipboard-check", // Tâches en attente (plan du 14/12, point 9)
     "correspondancesgrossistes": "git-compare", // Correspondance grossistes
     "modelesticket": "receipt", // Modèles de ticket
+    "parametresfne": "receipt", // Paramètres FNE (22/12)
     "presaisiebl": "clipboard-pen", // Pré-saisie des BL
     "tableaubordcommande": "gauge", // Tableau de bord commande (plan du 11/12, point 1)
     "traitementcommandemanager": "cog", // Traitement Commande
