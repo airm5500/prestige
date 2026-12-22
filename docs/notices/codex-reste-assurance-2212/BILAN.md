@@ -39,5 +39,5 @@ sixième relecture. Non fusionnée : accord de l'utilisateur et campagne complè
 
 ## Limites
 
-- Un arrêt isolé de `test-prise-en-charge-totale` (16 h 23) : article tapé non ajouté, non reproduit ensuite (4 passages
+- Un arrêt isolé de `test-prise-en-charge-totale` (16 h 23) : article tapé non ajouté, non reproduit ensuite (3 passages
   au vert). Cause inconnue, à rapprocher de « article introuvable » intermittent.
