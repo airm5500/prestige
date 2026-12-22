@@ -590,7 +590,9 @@ public class CommandeRessource {
     private Response refusSuggestionVerrouillee(String suggestionId, String confirme) {
         String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
         if (motif == null) {
-            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
+            /*
+             * garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit
+             */
             motif = rest.service.impl.SuggestionImpl.refusGardeFou(em, suggestionId, confirme);
         }
         return motif == null ? null : Response.status(Response.Status.CONFLICT)

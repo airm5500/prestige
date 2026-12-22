@@ -29,6 +29,8 @@ import util.horloge.DecisionHorloge;
 class HorlogeSansBaseTest {
 
     private volatile boolean presente = true;
+    /** Le port repond mais les lectures echouent (base en cours de reprise, connexions mortes du pool). */
+    private volatile boolean portSeul;
     /** Une demande de connexion, base absente, attend ce temps (le verrou du pool). */
     private static final long ATTENTE_MS = 400;
     /** Chaque lecture de l'heure avance de la validite : la sonde essaie a chaque appel. */
@@ -36,6 +38,27 @@ class HorlogeSansBaseTest {
     private final AtomicInteger demandes = new AtomicInteger();
     private final List<Object[]> ecritures = new ArrayList<>();
     private volatile Object[] repere = { null, 0, null };
+
+    private java.util.function.Supplier<?> mesureurReel;
+
+    /** Poste sans Internet : l'heure mesuree en tache de fond rendrait le resultat dependant du reseau. */
+    @org.junit.jupiter.api.BeforeEach
+    void sansInternet() throws Exception {
+        mesureurReel = (java.util.function.Supplier<?>) reference("mesureur").get(null);
+        reference("mesureur").set(null, (java.util.function.Supplier<Object>) () -> null);
+        reference("derniere").set(null, null);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void internetRendu() throws Exception {
+        reference("mesureur").set(null, mesureurReel);
+    }
+
+    private static Field reference(String champ) throws Exception {
+        Field f = util.horloge.ReferenceTemps.class.getDeclaredField(champ);
+        f.setAccessible(true);
+        return f;
+    }
 
     private EntityManager em() {
         return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -77,7 +100,7 @@ class HorlogeSansBaseTest {
         HorlogeVeille v = new HorlogeVeille();
         poser(v, "em", em());
         try {
-            poser(v, "sonde", new SondeBase(() -> presente, () -> tic.addAndGet(SondeBase.VALIDITE_MS)));
+            poser(v, "sonde", new SondeBase(() -> presente || portSeul, () -> tic.addAndGet(SondeBase.VALIDITE_MS)));
         } catch (NoSuchFieldException absent) {
             /* ancien code : pas de sonde, le test echoue alors sur la duree */
         }
@@ -155,14 +178,47 @@ class HorlogeSansBaseTest {
             v.veiller();
             v.oublier();
             DecisionHorloge.Resultat d = v.etatActuel().resultat;
-            boolean internet = d.causes.contains(DecisionHorloge.Cause.ECART);
-            assertTrue(internet || d.causes.contains(DecisionHorloge.Cause.RECUL),
+            assertTrue(d.causes.contains(DecisionHorloge.Cause.RECUL),
                     "cas " + i + " : recul de " + reculMin + " min non vu, causes " + d.causes);
             for (Object[] e : ecritures) {
                 if (((String) e[0]).startsWith("UPDATE horloge_repere SET estimation_ms")) {
                     assertTrue((Long) e[1] >= reelle - 1000L, "cas " + i + " : heure reelle remplacee par la fausse");
                 }
             }
+        }
+    }
+
+    /** Contre-verification de Codex : le port repond avant que la base ne serve. Meme regle que base absente. */
+    @Test
+    void portOuvertMaisLectureEnEchecLeReculResteVu() throws Exception {
+        for (long reculMin : new long[] { 61, 1440, 500_000 }) {
+            long reelle = System.currentTimeMillis() + reculMin * 60_000L;
+            repere = new Object[] { reelle, 0, null };
+            ecritures.clear();
+            HorlogeVeille v = veille();
+            presente = false;
+            portSeul = true;
+            v.veiller();
+            presente = true;
+            v.veiller();
+            for (Object[] e : ecritures) {
+                assertFalse(
+                        ((String) e[0]).startsWith("UPDATE horloge_repere SET estimation_ms")
+                                && (Long) e[1] < reelle - 1000L,
+                        "recul de " + reculMin + " min : heure reelle remplacee");
+            }
+            repere = new Object[] { reelle, 1, reelle };
+            v.oublier();
+            v.etatActuel(); // repere lu
+            presente = false;
+            Field lu = HorlogeVeille.class.getDeclaredField("repereLu");
+            lu.setAccessible(true);
+            lu.set(v, 0L);
+            java.lang.reflect.Method m = HorlogeVeille.class.getDeclaredMethod("repereRecent");
+            m.setAccessible(true);
+            assertEquals(1, ((Object[]) m.invoke(v))[1], "la regularisation lue avant reste connue");
+            presente = true;
+            portSeul = false;
         }
     }
 

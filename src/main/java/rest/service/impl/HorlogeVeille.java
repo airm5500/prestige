@@ -112,7 +112,8 @@ public class HorlogeVeille {
             if (!sonde.joignable()) {
                 return r == null ? new Object[3] : r;
             }
-            r = repere();
+            Object[] lu = repere();
+            r = lu != null ? lu : r == null ? new Object[3] : r;
             repereCache = r;
             repereLu = maintenant;
         }
@@ -125,7 +126,10 @@ public class HorlogeVeille {
         parametres.clear();
     }
 
-    /** Ligne horloge_repere : [estimation_ms, regularisation, regularisation_ouverture_ms]. */
+    /**
+     * Ligne horloge_repere : [estimation_ms, regularisation, regularisation_ouverture_ms] ; null si la base ne répond
+     * pas (à ne pas confondre avec « aucune heure enregistrée »).
+     */
     private Object[] repere() {
         try {
             @SuppressWarnings("unchecked")
@@ -135,6 +139,9 @@ public class HorlogeVeille {
             return l.isEmpty() ? new Object[3] : l.get(0);
         } catch (RuntimeException e) {
             LOG.log(Level.FINE, "horloge_repere illisible", e);
+            if (JournalBaseInjoignable.baseInjoignable(e)) {
+                return null;
+            }
             return new Object[3];
         }
     }
@@ -190,6 +197,9 @@ public class HorlogeVeille {
         }
         try {
             Object[] r = repere();
+            if (r == null) {
+                return;
+            }
             SuiviHorloge.Passage p = suivi.passer(entree(r), System.nanoTime(), long_(r[0]));
             if (p.estimationMs != null) {
                 em.createNativeQuery("UPDATE horloge_repere SET estimation_ms = ?1, maj_le = NOW(3) WHERE id = 1")

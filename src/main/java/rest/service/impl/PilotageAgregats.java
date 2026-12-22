@@ -539,7 +539,7 @@ public class PilotageAgregats {
             }
             return faits;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "pilotage : prechauffage des agregats", e);
+            noterEchec("pilotage : prechauffage des agregats", e);
             return 0;
         } finally {
             RATTRAPAGE_EN_COURS.set(false);

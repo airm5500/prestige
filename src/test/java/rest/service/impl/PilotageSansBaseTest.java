@@ -208,4 +208,19 @@ class PilotageSansBaseTest {
         assertEquals(37, service(b).prechauffer(), "base revenue : tout est calcule");
         assertEquals(37, b.moisEnregistres());
     }
+
+    /** Contre-verification de Codex : la connexion meurt a la validation du mois, l'erreur vient du conteneur. */
+    @Test
+    void unePanneALaValidationCompteCommeUnePanneDeBase() throws Exception {
+        PilotageAgregats s = service(new Base(n -> false, refus()));
+        poser(s, "moiMeme", new PilotageAgregats() {
+            @Override
+            public Agregat calculerEtEnregistrer(String mois) {
+                throw new javax.ejb.EJBTransactionRolledbackException("validation", refus());
+            }
+        });
+        int avant = PilotageAgregats.pannesDeBase();
+        journal(s::prechauffer);
+        assertTrue(PilotageAgregats.pannesDeBase() > avant, "sans quoi la reprise n'est pas programmee");
+    }
 }

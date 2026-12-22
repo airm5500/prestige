@@ -132,7 +132,10 @@ public class PilotageAgregatScheduler {
                 return;
             }
             /* Le mois qui vient de finir est clos : on le calcule cette nuit, pour que personne ne l'attende demain. */
-            agregats.prechauffer();
+            if (!agregatsCalcules()) {
+                reprogrammer();
+                return;
+            }
             /* nouvelle journee : le cache des courbes repart de zero, on le remplit avant l'ouverture */
             suivi.prechauffer();
         } catch (Exception e) {
