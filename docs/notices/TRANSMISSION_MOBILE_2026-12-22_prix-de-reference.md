@@ -196,21 +196,24 @@ Si `KEY_PRISE_EN_CHARGE_TOTALE` vaut 0, 100 est un taux comme un autre : route d
 
 ---
 
-## 7. En essai côté serveur : à prévoir, sans en dépendre
+## 7. Parts de chaque assurance sur la ligne : livré le 22/12 au soir
 
 Décision du pharmacien du 22/12 : quand le taux saisi dépasse ce que les autres assurances laissent, **on garde le taux
-et on prévient**. Ces ajouts sont sur une branche en cours d'essai, **pas encore livrés** ; leur forme peut encore bouger.
+et on prévient**. C'est maintenant dans la version commune du serveur (`integration`, commit `3032e0de8`). La forme
+annoncée n'a pas changé. Une officine non mise à jour ne l'a pas encore.
 
-- La réponse du § 3.3 portera `parts` : `[{ "tiersPayantId", "demande", "part", "plafonne" }]`, montants de la ligne.
+- **La réponse du § 3.3 porte `parts`** : `[{ "tiersPayantId", "demande", "part", "plafonne" }]`, montants de la ligne.
   Si `demande` > `part` pour l'assurance saisie :
   « 80 % demandé, soit 800, mais il ne reste que 200 à payer sur cette ligne. »
-  Si `plafonne` est vrai, ajouter « avant son plafond ».
-- `POST v1/prix-reference/vente/{venteId}/ligne/{detailId}/parts` (lecture seule, corps du § 3.3) rendra `avant` et
-  `parts` : ce que chacune paie aujourd'hui, et ce qu'elle paierait si l'assurance choisie passait en premier. La
-  confirmation du § 5.3 pourra alors dire « MUGEFCI ne paiera plus rien (800 avant) ».
+  Si `plafonne` est vrai, ajouter « avant son plafond » : un plafond réduira encore la part sur la vente.
+- **`POST v1/prix-reference/vente/{venteId}/ligne/{detailId}/parts`** : lecture seule, corps du § 3.3. Rend
+  `{success:true, avant:[…], parts:[…]}`, même forme. `avant` : ce que chacune paie aujourd'hui. `parts` : ce qu'elle
+  paierait si `tiersPayantId` passait en premier à 100 %. La confirmation du § 5.3 peut dire « MUGEFCI ne paiera plus
+  rien (800 avant) ».
+  - **403** : prise en charge totale inactive (`KEY_PRISE_EN_CHARGE_TOTALE` = 0). **400** : `tiersPayantId` absent.
 
-**Si `parts` est absent ou si la route répond 404** : garder l'affichage simple, sans erreur. Ne pas calculer ces montants
-sur le téléphone pour remplacer le serveur.
+**`parts` absent ou vide, ou route en 404** : garder l'affichage simple, sans erreur. La saisie est déjà enregistrée. Ne
+pas calculer ces montants sur le téléphone pour remplacer le serveur.
 
 ---
 
