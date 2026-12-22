@@ -1912,6 +1912,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
     /**
      * Message sous la grille (refus en rouge, enregistrement en vert) ; null le retire. Cree a la demande.
      * erreur === 'question' : question en attente d'une reponse au clavier (retour du 10/11).
+     * erreur === 'attention' : saisie enregistree, mais la part est limitee au reste de la ligne (demande du 22/12).
      */
     afficherMessageReferenceTp: function (texte, erreur) {
         const me = this, conteneur = me.down('#gridContainer'), grille = me.down('#venteGrid');
@@ -1930,15 +1931,68 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                 xtype: 'component', itemId: 'messageReferenceTp', cls: 'vp-ref-message', margin: '0 0 5 0'
             });
         }
-        message.removeCls(['vp-ref-message-ko', 'vp-ref-message-ok', 'vp-ref-message-question']);
+        message.removeCls(['vp-ref-message-ko', 'vp-ref-message-ok', 'vp-ref-message-question', 'vp-ref-message-attention']);
         if (erreur === 'question') {
             message.addCls('vp-ref-message-question');
             message.update('? ' + Ext.String.htmlEncode(texte));
+        } else if (erreur === 'attention') {
+            message.addCls('vp-ref-message-attention');
+            message.update('⚠ ' + Ext.String.htmlEncode(texte));
         } else {
             message.addCls(erreur ? 'vp-ref-message-ko' : 'vp-ref-message-ok');
             message.update((erreur ? '✖ ' : '✔ ') + Ext.String.htmlEncode(texte));
         }
         message.show();
+        me.messageReferenceTpARemontrer = !!erreur && erreur !== 'question';
+        if (erreur) {
+            me.montrerMessageReferenceTp(message);
+        }
+    },
+
+    /** Vrai si la question des 100 % est a l'ecran : sans elle, Entree ne confirme rien. */
+    questionReferenceTpAffichee: function () {
+        const message = this.down('#messageReferenceTp');
+        return !!message && message.isVisible() && message.hasCls('vp-ref-message-question');
+    },
+
+    /**
+     * Demande du 22/12 : sur un petit ecran, le message est sous le bas de la page ; la page defile juste assez pour le
+     * montrer (refus, question, avertissement). Message deja visible : rien ne bouge. Rend vrai si la page a defile.
+     */
+    montrerMessageReferenceTp: function (message) {
+        const dom = message.getEl() && message.getEl().dom;
+        let zone = dom && dom.parentNode;
+        while (zone && zone !== document.body && !(zone.scrollHeight > zone.clientHeight + 1
+                && /auto|scroll/.test(window.getComputedStyle(zone).overflowY))) {
+            zone = zone.parentNode;
+        }
+        if (!zone || zone === document.body) {
+            return false;
+        }
+        const manque = dom.getBoundingClientRect().bottom + 6 - zone.getBoundingClientRect().bottom;
+        const avant = zone.scrollTop;
+        if (manque > 0) {
+            zone.scrollTop += manque;
+        }
+        return zone.scrollTop !== avant;
+    },
+
+    /**
+     * Apres un refus ou un avertissement, la liste se recharge et le curseur revient au champ produit : la page peut
+     * remonter et cacher le message. Il est remontre une fois, apres ce rechargement.
+     */
+    remontrerMessageReferenceTp: function () {
+        const me = this;
+        if (!me.messageReferenceTpARemontrer) {
+            return;
+        }
+        me.messageReferenceTpARemontrer = false;
+        Ext.defer(function () {
+            const message = me.isDestroyed ? null : me.down('#messageReferenceTp');
+            if (message && message.isVisible()) {
+                me.montrerMessageReferenceTp(message);
+            }
+        }, 180);
     },
 
     /**

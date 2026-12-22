@@ -2578,6 +2578,10 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .seg-bouton.seg-actif { background: #1e3a5f; color: #fff; box-shadow: 0 1px 3px rgba(30, 58, 95, .35); }
 /* demande du 14/11 : choix a confirmer, la question est dans le bouton ; second clic = confirmation */
 .seg-bouton.seg-confirmer, .seg-bouton.seg-confirmer:hover:not([disabled]) { background: #b45309; color: #fff; font-weight: bold; }
+.seg-question { box-sizing: border-box; }
+.seg-question .seg-bouton { padding-left: 8px; padding-right: 8px; }
+.seg-question .seg-confirmer { flex: 1 1 auto; }
+.seg-question .seg-non { flex: 0 0 auto; min-width: 48px; background: #fff; color: #1e3a5f; box-shadow: inset 0 0 0 1px #c3cfdc; }
 /* gels du 11/12 : le point du type de vente actif clignotait sans fin sur box-shadow (page redessinee en continu) ; il
    clignote trois fois au choix du type, l'anneau est un double du point dont seules l'opacite et la taille changent */
 .seg-point { display: inline-block; position: relative; width: 8px; height: 8px; border-radius: 50%; background: #2ee6a8; margin-right: 7px;
@@ -3652,6 +3656,8 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .vp-vente .vp-ref-message-ko { background: #FDECEA; color: #7a1f14; border-radius: 6px; }
 .vp-vente .vp-ref-message-ok { background: #E8F5E9; color: #1b5e20; border-radius: 6px; }
 /* retour du 10/11 : question « passe en premier et paiera 100 % » (Entree confirme, Echap annule) et cellule marquee */
+/* demande du 22/12 : saisie gardee, mais la part de l'assurance est limitee a ce qui reste de la ligne */
+.vp-vente .vp-ref-message-attention { background: #FFE8CC; color: #7a3e00; border-radius: 6px; }
 .vp-vente .vp-ref-message-question { background: #FFF4D6; color: #6b4a00; border-radius: 6px; box-shadow: inset 0 0 0 1px #e0b84a; }
 .vp-vente .x-grid-cell.vp-ref-premier .x-grid-cell-inner { color: #b45309; font-weight: 800; }
 .vp-vente .vp-ref-rappel { font-size: 11px; color: #5a6b7c; padding: 0 4px; }
@@ -4144,3 +4150,11 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
     left: auto;
     right: 4px;
 }
+
+/* Taches en attente (22/12) : choix du prix, deux boutons nommes cote a cote (vente / fiche article). */
+.tache-prix { height: 26px; margin: 0 2px; padding: 0 7px; border: 1px solid #c3cfdc; border-radius: 6px; background: #edf2f7;
+    color: #1e3a5f; font: 11px "Segoe UI", Arial, sans-serif; line-height: 24px; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.tache-prix b { font-size: 12px; }
+.tache-prix-vente { color: #0f6e5a; }
+.tache-prix:hover { background: #dde9f6; border-color: #2E75B6; }
+.tache-prix:focus-visible { outline: 2px solid #2E75B6; outline-offset: 1px; }

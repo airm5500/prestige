@@ -1363,7 +1363,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         /* image du 14/11 : sans client sur la vente, rien a retirer : pas de question, la bascule est immediate */
         if (valeur === '1' && (courant === '2' || courant === '3') && me.getCurrent() && me.getClient()) {
-            return 'Retirer le client et passer au comptant ?';
+            return 'Au comptant : retirer le client ?';
         }
         return null;
     },
@@ -1418,7 +1418,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     field.setValue(dataRetour);
                     const segments = field.findPlugin('segments');
                     if (segments) {
-                        segments.armer(newValue, 'Retirer le client et passer au comptant ?');
+                        segments.armer(newValue, 'Au comptant : retirer le client ?');
                     }
                     return;
                 } else {
@@ -3145,6 +3145,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                                 }
                                 me.curseurDansRecherche(me.getVnoproduitCombo());
                                 me.verifierInteractions(venteId);
+                                const vueRef = me.vueVenteReferenceTp();
+                                if (vueRef) {
+                                    vueRef.remontrerMessageReferenceTp();
+                                }
                             }
                         }
                 );
@@ -11060,6 +11064,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             vue.construireColonnesReferenceTp(tiersPayants);
             vue.afficherRappelReferenceTp(true, !me.prixRefBaseParTp);
         } else {
+            me.annulerQuestionPremier(true);
             vue.retirerColonnesReferenceTp();
         }
     },
@@ -11235,9 +11240,11 @@ Ext.define('testextjs.controller.VenteCtr', {
                     + 'une seule assurance par ligne. Valeur rétablie, rien n\'a été enregistré.', true);
             return;
         }
-        vue.afficherMessageReferenceTp(ref.libelle + ' passe en premier et paiera 100 % de cette ligne. '
+        const saisie = vue.referenceTpDeLaLigne(record, ref.tpId) || {};
+        const plusBas = saisie.valeur > 0 && saisie.valeur < (parseInt(record.get('intPRICEUNITAIR'), 10) || 0);
+        vue.afficherMessageReferenceTp(ref.libelle + ' passe en premier et paiera 100 % de ' + (plusBas ? 'son prix de référence. ' : 'cette ligne. ')
                 + 'Entrée pour confirmer, Échap pour annuler.', 'question');
-        const question = {record: record, ref: ref, ligne: ligne};
+        const question = {record: record, ref: ref, ligne: ligne, plusBas: plusBas};
         question.touche = function (ev) {
             if (me.questionPremier !== question) {
                 return;
@@ -11246,9 +11253,25 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (t === 'Shift' || t === 'Control' || t === 'Alt' || t === 'Meta' || t === 'CapsLock') {
                 return;
             }
+            if (t === 'Enter' && ev.repeat) {
+                // touche restee enfoncee depuis la validation de la cellule : ce n'est pas une reponse
+                ev.preventDefault();
+                ev.stopPropagation();
+                return;
+            }
+            const vueQuestion = me.vueVenteReferenceTp();
+            if (!vueQuestion || !vueQuestion.questionReferenceTpAffichee()) {
+                // question cachee ou remplacee par un autre message : elle est abandonnee, le message reste
+                me.annulerQuestionPremier(true, true);
+                return;
+            }
             if (t === 'Enter') {
                 ev.preventDefault();
                 ev.stopPropagation();
+                if (vueQuestion.montrerMessageReferenceTp(vueQuestion.down('#messageReferenceTp'))) {
+                    // question sortie de l'ecran par le defilement : elle est ramenee, l'Entree suivante repond
+                    return;
+                }
                 me.annulerQuestionPremier(true);
                 me.confirmerPriseEnChargeTotale(question);
             } else if (t === 'Escape') {
@@ -11266,6 +11289,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
         };
         me.questionPremier = question;
+        me.annoncerParts(question);
         // apres la touche Entree qui a valide la cellule : l'ecoute ne commence qu'a la touche suivante
         Ext.defer(function () {
             if (me.questionPremier === question) {
@@ -11275,8 +11299,79 @@ Ext.define('testextjs.controller.VenteCtr', {
         }, 80);
     },
 
-    /** Retire la question en attente ; silencieux = sans message « saisie annulee ». */
-    annulerQuestionPremier: function (silencieux) {
+    /**
+     * Demande du 22/12 : la question des 100 % annonce les montants (lecture seule, moteur du net). Sans reponse du
+     * serveur, elle reste telle quelle.
+     */
+    annoncerParts: function (question) {
+        const me = this, vente = me.getCurrent();
+        if (!vente) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            url: '../api/v1/prix-reference/vente/' + vente.lgPREENREGISTREMENTID + '/ligne/'
+                    + question.record.get('lgPREENREGISTREMENTDETAILID') + '/parts',
+            params: Ext.JSON.encode({
+                tiersPayantId: question.ref.tpId, remiseId: me.getVnoremise().getValue(), tierspayants: me.buildAssuranceData()
+            }),
+            success: function (response) {
+                const vue = me.vueVenteReferenceTp(), r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!vue || me.questionPremier !== question || !r.success || (me.getCurrent() || {}).lgPREENREGISTREMENTID !== vente.lgPREENREGISTREMENTID) {
+                    return;
+                }
+                if (!vue.questionReferenceTpAffichee()) {
+                    // question cachee entre-temps : elle est abandonnee, les montants ne la font pas revenir
+                    me.annulerQuestionPremier(true, true);
+                    return;
+                }
+                const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };
+                const la = (r.parts || []).filter(function (p) { return p.tiersPayantId === question.ref.tpId; })[0];
+                if (!la) {
+                    return;
+                }
+                const partAvant = function (p) {
+                    return (r.avant || []).filter(function (a) { return a.tiersPayantId === p.tiersPayantId; })[0];
+                };
+                const plafond = function (p) { return p.plafonne && p.part > 0 ? ', avant son plafond' : ''; };
+                /* son prix de reference peut etre plus bas que le prix de vente : elle ne paie alors pas toute la ligne */
+                const toute = la.part >= (parseInt(question.record.get('intPRICE'), 10) || 0);
+                let texte = question.ref.libelle + ' passe en premier et paiera 100 % de ' + (toute ? 'cette ligne' : 'son prix de référence')
+                        + ', soit ' + nombre(la.part) + (partAvant(la) ? ' (' + nombre(partAvant(la).part) + ' avant' + plafond(la) + ')' : '') + '. ';
+                r.parts.forEach(function (p) {
+                    const avant = partAvant(p);
+                    if (p === la || !avant || avant.part === p.part) {
+                        return;
+                    }
+                    const autre = (question.record.get('referencesTp') || []).filter(function (x) { return x.tpId === p.tiersPayantId; })[0];
+                    texte += (autre ? autre.libelle : 'L\'autre assurance') + (p.part > 0 ? ' paiera ' + nombre(p.part) : ' ne paiera plus rien')
+                            + ' (' + nombre(avant.part) + ' avant' + plafond(p) + '). ';
+                });
+                vue.afficherMessageReferenceTp(texte + 'Entrée pour confirmer, Échap pour annuler.', 'question');
+            }
+        });
+    },
+
+    /**
+     * Demande du 22/12 : la part de l'assurance saisie est limitee a ce que les autres laissent de la ligne. Rend le
+     * texte a afficher, ou null si elle paie ce qui est demande. Montants du moteur, rien n'est calcule ici.
+     */
+    texteDepasseReste: function (parts, ref, taux, ligne) {
+        const la = (parts || []).filter(function (p) { return p.tiersPayantId === ref.tpId; })[0];
+        if (!la || la.demande <= la.part) {
+            return null;
+        }
+        const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };
+        return 'Ligne ' + ligne + ' : ' + taux + ' % demandé, soit ' + nombre(la.demande) + ', mais il '
+                + (la.part > 0 ? 'ne reste que ' + nombre(la.part) + ' à payer sur cette ligne. ' + ref.libelle + ' paiera ' + nombre(la.part)
+                        + (la.plafonne ? ' (avant son plafond)' : '') + '.'
+                        : 'ne reste rien à payer sur cette ligne. ' + ref.libelle + ' ne paiera rien.')
+                + ' Taux gardé pour cette vente, puis sur la fiche article à la validation.';
+    },
+
+    /** Retire la question en attente ; silencieux = sans message « saisie annulee » ; garderMessage = rien n'est efface. */
+    annulerQuestionPremier: function (silencieux, garderMessage) {
         const me = this, question = me.questionPremier;
         if (!question) {
             return;
@@ -11285,7 +11380,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         document.removeEventListener('keydown', question.touche, true);
         document.removeEventListener('mousedown', question.clic, true);
         const vue = me.vueVenteReferenceTp();
-        if (vue) {
+        if (vue && !garderMessage) {
             if (silencieux) {
                 vue.afficherMessageReferenceTp(null);
             } else {
@@ -11312,12 +11407,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
                 if (!result.success) {
+                    me.annulerQuestionPremier(true);
                     vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || 'demande refusée.'), true);
                     me.refresh();
                     return;
                 }
-                vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + ref.libelle + ' passe en premier et paie 100 % de cette ligne, '
-                        + 'pour cette vente seulement — net recalculé.', false);
+                /* une question posee entre-temps sur une autre ligne reste affichee */
+                if (!me.questionPremier) {
+                    vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + ref.libelle + ' passe en premier et paie 100 % de '
+                            + (question.plusBas ? 'son prix de référence, ' : 'cette ligne, ') + 'pour cette vente seulement — net recalculé.', false);
+                }
                 if (result.net && result.net.success && result.net.data) {
                     me.appliquerNetReferenceTp(result.net.data);
                 } else {
@@ -11328,6 +11427,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
+                me.annulerQuestionPremier(true);
                 vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || ('demande refusée (' + response.status + ').')), true);
                 me.refresh();
             }
@@ -11353,13 +11453,19 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
                 if (!result.success) {
+                    /* le refus remplace une question posee entre-temps : elle est retiree, Entree ne la confirme plus */
+                    me.annulerQuestionPremier(true);
                     vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || 'saisie refusée.'), true);
                     me.refresh();
                     return;
                 }
                 // plan du 06/11, point 5.1 : la saisie reste sur la vente, la fiche n'est ecrite qu'a la cloture
-                vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
-                        + ' et taux ' + taux + ' % retenus pour cette vente (' + produit + ') ; ils iront sur la fiche article à la validation — net recalculé.', false);
+                const depasse = me.texteDepasseReste(result.parts, ref, taux, ligne);
+                /* une question posee entre-temps reste affichee : tant qu'elle attend, Entree la confirme */
+                if (!me.questionPremier) {
+                    vue.afficherMessageReferenceTp(depasse || 'Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
+                        + ' et taux ' + taux + ' % retenus pour cette vente (' + produit + ') ; ils iront sur la fiche article à la validation — net recalculé.', depasse ? 'attention' : false);
+                }
                 if (result.net && result.net.success && result.net.data) {
                     me.appliquerNetReferenceTp(result.net.data);
                 } else {
@@ -11372,6 +11478,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
+                me.annulerQuestionPremier(true);
                 vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || ('saisie refusée (' + response.status + ').')), true);
                 me.refresh();
             }
@@ -11388,6 +11495,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getVnomontantRemise().setValue(net.remise);
         me.getMontantTp().setValue(net.montantTp);
         me.afficherDetailTp(net);
+        /* 22/12 : « DONT COMPTANT » et « DONT PART CLIENT » gardaient les montants d'avant la saisie */
+        me.afficherRailComptant(net);
         me.handleMontantField(montantNet);
     },
 

@@ -81,6 +81,16 @@ public final class TachesInternes {
         return prixFiche != null && prixVente != null && prixFiche.intValue() != prixVente.intValue();
     }
 
+    /** Le prix de la fiche n'est plus celui que l'utilisateur avait sous les yeux ; rien a comparer : faux. */
+    public static boolean prixFicheChange(Integer vu, Integer actuel) {
+        return vu != null && !vu.equals(actuel);
+    }
+
+    public static String messagePrixChange(Integer vu, Integer actuel) {
+        return "Le prix de la fiche a changé entre-temps : " + (actuel == null ? "aucun prix" : actuel) + " au lieu de "
+                + vu + ". Rien n'a été fait : choisissez de nouveau.";
+    }
+
     /**
      * Statut montre : null si la vente n'est pas close (tache cachee), ANNULEE si la vente est annulee, sinon le statut
      * enregistre.
