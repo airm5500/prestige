@@ -28,7 +28,8 @@ const rne = (id) => {
   return { statut: c[0], montant: Number(c[1]), reference: c[2], essais: Number(c[3]), message: c[4] };
 };
 const api = (p, url) => p.evaluate(async (u) => (await fetch(u, { method: 'POST' })).json(), url);
-const arrondi5 = (v) => (v <= 0 ? 0 : (v % 5 === 0 ? v : v + (5 - (v % 5))));
+// arrondi de l'application (DateConverter.arrondiModuloOfNumber) : au 5 le plus proche, 1631 -> 1630, 1633 -> 1635
+const arrondi5 = (v) => (v <= 0 ? 0 : (v % 5 <= 2 ? v - (v % 5) : v - (v % 5) + 5));
 
 async function vendreComptant(p, produits, avantCloture) {
   await L.nouvelleVente(p);

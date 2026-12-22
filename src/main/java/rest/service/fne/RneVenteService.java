@@ -114,8 +114,7 @@ public class RneVenteService {
             return new JSONObject().put("actif", true).put("statut", l == null ? SANS_OBJET : l[0]).put("msg",
                     "Vente annulée : elle n'est pas certifiée.");
         }
-        verrouiller(venteId);
-        Object[] deja = ligne(venteId);
+        Object[] deja = verrouiller(venteId);
         if (deja != null && (CERTIFIE.equals(deja[0]) || String.valueOf(deja[0]).startsWith("AVOIR"))) {
             return new JSONObject().put("actif", true).put("statut", deja[0]).put("msg",
                     "Vente déjà certifiée : elle n'est pas renvoyée.");
@@ -213,8 +212,7 @@ public class RneVenteService {
         if (v == null || !Boolean.TRUE.equals(v.getBISCANCEL())) {
             return new JSONObject().put("avoir", false).put("msg", "Vente non annulée : pas d'avoir.");
         }
-        verrouiller(venteId);
-        Object[] l = ligne(venteId);
+        Object[] l = verrouiller(venteId);
         if (l == null || !(CERTIFIE.equals(l[0]) || AVOIR_ECHEC.equals(l[0]))) {
             return new JSONObject().put("avoir", false);
         }
@@ -357,14 +355,19 @@ public class RneVenteService {
 
     @SuppressWarnings("unchecked")
     /** Serialise deux certifications ou deux avoirs simultanes d'une meme vente (verrou de ligne). */
-    private void verrouiller(String venteId) {
+    private Object[] verrouiller(String venteId) {
         Date now = new Date();
         em.createNativeQuery(
                 "INSERT IGNORE INTO t_rne_vente (vente_id, statut, montant, essais, created_at, updated_at) "
                         + "VALUES (?1, ?2, 0, 0, ?3, ?3)")
                 .setParameter(1, venteId).setParameter(2, NON_CERTIFIE).setParameter(3, now).executeUpdate();
-        em.createNativeQuery("SELECT vente_id FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE").setParameter(1, venteId)
-                .getResultList();
+        // lecture verrouillante : elle voit le dernier etat valide (une lecture simple verrait l'instantane de debut
+        // de transaction, d'avant la certification faite par l'appel concurrent)
+        List<Object[]> l = em
+                .createNativeQuery(
+                        "SELECT statut, fne_invoice_id, reponse FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE")
+                .setParameter(1, venteId).getResultList();
+        return l.isEmpty() ? null : l.get(0);
     }
 
     /** Erreur technique : la vente reste visible comme non certifiee dans le suivi. */
