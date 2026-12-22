@@ -93,4 +93,24 @@ Les jeux temporaires et les copies ont été retirés.
 
 - Codex (`RETOUR_CODEX_4.md`) : favorable. Réserve sur l'entrée de menu absente : le test échoue déjà sur la précondition.
 - `pic/pic-officine.js` ne contient pas ce nom de menu. Il a en revanche le défaut de remise en état du test 81
-  (lignes 642-643), non corrigé.
+  (lignes 642-643), corrigé ci-dessous.
+
+## Remise en état de l'essai de pic (22/12)
+
+L'ancienne remise (`INSERT ... ON DUPLICATE KEY UPDATE`) mettait à 0 le prix moyen des produits de l'essai, changeait
+leurs dates et ajoutait des lignes à l'historique des fiches. `outils/remise-identique.js` la remplace.
+
+- Test `outils/test-remise-identique.js`, 46 produits (taille de l'essai) : ancienne remise 6 / 8, nouvelle 11 / 11
+  (dont 3 contrôles de coupure et reprise, non joués sur l'ancienne).
+- Essai de pic, sans le rejouer en entier : refus de démarrer s'il reste des copies ; reprise par `NETTOYER_SEUL=1`,
+  46 fiches identiques à l'origine et historique inchangé.
+
+| Point de Codex (`RETOUR_CODEX_5.md`, `RETOUR_CODEX_6.md`) | Reconfirmation | Suite |
+|---|---|---|
+| Copies perdues si la remise est coupée | exact | corrigé : copies retirées ensemble, à la fin ; testé |
+| Un nouvel essai écrase les copies restantes | exact | corrigé : refus de démarrer ; vérifié |
+| Remise incomplète seulement journalisée | exact | corrigé : le test échoue |
+| Comparaison insensible à la casse | exact | corrigé (`BINARY`) |
+| Historique d'une activité concurrente supprimé | possible, mais l'essai est seul sur sa base, sous verrou | laissé |
+| Copie absente ignorée ; copies orphelines sans fiche | la fiche est copiée en premier et retirée en dernier : cas possible seulement avec l'ancien code, aucune sur le poste | laissé |
+| Recréation d'une fiche supprimée non testée | exact : l'essai n'en supprime pas | laissé |
