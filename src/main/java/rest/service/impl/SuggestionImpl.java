@@ -2914,10 +2914,8 @@ public class SuggestionImpl implements SuggestionService {
             /* Codex 21/12 (contre-verification 2, point 13) : les lignes absorbees emportent leur garde-fou */
             heriterDejaCommandee(this.em, order0.getLgSUGGESTIONORDERID(),
                     Collections.singletonList(suggestionOrder.getLgSUGGESTIONORDERID()));
-            /*
-             * Codex 21/12 (contre-verification 3, point 3.2.1) : une suggestion commandee directement (sans garde-fou
-             * herite) ajoute sa propre commande (date, mode) au garde-fou de la cible, comme dans FUSIONNER
-             */
+            /* Codex 21/12 (contre-verification 3, point 3.2.1) : une suggestion commandee directement (sans garde-fou
+               herite) ajoute sa propre commande (date, mode) au garde-fou de la cible, comme dans FUSIONNER */
             if (estCommandee(order0)) {
                 ajouterCommandeDirecte(order0.getLgSUGGESTIONORDERID(), suggestionOrder.getLgSUGGESTIONORDERID());
             }
@@ -3023,56 +3021,46 @@ public class SuggestionImpl implements SuggestionService {
 
     /**
      * Codex 21/12 (contre-verification 2, points 13, 14, 15, 4.4) : des lignes qui quittent une suggestion protegee
-     * (ancienne fusion, eclatement, clonage, reliquat de substitution) emportent son garde-fou : la suggestion
-     * d'arrivee le reunit au sien. Requetes natives dans la transaction de l'appelant (les suggestions d'arrivee
-     * doivent etre ecrites : flush avant).
+     * (ancienne fusion, eclatement, clonage, reliquat de substitution) emportent son garde-fou : la suggestion d'arrivee
+     * le reunit au sien. Requetes natives dans la transaction de l'appelant (les suggestions d'arrivee doivent etre
+     * ecrites : flush avant).
      */
     public static void heriterDejaCommandee(EntityManager em, String depuisId, Collection<String> versIds) {
         if (depuisId == null || versIds == null || versIds.isEmpty()) {
             return;
         }
-        List<?> r = em
-                .createNativeQuery(
-                        "SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
                 .setParameter(1, depuisId).getResultList();
         String garde = r.isEmpty() || r.get(0) == null ? "" : r.get(0).toString();
         if (garde.isEmpty()) {
             return;
         }
         for (String vers : versIds) {
-            List<?> c = em
-                    .createNativeQuery(
-                            "SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+            List<?> c = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
                     .setParameter(1, vers).getResultList();
             if (c.isEmpty()) {
                 continue;
             }
-            em.createNativeQuery(
-                    "UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
-                    .setParameter(1,
-                            FusionSuggestions.reunirDejaCommandee(c.get(0) == null ? "" : c.get(0).toString(), garde))
+            em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                    .setParameter(1, FusionSuggestions.reunirDejaCommandee(c.get(0) == null ? "" : c.get(0).toString(), garde))
                     .setParameter(2, vers).executeUpdate();
         }
     }
 
     /** Ajoute au garde-fou de {@code versId} la commande (date, mode) de la suggestion commandee {@code depuisId}. */
     private void ajouterCommandeDirecte(String depuisId, String versId) {
-        List<?> c = this.em
-                .createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
-                        + " IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+        List<?> c = this.em.createNativeQuery("SELECT IFNULL(DATE_FORMAT(dt_COMMANDEE, '%d/%m/%Y'), ''),"
+                + " IFNULL(str_MODE_COMMANDE, '') FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
                 .setParameter(1, depuisId).getResultList();
-        List<?> v = this.em.createNativeQuery(
-                "SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order" + " WHERE lg_SUGGESTION_ORDER_ID = ?1")
-                .setParameter(1, versId).getResultList();
+        List<?> v = this.em.createNativeQuery("SELECT IFNULL(str_DEJA_COMMANDEE, '') FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1").setParameter(1, versId).getResultList();
         if (c.isEmpty() || v.isEmpty()) {
             return;
         }
         Object[] d = (Object[]) c.get(0);
-        this.em.createNativeQuery(
-                "UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
-                .setParameter(1,
-                        FusionSuggestions.ajouterDejaCommandee(Objects.toString(v.get(0), ""),
-                                Objects.toString(d[0], ""), Objects.toString(d[1], "")))
+        this.em.createNativeQuery("UPDATE t_suggestion_order SET str_DEJA_COMMANDEE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                .setParameter(1, FusionSuggestions.ajouterDejaCommandee(Objects.toString(v.get(0), ""),
+                        Objects.toString(d[0], ""), Objects.toString(d[1], "")))
                 .setParameter(2, versId).executeUpdate();
     }
 
@@ -3103,9 +3091,8 @@ public class SuggestionImpl implements SuggestionService {
         if (suggestionId == null || suggestionId.isEmpty() || "1".equals(confirme)) {
             return null;
         }
-        List<?> r = em
-                .createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order"
-                        + " WHERE lg_SUGGESTION_ORDER_ID = ?1 AND LENGTH(IFNULL(str_DEJA_COMMANDEE, '')) > 0")
+        List<?> r = em.createNativeQuery("SELECT str_DEJA_COMMANDEE FROM t_suggestion_order"
+                + " WHERE lg_SUGGESTION_ORDER_ID = ?1 AND LENGTH(IFNULL(str_DEJA_COMMANDEE, '')) > 0")
                 .setParameter(1, suggestionId).getResultList();
         if (r.isEmpty()) {
             return null;
@@ -3145,9 +3132,8 @@ public class SuggestionImpl implements SuggestionService {
     }
 
     /**
-     * Codex 21/12 (contre-verification 2, point 11) : refus seul. La quantite ou le prix valides sans changement
-     * (Entree sur la meme valeur) ne sont pas une modification : l'appelant marque la suggestion seulement si la valeur
-     * change.
+     * Codex 21/12 (contre-verification 2, point 11) : refus seul. La quantite ou le prix valides sans changement (Entree
+     * sur la meme valeur) ne sont pas une modification : l'appelant marque la suggestion seulement si la valeur change.
      */
     private void refuserSiFusionnee(TSuggestionOrder order) {
         if (order != null) {
@@ -3440,10 +3426,7 @@ public class SuggestionImpl implements SuggestionService {
                         .put("suggestionId", cible.getLgSUGGESTIONORDERID()).put("lignes", tailles[i]));
             }
             this.em.merge(source);
-            /*
-             * Codex 21/12 (contre-verification 2, point 14) : chaque morceau garde le garde-fou de la suggestion
-             * eclatee
-             */
+            /* Codex 21/12 (contre-verification 2, point 14) : chaque morceau garde le garde-fou de la suggestion eclatee */
             this.em.flush();
             List<String> nouveaux = new ArrayList<>();
             for (int i = 1; i < morceaux.length(); i++) {
