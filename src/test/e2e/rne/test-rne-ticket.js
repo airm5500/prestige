@@ -76,8 +76,8 @@ async function vendre(p, produits, quantites) {
       && r1.lignes.some((x) => x === 'TICKET DE CAISSE : ' + q("SELECT str_REF_TICKET FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v1.id + "'")),
     JSON.stringify(r1));
     const t1 = await apercuVno(p, v1.id);
-    const txt = JSON.stringify(t1);
-    const netTicket = (txt.match(/Net à payer[^\d]*([\d\s  ]+)/) || [])[1];
+    const docs = Array.isArray(t1) ? t1 : (t1.documents || t1.tickets || t1.data || [t1]);
+    const netTicket = docs.map((d) => (d && d.blocs ? L.lireTicket(d).net : null)).find((n) => n !== null);
     ok('Ticket de caisse : son « Net à payer » = montant du reçu RNE', chiffres(netTicket) === b1.montant, 'ticket ' + netTicket + ' rne ' + b1.montant);
     ok('Moyen de paiement en base : cash', b1.moyen === 'cash', b1.moyen);
 
