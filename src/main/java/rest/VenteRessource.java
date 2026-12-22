@@ -43,6 +43,10 @@ import util.Constant;
 @Consumes("application/json")
 public class VenteRessource {
 
+    /* ticket RNE (22/12) : envoi a la FNE apres cloture, avoir apres annulation ; inactif a KEY_RNE_TICKET = 0 */
+    @javax.ejb.EJB
+    private rest.service.fne.RneVenteService rneVenteService;
+
     @Inject
     private HttpServletRequest servletRequest;
     /** Demande 62 (point 3b) : prevente deja payee par mobile money, terminee au comptoir avec ce paiement. */
@@ -168,6 +172,9 @@ public class VenteRessource {
                     .put("codeError", 0).put("paiementMobile", true).toString()).build();
         }
         JSONObject json = salesService.updateVenteClotureComptant(clotureVenteParams);
+        if (json.optBoolean("success", false) && clotureVenteParams != null) {
+            json.put("rne", rneVenteService.certifierSiActif(clotureVenteParams.getVenteId()));
+        }
         if (json.optBoolean("success", false)) {
             paiementsMobile.marquerClotureComptoir(clotureVenteParams.getVenteId());
         }
@@ -210,6 +217,9 @@ public class VenteRessource {
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         clotureVenteParams.setUserId(tu);
         JSONObject json = salesService.updateVenteClotureAssurance(clotureVenteParams);
+        if (json.optBoolean("success", false) && clotureVenteParams != null) {
+            json.put("rne", rneVenteService.certifierSiActif(clotureVenteParams.getVenteId()));
+        }
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -260,6 +270,9 @@ public class VenteRessource {
         }
 
         JSONObject jsono = salesService.annulerVente(tu, id);
+        if (jsono.optBoolean("success")) {
+            jsono.put("rne", rneVenteService.avoirSiCertifiee(id));
+        }
         return Response.ok().entity(jsono.toString()).build();
     }
 

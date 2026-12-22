@@ -159,4 +159,6 @@ public interface GenerateTicketService {
      */
     JSONObject sendToWhatsApp(Params params);
 
+    /** Ticket RNE (22/12) : reimpression du recu RNE d'une vente. */
+    org.json.JSONObject reimprimerRecuRne(String venteId);
 }
