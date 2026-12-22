@@ -778,7 +778,7 @@ Ext.define('testextjs.view.rh.RhManager', {
     ongletEmployes: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
-            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login', 'horaires', 'horairesDepuis'],
+            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login', 'compteDesactive', 'horaires', 'horairesDepuis'],
             proxy: {type: 'ajax', url: '../api/v1/rh/employes', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
         });
         store.on('beforeload', function (s) {
@@ -825,7 +825,11 @@ Ext.define('testextjs.view.rh.RhManager', {
                 {text: 'Utilisateur', dataIndex: 'login', width: 120, renderer: function (v) {
                         return v ? me.esc(v) : '<span style="color:#b0bec5">—</span>';
                     }},
-                {text: 'Statut', dataIndex: 'statut', width: 80, renderer: function (v) {
+                {text: 'Statut', dataIndex: 'statut', width: 80, renderer: function (v, m, r) {
+                        if (v === 'ACTIF' && r.get('compteDesactive')) {
+                            m.tdAttr = 'data-qtip="Utilisateur désactivé"';
+                            return '<span style="color:#7f8c8d">Désactivé</span>';
+                        }
                         return v === 'ACTIF' ? '<b style="color:#1e8449">Actif</b>' : '<span style="color:#7f8c8d">Inactif</span>';
                     }}
             ],

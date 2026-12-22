@@ -263,10 +263,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
                 : java.util.Collections.emptyMap();
 
         com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 24, 24, 24,
-                24);
+                34);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         try {
-            com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
+            com.lowagie.text.pdf.PdfWriter.getInstance(document, baos).setPageEvent(
+                    new rest.report.pdf.PageSurTotal(avecProduits ? "Liste des bons avec produits" : "Liste des bons"));
             document.open();
 
             com.lowagie.text.Font titre = com.lowagie.text.FontFactory
@@ -446,10 +447,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
     public byte[] buildRecapPdf(BonsParam bonsParam, String entete, String periode, String imprimePar) {
         Map<String, Map<String, long[]>> recap = recapitulatif(listAllBons(bonsParam));
         com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 24, 24, 24,
-                24);
+                34);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         try {
-            com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
+            com.lowagie.text.pdf.PdfWriter.getInstance(document, baos)
+                    .setPageEvent(new rest.report.pdf.PageSurTotal("Récapitulatif des bons par groupe"));
             document.open();
             com.lowagie.text.Font titre = com.lowagie.text.FontFactory
                     .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 9);

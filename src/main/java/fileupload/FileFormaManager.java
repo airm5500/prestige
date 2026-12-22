@@ -426,7 +426,8 @@ public class FileFormaManager extends HttpServlet {
                         items().add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
                                 Integer.parseInt(cSVRecord.get(2)), Integer.valueOf(cSVRecord.get(3)),
                                 TvaImport.taux(cSVRecord.get(4)), Integer.parseInt(cSVRecord.get(5))).ug(0)
-                                        .tauxBrut(cSVRecord.get(4))
+                                        .tauxBrut(cSVRecord.get(4)).setNumeroLot(cSVRecord.get(6))
+                                        .libelle(DesignationTedis.lire(cSVRecord))
                                         .setDatePeremption(DateUtil.convertStringToDate(cSVRecord.get(7))));
                         marquerTrace();
                     }
@@ -682,7 +683,7 @@ public class FileFormaManager extends HttpServlet {
 
         return createOrderDetailViaCsv(order, cSVRecord.get(1), Integer.parseInt(cSVRecord.get(3)),
                 Integer.parseInt(cSVRecord.get(2)), Integer.parseInt(cSVRecord.get(5)), 0, cSVRecord.get(6),
-                datePeremption);
+                datePeremption, DesignationTedis.lire(cSVRecord));
     }
 
     public TOrderDetail findFamilleInTOrderDetail(String lgOrderId, String lgFAMILLEID) {
@@ -762,9 +763,13 @@ public class FileFormaManager extends HttpServlet {
                 for (OrderItem item : list) {
                     // ligne ; code; prix achat; quantité, tva; prix vente; numero lot ; date de
                     // peremption
-                    printer.printRecord(item.getLigne(), item.getCip(), item.getPrixAchat(), item.getCmdeL(),
-                            item.getTva(), item.getPrixUn(), item.getNumeroLot(),
-                            DateUtil.convertDateToString(item.getDatePeremption()));
+                    List<Object> champs = new ArrayList<>(java.util.Arrays.asList(item.getLigne(), item.getCip(),
+                            item.getPrixAchat(), item.getCmdeL(), item.getTva(), item.getPrixUn(), item.getNumeroLot(),
+                            DateUtil.convertDateToString(item.getDatePeremption())));
+                    if (item.getLibelle() != null) {
+                        champs.add(item.getLibelle()); // fichier Tedis avec designation (plan du 21/12)
+                    }
+                    printer.printRecord(champs);
 
                 }
                 break;

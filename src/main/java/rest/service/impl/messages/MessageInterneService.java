@@ -147,14 +147,19 @@ public class MessageInterneService {
 
     /* ------------------------------------------------------------ lecture */
 
-    /** Collegues avec qui « de » a echange : dernier message, nombre d'echanges, non lus (recus par « de »). */
+    /**
+     * Collegues avec qui « de » a echange : dernier message, nombre d'echanges, non lus (recus par « de »). Plan du
+     * 21/12, point 6 : un collegue desactive n'est plus liste, sauf tant qu'un de ses messages reste non lu (sinon la
+     * pastille des non lus ne pourrait plus etre videe). Les messages sont gardes : reactive, il revient avec eux.
+     */
     public JSONObject conversations(String de) {
         List<?> l = em.createNativeQuery("SELECT x.autre, " + nom("u") + ", MAX(x.cree_le), COUNT(*), SUM(x.non_lu)"
                 + " FROM (SELECT d.destinataire_id AS autre, m.cree_le, 0 AS non_lu FROM t_message_interne m"
                 + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE m.expediteur_id = ?1"
                 + " UNION ALL SELECT m.expediteur_id, m.cree_le, d.lu_le IS NULL FROM t_message_interne m"
                 + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE d.destinataire_id = ?1) x"
-                + " LEFT JOIN t_user u ON u.lg_USER_ID = x.autre GROUP BY x.autre, " + nom("u")
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = x.autre GROUP BY x.autre, " + nom("u") + ", u.str_STATUT"
+                + " HAVING IFNULL(u.str_STATUT, 'enable') = 'enable' OR SUM(x.non_lu) > 0"
                 + " ORDER BY MAX(x.cree_le) DESC LIMIT 500").setParameter(1, de).getResultList();
         JSONArray data = new JSONArray();
         for (Object o : l) {
@@ -301,9 +306,10 @@ public class MessageInterneService {
     public JSONObject groupes() {
         List<?> l = em.createNativeQuery("SELECT g.id, g.nom, g.cree_par, " + nom("c") + ", g.cree_le,"
                 + " (SELECT GROUP_CONCAT(m.user_id ORDER BY m.user_id SEPARATOR ',') FROM t_groupe_utilisateur_membre m"
+                + " JOIN t_user a ON a.lg_USER_ID = m.user_id AND a.str_STATUT = 'enable'"
                 + " WHERE m.groupe_id = g.id), (SELECT GROUP_CONCAT(" + nom("u") + " ORDER BY " + nom("u")
                 + " SEPARATOR ', ') FROM t_groupe_utilisateur_membre m JOIN t_user u ON u.lg_USER_ID = m.user_id"
-                + " WHERE m.groupe_id = g.id) FROM t_groupe_utilisateur g LEFT JOIN t_user c ON c.lg_USER_ID = g.cree_par"
+                + " AND u.str_STATUT = 'enable' WHERE m.groupe_id = g.id) FROM t_groupe_utilisateur g LEFT JOIN t_user c ON c.lg_USER_ID = g.cree_par"
                 + " ORDER BY g.nom").getResultList();
         JSONArray data = new JSONArray();
         for (Object o : l) {

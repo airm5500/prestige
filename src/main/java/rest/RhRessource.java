@@ -141,7 +141,9 @@ public class RhRessource {
             return r;
         }
         JSONObject o = service.employes(query, inactifs);
-        if (!autorise(PRIVILEGE)) {
+        if (autorise(PRIVILEGE)) {
+            sansComptesDesactives(o, inactifs);
+        } else {
             /* demande 52 : le terminal ne lit que l'identite utile au pointage */
             org.json.JSONArray lu = o.optJSONArray("data");
             org.json.JSONArray reduit = new org.json.JSONArray();
@@ -156,6 +158,24 @@ public class RhRessource {
             o.put("data", reduit);
         }
         return ok(o);
+    }
+
+    /**
+     * Plan du 21/12, point 6 : un employe dont l'utilisateur est desactive ne s'affiche plus dans le menu RH, sauf avec
+     * « Afficher les inactifs ». La borne et le terminal de pointage gardent leur liste (le badge a son propre statut).
+     */
+    static JSONObject sansComptesDesactives(JSONObject o, boolean inactifs) {
+        org.json.JSONArray lus = o.optJSONArray("data");
+        if (inactifs || lus == null) {
+            return o;
+        }
+        org.json.JSONArray gardes = new org.json.JSONArray();
+        for (int i = 0; i < lus.length(); i++) {
+            if (!lus.getJSONObject(i).optBoolean("compteDesactive")) {
+                gardes.put(lus.getJSONObject(i));
+            }
+        }
+        return o.put("data", gardes).put("total", gardes.length());
     }
 
     /** Cree et rattache les employes des utilisateurs actifs (retours du 07/10), appele a l'ouverture de l'ecran. */
@@ -1079,7 +1099,7 @@ public class RhRessource {
             break;
         }
         case "employes": {
-            JSONArray d = service.employes(query, inactifs).getJSONArray("data");
+            JSONArray d = sansComptesDesactives(service.employes(query, inactifs), inactifs).getJSONArray("data");
             titre = "EMPLOYÉS";
             sousTitre = (StringUtils.isBlank(query) ? "Tous" : "Recherche « " + query.trim() + " »")
                     + (inactifs ? ", inactifs compris" : ", actifs");

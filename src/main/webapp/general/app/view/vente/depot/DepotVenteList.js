@@ -207,6 +207,23 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
                                     scope: me
 
                                 }]
+                        }, {
+                            /* plan du 21/12, point 1 : bon de controle. En derniere colonne : DepotListCtr reconnait
+                             * Modifier et Supprimer par leur rang (9 et 10). */
+                            xtype: 'actioncolumn',
+                            itemId: 'colControle',
+                            width: 40,
+                            align: 'center',
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [{
+                                    iconCls: 'act-ico act-imprimer',
+                                    tooltip: 'Imprimer le bon de contrôle',
+                                    handler: function (view, rowIndex, colIndex, item, e, record) {
+                                        window.open('../api/v1/ventestats/preventes/'
+                                                + encodeURIComponent(record.get('lgPREENREGISTREMENTID')) + '/controle');
+                                    }
+                                }]
                         }
 
                     ],
