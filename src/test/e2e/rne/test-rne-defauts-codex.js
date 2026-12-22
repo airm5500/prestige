@@ -97,7 +97,8 @@ async function vendreComptant(p, produits, avantCloture) {
     /* ---- 7 : taux de TVA inconnu sur une ligne : la vente reste suivie ---- */
     const v7 = await vendreComptant(p, [P[1]], (id) => exec("UPDATE t_preenregistrement_detail SET valeurTva = 5 WHERE lg_PREENREGISTREMENT_ID = '" + id + "'"));
     const b7 = rne(v7.id);
-    ok('7. Erreur technique : ligne NON_CERTIFIE gardée avec son motif (visible dans le suivi)', b7 && b7.statut === 'NON_CERTIFIE' && b7.message.length > 0,
+    ok('7. Erreur technique : ligne NON_CERTIFIE gardée avec son motif et le montant payé (visible dans le suivi)', b7 && b7.statut === 'NON_CERTIFIE' && b7.message.length > 0
+      && b7.montant === arrondi5(Number(q("SELECT montantNet FROM mvttransaction WHERE pkey = '" + v7.id + "'"))) && b7.montant > 0,
       JSON.stringify({ b7, rep: v7.fin.rne }));
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {

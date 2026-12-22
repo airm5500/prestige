@@ -129,6 +129,10 @@ public class RneVenteService {
                     "Rien à certifier : le client ne paie rien sur cette vente.");
             return new JSONObject().put("actif", true).put("statut", SANS_OBJET);
         }
+        // montant et moyen poses avant le calcul des lignes : une erreur technique laisse un suivi et un recu
+        // provisoire au bon montant (contre-verification Codex n° 2)
+        em.createNativeQuery("UPDATE t_rne_vente SET montant = ?2, moyen_paiement = ?3 WHERE vente_id = ?1")
+                .setParameter(1, venteId).setParameter(2, paye).setParameter(3, moyen).executeUpdate();
         List<RneCalcul.LigneRne> lignes = RneCalcul.repartir(lignes(venteId), paye);
         FneInvoice invoice = construire(lignes, moyen, vente);
         Reponse rep = envoyer(payloadB2c(invoice).toString(), AppParameters.getInstance().fneUrl);
