@@ -41,6 +41,7 @@ import rest.service.calculation.TiersPayantCalculationService;
 import rest.service.calculation.dto.CalculationInput;
 import rest.service.calculation.dto.CalculationResult;
 import rest.service.calculation.dto.NatureVente;
+import rest.service.calculation.dto.PartLigneTp;
 import rest.service.calculation.dto.SaleItemInput;
 import rest.service.calculation.dto.TiersPayantInput;
 import rest.service.calculation.dto.TiersPayantLineOutput;
@@ -55,6 +56,9 @@ import util.NumberUtils;
  */
 @Stateless
 public class SalesNetComputingServiceImpl implements SalesNetComputingService {
+
+    private static final java.util.logging.Logger LOG = java.util.logging.Logger
+            .getLogger(SalesNetComputingServiceImpl.class.getName());
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -198,6 +202,66 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
     public MontantAPaye computeVONet(SalesParams params) {
         return calcule(params);
 
+    }
+
+    @Override
+    public List<PartLigneTp> partsDeLaLigne(SalesParams params, String detailId, String premierTiersPayantId) {
+        try {
+            return lirePartsDeLaLigne(params, detailId, premierTiersPayantId);
+        } catch (RuntimeException e) {
+            LOG.log(java.util.logging.Level.WARNING, "parts de la ligne", e);
+            return Collections.emptyList();
+        }
+    }
+
+    private List<PartLigneTp> lirePartsDeLaLigne(SalesParams params, String detailId, String premierTiersPayantId) {
+        TPreenregistrement op = em.find(TPreenregistrement.class, params.getVenteId());
+        if (op == null || detailId == null || op.getTPreenregistrementDetailCollection() == null
+                || op.getLgTYPEVENTEID() == null
+                || !Constant.VENTE_ASSURANCE_ID.equals(op.getLgTYPEVENTEID().getLgTYPEVENTEID())) {
+            return Collections.emptyList();
+        }
+        List<TPreenregistrementCompteClientTiersPayent> comptes = new ArrayList<>(
+                op.getTPreenregistrementCompteClientTiersPayentCollection());
+        Map<String, List<TiersPayantParams>> tpsBons = params.getTierspayants().stream()
+                .collect(Collectors.groupingBy(TiersPayantParams::getCompteTp));
+        if (comptes.isEmpty() || comptes.stream().anyMatch(
+                c -> !tpsBons.containsKey(c.getLgCOMPTECLIENTTIERSPAYANTID().getLgCOMPTECLIENTTIERSPAYANTID()))) {
+            return Collections.emptyList();
+        }
+        List<TPreenregistrementDetail> lignes = rest.service.vente.LigneComptant.lignesPourLeCalcul(
+                rest.service.vente.LigneComptant.actif(em), op,
+                new ArrayList<>(op.getTPreenregistrementDetailCollection()));
+        CalculationInput input = buildCalculationInput(op, lignes, comptes, tpsBons);
+        SaleItemInput ligne = input.getSaleItems().stream().filter(l -> detailId.equals(l.getSalesLineId())).findFirst()
+                .orElse(null);
+        if (ligne == null) {
+            return Collections.emptyList();
+        }
+        if (premierTiersPayantId != null) {
+            TiersPayantInput premier = input.getTiersPayants().stream()
+                    .filter(t -> premierTiersPayantId.equals(t.getTiersPayantId())).findFirst().orElse(null);
+            if (premier == null) {
+                return Collections.emptyList();
+            }
+            ligne.setPremierCompteTiersPayantId(premier.getClientTiersPayantId());
+        }
+        CalculationResult resultat = tiersPayantCalculationService.calculate(input);
+        List<PartLigneTp> parts = rest.service.calculation.PartsDeLaLigne.lire(ligne, input.getTiersPayants(),
+                resultat.getItemShares().stream().filter(s -> detailId.equals(s.getSaleLineId())).findFirst()
+                        .orElseThrow(() -> new IllegalStateException("ligne absente du calcul")),
+                input.isBasePrixReferenceParTiersPayant());
+        for (int i = 0; i < parts.size(); i++) {
+            String compte = input.getTiersPayants().get(i).getClientTiersPayantId();
+            int avantPlafond = resultat.getItemShares().stream()
+                    .map(s -> s.getTiersPayants().getOrDefault(compte, BigDecimal.ZERO))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(0, RoundingMode.HALF_UP).intValue();
+            parts.get(i)
+                    .setPlafonne(resultat.getTiersPayantLines().stream()
+                            .filter(l -> compte.equals(l.getClientTiersPayantId()))
+                            .anyMatch(l -> l.getMontant().intValue() < avantPlafond));
+        }
+        return parts;
     }
 
     private NetComputingDTO computeCaution(TiersPayantParams tierspayant, TTiersPayant payant, TPreenregistrement op) {

@@ -11266,6 +11266,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
         };
         me.questionPremier = question;
+        me.annoncerParts(question);
         // apres la touche Entree qui a valide la cellule : l'ecoute ne commence qu'a la touche suivante
         Ext.defer(function () {
             if (me.questionPremier === question) {
@@ -11273,6 +11274,66 @@ Ext.define('testextjs.controller.VenteCtr', {
                 document.addEventListener('mousedown', question.clic, true);
             }
         }, 80);
+    },
+
+    /**
+     * Demande du 22/12 : la question des 100 % annonce les montants (lecture seule, moteur du net). Sans reponse du
+     * serveur, elle reste telle quelle.
+     */
+    annoncerParts: function (question) {
+        const me = this, vente = me.getCurrent();
+        if (!vente) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            url: '../api/v1/prix-reference/vente/' + vente.lgPREENREGISTREMENTID + '/ligne/'
+                    + question.record.get('lgPREENREGISTREMENTDETAILID') + '/parts',
+            params: Ext.JSON.encode({
+                tiersPayantId: question.ref.tpId, remiseId: me.getVnoremise().getValue(), tierspayants: me.buildAssuranceData()
+            }),
+            success: function (response) {
+                const vue = me.vueVenteReferenceTp(), r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!vue || me.questionPremier !== question || !r.success) {
+                    return;
+                }
+                const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };
+                const la = (r.parts || []).filter(function (p) { return p.tiersPayantId === question.ref.tpId; })[0];
+                if (!la) {
+                    return;
+                }
+                let texte = question.ref.libelle + ' passe en premier et paiera 100 % de cette ligne, soit ' + nombre(la.part)
+                        + (la.plafonne ? ' (avant son plafond)' : '') + '. ';
+                r.parts.forEach(function (p) {
+                    const avant = (r.avant || []).filter(function (a) { return a.tiersPayantId === p.tiersPayantId; })[0];
+                    if (p === la || !avant || avant.part === p.part) {
+                        return;
+                    }
+                    const autre = (question.record.get('referencesTp') || []).filter(function (x) { return x.tpId === p.tiersPayantId; })[0];
+                    texte += (autre ? autre.libelle : 'L\'autre assurance') + (p.part > 0 ? ' paiera ' + nombre(p.part) : ' ne paiera plus rien')
+                            + ' (' + nombre(avant.part) + ' avant). ';
+                });
+                vue.afficherMessageReferenceTp(texte + 'Entrée pour confirmer, Échap pour annuler.', 'question');
+            }
+        });
+    },
+
+    /**
+     * Demande du 22/12 : la part de l'assurance saisie est limitee a ce que les autres laissent de la ligne. Rend le
+     * texte a afficher, ou null si elle paie ce qui est demande. Montants du moteur, rien n'est calcule ici.
+     */
+    texteDepasseReste: function (parts, ref, taux, ligne) {
+        const la = (parts || []).filter(function (p) { return p.tiersPayantId === ref.tpId; })[0];
+        if (!la || la.demande <= la.part) {
+            return null;
+        }
+        const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };
+        return 'Ligne ' + ligne + ' : ' + taux + ' % demandé, soit ' + nombre(la.demande) + ', mais il '
+                + (la.part > 0 ? 'ne reste que ' + nombre(la.part) + ' à payer sur cette ligne. ' + ref.libelle + ' paiera ' + nombre(la.part)
+                        + (la.plafonne ? ' (avant son plafond)' : '') + '.'
+                        : 'ne reste rien à payer sur cette ligne. ' + ref.libelle + ' ne paiera rien.')
+                + ' Le taux saisi est gardé pour cette vente ; il ira sur la fiche article à la validation.';
     },
 
     /** Retire la question en attente ; silencieux = sans message « saisie annulee ». */
@@ -11358,8 +11419,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     return;
                 }
                 // plan du 06/11, point 5.1 : la saisie reste sur la vente, la fiche n'est ecrite qu'a la cloture
-                vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
-                        + ' et taux ' + taux + ' % retenus pour cette vente (' + produit + ') ; ils iront sur la fiche article à la validation — net recalculé.', false);
+                const depasse = me.texteDepasseReste(result.parts, ref, taux, ligne);
+                vue.afficherMessageReferenceTp(depasse || 'Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
+                        + ' et taux ' + taux + ' % retenus pour cette vente (' + produit + ') ; ils iront sur la fiche article à la validation — net recalculé.', depasse ? 'attention' : false);
                 if (result.net && result.net.success && result.net.data) {
                     me.appliquerNetReferenceTp(result.net.data);
                 } else {

@@ -22,6 +22,8 @@ import rest.service.PrixReferenceService;
 import rest.service.SalesService;
 import rest.service.dto.PrixReferenceDTO;
 import rest.service.dto.PrixReferenceJournalDTO;
+import rest.service.SalesNetComputingService;
+import rest.service.calculation.dto.PartLigneTp;
 import rest.service.dto.ReferenceTpDTO;
 import rest.service.dto.SaisieReferenceCaisseParams;
 import rest.service.dto.SaisieReferenceResultat;
@@ -41,6 +43,8 @@ public class PrixReferenceRessource {
     private PrixReferenceService prixReferenceService;
     @EJB
     private SalesService salesService;
+    @EJB
+    private SalesNetComputingService salesNetComputingService;
     @Inject
     private HttpServletRequest servletRequest;
 
@@ -138,7 +142,43 @@ public class PrixReferenceRessource {
         JSONObject json = new JSONObject().put("success", true).put("reference",
                 new JSONObject(resultat.getReference()));
         ajouterNet(json, venteId, params);
+        // demande du 22/12 : la caisse previent quand le taux saisi depasse ce qui reste de la ligne
+        json.put("parts", new JSONArray(parts(venteId, detailId, params, null)));
         return Response.ok(json.toString()).build();
+    }
+
+    /**
+     * Demande du 22/12/2026 : lecture seule. Parts de chaque tiers-payant sur la ligne aujourd'hui ({@code avant}) et
+     * si le tiers-payant donne passait en premier a 100 % ({@code parts}) : la question posee a la caisse annonce les
+     * montants.
+     */
+    @POST
+    @Path("vente/{venteId}/ligne/{detailId}/parts")
+    public Response parts(@PathParam("venteId") String venteId, @PathParam("detailId") String detailId,
+            SaisieReferenceCaisseParams params) {
+        Response refus = refusSiInactif();
+        if (refus != null) {
+            return refus;
+        }
+        if (params == null || params.getTiersPayantId() == null) {
+            return refus("Aucune donn\u00e9e re\u00e7ue.");
+        }
+        return Response.ok(new JSONObject().put("success", true)
+                .put("avant", new JSONArray(parts(venteId, detailId, params, null)))
+                .put("parts", new JSONArray(parts(venteId, detailId, params, params.getTiersPayantId()))).toString())
+                .build();
+    }
+
+    private List<PartLigneTp> parts(String venteId, String detailId, SaisieReferenceCaisseParams params,
+            String premierTiersPayantId) {
+        if (params.getTierspayants() == null || params.getTierspayants().isEmpty()) {
+            return List.of();
+        }
+        SalesParams sp = new SalesParams();
+        sp.setVenteId(venteId);
+        sp.setRemiseId(params.getRemiseId());
+        sp.setTierspayants(params.getTierspayants());
+        return salesNetComputingService.partsDeLaLigne(sp, detailId, premierTiersPayantId);
     }
 
     /**
