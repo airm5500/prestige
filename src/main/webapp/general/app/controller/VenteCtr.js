@@ -3246,8 +3246,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         const etaitVisible = bandeau.isVisible();
         const alertes = (etat && etat.alertes) || [];
         if (!alertes.length) {
-            bandeau.update('');
-            bandeau.hide();
+            /* deja vide et cache (cas ordinaire, a chaque ajout) : le vider encore relancait une mise en page de l'ecran */
+            if (!bandeau.ciVide || etaitVisible) {
+                bandeau.update('');
+                bandeau.hide();
+                bandeau.ciVide = true;
+            }
         } else {
             const aLever = alertes.filter(function (a) {
                 return a.bloquante && !a.levee;
@@ -3276,6 +3280,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         + '<span class="ci-message">' + enc(detail) + '</span></span>'
                         + (action ? '<span class="ci-action">' + action + '</span>' : '') + '</div>';
             });
+            bandeau.ciVide = false;
             bandeau.update(h);
             bandeau.show();
             const el = bandeau.getEl();
@@ -3604,6 +3609,21 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
     },
     /*
+     * Sonde de mai comparee a la version actuelle (22/12) : a chaque article ajoute, le net puis la remise relancaient
+     * chacun une mise en page de tout l'ecran. Les valeurs sont posees dans le meme ordre, et l'ecran est mis en page
+     * une fois, avant la suite (complement, montant recu) qui trouve donc l'ecran dans le meme etat qu'avant.
+     */
+    poserEnUneMiseEnPage: function (valeurs) {
+        Ext.suspendLayouts();
+        try {
+            Ext.each(valeurs, function (v) {
+                v[0].setValue(v[1]);
+            });
+        } finally {
+            Ext.resumeLayouts(true);
+        }
+    },
+    /*
      * Calcul silencieux du net à payer (vente comptant uniquement) : même
      * appel que le bouton AFFICHER NET mais sans popup d'attente ni vol de
      * focus, pour ne pas ralentir la vente au scan. Réapplique ensuite le
@@ -3628,8 +3648,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.netAmountToPay = result.data;
                     me.toRecalculate = false;
                     const montantNet = me.getNetAmountToPay().montantNet;
-                    me.getMontantNet().setValue(montantNet);
-                    me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
+                    me.poserEnUneMiseEnPage([[me.getMontantNet(), montantNet],
+                        [me.getVnomontantRemise(), me.getNetAmountToPay().remise]]);
                     if (me.getExtraModeReglementId()) {
                         // fractionné en cours : on recalcule le complément sans
                         // écraser la part principale saisie
@@ -3679,9 +3699,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.netAmountToPay = result.data;
                     me.toRecalculate = false;
                     const montantNet = me.getNetAmountToPay().montantNet;
-                    me.getMontantNet().setValue(montantNet);
-                    me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
-                    me.getMontantTp().setValue(me.getNetAmountToPay().montantTp);
+                    me.poserEnUneMiseEnPage([[me.getMontantNet(), montantNet],
+                        [me.getVnomontantRemise(), me.getNetAmountToPay().remise],
+                        [me.getMontantTp(), me.getNetAmountToPay().montantTp]]);
                     me.afficherDetailTp(me.getNetAmountToPay());
                     me.afficherRailComptant(me.getNetAmountToPay());
                     me.handleMontantField(montantNet);
