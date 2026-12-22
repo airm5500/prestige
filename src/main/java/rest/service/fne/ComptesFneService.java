@@ -177,12 +177,21 @@ public class ComptesFneService {
         ModeFne actif = mode(true);
         String refus = CompteFne.refusAdresse(url);
         // l'adresse deja en service n'est pas remise en cause quand on ne change qu'un autre reglage
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT url, point_de_vente, cle_chiffree FROM fne_compte WHERE mode = ?1")
+                .setParameter(1, mode.name()).getResultList();
+        Object[] ancien = l.isEmpty() ? new Object[] { null, null, null } : l.get(0);
+        CompteFne fichier = fichier();
+        // Production : adresse videe, ou remise a celle du fichier apres une adresse saisie
+        boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null && (StringUtils.isBlank(url)
+                || ancien[0] != null && fichier.getUrl().equals(StringUtils.trimToNull(url)));
         CompteFne avant;
         try {
             avant = compte(mode);
         } catch (FneExeception e) {
-            // cle illisible : la seule sortie est d'en saisir une nouvelle
-            if (StringUtils.isBlank(cle)) {
+            // cle illisible : en saisir une nouvelle, ou revenir aux reglages du fichier
+            if (StringUtils.isBlank(cle) && !retourFichier) {
                 throw e;
             }
             avant = null;
@@ -199,24 +208,18 @@ public class ComptesFneService {
         if (k != null && (k.length() > 500 || !k.matches("[\\x21-\\x7e]+"))) {
             throw new FneExeception("Clé refusée : elle contient un espace ou un caractère inattendu.");
         }
-        CompteFne fichier = fichier();
         if (mode == ModeFne.PRODUCTION) {
             u = Objects.equals(u, fichier.getUrl()) ? null : u;
             p = Objects.equals(p, fichier.getPointDeVente()) ? null : p;
         }
-        // retour a l'adresse du fichier sans nouvelle cle : la cle saisie est retiree, celle du fichier reprend
         String nouvelle = u == null && mode == ModeFne.PRODUCTION ? fichier.getUrl() : u;
-        boolean autreServeur = avant != null && avant.aCle() && nouvelle != null && avant.getUrl() != null
-                && !CompteFne.memeServeur(nouvelle, avant.getUrl());
-        boolean retirerCle = k == null && autreServeur && mode == ModeFne.PRODUCTION && u == null && fichier.aCle();
-        if (k == null && autreServeur && !retirerCle) {
+        CompteFne.SortCle sort = k != null ? CompteFne.SortCle.GARDER
+                : CompteFne.sortCle(avant == null || avant.aCle(), StringUtils.isNotEmpty((String) ancien[2]),
+                        avant == null ? null : avant.getUrl(), nouvelle, retourFichier);
+        if (sort == CompteFne.SortCle.REFUSER) {
             throw new FneExeception("L'adresse désigne un autre serveur : saisissez aussi la clé de ce compte. "
                     + "La clé actuelle n'est jamais envoyée à un autre serveur.");
         }
-        @SuppressWarnings("unchecked")
-        List<Object[]> l = em.createNativeQuery("SELECT url, point_de_vente FROM fne_compte WHERE mode = ?1")
-                .setParameter(1, mode.name()).getResultList();
-        Object[] ancien = l.isEmpty() ? new Object[] { null, null } : l.get(0);
         em.createNativeQuery("INSERT INTO fne_compte (mode, url, point_de_vente) VALUES (?1, ?2, ?3) "
                 + "ON DUPLICATE KEY UPDATE url = VALUES(url), point_de_vente = VALUES(point_de_vente)")
                 .setParameter(1, mode.name()).setParameter(2, u).setParameter(3, p).executeUpdate();
@@ -244,10 +247,12 @@ public class ComptesFneService {
             tracer(user, "REGLAGE", mode, "Clé", null, "clé remplacée");
             change = true;
         }
-        if (retirerCle) {
+        if (sort == CompteFne.SortCle.RETIRER) {
             em.createNativeQuery("UPDATE fne_compte SET cle_chiffree = NULL WHERE mode = ?1")
                     .setParameter(1, mode.name()).executeUpdate();
-            tracer(user, "REGLAGE", mode, "Clé", "clé saisie", "clé du fichier du serveur");
+            tracer(user, "REGLAGE", mode, "Clé", "clé saisie",
+                    mode == ModeFne.PRODUCTION && fichier.aCle() ? "clé du fichier du serveur" : "clé retirée");
+            change = true;
         }
         if (actif == ModeFne.TEST) {
             exigerTestUtilisable();
@@ -298,7 +303,7 @@ public class ComptesFneService {
             LOG.log(Level.WARNING, "Compte FNE Production illisible, comparaison impossible");
         }
         if (production != null && test.memeCompte(production)) {
-            throw new FneExeception("Le compte Test a la même adresse et la même clé que le compte Production : "
+            throw new FneExeception("Le compte Test a la même clé que le compte Production : "
                     + "les essais partiraient en réel. Saisissez les réglages du compte de test.");
         }
     }

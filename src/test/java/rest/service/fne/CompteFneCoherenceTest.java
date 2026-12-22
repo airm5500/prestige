@@ -84,11 +84,12 @@ public class CompteFneCoherenceTest {
     }
 
     @Test
-    public void memeCompteSeulementAvecMemeAdresseEtMemeCle() {
+    public void memeCleVeutDireMemeCompte() {
         CompteFne a = new CompteFne(ModeFne.PRODUCTION, "http://x/external/invoices/sign", "K", "P");
         assertTrue(new CompteFne(ModeFne.TEST, "http://X/external/invoices/sign/", "K", "Q").memeCompte(a));
         assertFalse(new CompteFne(ModeFne.TEST, "http://x/external/invoices/sign", "L", "P").memeCompte(a));
-        assertFalse(new CompteFne(ModeFne.TEST, "http://y/external/invoices/sign", "K", "P").memeCompte(a));
+        // meme destination ecrite autrement
+        assertTrue(new CompteFne(ModeFne.TEST, "http://x:80/external/invoices/sign", "K", "P").memeCompte(a));
         assertFalse(new CompteFne(ModeFne.TEST, null, null, null).memeCompte(a));
     }
 
@@ -134,6 +135,41 @@ public class CompteFneCoherenceTest {
                 "https://fne.exemple.autre.net/ws/external/invoices/sign", "", null, "pas une adresse" }) {
             assertFalse(CompteFne.memeServeur(a, autre), String.valueOf(autre));
         }
+    }
+
+    /**
+     * Suites d'enregistrements au hasard, sans jamais ressaisir la cle : elle ne sert que sur son serveur d'origine.
+     */
+    @Test
+    public void laCleNeChangeJamaisDeServeur() {
+        Random r = new Random(22122026L);
+        String[] adresses = { null, "https://a.ci/ws/external/invoices/sign",
+                "https://a.ci:443/b/external/invoices/sign", "https://b.ci/external/invoices/sign",
+                "http://a.ci/external/invoices/sign" };
+        int gardees = 0, retirees = 0, refusees = 0;
+        for (int i = 0; i < CAS; i++) {
+            String origine = adresses[1 + r.nextInt(4)], url = origine;
+            boolean cle = true;
+            for (int k = 0; k < 6; k++) {
+                String apres = adresses[r.nextInt(adresses.length)];
+                CompteFne.SortCle s = CompteFne.sortCle(cle, cle, url, apres, false);
+                if (s == CompteFne.SortCle.REFUSER) {
+                    refusees++;
+                    continue;
+                }
+                cle = cle && s == CompteFne.SortCle.GARDER;
+                url = apres;
+                gardees += cle ? 1 : 0;
+                retirees += cle ? 0 : 1;
+                assertTrue(!cle || CompteFne.memeServeur(origine, url), origine + " -> " + url);
+            }
+        }
+        assertTrue(gardees > 1000 && retirees > 1000 && refusees > 1000);
+        // retour au fichier : la cle saisie part, celle du fichier reste, meme sur le meme serveur
+        assertEquals(CompteFne.SortCle.RETIRER, CompteFne.sortCle(true, true, adresses[2], adresses[1], true));
+        assertEquals(CompteFne.SortCle.GARDER, CompteFne.sortCle(true, false, adresses[1], adresses[1], true));
+        // cle saisie avant toute adresse : demandee de nouveau
+        assertEquals(CompteFne.SortCle.REFUSER, CompteFne.sortCle(true, true, null, adresses[1], false));
     }
 
     @Test

@@ -50,11 +50,47 @@ public final class CompteFne {
         try {
             java.net.URI x = java.net.URI.create(StringUtils.trimToEmpty(a));
             java.net.URI y = java.net.URI.create(StringUtils.trimToEmpty(b));
-            return x.getHost() != null && x.getHost().equalsIgnoreCase(y.getHost()) && x.getPort() == y.getPort()
+            return x.getHost() != null && x.getHost().equalsIgnoreCase(y.getHost()) && port(x) == port(y)
                     && x.getScheme().equalsIgnoreCase(y.getScheme());
         } catch (IllegalArgumentException e) {
             return false;
         }
+    }
+
+    private static int port(java.net.URI u) {
+        return u.getPort() != -1 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80;
+    }
+
+    /** Ce que devient la cle enregistree quand l'utilisateur n'en saisit pas de nouvelle. */
+    public enum SortCle {
+        GARDER, RETIRER, REFUSER
+    }
+
+    /**
+     * @param cleActive
+     *            une cle est en service pour ce compte (saisie ou du fichier)
+     * @param cleSaisie
+     *            elle vient de l'ecran, pas du fichier
+     * @param urlAvant
+     *            adresse en service avant l'enregistrement
+     * @param urlApres
+     *            adresse en service apres
+     * @param retourFichier
+     *            l'adresse revient a celle du fichier du serveur : sa cle revient avec elle
+     */
+    public static SortCle sortCle(boolean cleActive, boolean cleSaisie, String urlAvant, String urlApres,
+            boolean retourFichier) {
+        if (retourFichier) {
+            return cleSaisie ? SortCle.RETIRER : SortCle.GARDER;
+        }
+        if (!cleActive || (urlAvant == null && urlApres == null)) {
+            return SortCle.GARDER;
+        }
+        if (urlApres == null) {
+            // sans adresse, la cle ne serait plus liee a aucun serveur
+            return SortCle.RETIRER;
+        }
+        return urlAvant != null && memeServeur(urlAvant, urlApres) ? SortCle.GARDER : SortCle.REFUSER;
     }
 
     /** Texte venu de la plateforme, sans la cle si elle y est repetee. */
@@ -97,9 +133,12 @@ public final class CompteFne {
         return l;
     }
 
-    /** Meme adresse ET meme cle : basculer ne changerait pas de compte. */
+    /**
+     * Meme cle = meme compte, quelle que soit l'ecriture de l'adresse (port explicite, autre chemin, autre nom) : les
+     * essais partiraient en reel.
+     */
     public boolean memeCompte(CompteFne autre) {
-        return url != null && cle != null && cle.equals(autre.cle) && base().equalsIgnoreCase(autre.base());
+        return cle != null && cle.equals(autre.cle);
     }
 
     /** Racine des factures : l'adresse de certification sans « /sign ». */

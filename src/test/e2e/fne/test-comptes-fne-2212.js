@@ -65,7 +65,7 @@ async function confirmer(p, requete, suffixe) {
 }
 async function regler(p, compte, url, pdv, cle) {
   const f = `parametresfne #compte${compte} `;
-  await V.saisir(p, f + 'textfield[name=url]', url);
+  if (url) { await V.saisir(p, f + 'textfield[name=url]', url); } else { await V.cliquer(p, f + 'textfield[name=url]'); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete'); await p.keyboard.press('Tab'); }
   await V.saisir(p, f + 'textfield[name=pointDeVente]', pdv);
   if (cle) { await V.saisir(p, f + 'textfield[name=cle]', cle); }
   return confirmer(p, `parametresfne #btnEnregistrer${compte}`, '/comptes/' + compte);
@@ -220,9 +220,11 @@ async function avoir(p, id) {
     ok('Compte Production enregistré', r.statut === 200, await message(p));
     r = await regler(p, 'TEST', adresse('prod'), 'PDV-TEST', CLE.prod);
     r = await basculer(p);
-    ok('Bascule refusée si le compte Test est le compte Production (même adresse, même clé)', r.statut === 400 && mode() === 'PRODUCTION', await message(p));
+    ok('Bascule refusée si le compte Test est le compte Production (même clé)', r.statut === 400 && mode() === 'PRODUCTION', await message(p));
     r = await regler(p, 'TEST', adresse('test').replace('127.0.0.1', 'localhost'), 'PDV-TEST', '');
     ok('Clé liée à son serveur : adresse d\'un autre serveur refusée sans nouvelle clé', r.statut === 400 && /saisissez aussi la clé/.test(await message(p)) && q("SELECT url FROM fne_compte WHERE mode = 'TEST'") === adresse('prod'), await message(p));
+    r = await regler(p, 'TEST', '', 'PDV-TEST', '');
+    ok('Clé liée à son serveur : adresse vidée, la clé part avec elle', r.statut === 200 && q("SELECT CONCAT(url IS NULL, cle_chiffree IS NULL) FROM fne_compte WHERE mode = 'TEST'") === '11', await message(p));
     r = await regler(p, 'TEST', adresse('test'), 'PDV-TEST', CLE.test);
     const cfg = lignes('SELECT mode, url, point_de_vente, cle_chiffree FROM fne_compte ORDER BY mode');
     ok('Base : deux comptes distincts, clés chiffrées', cfg.length === 2 && cfg[0][1] === adresse('prod') && cfg[1][1] === adresse('test') && cfg[1][2] === 'PDV-TEST'
@@ -324,8 +326,8 @@ async function avoir(p, id) {
     const ecran = await p.evaluate(() => Ext.ComponentQuery.query('parametresfne #historique')[0].getStore().data.items.map((x) => [x.get('action'), x.get('compte'), x.get('champ'), x.get('ancien'), x.get('nouveau'), x.get('auteur')].join('~')));
     const base = lignes(`SELECT action, COALESCE(compte,''), champ, COALESCE(ancien,''), COALESCE(nouveau,''), auteur FROM fne_journal WHERE id > ${jour0} ORDER BY id DESC`).map((l) => l.join('~'));
     ok('Historique : écran = base, 6 bascules, auteur connu', base.length > 0 && base.every((l, i) => ecran[i] === l) && base.filter((l) => /^BASCULE/.test(l)).length === 6 && base.every((l) => l.split('~')[5]), base.length + ' lignes : ' + base.slice(0, 3).join(' ; '));
-    /* PROD : adresse, pdv, cle ; TEST : adresse, pdv, cle puis adresse, cle */
-    ok('Historique : 8 modifications tracées, ni plus ni moins', base.filter((l) => /^REGLAGE/.test(l)).length === 8, base.filter((l) => /^REGLAGE/.test(l)).length);
+    /* PROD : adresse, pdv, cle ; TEST : adresse, pdv, cle ; adresse et cle retirees ; adresse, cle */
+    ok('Historique : 10 modifications tracées, ni plus ni moins', base.filter((l) => /^REGLAGE/.test(l)).length === 10, base.filter((l) => /^REGLAGE/.test(l)).length);
 
     /* --- secrets --- */
     const html = await p.content(), trace = q(`SELECT GROUP_CONCAT(reponse) FROM fne_piece_test WHERE num > ${piece0}`) + q(`SELECT GROUP_CONCAT(response) FROM fne_invoice WHERE id LIKE 'ZZE2E-%'`) + base.join();
