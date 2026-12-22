@@ -1145,6 +1145,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             List<List<Integer>> partsParTp = CreditLigne.partsBornees(basesParTp, tauxParTp, plafondsLigne,
                     ordresParLigne, totaux);
+            // 22/12 : bases differentes sur la ligne : chaque organisme imprime le taux de SA part sur SA base
+            if (prefParOrganisme.contains(Boolean.TRUE)) {
+                List<List<Integer>> avantPlafonds = CreditLigne.partsBornees(basesParTp, tauxParTp, plafondsLigne,
+                        ordresParLigne, null);
+                for (int i = 0; i < lignes.size(); i++) {
+                    if (prefParOrganisme.get(i)) {
+                        affichesParLigne.set(i, CreditLigne.tauxSurBasesPropres(colonne(tauxParTp, i),
+                                colonne(basesParTp, i), colonne(avantPlafonds, i)));
+                    }
+                }
+            }
             for (int t = 0; t < tps.size(); t++) {
                 TPreenregistrementCompteClientTiersPayent tp = tps.get(t);
                 List<Integer> parts = partsParTp.get(t);
@@ -1169,6 +1180,15 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             LOG.log(Level.WARNING, "Crédit par ligne du ticket assurance", e);
             return Collections.emptyMap();
         }
+    }
+
+    /** Valeurs de tous les organismes sur une ligne, de [organisme][ligne]. */
+    private static List<Integer> colonne(List<List<Integer>> parOrganisme, int ligne) {
+        List<Integer> res = new ArrayList<>();
+        for (List<Integer> valeurs : parOrganisme) {
+            res.add(valeurs.get(ligne));
+        }
+        return res;
     }
 
     /**
