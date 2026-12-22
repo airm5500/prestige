@@ -31,6 +31,8 @@ class HorlogeSansBaseTest {
     private volatile boolean presente = true;
     /** Le port repond mais les lectures echouent (base en cours de reprise, connexions mortes du pool). */
     private volatile boolean portSeul;
+    /** Lecture en echec sans coupure de connexion reconnue (verrou, requete interrompue). */
+    private volatile boolean autreErreur;
     /** Une demande de connexion, base absente, attend ce temps (le verrou du pool). */
     private static final long ATTENTE_MS = 400;
     /** Chaque lecture de l'heure avance de la validite : la sonde essaie a chaque appel. */
@@ -91,6 +93,9 @@ class HorlogeSansBaseTest {
         demandes.incrementAndGet();
         if (!presente) {
             Thread.sleep(ATTENTE_MS);
+            if (autreErreur) {
+                throw new javax.persistence.PersistenceException("Lock wait timeout exceeded");
+            }
             throw new javax.persistence.PersistenceException("Unable to acquire JDBC Connection",
                     new java.net.ConnectException("Connection refused"));
         }
@@ -189,6 +194,12 @@ class HorlogeSansBaseTest {
     }
 
     /** Contre-verification de Codex : le port repond avant que la base ne serve. Meme regle que base absente. */
+    @Test
+    void uneErreurDeLectureNonReconnueNePerdPasLeRecul() throws Exception {
+        autreErreur = true; // 2e passe de Codex
+        portOuvertMaisLectureEnEchecLeReculResteVu();
+    }
+
     @Test
     void portOuvertMaisLectureEnEchecLeReculResteVu() throws Exception {
         for (long reculMin : new long[] { 61, 1440, 500_000 }) {

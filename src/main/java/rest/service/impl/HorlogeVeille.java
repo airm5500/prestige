@@ -127,8 +127,8 @@ public class HorlogeVeille {
     }
 
     /**
-     * Ligne horloge_repere : [estimation_ms, regularisation, regularisation_ouverture_ms] ; null si la base ne répond
-     * pas (à ne pas confondre avec « aucune heure enregistrée »).
+     * Ligne horloge_repere : [estimation_ms, regularisation, regularisation_ouverture_ms] ; null si la lecture échoue,
+     * quelle qu'en soit la cause (à ne pas confondre avec « aucune heure enregistrée »).
      */
     private Object[] repere() {
         try {
@@ -139,10 +139,7 @@ public class HorlogeVeille {
             return l.isEmpty() ? new Object[3] : l.get(0);
         } catch (RuntimeException e) {
             LOG.log(Level.FINE, "horloge_repere illisible", e);
-            if (JournalBaseInjoignable.baseInjoignable(e)) {
-                return null;
-            }
-            return new Object[3];
+            return null;
         }
     }
 

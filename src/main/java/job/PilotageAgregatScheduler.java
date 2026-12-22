@@ -88,9 +88,16 @@ public class PilotageAgregatScheduler {
         return PilotageAgregats.pannesDeBase() == pannes;
     }
 
+    /** Une seule reprise en attente, meme si le demarrage et la nuit echouent pendant la meme coupure. */
+    private boolean repriseProgrammee;
+
     private void reprogrammer() {
+        if (repriseProgrammee) {
+            return;
+        }
         try {
             timerService.createSingleActionTimer(DELAI_REPRISE_MS, new TimerConfig(INFO_REPRISE, false));
+            repriseProgrammee = true;
             LOG.log(Level.WARNING, "Pilotage : base injoignable, calcul d''avance repris dans {0} min",
                     DELAI_REPRISE_MS / 60000L);
         } catch (Exception e) {
@@ -100,6 +107,7 @@ public class PilotageAgregatScheduler {
 
     @Timeout
     public void reprendre() {
+        repriseProgrammee = false;
         try {
             runOnStartup();
         } catch (Exception e) {

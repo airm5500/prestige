@@ -145,6 +145,8 @@ class PilotageAgregatSchedulerDemarrageTest {
         s.runOnStartup();
         assertEquals(List.of(), trace);
         assertEquals(List.of(PilotageAgregatScheduler.DELAI_REPRISE_MS), delais);
+        s.runOnStartup(); // la tache de nuit echoue pendant la meme coupure (2e passe de Codex)
+        assertEquals(1, delais.size(), "une seule reprise en attente");
         s.reprendre();
         assertEquals(2, delais.size(), "base toujours absente : encore une reprise");
         presente[0] = true;
