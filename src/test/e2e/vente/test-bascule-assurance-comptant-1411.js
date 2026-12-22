@@ -9,6 +9,9 @@
  * Parcours par les vues : SERVICE CLIENT > Ventes, « Nouvelle vente » ; produit A x2 au comptant ; « Assurance »
  * (immediat, comme avant) ; client E2EBASC (2 tiers-payants, 1 ayant droit) ; produit B x1 ; puis « Au comptant » :
  *   1. premier clic : la question est dans le bouton, rien ne change en base ni a l'ecran ;
+ *      video du 22/12 : la question elargissait le bouton, « Assurance » passait sur « NATURE » et « Carnet » disparaissait.
+ *      Pendant la question, rien ne bouge sur la ligne (1600, 1366, 1280 x 600), le texte est entier, « Non » annule
+ *      aussitot, et un double-clic ne vaut pas confirmation ;
  *   2. sans second clic, le bouton redevient « Au comptant » apres quelques secondes, la vente reste en assurance ;
  *   3. second clic : bilan avant / apres en base (type, client, ayant droit, noms, bon, liens tiers-payant, saisies de
  *      prix de reference, marque « premier ») et rapprochement ecran = base des lignes (produits, quantites, prix) ;
@@ -160,12 +163,36 @@ function nettoyer() {
     ok('1. Premier clic sur « Au comptant » : la question est dans le bouton', /retirer le client/i.test(texte || ''), texte);
     ok('1. Aucune fenêtre, rien ne change à l\'écran ni en base', e.messages.length === 0 && e.type === '2' && e.client === `${P}-C`
       && JSON.stringify(etatBase(id)) === JSON.stringify(avant), JSON.stringify({ messages: e.messages, type: e.type, client: e.client }));
+    /* video du 22/12 : la question ne deplace ni ne recouvre rien */
+    const place = () => p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0], l = v.down('#ligneTypeVente').getEl().dom, t = v.down('#typeVente').bodyEl.dom, r = (x) => { const b = x.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.top), Math.round(b.bottom)]; };
+      const libs = [...l.querySelectorAll('.seg-lib')], g = t.querySelector('.seg-groupe'), bs = [...t.querySelectorAll('.seg-bouton')];
+      const blocs = [libs[0], g, libs[1], v.down('#nature').getEl().dom, libs[2], v.down('#user').getEl().dom, libs[3], v.down('#conseil').getEl().dom].map(r);
+      return { blocs, textes: bs.map((x) => x.textContent.trim()), chevauche: blocs.some((x, i) => i > 0 && x[0] < blocs[i - 1][1] - 1), hauteur: r(l)[3] - r(l)[2],
+        entiers: bs.every((x) => { const b = r(x), d = document.elementFromPoint((b[0] + b[1]) / 2, (b[2] + b[3]) / 2); return b[1] <= r(g)[1] + 1 && b[0] >= r(g)[0] - 1 && x.scrollWidth <= x.clientWidth + 1 && x.contains(d); }) }; });
+    const dire = async (cible) => { const id2 = await p.evaluate((c) => { const d = Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector(c); if (!d) { return null; } d.id = 'e2e-seg-non'; return d.id; }, cible);
+      if (id2) { await p.click('#' + id2); await p.waitForTimeout(300); } return !!id2; };
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
+    for (const [l, h] of [[1600, 900], [1366, 768], [1280, 600]]) {
+      await p.setViewportSize({ width: l, height: h }); await p.waitForTimeout(700);
+      const repos = await place(); await cliquerType('1'); const question = await place();
+      ok('1. ' + l + ' x ' + h + ' : pendant la question, rien ne bouge ni ne se recouvre, textes entiers', JSON.stringify(question.blocs) === JSON.stringify(repos.blocs) && question.hauteur === repos.hauteur
+        && !question.chevauche && question.entiers && repos.entiers, JSON.stringify({ repos: repos.blocs.slice(1, 4), question: question.blocs.slice(1, 4), textes: question.textes }));
+      const non = await dire('.seg-non'); const apresNon = await place();
+      ok('1. ' + l + ' x ' + h + ' : « Non » remet aussitôt les trois types, rien ne change en base', non && JSON.stringify(apresNon) === JSON.stringify(repos) && JSON.stringify(etatBase(id)) === JSON.stringify(avant), JSON.stringify(apresNon.textes));
+      await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
+    }
+    await p.setViewportSize({ width: 1600, height: 900 }); await p.waitForTimeout(700);
+    await cliquerType('1');
     /* 2. sans second clic : le bouton se remet */
     await p.waitForTimeout(7000);
     ok('2. Sans second clic, le bouton redevient « Au comptant » ; la vente reste en assurance', await bouton('1') === 'Au comptant'
       && JSON.stringify(etatBase(id)) === JSON.stringify(avant), await bouton('1'));
+    /* un double-clic pose la question, il ne confirme pas */
+    const pos = await p.evaluate(() => { const r = Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="1"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await p.mouse.dblclick(pos[0], pos[1]); await p.waitForTimeout(2000);
+    ok('3. Double-clic : la question reste posée, le client n\'est pas retiré', /retirer le client/i.test(await bouton('1') || '') && JSON.stringify(etatBase(id)) === JSON.stringify(avant), await bouton('1'));
     /* 3. confirmation */
-    await cliquerType('1');
+    if (await bouton('1') === 'Au comptant') { await cliquerType('1'); }
     await cliquerType('1');
     await p.waitForTimeout(2000);
     const apres = etatBase(id);
