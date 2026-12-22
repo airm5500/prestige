@@ -2990,8 +2990,9 @@ window.PrestigeConfirmation = (function () {
                 + 'white-space:nowrap;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)';
         img.prestigeConfirmation = bouton;
         /* demande du 22/12 : au clavier, la confirmation prend le focus du bouton qui l'a ouverte (elle est posee en fin
-           de page, hors d'atteinte de la touche Tab en 5 s) et le lui rend. Une icone sans focus : rien ne change. */
-        var clavier = document.activeElement === img;
+           de page, hors d'atteinte de la touche Tab en 5 s) et le lui rend. Ouverte a la souris : rien ne change, l'Entree
+           d'une douchette ne doit pas confirmer. */
+        var clavier = document.activeElement === img && dernierClic.clavier;
         document.body.appendChild(bouton);
         if (clavier) {
             bouton.focus({preventScroll: true});
@@ -3046,10 +3047,11 @@ window.PrestigeConfirmation = (function () {
      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
      * PrestigeConfirmation.ligne : la confirmation se fait dans cette icone si l'appel suit directement le clic.
      */
-    var dernierClic = {el: null, t: 0};
+    var dernierClic = {el: null, t: 0, clavier: false};
     document.addEventListener('click', function (ev) {
         var el = ev.target && ev.target.closest ? ev.target.closest('.x-action-col-icon') : null;
-        dernierClic = {el: el, t: Date.now()};
+        /* detail 0 : clic produit par une touche (Entree, Espace), pas par la souris */
+        dernierClic = {el: el, t: Date.now(), clavier: ev.detail === 0};
     }, true);
     /*
      * Remplace Ext.MessageBox.confirm(titre, message, function (btn) { if (btn === 'yes') { ... } }) sur les icones
@@ -3059,7 +3061,7 @@ window.PrestigeConfirmation = (function () {
     function ligne(titre, message, action) {
         var el = dernierClic.el;
         if (el && document.body.contains(el) && Date.now() - dernierClic.t < 1000 && el.offsetWidth > 0) {
-            dernierClic = {el: null, t: 0};
+            dernierClic = {el: null, t: 0, clavier: dernierClic.clavier};
             icone(el, 'Confirmer ?', action);
             return;
         }

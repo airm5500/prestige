@@ -297,7 +297,10 @@ public class TacheInterneService {
         boolean prix = TachesInternes.PRIX_MODIFIE.equals(str(r[0]));
         boolean reporte = prix && reporterPrix && r[2] != null;
         if (prix && prixFicheVu != null) {
-            List<?> actuel = em.createNativeQuery("SELECT int_PRICE FROM t_famille WHERE lg_FAMILLE_ID = ?1")
+            /*
+             * fiche verrouillee jusqu'a la fin : un autre poste ne change pas le prix entre la lecture et le traitement
+             */
+            List<?> actuel = em.createNativeQuery("SELECT int_PRICE FROM t_famille WHERE lg_FAMILLE_ID = ?1 FOR UPDATE")
                     .setParameter(1, str(r[1])).getResultList();
             Integer prixActuel = actuel.isEmpty() || actuel.get(0) == null ? null : num(actuel.get(0));
             if (TachesInternes.prixFicheChange(prixFicheVu, prixActuel)) {

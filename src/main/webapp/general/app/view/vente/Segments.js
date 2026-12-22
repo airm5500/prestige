@@ -29,12 +29,13 @@ Ext.define('testextjs.view.vente.Segments', {
         me.combo = combo;
         combo.addCls('seg-combo');
         combo.on('afterrender', me.monter, me, {single: true});
-        combo.on('change', me.dessiner, me);
-        combo.on('enable', me.dessiner, me);
-        combo.on('disable', me.dessiner, me);
-        combo.on('writeablechange', me.dessiner, me);
+        /* changement venu d'ailleurs : une question posee avant ne vaut plus */
+        combo.on('change', me.redessiner, me);
+        combo.on('enable', me.redessiner, me);
+        combo.on('disable', me.redessiner, me);
+        combo.on('writeablechange', me.redessiner, me);
         /* Ecoute geree par le combo : retiree avec lui (a sa destruction, son store est deja detache). */
-        combo.mon(combo.getStore(), 'load', me.dessiner, me);
+        combo.mon(combo.getStore(), 'load', me.redessiner, me);
     },
 
     monter: function () {
@@ -54,13 +55,25 @@ Ext.define('testextjs.view.vente.Segments', {
             if (bouton && Ext.fly(bouton).hasCls('seg-non')) {
                 me.desarmer();
             } else if (bouton) {
-                me.choisir(bouton.getAttribute('data-valeur'));
+                /* detail 0 : choix fait au clavier */
+                me.choisir(bouton.getAttribute('data-valeur'), e.browserEvent.detail === 0);
+            }
+        });
+        /* touche gardee enfoncee : ses repetitions ne confirment pas la question qu'elle vient de poser */
+        me.zone.dom.addEventListener('keydown', function (ev) {
+            if (ev.repeat && (ev.key === 'Enter' || ev.key === ' ')) {
+                ev.preventDefault();
             }
         });
         if (!store.getCount() && !store.isLoading()) {
             store.load();
         }
         me.dessiner();
+    },
+
+    redessiner: function () {
+        this.desarmer(true);
+        this.dessiner();
     },
 
     libelle: function (rec) {
@@ -103,15 +116,16 @@ Ext.define('testextjs.view.vente.Segments', {
 
     /* la question et « Non » a la place des boutons, dans la meme largeur */
     demander: function (inactif) {
-        var me = this, largeur = me.zone.dom.offsetWidth, clavier = me.zone.dom.contains(document.activeElement), fin = inactif ? ' disabled' : '';
+        var me = this, largeur = me.zone.dom.offsetWidth, fin = inactif ? ' disabled' : '';
         if (largeur && !me.zone.hasCls('seg-question')) {
             me.zone.dom.style.width = largeur + 'px';
         }
         me.zone.addCls('seg-question');
         me.zone.update('<button type="button" class="seg-bouton seg-confirmer" data-valeur="' + Ext.String.htmlEncode(me.arme) + '"' + fin + '>'
                 + Ext.String.htmlEncode(me.texteArme) + '</button><button type="button" class="seg-bouton seg-non"' + fin + '>Non</button>');
-        /* au clavier, le bouton choisi vient d'etre redessine : le focus reste sur la question */
-        if (clavier && !inactif) {
+        /* au clavier, le bouton choisi vient d'etre redessine : le focus reste sur la question ; a la souris, aucun focus
+           (l'Entree d'une douchette ne doit pas confirmer) */
+        if (me.auClavier && !inactif) {
             me.zone.dom.querySelector('.seg-confirmer').focus();
         }
     },
@@ -145,7 +159,7 @@ Ext.define('testextjs.view.vente.Segments', {
         }
     },
 
-    choisir: function (valeur) {
+    choisir: function (valeur, clavier) {
         var me = this, combo = me.combo;
         if (combo.disabled || combo.readOnly || String(combo.getValue()) === valeur) {
             return;
@@ -162,7 +176,7 @@ Ext.define('testextjs.view.vente.Segments', {
         }
         var texte = !confirme && me.confirmer ? me.confirmer(valeur, String(combo.getValue())) : null;
         if (texte) {
-            me.armer(valeur, texte);
+            me.armer(valeur, texte, clavier);
             return;
         }
         me.desarmer(true);
@@ -176,11 +190,12 @@ Ext.define('testextjs.view.vente.Segments', {
     },
 
     /* premier clic d'un choix a consequences : le bouton affiche la question, un second clic confirme */
-    armer: function (valeur, texte) {
+    armer: function (valeur, texte, clavier) {
         var me = this;
         me.arme = valeur;
         me.texteArme = texte;
         me.armeLe = Date.now();
+        me.auClavier = clavier === true;
         clearTimeout(me.minuteur);
         me.minuteur = setTimeout(function () {
             me.desarmer();
@@ -194,7 +209,7 @@ Ext.define('testextjs.view.vente.Segments', {
         if (me.arme === null) {
             return;
         }
-        var vise = me.arme, clavier = me.zone && me.zone.dom.contains(document.activeElement);
+        var vise = me.arme, clavier = me.auClavier && me.zone && me.zone.dom.contains(document.activeElement);
         me.arme = null;
         if (!sansDessin) {
             me.dessiner();
