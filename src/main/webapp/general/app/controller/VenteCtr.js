@@ -11064,6 +11064,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             vue.construireColonnesReferenceTp(tiersPayants);
             vue.afficherRappelReferenceTp(true, !me.prixRefBaseParTp);
         } else {
+            me.annulerQuestionPremier(true);
             vue.retirerColonnesReferenceTp();
         }
     },
@@ -11267,6 +11268,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (t === 'Enter') {
                 ev.preventDefault();
                 ev.stopPropagation();
+                if (vueQuestion.montrerMessageReferenceTp(vueQuestion.down('#messageReferenceTp'))) {
+                    // question sortie de l'ecran par le defilement : elle est ramenee, l'Entree suivante repond
+                    return;
+                }
                 me.annulerQuestionPremier(true);
                 me.confirmerPriseEnChargeTotale(question);
             } else if (t === 'Escape') {
@@ -11314,6 +11319,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const vue = me.vueVenteReferenceTp(), r = Ext.JSON.decode(response.responseText, true) || {};
                 if (!vue || me.questionPremier !== question || !r.success || (me.getCurrent() || {}).lgPREENREGISTREMENTID !== vente.lgPREENREGISTREMENTID) {
+                    return;
+                }
+                if (!vue.questionReferenceTpAffichee()) {
+                    // question cachee entre-temps : elle est abandonnee, les montants ne la font pas revenir
+                    me.annulerQuestionPremier(true, true);
                     return;
                 }
                 const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };

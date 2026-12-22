@@ -1957,7 +1957,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
 
     /**
      * Demande du 22/12 : sur un petit ecran, le message est sous le bas de la page ; la page defile juste assez pour le
-     * montrer (refus, question, avertissement). Message deja visible : rien ne bouge.
+     * montrer (refus, question, avertissement). Message deja visible : rien ne bouge. Rend vrai si la page a defile.
      */
     montrerMessageReferenceTp: function (message) {
         const dom = message.getEl() && message.getEl().dom;
@@ -1967,12 +1967,14 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             zone = zone.parentNode;
         }
         if (!zone || zone === document.body) {
-            return;
+            return false;
         }
         const manque = dom.getBoundingClientRect().bottom + 6 - zone.getBoundingClientRect().bottom;
+        const avant = zone.scrollTop;
         if (manque > 0) {
             zone.scrollTop += manque;
         }
+        return zone.scrollTop !== avant;
     },
 
     /**

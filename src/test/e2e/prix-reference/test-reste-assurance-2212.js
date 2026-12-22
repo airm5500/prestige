@@ -125,6 +125,22 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     await p.evaluate(() => Ext.ComponentQuery.query('ventevno')[0].afficherMessageReferenceTp(null)); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
     ok('Question qui n\'est plus affichée : Entrée ne confirme rien', premiers === 0, premiers);
     await p.waitForTimeout(premiers ? 5500 : 0); premiers = 0;
+    /* 4e releve de Codex : les montants arrives en retard ne reaffichent pas une question cachee */
+    await p.route((u) => /\/parts$/.test(u.pathname), async (r) => { const x = await r.fetch(); await new Promise((f) => setTimeout(f, 2500)); await r.fulfill({ response: x }); });
+    const montants = p.waitForResponse((x) => /\/parts$/.test(x.url()), { timeout: 15000 }).catch(() => null);
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(400); const h1 = await message(p);
+    await p.evaluate(() => Ext.ComponentQuery.query('ventevno')[0].afficherMessageReferenceTp(null)); const recus = await montants; await p.waitForTimeout(500); const h2 = await message(p);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+    ok('Montants en retard : la question cachée ne revient pas, Entrée ne confirme rien', !!recus && h1.nature === 'question' && h2.nature === '' && premiers === 0, JSON.stringify([!!recus, h1.nature, h2.nature, premiers]));
+    await p.waitForTimeout(premiers ? 5500 : 0); premiers = 0;
+    /* 5e releve de Codex : question sortie de l'ecran a la molette ; Entree la ramene, une seconde Entree confirme */
+    await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(600);
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(3300); const e1 = await message(p);
+    await p.mouse.move(640, 150); await p.mouse.wheel(0, -2000); await p.waitForTimeout(500); const e2 = await message(p);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(700); const e3 = await message(p), avantOui = premiers;
+    await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+    ok('Question sortie de l\'écran à la molette : Entrée la ramène, la suivante confirme', e1.entier && !e2.entier && avantOui === 0 && e3.nature === 'question' && e3.entier && premiers === 1, JSON.stringify([e1.entier, e2.entier, avantOui, e3.nature, e3.entier, premiers]));
+    await p.waitForTimeout(5500); premiers = 0; await p.setViewportSize({ width: 1600, height: 900 }); await p.waitForTimeout(500);
     const tard = p.waitForResponse((x) => /\/premier$/.test(x.url()), { timeout: 30000 }).catch(() => null);
     await C.saisirCellule(p, CIP1, TB, 'taux', 100); await p.waitForTimeout(500); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
     await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(700); const g1 = await message(p); await tard; await p.waitForTimeout(500); const g2 = await message(p);
