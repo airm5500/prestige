@@ -858,6 +858,7 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     return;
                 }
                 fenetre.down('grid').getStore().loadData(MeControleAchats.lignesDetailControle(o.data || []));
+                MeControleAchats.montrerExplications(fenetre);
             },
             failure: function (response) {
                 if (fenetre.isDestroyed) {
@@ -886,9 +887,47 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 checked: d.checked === true,
                 /* plan du 08/11, point 20 : qui a controle la ligne, et quand */
                 controlePar: d.controlePar || '',
-                controleLe: d.controleLe || ''
+                controleLe: d.controleLe || '',
+                /* demande 89 : explication de l'ecart donnee au pointage */
+                explication: d.explication || null
             };
         });
+    },
+    /** Demande 89 : colonne « Motif » et filtre, seulement si le bon porte au moins une explication. */
+    montrerExplications: function (fenetre) {
+        var n = 0;
+        fenetre.down('grid').getStore().each(function (r) {
+            n += r.get('explication') ? 1 : 0;
+        });
+        if (n) {
+            /* fenetre elargie et designation sur plusieurs lignes : les prix et les quantites gardent leur place */
+            var des = fenetre.down('#colDesignation'), ecran = Ext.Element.getViewportWidth(), haut = Ext.Element.getViewportHeight();
+            fenetre.setSize(Math.max(fenetre.getWidth(), ecran - 20), Math.min(haut - 20, 640));
+            fenetre.center();
+            des.minWidth = 180;
+            des.flex = 2;
+            des.renderer = function (v) {
+                return '<div style="white-space:normal;line-height:1.35">' + Ext.String.htmlEncode(v || '') + '</div>';
+            };
+            fenetre.down('grid').getView().refresh();
+            fenetre.down('#colMotif').show();
+            fenetre.down('#lignesExpliquees').setBoxLabel('Lignes expliquées seulement (' + n + ')');
+            fenetre.down('#barreExplications').show();
+        }
+    },
+    rendreExplication: function (e) {
+        if (!e) {
+            return '';
+        }
+        var c = Ext.String.htmlEncode, h = '<b>' + c(e.motif) + '</b>';
+        if (e.confondu) {
+            h += '<br>avec ' + c(e.confondu);
+        }
+        if (e.commentaire) {
+            h += '<br>' + c(e.commentaire);
+        }
+        return '<div style="white-space:normal;word-wrap:break-word;line-height:1.35">' + h
+                + '<br><span style="color:#5f6b7a">' + c(((e.par || '') + ' ' + (e.le || '')).trim()) + '</span></div>';
     },
     fenetreDetailControle: function (rec) {
         var detailStore = Ext.create('Ext.data.Store', {
@@ -902,7 +941,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 {name: 'ecart', type: 'number'},
                 {name: 'checked', type: 'boolean'},
                 {name: 'controlePar', type: 'string'},
-                {name: 'controleLe', type: 'string'}
+                {name: 'controleLe', type: 'string'},
+                {name: 'explication'}
             ],
             data: []
         });
@@ -923,10 +963,26 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     xtype: 'grid',
                     border: false,
                     store: detailStore,
+                    dockedItems: [{
+                            xtype: 'toolbar', dock: 'top', itemId: 'barreExplications', hidden: true,
+                            items: [{
+                                    xtype: 'checkbox', itemId: 'lignesExpliquees', boxLabel: 'Lignes expliquées seulement',
+                                    listeners: {
+                                        change: function (cb, coche) {
+                                            detailStore.clearFilter(coche);
+                                            if (coche) {
+                                                detailStore.filterBy(function (r) {
+                                                    return !!r.get('explication');
+                                                });
+                                            }
+                                        }
+                                    }
+                                }]
+                        }],
                     columns: [
                         {xtype: 'rownumberer', width: 40},
                         {header: 'CIP', dataIndex: 'cip', width: 90},
-                        {header: 'D&eacute;signation', dataIndex: 'designation', flex: 3, minWidth: 320},
+                        {header: 'D&eacute;signation', dataIndex: 'designation', itemId: 'colDesignation', flex: 3, minWidth: 320},
                         {header: 'Prix achat', dataIndex: 'prixAchat', renderer: amountformat, align: 'right', flex: 1},
                         {header: 'Prix vente', dataIndex: 'prixVente', renderer: amountformat, align: 'right', flex: 1},
                         {header: 'Stock', dataIndex: 'stock', align: 'right', flex: 0.7},
@@ -958,7 +1014,12 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                             renderer: function (v) {
                                 return v ? Ext.String.htmlEncode(v) : '<span style="color:#9e9e9e">&mdash;</span>';
                             }},
-                        {header: 'Le', dataIndex: 'controleLe', itemId: 'colControleLe', width: 115}
+                        {header: 'Le', dataIndex: 'controleLe', itemId: 'colControleLe', width: 115},
+                        /* demande 89 : pourquoi la quantite pointee differe (application mobile) */
+                        {header: 'Motif', dataIndex: 'explication', itemId: 'colMotif', width: 215, hidden: true, sortable: false,
+                            renderer: function (v) {
+                                return MeControleAchats.rendreExplication(v);
+                            }}
                     ]
                 }]
         });

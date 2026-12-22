@@ -60,7 +60,13 @@ public class ReceptionMobileService {
                 /* demande 81 : GET v1/commande/bon/{blId}/mouvements (quantites vendue et entree par ligne) */
                 .put("mouvementsPointageBl", true)
                 /* demande 88 : POST v1/reception/{blId}/reservation, DELETE .../presence, 409 a l'ecriture */
-                .put("reservationBl", true);
+                .put("reservationBl", true)
+                /*
+                 * demande 89 : GET, PUT et DELETE v1/reception/{blId}/explications. Le nom demande au depart, «
+                 * explicationsEcarts », n'est pas annonce : l'application 5.19.0 basculerait alors qu'elle ne distingue
+                 * pas encore un BL tenu ailleurs (409 BL_OCCUPE) d'un BL clos
+                 */
+                .put("explicationsEcartsV2", true);
     }
 
     /** Demande 75 : 0 = stock theorique (defaut), 1 = stock machine. */
@@ -479,11 +485,20 @@ public class ReceptionMobileService {
      * null : ecrite. La reservation est lue avec un verrou partage garde jusqu'a la fin de l'ecriture : personne ne
      * peut la prendre entre le controle et l'ecriture. Un simple signal de presence, sans reservation, ne bloque pas.
      */
-    @SuppressWarnings("unchecked")
     public JSONObject ecrireQuantitePointee(AddCheckedQuantity ligne, String userId, String appareilEntete) {
         String blId = premier(
                 "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison_detail" + " WHERE lg_BON_LIVRAISON_DETAIL = ?1",
                 ligne.getId());
+        JSONObject refus = refusOccupe(blId, userId, ligne.getAppareil(), appareilEntete);
+        if (refus == null) {
+            orderService.addBonItemCheckedQuantity(ligne, userId);
+        }
+        return refus;
+    }
+
+    /** 409 BL_OCCUPE si un autre couple tient la reservation du BL, null sinon ; verrou partage garde jusqu'au bout. */
+    @SuppressWarnings("unchecked")
+    private JSONObject refusOccupe(String blId, String userId, String appareil, String appareilEntete) {
         List<Object[]> tenu = em
                 .createNativeQuery("SELECT r.lg_USER_ID, r.appareil, DATE_FORMAT(s.depuis, '%Y-%m-%dT%H:%i:%s')"
                         + " FROM t_reception_reservation r JOIN t_reception_session s ON" + RESERVE
@@ -496,15 +511,104 @@ public class ReceptionMobileService {
              */
             String tenant = texte(tenu.get(0)[0]);
             String app = texte(tenu.get(0)[1]);
-            if (ReservationBl.ecritureRefusee(tenant, app, userId, ligne.getAppareil(), appareilEntete)) {
+            if (ReservationBl.ecritureRefusee(tenant, app, userId, appareil, appareilEntete)) {
                 return occupe(new Object[] { tenant, app,
                         premier("SELECT TRIM(CONCAT(COALESCE(str_FIRST_NAME, ''), ' ', COALESCE(str_LAST_NAME, '')))"
                                 + " FROM t_user WHERE lg_USER_ID = ?1", tenant),
                         premier("SELECT nom FROM t_appareil_nom WHERE empreinte = LOWER(?1)", app), tenu.get(0)[2] });
             }
         }
-        orderService.addBonItemCheckedQuantity(ligne, userId);
         return null;
+    }
+
+    /* ------------------------------------------------------------------ demande 89 */
+
+    /** Explications des ecarts du BL, une par ligne au plus. Lecture ouverte a tout compte connecte. */
+    public JSONObject explications(String blId) {
+        if (premier("SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1", blId) == null) {
+            return statut(404, "BL_INCONNU", "Ce BL n'existe pas.");
+        }
+        JSONArray data = new JSONArray();
+        for (rest.service.impl.controle.ExplicationsBl.Explication e : rest.service.impl.controle.ExplicationsBl
+                .parLigne(em, blId).values()) {
+            data.put(e.mobile());
+        }
+        return new JSONObject().put("status", 200).put("success", true).put("data", data);
+    }
+
+    /**
+     * Cree ou remplace l'explication d'une ligne. Permis aussi apres l'entree en stock, comme la quantite pointee.
+     * Auteur et heure viennent de la session et du serveur. Refus : rien d'ecrit.
+     */
+    public JSONObject expliquer(String blId, String detailId, JSONObject corps, TUser user, String appareilEntete) {
+        String[] ligne = ligneDuBl(blId, detailId);
+        if (ligne == null) {
+            return ligneAbsente(blId);
+        }
+        ExplicationEcart x = ExplicationEcart.lire(corps, ligne[1]);
+        if (x.refus != null) {
+            return statut(400, x.codeRefus, x.refus);
+        }
+        String[] confondue = x.detailConfondu == null ? null : ligneDuBl(blId, x.detailConfondu);
+        if (x.detailConfondu != null && (confondue == null || confondue[1].equals(ligne[1]))) {
+            return statut(400, "LIGNE_CONFONDUE", "Le produit confondu doit être une autre ligne de ce BL.");
+        }
+        JSONObject occupe = refusOccupe(ligne[0], user.getLgUSERID(), corps.optString("appareil", ""), appareilEntete);
+        if (occupe != null) {
+            return occupe;
+        }
+        /*
+         * ligne tenue jusqu'a la fin de l'ecriture, apres la reservation comme pour la quantite pointee : un BL
+         * supprime entre-temps ne laisse pas une explication sans ligne, annoncee enregistree
+         */
+        if (em.createNativeQuery("SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail"
+                + " WHERE lg_BON_LIVRAISON_DETAIL = ?1 AND lg_BON_LIVRAISON_ID = ?2 LOCK IN SHARE MODE")
+                .setParameter(1, ligne[1]).setParameter(2, ligne[0]).getResultList().isEmpty()) {
+            return statut(404, "LIGNE_INCONNUE", "Cette ligne de BL n'existe pas.");
+        }
+        em.createNativeQuery("INSERT INTO t_reception_explication (lg_BON_LIVRAISON_DETAIL, lg_BON_LIVRAISON_ID,"
+                + " motif, detail_confondu, commentaire, lg_USER_ID, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NOW())"
+                + " ON DUPLICATE KEY UPDATE lg_BON_LIVRAISON_ID = VALUES(lg_BON_LIVRAISON_ID), motif = VALUES(motif),"
+                + " detail_confondu = VALUES(detail_confondu), commentaire = VALUES(commentaire),"
+                + " lg_USER_ID = VALUES(lg_USER_ID), updated_at = VALUES(updated_at)").setParameter(1, ligne[1])
+                .setParameter(2, ligne[0]).setParameter(3, x.motif)
+                .setParameter(4, confondue == null ? null : confondue[1]).setParameter(5, x.commentaire)
+                .setParameter(6, user.getLgUSERID()).executeUpdate();
+        return new JSONObject().put("status", 200).put("success", true).put("blId", ligne[0]).put("data",
+                rest.service.impl.controle.ExplicationsBl.parLigne(em, ligne[0]).get(ligne[1]).mobile());
+    }
+
+    /** Efface l'explication d'une ligne ; 200 aussi s'il n'y en avait pas. */
+    public JSONObject effacerExplication(String blId, String detailId, TUser user, String appareil,
+            String appareilEntete) {
+        String[] ligne = ligneDuBl(blId, detailId);
+        if (ligne == null) {
+            return ligneAbsente(blId);
+        }
+        JSONObject occupe = refusOccupe(ligne[0], user.getLgUSERID(), appareil, appareilEntete);
+        if (occupe != null) {
+            return occupe;
+        }
+        em.createNativeQuery("DELETE FROM t_reception_explication WHERE lg_BON_LIVRAISON_DETAIL = ?1")
+                .setParameter(1, ligne[1]).executeUpdate();
+        return new JSONObject().put("status", 200).put("success", true).put("blId", ligne[0]).put("detailId", ligne[1]);
+    }
+
+    /** [BL, ligne] tels qu'enregistres, null si la ligne n'est pas dans ce BL. */
+    @SuppressWarnings("unchecked")
+    private String[] ligneDuBl(String blId, String detailId) {
+        List<Object[]> l = em
+                .createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID, d.lg_BON_LIVRAISON_DETAIL"
+                        + " FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_DETAIL = ?1"
+                        + " AND d.lg_BON_LIVRAISON_ID = ?2")
+                .setParameter(1, detailId).setParameter(2, blId).getResultList();
+        return l.isEmpty() ? null : new String[] { texte(l.get(0)[0]), texte(l.get(0)[1]) };
+    }
+
+    private JSONObject ligneAbsente(String blId) {
+        return premier("SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1", blId) == null
+                ? statut(404, "BL_INCONNU", "Ce BL n'existe pas.")
+                : statut(404, "LIGNE_INCONNUE", "Cette ligne de BL n'existe pas.");
     }
 
     /**

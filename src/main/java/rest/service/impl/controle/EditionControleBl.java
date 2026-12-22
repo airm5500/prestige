@@ -24,6 +24,8 @@ public final class EditionControleBl {
         public final long prixAchat, prixVente;
         public final int stock, comptage;
         public final boolean controle;
+        /** Demande 89 : explication de l'ecart (motif, confondu, commentaire, par, le) ; null sans explication. */
+        private org.json.JSONObject explication;
 
         public Ligne(String cip, String designation, long prixAchat, long prixVente, int stock, int comptage,
                 boolean controle, String controlePar, String controleLe) {
@@ -36,6 +38,11 @@ public final class EditionControleBl {
             this.controle = controle;
             this.controlePar = controlePar == null ? "" : controlePar;
             this.controleLe = controleLe == null ? "" : controleLe;
+        }
+
+        public Ligne expliquee(org.json.JSONObject e) {
+            this.explication = e;
+            return this;
         }
 
         public int ecart() {
@@ -112,6 +119,29 @@ public final class EditionControleBl {
         return s.toString();
     }
 
+    /** Demande 89 : lignes expliquees du bon, dans l'ordre du bon ; null s'il n'y en a pas (edition inchangee). */
+    static TableauPdf.Section remarques(Bon b) {
+        TableauPdf.Section s = new TableauPdf.Section();
+        s.lignes = new ArrayList<>();
+        for (Ligne l : b.lignes) {
+            if (l.explication != null) {
+                s.lignes.add(new String[] { l.cip, l.designation, String.valueOf(l.ecart()),
+                        l.explication.optString("motif"), l.explication.optString("confondu"),
+                        l.explication.optString("commentaire"), l.explication.optString("par"),
+                        l.explication.optString("le") });
+            }
+        }
+        if (s.lignes.isEmpty()) {
+            return null;
+        }
+        s.titre = "Remarques du pointage — BL N° " + b.reference;
+        s.entetes = new String[] { "CIP", "Désignation", "Écart", "Motif", "Produit confondu", "Commentaire", "Par",
+                "Le" };
+        s.largeurs = new float[] { 8f, 20f, 5f, 15f, 18f, 24f, 11f, 9f };
+        s.droite = new boolean[] { false, false, true, false, false, false, false, false };
+        return s;
+    }
+
     /**
      * Sections de l'edition : un tableau par bon (dans l'ordre demande), puis le total general s'il y a 2 bons et +.
      */
@@ -136,6 +166,10 @@ public final class EditionControleBl {
                     "", "", String.valueOf(t.stock), String.valueOf(t.comptage), String.valueOf(t.ecart), "",
                     "Écart × prix achat", EcartsInventaire.nombre(t.valeurEcartAchat) });
             sections.add(s);
+            TableauPdf.Section remarques = remarques(b);
+            if (remarques != null) {
+                sections.add(remarques);
+            }
         }
         if (bons.size() > 1) {
             Totaux g = totalGeneral(bons);
