@@ -58,7 +58,7 @@ const PIEGE = 'ZZE2E <b>GEL</b> A&B "FORT" L\'ENFANT 5% <10ML';
     const pret = () => p.waitForFunction(() => { const e = Ext.ComponentQuery.query('tachesinternes')[0]; return e && e.isVisible(true) && !e.down('#grille').getStore().isLoading(); }, null, { timeout: 30000 });
     await pret();
     await p.evaluate(() => { const s = Ext.MessageBox.show; Ext.MessageBox.show = function (c) { window.e2eBoite(String((c && (c.msg || c.title)) || '')); return s.apply(this, arguments); }; });
-    await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes #statut')[0].setValue('TOUTES'));
+    await p.evaluate(() => { Ext.ComponentQuery.query('tachesinternes #statut')[0].setValue('TOUTES'); });
     await vues.saisirPeriode(p, 'tachesinternes #tAu', '01/01/2001', '31/01/2001');
     const rep = p.waitForResponse((r) => /api\/v1\/taches-internes\?/.test(r.url()), { timeout: 30000 });
     await vues.cliquer(p, 'tachesinternes #btnRechercher');

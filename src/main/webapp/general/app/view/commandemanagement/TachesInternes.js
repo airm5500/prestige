@@ -168,7 +168,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     /* qui a decide, quand, et ce que la fiche article est devenue */
                                     T.survol(m, [t, faite ? 'Par ' + r.get('traiteePar') + ' le ' + r.get('traiteeLe') : '',
                                         v !== 'FAITE' || r.get('type') !== 'PRIX_MODIFIE' ? '' : r.get('reportPrix') === 1
-                                                ? 'Prix de la vente reporté sur la fiche article' : 'Prix de la fiche article non modifié']);
+                                                ? 'Prix de la vente reporté sur la fiche article' : r.get('reportPrix') === 0
+                                                ? 'Prix de la fiche article non modifié' : '']);
                                     if (faite) {
                                         t += '<br><span style="color:#64748b">' + Ext.String.htmlEncode(r.get('traiteePar'))
                                                 + ' le ' + r.get('traiteeLe') + '</span>';
