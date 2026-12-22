@@ -68,6 +68,7 @@ async function bouton(p) {
     const ic = b.getEl().dom.querySelector('.x-btn-icon-el'), r = ic.getBoundingClientRect(), s = getComputedStyle(ic);
     return { visible: b.isVisible(true), icone: (s.backgroundImage.match(/images\/[^")]+/) || [''])[0], taille: s.backgroundSize,
       etiquette: ext && ext.isVisible(true) ? String(ext.getFieldLabel() || '').replace(/[:\s]+$/, '') : '',
+      cadre: (() => { const c = b.getEl().dom.getBoundingClientRect(); return { w: c.width, h: c.height, dedans: r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom }; })(),
       x: r.left, y: r.top, w: r.width, h: r.height };
   });
   e.colores = 0;
@@ -80,6 +81,9 @@ async function bouton(p) {
     }
     e.colores = Math.round(100 * n / (png.width * png.height));
   }
+  /* le bouton ne mord pas sur l'etiquette du montant voisin */
+  e.ecart = await p.evaluate(() => { const b = Ext.ComponentQuery.query('doventemanager #btnExtraMode')[0], f = Ext.ComponentQuery.query('doventemanager #contenu #montantExtra')[0];
+    return f && f.isVisible(true) && f.labelEl ? Math.round(f.labelEl.dom.getBoundingClientRect().left - b.getEl().dom.getBoundingClientRect().right) : null; });
   /* le logo tient entier dans la case : taille du fond « contain » ou <= dimensions de la case */
   const px = (e.taille.match(/(\d+(?:\.\d+)?)px/g) || []).map((v) => parseFloat(v));
   e.entier = /contain/.test(e.taille) || (px.length > 0 && px.every((v) => v <= Math.max(e.w, e.h) + 0.5));
@@ -111,6 +115,10 @@ async function vente(p, produit, qte, premier, second, t) {
     apres.etiquette.toUpperCase() === second && apres.icone === 'images/modes/' + second + '.png', JSON.stringify(apres));
   ok(t + 'le logo ' + second + ' se voit sur le bouton (' + apres.colores + ' % de pixels colorés, attendu >= 15)',
     apres.visible && apres.colores >= 15, JSON.stringify(apres));
+  /* plan du 21/12, point 7 : le logo occupe le cadre du bouton, plus la seule case d'icone de 16 px */
+  ok(t + 'le logo ' + second + ' remplit le cadre (au moins 85 % de la hauteur, sans en sortir)', apres.h >= 0.85 * apres.cadre.h && apres.cadre.dedans, JSON.stringify({ case: [apres.w, apres.h], cadre: apres.cadre }));
+  ok(t + 'le bouton ne recouvre pas l\'étiquette ' + second, apres.ecart !== null && apres.ecart >= 0, apres.ecart + ' px');
+  if (process.env.E2E_CAPTURES) { await p.screenshot({ path: process.env.E2E_CAPTURES + '/icone2112-' + second + '-' + Date.now() + '.png', clip: { x: Math.max(0, apres.x - 420), y: Math.max(0, apres.y - 60), width: 560, height: 160 } }).catch(() => {}); }
   ok(t + 'le logo ' + second + ' tient entier dans sa case (fond ' + apres.taille + ', case ' + apres.w + ' × ' + apres.h + ')', apres.entier, JSON.stringify(apres));
 }
 

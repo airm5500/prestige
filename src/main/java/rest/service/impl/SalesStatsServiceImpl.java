@@ -882,6 +882,63 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
     Comparator<TiersPayantParams> comparator = Comparator.comparingInt(TiersPayantParams::getOrder);
 
+    /**
+     * Memes regles que les deux listes d'ou part l'impression : ses propres ventes sans le droit de voir celles des
+     * autres ; pour les ventes a un depot, celles de son emplacement sans le droit de voir toute l'activite.
+     */
+    private boolean visiblePourControle(TPreenregistrement p) {
+        dal.TUser moi = this.sessionHelperService.getCurrentUser();
+        dal.TUser auteur = p.getLgUSERID();
+        if (moi == null || auteur == null) {
+            return false;
+        }
+        if (!this.sessionHelperService.getData().isShowAllVente() && !moi.getLgUSERID().equals(auteur.getLgUSERID())) {
+            return false;
+        }
+        return StringUtils.isBlank(p.getPkBrand()) || this.sessionHelperService.getData().isShowAllActivity()
+                || (moi.getLgEMPLACEMENTID() != null && moi.getLgEMPLACEMENTID().equals(auteur.getLgEMPLACEMENTID()));
+    }
+
+    @Override
+    public rest.report.pdf.BonControleVentePdf.Vente bonControle(String venteId) {
+        TPreenregistrement p = findById(venteId);
+        if (p == null || !STATUTS_VENTE_ATTENTE.contains(p.getStrSTATUT()) || !visiblePourControle(p)) {
+            return null;
+        }
+        rest.report.pdf.BonControleVentePdf.Vente v = new rest.report.pdf.BonControleVentePdf.Vente();
+        v.reference = StringUtils.defaultString(p.getStrREF());
+        java.util.Date quand = p.getDtUPDATED() != null ? p.getDtUPDATED() : p.getDtCREATED();
+        v.date = quand == null ? "" : new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(quand);
+        dal.TUser vendeur = p.getLgUSERVENDEURID() != null ? p.getLgUSERVENDEURID() : p.getLgUSERID();
+        v.vendeur = vendeur == null ? "" : (StringUtils.defaultString(vendeur.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(vendeur.getStrLASTNAME())).trim();
+        TEmplacement depot = StringUtils.isBlank(p.getPkBrand()) ? null : findEmplacementById(p.getPkBrand());
+        if (depot != null) {
+            v.titre = "BON DE CONTRÔLE - VENTE À UN DÉPÔT";
+            v.destinataireLibelle = "Dépôt";
+            v.destinataire = StringUtils.defaultString(depot.getStrNAME());
+        } else {
+            v.titre = "BON DE CONTRÔLE - VENTE EN ATTENTE";
+            TClient client = p.getClient();
+            v.destinataireLibelle = "Client";
+            v.destinataire = client == null ? "" : (StringUtils.defaultString(client.getStrFIRSTNAME()) + " "
+                    + StringUtils.defaultString(client.getStrLASTNAME())).trim();
+        }
+        v.lignes = getEntityManager().createQuery(
+                "SELECT o FROM TPreenregistrementDetail o WHERE o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1"
+                        + " ORDER BY o.lgFAMILLEID.strNAME, o.lgPREENREGISTREMENTDETAILID",
+                TPreenregistrementDetail.class).setParameter(1, venteId).getResultList().stream().map(d -> {
+                    rest.report.pdf.BonControleVentePdf.Ligne l = new rest.report.pdf.BonControleVentePdf.Ligne();
+                    l.cip = StringUtils.defaultString(d.getLgFAMILLEID().getIntCIP());
+                    l.designation = StringUtils.defaultString(d.getLgFAMILLEID().getStrNAME());
+                    l.quantite = d.getIntQUANTITY() == null ? 0 : d.getIntQUANTITY();
+                    l.prix = d.getIntPRICEUNITAIR() == null ? 0 : d.getIntPRICEUNITAIR();
+                    l.montant = d.getIntPRICE() == null ? 0 : d.getIntPRICE();
+                    return l;
+                }).collect(Collectors.toList());
+        return v;
+    }
+
     @Override
     public JSONObject findVenteById(String venteId) throws JSONException {
         JSONObject json = new JSONObject();

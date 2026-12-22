@@ -11979,6 +11979,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             bouton._texteInitial = bouton.text;
         }
         bouton.setText(nom ? '' : bouton._texteInitial);
+        /* plan du 21/12, point 7 : le logo seul remplit le cadre du bouton (vente-theme.css) */
+        if (nom || bouton.hasCls('vp-btn-extra-logo')) {
+            bouton[nom ? 'addCls' : 'removeCls']('vp-btn-extra-logo');
+            bouton.setWidth(nom ? 36 : undefined);
+        }
         if (!nom) {
             bouton.setIcon(generique);
             return;

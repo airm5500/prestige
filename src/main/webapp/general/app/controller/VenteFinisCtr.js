@@ -727,6 +727,10 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                             titre: 'Annulation à la date de la vente'});
                     }
                     if (o.success) {
+                        /* plan du 21/12, point 5 : ticket d'annulation imprime directement, comme l'annulation habituelle */
+                        if (o.ref) {
+                            me.onPrintTicket(o.ref, rec.get('lgTYPEVENTEID'));
+                        }
                         me.doSearch();
                     }
                 },

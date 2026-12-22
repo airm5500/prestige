@@ -538,6 +538,31 @@ body.x-body,
     background-repeat: no-repeat !important;
 }
 
+/* Plan du 21/12, point 7 : une fois le second mode choisi, le bouton ne porte plus que son logo ; il occupe tout le
+ * cadre (carre de 36 px, largeur posee par VenteCtr) au lieu de la case d'icone de 16 px. */
+.vp-btn-extra.vp-btn-extra-logo {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+/* le cadre de reference du logo est le bouton lui-meme, pas ses enveloppes internes (26 px de haut) */
+.vp-btn-extra.vp-btn-extra-logo .x-btn-wrap,
+.vp-btn-extra.vp-btn-extra-logo .x-btn-button {
+    position: static !important;
+}
+
+.vp-btn-extra.vp-btn-extra-logo .x-btn-icon-el {
+    position: absolute !important;
+    top: 1px !important;
+    left: 1px !important;
+    right: 1px !important;
+    bottom: 1px !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    border-radius: 5px;
+}
+
 .vp-vente .vp-btn-extra .x-btn-inner {
     color: #1e3a5f;
     font-weight: 700;
