@@ -22,3 +22,8 @@ Choix faits en même temps : bouton réservé au droit `AUTORISATION_AVOIR_FNE`,
 | `EditFactureManagerSo.js` n'envoie pas le groupe | Oui à la lecture, préexistant | Signalé |
 
 Rejoué sur domain6 / laborex_v1_db : 96 contrôles d'écran, 39 tests unitaires.
+
+## Seconde relecture (`codex-2.log`)
+| Point | Reconfirmé | Suite |
+|---|---|---|
+| Texte de confirmation sans numéro de facture : deux factures du même groupe se confondent | Oui, introduit | Corrigé : numéro ajouté. Le test exige le texte exact ; en échec sur l'ancien texte (94/96), vert ensuite (96/96) |
