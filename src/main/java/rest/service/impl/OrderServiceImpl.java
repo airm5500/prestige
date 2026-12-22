@@ -1607,19 +1607,19 @@ public class OrderServiceImpl implements OrderService {
                 .setParameter("id", id).executeUpdate();
     }
 
-    private String buildQuery(String search, String sql) {
-        if (StringUtils.isNotEmpty(search)) {
-            search = search + "%";
-            return sql.replace("{searchPlaceHolder}",
-                    " AND (o.`str_REF_ORDER` LIKE '{search}' OR p.`int_CIP` LIKE '{search}'  OR p.`str_NAME` LIKE '{search}') "
-                            .replace("{search}", search));
-        }
-        return sql.replace("{searchPlaceHolder}", " ");
+    /** Demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete. */
+    private Query requeteCommandes(String search, Set<String> status, String sql, Class<?> type) {
+        boolean cherche = StringUtils.isNotEmpty(search);
+        String texte = sql.replace("{searchPlaceHolder}",
+                cherche ? " AND (o.`str_REF_ORDER` LIKE ?2 OR p.`int_CIP` LIKE ?2 OR p.`str_NAME` LIKE ?2) " : " ");
+        Query q = (type == null ? em.createNativeQuery(texte) : em.createNativeQuery(texte, type)).setParameter(1,
+                status);
+        return cherche ? q.setParameter(2, search + "%") : q;
     }
 
     private List<Tuple> getListOrder(String search, Set<String> status, int start, int limit) {
         try {
-            Query q = em.createNativeQuery(buildQuery(search, QUERY), Tuple.class).setParameter(1, status);
+            Query q = requeteCommandes(search, status, QUERY, Tuple.class);
             q.setFirstResult(start);
             q.setMaxResults(limit);
             return q.getResultList();
@@ -1632,7 +1632,7 @@ public class OrderServiceImpl implements OrderService {
 
     private int getOrderCount(String query, Set<String> status) {
         try {
-            Query q = em.createNativeQuery(buildQuery(query, QUERY_COUNT)).setParameter(1, status);
+            Query q = requeteCommandes(query, status, QUERY_COUNT, null);
 
             return ((Number) q.getSingleResult()).intValue();
 
@@ -2276,12 +2276,14 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
+    private static final String RECHERCHE_LIGNE_BL = " AND (t.lgFAMILLEID.intCIP LIKE ?2"
+            + " OR t.lgFAMILLEID.intEAN13 LIKE ?2 OR t.lgFAMILLEID.strDESCRIPTION LIKE ?2) ";
+
     private int getListBonsDetailsCount(String bonId, String search, EntreeStockDetailFiltre filtre,
             Boolean checkDatePeremption, String sort, String dir) {
         boolean checkDate = Objects.requireNonNullElse(checkDatePeremption, false);
-        String searchQuery = " AND (t.lgFAMILLEID.intCIP LIKE '%s' OR t.lgFAMILLEID.intEAN13 LIKE '%s' OR t.lgFAMILLEID.strDESCRIPTION LIKE '%s') ";
-        String searchQueryFinal = StringUtils.isNotEmpty(search)
-                ? String.format(searchQuery, search + "%", search + "%", search + "%") : "";
+        /* demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete */
+        String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
         try {
             String query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s ";
@@ -2292,8 +2294,11 @@ public class OrderServiceImpl implements OrderService {
 
             }
 
-            return ((Number) getEmg().createQuery(String.format(query, searchQueryFinal)).setParameter(1, bonId)
-                    .getSingleResult()).intValue();
+            Query q = getEmg().createQuery(String.format(query, searchQueryFinal)).setParameter(1, bonId);
+            if (!searchQueryFinal.isEmpty()) {
+                q.setParameter(2, search + "%");
+            }
+            return ((Number) q.getSingleResult()).intValue();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -2306,9 +2311,8 @@ public class OrderServiceImpl implements OrderService {
         try {
             boolean checkDate = Objects.requireNonNullElse(checkDatePeremption, false);
 
-            String searchQuery = " AND (t.lgFAMILLEID.intCIP LIKE '%s' OR t.lgFAMILLEID.intEAN13 LIKE '%s' OR t.lgFAMILLEID.strDESCRIPTION LIKE '%s') ";
-            String searchQueryFinal = StringUtils.isNotEmpty(search)
-                    ? String.format(searchQuery, search + "%", search + "%", search + "%") : "";
+            /* demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete */
+            String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
             // Base SANS ORDER BY en dur
             String base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s";
@@ -2343,8 +2347,12 @@ public class OrderServiceImpl implements OrderService {
 
             String jpql = String.format(base, searchQueryFinal) + orderBy;
 
-            return getEmg().createQuery(jpql, TBonLivraisonDetail.class).setParameter(1, bonId).setFirstResult(start)
-                    .setMaxResults(limit).getResultList();
+            TypedQuery<TBonLivraisonDetail> q = getEmg().createQuery(jpql, TBonLivraisonDetail.class).setParameter(1,
+                    bonId);
+            if (!searchQueryFinal.isEmpty()) {
+                q.setParameter(2, search + "%");
+            }
+            return q.setFirstResult(start).setMaxResults(limit).getResultList();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -3327,8 +3335,10 @@ public class OrderServiceImpl implements OrderService {
                 nombreLignes++;
             }
 
-            /* Codex 21/12 (contre-verification 2, point 3.8) : la copie d'une suggestion qui contient des lignes deja
-               commandees garde le meme garde-fou (commande en deux clics) */
+            /*
+             * Codex 21/12 (contre-verification 2, point 3.8) : la copie d'une suggestion qui contient des lignes deja
+             * commandees garde le meme garde-fou (commande en deux clics)
+             */
             this.em.flush();
             SuggestionImpl.heriterDejaCommandee(this.em, suggestionId,
                     java.util.Collections.singletonList(newSuggestion.getLgSUGGESTIONORDERID()));
