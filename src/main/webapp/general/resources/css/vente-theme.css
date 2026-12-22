@@ -4148,3 +4148,11 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
     left: auto;
     right: 4px;
 }
+
+/* Taches en attente (22/12) : choix du prix, deux boutons nommes cote a cote (vente / fiche article). */
+.tache-prix { height: 26px; margin: 0 2px; padding: 0 7px; border: 1px solid #c3cfdc; border-radius: 6px; background: #edf2f7;
+    color: #1e3a5f; font: 11px "Segoe UI", Arial, sans-serif; line-height: 24px; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.tache-prix b { font-size: 12px; }
+.tache-prix-vente { color: #0f6e5a; }
+.tache-prix:hover { background: #dde9f6; border-color: #2E75B6; }
+.tache-prix:focus-visible { outline: 2px solid #2E75B6; outline-offset: 1px; }
