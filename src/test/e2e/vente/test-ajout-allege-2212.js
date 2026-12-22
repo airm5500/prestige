@@ -63,7 +63,7 @@ async function ajouterEtAfficherNet(p, cip, qte) {
   await ajoutee; await p.waitForTimeout(1500); await fermer(p);
   L.noterVente(await L.venteCourante(p));
   const net = p.waitForResponse((r) => /\/vente\/net\/assurance/.test(r.url()), { timeout: 30000 });
-  await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
+  await L.vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
   await net; await p.waitForTimeout(1200); await fermer(p);
 }
 async function ajouter(p, cip, qte) {
