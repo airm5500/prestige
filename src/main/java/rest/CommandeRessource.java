@@ -590,7 +590,9 @@ public class CommandeRessource {
     private Response refusSuggestionVerrouillee(String suggestionId, String confirme) {
         String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
         if (motif == null) {
-            /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
+            /*
+             * garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit
+             */
             motif = rest.service.impl.SuggestionImpl.refusGardeFou(em, suggestionId, confirme);
         }
         return motif == null ? null : Response.status(Response.Status.CONFLICT)
@@ -829,8 +831,10 @@ public class CommandeRessource {
             return refus;
         }
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
-        this.orderService.addBonItemCheckedQuantity(addCheckedQuantity, tu == null ? null : tu.getLgUSERID());
-        return Response.accepted().build();
+        /* demande 88 : 409 BL_OCCUPE, sans rien ecrire, si un autre terminal tient la reservation du BL */
+        JSONObject occupe = receptionMobile.ecrireQuantitePointee(addCheckedQuantity,
+                tu == null ? null : tu.getLgUSERID(), servletRequest.getHeader("X-Appareil"));
+        return occupe == null ? Response.accepted().build() : ReceptionMobileRessource.repondre(occupe);
     }
 
     @GET

@@ -242,7 +242,9 @@ const idMessage = (msg) => q(`SELECT id FROM t_message_interne WHERE texte = '${
 
     /* 9. duree reglee par le Parametrage general */
     const pad = sad.p;
-    await vues.ouvrirEcran(pad, 'GESTION DES FICHIERS', 'Paramétrage général', 'parametermanager');
+    /* le menu parent n'a pas le meme libelle dans toutes les bases (GESTION DES FICHIERS, PARAMETRAGES) */
+    const menuParam = A.q("SELECT m.str_VALUE FROM t_sous_menu s JOIN t_menu m ON m.lg_MENU_ID = s.lg_MENU_ID WHERE s.str_COMPOSANT = 'parametermanager' AND s.str_Status = 'enable' AND m.str_Status = 'enable' LIMIT 1");
+    await vues.ouvrirEcran(pad, menuParam, 'Paramétrage général', 'parametermanager');
     await pad.waitForFunction(() => { const g = Ext.ComponentQuery.query('parametermanager')[0]; return g && g.rendered && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
     await pad.waitForTimeout(800);
     const chercher = async () => {

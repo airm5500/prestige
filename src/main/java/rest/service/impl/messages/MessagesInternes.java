@@ -27,6 +27,8 @@ public final class MessagesInternes {
     public static final int NOM_GROUPE_MAX = 80;
     /** Extrait montre dans un toast. */
     public static final int EXTRAIT_TOAST = 200;
+    /** Demande mobile 87 : debut du dernier message montre dans la liste des conversations. */
+    public static final int EXTRAIT_CONVERSATION = 80;
     /** Taches signalees par toast : creees depuis au plus ce nombre d'heures. */
     public static final int FENETRE_TACHES_HEURES = 24;
 
@@ -112,6 +114,20 @@ public final class MessagesInternes {
         }
         int fin = texte.offsetByCodePoints(0, EXTRAIT_TOAST - 1);
         return texte.substring(0, fin) + "…";
+    }
+
+    /**
+     * Demande mobile 87 : les 80 premiers points de code du dernier message d'une conversation, suivis de « … » si le
+     * message est plus long. Un emoji n'est jamais coupe en deux.
+     */
+    public static String extraitConversation(String texte) {
+        if (texte == null) {
+            return "";
+        }
+        if (texte.codePointCount(0, texte.length()) <= EXTRAIT_CONVERSATION) {
+            return texte;
+        }
+        return texte.substring(0, texte.offsetByCodePoints(0, EXTRAIT_CONVERSATION)) + "…";
     }
 
     /**

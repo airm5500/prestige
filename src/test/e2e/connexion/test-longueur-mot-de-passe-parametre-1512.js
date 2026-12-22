@@ -101,7 +101,7 @@ function remettreParametre() {
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
 
     /* 1. Parametrage general : recherche, crayon */
-    await V.ouvrirEcran(p, 'GESTION DES FICHIERS', 'Paramétrage général', 'parametermanager');
+    await V.ouvrirEcran(p, await V.menuParent(p, 'parametermanager'), 'Paramétrage général', 'parametermanager');
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('parametermanager')[0]; return g && g.rendered && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
     await p.waitForTimeout(800);
     const chercher = async () => {
@@ -308,7 +308,7 @@ function remettreParametre() {
       && q(`SELECT b_CHANGE_PASSWORD FROM t_user WHERE lg_USER_ID = '${ID}'`) === '0', p3.url() + ' / ' + empreinte(LOGIN));
 
     /* 6. retour a 8 par l'ecran */
-    await V.ouvrirEcran(p, 'GESTION DES FICHIERS', 'Paramétrage général', 'parametermanager');
+    await V.ouvrirEcran(p, await V.menuParent(p, 'parametermanager'), 'Paramétrage général', 'parametermanager');
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('parametermanager')[0]; return g && g.isVisible(true) && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
     await chercher();
     await regler('8');

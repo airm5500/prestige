@@ -5529,7 +5529,19 @@ public class SalesServiceImpl implements SalesService {
         predicates.add(cb.equal(root.get(TFamille_.strSTATUT), Constant.STATUT_ENABLE));
         predicates.add(cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), params.getEmplacementId()));
 
-        if (StringUtils.isNotEmpty(params.getQuery())) {
+        if (StringUtils.contains(params.getQuery(), '%')) {
+            /*
+             * demande mobile 86 : recherche « contient », chaque mot dans l'un des champs, quel que soit l'ordre. Pas
+             * l'identifiant interne : ses chiffres feraient sortir des produits sans rapport (« doli 1000 »).
+             */
+            for (String mot : util.RechercheClient.mots(params.getQuery())) {
+                String motif = "%" + mot + "%";
+                predicates.add(cb.or(cb.like(root.get(TFamille_.intCIP), motif),
+                        cb.like(st.get("strCODEARTICLE"), motif), cb.like(root.get(TFamille_.strNAME), motif),
+                        cb.like(root.get(TFamille_.codeEanFabriquant), motif),
+                        cb.like(root.get(TFamille_.intEAN13), motif)));
+            }
+        } else if (StringUtils.isNotEmpty(params.getQuery())) {
             String search = params.getQuery() + "%";
 
             predicates.add(cb.or(cb.like(root.get(TFamille_.intCIP), search), cb.like(st.get("strCODEARTICLE"), search),
