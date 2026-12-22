@@ -113,7 +113,25 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     await refus2; await p.waitForTimeout(900);
     const haut = await p.evaluate(() => { const d = Ext.ComponentQuery.query('doventemanager #messageReferenceTp').filter((x) => x.isVisible())[0].el.dom, b = d.getBoundingClientRect(), e = document.elementFromPoint(b.left + 20, b.top + 4); return { vu: !!e && (e === d || d.contains(e)), y: Math.round(b.top) }; });
     ok('Page défilée tout en bas : le refus reste visible', haut.vu, JSON.stringify([defile, haut]));
-    await p.setViewportSize({ width: 1600, height: 900 }); p.off('request', compte); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(1500);
+    await p.setViewportSize({ width: 1600, height: 900 }); await p.waitForTimeout(500);
+    /* 3e releve de Codex : Entree gardee enfoncee, question cachee, reponse tardive de la confirmation precedente */
+    await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); premiers = 0;
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(500);
+    for (let i = 0; i < 5; i++) { await p.evaluate(() => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, repeat: true, bubbles: true, cancelable: true }))); await p.waitForTimeout(40); }
+    await p.waitForTimeout(900); m = await message(p);
+    ok('Entrée gardée enfoncée : la question reste, rien n\'est confirmé', m.nature === 'question' && premiers === 0, JSON.stringify([m.nature, premiers]));
+    if (m.nature !== 'question') { await C.saisirEtEnregistrer(p, CIP2, TB, 'taux', 21); await C.saisirEtEnregistrer(p, CIP2, TB, 'taux', 20); await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(500); }
+    premiers = 0; await p.route((u) => /\/premier$/.test(u.pathname), async (r) => { await new Promise((f) => setTimeout(f, 4500)); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":false,"msg":"refus tardif d\'essai"}' }); });
+    await p.evaluate(() => Ext.ComponentQuery.query('ventevno')[0].afficherMessageReferenceTp(null)); await p.keyboard.press('Enter'); await p.waitForTimeout(700);
+    ok('Question qui n\'est plus affichée : Entrée ne confirme rien', premiers === 0, premiers);
+    await p.waitForTimeout(premiers ? 5500 : 0); premiers = 0;
+    const tard = p.waitForResponse((x) => /\/premier$/.test(x.url()), { timeout: 30000 }).catch(() => null);
+    await C.saisirCellule(p, CIP1, TB, 'taux', 100); await p.waitForTimeout(500); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(700); const g1 = await message(p); await tard; await p.waitForTimeout(500); const g2 = await message(p);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(900);
+    ok('Confirmation refusée tardivement pendant une autre question : refus affiché, Entrée ne confirme pas l\'autre', g1.nature === 'question' && g2.nature === 'ko' && /refus tardif/.test(g2.texte) && premiers === 1, JSON.stringify([g1.nature, g2.texte, premiers]));
+    await p.waitForTimeout(premiers > 1 ? 5500 : 0);
+    p.off('request', compte); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(1500);
     /* 5. prix de reference plus bas : total des taux > 100 % sans depassement */
     const pa = Math.floor(P1.pu * 0.6);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', pa); rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', pa);

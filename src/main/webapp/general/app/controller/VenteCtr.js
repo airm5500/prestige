@@ -11243,13 +11243,25 @@ Ext.define('testextjs.controller.VenteCtr', {
         const plusBas = saisie.valeur > 0 && saisie.valeur < (parseInt(record.get('intPRICEUNITAIR'), 10) || 0);
         vue.afficherMessageReferenceTp(ref.libelle + ' passe en premier et paiera 100 % de ' + (plusBas ? 'son prix de référence. ' : 'cette ligne. ')
                 + 'Entrée pour confirmer, Échap pour annuler.', 'question');
-        const question = {record: record, ref: ref, ligne: ligne};
+        const question = {record: record, ref: ref, ligne: ligne, plusBas: plusBas};
         question.touche = function (ev) {
             if (me.questionPremier !== question) {
                 return;
             }
             const t = ev.key;
             if (t === 'Shift' || t === 'Control' || t === 'Alt' || t === 'Meta' || t === 'CapsLock') {
+                return;
+            }
+            if (t === 'Enter' && ev.repeat) {
+                // touche restee enfoncee depuis la validation de la cellule : ce n'est pas une reponse
+                ev.preventDefault();
+                ev.stopPropagation();
+                return;
+            }
+            const vueQuestion = me.vueVenteReferenceTp();
+            if (!vueQuestion || !vueQuestion.questionReferenceTpAffichee()) {
+                // question cachee ou remplacee par un autre message : elle est abandonnee, le message reste
+                me.annulerQuestionPremier(true, true);
                 return;
             }
             if (t === 'Enter') {
@@ -11348,8 +11360,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                 + ' Taux gardé pour cette vente, puis sur la fiche article à la validation.';
     },
 
-    /** Retire la question en attente ; silencieux = sans message « saisie annulee ». */
-    annulerQuestionPremier: function (silencieux) {
+    /** Retire la question en attente ; silencieux = sans message « saisie annulee » ; garderMessage = rien n'est efface. */
+    annulerQuestionPremier: function (silencieux, garderMessage) {
         const me = this, question = me.questionPremier;
         if (!question) {
             return;
@@ -11358,7 +11370,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         document.removeEventListener('keydown', question.touche, true);
         document.removeEventListener('mousedown', question.clic, true);
         const vue = me.vueVenteReferenceTp();
-        if (vue) {
+        if (vue && !garderMessage) {
             if (silencieux) {
                 vue.afficherMessageReferenceTp(null);
             } else {
@@ -11385,12 +11397,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
                 if (!result.success) {
+                    me.annulerQuestionPremier(true);
                     vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || 'demande refusée.'), true);
                     me.refresh();
                     return;
                 }
-                vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + ref.libelle + ' passe en premier et paie 100 % de cette ligne, '
-                        + 'pour cette vente seulement — net recalculé.', false);
+                /* une question posee entre-temps sur une autre ligne reste affichee */
+                if (!me.questionPremier) {
+                    vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + ref.libelle + ' passe en premier et paie 100 % de '
+                            + (question.plusBas ? 'son prix de référence, ' : 'cette ligne, ') + 'pour cette vente seulement — net recalculé.', false);
+                }
                 if (result.net && result.net.success && result.net.data) {
                     me.appliquerNetReferenceTp(result.net.data);
                 } else {
@@ -11401,6 +11417,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
+                me.annulerQuestionPremier(true);
                 vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || ('demande refusée (' + response.status + ').')), true);
                 me.refresh();
             }

@@ -1949,6 +1949,12 @@ Ext.define('testextjs.view.vente.VenteVNO', {
         }
     },
 
+    /** Vrai si la question des 100 % est a l'ecran : sans elle, Entree ne confirme rien. */
+    questionReferenceTpAffichee: function () {
+        const message = this.down('#messageReferenceTp');
+        return !!message && message.isVisible() && message.hasCls('vp-ref-message-question');
+    },
+
     /**
      * Demande du 22/12 : sur un petit ecran, le message est sous le bas de la page ; la page defile juste assez pour le
      * montrer (refus, question, avertissement). Message deja visible : rien ne bouge.
