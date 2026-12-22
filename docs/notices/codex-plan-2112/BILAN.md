@@ -21,7 +21,7 @@ Branche `PRES-/plan-2112`, base d'integration 4ed97a21f. Non fusionnee.
 | Equipe RH enregistree sans l'employe masque ; absences et badges touches | fonde, introduit | filtre limite a l'onglet Employes et a son PDF ; teste |
 | Groupe renomme : membre desactive perdu | fonde | membre garde ; teste |
 | Colonne deplacee : Modifier declenche Supprimer (depot) | fonde, preexistant, aggrave par la colonne ajoutee | action reconnue par sa colonne ; teste |
-| Nettoyages de tests trop larges | fonde | limites au compte et au moment du test |
+| Nettoyages de tests trop larges | fonde (2e et 3e passes) | limites aux commandes rendues par le serveur et aux employes crees par le test |
 | Bon imprimable pour une vente encore en saisie | fonde mais sans danger (memes droits, lecture seule) | laisse |
 
 Preexistants, non traites : au-dela de 500 conversations un ancien non lu peut manquer dans la liste ; logo qui se
@@ -29,4 +29,12 @@ charge apres le retour au bouton generique.
 
 ## A decider
 - Derniere colonne Tedis (0 ou 1) : une seule ligne sur 66 vaut 1 (ANTALGEX T GEL B/20). Ignoree pour l'instant.
-- Fichiers `AV-…` : ce sont des avoirs ; importes comme BL, ils augmenteraient le stock.
+
+## Decide le 22/12
+- Fichiers Tedis `AV-…` (avoirs) : refuses a l'import des BL, avec la raison a l'ecran ; aucune commande, ligne ni trace.
+  Reconnus au nom du fichier : un avoir renomme sans `AV-` passerait encore.
+
+## Resultats
+- Construction complete : 3722 tests unitaires, aucun echec.
+- Version finale sur domain6 : les 6 tests du plan passent. Sur l'ancien code, les 6 echouent.
+- 3e passe de Codex : plus de point bloquant dans le code.
