@@ -22,6 +22,19 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         ETATS: {EN_ATTENTE: 'En attente', FAITE: 'Faite', ANNULEE: 'Annulée (vente annulée)'},
         enAttente: function (r, type) {
             return r.get('statut') === 'EN_ATTENTE' && (!type || type === r.get('type'));
+        },
+        /* demande du 22/12 : texte complet de la cellule au survol (les colonnes etroites le coupent). Encode deux fois :
+           une pour l'attribut, une pour l'info-bulle, qui affiche du HTML. `lignes` : une ou plusieurs lignes de texte. */
+        survol: function (m, lignes, style) {
+            var texte = Ext.Array.map(Ext.Array.clean(Ext.Array.from(lignes)), function (l) {
+                return Ext.String.htmlEncode(String(l));
+            }).join('<br>');
+            m.tdAttr = (style ? 'style="' + style + '" ' : '') + (texte ? 'data-qtip="' + Ext.String.htmlEncode(texte) + '"' : '');
+        },
+        /* colonne de texte simple : valeur encodee, complete au survol */
+        texte: function (v, m) {
+            testextjs.view.commandemanagement.TachesInternes.survol(m, v);
+            return Ext.String.htmlEncode(v || '');
         }
     },
 
@@ -124,18 +137,19 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                             }},
                         columns: [
                             {text: 'Créée le', dataIndex: 'creeLe', width: 120, renderer: function (v, m, r) {
-                                    return r.get('enRetard') ? '<b style="color:#b91c1c" title="Délai dépassé">'
-                                            + v + '</b>' : v;
+                                    T.survol(m, [v, r.get('enRetard') ? 'Délai dépassé' : '']);
+                                    return r.get('enRetard') ? '<b style="color:#b91c1c">' + v + '</b>' : v;
                                 }},
-                            {text: 'Type', dataIndex: 'type', width: 120, renderer: function (v) {
+                            {text: 'Type', dataIndex: 'type', width: 120, renderer: function (v, m) {
+                                    T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
                             {text: 'Article', dataIndex: 'libelle', width: 200, renderer: function (v, m, r) {
-                                    return Ext.String.htmlEncode((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''));
+                                    return T.texte((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''), m);
                                 }},
                             {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
                             {text: 'Tâche', dataIndex: 'message', flex: 1, minWidth: 220, renderer: function (v, m) {
-                                    m.tdAttr = 'style="white-space:normal"';
+                                    T.survol(m, v, 'white-space:normal');
                                     return Ext.String.htmlEncode(v || '');
                                 }},
                             {text: 'Stock rayon', dataIndex: 'stockRayon', width: 80, align: 'right'},
@@ -148,10 +162,15 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                             + (r.get('nomsDetail') || ''))) + '"';
                                     return v;
                                 }},
-                            {text: 'Caissière', dataIndex: 'auteur', width: 130, renderer: Ext.String.htmlEncode},
+                            {text: 'Caissière', dataIndex: 'auteur', width: 130, renderer: T.texte},
                             {text: 'État', dataIndex: 'statut', width: 110, renderer: function (v, m, r) {
-                                    var t = T.ETATS[v] || v;
-                                    if (v === 'FAITE' && r.get('traiteePar')) {
+                                    var t = T.ETATS[v] || v, faite = v === 'FAITE' && r.get('traiteePar');
+                                    /* qui a decide, quand, et ce que la fiche article est devenue */
+                                    T.survol(m, [t, faite ? 'Par ' + r.get('traiteePar') + ' le ' + r.get('traiteeLe') : '',
+                                        v !== 'FAITE' || r.get('type') !== 'PRIX_MODIFIE' ? '' : r.get('reportPrix') === 1
+                                                ? 'Prix de la vente reporté sur la fiche article' : r.get('reportPrix') === 0
+                                                ? 'Prix de la fiche article non modifié' : '']);
+                                    if (faite) {
                                         t += '<br><span style="color:#64748b">' + Ext.String.htmlEncode(r.get('traiteePar'))
                                                 + ' le ' + r.get('traiteeLe') + '</span>';
                                     }
@@ -195,8 +214,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 items: [{
                         xtype: 'grid', itemId: 'grilleRapport', store: rapport, emptyText: 'Aucune tâche.',
                         columns: [
-                            {text: 'Caissière', dataIndex: 'auteur', flex: 1, renderer: Ext.String.htmlEncode},
-                            {text: 'Type', dataIndex: 'type', width: 150, renderer: function (v) {
+                            {text: 'Caissière', dataIndex: 'auteur', flex: 1, renderer: T.texte},
+                            {text: 'Type', dataIndex: 'type', width: 150, renderer: function (v, m) {
+                                    T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
                             {text: 'Tâches', dataIndex: 'nombre', width: 90, align: 'right'},
