@@ -5,6 +5,7 @@
  *    (base), meme si la fiche a change depuis la vente ; aucune corbeille ; les autres taches gardent la seule icone « Fait » ;
  *  - ergonomie a 1920, 1366 et 1280 x 600 : boutons entiers, non recouverts, sans defilement horizontal ;
  *  - premier clic : rien n'est envoye ; confirmation dans le bouton, qui dit ce que l'on garde ;
+ *  - une seule confirmation a la fois ; la liste rechargee la retire (retour Codex du 22/12) ; montants a 6 chiffres entiers ;
  *  - bilan : « Fiche » : tache FAITE par l'utilisateur, fiche, historique des prix et journal inchanges ; « Vente » case
  *    decochee : idem ; « Vente » case cochee : fiche au prix vendu, un seul mouvement de prix. Aucune autre tache touchee.
  * La fiche est remise a l'identique. Lancement seul : node src/test/e2e/taches/test-taches-choix-prix-2212.js
@@ -36,10 +37,15 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     const moi = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`).trim();
     /* [n, type, prix vendu] ; l'ancien prix de la tache 1 n'est plus celui de la fiche */
     const jeu = [[1, 'PRIX_MODIFIE', prix + 105, prix - 200], [2, 'PRIX_MODIFIE', prix + 210, prix], [3, 'PRIX_MODIFIE', prix + 315, prix], [4, 'VENTE_STOCK_NUL', null, null]];
+    /* montants a 6 chiffres des deux cotes : article le plus cher de la base, au moins 100 000 */
+    const cher = q("SELECT CONCAT(lg_FAMILLE_ID, '|', int_PRICE) FROM t_famille WHERE str_STATUT = 'enable' AND int_PRICE BETWEEN 100000 AND 999999 ORDER BY int_PRICE DESC, lg_FAMILLE_ID LIMIT 1").split('|');
+    ok('Précondition : un article à 6 chiffres dans la base', cher.length === 2, cher.join('|'));
     jeu.forEach(([n, type, vendu, ancien]) => exec('INSERT INTO t_tache_interne (id, type, reference, produit_id, cip, libelle, quantite, ancien_prix, nouveau_prix, stock_avant, vente_id, vente_ref, auteur_id, cree_le, statut)'
       + ` VALUES ('${M}${n}', '${type}', '${M}${n}', '${prod}', '980010${n}', 'ZZE2E ARTICLE AU NOM TRES LONG POUR LE CHOIX DU PRIX ${n}', ${n}, ${ancien}, ${vendu}, 0, '${vente}', '${M}${n}', '${moi}', '2001-01-0${n} 10:00:00', 'EN_ATTENTE')`));
+    exec('INSERT INTO t_tache_interne (id, type, reference, produit_id, cip, libelle, quantite, ancien_prix, nouveau_prix, stock_avant, vente_id, vente_ref, auteur_id, cree_le, statut)'
+      + ` VALUES ('${M}5', 'PRIX_MODIFIE', '${M}5', '${cher[0]}', '9800105', 'ZZE2E ARTICLE CHER', 1, ${cher[1]}, 888888, 0, '${vente}', '${M}5', '${moi}', '2001-01-05 10:00:00', 'EN_ATTENTE')`);
     const AUTRES0 = autres();
-    ok('Jeu d\'essai : 3 prix modifiés et une vente à stock nul', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${M}%'`) === '4');
+    ok('Jeu d\'essai : 4 prix modifiés et une vente à stock nul', q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${M}%'`) === '5');
 
     sess = await A.connecter();
     const { p } = sess;
@@ -62,10 +68,13 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     for (const [l, h] of [[1920, 1080], [1366, 768], [1280, 600]]) {
       await p.setViewportSize({ width: l, height: h });
       await p.waitForTimeout(800);
-      const e = []; for (const n of [1, 2, 3, 4]) { e.push(await lire(n)); }
+      const e = []; for (const n of [1, 2, 3, 4, 5]) { e.push(await lire(n)); }
       ok(l + ' x ' + h + ' : deux boutons côte à côte, entiers, sans corbeille ni défilement horizontal', e.slice(0, 3).every((x) => x.b.length === 2 && x.b[0].choix === 'vente' && x.b[1].choix === 'fiche'
         && x.b[0].haut === x.b[1].haut && x.b[0].droite <= x.b[1].gauche && x.b.every((y) => y.entier) && !x.coupe && !x.defile && !x.corbeille && !x.fait), JSON.stringify(e[0]));
+      const g = e[4]; ok(l + ' x ' + h + ' : montants à 6 chiffres entiers sur une ligne', g.b.length === 2 && g.b[0].haut === g.b[1].haut && g.b.every((y) => y.entier) && !g.coupe
+        && chiffres(g.b[0].texte) === 888888 && chiffres(g.b[1].texte) === Number(cher[1]), JSON.stringify(g));
       if (l === 1920) {
+        ok('Info-bulles : le prix gardé y est écrit', e[0].b[0].bulle.includes('Garder le prix de la vente') && e[0].b[1].bulle.includes('Garder le prix de la fiche article') && chiffres(e[0].b[1].bulle) === prix, JSON.stringify(e[0].b.map((y) => y.bulle)));
         ok('Rapprochement : « Vente » = prix vendu, « Fiche » = prix actuel de la fiche en base', [1, 2, 3].every((n) => chiffres(e[n - 1].b[0].texte) === jeu[n - 1][2] && chiffres(e[n - 1].b[1].texte) === prix), JSON.stringify(e.map((x) => x.b.map((y) => y.texte))));
         ok('Vente à stock nul : seulement l\'icône « Fait »', e[3].b.length === 0 && e[3].fait);
       }
@@ -73,6 +82,18 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     await p.click('[data-choix="fiche"] >> nth=0'); await p.waitForTimeout(600);
     const conf = await p.evaluate(() => [...document.querySelectorAll('.prestige-confirmer-icone')].map((x) => x.textContent));
     ok('Premier clic : rien n\'est envoyé, la confirmation dit ce que l\'on garde', envois.length === 0 && conf.length === 1 && conf[0] === 'Garder la fiche ?', conf.join(' | '));
+    const armees = () => p.evaluate(() => [...document.querySelectorAll('.prestige-confirmer-icone')].map((x) => x.textContent));
+    await p.waitForFunction(() => !document.querySelector('.prestige-confirmer-icone'), null, { timeout: 9000 });
+    /* une confirmation armee couvre le bord droit : on arme sur une ligne, puis sur une autre */
+    const ligne = (n, choix) => p.evaluate(([id, c]) => { const gr = Ext.ComponentQuery.query('tachesinternes #grille')[0]; return '#' + gr.getView().getNode(gr.getStore().findExact('id', id)).id + ' [data-choix="' + c + '"]'; }, [M + n, choix]);
+    await p.click(await ligne(1, 'vente')); await p.waitForTimeout(300);
+    await p.click(await ligne(3, 'fiche')); await p.waitForTimeout(300);
+    const deux = await armees();
+    ok('Second choix armé : une seule confirmation reste, la dernière', deux.length === 1 && deux[0] === 'Garder la fiche ?', deux.join(' | '));
+    const recharge = p.waitForResponse((r) => /api\/v1\/taches-internes\?/.test(r.url()), { timeout: 30000 });
+    await vues.cliquer(p, 'tachesinternes #btnRechercher'); await recharge; await pret(); await p.waitForTimeout(300);
+    const reste = await armees();
+    ok('Liste rechargée : plus de confirmation posée devant une autre ligne, rien d\'envoyé', reste.length === 0 && envois.length === 0, reste.join(' | ') + ' / envois ' + envois.length);
     await p.waitForFunction(() => !document.querySelector('.prestige-confirmer-icone'), null, { timeout: 9000 });
 
     const c1 = await cliquerIcone(p, M + 1, 'Prix de la fiche');
@@ -81,7 +102,7 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     ok('Message : prix de la fiche article gardé', /prix de la fiche article gardé/.test(dit), dit);
     await vues.cliquer(p, 'tachesinternes #reporterPrix');
     const c2 = await cliquerIcone(p, M + 2, 'Garder le prix');
-    ok('« Vente », case décochée : tâche faite, fiche inchangée', c2.arme === true && (c2.corps || {}).success === true && tache(2) === 'FAITE|' + moi + '|0' && fiche() === F0 && mvt() === 0, tache(2) + ' ' + fiche());
+    ok('« Vente », case décochée : tâche faite, fiche inchangée', c2.arme === true && (c2.corps || {}).success === true && tache(2) === 'FAITE|' + moi + '|0' && fiche() === F0 && mvt() === 0 && journal() === 0, tache(2) + ' ' + fiche());
     await vues.cliquer(p, 'tachesinternes #reporterPrix');
     const c3 = await cliquerIcone(p, M + 3, 'Garder le prix');
     ok('« Vente », case cochée : fiche au prix vendu, un seul mouvement de prix, journal écrit', c3.arme === true && (c3.corps || {}).success === true && tache(3) === 'FAITE|' + moi + '|1' && fiche().split('|')[0] === String(prix + 315) && mvt() === 1 && journal() === 1,
