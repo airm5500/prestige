@@ -101,15 +101,18 @@ public class SuggestionPharmaMlRessource {
          * X-Client-Ref deja connue (la meme demande rend son jeton ; un refus n'est pas garde). Point 11 : la tache
          * revérifie au moment de creer la commande (fusion survenue entre-temps).
          */
-        return Response.ok(mobileClientRefService.uneFois(clientRef,
-                rest.service.mobile.MobileClientRefService.TYPE_ENVOI_PHARMAML, () -> {
-                    String garde = suggestionService.refusGardeFou(id, confirme);
-                    if (garde != null) {
-                        return refusGardeFou(garde);
-                    }
-                    return new JSONObject().put("success", true).put("jeton", rest.service.impl.EnvoisPharmaMlEnCours
-                            .lancer("suggestion:" + id, executeur, () -> commanderMaintenant(id, u, confirme)));
-                }, r -> r.optString("jeton", null))).build();
+        return Response
+                .ok(mobileClientRefService
+                        .uneFois(clientRef, rest.service.mobile.MobileClientRefService.TYPE_ENVOI_PHARMAML, () -> {
+                            String garde = suggestionService.refusGardeFou(id, confirme);
+                            if (garde != null) {
+                                return refusGardeFou(garde);
+                            }
+                            return new JSONObject().put("success", true).put("jeton",
+                                    rest.service.impl.EnvoisPharmaMlEnCours.lancer("suggestion:" + id, executeur,
+                                            () -> commanderMaintenant(id, u, confirme)));
+                        }, r -> r.optString("jeton", null)))
+                .build();
     }
 
     @POST
