@@ -1943,6 +1943,29 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             message.update((erreur ? '✖ ' : '✔ ') + Ext.String.htmlEncode(texte));
         }
         message.show();
+        if (erreur) {
+            me.montrerMessageReferenceTp(message);
+        }
+    },
+
+    /**
+     * Demande du 22/12 : sur un petit ecran, le message est sous le bas de la page ; la page defile juste assez pour le
+     * montrer (refus, question, avertissement). Message deja visible : rien ne bouge.
+     */
+    montrerMessageReferenceTp: function (message) {
+        const dom = message.getEl() && message.getEl().dom;
+        let zone = dom && dom.parentNode;
+        while (zone && zone !== document.body && !(zone.scrollHeight > zone.clientHeight + 1
+                && /auto|scroll/.test(window.getComputedStyle(zone).overflowY))) {
+            zone = zone.parentNode;
+        }
+        if (!zone || zone === document.body) {
+            return;
+        }
+        const manque = dom.getBoundingClientRect().bottom + 6 - zone.getBoundingClientRect().bottom;
+        if (manque > 0) {
+            zone.scrollTop += manque;
+        }
     },
 
     /**

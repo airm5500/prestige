@@ -2992,10 +2992,17 @@ window.PrestigeConfirmation = (function () {
         /* demande du 22/12 : au clavier, la confirmation prend le focus du bouton qui l'a ouverte (elle est posee en fin
            de page, hors d'atteinte de la touche Tab en 5 s) et le lui rend. Ouverte a la souris : rien ne change, l'Entree
            d'une douchette ne doit pas confirmer. */
-        var clavier = document.activeElement === img && dernierClic.clavier;
+        var clavier = dernierClic.clavier && !!dernierClic.cible && img.contains(dernierClic.cible)
+                && Date.now() - dernierClic.t < 1000;
         document.body.appendChild(bouton);
         if (clavier) {
             bouton.focus({preventScroll: true});
+            /* la grille (ExtJS) donne ensuite le focus a la ligne cliquee : la confirmation le reprend */
+            setTimeout(function () {
+                if (!fini && document.activeElement !== bouton) {
+                    bouton.focus({preventScroll: true});
+                }
+            }, 50);
         }
         function rendre() {
             if (!fini) {
@@ -3047,11 +3054,11 @@ window.PrestigeConfirmation = (function () {
      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
      * PrestigeConfirmation.ligne : la confirmation se fait dans cette icone si l'appel suit directement le clic.
      */
-    var dernierClic = {el: null, t: 0, clavier: false};
+    var dernierClic = {el: null, t: 0, clavier: false, cible: null};
     document.addEventListener('click', function (ev) {
         var el = ev.target && ev.target.closest ? ev.target.closest('.x-action-col-icon') : null;
         /* detail 0 : clic produit par une touche (Entree, Espace), pas par la souris */
-        dernierClic = {el: el, t: Date.now(), clavier: ev.detail === 0};
+        dernierClic = {el: el, t: Date.now(), clavier: ev.detail === 0, cible: ev.target};
     }, true);
     /*
      * Remplace Ext.MessageBox.confirm(titre, message, function (btn) { if (btn === 'yes') { ... } }) sur les icones
@@ -3061,7 +3068,7 @@ window.PrestigeConfirmation = (function () {
     function ligne(titre, message, action) {
         var el = dernierClic.el;
         if (el && document.body.contains(el) && Date.now() - dernierClic.t < 1000 && el.offsetWidth > 0) {
-            dernierClic = {el: null, t: 0, clavier: dernierClic.clavier};
+            dernierClic = {el: null, t: dernierClic.t, clavier: dernierClic.clavier, cible: dernierClic.cible};
             icone(el, 'Confirmer ?', action);
             return;
         }

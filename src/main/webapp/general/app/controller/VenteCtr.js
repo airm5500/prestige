@@ -11339,7 +11339,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 + (la.part > 0 ? 'ne reste que ' + nombre(la.part) + ' à payer sur cette ligne. ' + ref.libelle + ' paiera ' + nombre(la.part)
                         + (la.plafonne ? ' (avant son plafond)' : '') + '.'
                         : 'ne reste rien à payer sur cette ligne. ' + ref.libelle + ' ne paiera rien.')
-                + ' Le taux saisi est gardé pour cette vente ; il ira sur la fiche article à la validation.';
+                + ' Taux gardé pour cette vente, puis sur la fiche article à la validation.';
     },
 
     /** Retire la question en attente ; silencieux = sans message « saisie annulee ». */
@@ -11459,6 +11459,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getVnomontantRemise().setValue(net.remise);
         me.getMontantTp().setValue(net.montantTp);
         me.afficherDetailTp(net);
+        /* 22/12 : « DONT COMPTANT » et « DONT PART CLIENT » gardaient les montants d'avant la saisie */
+        me.afficherRailComptant(net);
         me.handleMontantField(montantNet);
     },
 

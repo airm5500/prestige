@@ -38,6 +38,10 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     const T1 = P1.pu * 2, a1 = Math.round(T1 * 0.8), r1 = T1 - a1, a2 = Math.round(P2.pu * 0.8), r2 = P2.pu - a2;
     const base = () => q("SELECT GROUP_CONCAT(CONCAT_WS('/', d.lg_FAMILLE_ID, d.int_QUANTITY, d.int_PRICE, IFNULL(d.tp_premier_id, '-')) ORDER BY d.lg_FAMILLE_ID SEPARATOR ';') FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = '" + v + "'")
       + ' ' + q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', lg_COMPTE_CLIENT_TIERS_PAYANT_ID, int_PERCENT, int_PRICE) ORDER BY lg_COMPTE_CLIENT_TIERS_PAYANT_ID SEPARATOR ';'), '-') FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = '" + v + "'") + ' ' + C.saisiesGardees(P1.id);
+    /* rail de droite : chaque montant affiche = net rendu par le serveur */
+    const rail = async (quand) => { const srv = (await C.netServeur(sess, v)).data || {}, e = await p.evaluate(() => { const n = (i) => { const c = Ext.ComponentQuery.query('doventemanager #contenu #' + i)[0]; return c && c.isVisible() ? Number(String(c.getValue()).replace(/\D/g, '')) : null; };
+      return { comptant: n('montantComptant'), partClient: n('montantPartClient'), net: n('montantNet'), tp: n('montantTp') }; });
+      ok('Montants à droite = serveur (' + quand + ')', e.partClient === srv.montantPartClient && e.comptant === srv.montantComptant && (e.net === null || e.net === srv.montantNet) && (e.tp === null || e.tp === srv.montantTp), JSON.stringify([e, srv.montantPartClient, srv.montantComptant, srv.montantNet, srv.montantTp])); };
     /* le calcul de reference : B a 20 % */
     const s0 = parts(await C.netServeur(sess, v));
     ok('Départ : A 80 % et B 20 % (A ' + (a1 + a2) + ', B ' + (r1 + r2) + ')', Math.abs(s0[cA] - a1 - a2) <= 1 && Math.abs(s0[cB] - r1 - r2) <= 1, JSON.stringify(s0));
@@ -50,8 +54,11 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
         && dit(m.texte, 'soit' + demande) && dit(m.texte, 'nerestequ' + 'e' + r1) && dit(m.texte, 'paiera' + r1) && m.texte.includes(TB), JSON.stringify(m));
       ok('B à ' + taux + ' % : le calcul est celui de 20 %, la cellule affiche ' + taux, JSON.stringify(s) === JSON.stringify(s0) && l.refs[1].taux === taux && !l.refs[1].premier, JSON.stringify(s) + ' ' + JSON.stringify(l.refs[1]));
     }
+    await rail('B au-dessus du reste');
+    let tx = 91;
     for (const [la, h] of [[1366, 768], [1280, 600], [1600, 900]]) {
       await p.setViewportSize({ width: la, height: h }); await p.waitForTimeout(700);
+      await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', tx++); /* saisie faite a cette taille d'ecran */
       const m = await message(p);
       ok(la + ' x ' + h + ' : message entier, sous la grille, sans la recouvrir', m.nature === 'attention' && m.entier && m.dessous && m.grille > 90, JSON.stringify(m));
     }
@@ -73,10 +80,11 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     k = await question(TB);
     ok('B à 100 % : « B… soit ' + n0(T1) + '. A ne paiera plus rien (' + n0(a1) + ' avant) »', k.m.nature === 'question' && dit(k.m.texte, 'soit' + T1) && k.m.texte.includes(TA + ' ne paiera plus rien') && dit(k.m.texte, '(' + a1 + 'avant)'), JSON.stringify(k));
     ok('Les montants arrivent en moins d\'une seconde', k.duree >= 0 && k.duree < 1000, k.duree + ' ms');
-    ok('Question posée : lecture seule, base inchangée', base() === avant, base());
-    for (const [la, h] of [[1280, 600], [1600, 900]]) { await p.setViewportSize({ width: la, height: h }); await p.waitForTimeout(500); m = await message(p); ok(la + ' x ' + h + ' : question entière sous la grille', m.nature === 'question' && m.entier && m.dessous, JSON.stringify(m)); }
+    { const vu = base(); ok('Question posée : lecture seule, base inchangée', vu === avant, avant + ' >>> ' + vu); }
+    for (const [la, h] of [[1366, 768], [1280, 600], [1600, 900]]) { await p.keyboard.press('Escape'); await p.setViewportSize({ width: la, height: h }); await p.waitForTimeout(700); m = (await question(TB)).m; ok(la + ' x ' + h + ' : question entière sous la grille', m.nature === 'question' && m.entier && m.dessous, JSON.stringify(m)); }
     const conf = p.waitForResponse((x) => x.request().method() === 'PUT' && /\/premier$/.test(x.url()), { timeout: 30000 }).catch(() => null);
     await p.keyboard.press('Enter'); const cf = await conf; await p.waitForTimeout(1800);
+    await rail('B confirmée en premier');
     let s = parts(await C.netServeur(sess, v));
     ok('Entrée : le net est ce que la question annonçait (B ' + T1 + ' et A 0 sur la ligne, 2e ligne intacte)', cf && cf.status() === 200 && Math.abs(s[cB] - T1 - r2) <= 1 && Math.abs(s[cA] - a2) <= 1, JSON.stringify(s));
     /* 4. la marque retiree par un autre taux au-dessus du reste */
@@ -93,6 +101,7 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     const pa = Math.floor(P1.pu * 0.6);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', pa); rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', pa);
     rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 80); m = await message(p); s = parts(await C.netServeur(sess, v));
+    await rail('références plus basses, part client');
     const chacun = Math.round(pa * 2 * 0.8);
     ok('Références à 60 % du prix, deux fois 80 % : aucun avertissement, chacune paie ' + n0(chacun), m.nature === 'ok' && Math.abs(s[cA] - chacun - a2) <= 1 && Math.abs(s[cB] - chacun - r2) <= 1, JSON.stringify(m) + JSON.stringify(s));
     /* B passe en premier sur son prix de reference : elle ne paie pas toute la ligne, A prend le reste ; les deux montants d'avant */
