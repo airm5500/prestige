@@ -202,4 +202,28 @@ class MessagesInternesCoherenceTest {
     void dureeToastJamaisInterrupteur() {
         assertTrue(util.ParametresNumeriques.estNumerique(MessagesInternes.CLE_DUREE));
     }
+
+    /** Demande mobile 87 : 80 premiers points de code, « … » seulement si coupe, jamais un emoji coupe en deux. */
+    @Test
+    void extraitDesConversations() {
+        assertEquals("", MessagesInternes.extraitConversation(null));
+        String[] signes = { "a", "é", "œ", "💊", "👩", "\n", " ", "<", "'" };
+        Random r = new Random(87L);
+        for (int i = 0; i < CAS; i++) {
+            int n = i < 200 ? i : r.nextInt(1001);
+            StringBuilder b = new StringBuilder();
+            for (int k = 0; k < n; k++) {
+                b.append(signes[r.nextInt(signes.length)]);
+            }
+            String t = b.toString();
+            String e = MessagesInternes.extraitConversation(t);
+            assertEquals(Math.min(n, 81), e.codePointCount(0, e.length()));
+            assertEquals(n > 80, e.length() != t.length() || !e.equals(t));
+            assertTrue(t.startsWith(n > 80 ? e.substring(0, e.length() - 1) : e));
+            /* seuls 81 caracteres sont lus en base : meme extrait que sur le texte entier */
+            assertEquals(e,
+                    MessagesInternes.extraitConversation(n > 81 ? t.substring(0, t.offsetByCodePoints(0, 81)) : t));
+            assertFalse(e.codePoints().anyMatch(c -> c >= 0xD800 && c <= 0xDFFF), "emoji coupe");
+        }
+    }
 }
