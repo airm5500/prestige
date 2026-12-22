@@ -120,7 +120,7 @@ async function preparer(p, id) {
 }
 async function certifier(p, id) {
   await preparer(p, id);
-  await V.cliquer(p, 'form button[text=Valider]');
+  await V.cliquer(p, 'window button[text=Valider]');
   return lireMessage(p);
 }
 async function avoir(p, id) {
@@ -140,13 +140,18 @@ async function ouvrirGroupe(p, code) {
   await p.waitForFunction((c) => { const s = Ext.ComponentQuery.query('groupeInvoices')[0].getStore(); return !s.isLoading() && s.getCount() === 1 && s.getAt(0).get('CODEFACTURE') === c; }, code, { timeout: 60000 });
   await p.waitForTimeout(600);
 }
-/* bouton visible de la ligne, retrouve par sa colonne : certifier, avoir ou detail */
+/* bouton visible de la ligne, par le rang de sa colonne : certifier et « deja certifiee » partagent la premiere */
 const boutonGroupe = (p, nom) => p.evaluateHandle((nom) => {
   const g = Ext.ComponentQuery.query('groupeInvoices')[0], n = g.getView().getNode(0);
-  const c = g.columns.filter((x) => x.isXType('actioncolumn'))[['certifier', 'avoir', 'detail'].indexOf(nom)];
-  if (!c) { throw new Error('Colonne du groupe introuvable : ' + nom); }
-  return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-0')).find((im) => im.offsetWidth > 0) || null;
+  const c = g.columns.filter((x) => x.isXType('actioncolumn'))[{ certifier: 0, certifiee: 0, avoir: 1, detail: 2 }[nom]];
+  return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-' + (nom === 'certifiee' ? 1 : 0))).find((im) => im.offsetWidth > 0) || null;
 }, nom);
+/* { bouton : infobulle } des boutons FNE affiches sur la ligne du groupe */
+async function boutonsGroupe(p) {
+  const r = {};
+  for (const n of ['certifier', 'certifiee', 'avoir']) { const h = (await boutonGroupe(p, n)).asElement(); if (h) { r[n] = await h.getAttribute('data-qtip'); } }
+  return r;
+}
 async function cliquerGroupe(p, nom) {
   const h = (await boutonGroupe(p, nom)).asElement();
   if (!h) { throw new Error('Groupe : bouton « ' + nom + ' » absent de l\'écran'); }
@@ -160,21 +165,26 @@ async function preparerGroupe(p) {
 async function avoirGroupe(p) {
   await cliquerGroupe(p, 'avoir');
   await p.waitForTimeout(600);
-  await V.cliquer(p, 'messagebox #yes');
+  if (await fenetres(p)) { throw new Error('Avoirs du groupe : fenêtre ouverte au lieu de la confirmation dans le bouton'); }
+  await p.click('.prestige-confirmer-icone');
   return lireMessage(p);
 }
 /* fenetre « Voir les différentes factures » : infobulles des icones certifiee et avoir de chaque facture */
-let details = 0;
-async function detailGroupe(p, n) {
-  details++;
+const CONNUS_GROUPE = [{ re: '^goupInvoiceGRIDID : titre de colonne coupe', tailles: ['1280x600', '1366x768', '1920x1080'], pourquoi: 'largeurs de colonnes du detail, non touchees par ce travail' }];
+let restesDetail = 0;
+async function detailGroupe(p, n, controle) {
   await cliquerGroupe(p, 'detail');
   await p.waitForFunction((n) => { const g = Ext.getCmp('goupInvoiceGRIDID'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === n; }, n, { timeout: 60000 });
   await p.waitForTimeout(600);
   const r = await p.evaluate(() => { const w = Ext.getCmp('goupInvoiceGRIDID').up('window');
     const l = (c) => Array.from(w.el.dom.querySelectorAll('img' + c)).filter((i) => i.offsetWidth > 0).map((i) => i.getAttribute('data-qtip'));
     return { certifiees: l(':is(.certifiee-oui, .act-certifier)'), avoirs: l('.avoir-oui') }; });
-  await p.evaluate(() => Ext.getCmp('goupInvoiceGRIDID').up('window').close());
+  /* bouton Fermer, par son texte : la fenetre doit etre un composant sain, et ne rien laisser derriere elle */
+  const b = p.locator('.x-window .x-btn').filter({ visible: true, hasText: 'Fermer' }).first();
+  if (controle) { await controle(); }
+  await b.click();
   await p.waitForTimeout(400);
+  restesDetail += await p.evaluate(() => ['facturegroupeID', 'goupInvoiceGRIDID', 'rechecherFactureGroupe', 'lgTIERSPAYANTID'].filter((i) => Ext.getCmp(i)).length);
   return r;
 }
 /* cle devenue illisible (base restauree) : valeur enregistree remplacee, puis remise */
@@ -232,7 +242,7 @@ async function cleIllisible(compte, f) {
   const DOSSIERS = `SELECT str_REF FROM t_facture_detail WHERE lg_FACTURE_ID = '${ID}'`;
   q(`CREATE TABLE ${S}_mode AS SELECT * FROM fne_mode; CREATE TABLE ${S}_compte AS SELECT * FROM fne_compte;
      CREATE TABLE ${S}_cpt AS SELECT * FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID IN (SELECT lg_COMPTE_CLIENT_TIERS_PAYANT_ID FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS}));
-     CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`);
+     CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME IN ('P_SM_PARAMETRES_FNE', 'AUTORISATION_AVOIR_FNE')`);
   /* droit d'ouvrir « Factures Compagnies Ass », prete au compte d'essai s'il ne l'a pas, puis retire */
   q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED) SELECT '${M}-DROIT', ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW() FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID JOIN t_privilege p ON p.str_NAME = 'P_SM_GROUPINVOICES'
      WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND NOT EXISTS (SELECT 1 FROM t_role_privelege r WHERE r.lg_ROLE_ID = ru.lg_ROLE_ID AND r.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID) LIMIT 1`);
@@ -304,7 +314,7 @@ async function cleIllisible(compte, f) {
     await basculer(p);
     await p2.evaluate(() => PrestigeModeFne.lire()); // relecture periodique, sans attendre la minute
     await attendre(async () => !(await p2.evaluate(() => PrestigeModeFne.test())));
-    await V.cliquer(p2, 'form button[text=Valider]');
+    await V.cliquer(p2, 'window button[text=Valider]');
     const figee = await lireMessage(p2);
     ok('Mode changé pendant que le choix était ouvert : rien n\'est envoyé en réel, facture inchangée', appels.length === 0 && etatFacture(ID) === facture0 && /Rien n'a été envoyé/.test(figee), figee);
     await p2.evaluate(() => Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }));
@@ -378,26 +388,38 @@ async function cleIllisible(compte, f) {
     const pieces = () => lignes(`SELECT type, reference FROM fne_piece_test WHERE num > ${piece0} AND facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY num`);
     await ouvrirGroupe(p, ZG);
     ok('Groupe : bandeau de test visible', /FNE EN MODE TEST/.test(await bandeau(p)));
-    if (!(await boutonGroupe(p, 'avoir')).asElement()) { console.log('CONNU Bouton « avoirs du groupe » jamais affiché : la liste ne reçoit pas NB_CERTIFIEES (antérieur à ce travail). Le champ est ajouté ici à la réponse, dans le navigateur, pour jouer le vrai bouton.'); }
+    /* nombre de factures certifiees envoye par la liste = base, dans chaque mode */
+    const nbListe = () => p.evaluate(() => { const x = Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getAt(0); return [x.get('NB_CERTIFIEES'), x.get('NB_CERTIFIEES_TEST')].join('/'); });
+    const nbBase = () => { const g = `facture_id IN ('${G1[0]}','${G2[0]}')`; return q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND (fne_url <> '' OR fne_avoir_reference <> '')`)
+      + '/' + q(`SELECT COUNT(DISTINCT facture_id) FROM fne_piece_test v WHERE ${g} AND type = 'SALE' AND NOT EXISTS (SELECT 1 FROM fne_piece_test a WHERE a.type = 'AVOIR' AND a.origine_id = v.fne_id)`); };
+    let bg = await boutonsGroupe(p);
+    ok('Groupe non certifié : « Certifier » seul, pas d\'avoir possible', 'certifier' in bg && !('certifiee' in bg) && !('avoir' in bg) && await nbListe() === '0/0', JSON.stringify(bg));
+    await E.controler(p, ok, { racine: 'groupeInvoices', libelle: 'Factures de groupe', connus: CONNUS_GROUPE });
+    q(`INSERT INTO fne_piece_test (facture_id, type, fne_id, reference, url, dt) VALUES ('${G1[0]}', 'SALE', 'ZZE2E-partiel', 'ZZE2E-partiel', 'x', NOW())`);
+    await ouvrirGroupe(p, ZG); bg = await boutonsGroupe(p);
+    ok('Groupe certifié en partie : « Certifier » le reste et avoir, nombres = base', /Certifier les 1 facture.*restante.*\(1 d/.test(bg.certifier || '') && 'avoir' in bg && !('certifiee' in bg) && await nbListe() === '0/1' && nbBase() === '0/1', JSON.stringify(bg) + ' ' + await nbListe());
+    q("DELETE FROM fne_piece_test WHERE fne_id = 'ZZE2E-partiel'");
+    await ouvrirGroupe(p, ZG);
     await preparerGroupe(p);
     q("UPDATE fne_mode SET mode = 'PRODUCTION'"); // un autre poste change le mode pendant le choix
     await p.evaluate(() => PrestigeModeFne.lire()); await attendre(async () => !(await p.evaluate(() => PrestigeModeFne.test())));
-    await V.cliquer(p, 'form button[text=Valider]');
+    await V.cliquer(p, 'window button[text=Valider]');
     m = await lireMessage(p);
     ok('Groupe : mode changé pendant le choix, rien n\'est envoyé en réel', appels.length === n1 && etatGroupe() === groupe0 && /Rien n'a été envoyé/.test(m), m);
     q("UPDATE fne_mode SET mode = 'TEST'");
     await p.evaluate(() => { Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); PrestigeModeFne.lire(); });
     await attendre(() => p.evaluate(() => PrestigeModeFne.test()));
-    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
+    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
     m = await lireMessage(p);
-    let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG);
+    let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG, () => E.controler(p, ok, { racine: 'facturegroupe', libelle: 'Détail du groupe', connus: CONNUS_GROUPE }));
     ok('Groupe en Test : chaque facture certifiée une fois sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && !x.avoir) && pg.length === NG && pg.every((x) => x[0] === 'SALE') && etatGroupe() === groupe0, m);
     ok('Groupe en Test : détail du groupe = base, « en TEST » sur chaque facture', det.certifiees.length === NG && det.certifiees.every((t) => /en TEST/.test(t)) && det.avoirs.length === 0, JSON.stringify(det));
-    let nbCertifiees = NG;
-    await p.route('**/groupe-tierspayant/invoices?**', async (route) => { const x = await route.fetch(), j = await x.json(); j.data.forEach((l) => { l.NB_CERTIFIEES = nbCertifiees; }); await route.fulfill({ response: x, json: j }); });
-    await ouvrirGroupe(p, ZG);
+    bg = await boutonsGroupe(p);
+    ok('Groupe certifié en Test : « déjà certifiée » et avoir, plus de « Certifier », nombres = base', !('certifier' in bg) && 'certifiee' in bg && 'avoir' in bg && await nbListe() === '0/' + NG && nbBase() === '0/' + NG, JSON.stringify(bg) + ' ' + await nbListe());
     m = await avoirGroupe(p); ag = appels.slice(n1 + NG); pg = pieces(); det = await detailGroupe(p, NG);
     ok('Groupe en Test : un avoir par facture sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && x.avoir) && pg.length === 2 * NG && etatGroupe() === groupe0, m);
+    bg = await boutonsGroupe(p);
+    ok('Groupe après avoirs de test : de nouveau certifiable, avoir retiré, nombres = base', 'certifier' in bg && !('avoir' in bg) && !('certifiee' in bg) && await nbListe() === '0/0' && nbBase() === '0/0', JSON.stringify(bg));
     ok('Groupe en Test : références des avoirs identiques au détail et en base', det.avoirs.length === NG && pg.slice(NG).every((x) => det.avoirs.some((t) => t.indexOf(x[1]) >= 0 && /TEST/.test(t))), JSON.stringify(det.avoirs));
 
     /* --- avoir reel --- */
@@ -408,21 +430,30 @@ async function cleIllisible(compte, f) {
       && q(`SELECT GROUP_CONCAT(DISTINCT str_STATUT_FACTURE) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS})`) === 'unpaid', m + ' ; restant ' + q(`SELECT dbl_MONTANT_RESTANT FROM t_facture WHERE lg_FACTURE_ID = '${ID}'`));
 
     /* --- groupe, par ses vrais boutons, en Production --- */
-    const n2 = appels.length; nbCertifiees = 0;
+    const n2 = appels.length;
     await ouvrirGroupe(p, ZG);
     det = await detailGroupe(p, NG);
     ok('Groupe en Production : aucune trace de test, groupe encore certifiable', await bandeau(p) === '' && det.certifiees.length === 0 && det.avoirs.length === 0, JSON.stringify(det));
-    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
+    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
     m = await lireMessage(p); ag = appels.slice(n2); det = await detailGroupe(p, NG);
     const reelles = () => lignes(`SELECT type, reference FROM fne_invoice WHERE facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY type DESC`);
     ok('Groupe en Production : chaque facture certifiée une fois sur le compte Production, base et détail', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.cle === CLE.prod) && reelles().length === NG && det.certifiees.length === NG && det.certifiees.every((t) => !/TEST/.test(t)) && pieces().length === 2 * NG, m);
-    nbCertifiees = NG;
-    await ouvrirGroupe(p, ZG);
+    bg = await boutonsGroupe(p);
+    ok('Groupe certifié en Production : « déjà certifiée » et avoir, nombres = base', !('certifier' in bg) && 'certifiee' in bg && 'avoir' in bg && await nbListe() === NG + '/0' && nbBase() === NG + '/0', JSON.stringify(bg) + ' ' + await nbListe());
+    /* sans le droit d'avoir FNE : bouton absent, envoi refuse par le serveur */
+    q("DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'AUTORISATION_AVOIR_FNE'");
+    const ctx4 = await b.newContext({ viewport: { width: 1280, height: 600 } }), p4 = await ctx4.newPage(), n3 = appels.length;
+    await V.connexion(p4, ENV_E2E.LOGIN, 'e2etest');
+    await ouvrirGroupe(p4, ZG); bg = await boutonsGroupe(p4);
+    const sansDroit = await p4.evaluate((ids) => fetch('../api/v1/fne/invoices/avoir-group?mode=PRODUCTION', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'ids=' + ids }).then((x) => x.status), groupe[0]);
+    ok('Groupe sans le droit d\'avoir FNE : bouton absent, envoi refusé', 'certifiee' in bg && !('avoir' in bg) && sansDroit === 403 && appels.length === n3, JSON.stringify(bg) + ' ' + sansDroit);
+    await ctx4.close();
+    q(`INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
     m = await avoirGroupe(p); ag = appels.slice(n2 + NG);
     const resteGroupe = await p.evaluate(() => Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getCount()) + '/' + q(`SELECT COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`);
     ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir et retirées du groupe', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && resteGroupe === '0/0'
       && q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND str_STATUT = 'avoir'`) === String(NG), m);
-    await p.unroute('**/groupe-tierspayant/invoices?**');
+    ok('Détail du groupe : aucun composant laissé après fermeture', restesDetail === 0, restesDetail);
 
     /* --- journal --- */
     await ouvrirParametres(p);
@@ -449,10 +480,7 @@ async function cleIllisible(compte, f) {
     });
     ok('Sans le droit : menu absent, lecture et bascule refusées, mode lisible pour le bandeau', !sans.menu && sans.lire === 403 && sans.basculer === 403 && sans.mode === 200 && mode() === 'PRODUCTION', JSON.stringify(sans));
     await ctx3.close();
-    /* « Voir les différentes factures » leve une erreur a chaque ouverture : facturegroupe.js cree sa fenetre sans initialiser la sienne (anterieur) */
-    const connue = (t) => /Cannot read properties of undefined \(reading 'items'\)/.test(t), nb = err.filter(connue).length;
-    if (nb) { console.log(`CONNU « Voir les différentes factures » : ${nb} erreurs JavaScript pour ${details} ouvertures, sans effet visible (antérieur à ce travail).`); }
-    ok('Aucune erreur JavaScript nouvelle', nb <= details && err.every(connue), err.filter((t) => !connue(t)).slice(0, 3).join(' | '));
+    ok('Aucune erreur JavaScript', err.length === 0, err.length + ' : ' + err.slice(0, 3).join(' | '));
   } catch (e) { ok('Déroulé sans erreur', false, String(e.stack).slice(0, 1900) + ' ; page : ' + err.slice(0, 3).join(' | ')); } finally {
     await b.close().catch(() => {});
     faux.close();
@@ -464,7 +492,7 @@ async function cleIllisible(compte, f) {
        DELETE FROM fne_journal WHERE id > ${jour0}; REPLACE INTO fne_mode SELECT * FROM ${S}_mode; REPLACE INTO fne_compte SELECT * FROM ${S}_compte;
        INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
     ok('Remise en état : aucune facture ni dossier d\'essai restant, réglages et droits comme au départ', compter() === comptes0 && droits() === droits0
-      && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
+      && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME IN ('P_SM_PARAMETRES_FNE', 'AUTORISATION_AVOIR_FNE')`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
       && q(`SELECT COUNT(*) FROM fne_compte c JOIN ${S}_compte s ON s.mode = c.mode AND s.url <=> c.url AND s.cle_chiffree <=> c.cle_chiffree`) === '2');
     q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS ${S}_${t}`).join(';'));
   }

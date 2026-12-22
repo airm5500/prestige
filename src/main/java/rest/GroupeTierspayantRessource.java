@@ -7,6 +7,7 @@ import dal.TFacture;
 import dal.TGroupeFactures;
 import dal.TGroupeTierspayant;
 import dal.TPreenregistrementCompteClientTiersPayent;
+import dal.TPrivilege;
 import dal.TTiersPayant;
 import dal.TUser;
 import dal.dataManager;
@@ -35,9 +36,12 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.fne.CertificationsGroupe;
 import rest.service.fne.PiecesFneTest;
 import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
+import util.CommonUtils;
+import util.Constant;
 import util.DateConverter;
 
 /**
@@ -261,6 +265,15 @@ public class GroupeTierspayantRessource {
                     user.getTRoleUserCollection().stream().findFirst().get().getLgROLEID().getLgROLEID());
             JSONArray arrayObj = groupeCtl.getGroupeInvoice(false, dtStart, dtEnd, search, lgGroupeId, codeGroupe,
                     actionReglerFacture, start, limit);
+            CertificationsGroupe.completer(odm.getEm(), arrayObj);
+            // meme regle que l'avoir d'une facture seule : bouton propose a ceux qui en ont le droit
+            List<TPrivilege> privileges = (List<TPrivilege>) servletRequest.getSession()
+                    .getAttribute(Constant.USER_LIST_PRIVILEGE);
+            boolean avoirFne = privileges != null
+                    && CommonUtils.hasAuthorityByName(privileges, Constant.AUTORISATION_AVOIR_FNE);
+            for (int i = 0; i < arrayObj.length(); i++) {
+                arrayObj.getJSONObject(i).put("AUTORISATION_AVOIR_FNE", avoirFne);
+            }
             int count = groupeCtl.getGroupeInvoiceCount(dtStart, dtEnd, search, lgGroupeId, codeGroupe);
             return Response.ok().entity(new JSONObject().put("data", arrayObj).put("total", count).toString()).build();
         } catch (Exception e) {

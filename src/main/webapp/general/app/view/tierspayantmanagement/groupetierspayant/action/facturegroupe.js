@@ -37,7 +37,6 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
 
     ],
     title: 'Gestion des facturations ',
-    frame: true,
      config: {
         odatasource: '',
         parentview: '',
@@ -80,11 +79,14 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
 
 
 
-   win = new Ext.window.Window({
+        // cet objet EST la fenetre : en creer une seconde le laissait mal initialise (erreur a chaque ouverture)
+        win = this;
+        Ext.apply(this, {
             autoShow: true, title: this.getTitre(),
             maximizable: true,
             width: '95%',
-            height: 620,
+            // tient sur un petit ecran (1280x600)
+            height: Math.min(620, Ext.Element.getViewportHeight() - 20),
             minWidth: 300,
             minHeight: 200,
             layout: 'fit',
@@ -435,6 +437,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                 }]
 
         });
+        this.callParent(arguments);
 
 
     },
