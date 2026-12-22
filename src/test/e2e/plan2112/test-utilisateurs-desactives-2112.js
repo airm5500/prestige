@@ -82,7 +82,7 @@ const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_
     ok('Aucune erreur JavaScript', !erreurs.length, erreurs.join(' | '));
   } catch (e) { ok('Parcours sans exception', false, e.stack); }
   finally { if (s) { await s.b.close().catch(() => {}); } retirer();
-    const crees = q('SELECT id FROM t_employe').split(/\r?\n/).filter((x) => x && !employes0.has(x)); if (crees.length) { exec(`DELETE FROM t_employe WHERE id IN (${C_(crees)})`); } }
+    const crees = q(`SELECT id FROM t_employe WHERE lg_USER_ID IS NOT NULL AND created_at >= '${A.DEBUT}'`).split(/\r?\n/).filter((x) => x && !employes0.has(x)); if (crees.length) { exec(`DELETE FROM t_employe WHERE id IN (${C_(crees)})`); } }
   ok('Bilan : tout est retiré', M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe') === avant);
   process.exit(A.bilan() ? 1 : 0);
 })();

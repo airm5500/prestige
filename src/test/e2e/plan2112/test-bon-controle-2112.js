@@ -82,7 +82,7 @@ function lignesPdf(texte) {
       }
     }
     const rangs = await p.evaluate(() => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0], n = g.getView().getNode(0), c = n.querySelectorAll('.x-grid-cell'); return { colonnes: c.length, m: (c[9].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1], s: (c[10].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1] }; });
-    ok('Dépôt : colonnes 9 et 10 inchangées (Modifier, Supprimer : actions reconnues par leur rang)', /upprimer/.test(rangs.s || '') && /odifi|dit/.test(rangs.m || '') && rangs.colonnes === 12, JSON.stringify(rangs));
+    ok('Dépôt : Modifier et Supprimer gardent leur place', /upprimer/.test(rangs.s || '') && /odifi|dit/.test(rangs.m || '') && rangs.colonnes === 12, JSON.stringify(rangs));
     exec(`UPDATE t_preenregistrement SET str_STATUT = 'is_Closed' WHERE lg_PREENREGISTREMENT_ID = '${depot}'`);
     const url = '../api/v1/ventestats/preventes/';
     const close = await lirePdf(p, url + depot + '/controle'), inconnue = await lirePdf(p, url + 'ZZINCONNUE/controle');
@@ -98,6 +98,17 @@ function lignesPdf(texte) {
     const actions = []; const noter = (r) => { if (r.method() !== 'GET') { actions.push(r.url()); } }; p.on('request', noter);
     await p.evaluate((i) => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0]; g.getView().getNode(g.getStore().findExact('lgPREENREGISTREMENTID', i)).querySelector('.act-imprimer').setAttribute('data-e2e', 'imp'); }, depot);
     await p.click('[data-e2e=imp]'); await p.waitForTimeout(1500); p.off('request', noter);
+    /* impression au rang 9 : Modifier passe au rang 10, l'ancien rang de Supprimer */
+    await p.evaluate(() => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0], c = testextjs.app.getController('DepotListCtr'); window.zzAct = [];
+      c.onDelete = (i) => window.zzAct.push('supprimer ' + i); c.onEdite = (r) => window.zzAct.push('modifier ' + r.get('lgPREENREGISTREMENTID'));
+      g.headerCt.move(10, 9); g.getView().refresh(); });
+    await p.waitForTimeout(600);
+    for (const tip of ['Modifier', 'Supprimer']) {
+      const la = await p.evaluate(([i, t]) => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0], im = g.getView().getNode(g.getStore().findExact('lgPREENREGISTREMENTID', i)).querySelector(`[data-qtip^="${t}"]`); if (im) { im.setAttribute('data-e2e', t); } return !!im; }, [depot, tip]);
+      if (la) { await p.click(`[data-e2e=${tip}]`); await p.waitForTimeout(400); }
+    }
+    const act = await p.evaluate(() => window.zzAct);
+    ok('Colonnes déplacées : « Modifier » modifie et « Supprimer » supprime, la bonne vente', JSON.stringify(act) === JSON.stringify(['modifier ' + depot, 'supprimer ' + depot]), JSON.stringify(act));
     ok('Colonne d\'impression déplacée au rang de « Supprimer » : imprime, ne supprime pas', ouvertes.length === 1 && actions.length === 0 && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${depot}'`) === '1', JSON.stringify({ ouvertes, actions }));
     /* droits : un vendeur sans « voir les ventes de tous » n'obtient que les siennes, comme dans sa liste */
     M.retirer(); M.creerComptes(['A']);
