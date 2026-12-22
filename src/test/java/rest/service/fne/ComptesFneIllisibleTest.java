@@ -169,6 +169,49 @@ public class ComptesFneIllisibleTest {
         assertEquals("Bearer CLE-TEST", service.actif(ModeFne.TEST).autorisation());
     }
 
+    @Test
+    public void enTestActifProductionIllisibleBloqueEnregistrementEtEnvoi() {
+        regler(ModeFne.PRODUCTION, PROD, "CLE-PROD");
+        regler(ModeFne.TEST, TEST, "CLE-TEST");
+        basculer(ModeFne.TEST);
+        casser(ModeFne.PRODUCTION);
+        assertTrue(refus(() -> transaction(() -> service.enregistrer(ModeFne.TEST, TEST, "AUTRE-PDV", "", user)))
+                .contains("Production est illisible"));
+        assertEquals("PDV", base.etat.comptes.get("TEST")[1]);
+        assertTrue(refus(() -> service.actif(ModeFne.TEST)).contains("Rien n'a été envoyé"));
+        regler(ModeFne.PRODUCTION, PROD, "CLE-PROD-2");
+        assertEquals("Bearer CLE-TEST", service.actif(ModeFne.TEST).autorisation());
+    }
+
+    /** Fichier du serveur modifie, puis Prestige redemarre, pendant que l'officine est en Test. */
+    @Test
+    public void fichierDevenuLeCompteDeTestBloqueLEnvoi() {
+        regler(ModeFne.TEST, TEST, "CLE-TEST");
+        basculer(ModeFne.TEST);
+        AppParameters.getInstance().fnePkey = "CLE-TEST";
+        assertTrue(refus(() -> service.actif(ModeFne.TEST)).contains("même clé"));
+    }
+
+    @Test
+    public void uneCleNeSuitPasUnChangementDuFichier() {
+        // cle saisie pour l'adresse du fichier
+        regler(ModeFne.PRODUCTION, FICHIER, "CLE-SAISIE");
+        AppParameters.getInstance().fneUrl = PROD;
+        CompteFne c = service.actif(ModeFne.PRODUCTION);
+        assertTrue(CompteFne.memeServeur(FICHIER, c.getUrl()), c.getUrl());
+        assertEquals("Bearer CLE-SAISIE", c.autorisation());
+        // enregistrer de nouveau sans rien changer garde la cle
+        AppParameters.getInstance().fneUrl = FICHIER;
+        regler(ModeFne.PRODUCTION, FICHIER, "");
+        assertEquals("Bearer CLE-SAISIE", service.actif(ModeFne.PRODUCTION).autorisation());
+        // l'inverse : adresse saisie sur le serveur du fichier avec la cle du fichier, puis fichier change de serveur
+        regler(ModeFne.PRODUCTION, "", "");
+        regler(ModeFne.PRODUCTION, "https://fichier.test/autre/external/invoices/sign", "");
+        assertEquals("Bearer CLE-FICHIER", service.actif(ModeFne.PRODUCTION).autorisation());
+        AppParameters.getInstance().fneUrl = PROD;
+        assertTrue(refus(() -> service.actif(ModeFne.PRODUCTION)).contains("incomplet"));
+    }
+
     /** Suites d'actions au hasard : la piece part toujours avec une cle saisie pour ce compte et pour ce serveur. */
     @Test
     public void jamaisUneCleSurLeMauvaisCompteNiLeMauvaisServeur() {

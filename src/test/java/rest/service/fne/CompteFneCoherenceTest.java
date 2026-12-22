@@ -44,7 +44,9 @@ public class CompteFneCoherenceTest {
 
             // Production : la saisie, a defaut le fichier
             assertEquals(net(p[0]) != null ? net(p[0]) : net(f[0]), prod.getUrl());
-            assertEquals("Bearer " + (net(p[1]) != null ? net(p[1]) : net(f[1])), prod.autorisation());
+            // une adresse saisie sur un autre serveur ne recoit jamais la cle du fichier
+            assertEquals("Bearer " + (net(p[1]) != null ? net(p[1]) : net(p[0]) == null ? net(f[1]) : null),
+                    prod.autorisation());
             assertEquals(net(p[2]) != null ? net(p[2]) : net(f[2]), prod.getPointDeVente());
             // Test : seulement sa saisie
             assertEquals(net(t[0]), test.getUrl());

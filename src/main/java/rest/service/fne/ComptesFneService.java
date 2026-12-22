@@ -55,6 +55,14 @@ public class ComptesFneService {
             throw new FneExeception("Rien n'a été envoyé : le compte FNE " + mode.getLibelle() + " est incomplet ("
                     + String.join(", ", compte.manquants()) + "). Complétez-le dans PARAMETRAGES > Paramètres FNE.");
         }
+        if (mode == ModeFne.TEST) {
+            // reglages du fichier changes depuis la bascule : le controle est refait avant chaque envoi
+            try {
+                exigerTestUtilisable();
+            } catch (FneExeception e) {
+                throw new FneExeception("Rien n'a été envoyé. " + e.getMessage());
+            }
+        }
         return compte;
     }
 
@@ -184,8 +192,9 @@ public class ComptesFneService {
         Object[] ancien = l.isEmpty() ? new Object[] { null, null, null } : l.get(0);
         CompteFne fichier = fichier();
         // Production : adresse videe, ou remise a celle du fichier apres une adresse saisie
-        boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null && (StringUtils.isBlank(url)
-                || ancien[0] != null && fichier.getUrl().equals(StringUtils.trimToNull(url)));
+        boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null
+                && (StringUtils.isBlank(url) || ancien[0] != null && !fichier.getUrl().equals(ancien[0])
+                        && fichier.getUrl().equals(StringUtils.trimToNull(url)));
         CompteFne avant;
         try {
             avant = compte(mode);
@@ -219,6 +228,10 @@ public class ComptesFneService {
         if (sort == CompteFne.SortCle.REFUSER) {
             throw new FneExeception("L'adresse désigne un autre serveur : saisissez aussi la clé de ce compte. "
                     + "La clé actuelle n'est jamais envoyée à un autre serveur.");
+        }
+        if (k != null || StringUtils.isNotEmpty((String) ancien[2]) && sort != CompteFne.SortCle.RETIRER) {
+            // cle enregistree : son adresse l'est aussi, elle ne suit pas un changement du fichier
+            u = nouvelle;
         }
         em.createNativeQuery("INSERT INTO fne_compte (mode, url, point_de_vente) VALUES (?1, ?2, ?3) "
                 + "ON DUPLICATE KEY UPDATE url = VALUES(url), point_de_vente = VALUES(point_de_vente)")

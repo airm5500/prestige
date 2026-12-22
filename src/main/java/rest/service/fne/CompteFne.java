@@ -33,8 +33,10 @@ public final class CompteFne {
         if (mode == ModeFne.TEST) {
             return new CompteFne(mode, saisi.url, saisi.cle, saisi.pointDeVente);
         }
+        // la cle du fichier ne sert que sur le serveur du fichier, meme si celui-ci change apres la saisie
+        boolean cleDuFichier = saisi.url == null || memeServeur(saisi.url, fichier.url);
         return new CompteFne(mode, StringUtils.defaultString(saisi.url, fichier.url),
-                StringUtils.defaultString(saisi.cle, fichier.cle),
+                StringUtils.defaultString(saisi.cle, cleDuFichier ? fichier.cle : null),
                 StringUtils.defaultString(saisi.pointDeVente, fichier.pointDeVente));
     }
 
