@@ -1,7 +1,7 @@
 /* 22/12 : outils des tests des demandes mobiles 86, 87 et 88 : comptes jetables ZZE2E, sessions HTTP, appels en
    parallele. Les routes sont celles des applications ; aucun ecran web ne les appelle. */
 const E = require('../outils/poste');
-const { execFileSync } = require('child_process'); // apres poste.js, qui corrige les accents sous Windows
+const { execFileSync, execFile } = require('child_process'); // apres poste.js, qui corrige les accents sous Windows
 const API = (process.env.BASE || 'http://localhost:8080/prestige') + '/api/';
 const sql = (s, a) => execFileSync('mariadb', [...E.MARIADB, '--default-character-set=utf8mb4', E.BASE, ...(a || []), '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 });
 /* sur le poste Windows, une lecture du client mariadb revient parfois vide sans erreur (1 sur 100 environ) : chaque
@@ -15,6 +15,8 @@ const q = (s) => {
   throw new Error('lecture vide cinq fois : ' + s.slice(0, 80));
 };
 const exec = (s) => sql(s);
+/* requete lancee sans attendre (transaction tenue pendant un appel) */
+const sqlEnFond = (s) => new Promise((oui, non) => execFile('mariadb', [...E.MARIADB, E.BASE, '-e', s], (e) => (e ? non(e) : oui())));
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 function fin() { const ko = res.filter((x) => !x).length; console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK')); process.exit(ko ? 1 : 0); }
@@ -43,4 +45,4 @@ async function connexion(login) {
 }
 /* generateur a graine fixe */
 function hasard(graine) { let a = graine; return (n) => { a = (a * 1103515245 + 12345) & 0x7fffffff; return (a >> 8) % n; }; }
-module.exports = { E, API, q, exec, ok, fin, retirerComptes, creerCompte, appeler, connexion, hasard };
+module.exports = { E, API, q, exec, sqlEnFond, ok, fin, retirerComptes, creerCompte, appeler, connexion, hasard };

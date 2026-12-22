@@ -94,7 +94,11 @@ function poser() {
     const terminaux = [[a, F1], [b, F2], [a, F3], [moi, F2], [b, T4], [moi, F3]];
     let unSeul = 0, coherents = 0; const codes = {}, gagnants = {};
     for (let i = 0; i < 40; i++) {
+      /* une fois sur deux, le BL n'a encore jamais ete reserve ; des lectures (et leur purge) tournent en meme temps */
+      if (i % 2) { exec(`DELETE FROM t_reception_reservation WHERE lg_BON_LIVRAISON_ID = '${BL}'`); }
+      const lectures = [a, b, moi].map((s) => s('GET', P(BL)));
       const rs = await Promise.all(terminaux.map(([s, app]) => s('POST', R(BL), { appareil: app })));
+      (await Promise.all(lectures)).forEach((r) => { if (r.http !== 200) { codes['GET ' + r.http] = 1; } });
       rs.forEach((r) => { codes[r.http] = (codes[r.http] || 0) + 1; });
       const g = rs.findIndex((r) => r.http === 200);
       gagnants[g] = (gagnants[g] || 0) + 1;
@@ -178,13 +182,25 @@ function poser() {
       await lib(a, F1);
     }
     ok('7. 40 écritures en même temps qu\'une réservation : 202 = écrit, 409 = rien, jamais d\'erreur, tout refusé ensuite', entorses === 0, `écrits ${ecrits}, refusés ${refus}, entorses ${entorses}`);
+    /* Codex : reservation validee PENDANT que l'ecriture attend le verrou. Une transaction tient la ligne 3 s, y pose
+       la reservation d'Awa et valide ; l'ecriture de Bintou, deja commencee, doit la voir */
+    const fige = ligne('D1');
+    const tient = C.sqlEnFond(`START TRANSACTION; SELECT * FROM t_reception_reservation WHERE lg_BON_LIVRAISON_ID = '${BL}' FOR UPDATE; SELECT SLEEP(3);
+      INSERT INTO t_reception_session (lg_BON_LIVRAISON_ID, lg_USER_ID, appareil, depuis, dernier_signal) VALUES ('${BL}', '${U1}', '${F1}', NOW(), NOW());
+      UPDATE t_reception_reservation SET lg_USER_ID = '${U1}', appareil = '${F1}' WHERE lg_BON_LIVRAISON_ID = '${BL}'; COMMIT;`);
+    await new Promise((r) => setTimeout(r, 1200));
+    const t0 = Date.now(), w3 = await b('POST', Q, { id: M + 'D1', checked: true, checkedQuantity: 555, appareil: F2 }), attente = Date.now() - t0;
+    await tient;
+    ok('7. Réservation validée pendant l\'attente de l\'écriture : 409 au nom du détenteur, rien d\'écrit', w3.http === 409 && w3.j.utilisateur === 'ZZE2E Awa' && w3.j.appareil === F1 && w3.j.nomAppareil === NOM1 && !!w3.j.depuis && ligne('D1') === fige && attente > 500,
+      w3.http + ' ' + w3.brut + ' attente ' + attente + ' ms');
+    await lib(a, F1);
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);
   } finally {
     droit.remettre(); retirer();
     ok('8. Bilan : base identique avant et après', empreinte() === avant, avant + ' => ' + empreinte());
     const t = fs.existsSync(journal) ? fs.readFileSync(journal).subarray(debutJournal).toString('utf8') : '';
-    ok('8. Journal du serveur : ni appareil, ni nom, ni erreur de réservation', !t.includes(F1) && !t.includes(F2) && !t.includes('ZZE2E Awa') && !/ReceptionMobile|Deadlock/i.test(t), t.length + ' octets lus');
+    ok('8. Journal du serveur : ni appareil, ni nom, ni erreur de réservation', fs.existsSync(journal) && !t.includes(F1) && !t.includes(F2) && !t.includes('ZZE2E Awa') && !/ReceptionMobile|Deadlock/i.test(t), t.length + ' octets lus');
     C.fin();
   }
 })();

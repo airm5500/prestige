@@ -484,18 +484,24 @@ public class ReceptionMobileService {
         String blId = premier(
                 "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison_detail" + " WHERE lg_BON_LIVRAISON_DETAIL = ?1",
                 ligne.getId());
-        List<Object[]> tenu = em.createNativeQuery(
-                "SELECT r.lg_USER_ID, r.appareil FROM t_reception_reservation r" + " JOIN t_reception_session s ON"
-                        + RESERVE + " WHERE r.lg_BON_LIVRAISON_ID = ?1 AND" + VIVANT + " LOCK IN SHARE MODE")
+        List<Object[]> tenu = em
+                .createNativeQuery("SELECT r.lg_USER_ID, r.appareil, DATE_FORMAT(s.depuis, '%Y-%m-%dT%H:%i:%s')"
+                        + " FROM t_reception_reservation r JOIN t_reception_session s ON" + RESERVE
+                        + " WHERE r.lg_BON_LIVRAISON_ID = ?1 AND" + VIVANT + " LOCK IN SHARE MODE")
                 .setParameter(1, blId).getResultList();
-        if (!tenu.isEmpty() && ReservationBl.ecritureRefusee(texte(tenu.get(0)[0]), texte(tenu.get(0)[1]), userId,
-                ligne.getAppareil(), appareilEntete)) {
-            for (Object[] r : signauxVivants(blId)) {
-                if (nombre(r[5]) == 1) {
-                    return occupe(r);
-                }
+        if (!tenu.isEmpty()) {
+            /*
+             * refus decide et decrit d'apres cette seule lecture : une relecture sans verrou se ferait dans
+             * l'instantane pris a la premiere requete, ou une reservation validee depuis n'existe pas encore
+             */
+            String tenant = texte(tenu.get(0)[0]);
+            String app = texte(tenu.get(0)[1]);
+            if (ReservationBl.ecritureRefusee(tenant, app, userId, ligne.getAppareil(), appareilEntete)) {
+                return occupe(new Object[] { tenant, app,
+                        premier("SELECT TRIM(CONCAT(COALESCE(str_FIRST_NAME, ''), ' ', COALESCE(str_LAST_NAME, '')))"
+                                + " FROM t_user WHERE lg_USER_ID = ?1", tenant),
+                        premier("SELECT nom FROM t_appareil_nom WHERE empreinte = LOWER(?1)", app), tenu.get(0)[2] });
             }
-            /* signal expire entre les deux lectures : le BL n'est plus tenu */
         }
         orderService.addBonItemCheckedQuantity(ligne, userId);
         return null;

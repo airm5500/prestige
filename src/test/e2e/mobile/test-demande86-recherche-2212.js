@@ -12,12 +12,11 @@ const { q, exec, ok } = C;
 const M = 'ZZE2E86-', U = encodeURIComponent;
 const s2 = (x) => x.replace(/'/g, "''");
 const empreinte = () => ['t_client', 't_order', 't_order_detail', 't_bon_livraison', 't_bon_livraison_detail', 't_famille'].map((t) => t + '=' + q('SELECT COUNT(*) FROM ' + t)).join(' ');
-const PRODUIT = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' ORDER BY 1 LIMIT 1 OFFSET 5"), DESC0 = q(`SELECT HEX(CONCAT(str_NAME, '|', IFNULL(str_DESCRIPTION, 'NULL'))) FROM t_famille WHERE lg_FAMILLE_ID = '${PRODUIT}'`);
-const NOM0 = q(`SELECT str_NAME FROM t_famille WHERE lg_FAMILLE_ID = '${PRODUIT}'`), D0 = q(`SELECT IFNULL(str_DESCRIPTION, '__NULL__') FROM t_famille WHERE lg_FAMILLE_ID = '${PRODUIT}'`);
+/* produit dont le nom porte une apostrophe : aucune fiche n'est modifiee */
+const [PRODUIT, NOM] = q("SELECT CONCAT(lg_FAMILLE_ID, '|', str_NAME) FROM t_famille WHERE str_STATUT = 'enable' AND str_NAME LIKE '%_''_%' AND str_NAME = str_DESCRIPTION AND str_NAME NOT LIKE '%|%' ORDER BY 1 LIMIT 1").split('|');
 function retirer() {
   exec(`DELETE FROM t_client WHERE lg_CLIENT_ID LIKE '${M}%'; DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID LIKE '${M}%'; DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID LIKE '${M}%';
-    DELETE FROM t_order_detail WHERE lg_ORDER_ID LIKE '${M}%'; DELETE FROM t_order WHERE lg_ORDER_ID LIKE '${M}%';
-    UPDATE t_famille SET str_NAME = '${s2(NOM0)}', str_DESCRIPTION = ${D0 === '__NULL__' ? 'NULL' : "'" + s2(D0) + "'"} WHERE lg_FAMILLE_ID = '${PRODUIT}' AND str_NAME LIKE 'ZZE2E86%';`);
+    DELETE FROM t_order_detail WHERE lg_ORDER_ID LIKE '${M}%'; DELETE FROM t_order WHERE lg_ORDER_ID LIKE '${M}%';`);
 }
 (async () => {
   retirer();
@@ -62,26 +61,29 @@ function retirer() {
 
     /* 3 */
     const debut = fs.existsSync(journal) ? fs.statSync(journal).size : 0;
-    exec(`UPDATE t_famille SET str_NAME = 'ZZE2E86 L''OREAL 50% ?', str_DESCRIPTION = 'ZZE2E86 L''OREAL 50% ?' WHERE lg_FAMILLE_ID = '${PRODUIT}'`);
     exec(`INSERT INTO t_order (lg_ORDER_ID, str_REF_ORDER, int_LINE, lg_GROSSISTE_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu, direct_import) VALUES ('${M}C1', '${M}C1', 1, '${g}', '${id}', 'is_Process', NOW(), NOW(), 0, 0, 0);
       INSERT INTO t_order_detail (lg_ORDERDETAIL_ID, lg_ORDER_ID, lg_FAMILLE_ID, lg_GROSSISTE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${M}L1', '${M}C1', '${PRODUIT}', '${g}', 3, 3000, 1500, 1000, 'is_Process', NOW(), NOW());
       INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID, direct_import) VALUES ('${M}B1', '${M}B1', CURDATE(), 1, 0, 1, '${M}C1', 'enable', NOW(), NOW(), '${id}', 0);`);
     [PRODUIT, q(`SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' AND lg_FAMILLE_ID <> '${PRODUIT}' ORDER BY 1 LIMIT 1`)].forEach((f, i) => exec(`INSERT INTO t_bon_livraison_detail (lg_BON_LIVRAISON_DETAIL, lg_GROSSISTE_ID, lg_FAMILLE_ID, lg_BON_LIVRAISON_ID, int_QTE_CMDE, int_QTE_UG, int_QTE_RECUE, int_PAF, int_PRIX_VENTE, int_PA_REEL, str_STATUT, dt_CREATED, dt_UPDATED, int_QTE_MANQUANT, int_QTE_RETURN, int_INITSTOCK, lg_ZONE_GEO_ID)
       SELECT '${M}D${i}', '${g}', lg_FAMILLE_ID, '${M}B1', 5, 0, 5, 1000, 1500, 1000, 'enable', NOW(), NOW(), 0, 0, 0, lg_ZONE_GEO_ID FROM t_famille WHERE lg_FAMILLE_ID = '${f}'`));
-    const textes = [['ZZE2E86 L\'OREAL', 1], ['ZZE2E86 L\'OREAL 50% ?', 1], ['zze2e86', 1], ['ZZABSENT\' OR \'1\'=\'1', 0], ['ZZABSENT\') OR (1=1) -- ', 0], ['ZZABSENT', 0]];
+    const textes = [[NOM, 1], [NOM.slice(0, NOM.indexOf("'") + 2), 1], [NOM.replace(' ', '%').toLowerCase(), 1], ['ZZABSENT\' OR \'1\'=\'1', 0], ['ZZABSENT\') OR (1=1) -- ', 0], ['ZZABSENT', 0]];
     for (const [t, n] of textes) {
       const l = (await moi('GET', 'v1/commande/list?start=0&limit=50&query=' + U(t))).j, b = (await moi('GET', `v1/commande/bon/items/${M}B1?start=0&limit=50&query=` + U(t))).j;
-      ok('3. « ' + t + ' » : ' + n + ' commande, ' + n + ' ligne de BL, total = lignes', l.total === n && (l.data || []).length === n && b.total === n && (b.data || []).length === n, `commandes ${l.total}/${(l.data || []).length}, lignes ${b.total}/${(b.data || []).length}`);
+      const nc = Number(q(`SELECT COUNT(DISTINCT o.lg_ORDER_ID) FROM t_order o JOIN t_order_detail d ON d.lg_ORDER_ID = o.lg_ORDER_ID JOIN t_famille p ON p.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE o.str_STATUT = 'is_Process' AND (o.str_REF_ORDER LIKE '${s2(t)}%' OR p.int_CIP LIKE '${s2(t)}%' OR p.str_NAME LIKE '${s2(t)}%')`));
+      ok('3. « ' + t + ' » : commandes = base (' + nc + '), ' + n + ' ligne de BL, total = lignes', l.total === nc && (l.data || []).length === nc && (n === 0 ? nc === 0 : l.data.some((x) => JSON.stringify(x).includes(M + 'C1'))) && b.total === n && (b.data || []).length === n, `commandes ${l.total}/${(l.data || []).length}, lignes ${b.total}/${(b.data || []).length}`);
     }
     const ref = (await moi('GET', 'v1/commande/list?start=0&limit=50&query=' + U(M + 'C1'))).j, tl = (await moi('GET', `v1/commande/bon/items/${M}B1?start=0&limit=50`)).j, sl = (await moi('GET', 'v1/commande/list?start=0&limit=50')).j;
     ok('3. Par référence, et sans texte : inchangé', ref.total === 1 && tl.total === 2 && tl.data.length === 2 && String(sl.total) === q("SELECT COUNT(DISTINCT o.lg_ORDER_ID) FROM t_order o JOIN t_order_detail d ON d.lg_ORDER_ID = o.lg_ORDER_ID WHERE o.str_STATUT = 'is_Process'"), [ref.total, tl.total, sl.total].join('/'));
+    exec(`UPDATE t_order SET str_STATUT = 'passed' WHERE lg_ORDER_ID = '${M}C1'`);
+    const pa = (await moi('GET', 'v1/commande/list/passees?start=0&limit=50&query=' + U(NOM))).j, pb = (await moi('GET', 'v1/commande/list/passees?start=0&limit=50&query=' + U('ZZABSENT\' OR \'1\'=\'1'))).j;
+    ok('3. Commandes passées : même règle', pa.total >= 1 && pa.data.some((x) => JSON.stringify(x).includes(M + 'C1')) && pb.total === 0, pa.total + ' / ' + pb.total);
     const j = fs.existsSync(journal) ? fs.readFileSync(journal).subarray(debut).toString('utf8') : '';
-    ok('3. Aucune erreur SQL dans le journal du serveur', !/SQLSyntax|QueryException|QuerySyntax|SQLGrammar/i.test(j), (j.match(/.*(SQLSyntax|QueryException|QuerySyntax|SQLGrammar).*/i) || [''])[0].slice(0, 200));
+    ok('3. Aucune erreur SQL dans le journal du serveur', fs.existsSync(journal) && !/SQLSyntax|QueryException|QuerySyntax|SQLGrammar/i.test(j), (j.match(/.*(SQLSyntax|QueryException|QuerySyntax|SQLGrammar).*/i) || [''])[0].slice(0, 200));
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);
   } finally {
     retirer();
-    ok('4. Bilan : base identique, fiche du produit remise', empreinte() === avant && q(`SELECT HEX(CONCAT(str_NAME, '|', IFNULL(str_DESCRIPTION, 'NULL'))) FROM t_famille WHERE lg_FAMILLE_ID = '${PRODUIT}'`) === DESC0, avant + ' => ' + empreinte());
+    ok('4. Bilan : base identique', empreinte() === avant, avant + ' => ' + empreinte());
     C.fin();
   }
 })();

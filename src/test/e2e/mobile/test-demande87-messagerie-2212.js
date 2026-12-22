@@ -50,7 +50,7 @@ const attendu = (t) => { const c = Array.from(t); return c.length <= 80 ? t : c.
       if (/💊/.test(t) && !e.j.success) {
         /* base du poste en utf8mb3 : l'envoi d'un emoji est refuse, avant comme apres la demande 87 ; la coupure entre
            deux points de code est verifiee par MessagesInternesCoherenceTest */
-        ok('1. (' + n + ') emoji refusé par la connexion de ce poste (défaut antérieur) : rien en base', q(`SELECT COUNT(*) FROM t_message_interne WHERE expediteur_id = '${A}' AND texte LIKE '%💊%'`) === '0');
+        ok('1. (' + n + ') emoji refusé par la connexion de ce poste (défaut antérieur) : rien en base', e.j.message === 'Opération impossible : rien n\'a été modifié.' && q(`SELECT COUNT(*) FROM t_message_interne WHERE expediteur_id = '${A}' AND texte LIKE '%💊%'`) === '0');
         continue;
       }
       envoyes++;
@@ -74,7 +74,7 @@ const attendu = (t) => { const c = Array.from(t); return c.length <= 80 ? t : c.
       const l = ((await a('GET', 'v1/messages-internes/destinataires?query=ZZE2E87')).j.data || []).find((x) => x.cle === 'g:' + id) || {};
       const e = await envoyer(a, 'g:' + id, MARQUE + 'au groupe ' + m);
       const ecrites = e.j.id ? Number(q(`SELECT COUNT(*) FROM t_message_interne_dest WHERE message_id = '${e.j.id}'`)) : 0;
-      ok('3. ' + l.nom + ' : membres ' + m + ', destinataires ' + n + ' = envoyer = lignes écrites (désactivée exclue)', l.membres === m && l.destinataires === n && (e.j.destinataires || 0) === n && ecrites === n, JSON.stringify(l) + e.brut);
+      ok('3. ' + l.nom + ' : membres ' + m + ', destinataires ' + n + ' = envoyer = lignes écrites (désactivée exclue)', l.membres === m && l.destinataires === n && (n ? e.j.destinataires === n : /aucun autre membre actif/.test(e.j.message)) && ecrites === n, JSON.stringify(l) + e.brut);
     }
     const lb = ((await b('GET', 'v1/messages-internes/destinataires?query=ZZE2E87 avec')).j.data || [])[0] || {};
     ok('3. Vu par une autre membre : même règle pour elle', lb.membres === 3 && lb.destinataires === 2, JSON.stringify(lb));
@@ -83,9 +83,11 @@ const attendu = (t) => { const c = Array.from(t); return c.length <= 80 ? t : c.
 
     /* 2 */
     const h = C.hasard(2212), qui = [A, B, D];
+    let partis = 0;
     for (let i = 0; i < 60; i++) {
       const e = qui[h(3)], r = h(4) === 0 ? 'g:' + gAvec : 'u:' + qui.filter((x) => x !== e)[h(2)];
-      await envoyer(S[e], r, MARQUE + i + ' ' + ['é', 'œ', 'a b ', '\'"'][h(4)].repeat(1 + h(60)));
+      const env = await envoyer(S[e], r, MARQUE + i + ' ' + ['é', 'œ', 'a b ', '\'"'][h(4)].repeat(1 + h(60)));
+      if (env.j.success) { partis++; }
     }
     let ecarts = 0, compares = 0;
     for (const u of qui) {
@@ -96,7 +98,7 @@ const attendu = (t) => { const c = Array.from(t); return c.length <= 80 ? t : c.
         if (c.extrait !== attendu(der.texte) || c.dernier !== der.creeLe || c.total + '|' + c.nonLus !== bd) { ecarts++; }
       }
     }
-    ok('2. 60 envois au hasard : chaque conversation = dernier message du fil = base (extrait, date, total, non lus)', compares === 6 && ecarts === 0, compares + ' conversations, ' + ecarts + ' écart(s)');
+    ok('2. 60 envois au hasard : chaque conversation = dernier message du fil = base (extrait, date, total, non lus)', partis === 60 && compares === 6 && ecarts === 0, compares + ' conversations, ' + ecarts + ' écart(s)');
 
     /* 4 */
     ok('4. Lire les conversations ne marque rien lu ni signalé', q(`SELECT COUNT(*) FROM t_message_interne_dest WHERE destinataire_id IN (${IDS}) AND (lu_le IS NOT NULL OR signale_le IS NOT NULL)`) === '0');
@@ -109,7 +111,7 @@ const attendu = (t) => { const c = Array.from(t); return c.length <= 80 ? t : c.
     retirer();
     ok('5. Bilan : base identique avant et après', empreinte() === avant, avant + ' => ' + empreinte());
     const t = fs.existsSync(journal) ? fs.readFileSync(journal).subarray(debutJournal).toString('utf8') : '';
-    ok('5. Aucun texte de message dans le journal du serveur', !t.includes(MARQUE) && !t.includes('💊'), t.length + ' octets lus');
+    ok('5. Aucun texte de message dans le journal du serveur', fs.existsSync(journal) && !t.includes(MARQUE) && !t.includes('💊'), t.length + ' octets lus');
     C.fin();
   }
 })();
