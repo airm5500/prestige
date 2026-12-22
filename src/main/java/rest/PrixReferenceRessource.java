@@ -160,6 +160,9 @@ public class PrixReferenceRessource {
         if (refus != null) {
             return refus;
         }
+        if (!prixReferenceService.priseEnChargeTotaleActive()) {
+            return Droits.interdit("prise en charge totale d'une ligne (paramètre KEY_PRISE_EN_CHARGE_TOTALE)");
+        }
         if (params == null || params.getTiersPayantId() == null) {
             return refus("Aucune donn\u00e9e re\u00e7ue.");
         }
@@ -178,7 +181,13 @@ public class PrixReferenceRessource {
         sp.setVenteId(venteId);
         sp.setRemiseId(params.getRemiseId());
         sp.setTierspayants(params.getTierspayants());
-        return salesNetComputingService.partsDeLaLigne(sp, detailId, premierTiersPayantId);
+        try {
+            return salesNetComputingService.partsDeLaLigne(sp, detailId, premierTiersPayantId);
+        } catch (Exception e) {
+            // la saisie est deja enregistree : sans le detail, la caisse garde son message habituel
+            LOG.log(Level.WARNING, "parts de la ligne", e);
+            return List.of();
+        }
     }
 
     /**

@@ -82,12 +82,24 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     /* 4. la marque retiree par un autre taux au-dessus du reste */
     rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 50); m = await message(p); s = parts(await C.netServeur(sess, v));
     ok('B repassée à 50 % : A reprend sa part, message « il ne reste que ' + n0(r1) + ' »', m.nature === 'attention' && dit(m.texte, 'soit' + Math.round(T1 / 2)) && dit(m.texte, 'paiera' + r1) && JSON.stringify(s) === JSON.stringify(s0), JSON.stringify(m) + JSON.stringify(s));
+    /* retour Codex : une saisie lente ne remplace pas la question posee ensuite sur une autre ligne */
+    await p.route((u) => /prix-reference\/vente\/[^/]+\/ligne\/[^/]+$/.test(u.pathname), async (r) => { const x = await r.fetch(); await new Promise((f) => setTimeout(f, 4500)); await r.fulfill({ response: x }); });
+    const lente = p.waitForResponse((x) => x.request().method() === 'PUT' && /\/ligne\/[^/]+$/.test(x.url()), { timeout: 30000 }).catch(() => null);
+    await C.saisirCellule(p, CIP1, TB, 'taux', 60); await p.waitForTimeout(300);
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(700); const q1 = await message(p); await lente; await p.waitForTimeout(300); const q2 = await message(p);
+    ok('Saisie lente puis question sur l\'autre ligne : la question reste affichée', q1.nature === 'question' && q2.nature === 'question' && q2.texte === q1.texte, JSON.stringify([q1.texte, q2.texte]));
+    await p.keyboard.press('Escape'); await p.unroute(() => true).catch(() => {}); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(2000);
     /* 5. prix de reference plus bas : total des taux > 100 % sans depassement */
     const pa = Math.floor(P1.pu * 0.6);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', pa); rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', pa);
     rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 80); m = await message(p); s = parts(await C.netServeur(sess, v));
     const chacun = Math.round(pa * 2 * 0.8);
     ok('Références à 60 % du prix, deux fois 80 % : aucun avertissement, chacune paie ' + n0(chacun), m.nature === 'ok' && Math.abs(s[cA] - chacun - a2) <= 1 && Math.abs(s[cB] - chacun - r2) <= 1, JSON.stringify(m) + JSON.stringify(s));
+    /* B passe en premier sur son prix de reference : elle ne paie pas toute la ligne, A prend le reste ; les deux montants d'avant */
+    k = await question(TB); const resteA = Math.min(chacun, T1 - pa * 2);
+    ok('B à 100 % avec un prix de référence : « 100 % de son prix de référence, soit ' + n0(pa * 2) + ' (' + n0(chacun) + ' avant) », A au montant exact', k.m.nature === 'question' && k.m.texte.includes('100 % de son prix de référence, soit ')
+      && dit(k.m.texte, 'soit' + pa * 2 + '(' + chacun + 'avant)') && (resteA === chacun ? !k.m.texte.includes(TA) : dit(k.m.texte, 'paiera' + resteA + '(' + chacun + 'avant)')), JSON.stringify(k.m));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(500);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', P1.pu); await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', P1.pu);
     rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 90); m = await message(p);
     ok('Retour au prix de vente, B à 90 % : l\'avertissement revient', m.nature === 'attention', JSON.stringify(m));

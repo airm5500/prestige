@@ -11295,7 +11295,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             }),
             success: function (response) {
                 const vue = me.vueVenteReferenceTp(), r = Ext.JSON.decode(response.responseText, true) || {};
-                if (!vue || me.questionPremier !== question || !r.success) {
+                if (!vue || me.questionPremier !== question || !r.success || (me.getCurrent() || {}).lgPREENREGISTREMENTID !== vente.lgPREENREGISTREMENTID) {
                     return;
                 }
                 const nombre = function (n) { return Ext.util.Format.number(n, '0,000.'); };
@@ -11303,16 +11303,22 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (!la) {
                     return;
                 }
-                let texte = question.ref.libelle + ' passe en premier et paiera 100 % de cette ligne, soit ' + nombre(la.part)
-                        + (la.plafonne ? ' (avant son plafond)' : '') + '. ';
+                const partAvant = function (p) {
+                    return (r.avant || []).filter(function (a) { return a.tiersPayantId === p.tiersPayantId; })[0];
+                };
+                const plafond = function (p) { return p.plafonne && p.part > 0 ? ', avant son plafond' : ''; };
+                /* son prix de reference peut etre plus bas que le prix de vente : elle ne paie alors pas toute la ligne */
+                const toute = la.part >= (parseInt(question.record.get('intPRICE'), 10) || 0);
+                let texte = question.ref.libelle + ' passe en premier et paiera 100 % de ' + (toute ? 'cette ligne' : 'son prix de référence')
+                        + ', soit ' + nombre(la.part) + (partAvant(la) ? ' (' + nombre(partAvant(la).part) + ' avant' + plafond(la) + ')' : '') + '. ';
                 r.parts.forEach(function (p) {
-                    const avant = (r.avant || []).filter(function (a) { return a.tiersPayantId === p.tiersPayantId; })[0];
+                    const avant = partAvant(p);
                     if (p === la || !avant || avant.part === p.part) {
                         return;
                     }
                     const autre = (question.record.get('referencesTp') || []).filter(function (x) { return x.tpId === p.tiersPayantId; })[0];
                     texte += (autre ? autre.libelle : 'L\'autre assurance') + (p.part > 0 ? ' paiera ' + nombre(p.part) : ' ne paiera plus rien')
-                            + ' (' + nombre(avant.part) + ' avant). ';
+                            + ' (' + nombre(avant.part) + ' avant' + plafond(p) + '). ';
                 });
                 vue.afficherMessageReferenceTp(texte + 'Entrée pour confirmer, Échap pour annuler.', 'question');
             }
@@ -11420,8 +11426,11 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
                 // plan du 06/11, point 5.1 : la saisie reste sur la vente, la fiche n'est ecrite qu'a la cloture
                 const depasse = me.texteDepasseReste(result.parts, ref, taux, ligne);
-                vue.afficherMessageReferenceTp(depasse || 'Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
+                /* une question posee entre-temps reste affichee : tant qu'elle attend, Entree la confirme */
+                if (!me.questionPremier) {
+                    vue.afficherMessageReferenceTp(depasse || 'Ligne ' + ligne + ' : prix de référence ' + Ext.util.Format.number(valeur, '0,000.')
                         + ' et taux ' + taux + ' % retenus pour cette vente (' + produit + ') ; ils iront sur la fiche article à la validation — net recalculé.', depasse ? 'attention' : false);
+                }
                 if (result.net && result.net.success && result.net.data) {
                     me.appliquerNetReferenceTp(result.net.data);
                 } else {
