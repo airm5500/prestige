@@ -109,7 +109,7 @@ async function lireMessage(p) {
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);
   await p.evaluate(() => Ext.ComponentQuery.query('messagebox').forEach((b) => { if (b.isVisible()) { b.hide(); } }));
-  await p.waitForFunction(() => !Ext.ComponentQuery.query('facturemanager')[0].getStore().isLoading(), null, { timeout: 60000 });
+  await p.waitForFunction(() => !Ext.ComponentQuery.query('facturemanager, groupeInvoices').some((g) => g.getStore().isLoading()), null, { timeout: 60000 });
   await p.waitForTimeout(500);
   return t;
 }
@@ -130,6 +130,57 @@ async function avoir(p, id) {
   return lireMessage(p);
 }
 
+/* --- factures de groupe, par les boutons de « Factures Compagnies Ass » --- */
+async function ouvrirGroupe(p, code) {
+  await V.ouvrirMenu(p, 'FACTURATION', 'Factures Compagnies Ass');
+  await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('groupeInvoices')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+  await p.waitForTimeout(1200);
+  await V.saisir(p, 'groupeInvoices #groupeSearch', code);
+  await V.cliquer(p, 'groupeInvoices button[text=rechercher]');
+  await p.waitForFunction((c) => { const s = Ext.ComponentQuery.query('groupeInvoices')[0].getStore(); return !s.isLoading() && s.getCount() === 1 && s.getAt(0).get('CODEFACTURE') === c; }, code, { timeout: 60000 });
+  await p.waitForTimeout(600);
+}
+/* bouton visible de la ligne, retrouve par sa colonne : certifier, avoir ou detail */
+const boutonGroupe = (p, nom) => p.evaluateHandle((nom) => {
+  const g = Ext.ComponentQuery.query('groupeInvoices')[0], n = g.getView().getNode(0);
+  const c = g.columns.find((x) => (x.items || []).some && x.items.some && x.items.some((i) => i && (nom === 'detail' ? i.iconCls === 'detailclients' : i.handler === (nom === 'avoir' ? g.onAvoirGroupeClick : g.shwoChoiceModal))));
+  return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-0')).find((im) => im.offsetWidth > 0) || null;
+}, nom);
+async function cliquerGroupe(p, nom) {
+  const h = (await boutonGroupe(p, nom)).asElement();
+  if (!h) { throw new Error('Groupe : bouton « ' + nom + ' » absent de l\'écran'); }
+  await h.click();
+}
+async function preparerGroupe(p) {
+  await cliquerGroupe(p, 'certifier');
+  await p.waitForFunction(() => Ext.ComponentQuery.query('combo[name=typeInvoice]').some((c) => c.isVisible(true)), null, { timeout: 15000 });
+  await V.choisir(p, 'combo[name=typeInvoice]', 'Facture');
+}
+async function avoirGroupe(p) {
+  await cliquerGroupe(p, 'avoir');
+  await p.waitForTimeout(600);
+  await V.cliquer(p, 'messagebox #yes');
+  return lireMessage(p);
+}
+/* fenetre « Voir les différentes factures » : infobulles des icones certifiee et avoir de chaque facture */
+async function detailGroupe(p, n) {
+  await cliquerGroupe(p, 'detail');
+  await p.waitForFunction((n) => { const w = Ext.ComponentQuery.query('facturegroupe')[0], g = w && w.down('grid'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === n; }, n, { timeout: 60000 });
+  await p.waitForTimeout(600);
+  const r = await p.evaluate(() => { const w = Ext.ComponentQuery.query('facturegroupe')[0];
+    const l = (c) => Array.from(w.el.dom.querySelectorAll('img.' + c)).filter((i) => i.offsetWidth > 0).map((i) => i.getAttribute('data-qtip'));
+    return { certifiees: l('certifiee-oui'), avoirs: l('avoir-oui') }; });
+  await p.evaluate(() => Ext.ComponentQuery.query('facturegroupe')[0].close());
+  await p.waitForTimeout(400);
+  return r;
+}
+/* cle devenue illisible (base restauree) : valeur enregistree remplacee, puis remise */
+async function cleIllisible(compte, f) {
+  const v = q(`SELECT cle_chiffree FROM fne_compte WHERE mode = '${compte}'`);
+  q(`UPDATE fne_compte SET cle_chiffree = CONCAT('v1:', TO_BASE64(REPEAT('x', 40))) WHERE mode = '${compte}'`);
+  try { return await f(); } finally { q(`UPDATE fne_compte SET cle_chiffree = '${v}' WHERE mode = '${compte}'`); }
+}
+
 (async () => {
   /* jeu d'essai cree par le test, marque ZZE2E : une facture de deux dossiers, et un groupe de deux factures. Chaque
      dossier est une copie d'un vrai dossier de la base (memes vente, taux et organisme), seule la copie est modifiee. */
@@ -145,7 +196,8 @@ async function avoir(p, id) {
   const retirer = () => q(`DELETE FROM fne_invoice WHERE facture_id LIKE '${M}-%'; DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'; DELETE FROM t_facture_detail WHERE lg_FACTURE_ID LIKE '${M}-%';
     DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '${M}-%';
     DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'`);
-  const comptes0 = compter();
+  const droits = () => q('SELECT COUNT(*) FROM t_role_privelege');
+  const comptes0 = compter(), droits0 = droits();
   process.on('uncaughtException', (e) => { console.log('FAIL  Préparation du jeu d\'essai  [' + String(e.stack).slice(0, 600) + ']'); retirer(); process.exit(1); });
   process.on('unhandledRejection', (e) => { throw e; });
   const creer = (n, dossiers) => {
@@ -178,6 +230,9 @@ async function avoir(p, id) {
   q(`CREATE TABLE ${S}_mode AS SELECT * FROM fne_mode; CREATE TABLE ${S}_compte AS SELECT * FROM fne_compte;
      CREATE TABLE ${S}_cpt AS SELECT * FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID IN (SELECT lg_COMPTE_CLIENT_TIERS_PAYANT_ID FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS}));
      CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`);
+  /* droit d'ouvrir « Factures Compagnies Ass », prete au compte d'essai s'il ne l'a pas, puis retire */
+  q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED) SELECT '${M}-DROIT', ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW() FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID JOIN t_privilege p ON p.str_NAME = 'P_SM_GROUPINVOICES'
+     WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND NOT EXISTS (SELECT 1 FROM t_role_privelege r WHERE r.lg_ROLE_ID = ru.lg_ROLE_ID AND r.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID) LIMIT 1`);
   const journal0 = fs.existsSync(ENV_E2E.JOURNAL_SERVEUR) ? fs.statSync(ENV_E2E.JOURNAL_SERVEUR).size : -1;
   const facture0 = etatFacture(ID), groupe0 = etatGroupe();
   await new Promise((r) => faux.listen(PORT, '127.0.0.1', r));
@@ -231,6 +286,9 @@ async function avoir(p, id) {
       && cfg.every((c) => /^v1:/.test(c[3])) && JSON.stringify(cfg).indexOf('ZZE2E-CLE') < 0, JSON.stringify(cfg.map((c) => c.slice(0, 3))));
     if (!cfg.every((c) => c[1].startsWith('http://127.0.0.1:'))) { throw new Error('ARRET : une adresse FNE ne vise pas le faux serveur'); }
 
+    r = await cleIllisible('PRODUCTION', () => basculer(p));
+    ok('Clé de Production illisible : passage en Test refusé, la clé de Test ne peut pas être comparée', r.statut === 400 && /Production est illisible/.test(await message(p)) && mode() === 'PRODUCTION', await message(p));
+
     r = await basculer(p);
     ok('Bascule en Test : effet immédiat, base et écran', r.statut === 200 && mode() === 'TEST' && /FNE EN MODE TEST/.test(await bandeau(p)), await bandeau(p));
 
@@ -255,6 +313,12 @@ async function avoir(p, id) {
     const refus = await p.evaluate((id) => fetch('../api/v1/fne/invoices/sign/' + id + '/GROUPE_TAUX_TVA?mode=TEST').then(async (x) => ({ s: x.status, t: await x.text() })), ID);
     refuser = false; appels.length = 0;
     ok('Refus de la plateforme : message affiché, clé masquée, rien d\'enregistré', refus.s === 400 && /jeton \*\*\* refuse/.test(refus.t) && q(`SELECT COUNT(*) FROM fne_piece_test WHERE facture_id = '${ID}'`) === '0', refus.t);
+
+    /* --- cle de Test illisible : bloque, sans jamais passer par la Production --- */
+    await ouvrirFacture(p, CODE);
+    const illisible = await cleIllisible('TEST', () => certifier(p, ID));
+    ok('Clé de Test illisible : rien n\'est envoyé, ni en Test ni en Production', appels.length === 0 && /compte FNE Test est illisible/.test(illisible) && mode() === 'TEST' && etatFacture(ID) === facture0, illisible);
+    await p.evaluate(() => Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }));
 
     /* --- certification de test --- */
     await ouvrirFacture(p, CODE);
@@ -306,13 +370,32 @@ async function avoir(p, id) {
     r = await p.evaluate((id) => fetch('../api/v1/fne/invoices/avoir/' + id + '?mode=TEST', { method: 'POST', headers: { 'Content-Type': 'application/json' } }).then(async (x) => ({ s: x.status, t: await x.text() })), ID);
     ok('Avoir d\'une pièce réelle refusé en mode Test, rien d\'envoyé', r.s === 400 && /Rebasculez en Production/.test(r.t) && appels.length === n1, r.t);
 
-    /* --- groupe, en Test --- */
-    {
-      const g1 = await p.evaluate((ids) => fetch('../api/v1/fne/invoices/sign-group?mode=TEST&typeInvoice=GROUPE_TAUX_TVA&ids=' + ids).then((x) => x.json()), groupe[0]);
-      const g2 = await p.evaluate((ids) => fetch('../api/v1/fne/invoices/avoir-group?mode=TEST', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'ids=' + ids }).then((x) => x.json()), groupe[0]);
-      const ag = appels.slice(n1);
-      ok('Groupe en Test : toutes les factures certifiées puis avoirées sur le compte Test, factures inchangées', g1.certifiees === Number(groupe[1]) && g2.emis === Number(groupe[1]) && ag.length === 2 * Number(groupe[1]) && ag.every((x) => x.compte === 'test') && etatGroupe() === groupe0, JSON.stringify({ g1, g2, n: ag.length }));
-    }
+    /* --- groupe, par ses vrais boutons, en Test --- */
+    const NG = Number(groupe[1]), ZG = 'ZG' + process.pid;
+    const pieces = () => lignes(`SELECT type, reference FROM fne_piece_test WHERE num > ${piece0} AND facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY num`);
+    await ouvrirGroupe(p, ZG);
+    ok('Groupe : bandeau de test visible', /FNE EN MODE TEST/.test(await bandeau(p)));
+    if (!(await boutonGroupe(p, 'avoir')).asElement()) { console.log('CONNU Bouton « avoirs du groupe » jamais affiché : la liste ne reçoit pas NB_CERTIFIEES (antérieur à ce travail). Le champ est ajouté ici à la réponse, dans le navigateur, pour jouer le vrai bouton.'); }
+    await preparerGroupe(p);
+    q("UPDATE fne_mode SET mode = 'PRODUCTION'"); // un autre poste change le mode pendant le choix
+    await p.evaluate(() => PrestigeModeFne.lire()); await attendre(async () => !(await p.evaluate(() => PrestigeModeFne.test())));
+    await V.cliquer(p, 'window button[text=Valider]');
+    m = await lireMessage(p);
+    ok('Groupe : mode changé pendant le choix, rien n\'est envoyé en réel', appels.length === n1 && etatGroupe() === groupe0 && /Rien n'a été envoyé/.test(m), m);
+    q("UPDATE fne_mode SET mode = 'TEST'");
+    await p.evaluate(() => { Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); PrestigeModeFne.lire(); });
+    await attendre(() => p.evaluate(() => PrestigeModeFne.test()));
+    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
+    m = await lireMessage(p);
+    let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG);
+    ok('Groupe en Test : chaque facture certifiée une fois sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && !x.avoir) && pg.length === NG && pg.every((x) => x[0] === 'SALE') && etatGroupe() === groupe0, m);
+    ok('Groupe en Test : détail du groupe = base, « en TEST » sur chaque facture', det.certifiees.length === NG && det.certifiees.every((t) => /en TEST/.test(t)) && det.avoirs.length === 0, JSON.stringify(det));
+    let nbCertifiees = NG;
+    await p.route('**/groupe-tierspayant/invoices?**', async (route) => { const x = await route.fetch(), j = await x.json(); j.data.forEach((l) => { l.NB_CERTIFIEES = nbCertifiees; }); await route.fulfill({ response: x, json: j }); });
+    await ouvrirGroupe(p, ZG);
+    m = await avoirGroupe(p); ag = appels.slice(n1 + NG); pg = pieces(); det = await detailGroupe(p, NG);
+    ok('Groupe en Test : un avoir par facture sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && x.avoir) && pg.length === 2 * NG && etatGroupe() === groupe0, m);
+    ok('Groupe en Test : références des avoirs identiques au détail et en base', det.avoirs.length === NG && pg.slice(NG).every((x) => det.avoirs.some((t) => t.indexOf(x[1]) >= 0 && /TEST/.test(t))), JSON.stringify(det.avoirs));
 
     /* --- avoir reel --- */
     await ouvrirParametres(p); await basculer(p);
@@ -320,6 +403,22 @@ async function avoir(p, id) {
     m = await avoir(p, ID); a = appels[appels.length - 1];
     ok('Avoir réel : compte Production, sur la pièce réelle, facture annulée comme avant', a.avoir && a.compte === 'prod' && a.cle === CLE.prod && a.url.indexOf(vente[0][0]) > 0 && q(`SELECT str_STATUT FROM t_facture WHERE lg_FACTURE_ID = '${ID}'`) === 'avoir'
       && q(`SELECT GROUP_CONCAT(DISTINCT str_STATUT_FACTURE) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS})`) === 'unpaid', m + ' ; restant ' + q(`SELECT dbl_MONTANT_RESTANT FROM t_facture WHERE lg_FACTURE_ID = '${ID}'`));
+
+    /* --- groupe, par ses vrais boutons, en Production --- */
+    const n2 = appels.length; nbCertifiees = 0;
+    await ouvrirGroupe(p, ZG);
+    det = await detailGroupe(p, NG);
+    ok('Groupe en Production : aucune trace de test, groupe encore certifiable', await bandeau(p) === '' && det.certifiees.length === 0 && det.avoirs.length === 0, JSON.stringify(det));
+    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
+    m = await lireMessage(p); ag = appels.slice(n2); det = await detailGroupe(p, NG);
+    const reelles = () => lignes(`SELECT type, reference FROM fne_invoice WHERE facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY type DESC`);
+    ok('Groupe en Production : chaque facture certifiée une fois sur le compte Production, base et détail', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.cle === CLE.prod) && reelles().length === NG && det.certifiees.length === NG && det.certifiees.every((t) => !/TEST/.test(t)) && pieces().length === 2 * NG, m);
+    nbCertifiees = NG;
+    await ouvrirGroupe(p, ZG);
+    m = await avoirGroupe(p); ag = appels.slice(n2 + NG); det = await detailGroupe(p, NG);
+    ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && det.avoirs.length === NG
+      && q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND str_STATUT = 'avoir'`) === String(NG), m);
+    await p.unroute('**/groupe-tierspayant/invoices?**');
 
     /* --- journal --- */
     await ouvrirParametres(p);
@@ -354,10 +453,10 @@ async function avoir(p, id) {
     const remettre = (t, s, cle) => q(`SET SESSION group_concat_max_len = 100000; UPDATE ${t} t JOIN ${S}_${s} s ON s.${cle} = t.${cle} SET ${cols(t)}`);
     remettre('t_compte_client_tiers_payant', 'cpt', 'lg_COMPTE_CLIENT_TIERS_PAYANT_ID');
     retirer();
-    q(`DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
+    q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${M}-DROIT'; DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
        DELETE FROM fne_journal WHERE id > ${jour0}; REPLACE INTO fne_mode SELECT * FROM ${S}_mode; REPLACE INTO fne_compte SELECT * FROM ${S}_compte;
        INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
-    ok('Remise en état : aucune facture ni dossier d\'essai restant, réglages et droit comme au départ', compter() === comptes0
+    ok('Remise en état : aucune facture ni dossier d\'essai restant, réglages et droits comme au départ', compter() === comptes0 && droits() === droits0
       && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
       && q(`SELECT COUNT(*) FROM fne_compte c JOIN ${S}_compte s ON s.mode = c.mode AND s.url <=> c.url AND s.cle_chiffree <=> c.cle_chiffree`) === '2');
     q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS ${S}_${t}`).join(';'));

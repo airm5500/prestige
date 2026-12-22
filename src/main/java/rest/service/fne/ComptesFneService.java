@@ -295,14 +295,15 @@ public class ComptesFneService {
             throw new FneExeception("Le compte Test doit être complet pour le mode Test. Il manque : "
                     + String.join(", ", test.manquants()) + ".");
         }
-        CompteFne production = null;
+        CompteFne production;
         try {
             production = compte(ModeFne.PRODUCTION);
         } catch (FneExeception e) {
-            // cle de Production illisible : elle ne peut pas etre comparee, le compte Test reste utilisable
-            LOG.log(Level.WARNING, "Compte FNE Production illisible, comparaison impossible");
+            // sans la cle de Production, rien ne prouve que celle de Test est bien une autre cle
+            throw new FneExeception(e.getMessage()
+                    + " Sans elle, rien ne prouve que le compte Test n'utilise pas la clé de Production.");
         }
-        if (production != null && test.memeCompte(production)) {
+        if (test.memeCompte(production)) {
             throw new FneExeception("Le compte Test a la même clé que le compte Production : "
                     + "les essais partiraient en réel. Saisissez les réglages du compte de test.");
         }
