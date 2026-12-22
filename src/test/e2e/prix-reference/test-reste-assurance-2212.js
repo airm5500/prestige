@@ -97,6 +97,23 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(700); const q1 = await message(p); await lente; await p.waitForTimeout(300); const q2 = await message(p);
     ok('Saisie lente puis question sur l\'autre ligne : la question reste affichée', q1.nature === 'question' && q2.nature === 'question' && q2.texte === q1.texte, JSON.stringify([q1.texte, q2.texte]));
     await p.keyboard.press('Escape'); await p.unroute(() => true).catch(() => {}); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(2000);
+    /* saisie lente refusee pendant une question : le refus se voit, et Entree ne confirme plus une question disparue */
+    let premiers = 0; const compte = (x) => { if (x.method() === 'PUT' && /\/premier$/.test(x.url())) { premiers++; } }; p.on('request', compte);
+    await p.route((u) => /prix-reference\/vente\/[^/]+\/ligne\/[^/]+$/.test(u.pathname), async (r) => { await new Promise((f) => setTimeout(f, 4500)); await r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":false,"msg":"refus d\'essai"}' }); });
+    const refus = p.waitForResponse((x) => x.request().method() === 'PUT' && /\/ligne\/[^/]+$/.test(x.url()), { timeout: 30000 }).catch(() => null);
+    await C.saisirCellule(p, CIP1, TB, 'taux', 65); await p.waitForTimeout(300);
+    await C.saisirCellule(p, CIP2, TB, 'taux', 100); await p.waitForTimeout(700); const f1 = await message(p); await refus; await p.waitForTimeout(400); const f2 = await message(p);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
+    ok('Saisie lente refusée pendant une question : refus affiché, Entrée ne confirme rien', f1.nature === 'question' && f2.nature === 'ko' && /refus d.essai/.test(f2.texte) && premiers === 0, JSON.stringify([f1.nature, f2.texte, premiers]));
+    /* refus arrive pendant que la page est tout en bas : il est visible quand meme */
+    await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(700);
+    const refus2 = p.waitForResponse((x) => x.request().method() === 'PUT' && /\/ligne\/[^/]+$/.test(x.url()), { timeout: 30000 }).catch(() => null);
+    await C.saisirCellule(p, CIP1, TB, 'taux', 66); await p.waitForTimeout(300);
+    const defile = await p.evaluate(() => { let z = Ext.ComponentQuery.query('doventemanager #venteGrid')[0].getEl().dom.parentNode; while (z && z !== document.body && !(z.scrollHeight > z.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(z).overflowY))) { z = z.parentNode; } if (!z || z === document.body) { return null; } z.scrollTop = z.scrollHeight; return z.scrollTop; });
+    await refus2; await p.waitForTimeout(900);
+    const haut = await p.evaluate(() => { const d = Ext.ComponentQuery.query('doventemanager #messageReferenceTp').filter((x) => x.isVisible())[0].el.dom, b = d.getBoundingClientRect(), e = document.elementFromPoint(b.left + 20, b.top + 4); return { vu: !!e && (e === d || d.contains(e)), y: Math.round(b.top) }; });
+    ok('Page défilée tout en bas : le refus reste visible', haut.vu, JSON.stringify([defile, haut]));
+    await p.setViewportSize({ width: 1600, height: 900 }); p.off('request', compte); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(1500);
     /* 5. prix de reference plus bas : total des taux > 100 % sans depassement */
     const pa = Math.floor(P1.pu * 0.6);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', pa); rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', pa);
@@ -109,6 +126,10 @@ const dit = (texte, n) => texte.replace(/[\s\u00a0\u202f.]/g, '').includes(Strin
     ok('B à 100 % avec un prix de référence : « 100 % de son prix de référence, soit ' + n0(pa * 2) + ' (' + n0(chacun) + ' avant) », A au montant exact', k.m.nature === 'question' && k.m.texte.includes('100 % de son prix de référence, soit ')
       && dit(k.m.texte, 'soit' + pa * 2 + '(' + chacun + 'avant)') && (resteA === chacun ? !k.m.texte.includes(TA) : dit(k.m.texte, 'paiera' + resteA + '(' + chacun + 'avant)')), JSON.stringify(k.m));
     await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+    /* montants indisponibles : la question n'annonce pas « 100 % de cette ligne » avec un prix de reference plus bas */
+    await p.route((u) => /\/parts$/.test(u.pathname), (r) => r.abort()); await C.saisirCellule(p, CIP1, TB, 'taux', 100); await p.waitForTimeout(600); m = await message(p);
+    ok('Montants indisponibles : la question dit « 100 % de son prix de référence »', m.nature === 'question' && m.texte.includes('100 % de son prix de référence') && !m.texte.includes('cette ligne'), JSON.stringify(m));
+    await p.keyboard.press('Escape'); await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await p.waitForTimeout(500);
     await C.saisirEtEnregistrer(p, CIP1, TA, 'valeur', P1.pu); await C.saisirEtEnregistrer(p, CIP1, TB, 'valeur', P1.pu);
     rep = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 90); m = await message(p);
     ok('Retour au prix de vente, B à 90 % : l\'avertissement revient', m.nature === 'attention', JSON.stringify(m));

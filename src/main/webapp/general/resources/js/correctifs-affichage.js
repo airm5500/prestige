@@ -2998,8 +2998,12 @@ window.PrestigeConfirmation = (function () {
         if (clavier) {
             bouton.focus({preventScroll: true});
             /* la grille (ExtJS) donne ensuite le focus a la ligne cliquee : la confirmation le reprend */
+            var parti = false, partir = function () { parti = true; };
+            document.addEventListener('mousedown', partir, true);
             setTimeout(function () {
-                if (!fini && document.activeElement !== bouton) {
+                document.removeEventListener('mousedown', partir, true);
+                /* un clic ailleurs entre-temps est voulu : le focus n'est pas repris */
+                if (!fini && !parti && document.activeElement !== bouton) {
                     bouton.focus({preventScroll: true});
                 }
             }, 50);
@@ -3032,7 +3036,11 @@ window.PrestigeConfirmation = (function () {
             action();
         }
         bouton.addEventListener('click', valider);
-        bouton.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+        bouton.addEventListener('mousedown', function (ev) {
+            ev.stopPropagation();
+            /* la souris ne donne pas le focus : apres un double-clic, l'Entree d'une douchette confirmait */
+            ev.preventDefault();
+        });
         bouton.addEventListener('keydown', function (ev) {
             if (ev.repeat) {
                 /* touche restee enfoncee depuis le premier choix : ce n'est pas une confirmation */
@@ -3043,6 +3051,10 @@ window.PrestigeConfirmation = (function () {
             if (ev.key === 'Enter' || ev.key === ' ') {
                 valider(ev);
             } else if (ev.key === 'Escape') {
+                clearTimeout(minuterie);
+                rendre();
+            } else if (ev.key && ev.key.length === 1) {
+                /* chiffres ou lettres (lecture de douchette, frappe) : la confirmation est abandonnee */
                 clearTimeout(minuterie);
                 rendre();
             }

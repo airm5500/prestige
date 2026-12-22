@@ -1943,6 +1943,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             message.update((erreur ? '✖ ' : '✔ ') + Ext.String.htmlEncode(texte));
         }
         message.show();
+        me.messageReferenceTpARemontrer = !!erreur && erreur !== 'question';
         if (erreur) {
             me.montrerMessageReferenceTp(message);
         }
@@ -1966,6 +1967,24 @@ Ext.define('testextjs.view.vente.VenteVNO', {
         if (manque > 0) {
             zone.scrollTop += manque;
         }
+    },
+
+    /**
+     * Apres un refus ou un avertissement, la liste se recharge et le curseur revient au champ produit : la page peut
+     * remonter et cacher le message. Il est remontre une fois, apres ce rechargement.
+     */
+    remontrerMessageReferenceTp: function () {
+        const me = this;
+        if (!me.messageReferenceTpARemontrer) {
+            return;
+        }
+        me.messageReferenceTpARemontrer = false;
+        Ext.defer(function () {
+            const message = me.isDestroyed ? null : me.down('#messageReferenceTp');
+            if (message && message.isVisible()) {
+                me.montrerMessageReferenceTp(message);
+            }
+        }, 180);
     },
 
     /**

@@ -3145,6 +3145,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                                 }
                                 me.curseurDansRecherche(me.getVnoproduitCombo());
                                 me.verifierInteractions(venteId);
+                                const vueRef = me.vueVenteReferenceTp();
+                                if (vueRef) {
+                                    vueRef.remontrerMessageReferenceTp();
+                                }
                             }
                         }
                 );
@@ -11235,7 +11239,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     + 'une seule assurance par ligne. Valeur rétablie, rien n\'a été enregistré.', true);
             return;
         }
-        vue.afficherMessageReferenceTp(ref.libelle + ' passe en premier et paiera 100 % de cette ligne. '
+        const saisie = vue.referenceTpDeLaLigne(record, ref.tpId) || {};
+        const plusBas = saisie.valeur > 0 && saisie.valeur < (parseInt(record.get('intPRICEUNITAIR'), 10) || 0);
+        vue.afficherMessageReferenceTp(ref.libelle + ' passe en premier et paiera 100 % de ' + (plusBas ? 'son prix de référence. ' : 'cette ligne. ')
                 + 'Entrée pour confirmer, Échap pour annuler.', 'question');
         const question = {record: record, ref: ref, ligne: ligne};
         question.touche = function (ev) {
@@ -11420,6 +11426,8 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
                 if (!result.success) {
+                    /* le refus remplace une question posee entre-temps : elle est retiree, Entree ne la confirme plus */
+                    me.annulerQuestionPremier(true);
                     vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || 'saisie refusée.'), true);
                     me.refresh();
                     return;
@@ -11443,6 +11451,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
+                me.annulerQuestionPremier(true);
                 vue.afficherMessageReferenceTp('Ligne ' + ligne + ' : ' + (result.msg || ('saisie refusée (' + response.status + ').')), true);
                 me.refresh();
             }
