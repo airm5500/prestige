@@ -456,7 +456,6 @@ async function cleIllisible(compte, f) {
   } catch (e) { ok('Déroulé sans erreur', false, String(e.stack).slice(0, 1900) + ' ; page : ' + err.slice(0, 3).join(' | ')); } finally {
     await b.close().catch(() => {});
     faux.close();
-    fs.rmSync(dossier, { recursive: true, force: true });
     const cols = (t) => q(`SELECT GROUP_CONCAT(CONCAT('t.\`', COLUMN_NAME, '\` = s.\`', COLUMN_NAME, '\`')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND EXTRA NOT LIKE '%GENERATED%'`);
     const remettre = (t, s, cle) => q(`SET SESSION group_concat_max_len = 100000; UPDATE ${t} t JOIN ${S}_${s} s ON s.${cle} = t.${cle} SET ${cols(t)}`);
     remettre('t_compte_client_tiers_payant', 'cpt', 'lg_COMPTE_CLIENT_TIERS_PAYANT_ID');
@@ -469,6 +468,7 @@ async function cleIllisible(compte, f) {
       && q(`SELECT COUNT(*) FROM fne_compte c JOIN ${S}_compte s ON s.mode = c.mode AND s.url <=> c.url AND s.cle_chiffree <=> c.cle_chiffree`) === '2');
     q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS ${S}_${t}`).join(';'));
   }
+  try { fs.rmSync(dossier, { recursive: true, force: true }); } catch (e) { console.log('INFO  dossier temporaire non supprimé : ' + e.code); }
   const ko = res.filter((r) => !r.c).length;
   console.log(`\n${res.length - ko}/${res.length} controles au vert`);
   process.exit(ko ? 1 : 0);
