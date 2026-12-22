@@ -243,6 +243,12 @@ public class PilotageSuiviService {
                 try {
                     evolution(mesure, pas, 3, jour);
                 } catch (RuntimeException e) {
+                    if (JournalBaseInjoignable.baseInjoignable(e)) {
+                        LOG.log(java.util.logging.Level.WARNING,
+                                "pilotage : courbes non calculees d''avance, base injoignable ({0})",
+                                e.getClass().getSimpleName());
+                        return;
+                    }
                     LOG.log(java.util.logging.Level.WARNING,
                             "pilotage : courbe " + mesure + " " + pas + " non calculee d'avance", e);
                 }

@@ -53,6 +53,9 @@ public class HorlogeService {
     private HorlogeVeille veille;
 
     private String parametre(String cle, String defaut) {
+        if (!SondeBase.commune().joignable()) {
+            return defaut; // Tenena, 21/12 : base absente, ne pas attendre le verrou du pool
+        }
         try {
             TParameters p = em.find(TParameters.class, cle);
             return p != null && p.getStrVALUE() != null && !p.getStrVALUE().trim().isEmpty() ? p.getStrVALUE().trim()
@@ -138,7 +141,7 @@ public class HorlogeService {
         HorlogeVeille.Instantane inst = veille.etatActuel();
         r.put("blocage", blocage(inst));
         Long reelle = inst.resultat.estimationRetenueMs;
-        if (reelle != null) {
+        if (reelle != null && SondeBase.commune().joignable()) {
             try {
                 /*
                  * support du 12/12 (point 20) : un mouvement d'achat est date du jour de livraison saisi sur le BL, pas

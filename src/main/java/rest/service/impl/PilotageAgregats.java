@@ -8,8 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.annotation.Resource;
 import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
+import javax.ejb.SessionContext;
 import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
@@ -105,9 +107,12 @@ public class PilotageAgregats {
         Map<String, Agregat> connus = lire(mois);
         java.util.Set<String> divergents = moisDivergents(mois, connus);
         int repris = 0;
+        int pannes = pannesDeBase();
         for (String m : divergents) {
             if (moiMeme.calculerEtEnregistrer(m) != null) {
                 repris++;
+            } else if (pannesDeBase() != pannes) {
+                break;
             }
         }
         return repris;
@@ -129,11 +134,50 @@ public class PilotageAgregats {
     private static final java.util.concurrent.atomic.AtomicBoolean RATTRAPAGE_EN_COURS = new java.util.concurrent.atomic.AtomicBoolean(
             false);
 
+    /**
+     * BASE ABSENTE : ON S'ARRETE, ET ON N'ENREGISTRE RIEN (Tenena, 21/12/2026).
+     *
+     * <p>
+     * Base demarree 29 minutes apres Payara : chaque grandeur echouait a son tour (37 mois x 8 grandeurs, 11 minutes de
+     * demarrage, 9,4 Mo de piles), et un mois dont une partie des grandeurs avait echoue etait enregistre avec des
+     * zeros au retour de la base. Une panne de connexion abandonne desormais le mois entier ; ce compteur dit aux
+     * boucles qu'il ne sert a rien de continuer.
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger PANNES_DE_BASE = new java.util.concurrent.atomic.AtomicInteger();
+    private static final JournalBaseInjoignable JOURNAL_BASE = new JournalBaseInjoignable();
+
+    /** Nombre de calculs ou de lectures abandonnes parce que la base ne repondait pas, depuis le demarrage. */
+    public static int pannesDeBase() {
+        return PANNES_DE_BASE.get();
+    }
+
+    /** Panne de connexion : comptee et journalisee en une ligne ; toute autre erreur garde son message et sa pile. */
+    private static void noterEchec(String quoi, Exception e) {
+        if (JournalBaseInjoignable.baseInjoignable(e)) {
+            PANNES_DE_BASE.incrementAndGet();
+            JOURNAL_BASE.journaliser(LOG, "pilotage : agregats", e);
+        } else {
+            LOG.log(Level.SEVERE, quoi, e);
+        }
+    }
+
+    /** Une grandeur n'a pas pu etre lue parce que la base ne repond pas : le mois ne doit pas etre enregistre. */
+    static final class BaseAbsenteException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        BaseAbsenteException(Throwable cause) {
+            super(cause);
+        }
+    }
+
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
 
     @EJB
     private PilotageAgregats moiMeme;
+
+    @Resource
+    private SessionContext contexte;
 
     /** Le journal du support : il recoit la duree du controle d'integrite quand elle depasse le seuil. */
     @EJB
@@ -185,6 +229,7 @@ public class PilotageAgregats {
      *            vrai pour verifier d'abord que les agregats correspondent toujours a ce que dit la base
      */
     public Map<String, Agregat> agregats(List<String> mois, boolean controler) {
+        int pannes = pannesDeBase();
         Map<String, Agregat> connus = lire(mois);
         /*
          * CE QUI A BOUGE DEPUIS LE DERNIER CALCUL. Un mois clos ne change plus - tant que personne n'y touche. Or
@@ -250,6 +295,9 @@ public class PilotageAgregats {
             Agregat calcule = moiMeme.calculerEtEnregistrer(m);
             if (calcule != null) {
                 connus.put(m, calcule);
+            } else if (pannesDeBase() != pannes) {
+                /* base absente : l'ecran rend ce qu'il a ; le mois sera repris a la prochaine ouverture */
+                return connus;
             }
         }
         if (!restants.isEmpty()) {
@@ -412,7 +460,7 @@ public class PilotageAgregats {
                 out.put(a.mois, a);
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "pilotage : lecture des agregats", e);
+            noterEchec("pilotage : lecture des agregats", e);
         }
         return out;
     }
@@ -427,13 +475,15 @@ public class PilotageAgregats {
     public int recalculer(List<String> mois) {
         /* Un recalcul demande a la main doit repartir de zero : la memoire du controle d'integrite est effacee. */
         CONTROLES.clear();
-        int faits = 0;
+        int faits = 0, pannes = pannesDeBase();
         commencer(mois.size());
         try {
             for (String m : mois) {
                 etape(faits, "Mois de " + m);
                 if (moiMeme.calculerEtEnregistrer(m) != null) {
                     faits++;
+                } else if (pannesDeBase() != pannes) {
+                    break;
                 }
             }
         } finally {
@@ -472,9 +522,13 @@ public class PilotageAgregats {
                 mois.add(curseur.toString());
                 curseur = curseur.plusMonths(1);
             }
+            int pannes = pannesDeBase();
             Map<String, Agregat> connus = lire(mois);
             int faits = 0;
             for (String m : mois) {
+                if (pannesDeBase() != pannes) {
+                    break; // base absente : repris plus tard (PilotageAgregatScheduler)
+                }
                 if (connus.get(m) == null && moiMeme.calculerEtEnregistrer(m) != null) {
                     faits++;
                 }
@@ -567,6 +621,7 @@ public class PilotageAgregats {
             LocalDate premier = LocalDate.parse(mois + "-01");
             LocalDate aujourdHui = LocalDate.now();
             LocalDate finExclue = aujourdHui.plusDays(1);
+            int pannes = pannesDeBase();
             Map<String, Agregat> journees = lireJournees(premier, finExclue);
             /*
              * LES JOURNEES QUI ONT BOUGE. Une journee close ne change plus - sauf quand on y revient : une vente du 5
@@ -596,6 +651,8 @@ public class PilotageAgregats {
                 Agregat calcule = moiMeme.calculerJournee(jour);
                 if (calcule != null) {
                     journees.put(jour.toString(), calcule);
+                } else if (pannesDeBase() != pannes) {
+                    return null; // base absente : le total du mois serait faux, le dernier enregistre est garde
                 }
             }
             if (!enRetard.isEmpty()) {
@@ -617,7 +674,7 @@ public class PilotageAgregats {
             }
             return total;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "pilotage : agregat du mois en cours " + mois, e);
+            noterEchec("pilotage : agregat du mois en cours " + mois, e);
             return null;
         }
     }
@@ -735,7 +792,7 @@ public class PilotageAgregats {
             enregistrerJournee(a, jour, jour.isBefore(LocalDate.now()));
             return a;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "pilotage : calcul de la journee " + jour, e);
+            noterEchec("pilotage : calcul de la journee " + jour, e);
             return null;
         }
     }
@@ -748,7 +805,11 @@ public class PilotageAgregats {
             return;
         }
         try {
+            int pannes = pannesDeBase();
             for (LocalDate j : jours) {
+                if (pannesDeBase() != pannes) {
+                    return;
+                }
                 try {
                     moiMeme.calculerJournee(j);
                 } catch (Exception e) {
@@ -849,7 +910,11 @@ public class PilotageAgregats {
             detailIsole("grossistes", mois, () -> moiMeme.enregistrerDetailGrossistes(mois, debut, fin));
             return a;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "pilotage : calcul de l'agregat " + mois, e);
+            if (e instanceof BaseAbsenteException && contexte != null) {
+                /* chiffres deja ecrits, detail manquant : un mois clos sans detail ne serait jamais repris */
+                contexte.setRollbackOnly();
+            }
+            noterEchec("pilotage : calcul de l'agregat " + mois, e);
             return null;
         }
     }
@@ -859,6 +924,9 @@ public class PilotageAgregats {
         try {
             ecriture.run();
         } catch (Exception e) {
+            if (JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new BaseAbsenteException(e); // panne de connexion : le mois entier sera repris
+            }
             LOG.log(Level.SEVERE, "pilotage : le detail " + quoi + " du mois " + mois
                     + " n'a pas pu etre enregistre ; les chiffres du mois, eux, sont conserves", e);
         }
@@ -942,7 +1010,11 @@ public class PilotageAgregats {
             return;
         }
         try {
+            int pannes = pannesDeBase();
             for (String m : mois) {
+                if (pannesDeBase() != pannes) {
+                    return;
+                }
                 try {
                     moiMeme.calculerEtEnregistrer(m);
                 } catch (Exception e) {
@@ -968,6 +1040,9 @@ public class PilotageAgregats {
                 pose.accept(t);
             }
         } catch (Exception e) {
+            if (JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new BaseAbsenteException(e);
+            }
             LOG.log(Level.WARNING, "pilotage : une grandeur du mois n'a pas pu etre calculee", e);
         }
     }

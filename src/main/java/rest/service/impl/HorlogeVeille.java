@@ -59,6 +59,11 @@ public class HorlogeVeille {
      * relus au plus toutes les 5 secondes. La veille de la minute relit toujours la base.
      */
     private static final long CACHE_MS = 5_000L;
+    /**
+     * Tenena, 21/12/2026 : base absente, horloge/public attendait le verrou du pool (jusqu'à 5 minutes). Base absente :
+     * dernières valeurs lues, ou valeurs par défaut, sans demander de connexion.
+     */
+    private SondeBase sonde = SondeBase.commune();
     private volatile Object[] repereCache;
     private volatile long repereLu;
     private final java.util.concurrent.ConcurrentHashMap<String, Object[]> parametres = new java.util.concurrent.ConcurrentHashMap<>();
@@ -68,12 +73,8 @@ public class HorlogeVeille {
     }
 
     private String parametre(String cle) {
-        try {
-            TParameters p = em.find(TParameters.class, cle);
-            return p == null || p.getStrVALUE() == null ? null : p.getStrVALUE().trim();
-        } catch (RuntimeException e) {
-            return null;
-        }
+        TParameters p = em.find(TParameters.class, cle);
+        return p == null || p.getStrVALUE() == null ? null : p.getStrVALUE().trim();
     }
 
     private int entier(String cle, int defaut) {
@@ -82,8 +83,15 @@ public class HorlogeVeille {
         if (c != null && maintenant - (Long) c[1] < CACHE_MS) {
             return c[0] == null ? defaut : (Integer) c[0];
         }
-        Integer v = lireEntier(cle);
-        parametres.put(cle, new Object[] { v, maintenant });
+        Integer v = c == null ? null : (Integer) c[0];
+        if (sonde.joignable()) {
+            try {
+                v = lireEntier(cle);
+            } catch (RuntimeException e) {
+                LOG.log(Level.FINE, "parametre de l'horloge illisible : derniere valeur gardee", e);
+            }
+            parametres.put(cle, new Object[] { v, maintenant });
+        }
         return v == null ? defaut : v;
     }
 
@@ -101,6 +109,9 @@ public class HorlogeVeille {
         long maintenant = System.currentTimeMillis();
         Object[] r = repereCache;
         if (r == null || maintenant - repereLu >= CACHE_MS) {
+            if (!sonde.joignable()) {
+                return r == null ? new Object[3] : r;
+            }
             r = repere();
             repereCache = r;
             repereLu = maintenant;
@@ -170,6 +181,13 @@ public class HorlogeVeille {
 
     /* battement porte par job.MinuteurVeilleHorloge (09/12) : ce service garde ses transactions du conteneur */
     public void veiller() {
+        /*
+         * Base absente : le passage attend. Le premier passage lit l'heure réelle enregistrée en base ; fait sans elle,
+         * il prenait l'heure de Windows pour vraie, et un recul de la date au démarrage n'était plus vu.
+         */
+        if (!sonde.joignable()) {
+            return;
+        }
         try {
             Object[] r = repere();
             SuiviHorloge.Passage p = suivi.passer(entree(r), System.nanoTime(), long_(r[0]));

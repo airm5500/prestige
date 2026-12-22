@@ -8,6 +8,9 @@ import java.util.logging.Logger;
 import javax.annotation.Resource;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
+import javax.ejb.Timeout;
+import javax.ejb.TimerConfig;
+import javax.ejb.TimerService;
 import javax.inject.Inject;
 import config.AppConfig;
 import rest.service.impl.PilotageAgregats;
@@ -59,8 +62,52 @@ public class PilotageAgregatScheduler {
 
     private static final Logger LOG = Logger.getLogger(PilotageAgregatScheduler.class.getName());
 
+    /** Base absente au demarrage : le calcul d'avance est repris apres ce delai, tant qu'elle manque. */
+    static final long DELAI_REPRISE_MS = 5L * 60L * 1000L;
+    static final String INFO_REPRISE = "pilotage-reprise";
+
+    @Resource
+    private TimerService timerService;
+
+    /**
+     * Tenena, 21/12/2026 : base demarree 29 minutes apres Payara. Le calcul s'arrete au premier echec de connexion (le
+     * demarrage n'attend plus 11 minutes pour rien) et il est repris en tache de fond quand la base est revenue.
+     */
     public void runOnStartup() {
+        if (!agregatsCalcules()) {
+            reprogrammer();
+            return;
+        }
+        lancerLesCourbes();
+    }
+
+    /** Faux si la base ne repondait pas : le calcul est a reprendre. */
+    private boolean agregatsCalcules() {
+        int pannes = PilotageAgregats.pannesDeBase();
         agregats.prechauffer();
+        return PilotageAgregats.pannesDeBase() == pannes;
+    }
+
+    private void reprogrammer() {
+        try {
+            timerService.createSingleActionTimer(DELAI_REPRISE_MS, new TimerConfig(INFO_REPRISE, false));
+            LOG.log(Level.WARNING, "Pilotage : base injoignable, calcul d''avance repris dans {0} min",
+                    DELAI_REPRISE_MS / 60000L);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "pilotage : reprise du calcul d'avance impossible a programmer", e);
+        }
+    }
+
+    @Timeout
+    public void reprendre() {
+        try {
+            runOnStartup();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "pilotage : reprise du calcul d'avance", e);
+        }
+    }
+
+    private void lancerLesCourbes() {
         Runnable courbes = () -> {
             long t0 = System.currentTimeMillis();
             suivi.prechauffer();
