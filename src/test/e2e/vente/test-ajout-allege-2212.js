@@ -54,7 +54,19 @@ async function memeQueComplete(p, nom) {
     ok(nom + ' : écran identique à celui de l\'ancien code', !e.length, e.length + ' : ' + e.slice(0, 4).join(' ; '));
   }
 }
-async function ajouter(p, cip, qte, premier) {
+/* assurance : le net n'est calcule qu'au clic sur « AFFICHER NET A PAYER » */
+async function ajouterEtAfficherNet(p, cip, qte) {
+  await G.choisirProduit(p, cip);
+  await G.zero(p);
+  const ajoutee = p.waitForResponse((r) => /\/vente\/(add|update)/.test(r.url()) && r.request().method() !== 'GET', { timeout: 30000 });
+  await p.keyboard.press('Control+A'); await p.keyboard.type(String(qte)); await p.keyboard.press('Enter');
+  await ajoutee; await p.waitForTimeout(1500); await fermer(p);
+  L.noterVente(await L.venteCourante(p));
+  const net = p.waitForResponse((r) => /\/vente\/net\/assurance/.test(r.url()), { timeout: 30000 });
+  await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
+  await net; await p.waitForTimeout(1200); await fermer(p);
+}
+async function ajouter(p, cip, qte) {
   await G.choisirProduit(p, cip);
   await G.zero(p);
   const net = p.waitForResponse((r) => /\/vente\/net\/(vno|assurance)/.test(r.url()), { timeout: 30000 });
@@ -167,14 +179,15 @@ async function suiteReglements(p, P, idA, tri) {
 
     await suiteReglements(p, P, idA, tri);
 
-    /* B. assurance, deux organismes */
-    const tp1 = A.tiersPayant('AL1', '1'), tp2 = A.tiersPayant('AL2', '1');
-    await A.clientAssure(api, 'ALLEGE', [{ tp: tp1, taux: 70 }, { tp: tp2, taux: 20 }]);
+    /* B. assurance (plusieurs organismes : test-detail-tp-reglement-1012, joue aussi sur ce front) */
+    const tp1 = A.tiersPayant('AL1', '1');
+    await A.clientAssure(api, 'ALLEGE', [{ tp: tp1, taux: 70 }]);
     await L.nouvelleVente(p);
     await L.passerEnAssurance(p);
     await L.choisirClient(p, A.MARQUE + ' ALLEGE');
+    await L.saisirBon(p, 1, 'ZZALLEGE1');
     for (let i = 0; i < 3; i++) {
-      await ajouter(p, P[i].cip, qtes[i]);
+      await ajouterEtAfficherNet(p, P[i].cip, qtes[i]);
       await rapprocher(p, 'B' + (i + 1), true);
       await memeQueComplete(p, 'B' + (i + 1) + '. assurance');
     }
