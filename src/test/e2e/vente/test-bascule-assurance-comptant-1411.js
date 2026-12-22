@@ -194,6 +194,8 @@ function nettoyer() {
     const pose = () => p.evaluate(() => !!Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'));
     const intact = () => JSON.stringify(etatBase(id)) === JSON.stringify(avant);
     await p.waitForTimeout(500); await p.keyboard.type('3400930', { delay: 15 }); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+    /* le code lu peut etre celui d'un produit de la base : il s'ajoute alors a la vente, comme une vraie lecture */
+    { const lu = etatBase(id); if (lu.lignes.length <= avant.lignes.length + 1 && avant.lignes.every((l) => lu.lignes.includes(l))) { avant.lignes = lu.lignes; } }
     ok('1. Clic souris puis lecture d\'une douchette : Entrée ne confirme pas', intact() && (await ecran()).type === '2', JSON.stringify(etatBase(id).type));
     await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
     if (intact()) {
@@ -233,7 +235,7 @@ function nettoyer() {
     /* 4. la vente continue */
     await ajouter(produits[2].cip, 3);
     const suite = etatBase(id);
-    ok('4. La vente continue au comptant : produit C x3 ajouté, toujours sans client', suite.lignes.length === 3 && suite.typeVente === 'VNO' && suite.client === '-'
+    ok('4. La vente continue au comptant : produit C x3 ajouté, toujours sans client', suite.lignes.length === avant.lignes.length + 1 && suite.typeVente === 'VNO' && suite.client === '-'
       && suite.lignes.some((l) => l.startsWith(produits[2].id + ':3:')), JSON.stringify(suite.lignes));
     /* 5. carnet */
     await cliquerType('3');
