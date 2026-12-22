@@ -20,6 +20,7 @@ const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_
   /* l'ouverture de RH rattache un employe a chaque utilisateur actif qui n'en a pas (synchronisation voulue) : ceux que
      le test provoque sont retires, par difference avec la liste d'avant */
   const employes0 = new Set(q('SELECT id FROM t_employe').split(/\r?\n/));
+  const sansEmploye = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', u.lg_USER_ID, '''')), '''-''') FROM t_user u WHERE u.str_STATUT = 'enable' AND NOT EXISTS (SELECT 1 FROM t_employe e WHERE e.lg_USER_ID = u.lg_USER_ID)");
   let s = null;
   try {
     M.creerComptes(['A', 'B']);
@@ -82,7 +83,7 @@ const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_
     ok('Aucune erreur JavaScript', !erreurs.length, erreurs.join(' | '));
   } catch (e) { ok('Parcours sans exception', false, e.stack); }
   finally { if (s) { await s.b.close().catch(() => {}); } retirer();
-    const crees = q(`SELECT id FROM t_employe WHERE lg_USER_ID IS NOT NULL AND created_at >= '${A.DEBUT}'`).split(/\r?\n/).filter((x) => x && !employes0.has(x)); if (crees.length) { exec(`DELETE FROM t_employe WHERE id IN (${C_(crees)})`); } }
+    const crees = q(`SELECT id FROM t_employe WHERE lg_USER_ID IN (${sansEmploye}) AND created_at >= '${A.DEBUT}'`).split(/\r?\n/).filter((x) => x && !employes0.has(x)); if (crees.length) { exec(`DELETE FROM t_employe WHERE id IN (${C_(crees)})`); } }
   ok('Bilan : tout est retiré', M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe') === avant);
   process.exit(A.bilan() ? 1 : 0);
 })();

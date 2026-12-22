@@ -4,7 +4,8 @@ import java.util.regex.Pattern;
 
 /**
  * Plan du 21/12, point 4 (decision de l'officine du 22/12) : Tedis envoie ses avoirs (« BLV_AV-2634489176-GNA.csv »)
- * dans le meme modele que ses BL. Importes comme un BL, ils ajouteraient au stock des produits rendus : ils sont refuses.
+ * dans le meme modele que ses BL. Importes comme un BL, ils ajouteraient au stock des produits rendus : ils sont
+ * refuses.
  */
 final class AvoirTedis {
 

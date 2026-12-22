@@ -12,10 +12,11 @@ const C = require('../audits/commun');
 const { ok, q, exec } = C;
 const SOURCE = process.env.TEDIS_NOUVEAUX || 'C:/Users/AIRMAN/Downloads';
 const NOMS = ['BLV_26000504-FC-GNA.csv', 'BLV_2634287954-GNA.csv', 'BLV_26000124-FC-GNA.csv'];
-const DEBUT = q('SELECT NOW()');
 const [G, LIB] = q("SELECT CONCAT(lg_GROSSISTE_ID, '|', str_LIBELLE) FROM t_grossiste WHERE str_LIBELLE LIKE '%TEDIS%' AND str_STATUT = 'enable' ORDER BY str_LIBELLE LIMIT 1").split('|');
 const liste = (s) => q(s).split(/\r?\n/).filter(Boolean);
-const commandes = () => liste(`SELECT lg_ORDER_ID FROM t_order WHERE lg_GROSSISTE_ID = '${G}' AND lg_USER_ID = '${C.ADMIN}' AND dt_CREATED >= '${DEBUT}' ORDER BY dt_CREATED`);
+/* commandes creees par ce test : identifiants rendus par le serveur a chaque import, jamais deduits de la date */
+const CREES = [];
+const commandes = () => (CREES.length ? liste(`SELECT lg_ORDER_ID FROM t_order WHERE lg_ORDER_ID IN (${CREES.map((x) => `'${x}'`).join(',')}) ORDER BY dt_CREATED`) : []);
 function retirer() {
   const l = commandes().map((x) => `'${x}'`).join(','); if (!l) { return; }
   exec(`DELETE FROM ligne_import_grossiste WHERE lg_ORDER_ID IN (${l}); DELETE FROM t_order_detail WHERE lg_ORDER_ID IN (${l}); DELETE FROM t_order WHERE lg_ORDER_ID IN (${l});`);
@@ -42,7 +43,7 @@ const tri = (o) => JSON.stringify(Object.entries(o).sort());
       await fleche('lg_GROSSISTE_ID'); await p.locator('.x-boundlist-item').filter({ visible: true, hasText: new RegExp('^' + LIB.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first().click();
       const rep = p.waitForResponse((r) => r.url().includes('commande?action=import'), { timeout: 120000 });
       await p.locator('#xlsxdialog .x-btn').filter({ hasText: 'Importer' }).click();
-      const r = await rep; await p.waitForTimeout(1200); return r;
+      const r = await rep; const m = (await r.text()).match(/"orderId"\s*:\s*"([^"]+)"/); if (m) { CREES.push(m[1]); } await p.waitForTimeout(1200); return r;
     };
     const fermer = () => p.evaluate(() => { Ext.ComponentQuery.query('messagebox').forEach((m) => { if (m.isVisible()) { m.hide(); } }); Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); });
     /* avoirs (AV-…) : refuses, avec la raison a l'ecran ; aucune trace en base */
