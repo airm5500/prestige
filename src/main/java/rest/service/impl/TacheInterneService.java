@@ -296,7 +296,8 @@ public class TacheInterneService {
         }
         boolean prix = TachesInternes.PRIX_MODIFIE.equals(str(r[0]));
         boolean reporte = prix && reporterPrix && r[2] != null;
-        if (prix && prixFicheVu != null) {
+        if (prix) {
+            /* toujours la fiche avant la tache : meme ordre des verrous pour tous les appels */
             /*
              * fiche verrouillee jusqu'a la fin : un autre poste ne change pas le prix entre la lecture et le traitement
              */
