@@ -922,7 +922,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
         // le bouton de confirmation annonce ce qui sera emis : nombre, groupe, caractere definitif
         PrestigeConfirmation.icone(e.getTarget('.x-action-col-icon'), 'Confirmer : ' + certifiees
                 + (PrestigeModeFne.test() ? ' avoir(s) de TEST' : ' avoir(s) FNE d\u00e9finitif(s)') + ', groupe '
-                + Ext.String.ellipsis(rec.get('str_LIB') || '', 30) + ' ?',
+                + Ext.String.ellipsis(rec.get('str_LIB') || '', 30) + ' n\u00b0 ' + rec.get('CODEFACTURE') + ' ?',
                 function () {
                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
                     Ext.Ajax.request({

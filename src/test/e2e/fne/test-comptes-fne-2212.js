@@ -388,6 +388,7 @@ async function cleIllisible(compte, f) {
 
     /* --- groupe, par ses vrais boutons, en Test --- */
     const NG = Number(groupe[1]), ZG = 'ZG' + process.pid;
+    const nomGroupe = q('SELECT str_LIBELLE FROM t_groupe_tierspayant ORDER BY lg_GROUPE_ID LIMIT 1'), NOM_GROUPE = nomGroupe.length > 30 ? nomGroupe.slice(0, 27) + '...' : nomGroupe;
     const pieces = () => lignes(`SELECT type, reference FROM fne_piece_test WHERE num > ${piece0} AND facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY num`);
     await ouvrirGroupe(p, ZG);
     ok('Groupe : bandeau de test visible', /FNE EN MODE TEST/.test(await bandeau(p)));
@@ -426,7 +427,7 @@ async function cleIllisible(compte, f) {
     await p.evaluate(() => PrestigeModeFne.lire()); await attendre(() => p.evaluate(() => PrestigeModeFne.test()));
     await ouvrirGroupe(p, ZG);
     m = await avoirGroupe(p); ag = appels.slice(n1 + NG);
-    ok('Avoirs du groupe en Test : le bouton de confirmation annonce le nombre, le test et le groupe', annonce.indexOf(`Confirmer : ${NG} avoir(s) de TEST, groupe `) === 0 && annonce.length > 40, annonce); pg = pieces(); det = await detailGroupe(p, NG);
+    ok('Avoirs du groupe en Test : le bouton de confirmation annonce le nombre, le test et le groupe', annonce === `Confirmer : ${NG} avoir(s) de TEST, groupe ${NOM_GROUPE} n° ${ZG} ?`, annonce); pg = pieces(); det = await detailGroupe(p, NG);
     ok('Groupe en Test : un avoir par facture sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && x.avoir) && pg.length === 2 * NG && etatGroupe() === groupe0, m);
     bg = await boutonsGroupe(p);
     ok('Groupe après avoirs de test : de nouveau certifiable, avoir retiré, nombres = base', 'certifier' in bg && !('avoir' in bg) && !('certifiee' in bg) && await nbListe() === '0/0' && nbBase() === '0/0', JSON.stringify(bg));
@@ -460,7 +461,7 @@ async function cleIllisible(compte, f) {
     await ctx4.close();
     q(`INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
     m = await avoirGroupe(p); ag = appels.slice(n2 + NG);
-    ok('Avoirs du groupe en Production : le bouton de confirmation annonce le nombre et le caractère définitif', annonce.indexOf(`Confirmer : ${NG} avoir(s) FNE définitif(s), groupe `) === 0, annonce);
+    ok('Avoirs du groupe en Production : le bouton de confirmation annonce le nombre et le caractère définitif', annonce === `Confirmer : ${NG} avoir(s) FNE définitif(s), groupe ${NOM_GROUPE} n° ${ZG} ?`, annonce);
     const resteGroupe = await p.evaluate(() => Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getCount()) + '/' + q(`SELECT COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`);
     ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir et retirées du groupe', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && resteGroupe === '0/0'
       && q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND str_STATUT = 'avoir'`) === String(NG), m);
