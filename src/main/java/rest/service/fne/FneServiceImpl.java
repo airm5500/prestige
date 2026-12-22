@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -43,7 +44,6 @@ import org.json.JSONObject;
 import rest.service.exception.FneExeception;
 import rest.service.impl.Utils;
 import util.Constant;
-import util.AppParameters;
 import util.DateCommonUtils;
 
 /**
@@ -54,16 +54,18 @@ import util.DateCommonUtils;
 public class FneServiceImpl implements FneService {
 
     private static final Logger LOG = Logger.getLogger(FneServiceImpl.class.getName());
-    final AppParameters sp = AppParameters.getInstance();
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
+    @EJB
+    private ComptesFneService comptes;
 
     @Override
-    public void createInvoice(String idFacture, TypeInvoice typeInvoice) throws FneExeception {
-
+    public void createInvoice(String idFacture, TypeInvoice typeInvoice, ModeFne attendu) throws FneExeception {
+        // compte choisi une fois, avant tout : il vaut pour toute l'operation
+        CompteFne compte = comptes.actif(attendu);
         try {
 
-            createInvoice(em.find(TFacture.class, idFacture), typeInvoice);
+            createInvoice(em.find(TFacture.class, idFacture), typeInvoice, compte);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             throw new FneExeception(e.getLocalizedMessage());
@@ -71,15 +73,16 @@ public class FneServiceImpl implements FneService {
     }
 
     @Override
-    public JSONObject createGroupeInvoice(String idGroupeFactures, TypeInvoice typeInvoice) {
+    public JSONObject createGroupeInvoice(String idGroupeFactures, TypeInvoice typeInvoice, ModeFne attendu) {
+        // un seul compte pour tout le groupe, meme si le mode change pendant l'envoi
+        CompteFne compte = comptes.actif(attendu);
         int certifiees = 0, dejaCertifiees = 0;
         // Meme regle que pour les avoirs : un motif par cause, avec les numeros de facture concernes.
         Map<String, List<String>> motifs = new LinkedHashMap<>();
         for (TFacture facture : fetchGroupeFactures(identifiantsDeGroupe(idGroupeFactures))) {
-            boolean deja = StringUtils.isNotEmpty(facture.getFneUrl())
-                    || StringUtils.isNotEmpty(facture.getFneAvoirReference());
+            boolean deja = dejaCertifiee(facture, compte);
             try {
-                createInvoice(facture, typeInvoice);
+                createInvoice(facture, typeInvoice, compte);
                 certifiees++;
             } catch (Exception e) {
                 // comportement historique du groupe : une facture en echec n'empeche pas les autres
@@ -139,27 +142,94 @@ public class FneServiceImpl implements FneService {
         return total;
     }
 
-    private void createInvoice(TFacture facture, TypeInvoice typeInvoice) throws FneExeception {
-        verifierNonDejaCertifiee(facture);
+    private boolean dejaCertifiee(TFacture facture, CompteFne compte) {
+        if (compte.estTest()) {
+            return dejaCertifieeEnTest(facture);
+        }
+        return StringUtils.isNotEmpty(facture.getFneUrl()) || StringUtils.isNotEmpty(facture.getFneAvoirReference());
+    }
+
+    private void createInvoice(TFacture facture, TypeInvoice typeInvoice, CompteFne compte) throws FneExeception {
+        if (compte.estTest()) {
+            verifierNonDejaCertifieeEnTest(facture);
+        } else {
+            verifierNonDejaCertifiee(facture);
+        }
         TOfficine officine = getOfficine();
         Client client = getHttpClient();
-        JSONObject payload = new JSONObject(resolveFneInvoice(facture, officine, typeInvoice));
+        FneInvoice fneInvoice = resolveFneInvoice(facture, officine, typeInvoice);
+        fneInvoice.setPointOfSale(compte.getPointDeVente());
+        JSONObject payload = new JSONObject(fneInvoice);
 
-        WebTarget myResource = client.target(sp.fneUrl);
-        Response response = myResource.request().header("Authorization", "Bearer ".concat(sp.fnePkey))
+        WebTarget myResource = client.target(compte.getUrl());
+        Response response = myResource.request().header("Authorization", compte.autorisation())
                 .post(Entity.entity(payload.toString(), MediaType.APPLICATION_JSON_TYPE));
 
         int status = response.getStatus();
         String raw = response.readEntity(String.class);
-        LOG.log(Level.INFO, "FNE sign response ({0}) --- {1}", new Object[] { status, raw });
+        // jamais la reponse brute : elle peut porter un bloc « company » avec la cle du compte
+        LOG.log(Level.INFO, "FNE {0} : certification, statut {1}", new Object[] { compte.getMode(), status });
         FneResponse fneResponse = parseFneResponse(raw);
         if (status < 200 || status >= 300 || Objects.isNull(fneResponse)
                 || StringUtils.isEmpty(fneResponse.getToken())) {
-            throw new FneExeception(resolveErrorMessage(raw, status));
+            throw new FneExeception(resolveErrorMessage(raw, status, compte));
+        }
+        if (compte.estTest()) {
+            String idTest = idFactureFne(raw);
+            PiecesFneTest.enregistrer(em, facture.getLgFACTUREID(), FneInvoiceEntity.TYPE_SALE,
+                    StringUtils.defaultString(idTest, resolveAvoirRecordId(fneResponse)), null,
+                    fneResponse.getReference(), fneResponse.getToken(), sansSecret(raw));
+            return;
         }
         saveResponse(fneResponse, facture);
-        persistSignResponse(raw, facture);
+        persistSignResponse(sansSecret(raw), facture);
 
+    }
+
+    private static String idFactureFne(String raw) {
+        JSONObject invoice = new JSONObject(raw).optJSONObject("invoice");
+        return Objects.isNull(invoice) ? null : StringUtils.trimToNull(invoice.optString("id", null));
+    }
+
+    /** Reponse FNE sans les blocs « company » (ils peuvent porter la cle du compte) : seule forme gardee en base. */
+    static String sansSecret(String raw) {
+        try {
+            JSONObject json = new JSONObject(raw);
+            retirerCompany(json);
+            return json.toString();
+        } catch (org.json.JSONException e) {
+            return "{}";
+        }
+    }
+
+    private static void retirerCompany(Object noeud) {
+        if (noeud instanceof JSONObject) {
+            JSONObject o = (JSONObject) noeud;
+            o.remove("company");
+            for (String cle : o.keySet()) {
+                retirerCompany(o.get(cle));
+            }
+        } else if (noeud instanceof JSONArray) {
+            for (Object e : (JSONArray) noeud) {
+                retirerCompany(e);
+            }
+        }
+    }
+
+    private void verifierNonDejaCertifieeEnTest(TFacture facture) throws FneExeception {
+        if (Objects.isNull(facture)) {
+            throw new FneExeception("Facture introuvable");
+        }
+        if (dejaCertifieeEnTest(facture)) {
+            throw new FneExeception("Facture déjà certifiée en test : la facture n° "
+                    + StringUtils.defaultString(facture.getStrCODEFACTURE())
+                    + " porte déjà une certification de test. Émettez un avoir de test pour recommencer.");
+        }
+    }
+
+    private boolean dejaCertifieeEnTest(TFacture facture) {
+        PiecesFneTest.Etat etat = PiecesFneTest.etat(em, facture.getLgFACTUREID());
+        return etat != null && etat.enCours();
     }
 
     /**
@@ -195,7 +265,6 @@ public class FneServiceImpl implements FneService {
         fneInvoice.setClientCompanyName(tTiersPayant.getStrFULLNAME());
         fneInvoice.setClientEmail(tTiersPayant.getStrADRESSE());
         fneInvoice.setClientPhone(tTiersPayant.getStrTELEPHONE());
-        fneInvoice.setPointOfSale(sp.fnepointOfSale);
         fneInvoice.setClientSellerName("Gestionnaire/Comptable");
         // on pourra recuperer le nom de l'utilisateur connecter apres pour remplacer
         fneInvoice.setClientNcc(tTiersPayant.getStrCOMPTECONTRIBUABLE());
@@ -290,12 +359,12 @@ public class FneServiceImpl implements FneService {
         }
     }
 
-    private String resolveErrorMessage(String raw, int status) {
+    private String resolveErrorMessage(String raw, int status, CompteFne compte) {
         try {
             JSONObject json = new JSONObject(raw);
             String message = json.optString("message", null);
             if (StringUtils.isNotEmpty(message)) {
-                return "FNE (" + status + ") : " + message;
+                return "FNE (" + status + ") : " + compte.masquer(message);
             }
         } catch (Exception e) {
             // reponse non JSON : message generique ci-dessous
@@ -340,19 +409,56 @@ public class FneServiceImpl implements FneService {
     }
 
     @Override
-    public JSONObject createAvoirTotal(String idFacture) throws FneExeception {
-        FneInvoiceEntity sale = requireSaleRecord(idFacture);
+    public JSONObject createAvoirTotal(String idFacture, ModeFne attendu) throws FneExeception {
+        return createAvoirTotal(idFacture, comptes.actif(attendu));
+    }
+
+    private JSONObject createAvoirTotal(String idFacture, CompteFne compte) throws FneExeception {
+        if (compte.estTest()) {
+            return createAvoirTest(idFacture, null, compte);
+        }
+        FneInvoiceEntity sale = requireSaleRecord(idFacture, compte);
         List<FneAvoirItem> items = extractAvoirItems(sale.getResponse());
         if (items.isEmpty()) {
             throw new FneExeception("Avoir impossible : aucune ligne exploitable dans la certification enregistrée "
                     + "pour la facture n° " + numeroFacture(idFacture) + ". Le rattachement manuel, avec le JSON "
                     + "complet de la facture, permet de la corriger.");
         }
-        return doRefund(sale, items);
+        return doRefund(sale, items, compte);
+    }
+
+    /**
+     * Avoir de TEST : seulement sur une piece certifiee en test, sur le compte de test. La facture de Prestige n'est
+     * jamais touchee (ni annulation, ni ventes liberees). Une piece reelle est refusee : son avoir part en Production.
+     */
+    private JSONObject createAvoirTest(String idFacture, List<FneAvoirItem> lignes, CompteFne compte)
+            throws FneExeception {
+        PiecesFneTest.Etat vente = PiecesFneTest.etat(em, idFacture);
+        if (vente == null || !vente.enCours()) {
+            TFacture facture = em.find(TFacture.class, idFacture);
+            if (Objects.nonNull(facture) && StringUtils.isNotEmpty(facture.getFneUrl())) {
+                throw new FneExeception("Avoir impossible en mode Test : la facture n° " + numeroFacture(idFacture)
+                        + " est certifiée sur le compte Production. Rebasculez en Production pour son avoir.");
+            }
+            throw new FneExeception("Avoir de test impossible : la facture n° " + numeroFacture(idFacture)
+                    + " n'a pas de certification de test en cours.");
+        }
+        List<FneAvoirItem> items = lignes == null ? extractAvoirItems(vente.reponse) : lignes;
+        if (items.isEmpty()) {
+            throw new FneExeception(
+                    "Avoir de test impossible : aucune ligne exploitable dans la certification de test.");
+        }
+        String[] brut = new String[1];
+        FneResponse reponse = envoyerAvoir(vente.fneId, items, compte, brut);
+        PiecesFneTest.enregistrer(em, idFacture, FneInvoiceEntity.TYPE_AVOIR, resolveAvoirRecordId(reponse),
+                vente.fneId, reponse.getReference(), reponse.getToken(), sansSecret(brut[0]));
+        return new JSONObject().put("success", true).put("test", true).put("reference", reponse.getReference())
+                .put("url", StringUtils.defaultString(reponse.getToken())).put("annulation", false);
     }
 
     @Override
-    public JSONObject createGroupeAvoir(String idGroupeFactures) {
+    public JSONObject createGroupeAvoir(String idGroupeFactures, ModeFne attendu) {
+        CompteFne compte = comptes.actif(attendu);
         int emis = 0, dejaAvoir = 0, nonCertifiees = 0, echecs = 0;
         // Les motifs sont regroupes PAR CAUSE, avec les numeros de facture concernes : ne garder que
         // le dernier motif masquait les autres quand les factures echouaient pour des raisons
@@ -361,16 +467,20 @@ public class FneServiceImpl implements FneService {
         for (TFacture facture : fetchGroupeFactures(identifiantsDeGroupe(idGroupeFactures))) {
             // Un avoir deja emis n'est jamais renvoye, et une facture non certifiee n'a rien a
             // avoirer : ces deux cas sont comptes, pas traites comme des echecs.
-            if (StringUtils.isNotEmpty(facture.getFneAvoirReference())) {
+            PiecesFneTest.Etat test = compte.estTest() ? PiecesFneTest.etat(em, facture.getLgFACTUREID()) : null;
+            boolean avoirEmis = compte.estTest() ? test != null && !test.enCours()
+                    : StringUtils.isNotEmpty(facture.getFneAvoirReference());
+            boolean certifiee = compte.estTest() ? test != null : StringUtils.isNotEmpty(facture.getFneUrl());
+            if (avoirEmis) {
                 dejaAvoir++;
                 continue;
             }
-            if (StringUtils.isEmpty(facture.getFneUrl())) {
+            if (!certifiee) {
                 nonCertifiees++;
                 continue;
             }
             try {
-                createAvoirTotal(facture.getLgFACTUREID());
+                createAvoirTotal(facture.getLgFACTUREID(), compte);
                 emis++;
             } catch (Exception e) {
                 echecs++;
@@ -477,15 +587,19 @@ public class FneServiceImpl implements FneService {
                         + "doit porter son identifiant FNE et une quantité supérieure à zéro.");
             }
         }
-        FneInvoiceEntity sale = requireSaleRecord(idFacture);
-        return doRefund(sale, items);
+        CompteFne compte = comptes.actif(null);
+        if (compte.estTest()) {
+            return createAvoirTest(idFacture, items, compte);
+        }
+        FneInvoiceEntity sale = requireSaleRecord(idFacture, compte);
+        return doRefund(sale, items, compte);
     }
 
     /**
      * Retourne l'enregistrement de certification (type SALE) le plus recent de la facture, apres controle qu'aucun
      * avoir n'a deja ete emis.
      */
-    private FneInvoiceEntity requireSaleRecord(String idFacture) throws FneExeception {
+    private FneInvoiceEntity requireSaleRecord(String idFacture, CompteFne compte) throws FneExeception {
         TFacture facture = em.find(TFacture.class, idFacture);
         if (Objects.isNull(facture)) {
             throw new FneExeception("Facture introuvable : elle a peut-être été supprimée depuis "
@@ -517,7 +631,7 @@ public class FneServiceImpl implements FneService {
             // Facture certifiee avant la gestion des avoirs : recuperation automatique des identifiants FNE a partir
             // du token de fne_url, de facon transparente pour l'utilisateur. En cas d'echec, l'exception porte le
             // message orientant vers le rattachement manuel.
-            recupererDepuisToken(idFacture);
+            recupererDepuisToken(idFacture, compte);
             sale = findLastRecordByType(idFacture, FneInvoiceEntity.TYPE_SALE);
         }
         if (Objects.isNull(sale)) {
@@ -586,36 +700,42 @@ public class FneServiceImpl implements FneService {
         return null;
     }
 
-    private JSONObject doRefund(FneInvoiceEntity sale, List<FneAvoirItem> items) throws FneExeception {
-        TFacture facture = sale.getFacture();
+    private FneResponse envoyerAvoir(String fneInvoiceId, List<FneAvoirItem> items, CompteFne compte, String[] brut)
+            throws FneExeception {
         JSONArray jsonItems = new JSONArray();
         for (FneAvoirItem item : items) {
             jsonItems.put(new JSONObject().put("id", item.getId()).put("quantity", item.getQuantity()));
         }
         JSONObject payload = new JSONObject().put("items", jsonItems);
-        String refundUrl = buildRefundUrl(sale.getId());
-        LOG.log(Level.INFO, "FNE refund request {0} --- {1}", new Object[] { refundUrl, payload });
-
-        Client client = getHttpClient();
-        Response response = client.target(refundUrl).request().header("Authorization", "Bearer ".concat(sp.fnePkey))
-                .accept(MediaType.APPLICATION_JSON)
+        Response response = getHttpClient().target(compte.adresseAvoir(fneInvoiceId)).request()
+                .header("Authorization", compte.autorisation()).accept(MediaType.APPLICATION_JSON)
                 .post(Entity.entity(payload.toString(), MediaType.APPLICATION_JSON_TYPE));
         int status = response.getStatus();
         String raw = response.readEntity(String.class);
-        LOG.log(Level.INFO, "FNE refund response ({0}) --- {1}", new Object[] { status, raw });
+        LOG.log(Level.INFO, "FNE {0} : avoir de {1}, statut {2}",
+                new Object[] { compte.getMode(), fneInvoiceId, status });
 
         FneResponse fneResponse = parseFneResponse(raw);
         if (status < 200 || status >= 300 || Objects.isNull(fneResponse)
                 || StringUtils.isEmpty(fneResponse.getReference())) {
-            throw new FneExeception(resolveErrorMessage(raw, status));
+            throw new FneExeception(resolveErrorMessage(raw, status, compte));
         }
+        brut[0] = raw;
+        return fneResponse;
+    }
+
+    private JSONObject doRefund(FneInvoiceEntity sale, List<FneAvoirItem> items, CompteFne compte)
+            throws FneExeception {
+        TFacture facture = sale.getFacture();
+        String[] brut = new String[1];
+        FneResponse fneResponse = envoyerAvoir(sale.getId(), items, compte, brut);
 
         facture.setFneAvoirReference(fneResponse.getReference());
         facture.setFneAvoirUrl(fneResponse.getToken());
         em.merge(facture);
         try {
             saveFneInvoiceRecord(resolveAvoirRecordId(fneResponse), FneInvoiceEntity.TYPE_AVOIR,
-                    fneResponse.getReference(), raw, facture);
+                    fneResponse.getReference(), sansSecret(brut[0]), facture);
         } catch (Exception e) {
             // trace non bloquante : la reference et l'URL de l'avoir sont deja sur la facture
             LOG.log(Level.SEVERE, "doRefund: enregistrement fne_invoice de l'avoir", e);
@@ -702,23 +822,21 @@ public class FneServiceImpl implements FneService {
         return UUID.randomUUID().toString();
     }
 
-    /**
-     * L'URL de refund est deduite de l'URL de certification configuree (fneUrl), qui se termine par
-     * /external/invoices/sign : POST $base/external/invoices/{id}/refund.
-     */
-    private String buildRefundUrl(String fneInvoiceId) throws FneExeception {
-        String base = StringUtils.trimToEmpty(sp.fneUrl);
-        if (StringUtils.isEmpty(base)) {
-            throw new FneExeception("Opération FNE impossible : l'adresse de la plateforme FNE n'est pas "
-                    + "renseignée dans le paramétrage de l'officine (propriété fneUrl).");
-        }
-        base = StringUtils.removeEnd(base, "/");
-        base = StringUtils.removeEnd(base, "/sign");
-        return base + "/" + fneInvoiceId + "/refund";
-    }
-
     @Override
     public JSONObject rattacherFacture(String idFacture, String signResponseJson) throws FneExeception {
+        refuserEnTest();
+        return rattacher(idFacture, signResponseJson);
+    }
+
+    /** Le rattachement et la recuperation ecrivent des pieces reelles : jamais en mode Test. */
+    private void refuserEnTest() {
+        if (comptes.mode() == ModeFne.TEST) {
+            throw new FneExeception("Opération impossible en mode Test : elle porte sur une facture réelle. "
+                    + "Rebasculez en Production.");
+        }
+    }
+
+    private JSONObject rattacher(String idFacture, String signResponseJson) throws FneExeception {
         TFacture facture = em.find(TFacture.class, idFacture);
         if (Objects.isNull(facture)) {
             throw new FneExeception("Facture introuvable : elle a peut-être été supprimée depuis "
@@ -749,7 +867,7 @@ public class FneServiceImpl implements FneService {
         }
         // L'endpoint public de la page QR renvoie aussi un bloc "company" contenant des donnees sensibles de
         // l'entreprise (dont la cle API) : on ne le stocke jamais en base.
-        invoice.remove("company");
+        retirerCompany(invoice);
         // normalisation vers la forme de la reponse de certification {"reference":..., "invoice": {...}}
         String reference = StringUtils.defaultIfEmpty(json.optString("reference", null),
                 invoice.optString("reference", null));
@@ -764,6 +882,11 @@ public class FneServiceImpl implements FneService {
 
     @Override
     public JSONObject recupererDepuisToken(String idFacture) throws FneExeception {
+        refuserEnTest();
+        return recupererDepuisToken(idFacture, comptes.actif(ModeFne.PRODUCTION));
+    }
+
+    private JSONObject recupererDepuisToken(String idFacture, CompteFne compte) throws FneExeception {
         TFacture facture = em.find(TFacture.class, idFacture);
         if (Objects.isNull(facture)) {
             throw new FneExeception("Facture introuvable : elle a peut-être été supprimée depuis "
@@ -782,7 +905,7 @@ public class FneServiceImpl implements FneService {
                     + ". Elle n'a jamais été certifiée.");
         }
 
-        String base = StringUtils.removeEnd(StringUtils.removeEnd(StringUtils.trimToEmpty(sp.fneUrl), "/"), "/sign");
+        String base = compte.base();
         // L'endpoint public de la page QR ($ws/invoices/qr/{token}) retourne la facture complete avec l'id FNE et les
         // ids des lignes (constate sur l'environnement de test DGI) : c'est la voie principale. Les deux autres URLs
         // restent en secours.
@@ -792,11 +915,12 @@ public class FneServiceImpl implements FneService {
         Client client = getHttpClient();
         for (String url : urls) {
             try {
-                Response response = client.target(url).request().header("Authorization", "Bearer ".concat(sp.fnePkey))
+                Response response = client.target(url).request().header("Authorization", compte.autorisation())
                         .accept(MediaType.APPLICATION_JSON).get();
                 int status = response.getStatus();
                 String raw = response.readEntity(String.class);
-                LOG.log(Level.INFO, "FNE recuperation {0} ({1}) --- {2}", new Object[] { url, status, raw });
+                // jamais le corps : cette reponse porte la cle du compte dans son bloc « company »
+                LOG.log(Level.INFO, "FNE recuperation {0}, statut {1}", new Object[] { url, status });
                 if (status < 200 || status >= 300) {
                     continue;
                 }
@@ -814,7 +938,7 @@ public class FneServiceImpl implements FneService {
                         || Objects.isNull(invoice.optJSONArray("items"))) {
                     continue;
                 }
-                return rattacherFacture(idFacture, raw);
+                return rattacher(idFacture, raw);
             } catch (FneExeception e) {
                 throw e;
             } catch (Exception e) {

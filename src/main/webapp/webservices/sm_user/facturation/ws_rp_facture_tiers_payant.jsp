@@ -180,6 +180,11 @@
     if ("avoir".equals(OFacture.getStrSTATUT())) {
         P_H_CLT_INFOS += " *** FACTURE ANNULEE PAR AVOIR FNE" + (OFacture.getFneAvoirReference() != null ? " (" + OFacture.getFneAvoirReference() + ")" : "") + " ***";
     }
+    // mode Test de la FNE (22/12) : piece certifiee en test, mention sur l'edition ; vide en Production
+    String P_MENTION_TEST_FNE = rest.service.fne.PiecesFneTest.mention(obllBase.getOdataManager().getEm(), lg_FACTURE_ID);
+    if (!P_MENTION_TEST_FNE.isEmpty()) {
+        P_H_CLT_INFOS += " " + P_MENTION_TEST_FNE;
+    }
     String P_H_LOGO = jdom.scr_report_file_logo;
 
     // Map parameters = new HashMap();

@@ -181,13 +181,13 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                     menuDisabled: true,
                     items: [{
                             getClass: function (v, meta, rec) {
-                                return rec.get('fneUrl') ? 'certifiee-oui' : 'x-hide-display';
+                                return PrestigeModeFne.piece(rec).certifiee ? 'certifiee-oui' : 'x-hide-display';
                             },
                             getTip: function (v, meta, rec) {
                                 // date inconnue = certification anterieure a la trace fne_invoice ;
                                 // on le dit, sinon l'absence de date passe pour un oubli du logiciel
-                                var quand = rec.get('fneDateCertification');
-                                return 'Certifi&eacute;e &agrave; la FNE'
+                                var piece = PrestigeModeFne.piece(rec), quand = piece.date;
+                                return 'Certifi&eacute;e &agrave; la FNE' + (piece.test ? ' en TEST, sans valeur fiscale,' : '')
                                         + (quand ? ' le ' + quand
                                                 : ' (date inconnue : certification ant&eacute;rieure &agrave; la'
                                                 + ' version actuelle)')
@@ -204,11 +204,11 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                     menuDisabled: true,
                     items: [{
                             getClass: function (v, meta, rec) {
-                                return rec.get('fneAvoirReference') ? 'avoir-oui' : 'x-hide-display';
+                                return PrestigeModeFne.piece(rec).avoir ? 'avoir-oui' : 'x-hide-display';
                             },
                             getTip: function (v, meta, rec) {
-                                var quand = rec.get('fneDateAvoir');
-                                return 'Avoir FNE &eacute;mis : ' + rec.get('fneAvoirReference')
+                                var piece = PrestigeModeFne.piece(rec), quand = piece.avoirDate;
+                                return (piece.test ? 'Avoir de TEST &eacute;mis : ' : 'Avoir FNE &eacute;mis : ') + piece.avoir
                                         + (quand ? ', effectu&eacute; le ' + quand : '');
                             },
                             handler: function () {

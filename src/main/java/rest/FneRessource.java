@@ -13,6 +13,7 @@ import javax.ejb.EJB;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.Consumes;
+import javax.ws.rs.DefaultValue;
 import javax.ws.rs.FormParam;
 import javax.ws.rs.GET;
 import javax.ws.rs.POST;
@@ -27,6 +28,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
 import rest.service.exception.FneExeception;
 import rest.service.fne.FneService;
+import rest.service.fne.ModeFne;
 import rest.service.fne.TypeInvoice;
 import util.CommonUtils;
 import util.Constant;
@@ -49,9 +51,10 @@ public class FneRessource {
 
     @GET
     @Path("invoices/sign/{id}/{typeInvoice}")
-    public Response getSign(@PathParam("id") String id, @PathParam("typeInvoice") TypeInvoice typeInvoice) {
+    public Response getSign(@PathParam("id") String id, @PathParam("typeInvoice") TypeInvoice typeInvoice,
+            @DefaultValue("PRODUCTION") @QueryParam("mode") ModeFne mode) {
         try {
-            fneService.createInvoice(id, typeInvoice);
+            fneService.createInvoice(id, typeInvoice, mode);
             return Response.ok(new JSONObject().put("success", true).toString()).build();
         } catch (FneExeception e) {
             // motif du refus remonte a l'ecran (facture deja certifiee, avoir deja emis...)
@@ -63,8 +66,14 @@ public class FneRessource {
     @GET
     @Path("invoices/sign-group")
     public Response getSignGroupInvoice(@QueryParam(value = "ids") String ids,
-            @QueryParam(value = "typeInvoice") TypeInvoice typeInvoice) {
-        JSONObject compteRendu = fneService.createGroupeInvoice(ids, typeInvoice);
+            @QueryParam(value = "typeInvoice") TypeInvoice typeInvoice,
+            @DefaultValue("PRODUCTION") @QueryParam("mode") ModeFne mode) {
+        JSONObject compteRendu;
+        try {
+            compteRendu = fneService.createGroupeInvoice(ids, typeInvoice, mode);
+        } catch (FneExeception e) {
+            return badRequest(e);
+        }
         // aucune facture certifiee et aucun echec technique : toutes etaient deja certifiees
         boolean succes = compteRendu.optInt("certifiees", 0) > 0;
         return Response.ok(compteRendu.put("success", succes).toString()).build();
@@ -75,12 +84,13 @@ public class FneRessource {
      */
     @POST
     @Path("invoices/avoir/{id}")
-    public Response createAvoirTotal(@PathParam("id") String id) {
+    public Response createAvoirTotal(@PathParam("id") String id,
+            @DefaultValue("PRODUCTION") @QueryParam("mode") ModeFne mode) {
         if (!hasAvoirPrivilege()) {
             return forbidden();
         }
         try {
-            return Response.ok(fneService.createAvoirTotal(id).toString()).build();
+            return Response.ok(fneService.createAvoirTotal(id, mode).toString()).build();
         } catch (FneExeception e) {
             return badRequest(e);
         }
@@ -99,7 +109,7 @@ public class FneRessource {
     // donc le corps (@FormParam) en priorite, et l'URL en secours pour un appel construit a la main.
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     public Response createAvoirGroupe(@FormParam(value = "ids") String idsCorps,
-            @QueryParam(value = "ids") String idsUrl) {
+            @QueryParam(value = "ids") String idsUrl, @DefaultValue("PRODUCTION") @QueryParam("mode") ModeFne mode) {
         if (!hasAvoirPrivilege()) {
             return forbidden();
         }
@@ -112,8 +122,10 @@ public class FneRessource {
                     .toString()).build();
         }
         try {
-            JSONObject compteRendu = fneService.createGroupeAvoir(ids);
+            JSONObject compteRendu = fneService.createGroupeAvoir(ids, mode);
             return Response.ok(compteRendu.put("success", compteRendu.optInt("emis", 0) > 0).toString()).build();
+        } catch (FneExeception e) {
+            return badRequest(e);
         } catch (Exception e) {
             // sans ce filet, une erreur technique remontait en HTTP 500 sans message : l'ecran
             // affichait alors son texte par defaut, qui accusait le privilege a tort

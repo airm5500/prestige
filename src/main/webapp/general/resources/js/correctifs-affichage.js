@@ -949,6 +949,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket » (PARAMETRAGES, demande du 02/11)
     'modelesticket',
+    // menu « Paramètres FNE » (PARAMETRAGES, demande du 22/12 ; V9.0.2, droit P_SM_PARAMETRES_FNE)
+    'parametresfne',
     // menu « Correspondance grossistes » (GESTION DES COMMANDES, étude du 08/11, lot 3)
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL » (GESTION DES COMMANDES, plan avoir du 08/11, point 6)
@@ -1149,6 +1151,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket »
     'modelesticket',
+    // menu « Paramètres FNE » (PARAMETRAGES, demande du 22/12 ; V9.0.2, droit P_SM_PARAMETRES_FNE)
+    'parametresfne',
     // menu « Correspondance grossistes »
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL »

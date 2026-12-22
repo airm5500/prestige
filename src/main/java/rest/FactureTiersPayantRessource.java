@@ -41,6 +41,7 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.fne.PiecesFneTest;
 import rest.report.excel.FactureExcelBuilder;
 import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
@@ -191,6 +192,7 @@ public class FactureTiersPayantRessource {
                 idsFacture.add(of.getLgFACTUREID());
             }
             Map<String, Date[]> datesFne = ofm.getDatesFne(idsFacture);
+            Map<String, PiecesFneTest.Etat> piecesTest = PiecesFneTest.pourAffichage(odm.getEm(), idsFacture);
             // Plan du 14/11, point 4 : dernier envoi par email de chaque facture de la page, en une requete
             Map<String, Object[]> derniersEnvois = derniersEnvois(odm.getEm(), idsFacture);
 
@@ -207,6 +209,7 @@ public class FactureTiersPayantRessource {
                         ? key.DateToString(datesFneFacture[0], key.backabaseUiFormat1) : "");
                 json.put("fneDateAvoir", datesFneFacture != null && datesFneFacture[1] != null
                         ? key.DateToString(datesFneFacture[1], key.backabaseUiFormat1) : "");
+                PiecesFneTest.completer(json, piecesTest.get(of.getLgFACTUREID()));
                 json.put("AUTORISATION_AVOIR_FNE", autorisationAvoirFne);
                 json.put("lg_FACTURE_ID", of.getLgFACTUREID());
                 json.put("str_CODE_FACTURE", of.getStrCODEFACTURE());
@@ -331,6 +334,10 @@ public class FactureTiersPayantRessource {
             entete.mentionAvoir = "*** FACTURE ANNULÉE PAR AVOIR FNE"
                     + (facture.getFneAvoirReference() != null ? " (" + facture.getFneAvoirReference() + ")" : "")
                     + " ***";
+        }
+        String mentionTest = PiecesFneTest.mention(odm.getEm(), facture.getLgFACTUREID());
+        if (!mentionTest.isEmpty()) {
+            entete.mentionAvoir = (StringUtils.defaultString(entete.mentionAvoir) + " " + mentionTest).trim();
         }
         return entete;
     }
