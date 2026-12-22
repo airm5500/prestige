@@ -99,6 +99,10 @@ window.PrestigeModeFne = (function () {
         parametre: function () {
             return '?mode=' + (mode || 'PRODUCTION');
         },
+        /** Nombre de factures certifiees d'une ligne de facture de groupe, selon le mode. */
+        certifiees: function (rec) {
+            return Number(rec.get(test() ? 'NB_CERTIFIEES_TEST' : 'NB_CERTIFIEES') || 0);
+        },
         /** Champs FNE d'une ligne selon le mode : pieces de test en Test, pieces reelles en Production. */
         piece: function (rec) {
             var t = test(), v = function (c) {
