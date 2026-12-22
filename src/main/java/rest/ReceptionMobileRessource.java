@@ -6,6 +6,7 @@ import javax.ejb.EJB;
 import javax.inject.Inject;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.Consumes;
+import javax.ws.rs.DELETE;
 import javax.ws.rs.GET;
 import javax.ws.rs.POST;
 import javax.ws.rs.PUT;
@@ -212,6 +213,37 @@ public class ReceptionMobileRessource {
     @Path("{blId}/presence")
     public Response presents(@PathParam("blId") String blId) {
         return utilisateur() == null ? sansSession() : repondre(service.presents(blId));
+    }
+
+    /**
+     * Demande 88 : BL ouvert en pointage sur un seul terminal. Meme appel a l'ouverture et toutes les 20 s ; 200 au
+     * detenteur, 409 BL_OCCUPE a tout autre couple utilisateur + appareil.
+     */
+    @POST
+    @Path("{blId}/reservation")
+    public Response reserver(@PathParam("blId") String blId, String c) {
+        TUser u = utilisateur();
+        if (u == null) {
+            return sansSession();
+        }
+        JSONObject in = corps(c);
+        if (in == null) {
+            return Response.status(400).entity(new JSONObject().put("success", false).put("code", "JSON").toString())
+                    .build();
+        }
+        return repondre(service.reserver(blId, u, in.optString("appareil", ""), in.optString("detailId", null),
+                in.optString("numLot", null)));
+    }
+
+    /**
+     * Demande 88 : fermeture du BL ; 200 meme s'il n'y avait rien. L'appareil est un parametre : Payara refuse (400,
+     * avant ce code) tout DELETE qui porte un corps.
+     */
+    @DELETE
+    @Path("{blId}/presence")
+    public Response liberer(@PathParam("blId") String blId, @QueryParam("appareil") String appareil) {
+        TUser u = utilisateur();
+        return u == null ? sansSession() : repondre(service.liberer(blId, u, appareil));
     }
 
     @EJB

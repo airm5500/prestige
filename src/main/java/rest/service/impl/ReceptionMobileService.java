@@ -16,6 +16,7 @@ import javax.persistence.PersistenceContext;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.dto.AddCheckedQuantity;
 
 /**
  * Reception BL et retour fournisseur mobiles (prestige_vente_app, docs/ETAPE_D_SERVEUR_RECEPTION_RETOUR.md, D10 a D16
@@ -34,6 +35,10 @@ public class ReceptionMobileService {
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
+    @javax.annotation.Resource
+    private javax.ejb.SessionContext contexte;
+    @javax.ejb.EJB
+    private rest.service.OrderService orderService;
 
     /* ------------------------------------------------------------------ D10 */
 
@@ -53,7 +58,9 @@ public class ReceptionMobileService {
                 .put("comparaisonStockBl", comparaisonStockBl(parametre(KEY_BL_COMPARAISON_STOCK, "0")))
                 .put("controleBlCentralise", true)
                 /* demande 81 : GET v1/commande/bon/{blId}/mouvements (quantites vendue et entree par ligne) */
-                .put("mouvementsPointageBl", true);
+                .put("mouvementsPointageBl", true)
+                /* demande 88 : POST v1/reception/{blId}/reservation, DELETE .../presence, 409 a l'ecriture */
+                .put("reservationBl", true);
     }
 
     /** Demande 75 : 0 = stock theorique (defaut), 1 = stock machine. */
@@ -380,10 +387,11 @@ public class ReceptionMobileService {
         em.createNativeQuery("INSERT INTO t_reception_session (lg_BON_LIVRAISON_ID, lg_USER_ID, appareil,"
                 + " lg_BON_LIVRAISON_DETAIL, num_lot, depuis, dernier_signal) VALUES (?1, ?2, ?3, ?4, ?5, NOW(), NOW())"
                 + " ON DUPLICATE KEY UPDATE lg_BON_LIVRAISON_DETAIL = VALUES(lg_BON_LIVRAISON_DETAIL),"
-                + " num_lot = VALUES(num_lot), dernier_signal = NOW(),"
-                + " depuis = IF(dernier_signal < NOW() - INTERVAL " + VERROU_SECONDES + " SECOND, NOW(), depuis)")
-                .setParameter(1, blId).setParameter(2, user.getLgUSERID()).setParameter(3, app).setParameter(4, detail)
-                .setParameter(5, lot).executeUpdate();
+                /* depuis AVANT dernier_signal : MariaDB affecte de gauche a droite et relirait le signal deja remis */
+                + " num_lot = VALUES(num_lot), depuis = IF(dernier_signal < NOW() - INTERVAL " + VERROU_SECONDES
+                + " SECOND, NOW(), depuis), dernier_signal = NOW()").setParameter(1, blId)
+                .setParameter(2, user.getLgUSERID()).setParameter(3, app).setParameter(4, detail).setParameter(5, lot)
+                .executeUpdate();
     }
 
     /** Personnes presentes sur le BL (signal de moins de 2 minutes) et produit en cours. */
@@ -406,6 +414,113 @@ public class ReceptionMobileService {
                     .put("numLot", texte(r[5])).put("depuis", r[6]));
         }
         return new JSONObject().put("status", 200).put("success", true).put("data", data);
+    }
+
+    /* ------------------------------------------------------------------ demande 88 */
+
+    private static final String VIVANT = " s.dernier_signal >= NOW() - INTERVAL " + VERROU_SECONDES + " SECOND";
+    private static final String RESERVE = " r.lg_BON_LIVRAISON_ID = s.lg_BON_LIVRAISON_ID"
+            + " AND r.lg_USER_ID = s.lg_USER_ID AND r.appareil = s.appareil";
+
+    /**
+     * Reservation du BL par ce couple utilisateur + appareil, accordee ou prolongee ; 409 BL_OCCUPE si un autre le
+     * tient. La ligne du BL dans t_reception_reservation est verrouillee avant toute lecture : deux terminaux qui
+     * ouvrent le meme BL au meme instant passent l'un apres l'autre, et le second voit le premier. Un refus
+     * n'enregistre aucun signal, sinon le terminal refuse bloquerait a son tour les autres.
+     */
+    public JSONObject reserver(String blId, TUser user, String appareil, String detailId, String numLot) {
+        String app = ReservationBl.appareil(appareil);
+        if (app.isEmpty()) {
+            return statut(400, "APPAREIL", "Appareil non précisé.");
+        }
+        em.createNativeQuery("INSERT INTO t_reception_reservation (lg_BON_LIVRAISON_ID) VALUES (?1)"
+                + " ON DUPLICATE KEY UPDATE lg_BON_LIVRAISON_ID = lg_BON_LIVRAISON_ID").setParameter(1, blId)
+                .executeUpdate();
+        if (premier("SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1", blId) == null) {
+            contexte.setRollbackOnly();
+            return statut(404, "BL_INCONNU", "Ce BL n'existe pas.");
+        }
+        List<Object[]> lignes = signauxVivants(blId);
+        List<ReservationBl.Present> presents = new java.util.ArrayList<>();
+        for (Object[] r : lignes) {
+            presents.add(new ReservationBl.Present(texte(r[0]), texte(r[1]), nombre(r[5]) == 1));
+        }
+        int bloquant = ReservationBl.bloquant(presents, user.getLgUSERID(), app);
+        if (bloquant >= 0) {
+            return occupe(lignes.get(bloquant));
+        }
+        enregistrerSignal(blId, user, app, StringUtils.trimToNull(detailId),
+                StringUtils.left(StringUtils.trimToNull(numLot), 40));
+        em.createNativeQuery(
+                "UPDATE t_reception_reservation SET lg_USER_ID = ?2, appareil = ?3" + " WHERE lg_BON_LIVRAISON_ID = ?1")
+                .setParameter(1, blId).setParameter(2, user.getLgUSERID()).setParameter(3, app).executeUpdate();
+        Object depuis = em
+                .createNativeQuery("SELECT DATE_FORMAT(depuis, '%Y-%m-%dT%H:%i:%s') FROM t_reception_session"
+                        + " WHERE lg_BON_LIVRAISON_ID = ?1 AND lg_USER_ID = ?2 AND appareil = ?3")
+                .setParameter(1, blId).setParameter(2, user.getLgUSERID()).setParameter(3, app).getSingleResult();
+        return new JSONObject().put("status", 200).put("success", true).put("detenteur", true).put("depuis",
+                texte(depuis));
+    }
+
+    /** Fermeture du BL sur ce terminal : signal et reservation de ce couple retires, jamais ceux d'un autre. */
+    public JSONObject liberer(String blId, TUser user, String appareil) {
+        String app = ReservationBl.appareil(appareil);
+        em.createNativeQuery("UPDATE t_reception_reservation SET lg_USER_ID = NULL, appareil = NULL"
+                + " WHERE lg_BON_LIVRAISON_ID = ?1 AND lg_USER_ID = ?2 AND appareil = ?3").setParameter(1, blId)
+                .setParameter(2, user.getLgUSERID()).setParameter(3, app).executeUpdate();
+        em.createNativeQuery("DELETE FROM t_reception_session WHERE lg_BON_LIVRAISON_ID = ?1 AND lg_USER_ID = ?2"
+                + " AND appareil = ?3").setParameter(1, blId).setParameter(2, user.getLgUSERID()).setParameter(3, app)
+                .executeUpdate();
+        return new JSONObject().put("status", 200).put("success", true);
+    }
+
+    /**
+     * Quantite pointee d'une ligne de BL, refusee (409, rien d'ecrit) si un autre couple tient la reservation du BL ;
+     * null : ecrite. La reservation est lue avec un verrou partage garde jusqu'a la fin de l'ecriture : personne ne
+     * peut la prendre entre le controle et l'ecriture. Un simple signal de presence, sans reservation, ne bloque pas.
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject ecrireQuantitePointee(AddCheckedQuantity ligne, String userId, String appareilEntete) {
+        String blId = premier(
+                "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison_detail" + " WHERE lg_BON_LIVRAISON_DETAIL = ?1",
+                ligne.getId());
+        List<Object[]> tenu = em.createNativeQuery(
+                "SELECT r.lg_USER_ID, r.appareil FROM t_reception_reservation r" + " JOIN t_reception_session s ON"
+                        + RESERVE + " WHERE r.lg_BON_LIVRAISON_ID = ?1 AND" + VIVANT + " LOCK IN SHARE MODE")
+                .setParameter(1, blId).getResultList();
+        if (!tenu.isEmpty() && ReservationBl.ecritureRefusee(texte(tenu.get(0)[0]), texte(tenu.get(0)[1]), userId,
+                ligne.getAppareil(), appareilEntete)) {
+            for (Object[] r : signauxVivants(blId)) {
+                if (nombre(r[5]) == 1) {
+                    return occupe(r);
+                }
+            }
+            /* signal expire entre les deux lectures : le BL n'est plus tenu */
+        }
+        orderService.addBonItemCheckedQuantity(ligne, userId);
+        return null;
+    }
+
+    /**
+     * [utilisateurId, appareil, utilisateur, nom de l'appareil, depuis, 1 si reserve], du plus ancien au plus recent.
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> signauxVivants(String blId) {
+        return em.createNativeQuery("SELECT s.lg_USER_ID, s.appareil,"
+                + " TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ', COALESCE(u.str_LAST_NAME, ''))), n.nom,"
+                + " DATE_FORMAT(s.depuis, '%Y-%m-%dT%H:%i:%s'), IF(r.lg_USER_ID IS NULL, 0, 1)"
+                + " FROM t_reception_session s LEFT JOIN t_reception_reservation r ON" + RESERVE
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = s.lg_USER_ID"
+                + " LEFT JOIN t_appareil_nom n ON n.empreinte = LOWER(s.appareil)"
+                + " WHERE s.lg_BON_LIVRAISON_ID = ?1 AND" + VIVANT + " ORDER BY s.depuis, s.lg_USER_ID, s.appareil")
+                .setParameter(1, blId).getResultList();
+    }
+
+    private static JSONObject occupe(Object[] r) {
+        String nom = StringUtils.trimToNull(texte(r[3]));
+        return statut(409, "BL_OCCUPE", ReservationBl.message(texte(r[2]), nom, texte(r[1]), texte(r[4])))
+                .put("utilisateurId", texte(r[0])).put("utilisateur", texte(r[2])).put("appareil", texte(r[1]))
+                .put("nomAppareil", nom == null ? JSONObject.NULL : nom).put("depuis", texte(r[4]));
     }
 
     /* ------------------------------------------------------------------ D18 */
