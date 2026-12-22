@@ -9,7 +9,7 @@ de `origin/integration/recette-2026-10-29` (cas 1, 2 et 3 livrés). Rien n'est f
 ## Paramètre
 
 `KEY_PRIX_REF_BASE_PAR_TP` dans `t_parameters` (rubrique « Ventes et caisse »), migration idempotente
-`V7.2.36__prix_ref_base_par_tp.sql`, **à 0 par défaut**. Relu à chaque calcul du net (`SalesNetComputingServiceImpl`,
+`V7.2.36__prix_ref_base_par_tp.sql`, puis **actif (1) par défaut** depuis le 22/12/2026 (`V8.9.9`) ; remis à 0, il le reste. Relu à chaque calcul du net (`SalesNetComputingServiceImpl`,
 `BaseParTiersPayant.actif`) ; toute erreur de lecture vaut 0.
 
 - **À 0** : le moteur exécute la méthode d'aujourd'hui telle quelle (`TiersPayantCalculationService.calculateSaleItem`,
@@ -100,3 +100,11 @@ A **2 247** / B 542 / net **920**.
   sur la base locale) que ce test n'attend pas ; sans rapport avec ce lot.
 
 Le paramètre est à **0** sur la base locale à la fin des tests.
+
+## Ajout du 22/12/2026 : taux imprimé sur le ticket
+
+Quand les assurances d'une ligne ont des bases différentes, le total de leurs taux n'est plus limité à 100 % : chacune
+imprime le taux appliqué, ou, si sa part a été ramenée au reste de la ligne, le taux que cette part représente sur sa base
+(« P[5 000] * T[47%] : 2 345 » au lieu de « T[0%] »). Les montants ne changent pas. Même base ou paramètre à 0 : ticket
+inchangé. Le récapitulatif et la facture gardent le taux du contrat. Test :
+`prix-reference/test-ticket-taux-bases-propres-2212.js`.
