@@ -17,7 +17,8 @@ const { ok, q, A } = C;
   const sess = await C.connecterEtOuvrirVente();
   const { p, api } = sess;
   let requetes = [];
-  p.on('request', (r) => { if (/\/api\//.test(r.url())) { requetes.push(r.request ? r.url() : r.url()); } });
+  p.on('request', (r) => { /* releves periodiques du bandeau et du poste : sans rapport avec la saisie */
+    if (/\/api\//.test(r.url()) && !/a-signaler|\/signal(\?|$)|ventestats\/preventes|taches-internes\/compteur|non-lus/.test(r.url())) { requetes.push(r.request ? r.url() : r.url()); } });
   try {
     const cl = await A.clientAssure(api, 'REF2', [{ tp: TP, taux: 80 }]);
     await C.passerEnAssurance(p);
