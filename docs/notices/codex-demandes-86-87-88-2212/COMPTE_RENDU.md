@@ -81,3 +81,16 @@ Les jeux temporaires et les copies ont été retirés.
   correction), quand le client `mariadb` rend une sortie vide. Les 91 / 91 ont été obtenus en préchargeant
   `outils/lecture-sure-precharge.js` de la branche `PRES-/lectures-sures-e2e-1312`, non fusionnée.
 - Le prix moyen perdu lors de passages antérieurs du test 81 (six produits de `providence`) n'est pas récupérable.
+
+## Nom du menu dans deux autres tests (22/12)
+
+`outils/vues.js` lit maintenant le menu parent d'un écran dans le menu chargé (`menuParent`). Lectures sûres préchargées.
+
+| Test | Avant | Après |
+|---|---|---|
+| `connexion/test-longueur-mot-de-passe-parametre-1512.js` | arrêt à 3 / 4 | 55 / 55 |
+| `retours/test-defilement-boutons-1412.js` | 13 / 15 | 69 / 69 |
+
+- Codex (`RETOUR_CODEX_4.md`) : favorable. Réserve sur l'entrée de menu absente : le test échoue déjà sur la précondition.
+- `pic/pic-officine.js` ne contient pas ce nom de menu. Il a en revanche le défaut de remise en état du test 81
+  (lignes 642-643), non corrigé.
