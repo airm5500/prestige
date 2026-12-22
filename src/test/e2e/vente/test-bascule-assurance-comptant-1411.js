@@ -190,6 +190,25 @@ function nettoyer() {
     ok('1. Clavier : question avec le focus, Tab sur « Non », Entrée annule et rend le focus', /retirer le client/i.test(k1) && k2 === 'Non' && k3 === 'Au comptant' && JSON.stringify(etatBase(id)) === JSON.stringify(avant), [k1, k2, k3].join(' > '));
     await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
     await cliquerType('1');
+    /* retour Codex du 22/12 : touche gardee enfoncee, douchette (chiffres puis Entree) apres un clic souris, combo change par le code */
+    const pose = () => p.evaluate(() => !!Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'));
+    const intact = () => JSON.stringify(etatBase(id)) === JSON.stringify(avant);
+    await p.waitForTimeout(500); await p.keyboard.type('3400930', { delay: 15 }); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+    ok('1. Clic souris puis lecture d\'une douchette : Entrée ne confirme pas', intact() && (await ecran()).type === '2', JSON.stringify(etatBase(id).type));
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
+    if (intact()) {
+      await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="1"]').focus());
+      await p.keyboard.down('Enter'); await p.waitForTimeout(600); const tenue = await pose(); await p.keyboard.down('Enter'); await p.waitForTimeout(1500); await p.keyboard.up('Enter');
+      ok('1. Entrée gardée enfoncée : la question est posée, elle ne se confirme pas seule', tenue && intact(), tenue);
+      await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
+    }
+    if (intact()) {
+      await cliquerType('1'); const avantLs = await pose();
+      await p.evaluate(() => { const t = Ext.ComponentQuery.query('doventemanager #typeVente')[0]; t.setReadOnly(true); t.setReadOnly(false); });
+      ok('1. Type de vente rendu inactif par le code : la question est retirée', avantLs && !(await pose()) && intact(), String(avantLs));
+      await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
+      await cliquerType('1');
+    }
     /* 2. sans second clic : le bouton se remet */
     await p.waitForTimeout(7000);
     ok('2. Sans second clic, le bouton redevient « Au comptant » ; la vente reste en assurance', await bouton('1') === 'Au comptant'

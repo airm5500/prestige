@@ -113,6 +113,20 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     { const [, tx] = F0.split('|'); exec(`UPDATE t_famille SET int_PRICE = ${prix}, int_TAUX_MARQUE = ${tx === '' ? 'NULL' : tx} WHERE lg_FAMILLE_ID = '${prod}'`); }
     const rel = p.waitForResponse((r) => /taches-internes\?/.test(r.url())); await vues.cliquer(p, 'tachesinternes #btnRechercher'); await rel; await pret(); await p.waitForTimeout(500);
     envois.length = 0;
+    /* retour Codex du 22/12 : l'autre poste enregistre pendant que la tache se traite (transaction ouverte 4 s) */
+    const autre = require('child_process').spawn('mariadb', [...ENV_E2E.MARIADB, process.env.DB_TEST || ENV_E2E.BASE, '-e',
+      `START TRANSACTION; UPDATE t_famille SET int_PRICE = ${prix + 70} WHERE lg_FAMILLE_ID = '${prod}'; SELECT SLEEP(4); COMMIT;`]);
+    const finAutre = new Promise((x) => autre.on('close', x)); await p.waitForTimeout(700);
+    const cc = await cliquerIcone(p, M + 1, 'Prix de la fiche'); await finAutre; await pret();
+    ok('Prix enregistré par un autre poste pendant le traitement : rien n\'est fait', (cc.corps || {}).success === false && cc.corps.prixChange === true && tache(1) === 'EN_ATTENTE||n' && fiche().split('|')[0] === String(prix + 70) && mvt() === 0,
+      JSON.stringify(cc.corps) + ' ' + tache(1) + ' ' + fiche());
+    { const [, tx] = F0.split('|'); exec(`UPDATE t_famille SET int_PRICE = ${prix}, int_TAUX_MARQUE = ${tx === '' ? 'NULL' : tx} WHERE lg_FAMILLE_ID = '${prod}'`); }
+    const rel3 = p.waitForResponse((r) => /taches-internes\?/.test(r.url())); await vues.cliquer(p, 'tachesinternes #btnRechercher'); await rel3; await pret(); await p.waitForTimeout(500);
+    envois.length = 0;
+    /* douchette juste apres un clic a la souris : Entree ne confirme pas */
+    await p.click(await ligne(3, 'fiche')); await p.waitForTimeout(600); await p.keyboard.type('3400930', { delay: 15 }); await p.keyboard.press('Enter'); await p.waitForTimeout(800);
+    ok('Clic souris puis lecture d\'une douchette : Entrée ne confirme pas', envois.length === 0 && tache(3) === 'EN_ATTENTE||n', envois.join(' ') + ' ' + tache(3));
+    await p.waitForFunction(() => !document.querySelector('.prestige-confirmer-icone'), null, { timeout: 9000 }); await pret();
     /* clavier */
     const actif = () => p.evaluate(() => { const a = document.activeElement; return a ? (a.dataset.choix || (a.classList.contains('prestige-confirmer-icone') ? 'confirmation' : a.tagName)) : ''; });
     await p.focus(await ligne(1, 'vente')); await p.keyboard.press('Tab');
