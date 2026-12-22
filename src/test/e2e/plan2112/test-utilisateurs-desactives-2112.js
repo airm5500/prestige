@@ -11,11 +11,15 @@ const { ok, q, exec } = A;
 const { A: CA, B: CB } = M.COMPTES;
 const GROUPE = 'ZZE2E Desactives 2112';
 const retirer = () => { exec("DELETE FROM t_employe WHERE id LIKE 'ZZE2E-DES-%' OR lg_USER_ID LIKE 'ZZE2E-MSG%'"); M.retirer(); };
+const C_ = (l) => l.map((x) => `'${x}'`).join(',');
 const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_ID = '${CB.id}'`);
 
 (async () => {
   retirer();
-  const avant = M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe WHERE lg_USER_ID IS NULL');
+  const avant = M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe');
+  /* l'ouverture de RH rattache un employe a chaque utilisateur actif qui n'en a pas (synchronisation voulue) : ceux que
+     le test provoque sont retires, par difference avec la liste d'avant */
+  const employes0 = new Set(q('SELECT id FROM t_employe').split(/\r?\n/));
   let s = null;
   try {
     M.creerComptes(['A', 'B']);
@@ -38,6 +42,10 @@ const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_
     statut('disable');
     const vus = await employes(false);
     ok('B désactivé : retiré de la liste des employés (A et l\'employé sans compte restent)', vus === 'A,C', vus);
+    const { lirePdf } = require('./pdf'), pdf = async (i) => [...new Set((await lirePdf(p, '../api/v1/rh/edition/employes/pdf?query=ZZE2E-DES&inactifs=' + i)).texte.match(/ZZE2E-DES-./g) || [])].map((x) => x.slice(-1)).sort().join(',');
+    ok('PDF des employés = écran (B absent ; présent avec les inactifs)', await pdf(false) === 'A,C' && await pdf(true) === 'A,B,C', await pdf(false) + ' / ' + await pdf(true));
+    const autres = (await get('../api/v1/rh/employes?inactifs=false')).data.filter((x) => /ZZE2E-DES/.test(x.matricule)).length;
+    ok('Équipes, badges, absences et pointage : liste inchangée (B y reste)', autres === 3, autres);
     const tous = await employes(true);
     ok('« Afficher les inactifs » : B revient, marqué « Désactivé »', tous === 'A,B*,C', tous);
     ok('Employé conservé en base, statut inchangé', q("SELECT statut FROM t_employe WHERE id = 'ZZE2E-DES-B'") === 'ACTIF');
@@ -65,12 +73,16 @@ const statut = (v) => exec(`UPDATE t_user SET str_STATUT = '${v}' WHERE lg_USER_
     e = await ecran();
     ok('B désactivé avec un message non lu : encore listé (la pastille peut être vidée)', e.B, JSON.stringify(e));
     ok('Rien supprimé : message et appartenance au groupe en base', q(`SELECT CONCAT((SELECT COUNT(*) FROM t_message_interne WHERE id = 'ZZE2E-M1'), (SELECT COUNT(*) FROM t_groupe_utilisateur_membre WHERE groupe_id = 'ZZE2E-G2112'))`) === '12');
+    const ren = await p.evaluate(async ([g, a]) => (await (await fetch('../api/v1/messages-internes/groupes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'ZZE2E-G2112', nom: g + ' bis', membres: [a] }) })).json()), [GROUPE, CA.id]);
+    ok('Groupe renommé pendant la désactivation : B garde son appartenance', ren.success !== false && q("SELECT COUNT(*) FROM t_groupe_utilisateur_membre WHERE groupe_id = 'ZZE2E-G2112'") === '2' && /bis$/.test(q("SELECT nom FROM t_groupe_utilisateur WHERE id = 'ZZE2E-G2112'")), JSON.stringify(ren));
+    exec(`UPDATE t_groupe_utilisateur SET nom = '${GROUPE}' WHERE id = 'ZZE2E-G2112'`);
     exec(`UPDATE t_message_interne_dest SET lu_le = NOW() WHERE message_id = 'ZZE2E-M1' AND destinataire_id = '${A.ADMIN}'`); statut('enable');
     e = await ecran();
     ok('B réactivé : de nouveau listé et membre du groupe', e.B && e.groupe.includes(CB.id));
     ok('Aucune erreur JavaScript', !erreurs.length, erreurs.join(' | '));
   } catch (e) { ok('Parcours sans exception', false, e.stack); }
-  finally { if (s) { await s.b.close().catch(() => {}); } retirer(); }
-  ok('Bilan : tout est retiré', M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe WHERE lg_USER_ID IS NULL') === avant);
+  finally { if (s) { await s.b.close().catch(() => {}); } retirer();
+    const crees = q('SELECT id FROM t_employe').split(/\r?\n/).filter((x) => x && !employes0.has(x)); if (crees.length) { exec(`DELETE FROM t_employe WHERE id IN (${C_(crees)})`); } }
+  ok('Bilan : tout est retiré', M.compte() + '|' + q('SELECT COUNT(*) FROM t_employe') === avant);
   process.exit(A.bilan() ? 1 : 0);
 })();

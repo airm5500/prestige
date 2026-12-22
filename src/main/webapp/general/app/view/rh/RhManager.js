@@ -783,7 +783,8 @@ Ext.define('testextjs.view.rh.RhManager', {
         });
         store.on('beforeload', function (s) {
             var g = me.down('#ongletEmployes');
-            s.getProxy().extraParams = {query: g.down('#rechercheEmploye').getValue() || '', inactifs: !!g.down('#inactifs').getValue()};
+            /* plan du 21/12, point 6 : comptes utilisateurs desactives retires de cet onglet seulement */
+            s.getProxy().extraParams = {query: g.down('#rechercheEmploye').getValue() || '', inactifs: !!g.down('#inactifs').getValue(), comptesActifs: true};
         });
         return {
             xtype: 'grid', itemId: 'ongletEmployes', title: 'Employés', store: store,

@@ -140,7 +140,7 @@ function traces(id, a) {
     ok('Rien n\'est annulé au premier clic', annulationDe(A) === '');
     /* plan du 21/12, point 5 : ticket d'annulation imprime automatiquement ; appel intercepte (rien ne sort de l'imprimante) */
     const impressions = [];
-    const ticket = (route) => { impressions.push(route.request().url().split('/').pop().split('?')[0]); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }); };
+    const ticket = (route) => { impressions.push(route.request().url().split('/ticket/').pop().split('?')[0]); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }); };
     await p.route(/\/api\/v1\/vente\/ticket\//, ticket);
     await confirmer.click();
     const fin = Date.now() + 60000;
@@ -149,7 +149,7 @@ function traces(id, a) {
     ok('Second clic : vente A annulée', !!AA);
     await p.waitForTimeout(1500);
     await p.unroute(/\/api\/v1\/vente\/ticket\//, ticket);
-    ok('Ticket d\'annulation imprimé automatiquement, une seule fois, pour l\'annulation (pas pour la vente)', impressions.length === 1 && impressions[0] === AA, JSON.stringify({ impressions, AA }));
+    ok('Ticket d\'annulation imprimé automatiquement, une seule fois, pour l\'annulation (pas pour la vente)', impressions.length === 1 && impressions[0] === 'vno/' + AA, JSON.stringify({ impressions, AA }));
     ok('Aucune fenêtre surgissante (ni boîte ExtJS, ni dialogue du navigateur)', dialogues.length === 0 && (await V.texteMessage(p)) === '', dialogues.join(' | ') + (await V.texteMessage(p)));
     const toast = await p.evaluate(() => Array.from(document.querySelectorAll('body *')).filter((e) => e.children.length === 0 && /annulée au/.test(e.textContent)).map((e) => e.textContent).join(' | '));
     ok('Message discret : « Vente … annulée au J-2 »', toast.includes(fr(J2)), toast);

@@ -135,15 +135,17 @@ public class RhRessource {
     @GET
     @Path("employes")
     public Response employes(@QueryParam("query") String query,
-            @DefaultValue("false") @QueryParam("inactifs") boolean inactifs) {
+            @DefaultValue("false") @QueryParam("inactifs") boolean inactifs,
+            @DefaultValue("false") @QueryParam("comptesActifs") boolean comptesActifs) {
         Response r = controlePointer();
         if (r != null) {
             return r;
         }
         JSONObject o = service.employes(query, inactifs);
-        if (autorise(PRIVILEGE)) {
+        if (comptesActifs) {
             sansComptesDesactives(o, inactifs);
-        } else {
+        }
+        if (!autorise(PRIVILEGE)) {
             /* demande 52 : le terminal ne lit que l'identite utile au pointage */
             org.json.JSONArray lu = o.optJSONArray("data");
             org.json.JSONArray reduit = new org.json.JSONArray();
@@ -161,8 +163,9 @@ public class RhRessource {
     }
 
     /**
-     * Plan du 21/12, point 6 : un employe dont l'utilisateur est desactive ne s'affiche plus dans le menu RH, sauf avec
-     * « Afficher les inactifs ». La borne et le terminal de pointage gardent leur liste (le badge a son propre statut).
+     * Plan du 21/12, point 6 : un employe dont l'utilisateur est desactive ne s'affiche plus dans l'onglet Employes et
+     * son edition, sauf avec « Afficher les inactifs ». Les autres lecteurs (equipes, badges, absences, borne et
+     * terminal de pointage) gardent leur liste : une equipe enregistree sans lui perdrait son appartenance.
      */
     static JSONObject sansComptesDesactives(JSONObject o, boolean inactifs) {
         org.json.JSONArray lus = o.optJSONArray("data");

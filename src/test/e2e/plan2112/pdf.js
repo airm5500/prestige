@@ -10,7 +10,6 @@ async function lirePdf(p, url) {
   const f = path.join(os.tmpdir(), 'plan2112-' + process.pid + '-' + Date.now() + '.pdf');
   fs.writeFileSync(f, corps);
   try {
-    if (process.env.E2E_CAPTURES) { fs.copyFileSync(f, path.join(process.env.E2E_CAPTURES, 'plan2112-' + Date.now() + '.pdf')); }
     const texte = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 }).replace(/\r/g, '');
     return { statut: r.statut, texte, pages: texte.split('\f').filter((x) => x.trim()) };
   } finally { fs.rmSync(f, { force: true }); }

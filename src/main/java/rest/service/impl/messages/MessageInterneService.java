@@ -359,8 +359,12 @@ public class MessageInterneService {
             }
             em.createNativeQuery("UPDATE t_groupe_utilisateur SET nom = ?1 WHERE id = ?2").setParameter(1, nomGroupe)
                     .setParameter(2, id).executeUpdate();
-            em.createNativeQuery("DELETE FROM t_groupe_utilisateur_membre WHERE groupe_id = ?1").setParameter(1, id)
-                    .executeUpdate();
+            /*
+             * plan du 21/12, point 6 : les membres desactives ne sont plus affiches ; ils restent dans le groupe, sinon
+             * le renommer les en retirerait sans que personne le voie, et leur reactivation ne les y ramenerait pas
+             */
+            em.createNativeQuery("DELETE m FROM t_groupe_utilisateur_membre m JOIN t_user u ON u.lg_USER_ID = m.user_id"
+                    + " WHERE m.groupe_id = ?1 AND u.str_STATUT = 'enable'").setParameter(1, id).executeUpdate();
         }
         for (String u : retenus) {
             em.createNativeQuery("INSERT INTO t_groupe_utilisateur_membre (groupe_id, user_id) VALUES (?1, ?2)")

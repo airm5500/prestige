@@ -9,6 +9,7 @@
  * refus clair ; bilan : l'impression n'ecrit rien ; delai de l'edition plafonne.
  */
 const C = require('../audits/commun');
+const M = require('../messages/commun-messages');
 const { lirePdf, pagination } = require('./pdf');
 const { ok, q, exec } = C;
 const DEPOT = 'ZZE2E-DEP2112', NOM_DEPOT = 'ZZE2E DEPOT CONTROLE', PLAFOND_MS = 3000;
@@ -24,7 +25,7 @@ function lignesPdf(texte) {
 
 (async () => {
   C.ouvrirCaisse(); retirerDepot();
-  let s = null;
+  let s = null, s2 = null;
   try {
     s = await C.connecter();
     const { p, api, erreurs } = s;
@@ -74,21 +75,44 @@ function lignesPdf(texte) {
         ok(t + `PDF = base, ligne par ligne (${base.length})`, JSON.stringify(lues) === JSON.stringify(base), base.filter((x) => !lues.includes(x)).slice(0, 4).join(' ; ') + ' / lues ' + lues.length);
         const lt = d.texte.split('\n').find((x) => /TOTAL \(/.test(x)) || '', nb = lt.replace(/.*\)/, '').trim().split(/\s{2,}/).map(nombre);
         ok(t + 'total du PDF = somme des lignes = base = liste', nb[1] === total && total === Number(etat.prix) && base.reduce((a, x) => a + Number(x.split('|')[3]), 0) === total && nb[0] === base.reduce((a, x) => a + Number(x.split('|')[1]), 0), JSON.stringify({ nb, total, liste: etat.prix }));
-        ok(t + 'champ à cocher et champ « Qté retenue » sur chaque page', d.pages.every((x, i) => /Contrôlé/.test(x) && /Qté retenue/.test(x) || i === d.pages.length - 1), d.pages.length + ' page(s)');
+        ok(t + 'champ à cocher et champ « Qté retenue » sur chaque page', d.pages.every((x) => (/Contrôlé/.test(x.replace(/Contrôlé par/g, '')) && /Qté retenue/.test(x)) || lignesPdf(x).length === 0), d.pages.length + ' page(s)');
         ok(t + '« Page x / y » sur chaque page', pagination(d.pages) && (id !== longue || d.pages.length >= 2), d.pages.map((x) => (x.match(/Page.*/) || [''])[0]).join(' ; '));
         ok(t + 'référence et destinataire', d.texte.includes(ref) && (id !== depot || d.texte.includes(NOM_DEPOT)));
         ok(t + 'bilan : rien n\'est écrit', empreinte(id) === avant);
       }
     }
     const rangs = await p.evaluate(() => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0], n = g.getView().getNode(0), c = n.querySelectorAll('.x-grid-cell'); return { colonnes: c.length, m: (c[9].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1], s: (c[10].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1] }; });
-    ok('Dépôt : colonnes 9 et 10 inchangées (Modifier, Supprimer : actions reconnues par leur rang)', /upprimer/.test(rangs.s || '') && rangs.colonnes === 12, JSON.stringify(rangs));
+    ok('Dépôt : colonnes 9 et 10 inchangées (Modifier, Supprimer : actions reconnues par leur rang)', /upprimer/.test(rangs.s || '') && /odifi|dit/.test(rangs.m || '') && rangs.colonnes === 12, JSON.stringify(rangs));
     exec(`UPDATE t_preenregistrement SET str_STATUT = 'is_Closed' WHERE lg_PREENREGISTREMENT_ID = '${depot}'`);
     const url = '../api/v1/ventestats/preventes/';
     const close = await lirePdf(p, url + depot + '/controle'), inconnue = await lirePdf(p, url + 'ZZINCONNUE/controle');
     ok('Vente déjà validée ou inconnue : refus clair, pas de PDF', close.statut === 404 && inconnue.statut === 404 && /déjà validée/.test(close.texte), close.statut + ' ' + close.texte);
+    exec(`UPDATE t_preenregistrement SET str_STATUT = 'devis' WHERE lg_PREENREGISTREMENT_ID = '${depot}'`);
+    ok('Devis : refusé (ce n\'est pas une vente en attente)', (await lirePdf(p, url + depot + '/controle')).statut === 404);
+    /* colonne d'impression glissee au rang 10 (celui de Supprimer) : le clic imprime, rien d'autre */
+    exec(`UPDATE t_preenregistrement SET str_STATUT = 'is_Process' WHERE lg_PREENREGISTREMENT_ID = '${depot}'`);
+    await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('ventedepot', 'ventedepot', ''));
+    await p.waitForFunction((i) => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0]; return g && !g.getStore().isLoading() && g.getStore().findExact('lgPREENREGISTREMENTID', i) >= 0; }, depot, { timeout: 60000 });
+    await p.evaluate(() => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0]; g.headerCt.move(11, 10); g.getView().refresh(); });
+    await p.waitForTimeout(800); ouvertes.length = 0;
+    const actions = []; const noter = (r) => { if (r.method() !== 'GET') { actions.push(r.url()); } }; p.on('request', noter);
+    await p.evaluate((i) => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0]; g.getView().getNode(g.getStore().findExact('lgPREENREGISTREMENTID', i)).querySelector('.act-imprimer').setAttribute('data-e2e', 'imp'); }, depot);
+    await p.click('[data-e2e=imp]'); await p.waitForTimeout(1500); p.off('request', noter);
+    ok('Colonne d\'impression déplacée au rang de « Supprimer » : imprime, ne supprime pas', ouvertes.length === 1 && actions.length === 0 && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${depot}'`) === '1', JSON.stringify({ ouvertes, actions }));
+    /* droits : un vendeur sans « voir les ventes de tous » n'obtient que les siennes, comme dans sa liste */
+    M.retirer(); M.creerComptes(['A']);
+    s2 = await C.connecter(M.COMPTES.A.login);
+    const autrui = await lirePdf(s2.p, url + longue + '/controle');
+    exec(`UPDATE t_preenregistrement SET lg_USER_ID = '${M.COMPTES.A.id}' WHERE lg_PREENREGISTREMENT_ID = '${longue}'`);
+    const sienne = await lirePdf(s2.p, url + longue + '/controle');
+    exec(`UPDATE t_preenregistrement SET lg_USER_ID = '${C.ADMIN}' WHERE lg_PREENREGISTREMENT_ID = '${longue}'`);
+    const liste = await s2.p.evaluate(async () => (await (await fetch('../api/v1/ventestats/preventes?statut=ALL&start=0&limit=100')).json()).data || []);
+    const voitTout = liste.some((v) => v.lgPREENREGISTREMENTID === longue);
+    ok('Droits : vente d\'un autre refusée comme dans la liste du vendeur, la sienne imprimée', autrui.statut === (voitTout ? 200 : 404) && sienne.statut === 200, JSON.stringify({ autrui: autrui.statut, sienne: sienne.statut, voitTout }));
+    ok('Droits : le compte d\'essai est bien limité à ses ventes (sinon le contrôle ne prouve rien)', !voitTout);
     ok('Aucune erreur JavaScript', !erreurs.length, erreurs.join(' | '));
   } catch (e) { ok('Parcours sans exception', false, e.stack); }
-  finally { if (s) { await s.b.close().catch(() => {}); } C.nettoyer(); retirerDepot(); }
+  finally { if (s2) { await s2.b.close().catch(() => {}); } if (s) { await s.b.close().catch(() => {}); } C.nettoyer(); retirerDepot(); M.retirer(); }
   ok('Jeu d\'essai retiré', q(`SELECT COUNT(*) FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${DEPOT}'`) === '0' && C.etat.ventes.every((v) => q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${v}'`) === '0'));
   process.exit(C.bilan() ? 1 : 0);
 })();

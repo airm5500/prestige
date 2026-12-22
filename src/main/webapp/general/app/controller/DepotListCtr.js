@@ -78,6 +78,11 @@ Ext.define('testextjs.controller.DepotListCtr', {
     },
     handleActionColumn: function (view, rowIndex, colIndex, item, e) {
         var me = this;
+        /* plan du 21/12, point 1 : l'impression a son propre traitement ; colonne deplacee au rang de Modifier ou de
+         * Supprimer, son clic ne doit jamais declencher ces actions (reconnues par leur rang) */
+        if (e && e.getTarget && e.getTarget('.act-imprimer')) {
+            return;
+        }
         var store = me.getDepotGrid().getStore(),
                 rec = store.getAt(colIndex);
         if (parseInt(item) === 10) {

@@ -15,6 +15,12 @@ const { ok, q } = C;
       const t0 = Date.now(), d = await lirePdf(s.p, `../ListBonsServlet?dtStart=${j}&dtEnd=${j}&hStart=00:00&hEnd=23:59&query=&tiersPayantId=&groupeId=&typeTiersPayantId=&mode=${mode}`);
       nb[mode] = d.pages.length;
       ok(nom + ' : « Page x / y » sur chaque page, une seule fois', pagination(d.pages), d.pages.length + ' page(s) : ' + d.pages.slice(0, 3).map((x) => (x.match(/Page.*/) || ['—'])[0]).join(' ; '));
+      if (mode !== 'recap') {
+        /* contenu : memes numeros de ticket, autant de fois, que la liste de l'ecran (numeros seuls, jamais les noms) */
+        const refs = (await s.p.evaluate(async (d0) => ((await (await fetch(`../api/v1/facture-subro/list?dtStart=${d0}&dtEnd=${d0}&hStart=00:00&hEnd=23:59&query=&tiersPayantId=&groupeId=&typeTiersPayantId=&start=0&limit=99999`)).json()).data || []).map((b) => b.strREF), j)).sort();
+        const lus = (d.texte.match(/\b\d{6}_\d{5}\b/g) || []).sort();
+        ok(nom + ' : aucun bon perdu, PDF = écran (' + refs.length + ' bons)', refs.length > 0 && JSON.stringify(refs) === JSON.stringify(lus), lus.length + ' dans le PDF');
+      }
       ok(nom + ' : édition en moins de 10 s', Date.now() - t0 < 10000, (Date.now() - t0) + ' ms');
     }
     ok('Au moins une édition de plusieurs pages', Math.max(...Object.values(nb)) > 1, JSON.stringify(nb));

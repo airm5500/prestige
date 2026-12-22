@@ -882,10 +882,27 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
     Comparator<TiersPayantParams> comparator = Comparator.comparingInt(TiersPayantParams::getOrder);
 
+    /**
+     * Memes regles que les deux listes d'ou part l'impression : ses propres ventes sans le droit de voir celles des
+     * autres ; pour les ventes a un depot, celles de son emplacement sans le droit de voir toute l'activite.
+     */
+    private boolean visiblePourControle(TPreenregistrement p) {
+        dal.TUser moi = this.sessionHelperService.getCurrentUser();
+        dal.TUser auteur = p.getLgUSERID();
+        if (moi == null || auteur == null) {
+            return false;
+        }
+        if (!this.sessionHelperService.getData().isShowAllVente() && !moi.getLgUSERID().equals(auteur.getLgUSERID())) {
+            return false;
+        }
+        return StringUtils.isBlank(p.getPkBrand()) || this.sessionHelperService.getData().isShowAllActivity()
+                || (moi.getLgEMPLACEMENTID() != null && moi.getLgEMPLACEMENTID().equals(auteur.getLgEMPLACEMENTID()));
+    }
+
     @Override
     public rest.report.pdf.BonControleVentePdf.Vente bonControle(String venteId) {
         TPreenregistrement p = findById(venteId);
-        if (p == null || Constant.STATUT_IS_CLOSED.equals(p.getStrSTATUT())) {
+        if (p == null || !STATUTS_VENTE_ATTENTE.contains(p.getStrSTATUT()) || !visiblePourControle(p)) {
             return null;
         }
         rest.report.pdf.BonControleVentePdf.Vente v = new rest.report.pdf.BonControleVentePdf.Vente();
