@@ -161,6 +161,15 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                 }
                             }},
                         listeners: {
+                            afterrender: function (g) {
+                                /* demande du 22/12 : apres un clic dans la liste, la navigation clavier de la grille (ExtJS)
+                                   prend Entree et Espace ; sur un bouton de prix, la touche doit rester au bouton */
+                                g.getEl().dom.addEventListener('keydown', function (ev) {
+                                    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('.tache-prix')) {
+                                        ev.stopPropagation();
+                                    }
+                                }, true);
+                            },
                             cellclick: function (vue, td, col, r, tr, ligne, e) {
                                 var b = e.getTarget('.tache-prix');
                                 if (!b || !T.enAttente(r, 'PRIX_MODIFIE')) {
