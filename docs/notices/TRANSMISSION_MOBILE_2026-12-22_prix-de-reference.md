@@ -2,8 +2,8 @@
 
 **Date** : 22/12/2026
 **Destinataire** : session mobile (application qui fait les ventes assurance, `prestige_vente_app`).
-**Statut** : demande du pharmacien. Les routes du § 3 existent et servent déjà au web. Celles du § 7 sont encore en
-essai côté serveur.
+**Statut** : demande du pharmacien. Les routes du § 3 existent et servent déjà au web. Celles du § 7 sont
+livrées depuis le 22/12 au soir dans la version commune du serveur.
 
 ---
 
