@@ -915,18 +915,14 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
      * Un avoir est un document fiscal definitif : la confirmation est explicite et rappelle ce qui sera
      * fait. Les factures deja avoirees ne sont jamais renvoyees, les non certifiees sont ignorees.
      */
-    onAvoirGroupeClick: function (grid, rowIndex) {
+    onAvoirGroupeClick: function (grid, rowIndex, colIndex, item, e) {
         const moi = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
         const certifiees = PrestigeModeFne.certifiees(rec);
-        const test = PrestigeModeFne.test();
-        PrestigeConfirmation.ligne(test ? 'Avoirs de test' : 'Avoirs FNE',
-                '&Eacute;mettre un avoir ' + (test ? 'de TEST' : 'FNE total') + ' pour les ' + certifiees
-                + ' facture(s) certifi&eacute;e(s) du groupe ' + Ext.String.htmlEncode(rec.get('str_LIB') || '') + ' (n&deg; '
-                + rec.get('CODEFACTURE') + ') ?<br/>'
-                + (test ? 'Les factures et leurs ventes ne changent pas dans Prestige.'
-                        : 'Les factures qui portent d&eacute;j&agrave; un avoir ne seront pas renvoy&eacute;es. Un avoir est '
-                        + 'd&eacute;finitif : il ne peut pas &ecirc;tre annul&eacute; depuis le logiciel.'),
+        // le bouton de confirmation annonce ce qui sera emis : nombre, groupe, caractere definitif
+        PrestigeConfirmation.icone(e.getTarget('.x-action-col-icon'), 'Confirmer : ' + certifiees
+                + (PrestigeModeFne.test() ? ' avoir(s) de TEST' : ' avoir(s) FNE d\u00e9finitif(s)') + ', groupe '
+                + Ext.String.ellipsis(rec.get('str_LIB') || '', 30) + ' ?',
                 function () {
                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
                     Ext.Ajax.request({
