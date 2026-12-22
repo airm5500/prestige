@@ -986,6 +986,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'bonlivraisondetail', 'pointagebl', 'fideliteclients',
     // retours du 11/10 : nouveaux menus
     'avisclients', 'etiquetagepro', 'auditrapprochements', 'setvalorisation', 'campagnes', 'whatsappdiscussions',
+    // demande du 22/12 : menu « Suivi des tickets RNE » (CENTRE DE SUPPORT, V8.5.7, API v1/rne)
+    'suivirne',
     // retours du 25/10 (point 9) : ancien menu « Gestion étiquette »
     'etiquette',
     // retours du 25/10 (point 3) : Ticket Z, ecran ExtJS sans iframe
@@ -1146,6 +1148,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'menunotification', 'evolutionstock', 'stockmort', 'articlemvtgrid',
     // retours du 09/10 (5) : pointage des BL et avoirs ; (6) fidelite clients
     'pointagebl', 'fideliteclients', 'avisclients', 'etiquetagepro', 'auditrapprochements', 'setvalorisation', 'campagnes', 'whatsappdiscussions',
+    // demande du 22/12 : « Suivi des tickets RNE »
+    'suivirne',
     // retours du 25/10 (point 9) : ancien menu « Gestion étiquette »
     'etiquette',
     // retours du 06/10 : contenu d'une suggestion
