@@ -182,6 +182,13 @@ function nettoyer() {
       await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
     }
     await p.setViewportSize({ width: 1600, height: 900 }); await p.waitForTimeout(700);
+    /* clavier : Entree pose la question avec le focus, Tab va sur « Non », Entree annule et rend le focus */
+    const foyer = () => p.evaluate(() => (document.activeElement.textContent || '').trim().slice(0, 40));
+    await dire('.seg-actif'); await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-bouton[data-valeur="1"]').focus());
+    await p.keyboard.press('Enter'); await p.waitForTimeout(300); const k1 = await foyer();
+    await p.keyboard.press('Tab'); const k2 = await foyer(); await p.keyboard.press('Enter'); await p.waitForTimeout(300); const k3 = await foyer();
+    ok('1. Clavier : question avec le focus, Tab sur « Non », Entrée annule et rend le focus', /retirer le client/i.test(k1) && k2 === 'Non' && k3 === 'Au comptant' && JSON.stringify(etatBase(id)) === JSON.stringify(avant), [k1, k2, k3].join(' > '));
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('doventemanager #typeVente')[0].bodyEl.dom.querySelector('.seg-confirmer'), null, { timeout: 9000 });
     await cliquerType('1');
     /* 2. sans second clic : le bouton se remet */
     await p.waitForTimeout(7000);

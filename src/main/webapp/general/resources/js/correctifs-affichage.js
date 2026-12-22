@@ -2989,11 +2989,20 @@ window.PrestigeConfirmation = (function () {
                 + 'padding:0 8px;border-radius:4px;background:#c0392b;color:#fff;font-weight:bold;font-size:11px;'
                 + 'white-space:nowrap;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)';
         img.prestigeConfirmation = bouton;
+        /* demande du 22/12 : au clavier, la confirmation prend le focus du bouton qui l'a ouverte (elle est posee en fin
+           de page, hors d'atteinte de la touche Tab en 5 s) et le lui rend. Une icone sans focus : rien ne change. */
+        var clavier = document.activeElement === img;
         document.body.appendChild(bouton);
+        if (clavier) {
+            bouton.focus({preventScroll: true});
+        }
         function rendre() {
             if (!fini) {
                 fini = true;
                 img.prestigeConfirmation = null;
+                if (clavier && document.activeElement === bouton && document.body.contains(img)) {
+                    img.focus({preventScroll: true});
+                }
                 if (bouton.parentNode) {
                     bouton.parentNode.removeChild(bouton);
                 }
@@ -3017,6 +3026,12 @@ window.PrestigeConfirmation = (function () {
         bouton.addEventListener('click', valider);
         bouton.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
         bouton.addEventListener('keydown', function (ev) {
+            if (ev.repeat) {
+                /* touche restee enfoncee depuis le premier choix : ce n'est pas une confirmation */
+                ev.stopPropagation();
+                ev.preventDefault();
+                return;
+            }
             if (ev.key === 'Enter' || ev.key === ' ') {
                 valider(ev);
             } else if (ev.key === 'Escape') {

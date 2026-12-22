@@ -177,6 +177,24 @@ class TachesInternesCoherenceTest {
         assertTrue(TachesInternes.reference("a", "b").length() <= 100);
     }
 
+    /** Prix de la fiche lu sur le bouton (22/12) : signale si et seulement si la fiche n'a plus ce prix. */
+    @Test
+    void prixDeLaFicheChange() {
+        Random r = new Random(22L);
+        int changes = 0;
+        for (int i = 0; i < CAS; i++) {
+            Integer vu = r.nextInt(10) == 0 ? null : Integer.valueOf(r.nextInt(2000) * 5);
+            Integer actuel = r.nextInt(10) == 0 ? null : r.nextBoolean() ? vu : Integer.valueOf(r.nextInt(2000) * 5);
+            boolean attendu = vu != null && (actuel == null || actuel.intValue() != vu.intValue());
+            assertEquals(attendu, TachesInternes.prixFicheChange(vu, actuel), vu + " / " + actuel);
+            changes += attendu ? 1 : 0;
+        }
+        assertTrue(changes > 1000 && changes < CAS - 1000, "cas varies : " + changes);
+        String m = TachesInternes.messagePrixChange(1500, 1800);
+        assertTrue(m.contains("1800 au lieu de 1500") && m.contains("Rien n'a été fait"), m);
+        assertTrue(TachesInternes.messagePrixChange(1500, null).contains("aucun prix"));
+    }
+
     @Test
     void messagesRediges() {
         String m1 = TachesInternes.message(TachesInternes.DECONDITIONNEMENT, "DOLIPRANE", 2, null, null, 1,

@@ -6,6 +6,10 @@
  *  - ergonomie a 1920, 1366 et 1280 x 600 : boutons entiers, non recouverts, sans defilement horizontal ;
  *  - premier clic : rien n'est envoye ; confirmation dans le bouton, qui dit ce que l'on garde ;
  *  - une seule confirmation a la fois ; la liste rechargee la retire (retour Codex du 22/12) ; montants a 6 chiffres entiers ;
+ *  - prix de la fiche change par un autre poste apres l'affichage : ni « Fiche » ni « Vente » (report) ne font rien, le
+ *    message le dit et le bouton montre le nouveau prix ;
+ *  - clavier : Entree ouvre la confirmation, qui prend le focus ; Echap l'annule et le rend ; Entree confirme ; une touche
+ *    restee enfoncee ne confirme pas ;
  *  - bilan : « Fiche » : tache FAITE par l'utilisateur, fiche, historique des prix et journal inchanges ; « Vente » case
  *    decochee : idem ; « Vente » case cochee : fiche au prix vendu, un seul mouvement de prix. Aucune autre tache touchee.
  * La fiche est remise a l'identique. Lancement seul : node src/test/e2e/taches/test-taches-choix-prix-2212.js
@@ -96,13 +100,39 @@ const chiffres = (t) => Number(String(t || '').replace(/[^0-9]/g, ''));
     ok('Liste rechargée : plus de confirmation posée devant une autre ligne, rien d\'envoyé', reste.length === 0 && envois.length === 0, reste.join(' | ') + ' / envois ' + envois.length);
     await p.waitForFunction(() => !document.querySelector('.prestige-confirmer-icone'), null, { timeout: 9000 });
 
+    /* un autre poste change la fiche apres l'affichage de la liste */
+    exec(`UPDATE t_famille SET int_PRICE = ${prix + 50} WHERE lg_FAMILLE_ID = '${prod}'`);
+    const message = () => p.evaluate(() => Ext.ComponentQuery.query('tachesinternes #message')[0].getEl().dom.innerText);
+    for (const [n, geste, nom] of [[1, 'Prix de la fiche', 'Fiche'], [3, 'Garder le prix', 'Vente (report)']]) {
+      const c = await cliquerIcone(p, M + n, geste); await pret(); await p.waitForTimeout(500);
+      const b = (await lire(n)).b[1], dit0 = await message();
+      ok('Fiche changée par un autre poste, « ' + nom + ' » : rien n\'est fait, le message le dit, le bouton montre le nouveau prix', (c.corps || {}).success === false && tache(n) === 'EN_ATTENTE||n'
+        && fiche().split('|')[0] === String(prix + 50) && mvt() === 0 && journal() === 0 && dit0.includes((prix + 50) + ' au lieu de ' + prix) && b && chiffres(b.texte) === prix + 50, tache(n) + ' ' + fiche() + ' ' + dit0 + ' ' + JSON.stringify(b && b.texte));
+      if (n === 1) { exec(`UPDATE t_famille SET int_PRICE = ${prix} WHERE lg_FAMILLE_ID = '${prod}'`); const rl = p.waitForResponse((r) => /taches-internes\?/.test(r.url())); await vues.cliquer(p, 'tachesinternes #btnRechercher'); await rl; await pret(); await p.waitForTimeout(400); exec(`UPDATE t_famille SET int_PRICE = ${prix + 50} WHERE lg_FAMILLE_ID = '${prod}'`); }
+    }
+    { const [, tx] = F0.split('|'); exec(`UPDATE t_famille SET int_PRICE = ${prix}, int_TAUX_MARQUE = ${tx === '' ? 'NULL' : tx} WHERE lg_FAMILLE_ID = '${prod}'`); }
+    const rel = p.waitForResponse((r) => /taches-internes\?/.test(r.url())); await vues.cliquer(p, 'tachesinternes #btnRechercher'); await rel; await pret(); await p.waitForTimeout(500);
+    envois.length = 0;
+    /* clavier */
+    const actif = () => p.evaluate(() => { const a = document.activeElement; return a ? (a.dataset.choix || (a.classList.contains('prestige-confirmer-icone') ? 'confirmation' : a.tagName)) : ''; });
+    await p.focus(await ligne(1, 'vente')); await p.keyboard.press('Tab');
+    const f0 = await actif();
+    await p.keyboard.down('Enter'); await p.waitForTimeout(600); const f1 = await actif(); await p.keyboard.down('Enter'); await p.waitForTimeout(300); const f2 = await actif(); await p.keyboard.up('Enter');
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200); const f3 = await actif();
+    ok('Clavier : Tab va de « Vente » à « Fiche », Entrée ouvre la confirmation avec le focus, touche gardée enfoncée sans effet, Échap annule et rend le focus',
+      f0 === 'fiche' && f1 === 'confirmation' && f2 === 'confirmation' && f3 === 'fiche' && envois.length === 0 && (await armees()).length === 0, [f0, f1, f2, f3].join(' > ') + ' / envois ' + envois.length);
+
     const c1 = await cliquerIcone(p, M + 1, 'Prix de la fiche');
     const dit = await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes #message')[0].getEl().dom.innerText);
     ok('« Fiche » (case cochée) : tâche faite par l\'utilisateur, fiche, historique et journal inchangés', c1.arme === true && (c1.corps || {}).success === true && tache(1) === 'FAITE|' + moi + '|0' && fiche() === F0 && mvt() === 0 && journal() === 0, tache(1) + ' ' + fiche());
     ok('Message : prix de la fiche article gardé', /prix de la fiche article gardé/.test(dit), dit);
     await vues.cliquer(p, 'tachesinternes #reporterPrix');
-    const c2 = await cliquerIcone(p, M + 2, 'Garder le prix');
-    ok('« Vente », case décochée : tâche faite, fiche inchangée', c2.arme === true && (c2.corps || {}).success === true && tache(2) === 'FAITE|' + moi + '|0' && fiche() === F0 && mvt() === 0 && journal() === 0, tache(2) + ' ' + fiche());
+    /* celle-ci tout au clavier */
+    await p.focus(await ligne(2, 'vente')); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+    const rep2 = p.waitForResponse((x) => /\/taches-internes\/.+\/faite/.test(x.url()), { timeout: 20000 }).catch(() => null);
+    const c2 = { arme: await actif() === 'confirmation' }; await p.keyboard.press('Enter');
+    const r2 = await rep2; c2.corps = r2 ? await r2.json() : {}; await pret(); await p.waitForTimeout(500);
+    ok('« Vente », case décochée, au clavier : tâche faite, fiche inchangée', c2.arme === true && (c2.corps || {}).success === true && tache(2) === 'FAITE|' + moi + '|0' && fiche() === F0 && mvt() === 0 && journal() === 0, tache(2) + ' ' + fiche());
     await vues.cliquer(p, 'tachesinternes #reporterPrix');
     const c3 = await cliquerIcone(p, M + 3, 'Garder le prix');
     ok('« Vente », case cochée : fiche au prix vendu, un seul mouvement de prix, journal écrit', c3.arme === true && (c3.corps || {}).success === true && tache(3) === 'FAITE|' + moi + '|1' && fiche().split('|')[0] === String(prix + 315) && mvt() === 1 && journal() === 1,

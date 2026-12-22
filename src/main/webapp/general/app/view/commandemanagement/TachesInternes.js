@@ -40,14 +40,14 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             }
             var montant = function (v) {
                 return v === null || v === undefined || v === '' ? '' : Ext.util.Format.number(Number(v), '0,000').replace(/[.,]/g, ' ');
-            }, fiche = r.get('prixFiche') === null || r.get('prixFiche') === undefined ? r.get('ancienPrix') : r.get('prixFiche');
+            }, fiche = r.get('prixFiche');
             var bouton = function (choix, nom, prix, infobulle) {
                 return '<button type="button" class="tache-prix tache-prix-' + choix + '" data-choix="' + choix + '" data-qtip="'
                         + Ext.String.htmlEncode(infobulle) + '">' + nom + ' <b>' + montant(prix) + '</b></button>';
             };
             return bouton('vente', 'Vente', r.get('nouveauPrix'), 'Garder le prix de la vente : ' + montant(r.get('nouveauPrix'))
                     + '. Il devient le prix de la fiche article si la case « le reporter » est cochée.')
-                    + bouton('fiche', 'Fiche', fiche, 'Garder le prix de la fiche article : ' + montant(fiche) + '. La fiche ne change pas.');
+                    + bouton('fiche', 'Fiche', fiche, 'Garder le prix de la fiche article' + (montant(fiche) ? ' : ' + montant(fiche) : '') + '. La fiche ne change pas.');
         },
         /* colonne de texte simple : valeur encodee, complete au survol */
         texte: function (v, m) {
@@ -182,7 +182,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
-                            {text: 'Article', dataIndex: 'libelle', width: 160, renderer: function (v, m, r) {
+                            {text: 'Article', dataIndex: 'libelle', width: 170, renderer: function (v, m, r) {
                                     return T.texte((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''), m);
                                 }},
                             {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
@@ -217,7 +217,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     }
                                     return t;
                                 }},
-                            {xtype: 'actioncolumn', itemId: 'colonneActions', width: 214, align: 'center', sortable: false, menuDisabled: true,
+                            {xtype: 'actioncolumn', itemId: 'colonneActions', width: 188, align: 'center', sortable: false, menuDisabled: true,
                                 renderer: function (v, m, r) {
                                     return T.boutonsPrix(r);
                                 },
@@ -421,10 +421,14 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
     },
 
     faite: function (r, reporterPrix, prixFiche) {
-        var me = this;
+        var me = this, envoi = {reporterPrix: reporterPrix}, vu = r.get('prixFiche');
+        /* le prix de la fiche lu sur le bouton : s'il a change entre-temps, le serveur ne fait rien et le dit */
+        if ((prixFiche || reporterPrix) && vu !== null && vu !== undefined && vu !== '') {
+            envoi.prixFicheVu = vu;
+        }
         Ext.Ajax.request({
             url: '../api/v1/taches-internes/' + encodeURIComponent(r.get('id')) + '/faite', method: 'POST',
-            jsonData: {reporterPrix: reporterPrix},
+            jsonData: envoi,
             callback: function (o, succes, response) {
                 var x = succes ? Ext.JSON.decode(response.responseText, true) || {} : {};
                 if (x.success === true) {

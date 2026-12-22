@@ -103,13 +103,17 @@ Ext.define('testextjs.view.vente.Segments', {
 
     /* la question et « Non » a la place des boutons, dans la meme largeur */
     demander: function (inactif) {
-        var me = this, largeur = me.zone.dom.offsetWidth, fin = inactif ? ' disabled' : '';
+        var me = this, largeur = me.zone.dom.offsetWidth, clavier = me.zone.dom.contains(document.activeElement), fin = inactif ? ' disabled' : '';
         if (largeur && !me.zone.hasCls('seg-question')) {
             me.zone.dom.style.width = largeur + 'px';
         }
         me.zone.addCls('seg-question');
         me.zone.update('<button type="button" class="seg-bouton seg-confirmer" data-valeur="' + Ext.String.htmlEncode(me.arme) + '"' + fin + '>'
                 + Ext.String.htmlEncode(me.texteArme) + '</button><button type="button" class="seg-bouton seg-non"' + fin + '>Non</button>');
+        /* au clavier, le bouton choisi vient d'etre redessine : le focus reste sur la question */
+        if (clavier && !inactif) {
+            me.zone.dom.querySelector('.seg-confirmer').focus();
+        }
     },
 
     /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge.
@@ -190,9 +194,14 @@ Ext.define('testextjs.view.vente.Segments', {
         if (me.arme === null) {
             return;
         }
+        var vise = me.arme, clavier = me.zone && me.zone.dom.contains(document.activeElement);
         me.arme = null;
         if (!sansDessin) {
             me.dessiner();
+            var bouton = clavier && !me.combo.isDestroyed ? me.zone.dom.querySelector('.seg-bouton[data-valeur="' + vise + '"]') : null;
+            if (bouton) {
+                bouton.focus();
+            }
         }
     }
 });

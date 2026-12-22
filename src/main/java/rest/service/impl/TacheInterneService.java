@@ -278,8 +278,10 @@ public class TacheInterneService {
     /**
      * « Fait » : la tache montree en attente passe FAITE (qui, quand). Prix modifie : reporterPrix vrai = le prix de la
      * vente est garde et reporte sur la fiche (trace du changement de prix, journal) ; faux = prix de la fiche garde.
+     * prixFicheVu (facultatif) : prix de la fiche que l'utilisateur avait sous les yeux ; si la fiche a change depuis,
+     * rien n'est fait et l'ecran relit la liste.
      */
-    public JSONObject faite(String id, boolean reporterPrix, TUser user) {
+    public JSONObject faite(String id, boolean reporterPrix, Integer prixFicheVu, TUser user) {
         List<?> l = em.createNativeQuery(
                 "SELECT t.type, t.produit_id, t.nouveau_prix, t.vente_ref, " + STATUT_SQL + DEPUIS + " WHERE t.id = ?1")
                 .setParameter(1, id).getResultList();
@@ -294,6 +296,14 @@ public class TacheInterneService {
         }
         boolean prix = TachesInternes.PRIX_MODIFIE.equals(str(r[0]));
         boolean reporte = prix && reporterPrix && r[2] != null;
+        if (prix && prixFicheVu != null) {
+            List<?> actuel = em.createNativeQuery("SELECT int_PRICE FROM t_famille WHERE lg_FAMILLE_ID = ?1")
+                    .setParameter(1, str(r[1])).getResultList();
+            Integer prixActuel = actuel.isEmpty() || actuel.get(0) == null ? null : num(actuel.get(0));
+            if (TachesInternes.prixFicheChange(prixFicheVu, prixActuel)) {
+                return echec(TachesInternes.messagePrixChange(prixFicheVu, prixActuel)).put("prixChange", true);
+            }
+        }
         /* d'abord le passage a FAITE (une seule fois, meme sur deux clics simultanes), puis le report du prix */
         int n = em
                 .createNativeQuery("UPDATE t_tache_interne SET statut = 'FAITE', traitee_par = ?1, traitee_le = NOW(),"
