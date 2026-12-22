@@ -1363,7 +1363,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         /* image du 14/11 : sans client sur la vente, rien a retirer : pas de question, la bascule est immediate */
         if (valeur === '1' && (courant === '2' || courant === '3') && me.getCurrent() && me.getClient()) {
-            return 'Retirer le client et passer au comptant ?';
+            return 'Au comptant : retirer le client ?';
         }
         return null;
     },
@@ -1418,7 +1418,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     field.setValue(dataRetour);
                     const segments = field.findPlugin('segments');
                     if (segments) {
-                        segments.armer(newValue, 'Retirer le client et passer au comptant ?');
+                        segments.armer(newValue, 'Au comptant : retirer le client ?');
                     }
                     return;
                 } else {

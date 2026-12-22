@@ -11,7 +11,8 @@
  * Options : libelles (valeur -> texte affiche), exclure (valeurs a ne pas proposer), pastille (point clignotant sur le
  * bouton actif), confirmer (demande du 14/11) : fonction (valeur visee, valeur courante) qui rend le texte de
  * confirmation quand le choix a des consequences, ou rien. Le premier clic ne change rien : le bouton vise affiche ce
- * texte (aucune fenetre) ; un second clic dans les 6 secondes confirme. Le combo porte alors confirmationDonnee
+ * texte (aucune fenetre) ; un second clic dans les 6 secondes confirme. Video du 22/12 : le temps de la question, le
+ * groupe garde sa largeur et ne montre que la question et « Non » ; rien ne bouge sur la ligne. Le combo porte alors confirmationDonnee
  * (= la valeur) pendant le 'select', pour que le controleur sache que l'operateur a confirme.
  */
 Ext.define('testextjs.view.vente.Segments', {
@@ -50,7 +51,9 @@ Ext.define('testextjs.view.vente.Segments', {
         combo.bodyEl.setStyle('width', 'auto');
         me.zone.on('click', function (e) {
             var bouton = e.getTarget('button.seg-bouton');
-            if (bouton) {
+            if (bouton && Ext.fly(bouton).hasCls('seg-non')) {
+                me.desarmer();
+            } else if (bouton) {
                 me.choisir(bouton.getAttribute('data-valeur'));
             }
         });
@@ -77,20 +80,36 @@ Ext.define('testextjs.view.vente.Segments', {
         var courant = combo.getValue() === null || combo.getValue() === undefined ? '' : String(combo.getValue());
         var inactif = combo.disabled || combo.readOnly;
         var html = [];
+        if (me.arme !== null) {
+            me.demander(inactif);
+            return;
+        }
+        me.zone.removeCls('seg-question');
+        me.zone.dom.style.width = '';
         combo.getStore().each(function (rec) {
             var v = String(rec.get(combo.valueField));
             if (me.exclure && me.exclure.indexOf(v) >= 0 && v !== courant) {
                 return;
             }
-            var actif = v === courant, arme = v === me.arme;
-            html.push('<button type="button" class="seg-bouton' + (actif ? ' seg-actif' : '') + (arme ? ' seg-confirmer' : '')
-                    + '" role="radio" aria-checked="' + actif + '" data-valeur="' + Ext.String.htmlEncode(v) + '"'
+            var actif = v === courant;
+            html.push('<button type="button" class="seg-bouton' + (actif ? ' seg-actif' : '') + '" role="radio" aria-checked="' + actif + '" data-valeur="' + Ext.String.htmlEncode(v) + '"'
                     + (inactif ? ' disabled' : '') + '>'
                     + (actif && me.pastille ? '<span class="seg-point"></span>' : '')
-                    + Ext.String.htmlEncode(arme ? me.texteArme : me.libelle(rec)) + '</button>');
+                    + Ext.String.htmlEncode(me.libelle(rec)) + '</button>');
         });
         me.zone.update(html.join(''));
         me.ajuster();
+    },
+
+    /* la question et « Non » a la place des boutons, dans la meme largeur */
+    demander: function (inactif) {
+        var me = this, largeur = me.zone.dom.offsetWidth, fin = inactif ? ' disabled' : '';
+        if (largeur && !me.zone.hasCls('seg-question')) {
+            me.zone.dom.style.width = largeur + 'px';
+        }
+        me.zone.addCls('seg-question');
+        me.zone.update('<button type="button" class="seg-bouton seg-confirmer" data-valeur="' + Ext.String.htmlEncode(me.arme) + '"' + fin + '>'
+                + Ext.String.htmlEncode(me.texteArme) + '</button><button type="button" class="seg-bouton seg-non"' + fin + '>Non</button>');
     },
 
     /* Le combo prend la largeur de ses boutons : l'espacement avec le champ suivant reste celui de la marge.
@@ -99,7 +118,7 @@ Ext.define('testextjs.view.vente.Segments', {
        (ligne de nouveau affichee). */
     ajuster: function () {
         var me = this, combo = me.combo;
-        if (!me.zone || combo.isDestroyed || !combo.rendered) {
+        if (!me.zone || combo.isDestroyed || !combo.rendered || me.arme !== null) {
             return;
         }
         var boutons = me.zone.dom.querySelectorAll('button.seg-bouton'), largeur = boutons.length ? 6 + 2 * (boutons.length - 1) : 0, masque = false;
@@ -133,6 +152,10 @@ Ext.define('testextjs.view.vente.Segments', {
         }
         // second clic sur un bouton arme (par le premier clic ou par le controleur) : c'est la confirmation
         var confirme = me.arme === valeur;
+        // double-clic : le second clic arrive avant que la question ait pu etre lue
+        if (confirme && Date.now() - me.armeLe < 400) {
+            return;
+        }
         var texte = !confirme && me.confirmer ? me.confirmer(valeur, String(combo.getValue())) : null;
         if (texte) {
             me.armer(valeur, texte);
@@ -153,6 +176,7 @@ Ext.define('testextjs.view.vente.Segments', {
         var me = this;
         me.arme = valeur;
         me.texteArme = texte;
+        me.armeLe = Date.now();
         clearTimeout(me.minuteur);
         me.minuteur = setTimeout(function () {
             me.desarmer();
