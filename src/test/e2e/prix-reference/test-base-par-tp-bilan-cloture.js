@@ -29,6 +29,8 @@ const journal = (produits) => Number(q("SELECT COUNT(*) FROM prix_reference_jour
 const tauxProduit = (venteId) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(d.lg_FAMILLE_ID, '|', t.compte_tiers_payant_id, '=', ROUND(t.taux * 100)) ORDER BY d.lg_FAMILLE_ID, t.compte_tiers_payant_id SEPARATOR ';'), 'aucun')"
   + " FROM taux_produit t JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_DETAIL_ID = t.sale_iem_id WHERE d.lg_PREENREGISTREMENT_ID = '" + venteId + "'");
 
+/* valeur de l'officine avant le test : 1 par defaut depuis V8.9.9 (22/12), 0 si elle l'a remise */
+const AVANT = q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'");
 (async () => {
   A.parametre('KEY_PRIX_REF_CAISSE', '1');
   A.parametre('KEY_LIGNE_COMPTANT_VO', '0');
@@ -75,14 +77,16 @@ const tauxProduit = (venteId) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(d.lg_FAMIL
         C.saisiesGardees(P1.id) + ' | ' + C.saisiesGardees(P2.id) + ' | ' + C.references(P1.id) + ' | ' + C.references(P2.id));
 
       /* parts attendues selon la regle de la valeur */
+      /* le moteur additionne les parts exactes des lignes, puis arrondit une seule fois par organisme (taux en float) */
+      const T7 = Math.fround(0.7), T2 = Math.fround(0.2);
       let partA, partB;
       if (valeur === '0') {
         /* minimum des references de la ligne, pour tous : ligne 1 base refB1, ligne 2 base refB2 x 2 */
-        partA = Math.round(refB1 * 0.7) + Math.round(refB2 * 2 * 0.7);
-        partB = Math.min(Math.round(refB1 * 0.2), refB1 - Math.round(refB1 * 0.7)) + Math.min(Math.round(refB2 * 2 * 0.2), refB2 * 2 - Math.round(refB2 * 2 * 0.7));
+        partA = Math.round(refB1 * T7 + refB2 * 2 * T7);
+        partB = Math.round(Math.min(refB1 * T2, refB1 - refB1 * T7) + Math.min(refB2 * 2 * T2, refB2 * 2 - refB2 * 2 * T7));
       } else {
-        partA = Math.round(refA1 * 0.7) + Math.round(P2.pu * 2 * 0.7);
-        partB = Math.min(Math.round(refB1 * 0.2), P1.pu - Math.round(refA1 * 0.7)) + Math.min(Math.round(refB2 * 2 * 0.2), P2.pu * 2 - Math.round(P2.pu * 2 * 0.7));
+        partA = Math.round(refA1 * T7 + P2.pu * 2 * T7);
+        partB = Math.round(Math.min(refB1 * T2, P1.pu - refA1 * T7) + Math.min(refB2 * 2 * T2, P2.pu * 2 - P2.pu * 2 * T7));
       }
 
       /* AVANT */
@@ -150,7 +154,7 @@ const tauxProduit = (venteId) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(d.lg_FAMIL
     C.retirerReferences();
     await sess.b.close();
     C.nettoyer();
-    ok('Paramètre ' + CLE + ' remis à 0', q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'") === '0');
+    ok('Paramètre ' + CLE + ' remis à sa valeur d\'avant le test (' + AVANT + ')', q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'") === AVANT);
     process.exit(A.bilan() ? 1 : 0);
   }
 })();

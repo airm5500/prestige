@@ -52,7 +52,7 @@ d'écran `test-rapprochement-ticket.js`, `test-saisie-validee-cloture-0611.js`, 
 ### Paramètre
 
 `KEY_PRISE_EN_CHARGE_TOTALE` (`t_parameters`, rubrique « Ventes et caisse »), migration rejouable
-`V7.6.20__prise_en_charge_totale.sql`, **à 0 par défaut**. Il faut aussi `KEY_PRIX_REF_CAISSE` à 1 (colonnes P.REF |
+`V7.6.20__prise_en_charge_totale.sql`, puis **actif (1) par défaut** depuis le 22/12/2026 (`V8.9.8`) ; remis à 0, il le reste. Il faut aussi `KEY_PRIX_REF_CAISSE` à 1 (colonnes P.REF |
 TAUX de la grille de vente).
 
 - **À 0** : aucune question n'est posée, la marque de ligne n'est jamais lue par le calcul. Un taux à 100 % garde son

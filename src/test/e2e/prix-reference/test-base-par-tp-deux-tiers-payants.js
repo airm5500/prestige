@@ -24,6 +24,8 @@ const arrondi5 = (n) => { const m = n % 5; return m <= 2 ? n - m : n - m + 5; };
 const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query('doventemanager #rappelReferenceTp').filter((x) => x.isVisible())[0];
   return r ? r.el.dom.textContent : null; });
 
+/* valeur de l'officine avant le test : 1 par defaut depuis V8.9.9 (22/12), 0 si elle l'a remise */
+const AVANT = q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'");
 (async () => {
   A.parametre('KEY_PRIX_REF_CAISSE', '1');
   A.parametre(CLE, '0');
@@ -120,7 +122,7 @@ const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query
     C.retirerReferences();
     await sess.b.close();
     C.nettoyer();
-    ok('Paramètre ' + CLE + ' remis à 0', q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'") === '0');
+    ok('Paramètre ' + CLE + ' remis à sa valeur d\'avant le test (' + AVANT + ')', q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'") === AVANT);
     process.exit(A.bilan() ? 1 : 0);
   }
 })();
