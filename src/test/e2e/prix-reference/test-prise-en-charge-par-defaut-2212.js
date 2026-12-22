@@ -1,5 +1,5 @@
-/* MIGRATION V8.9.8 : KEY_PRISE_EN_CHARGE_TOTALE ACTIF PAR DEFAUT (decision du 22/12/2026).
- * Joue le fichier de migration lui-meme sur la copie de travail :
+/* MIGRATIONS V8.9.8 ET V8.9.9 : KEY_PRISE_EN_CHARGE_TOTALE ET KEY_PRIX_REF_BASE_PAR_TP ACTIFS PAR DEFAUT (decisions du 22/12/2026).
+ * Joue chaque fichier de migration lui-meme sur la copie de travail :
  *  - parametre a 0 (etat des officines avant), vide, NULL ou deja a 1 -> 1, description a jour ;
  *  - seconde execution apres une remise a 0 par l'officine -> reste a 0 ;
  *  - aucun autre parametre ni aucune explication ne change ; une seule ligne pour la cle.
@@ -12,9 +12,9 @@ const path = require('path');
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const sql = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
-const CLE = 'KEY_PRISE_EN_CHARGE_TOTALE';
-const FICHIER = path.join(__dirname, '../../../main/resources/db/migration/V8.9.8__prise_en_charge_totale_active.sql');
-const DESC_AVANT = 'Vente assurance : une assurance mise a 100 % sur une ligne, apres confirmation, passe en premier et paie toute la ligne';
+function verifier(CLE, nom, DESC_AVANT) {
+const FICHIER = path.join(__dirname, '../../../main/resources/db/migration', nom);
+console.log('--- ' + CLE);
 const ligne = () => sql(`SELECT CONCAT_WS('|', COUNT(*), IFNULL(MAX(str_VALUE), 'NULL'), MAX(str_DESCRIPTION LIKE '%actif par defaut%')) FROM t_parameters WHERE str_KEY = '${CLE}'`);
 const reste = () => sql(`SET SESSION group_concat_max_len = 100000000; SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', str_KEY, IFNULL(str_VALUE, 'NULL'), IFNULL(str_DESCRIPTION, 'NULL'), IFNULL(dt_UPDATED, '')) ORDER BY str_KEY)) FROM t_parameters WHERE str_KEY <> '${CLE}';`
   + " SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', str_KEY, explication) ORDER BY str_KEY)) FROM parametre_explication;");
@@ -42,5 +42,10 @@ if (fs.existsSync(FICHIER)) {
     sql('DROP TABLE e2e_pec_param');
   }
 }
+}
+verifier('KEY_PRISE_EN_CHARGE_TOTALE', 'V8.9.8__prise_en_charge_totale_active.sql',
+  'Vente assurance : une assurance mise a 100 % sur une ligne, apres confirmation, passe en premier et paie toute la ligne');
+verifier('KEY_PRIX_REF_BASE_PAR_TP', 'V8.9.9__prix_ref_base_par_tp_active.sql',
+  'Vente assurance : base de calcul de chaque tiers-payant = son propre prix de reference (1) ; 0 = regle du minimum des prix de reference de la vente (calcul inchange)');
 console.log('\n' + res.filter(Boolean).length + '/' + res.length + (res.every(Boolean) ? ' OK' : ' ECHEC'));
 process.exit(res.every(Boolean) ? 0 : 1);
