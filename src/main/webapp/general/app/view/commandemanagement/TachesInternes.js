@@ -84,6 +84,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
             autoLoad: false,
             listeners: {
+                beforeload: function () {
+                    me.retirerConfirmation();
+                },
                 load: function (s, recs, ok) {
                     var brut = s.getProxy().getReader().rawData || {};
                     if (brut.success === false) {
@@ -152,6 +155,10 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         emptyText: 'Aucune tâche.',
                         viewConfig: {getRowClass: function (r) {
                                 return r.get('enRetard') ? 'tache-retard' : '';
+                            }, listeners: {
+                                refresh: function () {
+                                    me.retirerConfirmation();
+                                }
                             }},
                         listeners: {
                             cellclick: function (vue, td, col, r, tr, ligne, e) {
@@ -160,7 +167,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     return;
                                 }
                                 var fiche = b.getAttribute('data-choix') === 'fiche';
-                                PrestigeConfirmation.icone(b, fiche ? 'Garder la fiche ?' : 'Garder la vente ?', function () {
+                                me.retirerConfirmation();
+                                me.confirmation = PrestigeConfirmation.icone(b, fiche ? 'Garder la fiche ?' : 'Garder la vente ?', function () {
                                     me.faite(r, !fiche && me.down('#reporterPrix').getValue() === true, fiche);
                                 });
                             }
@@ -174,7 +182,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
-                            {text: 'Article', dataIndex: 'libelle', width: 170, renderer: function (v, m, r) {
+                            {text: 'Article', dataIndex: 'libelle', width: 160, renderer: function (v, m, r) {
                                     return T.texte((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''), m);
                                 }},
                             {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
@@ -209,7 +217,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     }
                                     return t;
                                 }},
-                            {xtype: 'actioncolumn', itemId: 'colonneActions', width: 188, align: 'center', sortable: false, menuDisabled: true,
+                            {xtype: 'actioncolumn', itemId: 'colonneActions', width: 214, align: 'center', sortable: false, menuDisabled: true,
                                 renderer: function (v, m, r) {
                                     return T.boutonsPrix(r);
                                 },
@@ -402,6 +410,14 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 }
             }
         });
+    },
+
+    /* la liste change ou un autre prix est choisi : la confirmation posee sur l'ancienne ligne ne doit pas rester */
+    retirerConfirmation: function () {
+        if (this.confirmation) {
+            this.confirmation();
+            this.confirmation = null;
+        }
     },
 
     faite: function (r, reporterPrix, prixFiche) {

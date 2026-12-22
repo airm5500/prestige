@@ -3024,6 +3024,8 @@ window.PrestigeConfirmation = (function () {
                 rendre();
             }
         });
+        /* pour l'ecran qui recharge sa liste : retire la confirmation sans rien faire */
+        return rendre;
     }
     /*
      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
