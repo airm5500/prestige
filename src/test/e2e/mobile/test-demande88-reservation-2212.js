@@ -92,13 +92,13 @@ function poser() {
     /* 3 */
     await lib(a, F1);
     const terminaux = [[a, F1], [b, F2], [a, F3], [moi, F2], [b, T4], [moi, F3]];
-    let unSeul = 0, coherents = 0; const codes = {}, gagnants = {};
+    let unSeul = 0, coherents = 0, lecturesKo = 0; const codes = {}, gagnants = {};
     for (let i = 0; i < 40; i++) {
       /* une fois sur deux, le BL n'a encore jamais ete reserve ; des lectures (et leur purge) tournent en meme temps */
       if (i % 2) { exec(`DELETE FROM t_reception_reservation WHERE lg_BON_LIVRAISON_ID = '${BL}'`); }
       const lectures = [a, b, moi].map((s) => s('GET', P(BL)));
       const rs = await Promise.all(terminaux.map(([s, app]) => s('POST', R(BL), { appareil: app })));
-      (await Promise.all(lectures)).forEach((r) => { if (r.http !== 200) { codes['GET ' + r.http] = 1; } });
+      (await Promise.all(lectures)).forEach((r) => { if (r.http !== 200) { lecturesKo++; codes['GET ' + r.http] = 1; } });
       rs.forEach((r) => { codes[r.http] = (codes[r.http] || 0) + 1; });
       const g = rs.findIndex((r) => r.http === 200);
       gagnants[g] = (gagnants[g] || 0) + 1;
@@ -106,7 +106,7 @@ function poser() {
       if (g >= 0 && rs.every((r, k) => k === g || (r.http === 409 && r.j.appareil === terminaux[g][1] && r.j.depuis === rs[g].j.depuis))) { coherents++; }
       if (g >= 0) { await lib(terminaux[g][0], terminaux[g][1]); }
     }
-    ok('3. 40 ouvertures simultanées par 6 terminaux : un seul détenteur à chaque fois, un seul signal en base', unSeul === 40, unSeul + '/40 codes ' + JSON.stringify(codes) + ' gagnants ' + JSON.stringify(gagnants));
+    ok('3. 40 ouvertures simultanées par 6 terminaux : un seul détenteur à chaque fois, un seul signal en base, 120 lectures sans erreur', unSeul === 40 && lecturesKo === 0, unSeul + '/40 codes ' + JSON.stringify(codes) + ' gagnants ' + JSON.stringify(gagnants));
     ok('3. Les 5 autres reçoivent 409 avec ce détenteur', coherents === 40, coherents + '/40');
 
     /* 4 */
@@ -189,10 +189,17 @@ function poser() {
       INSERT INTO t_reception_session (lg_BON_LIVRAISON_ID, lg_USER_ID, appareil, depuis, dernier_signal) VALUES ('${BL}', '${U1}', '${F1}', NOW(), NOW());
       UPDATE t_reception_reservation SET lg_USER_ID = '${U1}', appareil = '${F1}' WHERE lg_BON_LIVRAISON_ID = '${BL}'; COMMIT;`);
     await new Promise((r) => setTimeout(r, 1200));
-    const t0 = Date.now(), w3 = await b('POST', Q, { id: M + 'D1', checked: true, checkedQuantity: 555, appareil: F2 }), attente = Date.now() - t0;
+    const ecriture = b('POST', Q, { id: M + 'D1', checked: true, checkedQuantity: 555, appareil: F2 });
+    /* preuve de l'ordre : la base montre l'ecriture arretee sur le verrou, avant la validation */
+    let arretee = false;
+    for (let i = 0; i < 12 && !arretee; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      arretee = q("SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT' AND trx_query LIKE '%t_reception_reservation%LOCK IN SHARE MODE%'") === '1';
+    }
+    const w3 = await ecriture;
     await tient;
-    ok('7. Réservation validée pendant l\'attente de l\'écriture : 409 au nom du détenteur, rien d\'écrit', w3.http === 409 && w3.j.utilisateur === 'ZZE2E Awa' && w3.j.appareil === F1 && w3.j.nomAppareil === NOM1 && !!w3.j.depuis && ligne('D1') === fige && attente > 500,
-      w3.http + ' ' + w3.brut + ' attente ' + attente + ' ms');
+    ok('7. Réservation validée pendant l\'attente de l\'écriture : 409 au nom du détenteur, rien d\'écrit', arretee && w3.http === 409 && w3.j.success === false && w3.j.code === 'BL_OCCUPE' && w3.j.utilisateurId === U1 && w3.j.depuis === q(`SELECT DATE_FORMAT(depuis, '%Y-%m-%dT%H:%i:%s') FROM t_reception_session WHERE lg_BON_LIVRAISON_ID = '${BL}' AND appareil = '${F1}'`) && w3.j.utilisateur === 'ZZE2E Awa' && w3.j.appareil === F1 && w3.j.nomAppareil === NOM1 && ligne('D1') === fige,
+      w3.http + ' ' + w3.brut + ' arrêtée sur le verrou : ' + arretee);
     await lib(a, F1);
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);

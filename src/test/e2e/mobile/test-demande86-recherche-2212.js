@@ -70,13 +70,13 @@ function retirer() {
     for (const [t, n] of textes) {
       const l = (await moi('GET', 'v1/commande/list?start=0&limit=50&query=' + U(t))).j, b = (await moi('GET', `v1/commande/bon/items/${M}B1?start=0&limit=50&query=` + U(t))).j;
       const nc = Number(q(`SELECT COUNT(DISTINCT o.lg_ORDER_ID) FROM t_order o JOIN t_order_detail d ON d.lg_ORDER_ID = o.lg_ORDER_ID JOIN t_famille p ON p.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE o.str_STATUT = 'is_Process' AND (o.str_REF_ORDER LIKE '${s2(t)}%' OR p.int_CIP LIKE '${s2(t)}%' OR p.str_NAME LIKE '${s2(t)}%')`));
-      ok('3. « ' + t + ' » : commandes = base (' + nc + '), ' + n + ' ligne de BL, total = lignes', l.total === nc && (l.data || []).length === nc && (n === 0 ? nc === 0 : l.data.some((x) => JSON.stringify(x).includes(M + 'C1'))) && b.total === n && (b.data || []).length === n, `commandes ${l.total}/${(l.data || []).length}, lignes ${b.total}/${(b.data || []).length}`);
+      ok('3. « ' + t + ' » : commandes = base (' + nc + '), ' + n + ' ligne de BL, total = lignes', l.total === nc && (l.data || []).length === nc && (n === 0 ? nc === 0 : l.data.some((x) => JSON.stringify(x).includes(M + 'C1'))) && b.total === n && (b.data || []).length === n && (n === 0 || JSON.stringify(b.data[0]).includes(M + 'D0')), `commandes ${l.total}/${(l.data || []).length}, lignes ${b.total}/${(b.data || []).length}`);
     }
     const ref = (await moi('GET', 'v1/commande/list?start=0&limit=50&query=' + U(M + 'C1'))).j, tl = (await moi('GET', `v1/commande/bon/items/${M}B1?start=0&limit=50`)).j, sl = (await moi('GET', 'v1/commande/list?start=0&limit=50')).j;
     ok('3. Par référence, et sans texte : inchangé', ref.total === 1 && tl.total === 2 && tl.data.length === 2 && String(sl.total) === q("SELECT COUNT(DISTINCT o.lg_ORDER_ID) FROM t_order o JOIN t_order_detail d ON d.lg_ORDER_ID = o.lg_ORDER_ID WHERE o.str_STATUT = 'is_Process'"), [ref.total, tl.total, sl.total].join('/'));
     exec(`UPDATE t_order SET str_STATUT = 'passed' WHERE lg_ORDER_ID = '${M}C1'`);
     const pa = (await moi('GET', 'v1/commande/list/passees?start=0&limit=50&query=' + U(NOM))).j, pb = (await moi('GET', 'v1/commande/list/passees?start=0&limit=50&query=' + U('ZZABSENT\' OR \'1\'=\'1'))).j;
-    ok('3. Commandes passées : même règle', pa.total >= 1 && pa.data.some((x) => JSON.stringify(x).includes(M + 'C1')) && pb.total === 0, pa.total + ' / ' + pb.total);
+    ok('3. Commandes passées : même règle', String(pa.total) === q(`SELECT COUNT(DISTINCT o.lg_ORDER_ID) FROM t_order o JOIN t_order_detail d ON d.lg_ORDER_ID = o.lg_ORDER_ID JOIN t_famille p ON p.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE o.str_STATUT = 'passed' AND p.str_NAME LIKE '${s2(NOM)}%'`) && pa.data.some((x) => JSON.stringify(x).includes(M + 'C1')) && pb.total === 0, pa.total + ' / ' + pb.total);
     const j = fs.existsSync(journal) ? fs.readFileSync(journal).subarray(debut).toString('utf8') : '';
     ok('3. Aucune erreur SQL dans le journal du serveur', fs.existsSync(journal) && !/SQLSyntax|QueryException|QuerySyntax|SQLGrammar/i.test(j), (j.match(/.*(SQLSyntax|QueryException|QuerySyntax|SQLGrammar).*/i) || [''])[0].slice(0, 200));
   } catch (x) {
