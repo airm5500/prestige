@@ -2,7 +2,7 @@
 
 /*
  * Suivi des tickets RNE (demande du 22/12) : ventes envoyees a la FNE (modele B2C) qui ne sont pas certifiees, ou
- * dont l'avoir a echoue. API v1/rne, droit P_SM_SUIVI_RNE, menu CENTRE DE SUPPORT (V8.5.7).
+ * dont l'avoir a echoue. API v1/rne, droit P_SM_SUIVI_RNE, menu CENTRE DE SUPPORT (V9.0.1).
  *  - Periode Du / Au (champ periode unique), filtre d'etat (a traiter par defaut).
  *  - « Relancer » renvoie la vente a la FNE ; « Réimprimer le reçu » sort le recu RNE (DUPLICATA s'il est certifie).
  *  - « Émettre l'avoir » (vente annulee dont l'avoir a echoue) : confirmation dans le bouton (second clic), Echap ou
