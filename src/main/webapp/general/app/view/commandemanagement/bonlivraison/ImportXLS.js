@@ -167,9 +167,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportXLS', {
                                         }
                                     },
                                     failure: function (form, action) {
+                                        /* plan du 21/12, point 4 : fichier refuse par le serveur (avoir Tedis), avec sa raison */
+                                        const refus = action && action.result && action.result.msg;
                                         Ext.Msg.show({
-                                            title: 'Error!',
-                                            msg: "Erreur d'importation ",
+                                            title: refus ? 'Fichier non importé' : 'Error!',
+                                            width: refus ? 520 : undefined,
+                                            msg: refus || "Erreur d'importation ",
                                             icon: Ext.Msg.ERROR,
                                             buttons: Ext.Msg.OK
                                         });

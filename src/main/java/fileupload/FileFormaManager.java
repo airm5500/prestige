@@ -134,6 +134,13 @@ public class FileFormaManager extends HttpServlet {
         JsonObjectBuilder json = factory.createObjectBuilder();
         Part part = request.getPart("fichier");
         String fileName = part.getSubmittedFileName();
+        if (("TEDIS".equals(modeBL) || "TEDIS_2".equals(modeBL)) && AvoirTedis.estAvoir(fileName)) {
+            itemsDeLaRequete.remove();
+            try (PrintWriter out = response.getWriter()) {
+                out.println(json.add("success", false).add("msg", AvoirTedis.MESSAGE).add("statut", 0).build());
+            }
+            return;
+        }
         String extension = fileName.substring(fileName.indexOf(".") + 1, fileName.length());
         HttpSession session = request.getSession();
         TUser user = (TUser) session.getAttribute(Constant.AIRTIME_USER);

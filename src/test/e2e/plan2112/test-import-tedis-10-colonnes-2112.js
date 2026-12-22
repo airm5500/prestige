@@ -29,13 +29,11 @@ const tri = (o) => JSON.stringify(Object.entries(o).sort());
     ok('Précondition : grossiste TEDIS et les 3 fichiers', !!G && NOMS.every((n) => fs.existsSync(path.join(SOURCE, n))), LIB);
     s = await C.connecter();
     const { p, erreurs } = s;
-    for (const nom of NOMS) {
-      const L = fs.readFileSync(path.join(SOURCE, nom), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => l.split(';'));
-      ok(`${nom} : nouveau modèle, 10 colonnes sur chaque ligne`, L.every((l) => l.length === 10 && /^[01]$/.test(l[9])), L.length + ' lignes');
+    /* importe un fichier par l'ecran ; rend la reponse du serveur */
+    const importer = async (nom) => {
       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commandes', ''));
       await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true) && !Ext.getCmp('OderGrid').getStore().isLoading(), null, { timeout: 60000 });
       await p.waitForTimeout(1000);
-      const avant = commandes().length;
       await p.getByText('IMPORTER UNE COMMANDE', { exact: true }).first().click();
       await p.waitForFunction(() => Ext.getCmp('xlsxdialog') && Ext.getCmp('xlsxdialog').isVisible(true), null, { timeout: 20000 });
       await p.locator('#xlsxdialog input[type=file]').setInputFiles(path.join(SOURCE, nom));
@@ -44,7 +42,23 @@ const tri = (o) => JSON.stringify(Object.entries(o).sort());
       await fleche('lg_GROSSISTE_ID'); await p.locator('.x-boundlist-item').filter({ visible: true, hasText: new RegExp('^' + LIB.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).first().click();
       const rep = p.waitForResponse((r) => r.url().includes('commande?action=import'), { timeout: 120000 });
       await p.locator('#xlsxdialog .x-btn').filter({ hasText: 'Importer' }).click();
-      const r = await rep, corps = await r.text(); let j = {}; try { j = JSON.parse(corps); } catch (e) { /* lu plus bas */ }
+      const r = await rep; await p.waitForTimeout(1200); return r;
+    };
+    const fermer = () => p.evaluate(() => { Ext.ComponentQuery.query('messagebox').forEach((m) => { if (m.isVisible()) { m.hide(); } }); Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); });
+    /* avoirs (AV-…) : refuses, avec la raison a l'ecran ; aucune trace en base */
+    const empreinte = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_order), (SELECT COUNT(*) FROM t_order_detail), (SELECT COUNT(*) FROM ligne_import_grossiste))");
+    for (const nom of ['BLV_AV-2634489176-GNA.csv', 'BLV_AV-2634489161-GNA.csv']) {
+      const e0 = empreinte(); await importer(nom);
+      const m = await p.evaluate(() => Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible()).map((x) => x.el.dom.innerText.replace(/\s+/g, ' ')).join(' | '));
+      ok(`${nom} : avoir refusé, raison affichée`, /avoir Tedis/.test(m) && /pas été importé/.test(m), m);
+      ok(`${nom} : aucune commande, ligne ni trace créée`, empreinte() === e0, e0 + ' -> ' + empreinte());
+      await fermer();
+    }
+    for (const nom of NOMS) {
+      const L = fs.readFileSync(path.join(SOURCE, nom), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => l.split(';'));
+      ok(`${nom} : nouveau modèle, 10 colonnes sur chaque ligne`, L.every((l) => l.length === 10 && /^[01]$/.test(l[9])), L.length + ' lignes');
+      const avant = commandes().length;
+      const r = await importer(nom), corps = await r.text(); let j = {}; try { j = JSON.parse(corps); } catch (e) { /* lu plus bas */ }
       await p.waitForTimeout(1200);
       const ids = commandes(), id = ids.length > avant ? ids[ids.length - 1] : null, non = j.nonReconnus || [];
       ok(`${nom} : import sans erreur`, r.status() === 200 && j.statut === 1 && (!!id || non.length === L.length), corps.slice(0, 200));
