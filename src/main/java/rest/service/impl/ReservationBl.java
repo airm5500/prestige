@@ -5,8 +5,9 @@ import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 
 /**
- * Demande mobile 88 : regles de la reservation d'un BL en pointage, sans base. Un detenteur est un couple utilisateur +
- * appareil ; le meme utilisateur sur un autre terminal est un autre detenteur.
+ * Demandes mobiles 88 et 90 : regles de la reservation d'un BL en pointage, sans base. Le detenteur est le terminal :
+ * sur un terminal partage, le BL passe d'un utilisateur a l'autre ; le meme utilisateur sur un autre terminal est un
+ * autre detenteur. Un appareil vide n'est jamais « le meme terminal ».
  */
 public final class ReservationBl {
 
@@ -15,7 +16,7 @@ public final class ReservationBl {
     private ReservationBl() {
     }
 
-    /** Signal vivant sur un BL ; {@code reserve} : ce couple detient la reservation. */
+    /** Signal vivant sur un BL ; {@code reserve} : il detient la reservation. */
     public static final class Present {
         final String utilisateurId;
         final String appareil;
@@ -28,7 +29,13 @@ public final class ReservationBl {
         }
 
         boolean est(String utilisateur, String app) {
-            return utilisateurId.equalsIgnoreCase(utilisateur) && memeAppareil(appareil, app);
+            return memeTerminal(appareil, app)
+                    || utilisateurId.equalsIgnoreCase(utilisateur) && memeAppareil(appareil, app);
+        }
+
+        /** Signal laisse sur ce terminal par un autre utilisateur : il est remplace quand le BL est accorde. */
+        boolean remplacePar(String utilisateur, String app) {
+            return memeTerminal(appareil, app) && !utilisateurId.equalsIgnoreCase(utilisateur);
         }
     }
 
@@ -41,10 +48,15 @@ public final class ReservationBl {
         return StringUtils.defaultString(a).equalsIgnoreCase(StringUtils.defaultString(b));
     }
 
+    /** Deux appareils connus et egaux : une application qui n'envoie rien ne ressemble a aucune autre. */
+    static boolean memeTerminal(String a, String b) {
+        return StringUtils.isNotBlank(a) && memeAppareil(a, b);
+    }
+
     /**
-     * Rang du signal qui empeche ce couple de reserver, -1 si la reservation est accordee. Le detenteur decide seul :
-     * lui la prolonge, tout autre est refuse. Sans detenteur, un autre couple encore present (application d'avant la
-     * demande 88) refuse aussi ; le plus ancien est montre.
+     * Rang du signal qui empeche ce terminal de reserver, -1 si la reservation est accordee. Le detenteur decide seul :
+     * son terminal la prolonge, quel que soit l'utilisateur, tout autre est refuse. Sans detenteur, un autre terminal
+     * encore present (application d'avant la demande 88) refuse aussi ; le plus ancien est montre.
      *
      * @param presents
      *            signaux de moins de 120 secondes, du plus ancien au plus recent
@@ -64,9 +76,10 @@ public final class ReservationBl {
     }
 
     /**
-     * Ecriture d'une quantite refusee : la reservation vivante est celle d'un autre couple. L'appareil vient du corps,
-     * sinon de l'en-tete X-Appareil. Meme utilisateur sans appareil comparable : accepte, car rien ne dit que ce n'est
-     * pas le detenteur lui-meme, qui serait sinon bloque sur son propre BL.
+     * Ecriture refusee : la reservation vivante est celle d'un autre terminal. L'appareil vient du corps, sinon de
+     * l'en-tete X-Appareil ; s'il est celui de la reservation, l'ecriture passe quel que soit l'utilisateur. Sans
+     * appareil comparable, l'utilisateur decide : le detenteur est accepte, car il serait sinon bloque sur son propre
+     * BL, tout autre est refuse.
      *
      * @param reservataire
      *            utilisateur detenteur, null sans reservation vivante
@@ -76,16 +89,16 @@ public final class ReservationBl {
         if (reservataire == null) {
             return false;
         }
-        if (!reservataire.equalsIgnoreCase(utilisateur)) {
-            return true;
-        }
         String corps = appareil(appareilCorps);
         if (!corps.isEmpty()) {
-            return !memeAppareil(appareilReserve, corps);
+            return !memeTerminal(appareilReserve, corps);
         }
         /* l'en-tete est une empreinte : il ne se compare pas a l'identifiant du journal du terminal (T-XXXXXX) */
         String entete = appareil(appareilEntete);
-        return estEmpreinte(entete) && estEmpreinte(appareilReserve) && !memeAppareil(appareilReserve, entete);
+        if (estEmpreinte(entete) && estEmpreinte(appareilReserve)) {
+            return !memeTerminal(appareilReserve, entete);
+        }
+        return !reservataire.equalsIgnoreCase(utilisateur);
     }
 
     static boolean estEmpreinte(String app) {

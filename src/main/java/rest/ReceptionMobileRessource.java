@@ -217,7 +217,7 @@ public class ReceptionMobileRessource {
 
     /**
      * Demande 88 : BL ouvert en pointage sur un seul terminal. Meme appel a l'ouverture et toutes les 20 s ; 200 au
-     * detenteur, 409 BL_OCCUPE a tout autre couple utilisateur + appareil.
+     * terminal detenteur, quel que soit l'utilisateur (demande 90), 409 BL_OCCUPE a tout autre terminal.
      */
     @POST
     @Path("{blId}/reservation")

@@ -64,7 +64,10 @@ public enum TypeLog {
     KIT("Kits", true),
     // 09/12/2026 (produits sous seuil non suggeres) : suppression d'une suggestion entiere, avec ses produits ; ajoute
     // a la fin : rang
-    SUGGESTION("Suggestions de commande", true);
+    SUGGESTION("Suggestions de commande", true),
+    // demande mobile 90 (23/12/2026) : BL en pointage passe d'un utilisateur a l'autre sur le meme terminal ; ajoute a
+    // la fin : rang
+    REPRISE_POINTAGE_BL("Reprise du pointage d'un BL", true);
 
     private final String value;
     private final boolean checked;

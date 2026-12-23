@@ -39,6 +39,8 @@ public class ReceptionMobileService {
     private javax.ejb.SessionContext contexte;
     @javax.ejb.EJB
     private rest.service.OrderService orderService;
+    @javax.ejb.EJB
+    private rest.service.LogService logService;
 
     /* ------------------------------------------------------------------ D10 */
 
@@ -429,10 +431,11 @@ public class ReceptionMobileService {
             + " AND r.lg_USER_ID = s.lg_USER_ID AND r.appareil = s.appareil";
 
     /**
-     * Reservation du BL par ce couple utilisateur + appareil, accordee ou prolongee ; 409 BL_OCCUPE si un autre le
-     * tient. La ligne du BL dans t_reception_reservation est verrouillee avant toute lecture : deux terminaux qui
-     * ouvrent le meme BL au meme instant passent l'un apres l'autre, et le second voit le premier. Un refus
-     * n'enregistre aucun signal, sinon le terminal refuse bloquerait a son tour les autres.
+     * Reservation du BL par ce terminal, accordee ou prolongee ; 409 BL_OCCUPE si un autre le tient. Demande 90 : tenue
+     * par un autre utilisateur du meme terminal, elle passe au nouveau, et le journal des operations en garde trace. La
+     * ligne du BL dans t_reception_reservation est verrouillee avant toute lecture : deux terminaux qui ouvrent le meme
+     * BL au meme instant passent l'un apres l'autre, et le second voit le premier. Un refus n'enregistre aucun signal,
+     * sinon le terminal refuse bloquerait a son tour les autres.
      */
     public JSONObject reserver(String blId, TUser user, String appareil, String detailId, String numLot) {
         String app = ReservationBl.appareil(appareil);
@@ -455,6 +458,11 @@ public class ReceptionMobileService {
         if (bloquant >= 0) {
             return occupe(lignes.get(bloquant));
         }
+        for (int i = 0; i < lignes.size(); i++) {
+            if (presents.get(i).remplacePar(user.getLgUSERID(), app)) {
+                remplacer(blId, user, lignes.get(i));
+            }
+        }
         enregistrerSignal(blId, user, app, StringUtils.trimToNull(detailId),
                 StringUtils.left(StringUtils.trimToNull(numLot), 40));
         em.createNativeQuery(
@@ -466,6 +474,24 @@ public class ReceptionMobileService {
                 .setParameter(1, blId).setParameter(2, user.getLgUSERID()).setParameter(3, app).getSingleResult();
         return new JSONObject().put("status", 200).put("success", true).put("detenteur", true).put("depuis",
                 texte(depuis));
+    }
+
+    /**
+     * Signal laisse sur ce terminal par l'utilisateur precedent : retire, sinon il bloquerait encore les autres
+     * terminaux apres le depart du nouveau. S'il tenait la reservation, le passage est garde dans le journal des
+     * operations (t_event_log), jamais dans les journaux du serveur.
+     */
+    private void remplacer(String blId, TUser user, Object[] precedent) {
+        em.createNativeQuery("DELETE FROM t_reception_session WHERE lg_BON_LIVRAISON_ID = ?1 AND lg_USER_ID = ?2"
+                + " AND appareil = ?3").setParameter(1, blId).setParameter(2, precedent[0])
+                .setParameter(3, precedent[1]).executeUpdate();
+        if (nombre(precedent[5]) == 1) {
+            dal.TBonLivraison bon = em.find(dal.TBonLivraison.class, blId);
+            logService.updateItem(user, bon.getStrREFLIVRAISON(),
+                    "Pointage du BL repris sur le même terminal après "
+                            + StringUtils.defaultIfBlank(texte(precedent[2]), "un autre utilisateur") + ",",
+                    dal.enumeration.TypeLog.REPRISE_POINTAGE_BL, bon);
+        }
     }
 
     /** Fermeture du BL sur ce terminal : signal et reservation de ce couple retires, jamais ceux d'un autre. */
@@ -481,7 +507,7 @@ public class ReceptionMobileService {
     }
 
     /**
-     * Quantite pointee d'une ligne de BL, refusee (409, rien d'ecrit) si un autre couple tient la reservation du BL ;
+     * Quantite pointee d'une ligne de BL, refusee (409, rien d'ecrit) si un autre terminal tient la reservation du BL ;
      * null : ecrite. La reservation est lue avec un verrou partage garde jusqu'a la fin de l'ecriture : personne ne
      * peut la prendre entre le controle et l'ecriture. Un simple signal de presence, sans reservation, ne bloque pas.
      */
@@ -496,7 +522,9 @@ public class ReceptionMobileService {
         return refus;
     }
 
-    /** 409 BL_OCCUPE si un autre couple tient la reservation du BL, null sinon ; verrou partage garde jusqu'au bout. */
+    /**
+     * 409 BL_OCCUPE si un autre terminal tient la reservation du BL, null sinon ; verrou partage garde jusqu'au bout.
+     */
     @SuppressWarnings("unchecked")
     private JSONObject refusOccupe(String blId, String userId, String appareil, String appareilEntete) {
         List<Object[]> tenu = em

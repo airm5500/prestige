@@ -10,9 +10,10 @@ import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
- * Demande mobile 88 : regles de la reservation d'un BL. Une journee de pointage est rejouee au hasard (graine fixe) :
- * ouvertures, signaux, liberations, coupures et signaux d'anciennes applications ; a chaque pas, un seul detenteur au
- * plus, et le detenteur n'est jamais refuse tant que son signal est vivant.
+ * Demandes mobiles 88 et 90 : regles de la reservation d'un BL, dont le detenteur est le terminal. Une journee de
+ * pointage est rejouee au hasard (graine fixe) : ouvertures, signaux, liberations, coupures et signaux d'anciennes
+ * applications ; a chaque pas, un seul detenteur au plus, et le detenteur n'est jamais refuse tant que son signal est
+ * vivant.
  */
 class ReservationBlCoherenceTest {
 
@@ -44,6 +45,7 @@ class ReservationBlCoherenceTest {
         long t = 0;
         int accordees = 0;
         int refusees = 0;
+        int reprises = 0;
         for (int i = 0; i < 200_000; i++) {
             t += r.nextInt(12) == 0 ? 60 + r.nextInt(120) : r.nextInt(25);
             final long limite = t - ReceptionMobileService.VERROU_SECONDES;
@@ -68,9 +70,18 @@ class ReservationBlCoherenceTest {
                 int b = ReservationBl.bloquant(presents, u, app);
                 if (b < 0) {
                     accordees++;
-                    assertTrue(tenant == null || tenant == mien, "accordee alors qu'un autre tient le BL");
+                    assertTrue(tenant == null || tenant.app.equals(app), "accordee alors qu'un autre terminal tient");
                     if (tenant == null) {
-                        assertTrue(base.stream().allMatch(s -> s == mien), "accordee malgre un autre terminal present");
+                        assertTrue(base.stream().allMatch(s -> s.app.equals(app)), "accordee malgre un autre terminal");
+                    } else if (tenant != mien) {
+                        reprises++;
+                    }
+                    for (int k = presents.size() - 1; k >= 0; k--) {
+                        Signal s = base.get(k);
+                        assertEquals(s.app.equals(app) && !s.u.equals(u), presents.get(k).remplacePar(u, app));
+                        if (presents.get(k).remplacePar(u, app)) {
+                            base.remove(k);
+                        }
                     }
                     Signal s = mien;
                     if (s == null) {
@@ -79,22 +90,25 @@ class ReservationBlCoherenceTest {
                     }
                     s.dernier = t;
                     s.reserve = true;
+                    assertEquals(1, base.stream().filter(x -> x.app.equals(app)).count(), "un seul par terminal");
                 } else {
                     refusees++;
-                    assertFalse(tenant != null && tenant == mien, "detenteur refuse sur son propre BL");
+                    assertFalse(tenant != null && tenant.app.equals(app), "terminal refuse sur son propre BL");
                     Signal montre = base.get(b);
-                    assertFalse(montre == mien, "refuse a cause de lui-meme");
-                    assertEquals(tenant == null ? base.stream().filter(s -> s != mien).findFirst().get() : tenant,
-                            montre, "le 409 montre le detenteur, sinon le plus ancien");
+                    assertFalse(montre.app.equals(app), "refuse a cause de lui-meme");
+                    assertEquals(
+                            tenant == null ? base.stream().filter(s -> !s.app.equals(app)).findFirst().get() : tenant,
+                            montre, "le 409 montre le detenteur, sinon le plus ancien autre terminal");
                 }
             }
             assertTrue(base.stream().filter(s -> s.reserve).count() <= 1, "deux detenteurs");
         }
-        assertTrue(accordees > 10_000 && refusees > 10_000, accordees + " / " + refusees);
+        assertTrue(accordees > 10_000 && refusees > 10_000 && reprises > 1_000,
+                accordees + " / " + refusees + " / " + reprises);
     }
 
     @Test
-    void ecritureRefuseeSeulementAUnAutreCouple() {
+    void ecritureRefuseeSeulementAUnAutreTerminal() {
         Random r = new Random(884L);
         String[] us = { "1", "2" };
         String[] apps = { null, "", "  ", F1, F2, F1.toUpperCase(), "T-AB12CD", "T-XX" };
@@ -107,16 +121,34 @@ class ReservationBlCoherenceTest {
             boolean refus = ReservationBl.ecritureRefusee(tenant, appTenant, u, corps, entete);
             if (tenant == null) {
                 assertFalse(refus, "sans reservation : comme avant");
-            } else if (!tenant.equals(u)) {
-                assertTrue(refus, "autre utilisateur");
             } else if (corps != null && !corps.isBlank()) {
-                assertEquals(!corps.equalsIgnoreCase(appTenant), refus, "appareil du corps");
+                assertEquals(!corps.equalsIgnoreCase(appTenant), refus,
+                        "appareil du corps, quel que soit l'utilisateur");
             } else if (entete == null || entete.length() != 64 || appTenant.length() != 64) {
-                assertFalse(refus, "appareil non comparable : jamais bloque sur son propre BL");
+                assertEquals(!tenant.equals(u), refus, "appareil non comparable : l'utilisateur decide, comme avant");
             } else {
                 assertEquals(!entete.equalsIgnoreCase(appTenant), refus, "appareil de l'en-tete");
             }
         }
+    }
+
+    @Test
+    void appareilVideJamaisLeMemeTerminal() {
+        for (String vide : new String[] { null, "", "  " }) {
+            for (String autre : new String[] { null, "", "  ", F1, "T-AB12CD" }) {
+                assertFalse(ReservationBl.memeTerminal(vide, autre));
+                assertFalse(ReservationBl.memeTerminal(autre, vide));
+            }
+            assertTrue(ReservationBl.ecritureRefusee("1", "", "2", vide, vide), "autre utilisateur, sans appareil");
+            assertTrue(ReservationBl.ecritureRefusee("1", F1, "2", vide, vide), "autre utilisateur, sans appareil");
+            assertFalse(ReservationBl.ecritureRefusee("1", F1, "1", vide, vide), "detenteur, sans appareil");
+        }
+        List<ReservationBl.Present> ancienne = List.of(new ReservationBl.Present("1", "", false));
+        assertEquals(0, ReservationBl.bloquant(ancienne, "2", ""), "deux applications anciennes restent distinctes");
+        assertEquals(0, ReservationBl.bloquant(ancienne, "2", F1));
+        assertFalse(ancienne.get(0).remplacePar("2", ""));
+        assertTrue(ReservationBl.ecritureRefusee("1", "T-AB12CD", "2", "", F1), "journal et empreinte : incomparables");
+        assertTrue(ReservationBl.ecritureRefusee("1", F1, "2", "T-AB12CD", F1), "le corps l'emporte sur l'en-tete");
     }
 
     @Test

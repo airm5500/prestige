@@ -91,7 +91,8 @@ function poser() {
 
     /* 3 */
     await lib(a, F1);
-    const terminaux = [[a, F1], [b, F2], [a, F3], [moi, F2], [b, T4], [moi, F3]];
+    /* demande 90 : le detenteur est le terminal, donc six appareils differents */
+    const terminaux = [[a, F1], [b, F2], [a, F3], [moi, 'd4'.repeat(32)], [b, T4], [moi, 'T-ZZ88E5']];
     let unSeul = 0, coherents = 0, lecturesKo = 0; const codes = {}, gagnants = {};
     for (let i = 0; i < 40; i++) {
       /* une fois sur deux, le BL n'a encore jamais ete reserve ; des lectures (et leur purge) tournent en meme temps */
