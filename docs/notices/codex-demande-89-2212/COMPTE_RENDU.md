@@ -11,7 +11,7 @@ Branche `PRES-/demande-89-2212`, partie de la fusion locale `2da87acef` (demande
 | Demandes 88, 81 et 85 (non-régression) | | | 41 / 41, 36 / 36, 35 / 35 |
 | Tests unitaires (`mvn package`) | | | 3 756 joués, 0 échec, 15 ignorés |
 
-Les tests unitaires ont été joués avant deux retouches : les noms de colonnes de la requête et la largeur de la fenêtre.
+Tests unitaires rejoués sur le code livré : voir la dernière section.
 
 ## Où la donnée apparaît, et le test qui compare
 
@@ -39,10 +39,17 @@ Réponse du `PUT` = `GET` = base = fenêtre « Détails » = PDF de l'édition d
 | Clé ignorée si `mobile_client_ref` manque | Vrai, préexistant, commun à toutes les routes mobiles | Non corrigé |
 | Tests : effacement rejoué, code du 409, journal vide, course dépendante des délais, trace de la panne | Vrai | Repris dans les tests |
 
-Seconde relecture (`RETOUR_CODEX_2.md`) : avis favorable. Les dernières retouches (largeurs, tests) sont postérieures.
+Deuxième et troisième relectures (`RETOUR_CODEX_2.md`, `RETOUR_CODEX_3.md`) : avis favorables. Les deux remarques de la
+troisième portent sur les tests ; elles sont reprises, sans nouvelle relecture.
 
 ## Tests voisins du même écran
 
 `achats/test-edition-controle-bl-1212.js` : 20 / 20. `retours/test-controle-achats-controleur-0811.js` : 9 / 9. Leurs BL
 n'existent pas dans `providence` : cinq BL d'essai (28 lignes) portant les mêmes références ont été créés, puis retirés ;
 nombre de lignes des tables identique avant et après.
+
+## Après reprise de l'intégration (3c69d819c, menu FNE), 23/12
+
+Fusion sans conflit. Tests unitaires : 3 775 joués, 0 échec, 15 ignorés, sur le code livré. Écrans, sur domain8 :
+demande 89 : 50 / 50 (deux fois) ; 88 : 41 / 41 ; 81 : 36 / 36 ; 85 : 35 / 35 ; 86 : 21 / 21 ; 87 : 20 / 20 ; édition de contrôle : 20 / 20 ;
+contrôleur par ligne : 9 / 9.

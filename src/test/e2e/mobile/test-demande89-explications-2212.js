@@ -180,7 +180,7 @@ function poser() {
       const lignes = g.getStore().getRange().map((r, i) => { const n = g.getView().getNode(i); return { cip: cel(n, ci), motif: mo && mo.isVisible() ? cel(n, mo) : null }; });
       const coupe = vis.filter((c) => { return c.textEl && c.titleEl && c.textEl.getWidth() > c.titleEl.getWidth() - c.titleEl.getPadding('lr') + 1; }).map((c) => c.text);
       /* cellules courtes (tout sauf designation et motif) coupees par « … » */
-      const cellules = vis.filter((c) => c.text && c !== mo && c.dataIndex !== 'designation' && g.getStore().getRange().some((r, i) => { const x = g.getView().getNode(i).querySelector('.x-grid-cell-' + c.getItemId() + ' div'); return x && x.scrollWidth > x.clientWidth; })).map((c) => c.text);
+      const cellules = [].concat(...vis.filter((c) => c.text && c !== mo && c.dataIndex !== 'designation').map((c) => g.getStore().getRange().map((rec, i) => { const x = g.getView().getNode(i).querySelector('.x-grid-cell-' + c.getItemId() + ' div'); return x && x.scrollWidth > x.clientWidth ? c.text + ' ' + rec.get('cip') : null; }).filter(Boolean)));
       const motCoupe = mo && mo.isVisible() ? g.getStore().getRange().filter((r, i) => { const x = g.getView().getNode(i).querySelector('.x-grid-cell-' + mo.getItemId() + ' div div'); return x && x.scrollWidth > x.clientWidth + 1; }).length : 0;
       const v = g.getView().getEl().dom, cb = w.down('#lignesExpliquees'), rc = cb && cb.isVisible(true) ? cb.getEl().dom.getBoundingClientRect() : null, rw = w.getEl().dom.getBoundingClientRect(), de = cols.find((c) => c.dataIndex === 'designation');
       return { lignes, entetes: vis.map((c) => c.text), motif: !!mo && mo.isVisible(), balises: g.getEl().dom.querySelectorAll('b b').length, coupe, cellules, motCoupe, deborde: v.scrollWidth - v.clientWidth, designation: de.getWidth(), filtre: rc ? { texte: cb.boxLabel, dedans: rc.left >= rw.left && rc.right <= rw.right && rw.bottom <= window.innerHeight } : null }; });
@@ -228,10 +228,11 @@ function poser() {
     }
     /* Codex : la ligne disparait pendant l'ecriture. Une transaction la supprime et valide 3 s plus tard */
     const tient = C.sqlEnFond(`START TRANSACTION; DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL = '${M}E35'; DELETE FROM t_reception_explication WHERE lg_BON_LIVRAISON_ID = '${BL3}'; SELECT SLEEP(3); COMMIT;`);
-    for (let i = 0; i < 100 && q("SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_query LIKE 'SELECT SLEEP(3)%'") !== '1'; i++) { await new Promise((r) => setTimeout(r, 50)); }
-    const t0 = Date.now(), dis = await a('PUT', X(BL3, 'E35'), { motif: 'AUTRE', commentaire: 'ligne supprimée' }), duree = Date.now() - t0;
+    const observe = async (cond) => { /* INNODB_TRX n est rafraichi qu apres 0,1 s sans lecture */ for (let i = 0; i < 14; i++) { await new Promise((r) => setTimeout(r, 150)); if (q('SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE ' + cond) !== '0') { return true; } } return false; };
+    const supprimee = await observe("trx_query LIKE 'SELECT SLEEP(3)%'"), envoi = a('PUT', X(BL3, 'E35'), { motif: 'AUTRE', commentaire: 'ligne supprimée' });
+    const arretee = await observe("trx_state = 'LOCK WAIT'"), dis = await envoi;
     await tient;
-    ok('8. Ligne supprimée pendant l\'écriture : 404, aucune explication orpheline', duree > 800 && dis.http === 404 && dis.j.code === 'LIGNE_INCONNUE' && base(BL3).length === 0, dis.http + ' ' + dis.brut.slice(0, 200) + ' après ' + duree + ' ms ' + base(BL3));
+    ok('8. Ligne supprimée pendant l\'écriture : 404, aucune explication orpheline', supprimee && arretee && dis.http === 404 && dis.j.code === 'LIGNE_INCONNUE' && base(BL3).length === 0, dis.http + ' ' + dis.brut.slice(0, 200) + ' suppression vue : ' + supprimee + ', écriture arrêtée : ' + arretee + ' ' + base(BL3));
     await a('PUT', X(BL3, 'E31'), { motif: 'AUTRE', commentaire: 'BL à supprimer' });
     const nb3 = base(BL3).length, nb1 = base(BL).length, sup = await moi('DELETE', 'v1/commande/bon/' + BL3);
     ok('8. BL supprimé (avant entrée en stock) : ses explications partent avec lui, pas celles des autres', nb3 === 1 && sup.http < 300 && q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BL3}'`) === '0' && base(BL3).length === 0 && base(BL).length === nb1, sup.http + ' ' + sup.brut.slice(0, 100) + ' ' + base(BL3));
