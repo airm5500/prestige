@@ -42,6 +42,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import javax.annotation.Resource;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
@@ -74,6 +75,10 @@ import util.NotificationUtils;
  */
 @Stateless
 public class MouvementProduitImpl implements MouvementProduitService {
+
+    /** Plan du 23/12, point 4 : une operation annoncee en echec ne laisse rien en base. */
+    @Resource
+    private javax.ejb.SessionContext contexte;
 
     private static final Logger LOG = Logger.getLogger(MouvementProduitImpl.class.getName());
     @EJB
@@ -293,6 +298,7 @@ public class MouvementProduitImpl implements MouvementProduitService {
             json.put("data", new JSONObject().put("lgAJUSTEMENTID", OTAjustement.getLgAJUSTEMENTID()));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            contexte.setRollbackOnly();
             json.put("success", false).put("msg", "L'opération a échoué");
         }
         return json;
@@ -437,6 +443,7 @@ public class MouvementProduitImpl implements MouvementProduitService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            contexte.setRollbackOnly();
 
             json.put("success", false).put("msg", "L'opération a échoué");
             return json;
@@ -705,6 +712,7 @@ public class MouvementProduitImpl implements MouvementProduitService {
             return json.put("success", true).put("msg", "Opération effectuée avec success");
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            contexte.setRollbackOnly();
             return json.put("success", false).put("msg", "Opération a échoué");
         }
     }

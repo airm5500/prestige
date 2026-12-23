@@ -216,12 +216,14 @@ public class CommandeRessource {
             upload.setSizeMax(41943040L);
             upload.setFileSizeMax(20971520L);
             byte[] contenu = null;
+            String nomFichier = null;
             Map<String, String> champs = new java.util.HashMap<>();
             for (org.apache.commons.fileupload.FileItem item : upload.parseRequest(servletRequest)) {
                 if (item.isFormField()) {
                     champs.put(item.getFieldName(), item.getString("UTF-8"));
                 } else if (contenu == null) {
                     contenu = item.get();
+                    nomFichier = item.getName();
                 }
             }
             if (contenu == null || contenu.length == 0) {
@@ -232,8 +234,8 @@ public class CommandeRessource {
             String modele = champs.get("modele");
             String grossiste = champs.get("grossiste");
             // meme lecture que l'import d'une commande (jeu de caracteres du serveur)
-            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl
-                    .decouper(new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele);
+            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl.decouper(
+                    new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
             JSONObject json;
             if (creation) {
                 List<String> numeros = new java.util.ArrayList<>();

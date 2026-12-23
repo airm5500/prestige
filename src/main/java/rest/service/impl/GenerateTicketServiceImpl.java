@@ -657,6 +657,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     }
 
     @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVnoCloture(ClotureVenteParams clotureVenteParams)
+            throws JSONException {
+        return apercu(() -> lunchPrinterForTicket(clotureVenteParams));
+    }
+
+    @Override
     public List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException {
         return apercu(() -> lunchPrinterForTicket(id));
     }
@@ -1219,6 +1225,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      */
     private boolean imprimerTicketCombine(TPreenregistrement vo, PrintService printService, TImprimante imprimante,
             TOfficine officine, TEmplacement te) {
+        return imprimerTicketCombine(vo, printService, imprimante, officine, te, 1);
+    }
+
+    private boolean imprimerTicketCombine(TPreenregistrement vo, PrintService printService, TImprimante imprimante,
+            TOfficine officine, TEmplacement te, int exemplaires) {
         try {
             if (vo == null || StringUtils.isBlank(vo.getLgVENTELIEEID())) {
                 return false;
@@ -1304,7 +1315,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setTitle(sortie.titre);
             imp.buildTicket(sortie.datas, generateDataSeller(vo), sortie.infoTiersPayants, sortie.subtotal,
                     Collections.emptyList(), buildLineBarecode(vo.getStrREFTICKET()));
-            imp.printTicketVente(1);
+            for (int i = 0; i < exemplaires; i++) {
+                imp.printTicketVente(1);
+            }
             return true;
         } catch (Exception ex) {
             LOG.log(Level.WARNING, "Ticket client combiné (vente liée)", ex);
@@ -2503,7 +2516,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
-                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te,
+                        exemplairesCombine(oTPreenregistrement));
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
@@ -2532,7 +2546,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             fileBarecode);
                 }
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
-                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te,
+                        exemplairesCombine(oTPreenregistrement));
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
@@ -3408,11 +3423,33 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
     }
 
-    private int nbreDeCopiesOranges(TPreenregistrement p, int copies) {
-        boolean hasMobile = p.getVenteReglements().stream()
+    private static boolean payeeParMobile(TPreenregistrement p) {
+        return p != null && p.getVenteReglements().stream()
                 .anyMatch(r -> CommonUtils.isMobileTypeReglement(r.getTypeReglement().getLgTYPEREGLEMENTID()));
+    }
 
-        if (hasMobile) {
+    private static boolean partMobileMoney(TPreenregistrement p) {
+        return p != null && p.getVenteReglements().stream()
+                .anyMatch(r -> util.MobileMoney.est(r.getTypeReglement().getLgTYPEREGLEMENTID()));
+    }
+
+    /**
+     * Plan du 23/12, point 5 : le ticket client combine d'une vente liee est son ticket de caisse. A la cloture, une
+     * partie payee par mobile money (sur l'une ou l'autre vente) lui donne le nombre d'exemplaires du parametre ;
+     * jamais moins d'un, comme avant.
+     */
+    private int exemplairesCombine(TPreenregistrement vo) {
+        if (vo == null || StringUtils.isBlank(vo.getLgVENTELIEEID())) {
+            return 1;
+        }
+        /* mobile money seulement : payeeParMobile (autres tickets, regle inchangee) compte aussi la carte bancaire */
+        boolean mobile = partMobileMoney(vo)
+                || partMobileMoney(getEntityManager().find(TPreenregistrement.class, vo.getLgVENTELIEEID()));
+        return mobile ? Math.max(1, findOrangeNumberOfTicket().orElse(1)) : 1;
+    }
+
+    private int nbreDeCopiesOranges(TPreenregistrement p, int copies) {
+        if (payeeParMobile(p)) {
             return findOrangeNumberOfTicket().orElse(copies);
 
         }

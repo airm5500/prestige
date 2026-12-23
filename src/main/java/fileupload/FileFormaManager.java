@@ -315,9 +315,14 @@ public class FileFormaManager extends HttpServlet {
             case LABOREX:
                 /* plan du 17/12, point 7 : ligne de frais d'expedition du grossiste (case de la fiche grossiste) */
                 FraisExpedition frais = FraisExpedition.du(em, lgGROSSISTE);
-                for (CSVRecord cSVRecord : parser) {
-                    if (count > 0) {
-                        numerosBl.ajouter(NumeroBlImport.UBIPHARM, colonnes(cSVRecord));
+                /* plan du 23/12, point 3 : disposition avec ou sans etablissement, lue sur l'en-tete */
+                FormatUbipharm disposition = null;
+                for (CSVRecord brut : parser) {
+                    if (count == 0) {
+                        disposition = FormatUbipharm.lire(colonnes(brut), part.getSubmittedFileName());
+                    } else {
+                        List<String> cSVRecord = disposition.colonnes(colonnes(brut));
+                        numerosBl.ajouter(NumeroBlImport.UBIPHARM, cSVRecord);
                         /* lue seulement si c'est la ligne de frais : les autres lignes passent comme avant */
                         if (cSVRecord.size() > 8 && frais.estFrais(cSVRecord.get(3))
                                 && frais.prendre(cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7).trim()),
@@ -834,16 +839,16 @@ public class FileFormaManager extends HttpServlet {
     }
 
     private int buildOrderDetailFromLaborexRecord(LignesCommandeImport lignesLaborex, TOrder order,
-            CSVRecord cSVRecord) {
+            List<String> cSVRecord) {
         /* demande du 16/12 : autres codes du produit (colonnes M a Q), controles contre le code principal */
         return lignesLaborex.createOrderDetailViaCsv(order, cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7)),
                 Double.valueOf(cSVRecord.get(8)).intValue(), Double.valueOf(cSVRecord.get(9)).intValue(),
                 Integer.parseInt(cSVRecord.get(6)), null, null, cSVRecord.get(4), cSVRecord.get(3),
-                CodesContradictoires.autresCodes(colonnes(cSVRecord), CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                CodesContradictoires.autresCodes(cSVRecord, CodesContradictoires.PREMIERE_COLONNE_LABOREX,
                         CodesContradictoires.NB_COLONNES_LABOREX, cSVRecord.get(3)));
     }
 
-    private void buildOrderItemFromLaborexRecord(CSVRecord cSVRecord) {
+    private void buildOrderItemFromLaborexRecord(List<String> cSVRecord) {
         /* plan du 03/12, point 4 : colonne L (TVA) ; absente ou illisible, la TVA reste vide */
         String tauxLaborex = cSVRecord.size() > 11 ? cSVRecord.get(11) : null;
 

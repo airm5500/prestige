@@ -138,7 +138,8 @@ Ext.define('testextjs.view.stockmanagement.retourdepot.retourdepotManager', {
                     listeners: {
                         click: function () {
                             var s = Ext.getCmp('retourGrid').getSelectionModel().getSelection();
-                            if (s[0].data.USEREMPLACEMENT !== "1") {
+                            // plan du 23/12, point 4 : un clic sur la case vide d'un retour deja confirme ne renvoie rien
+                            if (!s.length || s[0].data.USEREMPLACEMENT !== "1" || !s[0].data.bool_PENDING) {
                                 return false;
                             }
                             myController.ShowWaitingProcess();
@@ -161,7 +162,7 @@ Ext.define('testextjs.view.stockmanagement.retourdepot.retourdepotManager', {
                                         Ext.MessageBox.show({
                                             title: 'Avertissement',
                                             width: 320,
-                                            msg: 'Erreur de validation du retour',
+                                            msg: object.msg || 'Erreur de validation du retour',
                                             buttons: Ext.MessageBox.OK,
                                             icon: Ext.MessageBox.WARNING
                                         });
