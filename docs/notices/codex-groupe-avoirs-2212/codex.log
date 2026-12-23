@@ -1,0 +1,1886 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a2a010-dc24-7bf1-b865-a1657b5a676f
+--------
+user
+# Contre-vérification : écran des factures de groupe, avoirs FNE (22/12)
+
+Lecture seule. Ne modifie aucun fichier, n'écris dans aucune base, ne lance ni build, ni test, ni déploiement, n'appelle pas la FNE. N'ouvre pas `D:\CONF\LABOREX\CONF`.
+
+Changement à relire : `git diff 92a50e8c9 HEAD -- src`.
+
+Défauts corrigés, tous deux anciens :
+1. bouton « avoirs du groupe » jamais affiché : la liste ne fournissait pas `NB_CERTIFIEES`. Elle fournit maintenant `NB_CERTIFIEES` (réel) et `NB_CERTIFIEES_TEST` (test), par `CertificationsGroupe` ; l'écran choisit selon le mode ;
+2. « Voir les différentes factures » levait une erreur JavaScript : `facturegroupe.js` créait une seconde fenêtre sans initialiser la sienne.
+La confirmation des avoirs du groupe se fait maintenant dans le bouton.
+
+Vérifie :
+1. le compteur : mêmes règles que `FneServiceImpl.dejaCertifiee`, `createGroupeInvoice` et `createGroupeAvoir` ; cas partiel, avoir déjà émis, mode changé, page de 20 groupes avec beaucoup de factures (lenteur, limites) ; EclipseLink et non Hibernate ;
+2. ce que l'apparition de ces boutons change pour l'officine, puisqu'ils n'étaient jamais visibles : droit d'émettre un avoir, double clic, avoir envoyé deux fois, message ;
+3. `facturegroupe.js` : ouverture depuis `groupeInvoices.js` et `EditFactureManagerSo.js`, réouverture, fermeture, recherche, pagination, suppression d'une facture, détail et impression ;
+4. les tests : assertion toujours vraie, cas annoncé mais non testé, donnée non remise en état.
+
+N'invente pas de point : si une rubrique est sans défaut, dis-le. Une page au plus. Par point : fichier et ligne, introduit ou préexistant, gravité, scénario concret, test qui échouerait.
+codex
+Je vais lire le diff, puis comparer les parcours de l’écran aux règles du service FNE et aux tests, en lecture seule.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat 92a50e8c9 HEAD -- src; git status --short --uno' in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ exited 1 in 160ms:
+ src/main/java/rest/GroupeTierspayantRessource.java | 13 ++++
+ .../rest/service/fne/CertificationsGroupe.java     | 85 +++++++++++++++++++++
+ .../webapp/general/app/model/groupFactureModel.js  |  9 +++
+ .../groupetierspayant/action/facturegroupe.js      |  9 ++-
+ .../groupetierspayant/groupeInvoices.js            | 29 ++++----
+ src/main/webapp/general/resources/js/mode-fne.js   |  4 +
+ src/test/e2e/fne/test-comptes-fne-2212.js          | 86 +++++++++++++--------
+ .../fne/CertificationsGroupeCoherenceTest.java     | 87 ++++++++++++++++++++++
+ 8 files changed, 275 insertions(+), 47 deletions(-)
+error: unknown option `uno'
+usage: git status [<options>] [--] [<pathspec>...]
+
+    -v, --[no-]verbose    be verbose
+    -s, --[no-]short      show status concisely
+    -b, --[no-]branch     show branch information
+    --[no-]show-stash     show stash information
+    --[no-]ahead-behind   compute full ahead/behind values
+    --[no-]porcelain[=<version>]
+                          machine-readable output
+    --[no-]long           show status in long format (default)
+    -z, --[no-]null       terminate entries with NUL
+    -u, --[no-]untracked-files[=<mode>]
+                          show untracked files, optional modes: all, normal, no. (Default: all)
+    --[no-]ignored[=<mode>]
+                          show ignored files, optional modes: traditional, matching, no. (Default: traditional)
+    --[no-]ignore-submodules[=<when>]
+                          ignore changes to submodules, optional when: all, dirty, untracked. (Default: all)
+    --[no-]column[=<style>]
+                          list untracked files in columns
+    --no-renames          do not detect renames
+    --renames             opposite of --no-renames
+    -M, --find-renames[=<n>]
+                          detect renames, optionally set similarity index
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff 92a50e8c9 HEAD -- src; git ls-files '*FneServiceImpl.java' '*EditFactureManagerSo.js'" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 112ms:
+diff --git a/src/main/java/rest/GroupeTierspayantRessource.java b/src/main/java/rest/GroupeTierspayantRessource.java
+index 41b3689db..c1aec2f97 100644
+--- a/src/main/java/rest/GroupeTierspayantRessource.java
++++ b/src/main/java/rest/GroupeTierspayantRessource.java
+@@ -7,6 +7,7 @@ import dal.TFacture;
+ import dal.TGroupeFactures;
+ import dal.TGroupeTierspayant;
+ import dal.TPreenregistrementCompteClientTiersPayent;
++import dal.TPrivilege;
+ import dal.TTiersPayant;
+ import dal.TUser;
+ import dal.dataManager;
+@@ -35,9 +36,12 @@ import javax.ws.rs.core.Response;
+ import org.apache.commons.lang3.StringUtils;
+ import org.json.JSONArray;
+ import org.json.JSONObject;
++import rest.service.fne.CertificationsGroupe;
+ import rest.service.fne.PiecesFneTest;
+ import toolkits.parameters.commonparameter;
+ import toolkits.utils.date;
++import util.CommonUtils;
++import util.Constant;
+ import util.DateConverter;
+ 
+ /**
+@@ -261,6 +265,15 @@ public class GroupeTierspayantRessource {
+                     user.getTRoleUserCollection().stream().findFirst().get().getLgROLEID().getLgROLEID());
+             JSONArray arrayObj = groupeCtl.getGroupeInvoice(false, dtStart, dtEnd, search, lgGroupeId, codeGroupe,
+                     actionReglerFacture, start, limit);
++            CertificationsGroupe.completer(odm.getEm(), arrayObj);
++            // meme regle que l'avoir d'une facture seule : bouton propose a ceux qui en ont le droit
++            List<TPrivilege> privileges = (List<TPrivilege>) servletRequest.getSession()
++                    .getAttribute(Constant.USER_LIST_PRIVILEGE);
++            boolean avoirFne = privileges != null
++                    && CommonUtils.hasAuthorityByName(privileges, Constant.AUTORISATION_AVOIR_FNE);
++            for (int i = 0; i < arrayObj.length(); i++) {
++                arrayObj.getJSONObject(i).put("AUTORISATION_AVOIR_FNE", avoirFne);
++            }
+             int count = groupeCtl.getGroupeInvoiceCount(dtStart, dtEnd, search, lgGroupeId, codeGroupe);
+             return Response.ok().entity(new JSONObject().put("data", arrayObj).put("total", count).toString()).build();
+         } catch (Exception e) {
+diff --git a/src/main/java/rest/service/fne/CertificationsGroupe.java b/src/main/java/rest/service/fne/CertificationsGroupe.java
+new file mode 100644
+index 000000000..b6b05f2d5
+--- /dev/null
++++ b/src/main/java/rest/service/fne/CertificationsGroupe.java
+@@ -0,0 +1,85 @@
++package rest.service.fne;
++
++import java.util.Collection;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.logging.Level;
++import java.util.logging.Logger;
++import javax.persistence.EntityManager;
++import javax.persistence.Query;
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++/**
++ * Nombre de factures certifiees a la FNE de chaque ligne de la liste des factures de groupe : NB_CERTIFIEES (pieces
++ * reelles) et NB_CERTIFIEES_TEST (pieces de test). L'ecran prend celui du mode affiche. Memes regles que l'envoi du
++ * groupe (FneServiceImpl.dejaCertifiee) : en reel, certifiee ou avoiree ; en test, certifiee sans avoir de test.
++ */
++public final class CertificationsGroupe {
++
++    private static final Logger LOG = Logger.getLogger(CertificationsGroupe.class.getName());
++
++    private CertificationsGroupe() {
++    }
++
++    /**
++     * Deux requetes pour toute la page, quel que soit le nombre de lignes. Jamais d'exception : la liste des factures
++     * ne depend pas de la FNE.
++     */
++    @SuppressWarnings("unchecked")
++    public static void completer(EntityManager em, JSONArray groupes) {
++        Map<Integer, String> factures = new HashMap<>();
++        Set<String> reelles = new HashSet<>();
++        Map<String, PiecesFneTest.Etat> tests = new HashMap<>();
++        try {
++            Set<Integer> ids = new HashSet<>();
++            for (int i = 0; i < groupes.length(); i++) {
++                ids.addAll(FneServiceImpl.identifiantsDeGroupe(groupes.getJSONObject(i).optString("ids")));
++            }
++            if (!ids.isEmpty()) {
++                // un parametre par identifiant : la page passe par EclipseLink, qui ne developpe pas une liste
++                StringBuilder in = new StringBuilder();
++                for (int i = 1; i <= ids.size(); i++) {
++                    in.append(i == 1 ? "?" : ",?").append(i);
++                }
++                Query q = em.createNativeQuery("SELECT g.ID AS g_id, g.lg_FACTURES_ID AS g_facture, "
++                        + "IF(f.fne_url <> '' OR f.fne_avoir_reference <> '', 1, 0) AS g_certifiee "
++                        + "FROM t_groupe_factures g JOIN t_facture f ON f.lg_FACTURE_ID = g.lg_FACTURES_ID "
++                        + "WHERE g.ID IN (" + in + ")");
++                int i = 1;
++                for (Integer id : ids) {
++                    q.setParameter(i++, id);
++                }
++                for (Object[] l : (List<Object[]>) q.getResultList()) {
++                    factures.put(((Number) l[0]).intValue(), (String) l[1]);
++                    if (((Number) l[2]).intValue() == 1) {
++                        reelles.add((String) l[1]);
++                    }
++                }
++                tests = PiecesFneTest.pourAffichage(em, new HashSet<>(factures.values()));
++            }
++        } catch (RuntimeException e) {
++            LOG.log(Level.WARNING, "certifications FNE des groupes indisponibles", e);
++            factures.clear();
++        }
++        for (int i = 0; i < groupes.length(); i++) {
++            JSONObject g = groupes.getJSONObject(i);
++            compter(g, FneServiceImpl.identifiantsDeGroupe(g.optString("ids")), factures, reelles, tests);
++        }
++    }
++
++    static void compter(JSONObject groupe, Collection<Integer> ids, Map<Integer, String> factures, Set<String> reelles,
++            Map<String, PiecesFneTest.Etat> tests) {
++        int reel = 0, test = 0;
++        for (Integer id : ids) {
++            String f = factures.get(id);
++            PiecesFneTest.Etat e = tests.get(f);
++            reel += reelles.contains(f) ? 1 : 0;
++            test += e != null && e.enCours() ? 1 : 0;
++        }
++        groupe.put("NB_CERTIFIEES", reel).put("NB_CERTIFIEES_TEST", test);
++    }
++}
+diff --git a/src/main/webapp/general/app/model/groupFactureModel.js b/src/main/webapp/general/app/model/groupFactureModel.js
+index 5a06486a8..cc1792427 100644
+--- a/src/main/webapp/general/app/model/groupFactureModel.js
++++ b/src/main/webapp/general/app/model/groupFactureModel.js
+@@ -51,6 +51,15 @@ Ext.define('testextjs.model.groupFactureModel', {
+             // nombre de factures du groupe deja certifiees a la FNE (certification ou avoir)
+             name: 'NB_CERTIFIEES',
+             type: 'int'
++        },
++        {
++            // meme nombre sur le compte de test (mode Test de la FNE)
++            name: 'NB_CERTIFIEES_TEST',
++            type: 'int'
++        },
++        {
++            name: 'AUTORISATION_AVOIR_FNE',
++            type: 'boolean'
+         }
+     ]
+ });
+diff --git a/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js b/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js
+index 5d1d3e25d..8f9a8d11c 100644
+--- a/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js
++++ b/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js
+@@ -37,7 +37,6 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
+ 
+     ],
+     title: 'Gestion des facturations ',
+-    frame: true,
+      config: {
+         odatasource: '',
+         parentview: '',
+@@ -80,11 +79,14 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
+ 
+ 
+ 
+-   win = new Ext.window.Window({
++        // cet objet EST la fenetre : en creer une seconde le laissait mal initialise (erreur a chaque ouverture)
++        win = this;
++        Ext.apply(this, {
+             autoShow: true, title: this.getTitre(),
+             maximizable: true,
+             width: '95%',
+-            height: 620,
++            // tient sur un petit ecran (1280x600)
++            height: Math.min(620, Ext.Element.getViewportHeight() - 20),
+             minWidth: 300,
+             minHeight: 200,
+             layout: 'fit',
+@@ -435,6 +437,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
+                 }]
+ 
+         });
++        this.callParent(arguments);
+ 
+ 
+     },
+diff --git a/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/groupeInvoices.js b/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/groupeInvoices.js
+index 66a5178c7..32415ff9a 100644
+--- a/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/groupeInvoices.js
++++ b/src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/groupeInvoices.js
+@@ -154,13 +154,13 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
+                                     // certifier : relancer ne recertifie pas celles qui le sont deja,
+                                     // le serveur les ignore une par une.
+                                     getClass: function (v, meta, rec) {
+-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
++                                        var certifiees = PrestigeModeFne.certifiees(rec);
+                                         var total = Number(rec.get('NBFACTURES') || 0);
+                                         return (total > 0 && certifiees >= total) ? 'x-hide-display'
+                                                 : '';
+                                     },
+                                     getTip: function (v, meta, rec) {
+-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
++                                        var certifiees = PrestigeModeFne.certifiees(rec);
+                                         var total = Number(rec.get('NBFACTURES') || 0);
+                                         if (certifiees > 0) {
+                                             return 'Certifier les ' + (total - certifiees) + ' facture(s) restante(s) '
+@@ -175,7 +175,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
+                                     // Groupe entierement certifie : plus rien a envoyer, on remplace le
+                                     // bouton par une information pour eviter un clic par erreur.
+                                     getClass: function (v, meta, rec) {
+-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
++                                        var certifiees = PrestigeModeFne.certifiees(rec);
+                                         var total = Number(rec.get('NBFACTURES') || 0);
+                                         return (total > 0 && certifiees >= total) ? ''
+                                                 : 'x-hide-display';
+@@ -210,7 +210,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
+                                     // certifiee. Les factures qui portent deja un avoir ne sont jamais
+                                     // renvoyees, celles non certifiees sont ignorees (controle serveur).
+                                     getClass: function (v, meta, rec) {
+-                                        return Number(rec.get('NB_CERTIFIEES') || 0) > 0 ? ''
++                                        return PrestigeModeFne.certifiees(rec) > 0 && rec.get('AUTORISATION_AVOIR_FNE') ? ''
+                                                 : 'x-hide-display';
+                                     },
+                                     getTip: function (v, meta, rec) {
+@@ -918,17 +918,16 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
+     onAvoirGroupeClick: function (grid, rowIndex) {
+         const moi = this, modeVu = PrestigeModeFne.parametre();
+         const rec = grid.getStore().getAt(rowIndex);
+-        const certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
+-        Ext.MessageBox.confirm('Avoirs FNE',
+-                '&Eacute;mettre un avoir FNE total pour les <b>' + certifiees + '</b> facture(s) certifi&eacute;e(s) '
+-                + 'du groupe <b>' + (rec.get('str_LIB') || '') + '</b> (n&deg; ' + rec.get('CODEFACTURE') + ') ?'
+-                + '<br/><br/>Les factures qui portent d&eacute;j&agrave; un avoir ne seront pas renvoy&eacute;es. '
+-                + 'Un avoir est un document d&eacute;finitif : il ne peut pas &ecirc;tre annul&eacute; depuis le '
+-                + 'logiciel.',
+-                function (btn) {
+-                    if (btn !== 'yes') {
+-                        return;
+-                    }
++        const certifiees = PrestigeModeFne.certifiees(rec);
++        const test = PrestigeModeFne.test();
++        PrestigeConfirmation.ligne(test ? 'Avoirs de test' : 'Avoirs FNE',
++                '&Eacute;mettre un avoir ' + (test ? 'de TEST' : 'FNE total') + ' pour les ' + certifiees
++                + ' facture(s) certifi&eacute;e(s) du groupe ' + Ext.String.htmlEncode(rec.get('str_LIB') || '') + ' (n&deg; '
++                + rec.get('CODEFACTURE') + ') ?<br/>'
++                + (test ? 'Les factures et leurs ventes ne changent pas dans Prestige.'
++                        : 'Les factures qui portent d&eacute;j&agrave; un avoir ne seront pas renvoy&eacute;es. Un avoir est '
++                        + 'd&eacute;finitif : il ne peut pas &ecirc;tre annul&eacute; depuis le logiciel.'),
++                function () {
+                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
+                     Ext.Ajax.request({
+                         url: '../api/v1/fne/invoices/avoir-group' + modeVu,
+diff --git a/src/main/webapp/general/resources/js/mode-fne.js b/src/main/webapp/general/resources/js/mode-fne.js
+index 56cc65251..6d94be827 100644
+--- a/src/main/webapp/general/resources/js/mode-fne.js
++++ b/src/main/webapp/general/resources/js/mode-fne.js
+@@ -99,6 +99,10 @@ window.PrestigeModeFne = (function () {
+         parametre: function () {
+             return '?mode=' + (mode || 'PRODUCTION');
+         },
++        /** Nombre de factures certifiees d'une ligne de facture de groupe, selon le mode. */
++        certifiees: function (rec) {
++            return Number(rec.get(test() ? 'NB_CERTIFIEES_TEST' : 'NB_CERTIFIEES') || 0);
++        },
+         /** Champs FNE d'une ligne selon le mode : pieces de test en Test, pieces reelles en Production. */
+         piece: function (rec) {
+             var t = test(), v = function (c) {
+diff --git a/src/test/e2e/fne/test-comptes-fne-2212.js b/src/test/e2e/fne/test-comptes-fne-2212.js
+index 802a69510..3d6c99114 100644
+--- a/src/test/e2e/fne/test-comptes-fne-2212.js
++++ b/src/test/e2e/fne/test-comptes-fne-2212.js
+@@ -120,7 +120,7 @@ async function preparer(p, id) {
+ }
+ async function certifier(p, id) {
+   await preparer(p, id);
+-  await V.cliquer(p, 'form button[text=Valider]');
++  await V.cliquer(p, 'window button[text=Valider]');
+   return lireMessage(p);
+ }
+ async function avoir(p, id) {
+@@ -140,13 +140,18 @@ async function ouvrirGroupe(p, code) {
+   await p.waitForFunction((c) => { const s = Ext.ComponentQuery.query('groupeInvoices')[0].getStore(); return !s.isLoading() && s.getCount() === 1 && s.getAt(0).get('CODEFACTURE') === c; }, code, { timeout: 60000 });
+   await p.waitForTimeout(600);
+ }
+-/* bouton visible de la ligne, retrouve par sa colonne : certifier, avoir ou detail */
++/* bouton visible de la ligne, par le rang de sa colonne : certifier et « deja certifiee » partagent la premiere */
+ const boutonGroupe = (p, nom) => p.evaluateHandle((nom) => {
+   const g = Ext.ComponentQuery.query('groupeInvoices')[0], n = g.getView().getNode(0);
+-  const c = g.columns.filter((x) => x.isXType('actioncolumn'))[['certifier', 'avoir', 'detail'].indexOf(nom)];
+-  if (!c) { throw new Error('Colonne du groupe introuvable : ' + nom); }
+-  return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-0')).find((im) => im.offsetWidth > 0) || null;
++  const c = g.columns.filter((x) => x.isXType('actioncolumn'))[{ certifier: 0, certifiee: 0, avoir: 1, detail: 2 }[nom]];
++  return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-' + (nom === 'certifiee' ? 1 : 0))).find((im) => im.offsetWidth > 0) || null;
+ }, nom);
++/* { bouton : infobulle } des boutons FNE affiches sur la ligne du groupe */
++async function boutonsGroupe(p) {
++  const r = {};
++  for (const n of ['certifier', 'certifiee', 'avoir']) { const h = (await boutonGroupe(p, n)).asElement(); if (h) { r[n] = await h.getAttribute('data-qtip'); } }
++  return r;
++}
+ async function cliquerGroupe(p, nom) {
+   const h = (await boutonGroupe(p, nom)).asElement();
+   if (!h) { throw new Error('Groupe : bouton « ' + nom + ' » absent de l\'écran'); }
+@@ -160,21 +165,26 @@ async function preparerGroupe(p) {
+ async function avoirGroupe(p) {
+   await cliquerGroupe(p, 'avoir');
+   await p.waitForTimeout(600);
+-  await V.cliquer(p, 'messagebox #yes');
++  if (await fenetres(p)) { throw new Error('Avoirs du groupe : fenêtre ouverte au lieu de la confirmation dans le bouton'); }
++  await p.click('.prestige-confirmer-icone');
+   return lireMessage(p);
+ }
+ /* fenetre « Voir les différentes factures » : infobulles des icones certifiee et avoir de chaque facture */
+-let details = 0;
+-async function detailGroupe(p, n) {
+-  details++;
++const CONNUS_GROUPE = [{ re: '^goupInvoiceGRIDID : titre de colonne coupe', tailles: ['1280x600', '1366x768', '1920x1080'], pourquoi: 'largeurs de colonnes du detail, non touchees par ce travail' }];
++let restesDetail = 0;
++async function detailGroupe(p, n, controle) {
+   await cliquerGroupe(p, 'detail');
+   await p.waitForFunction((n) => { const g = Ext.getCmp('goupInvoiceGRIDID'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === n; }, n, { timeout: 60000 });
+   await p.waitForTimeout(600);
+   const r = await p.evaluate(() => { const w = Ext.getCmp('goupInvoiceGRIDID').up('window');
+     const l = (c) => Array.from(w.el.dom.querySelectorAll('img' + c)).filter((i) => i.offsetWidth > 0).map((i) => i.getAttribute('data-qtip'));
+     return { certifiees: l(':is(.certifiee-oui, .act-certifier)'), avoirs: l('.avoir-oui') }; });
+-  await p.evaluate(() => Ext.getCmp('goupInvoiceGRIDID').up('window').close());
++  /* bouton Fermer, par son texte : la fenetre doit etre un composant sain, et ne rien laisser derriere elle */
++  const b = p.locator('.x-window .x-btn').filter({ visible: true, hasText: 'Fermer' }).first();
++  if (controle) { await controle(); }
++  await b.click();
+   await p.waitForTimeout(400);
++  restesDetail += await p.evaluate(() => ['facturegroupeID', 'goupInvoiceGRIDID', 'rechecherFactureGroupe', 'lgTIERSPAYANTID'].filter((i) => Ext.getCmp(i)).length);
+   return r;
+ }
+ /* cle devenue illisible (base restauree) : valeur enregistree remplacee, puis remise */
+@@ -232,7 +242,7 @@ async function cleIllisible(compte, f) {
+   const DOSSIERS = `SELECT str_REF FROM t_facture_detail WHERE lg_FACTURE_ID = '${ID}'`;
+   q(`CREATE TABLE ${S}_mode AS SELECT * FROM fne_mode; CREATE TABLE ${S}_compte AS SELECT * FROM fne_compte;
+      CREATE TABLE ${S}_cpt AS SELECT * FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID IN (SELECT lg_COMPTE_CLIENT_TIERS_PAYANT_ID FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS}));
+-     CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`);
++     CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME IN ('P_SM_PARAMETRES_FNE', 'AUTORISATION_AVOIR_FNE')`);
+   /* droit d'ouvrir « Factures Compagnies Ass », prete au compte d'essai s'il ne l'a pas, puis retire */
+   q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED) SELECT '${M}-DROIT', ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW() FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID JOIN t_privilege p ON p.str_NAME = 'P_SM_GROUPINVOICES'
+      WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND NOT EXISTS (SELECT 1 FROM t_role_privelege r WHERE r.lg_ROLE_ID = ru.lg_ROLE_ID AND r.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID) LIMIT 1`);
+@@ -304,7 +314,7 @@ async function cleIllisible(compte, f) {
+     await basculer(p);
+     await p2.evaluate(() => PrestigeModeFne.lire()); // relecture periodique, sans attendre la minute
+     await attendre(async () => !(await p2.evaluate(() => PrestigeModeFne.test())));
+-    await V.cliquer(p2, 'form button[text=Valider]');
++    await V.cliquer(p2, 'window button[text=Valider]');
+     const figee = await lireMessage(p2);
+     ok('Mode changé pendant que le choix était ouvert : rien n\'est envoyé en réel, facture inchangée', appels.length === 0 && etatFacture(ID) === facture0 && /Rien n'a été envoyé/.test(figee), figee);
+     await p2.evaluate(() => Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }));
+@@ -378,26 +388,38 @@ async function cleIllisible(compte, f) {
+     const pieces = () => lignes(`SELECT type, reference FROM fne_piece_test WHERE num > ${piece0} AND facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY num`);
+     await ouvrirGroupe(p, ZG);
+     ok('Groupe : bandeau de test visible', /FNE EN MODE TEST/.test(await bandeau(p)));
+-    if (!(await boutonGroupe(p, 'avoir')).asElement()) { console.log('CONNU Bouton « avoirs du groupe » jamais affiché : la liste ne reçoit pas NB_CERTIFIEES (antérieur à ce travail). Le champ est ajouté ici à la réponse, dans le navigateur, pour jouer le vrai bouton.'); }
++    /* nombre de factures certifiees envoye par la liste = base, dans chaque mode */
++    const nbListe = () => p.evaluate(() => { const x = Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getAt(0); return [x.get('NB_CERTIFIEES'), x.get('NB_CERTIFIEES_TEST')].join('/'); });
++    const nbBase = () => { const g = `facture_id IN ('${G1[0]}','${G2[0]}')`; return q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND (fne_url <> '' OR fne_avoir_reference <> '')`)
++      + '/' + q(`SELECT COUNT(DISTINCT facture_id) FROM fne_piece_test v WHERE ${g} AND type = 'SALE' AND NOT EXISTS (SELECT 1 FROM fne_piece_test a WHERE a.type = 'AVOIR' AND a.origine_id = v.fne_id)`); };
++    let bg = await boutonsGroupe(p);
++    ok('Groupe non certifié : « Certifier » seul, pas d\'avoir possible', 'certifier' in bg && !('certifiee' in bg) && !('avoir' in bg) && await nbListe() === '0/0', JSON.stringify(bg));
++    await E.controler(p, ok, { racine: 'groupeInvoices', libelle: 'Factures de groupe', connus: CONNUS_GROUPE });
++    q(`INSERT INTO fne_piece_test (facture_id, type, fne_id, reference, url, dt) VALUES ('${G1[0]}', 'SALE', 'ZZE2E-partiel', 'ZZE2E-partiel', 'x', NOW())`);
++    await ouvrirGroupe(p, ZG); bg = await boutonsGroupe(p);
++    ok('Groupe certifié en partie : « Certifier » le reste et avoir, nombres = base', /Certifier les 1 facture.*restante.*\(1 d/.test(bg.certifier || '') && 'avoir' in bg && !('certifiee' in bg) && await nbListe() === '0/1' && nbBase() === '0/1', JSON.stringify(bg) + ' ' + await nbListe());
++    q("DELETE FROM fne_piece_test WHERE fne_id = 'ZZE2E-partiel'");
++    await ouvrirGroupe(p, ZG);
+     await preparerGroupe(p);
+     q("UPDATE fne_mode SET mode = 'PRODUCTION'"); // un autre poste change le mode pendant le choix
+     await p.evaluate(() => PrestigeModeFne.lire()); await attendre(async () => !(await p.evaluate(() => PrestigeModeFne.test())));
+-    await V.cliquer(p, 'form button[text=Valider]');
++    await V.cliquer(p, 'window button[text=Valider]');
+     m = await lireMessage(p);
+     ok('Groupe : mode changé pendant le choix, rien n\'est envoyé en réel', appels.length === n1 && etatGroupe() === groupe0 && /Rien n'a été envoyé/.test(m), m);
+     q("UPDATE fne_mode SET mode = 'TEST'");
+     await p.evaluate(() => { Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); PrestigeModeFne.lire(); });
+     await attendre(() => p.evaluate(() => PrestigeModeFne.test()));
+-    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
++    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
+     m = await lireMessage(p);
+-    let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG);
++    let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG, () => E.controler(p, ok, { racine: 'facturegroupe', libelle: 'Détail du groupe', connus: CONNUS_GROUPE }));
+     ok('Groupe en Test : chaque facture certifiée une fois sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && !x.avoir) && pg.length === NG && pg.every((x) => x[0] === 'SALE') && etatGroupe() === groupe0, m);
+     ok('Groupe en Test : détail du groupe = base, « en TEST » sur chaque facture', det.certifiees.length === NG && det.certifiees.every((t) => /en TEST/.test(t)) && det.avoirs.length === 0, JSON.stringify(det));
+-    let nbCertifiees = NG;
+-    await p.route('**/groupe-tierspayant/invoices?**', async (route) => { const x = await route.fetch(), j = await x.json(); j.data.forEach((l) => { l.NB_CERTIFIEES = nbCertifiees; }); await route.fulfill({ response: x, json: j }); });
+-    await ouvrirGroupe(p, ZG);
++    bg = await boutonsGroupe(p);
++    ok('Groupe certifié en Test : « déjà certifiée » et avoir, plus de « Certifier », nombres = base', !('certifier' in bg) && 'certifiee' in bg && 'avoir' in bg && await nbListe() === '0/' + NG && nbBase() === '0/' + NG, JSON.stringify(bg) + ' ' + await nbListe());
+     m = await avoirGroupe(p); ag = appels.slice(n1 + NG); pg = pieces(); det = await detailGroupe(p, NG);
+     ok('Groupe en Test : un avoir par facture sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && x.avoir) && pg.length === 2 * NG && etatGroupe() === groupe0, m);
++    bg = await boutonsGroupe(p);
++    ok('Groupe après avoirs de test : de nouveau certifiable, avoir retiré, nombres = base', 'certifier' in bg && !('avoir' in bg) && !('certifiee' in bg) && await nbListe() === '0/0' && nbBase() === '0/0', JSON.stringify(bg));
+     ok('Groupe en Test : références des avoirs identiques au détail et en base', det.avoirs.length === NG && pg.slice(NG).every((x) => det.avoirs.some((t) => t.indexOf(x[1]) >= 0 && /TEST/.test(t))), JSON.stringify(det.avoirs));
+ 
+     /* --- avoir reel --- */
+@@ -408,21 +430,30 @@ async function cleIllisible(compte, f) {
+       && q(`SELECT GROUP_CONCAT(DISTINCT str_STATUT_FACTURE) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS})`) === 'unpaid', m + ' ; restant ' + q(`SELECT dbl_MONTANT_RESTANT FROM t_facture WHERE lg_FACTURE_ID = '${ID}'`));
+ 
+     /* --- groupe, par ses vrais boutons, en Production --- */
+-    const n2 = appels.length; nbCertifiees = 0;
++    const n2 = appels.length;
+     await ouvrirGroupe(p, ZG);
+     det = await detailGroupe(p, NG);
+     ok('Groupe en Production : aucune trace de test, groupe encore certifiable', await bandeau(p) === '' && det.certifiees.length === 0 && det.avoirs.length === 0, JSON.stringify(det));
+-    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
++    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
+     m = await lireMessage(p); ag = appels.slice(n2); det = await detailGroupe(p, NG);
+     const reelles = () => lignes(`SELECT type, reference FROM fne_invoice WHERE facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY type DESC`);
+     ok('Groupe en Production : chaque facture certifiée une fois sur le compte Production, base et détail', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.cle === CLE.prod) && reelles().length === NG && det.certifiees.length === NG && det.certifiees.every((t) => !/TEST/.test(t)) && pieces().length === 2 * NG, m);
+-    nbCertifiees = NG;
+-    await ouvrirGroupe(p, ZG);
++    bg = await boutonsGroupe(p);
++    ok('Groupe certifié en Production : « déjà certifiée » et avoir, nombres = base', !('certifier' in bg) && 'certifiee' in bg && 'avoir' in bg && await nbListe() === NG + '/0' && nbBase() === NG + '/0', JSON.stringify(bg) + ' ' + await nbListe());
++    /* sans le droit d'avoir FNE : bouton absent, envoi refuse par le serveur */
++    q("DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'AUTORISATION_AVOIR_FNE'");
++    const ctx4 = await b.newContext({ viewport: { width: 1280, height: 600 } }), p4 = await ctx4.newPage(), n3 = appels.length;
++    await V.connexion(p4, ENV_E2E.LOGIN, 'e2etest');
++    await ouvrirGroupe(p4, ZG); bg = await boutonsGroupe(p4);
++    const sansDroit = await p4.evaluate((ids) => fetch('../api/v1/fne/invoices/avoir-group?mode=PRODUCTION', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'ids=' + ids }).then((x) => x.status), groupe[0]);
++    ok('Groupe sans le droit d\'avoir FNE : bouton absent, envoi refusé', 'certifiee' in bg && !('avoir' in bg) && sansDroit === 403 && appels.length === n3, JSON.stringify(bg) + ' ' + sansDroit);
++    await ctx4.close();
++    q(`INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
+     m = await avoirGroupe(p); ag = appels.slice(n2 + NG);
+     const resteGroupe = await p.evaluate(() => Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getCount()) + '/' + q(`SELECT COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`);
+     ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir et retirées du groupe', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && resteGroupe === '0/0'
+       && q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND str_STATUT = 'avoir'`) === String(NG), m);
+-    await p.unroute('**/groupe-tierspayant/invoices?**');
++    ok('Détail du groupe : aucun composant laissé après fermeture', restesDetail === 0, restesDetail);
+ 
+     /* --- journal --- */
+     await ouvrirParametres(p);
+@@ -449,10 +480,7 @@ async function cleIllisible(compte, f) {
+     });
+     ok('Sans le droit : menu absent, lecture et bascule refusées, mode lisible pour le bandeau', !sans.menu && sans.lire === 403 && sans.basculer === 403 && sans.mode === 200 && mode() === 'PRODUCTION', JSON.stringify(sans));
+     await ctx3.close();
+-    /* « Voir les différentes factures » leve une erreur a chaque ouverture : facturegroupe.js cree sa fenetre sans initialiser la sienne (anterieur) */
+-    const connue = (t) => /Cannot read properties of undefined \(reading 'items'\)/.test(t), nb = err.filter(connue).length;
+-    if (nb) { console.log(`CONNU « Voir les différentes factures » : ${nb} erreurs JavaScript pour ${details} ouvertures, sans effet visible (antérieur à ce travail).`); }
+-    ok('Aucune erreur JavaScript nouvelle', nb <= details && err.every(connue), err.filter((t) => !connue(t)).slice(0, 3).join(' | '));
++    ok('Aucune erreur JavaScript', err.length === 0, err.length + ' : ' + err.slice(0, 3).join(' | '));
+   } catch (e) { ok('Déroulé sans erreur', false, String(e.stack).slice(0, 1900) + ' ; page : ' + err.slice(0, 3).join(' | ')); } finally {
+     await b.close().catch(() => {});
+     faux.close();
+@@ -464,7 +492,7 @@ async function cleIllisible(compte, f) {
+        DELETE FROM fne_journal WHERE id > ${jour0}; REPLACE INTO fne_mode SELECT * FROM ${S}_mode; REPLACE INTO fne_compte SELECT * FROM ${S}_compte;
+        INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
+     ok('Remise en état : aucune facture ni dossier d\'essai restant, réglages et droits comme au départ', compter() === comptes0 && droits() === droits0
+-      && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
++      && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME IN ('P_SM_PARAMETRES_FNE', 'AUTORISATION_AVOIR_FNE')`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
+       && q(`SELECT COUNT(*) FROM fne_compte c JOIN ${S}_compte s ON s.mode = c.mode AND s.url <=> c.url AND s.cle_chiffree <=> c.cle_chiffree`) === '2');
+     q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS ${S}_${t}`).join(';'));
+   }
+diff --git a/src/test/java/rest/service/fne/CertificationsGroupeCoherenceTest.java b/src/test/java/rest/service/fne/CertificationsGroupeCoherenceTest.java
+new file mode 100644
+index 000000000..37a272bc9
+--- /dev/null
++++ b/src/test/java/rest/service/fne/CertificationsGroupeCoherenceTest.java
+@@ -0,0 +1,87 @@
++package rest.service.fne;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++import java.lang.reflect.Proxy;
++import java.util.ArrayList;
++import java.util.Collection;
++import java.util.Date;
++import java.util.HashMap;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Random;
++import java.util.Set;
++import javax.persistence.EntityManager;
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.junit.jupiter.api.Test;
++
++/** Nombre de factures certifiees d'un groupe : 0 <= nombre <= factures du groupe, somme des groupes = total. */
++public class CertificationsGroupeCoherenceTest {
++
++    @Test
++    public void chaqueFactureCompteUneFoisDansSonGroupeEtDansSonMode() {
++        Random r = new Random(22122026L);
++        int partiels = 0, complets = 0, vides = 0;
++        for (int cas = 0; cas < 5000; cas++) {
++            Map<Integer, String> factures = new HashMap<>();
++            Set<String> reelles = new HashSet<>();
++            Map<String, PiecesFneTest.Etat> tests = new HashMap<>();
++            int id = 1, totalReel = 0, totalTest = 0, sommeReel = 0, sommeTest = 0, attenduTest = 0;
++            for (int g = 0; g < 1 + r.nextInt(4); g++) {
++                Collection<Integer> ids = new ArrayList<>();
++                int n = r.nextInt(6), reel = 0, test = 0, taux = r.nextInt(3);
++                for (int i = 0; i < n; i++, id++) {
++                    ids.add(id);
++                    factures.put(id, "F" + id);
++                    if (taux == 2 || taux == 1 && r.nextBoolean()) {
++                        reelles.add("F" + id);
++                        reel++;
++                    }
++                    int t = r.nextInt(3);
++                    if (t > 0) {
++                        PiecesFneTest.Etat e = new PiecesFneTest.Etat();
++                        e.date = new Date();
++                        e.avoirDate = t == 2 ? new Date() : null;
++                        tests.put("F" + id, e);
++                        test += t == 1 ? 1 : 0;
++                    }
++                }
++                JSONObject j = new JSONObject();
++                CertificationsGroupe.compter(j, ids, factures, reelles, tests);
++                assertEquals(reel, j.getInt("NB_CERTIFIEES"));
++                assertEquals(test, j.getInt("NB_CERTIFIEES_TEST"));
++                assertTrue(j.getInt("NB_CERTIFIEES") <= n && j.getInt("NB_CERTIFIEES_TEST") <= n);
++                sommeReel += j.getInt("NB_CERTIFIEES");
++                sommeTest += j.getInt("NB_CERTIFIEES_TEST");
++                attenduTest += test;
++                vides += reel == 0 ? 1 : 0;
++                complets += n > 0 && reel == n ? 1 : 0;
++                partiels += reel > 0 && reel < n ? 1 : 0;
++            }
++            totalReel = reelles.size();
++            totalTest = (int) tests.values().stream().filter(PiecesFneTest.Etat::enCours).count();
++            assertEquals(totalReel, sommeReel);
++            assertEquals(totalTest, sommeTest);
++            assertEquals(attenduTest, totalTest);
++        }
++        assertTrue(partiels > 1000 && complets > 1000 && vides > 1000, partiels + "/" + complets + "/" + vides);
++    }
++
++    /** Base indisponible : la liste s'affiche quand meme, avec des nombres a zero. */
++    @Test
++    public void uneErreurDeLaBaseNeCassePasLaListe() {
++        EntityManager em = (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(),
++                new Class<?>[] { EntityManager.class }, (p, m, a) -> {
++                    throw new IllegalStateException("base indisponible");
++                });
++        JSONArray l = new JSONArray(List.of(new JSONObject().put("ids", "1_2"), new JSONObject().put("ids", "")));
++        CertificationsGroupe.completer(em, l);
++        for (int i = 0; i < 2; i++) {
++            assertEquals(0, l.getJSONObject(i).getInt("NB_CERTIFIEES"));
++            assertEquals(0, l.getJSONObject(i).getInt("NB_CERTIFIEES_TEST"));
++        }
++    }
++}
+src/main/java/rest/service/fne/FneServiceImpl.java
+src/main/webapp/general/app/view/sm_user/editfacture/EditFactureManagerSo.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -nE 'identifiantsDeGroupe|dejaCertifiee|createGroupe|createAvoir|synchronized|verrou|pourAffichage|avoir-group' -- 'src/main/java/*Fne*.java'; git grep -inE 'group_concat.*(g\\.id|\\.id |id\\))|NBFACTURES' -- '*roupe*.java' | Select-Object -First 30; git grep -nE 'facturegroupe|win\\.|load|search|handler|store|print|delete|url:|ids|parentview' -- '*facturegroupe.js' '*EditFactureManagerSo.js' | Select-String 'facturegroupe|\\.action\\.facture' " in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 1795ms:
+src/main/java/rest/FneRessource.java:73:            compteRendu = fneService.createGroupeInvoice(ids, typeInvoice, mode);
+src/main/java/rest/FneRessource.java:87:    public Response createAvoirTotal(@PathParam("id") String id,
+src/main/java/rest/FneRessource.java:93:            return Response.ok(fneService.createAvoirTotal(id, mode).toString()).build();
+src/main/java/rest/FneRessource.java:106:    @Path("invoices/avoir-group")
+src/main/java/rest/FneRessource.java:111:    public Response createAvoirGroupe(@FormParam(value = "ids") String idsCorps,
+src/main/java/rest/FneRessource.java:118:            LOG.log(Level.WARNING, "avoir-group appele sans identifiants de factures");
+src/main/java/rest/FneRessource.java:125:            JSONObject compteRendu = fneService.createGroupeAvoir(ids, mode);
+src/main/java/rest/FneRessource.java:132:            LOG.log(Level.SEVERE, "avoir-group : echec pour les factures " + ids, e);
+src/main/java/rest/service/fne/ComptesFneService.java:73:    private ModeFne mode(boolean verrou) {
+src/main/java/rest/service/fne/ComptesFneService.java:74:        List<?> l = em.createNativeQuery("SELECT mode FROM fne_mode WHERE id = 1" + (verrou ? " FOR UPDATE" : ""))
+src/main/java/rest/service/fne/FneService.java:21:    org.json.JSONObject createGroupeInvoice(String idFactures, TypeInvoice typeInvoice, ModeFne attendu);
+src/main/java/rest/service/fne/FneService.java:24:    org.json.JSONObject createGroupeAvoir(String idFactures, ModeFne attendu);
+src/main/java/rest/service/fne/FneService.java:30:    JSONObject createAvoirTotal(String idFacture, ModeFne attendu) throws FneExeception;
+src/main/java/rest/service/fne/FneService.java:36:    JSONObject createAvoirPartiel(String idFacture, List<FneAvoirItem> items) throws FneExeception;
+src/main/java/rest/service/fne/FneServiceImpl.java:76:    public JSONObject createGroupeInvoice(String idGroupeFactures, TypeInvoice typeInvoice, ModeFne attendu) {
+src/main/java/rest/service/fne/FneServiceImpl.java:79:        int certifiees = 0, dejaCertifiees = 0;
+src/main/java/rest/service/fne/FneServiceImpl.java:82:        for (TFacture facture : fetchGroupeFactures(identifiantsDeGroupe(idGroupeFactures))) {
+src/main/java/rest/service/fne/FneServiceImpl.java:83:            boolean deja = dejaCertifiee(facture, compte);
+src/main/java/rest/service/fne/FneServiceImpl.java:90:                    dejaCertifiees++;
+src/main/java/rest/service/fne/FneServiceImpl.java:94:                    LOG.log(Level.SEVERE, "createGroupeInvoice: facture " + facture.getLgFACTUREID(), e);
+src/main/java/rest/service/fne/FneServiceImpl.java:99:        return new JSONObject().put("certifiees", certifiees).put("dejaCertifiees", dejaCertifiees)
+src/main/java/rest/service/fne/FneServiceImpl.java:100:                .put("echecs", echecs).put("message", messageGroupe(certifiees, dejaCertifiees, motifs));
+src/main/java/rest/service/fne/FneServiceImpl.java:110:    static String messageGroupe(int certifiees, int dejaCertifiees, Map<String, List<String>> motifs) {
+src/main/java/rest/service/fne/FneServiceImpl.java:114:            if (dejaCertifiees > 0) {
+src/main/java/rest/service/fne/FneServiceImpl.java:115:                m.append(' ').append(dejaCertifiees)
+src/main/java/rest/service/fne/FneServiceImpl.java:120:        if (certifiees == 0 && dejaCertifiees > 0) {
+src/main/java/rest/service/fne/FneServiceImpl.java:121:            return "Facture déjà certifiée : les " + dejaCertifiees
+src/main/java/rest/service/fne/FneServiceImpl.java:126:        if (dejaCertifiees > 0) {
+src/main/java/rest/service/fne/FneServiceImpl.java:127:            m.append(", ").append(dejaCertifiees).append(" déjà certifiée(s) et donc ignorée(s)");
+src/main/java/rest/service/fne/FneServiceImpl.java:145:    private boolean dejaCertifiee(TFacture facture, CompteFne compte) {
+src/main/java/rest/service/fne/FneServiceImpl.java:147:            return dejaCertifieeEnTest(facture);
+src/main/java/rest/service/fne/FneServiceImpl.java:223:        if (dejaCertifieeEnTest(facture)) {
+src/main/java/rest/service/fne/FneServiceImpl.java:230:    private boolean dejaCertifieeEnTest(TFacture facture) {
+src/main/java/rest/service/fne/FneServiceImpl.java:412:    public JSONObject createAvoirTotal(String idFacture, ModeFne attendu) throws FneExeception {
+src/main/java/rest/service/fne/FneServiceImpl.java:413:        return createAvoirTotal(idFacture, comptes.actif(attendu));
+src/main/java/rest/service/fne/FneServiceImpl.java:416:    private JSONObject createAvoirTotal(String idFacture, CompteFne compte) throws FneExeception {
+src/main/java/rest/service/fne/FneServiceImpl.java:418:            return createAvoirTest(idFacture, null, compte);
+src/main/java/rest/service/fne/FneServiceImpl.java:434:    private JSONObject createAvoirTest(String idFacture, List<FneAvoirItem> lignes, CompteFne compte)
+src/main/java/rest/service/fne/FneServiceImpl.java:460:    public JSONObject createGroupeAvoir(String idGroupeFactures, ModeFne attendu) {
+src/main/java/rest/service/fne/FneServiceImpl.java:467:        for (TFacture facture : fetchGroupeFactures(identifiantsDeGroupe(idGroupeFactures))) {
+src/main/java/rest/service/fne/FneServiceImpl.java:483:                createAvoirTotal(facture.getLgFACTUREID(), compte);
+src/main/java/rest/service/fne/FneServiceImpl.java:489:                LOG.log(Level.SEVERE, "createGroupeAvoir: facture " + facture.getLgFACTUREID(), e);
+src/main/java/rest/service/fne/FneServiceImpl.java:579:    public JSONObject createAvoirPartiel(String idFacture, List<FneAvoirItem> items) throws FneExeception {
+src/main/java/rest/service/fne/FneServiceImpl.java:592:            return createAvoirTest(idFacture, items, compte);
+src/main/java/rest/service/fne/FneServiceImpl.java:1091:    static Set<Integer> identifiantsDeGroupe(String idGroupeFactures) {
+src/main/java/rest/service/fne/PiecesFneTest.java:94:    public static Map<String, Etat> pourAffichage(EntityManager em, Collection<String> factures) {
+src/main/java/bll/configManagement/GroupeTierspayantController.java:1988:                    json.put("lg_GROUPE_ID", objects[0]).put("str_LIB", objects[1]).put("NBFACTURES", objects[2])
+src/main/java/bll/configManagement/GroupeTierspayantController.java:4759:                    json.put("lg_GROUPE_ID", objects[0]).put("str_LIB", objects[1]).put("NBFACTURES", objects[2])
+src/main/java/rest/report/pdf/ReleveFactureGroupeServlet.java:118:        parameters.put("P_NB_FACTURES", datas.getNbFactures());
+src/main/java/rest/service/dto/ReleveGroupeFactureDTO.java:21:    private int nbFactures;
+src/main/java/rest/service/dto/ReleveGroupeFactureDTO.java:55:    public int getNbFactures() {
+src/main/java/rest/service/dto/ReleveGroupeFactureDTO.java:56:        return nbFactures;
+src/main/java/rest/service/dto/ReleveGroupeFactureDTO.java:59:    public void setNbFactures(int nbFactures) {
+src/main/java/rest/service/dto/ReleveGroupeFactureDTO.java:60:        this.nbFactures = nbFactures;
+src/main/java/rest/service/impl/ReleveGroupeFactureServiceImpl.java:113:        int nbFactures = 0;
+src/main/java/rest/service/impl/ReleveGroupeFactureServiceImpl.java:134:            nbFactures++;
+src/main/java/rest/service/impl/ReleveGroupeFactureServiceImpl.java:141:        releve.setNbFactures(nbFactures);
+src/test/java/rest/report/excel/ReleveGroupeExcelCoherenceTest.java:76:        d.setNbFactures(nb);
+src/test/java/rest/report/excel/ReleveGroupeExcelCoherenceTest.java:135:            assertEquals(d.getNbFactures() + " facture" + (d.getNbFactures() > 1 ? "s" : ""), tot.facture, ici);
+src/test/java/rest/report/excel/ReleveGroupeExcelCoherenceTest.java:136:            assertEquals(d.getNbFactures(), factures, ici);
+
+src/main/webapp/general/app/view/sm_user/editfacture/EditFactureManagerSo.js:38:        
+'testextjs.view.tierspayantmanagement.groupetierspayant.action.facturegroupe',
+src/main/webapp/general/app/view/sm_user/editfacture/EditFactureManagerSo.js:822:                            new 
+testextjs.view.tierspayantmanagement.groupetierspayant.action.facturegroupe({
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:9:var 
+url_services_data_tiers_payant = '../webservices/tierspayantmanagement/tierspayant/ws_search_data.jsp';
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:20:Ext.define('testext
+js.view.tierspayantmanagement.groupetierspayant.action.facturegroupe', {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:24:    xtype: 
+'facturegroupe',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:25:    id: 
+'facturegroupeID',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:42:        
+parentview: '',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:57:        var store 
+= new Ext.data.Store({
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:63:                
+url: '../api/v1/groupe-tierspayant/invoice-details',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:72:        
+store.load({params: {CODEFACTURE: CODEFACTURE, lg_GROUPE_ID: GROUPE_ID_FACTURE}});
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:73:        var 
+searchstore = Ext.create('testextjs.store.Statistics.TiersPayans');
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:102:            
+store: store,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:198:                  
+          handler: function () {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:216:                  
+          handler: function () {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:240:                  
+          handler: function () {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:266:                  
+          handler: this.onRemoveClick
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:281:                  
+          handler: this.viewdetailFacture
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:291:                  
+              return 'printable';
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:297:                  
+          handler: this.onPdfClick
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:322:                  
+              Ext.getCmp('goupInvoiceGRIDID').getStore().load({
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:324:                  
+                      search_value: val,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:342:                  
+  store: searchstore,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:351:                  
+      loadingText: 'Recherche...',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:364:                  
+                  field.getStore().load();
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:383:                  
+  iconCls: 'ventesearch',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:386:                  
+  handler: this.onRechClick
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:394:                
+store: store,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:400:                  
+      var myProxy = this.store.getProxy();
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:402:                  
+          search_value: '',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:416:                  
+      myProxy.setExtraParam('search_value', val);
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:434:                  
+  handler: function () {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:435:                  
+      win.close();
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:444:    loadStore: 
+function () {
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:445:        
+this.getStore().load({
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:459:            
+parentview: this,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:476:                  
+              url: '../api/v1/facture-tiers-payant/transaction?mode=delete',
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:479:                  
+                  mode: 'delete'
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:498:                  
+                  grid.getStore().load();
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:525:         
+Ext.getCmp('goupInvoiceGRIDID').getStore().load({
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:527:                
+search_value: val,
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:552:        var 
+search_value = Ext.getCmp('rechecherFactureGroupe').getValue();
+src/main/webapp/general/app/view/tierspayantmanagement/groupetierspayant/action/facturegroupe.js:554:        var 
+linkUrl = "../webservices/sm_user/facturation/ws_data_relever_facture.jsp" + "?lg_customer_id=" + lg_customer_id + 
+"&dt_debut=" + dt_debut + "&dt_fin=" + dt_fin + "&search_value=" + search_value;
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Lire "$g/action/facturegroupe.js" (45..59+315..332+395..423+452..548);Lire "$v/sm_user/editfacture/EditFactureManagerSo.js" (813..835);Lire "$j/FneServiceImpl.java" (145..152+230..237+460..501+1091..1118);Lire "$j/PiecesFneTest.java" (94..145);Select-String -Path src/main/java/bll/configManagement/GroupeTierspayantController.java -Pattern '"'GROUP_CONCAT|getGroupeInvoice\\(' | ForEach-Object {\""'$($_.LineNumber) $($_.Line)"}' in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 692ms:
+45         ogroupe: ''
+46     },
+47     initComponent: function () {
+48 
+49         Me = this;
+50          Oview = this.getParentview();
+51         CODEFACTURE = this.getOdatasource();
+52         // identifiant du groupe transmis par la grille des factures de groupe : evite de
+53         // confondre deux factures de groupes differents portant le meme code (ex 2025/2026)
+54         GROUPE_ID_FACTURE = this.getOgroupe() || '';
+55         myAppController = Ext.create('testextjs.controller.App', {});
+56         var itemsPerPage = 20;
+57         var store = new Ext.data.Store({
+58             model: 'testextjs.model.Facture',
+59             pageSize: itemsPerPage,
+315                                 var val = field.getValue();
+316                                 var lg_customer_id = "";
+317 
+318                                 if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
+319                                     lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
+320                                 }
+321 
+322                                 Ext.getCmp('goupInvoiceGRIDID').getStore().load({
+323                                     params: {
+324                                         search_value: val,
+325 
+326                                         CODEFACTURE: CODEFACTURE,
+327                                         lg_GROUPE_ID: GROUPE_ID_FACTURE,
+328                                         lgTP: lg_customer_id
+329 //
+330                                     }
+331                                 });
+332 
+395                 displayInfo: true,
+396                 plugins: new Ext.ux.ProgressBarPager()
+397                 ,
+398                 listeners: {
+399                     beforechange: function (page, currentPage) {
+400                         var myProxy = this.store.getProxy();
+401                         myProxy.params = {
+402                             search_value: '',
+403                             CODEFACTURE: '',
+404                             lgTP: ''
+405                         };
+406                         var val = Ext.getCmp('rechecherFactureGroupe').getValue();
+407                         var lg_customer_id = "";
+408 
+409                         if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
+410                             lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
+411                         }
+412 
+413                         myProxy.setExtraParam('CODEFACTURE', CODEFACTURE);
+414                         myProxy.setExtraParam('lg_GROUPE_ID', GROUPE_ID_FACTURE);
+415                         myProxy.setExtraParam('lgTP', lg_customer_id);
+416                         myProxy.setExtraParam('search_value', val);
+417 
+418 
+419                     }
+420 
+421                 }
+422             }
+423         }
+452    
+453     viewdetailFacture: function (grid, rowIndex) {
+454         var rec = grid.getStore().getAt(rowIndex);
+455 
+456 
+457         new testextjs.view.sm_user.editfacture.action.detailTransactionTiersPayant({
+458             odatasource: rec.data,
+459             parentview: this,
+460             mode: "detail_transaction",
+461             titre: "Detail Bordereau [" + rec.get('str_CUSTOMER_NAME') + "]"
+462         });
+463 
+464 
+465     },
+466     
+467     onRemoveClick: function (grid, rowIndex) {
+468         var rec = grid.getStore().getAt(rowIndex);
+469         if (rec.get('str_STATUT') !== "paid") {
+470 
+471             PrestigeConfirmation.ligne('Message', 'confirmez la suppresssion', function () {
+472 
+473                             myAppController.ShowWaitingProcess();
+474                             Ext.Ajax.request({
+475                                 // URL en dur : la globale est redefinie par d'autres ecrans (JSP)
+476                                 url: '../api/v1/facture-tiers-payant/transaction?mode=delete',
+477                                 params: {
+478                                     lg_FACTURE_ID: rec.get('lg_FACTURE_ID'),
+479                                     mode: 'delete'
+480                                 },
+481                                 success: function (response)
+482                                 {
+483                                     myAppController.StopWaitingProcess();
+484 
+485                                     var object = Ext.JSON.decode(response.responseText, false);
+486                                     if (object.success === "1") {
+487                                         Ext.MessageBox.alert('Infos', "La facture a &eacute;t&eacute; supprim&eacute;e");
+488                                     } else {
+489                                         Ext.MessageBox.show({
+490                                             title: 'Avertissement',
+491                                             width: 320,
+492                                             msg: 'Cette facture a subit un r&eacute;glement',
+493                                             buttons: Ext.MessageBox.OK,
+494                                             icon: Ext.MessageBox.WARNING
+495                                         });
+496 
+497                                     }
+498                                     grid.getStore().load();
+499                                 },
+500                                 failure: function (response)
+501                                 {
+502                                     myAppController.StopWaitingProcess();
+503                                     var object = Ext.JSON.decode(response.responseText, false);
+504                                     //  alert(object);
+505 
+506                                     console.log("Bug " + response.responseText);
+507                                     Ext.MessageBox.alert('Error Message', response.responseText);
+508 
+509                                 }
+510                             });
+511                             return;
+512                         });
+513 
+514         }
+515     },
+516  
+517     onRechClick: function () {
+518         var val = Ext.getCmp('rechecherFactureGroupe').getValue();
+519         var lg_customer_id = "";
+520 
+521         if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
+522             lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
+523         }
+524 
+525          Ext.getCmp('goupInvoiceGRIDID').getStore().load({
+526             params: {
+527                 search_value: val,
+528                 CODEFACTURE: CODEFACTURE,
+529                 lg_GROUPE_ID: GROUPE_ID_FACTURE,
+530                 lgTP: lg_customer_id
+531 //
+532             }
+533         });
+534     },
+535     onPdfClick: function (grid, rowIndex) {
+536         var rec = grid.getStore().getAt(rowIndex);
+537         var typeFacture = rec.get('lg_TYPE_FACTURE_ID');
+538         var lg_FACTURE_ID = rec.get('lg_FACTURE_ID');
+539         var linkUrl = url_services_pdf_tiers_payant + lg_FACTURE_ID;
+540             window.open(linkUrl);
+541        
+542 
+543     },
+544     onPrint: function () {
+545 
+546         var lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue(),
+547                 dt_fin = Ext.getCmp('datefin').getSubmitValue(), dt_debut = Ext.getCmp('datedebut').getSubmitValue()
+548                 ;
+813                 sortable: false,
+814                 menuDisabled: true,
+815                 items: [{
+816                         iconCls: 'detailclients',
+817                         tooltip: 'Voir les diffǸrentes factures',
+818                         scope: this,
+819                         handler: function (grid, rowIndex) {
+820                             var rec = grid.getStore().getAt(rowIndex);
+821 
+822                             new testextjs.view.tierspayantmanagement.groupetierspayant.action.facturegroupe({
+823                                 odatasource: rec.get('CODEFACTURE'),
+824                                 parentview: this,
+825 
+826                                 titre: "Les factures du groupe [" + rec.get('str_LIB') + "]"
+827                             });
+828                         }
+829 
+830                     }]
+831             },
+832             {
+833                 xtype: 'actioncolumn',
+834                 width: 30,
+835                 sortable: false,
+145     private boolean dejaCertifiee(TFacture facture, CompteFne compte) {
+146         if (compte.estTest()) {
+147             return dejaCertifieeEnTest(facture);
+148         }
+149         return StringUtils.isNotEmpty(facture.getFneUrl()) || StringUtils.isNotEmpty(facture.getFneAvoirReference());
+150     }
+151 
+152     private void createInvoice(TFacture facture, TypeInvoice typeInvoice, CompteFne compte) throws FneExeception {
+230     private boolean dejaCertifieeEnTest(TFacture facture) {
+231         PiecesFneTest.Etat etat = PiecesFneTest.etat(em, facture.getLgFACTUREID());
+232         return etat != null && etat.enCours();
+233     }
+234 
+235     /**
+236      * Refuse une nouvelle certification quand la facture porte deja une certification valide, ou un avoir valide.
+237      *
+460     public JSONObject createGroupeAvoir(String idGroupeFactures, ModeFne attendu) {
+461         CompteFne compte = comptes.actif(attendu);
+462         int emis = 0, dejaAvoir = 0, nonCertifiees = 0, echecs = 0;
+463         // Les motifs sont regroupes PAR CAUSE, avec les numeros de facture concernes : ne garder que
+464         // le dernier motif masquait les autres quand les factures echouaient pour des raisons
+465         // differentes, et ne disait pas laquelle avait echoue.
+466         Map<String, List<String>> motifs = new LinkedHashMap<>();
+467         for (TFacture facture : fetchGroupeFactures(identifiantsDeGroupe(idGroupeFactures))) {
+468             // Un avoir deja emis n'est jamais renvoye, et une facture non certifiee n'a rien a
+469             // avoirer : ces deux cas sont comptes, pas traites comme des echecs.
+470             PiecesFneTest.Etat test = compte.estTest() ? PiecesFneTest.etat(em, facture.getLgFACTUREID()) : null;
+471             boolean avoirEmis = compte.estTest() ? test != null && !test.enCours()
+472                     : StringUtils.isNotEmpty(facture.getFneAvoirReference());
+473             boolean certifiee = compte.estTest() ? test != null : StringUtils.isNotEmpty(facture.getFneUrl());
+474             if (avoirEmis) {
+475                 dejaAvoir++;
+476                 continue;
+477             }
+478             if (!certifiee) {
+479                 nonCertifiees++;
+480                 continue;
+481             }
+482             try {
+483                 createAvoirTotal(facture.getLgFACTUREID(), compte);
+484                 emis++;
+485             } catch (Exception e) {
+486                 echecs++;
+487                 motifs.computeIfAbsent(StringUtils.defaultIfEmpty(e.getMessage(), "Erreur technique"),
+488                         cle -> new ArrayList<>()).add(StringUtils.defaultString(facture.getStrCODEFACTURE()));
+489                 LOG.log(Level.SEVERE, "createGroupeAvoir: facture " + facture.getLgFACTUREID(), e);
+490             }
+491         }
+492         return new JSONObject().put("emis", emis).put("dejaAvoir", dejaAvoir).put("nonCertifiees", nonCertifiees)
+493                 .put("echecs", echecs).put("message", messageAvoirGroupe(emis, dejaAvoir, nonCertifiees, motifs));
+494     }
+495 
+496     /**
+497      * Numero lisible d'une facture (celui que l'utilisateur voit a l'ecran), pour les messages d'erreur : afficher
+498      * l'identifiant technique ne lui apprend rien et l'empeche de retrouver la ligne concernee.
+499      */
+500     private String numeroFacture(String idFacture) {
+501         TFacture facture = em.find(TFacture.class, idFacture);
+1091     static Set<Integer> identifiantsDeGroupe(String idGroupeFactures) {
+1092         Set<Integer> ids = new LinkedHashSet<>();
+1093         if (StringUtils.isEmpty(idGroupeFactures)) {
+1094             return ids;
+1095         }
+1096         for (String morceau : idGroupeFactures.split("_")) {
+1097             String valeur = StringUtils.trimToEmpty(morceau);
+1098             if (valeur.isEmpty()) {
+1099                 continue;
+1100             }
+1101             try {
+1102                 ids.add(Integer.valueOf(valeur));
+1103             } catch (NumberFormatException e) {
+1104                 LOG.log(Level.WARNING, "identifiant de facture de groupe ignore : {0}", valeur);
+1105             }
+1106         }
+1107         return ids;
+1108     }
+1109 
+1110     private List<TFacture> fetchGroupeFactures(Set<Integer> idGroupeFactures) {
+1111         // Un IN () vide n'est pas du SQL valide : on s'arrete avant la requete.
+1112         if (Objects.isNull(idGroupeFactures) || idGroupeFactures.isEmpty()) {
+1113             return new ArrayList<>();
+1114         }
+1115         TypedQuery<TFacture> typedQuery = em.createQuery(
+1116                 "SELECT o FROM  TFacture o WHERE o.lgFACTUREID IN ( SELECT g.lgFACTURESID FROM TGroupeFactures g WHERE g.id IN ?1 ) ",
+1117                 TFacture.class);
+1118         typedQuery.setParameter(1, idGroupeFactures);
+94     public static Map<String, Etat> pourAffichage(EntityManager em, Collection<String> factures) {
+95         try {
+96             return lire(em, factures, false);
+97         } catch (RuntimeException e) {
+98             LOG.log(Level.WARNING, "pieces FNE de test indisponibles", e);
+99             return new HashMap<>();
+100         }
+101     }
+102 
+103     /** Champs fneTest... d'une ligne de liste (vides sans piece de test). */
+104     public static void completer(JSONObject json, Etat e) {
+105         SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+106         json.put("fneTestReference", e == null ? "" : StringUtils.defaultString(e.reference))
+107                 .put("fneTestUrl", e == null ? "" : StringUtils.defaultString(e.url))
+108                 .put("fneTestDate", e == null ? "" : f.format(e.date))
+109                 .put("fneTestAvoirReference", e == null ? "" : StringUtils.defaultString(e.avoirReference))
+110                 .put("fneTestAvoirUrl", e == null ? "" : StringUtils.defaultString(e.avoirUrl))
+111                 .put("fneTestAvoirDate", e == null || e.avoirDate == null ? "" : f.format(e.avoirDate));
+112     }
+113 
+114     /**
+115      * Mention a porter sur l'edition d'une facture : vide en mode Production (facture ordinaire, a certifier) et sans
+116      * piece de test ; sinon �� TEST - SANS VALEUR FISCALE �� avec la reference de test.
+117      */
+118     public static String mention(EntityManager em, String factureId) {
+119         try {
+120             List<?> mode = em.createNativeQuery("SELECT mode FROM fne_mode WHERE id = 1").getResultList();
+121             if (mode.isEmpty() || !ModeFne.TEST.name().equals(String.valueOf(mode.get(0)))) {
+122                 return "";
+123             }
+124             return texteMention(etat(em, factureId));
+125         } catch (RuntimeException e) {
+126             LOG.log(Level.WARNING, "mention FNE de test indisponible", e);
+127             return "";
+128         }
+129     }
+130 
+131     static String texteMention(Etat e) {
+132         if (e == null) {
+133             return "";
+134         }
+135         return "*** TEST FNE - SANS VALEUR FISCALE (" + StringUtils.defaultString(e.reference)
+136                 + (e.avoirDate == null ? "" : ", avoir " + StringUtils.defaultString(e.avoirReference)) + ") ***";
+137     }
+138 }
+139 
+140 
+141 
+142 
+143 
+144 
+145 
+1927     public JSONArray getGroupeInvoice(boolean all, String dt_start, String dt_end, String search, Integer idGrp,
+1961             Expression<String> groupConcatId = cb.function("GROUP_CONCAT", String.class, root.get("id"));
+4726     public JSONObject getGroupeInvoice(String dt_start, String dt_end, Integer idGrp) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Lire src/main/java/bll/configManagement/GroupeTierspayantController.java (1960..2007);Lire "$j/PiecesFneTest.java" (35..90);Lire "$g/groupeInvoices.js" (929..973);Lire "$j/ComptesFneService.java" (37..75);Lire src/test/e2e/fne/test-comptes-fne-2212.js (485..495);git grep -in '"'group_concat_max_len' -- src/main/java; Select-String -Path src/main/java/rest/GroupeTierspayantRessource.java -Pattern 'invoice-details|CODEFACTURE|lg_GROUPE_ID' | Select-Object -First 15" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 690ms:
+1960 
+1961             Expression<String> groupConcatId = cb.function("GROUP_CONCAT", String.class, root.get("id"));
+1962 
+1963             Expression<String> dateGroupBy = cb.function("DATE_FORMAT", String.class, root.get("dtCREATED"),
+1964                     cb.literal("%Y-%m-%d"));
+1965             cq.multiselect(root.get("lgGROUPEID").get("lgGROUPEID"), root.get("lgGROUPEID").get("strLIBELLE"),
+1966                     cb.count(root), cb.sumAsLong(root.get("lgFACTURESID").get("dblMONTANTRESTANT")),
+1967                     root.get("strCODEFACTURE"), root.get("dtCREATED"), root.get("lgFACTURESID").get("strSTATUT"),
+1968                     cb.sumAsLong(root.get("lgFACTURESID").get("dblMONTANTCMDE")),
+1969                     cb.sumAsLong(root.get("lgFACTURESID").get("dblMONTANTPAYE")), groupConcatId)
+1970                     .groupBy(root.get("strCODEFACTURE"), root.get("lgGROUPEID").get("lgGROUPEID"), dateGroupBy);
+1971             cq.where(criteria);
+1972 
+1973             Query q = em.createQuery(cq);
+1974 
+1975             if (!all) {
+1976                 q.setMaxResults(limit);
+1977                 q.setFirstResult(start);
+1978             }
+1979             List<Object[]> oblist = q.getResultList();
+1980 
+1981             oblist.forEach((objects) -> {
+1982                 try {
+1983                     JSONObject json = new JSONObject();
+1984                     String status = "enable";
+1985                     if (Long.parseLong(objects[3] + "") == 0) {
+1986                         status = "paid";
+1987                     }
+1988                     json.put("lg_GROUPE_ID", objects[0]).put("str_LIB", objects[1]).put("NBFACTURES", objects[2])
+1989                             .put("MONTANTRESTANT", objects[3]).put("CODEFACTURE", objects[4])
+1990                             .put("DATECREATION", date.formatterShort.format(objects[5])).put("STATUT", status)
+1991                             .put("AMOUNT", objects[7]).put("AMOUNTPAYE", objects[8]);
+1992                     json.put("ACTION_REGLER_FACTURE", ACTION_REGLER_FACTURE);
+1993                     var ids = ((String) objects[9]).replaceAll(",", "_");
+1994                     json.put("ids", ids);
+1995 
+1996                     list.put(json);
+1997                 } catch (JSONException ex) {
+1998                     ex.printStackTrace();
+1999                 }
+2000             });
+2001 
+2002         } finally {
+2003             if (em != null) {
+2004 
+2005             }
+2006         }
+2007         return list;
+35         public String avoirUrl;
+36         public Date avoirDate;
+37 
+38         /** Certifiee en test, sans avoir de test : ni recertifiable en test, ni a ignorer. */
+39         public boolean enCours() {
+40             return avoirDate == null;
+41         }
+42     }
+43 
+44     static void enregistrer(EntityManager em, String factureId, String type, String fneId, String origineId,
+45             String reference, String url, String reponse) {
+46         em.createNativeQuery("INSERT INTO fne_piece_test (facture_id, type, fne_id, origine_id, reference, url, "
+47                 + "reponse, dt) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").setParameter(1, factureId)
+48                 .setParameter(2, type).setParameter(3, fneId).setParameter(4, origineId).setParameter(5, reference)
+49                 .setParameter(6, url).setParameter(7, reponse).setParameter(8, new Date()).executeUpdate();
+50     }
+51 
+52     static Etat etat(EntityManager em, String factureId) {
+53         return lire(em, java.util.Collections.singletonList(factureId), true).get(factureId);
+54     }
+55 
+56     @SuppressWarnings("unchecked")
+57     private static Map<String, Etat> lire(EntityManager em, Collection<String> factures, boolean complet) {
+58         Map<String, Etat> res = new HashMap<>();
+59         if (factures == null || factures.isEmpty()) {
+60             return res;
+61         }
+62         StringBuilder in = new StringBuilder();
+63         for (int i = 1; i <= factures.size(); i++) {
+64             in.append(i == 1 ? "?" : ",?").append(i);
+65         }
+66         // alias obligatoires : Hibernate refuse deux colonnes de meme nom dans une requete native
+67         Query q = em.createNativeQuery(
+68                 "SELECT v.facture_id AS v_facture, v.fne_id AS v_id, v.reference AS v_ref, v.url AS v_url, v.dt AS v_dt, "
+69                         + (complet ? "v.reponse" : "NULL") + " AS v_reponse, "
+70                         + "a.reference AS a_ref, a.url AS a_url, a.dt AS a_dt FROM fne_piece_test v LEFT JOIN fne_piece_test a ON a.type = 'AVOIR' "
+71                         + "AND a.origine_id = v.fne_id AND a.facture_id = v.facture_id WHERE v.type = 'SALE' "
+72                         + "AND v.facture_id IN (" + in + ") ORDER BY v.num");
+73         int i = 1;
+74         for (String f : factures) {
+75             q.setParameter(i++, f);
+76         }
+77         // la derniere certification l'emporte
+78         for (Object[] l : (List<Object[]>) q.getResultList()) {
+79             Etat e = new Etat();
+80             e.fneId = (String) l[1];
+81             e.reference = (String) l[2];
+82             e.url = (String) l[3];
+83             e.date = (Date) l[4];
+84             e.reponse = l[5] == null ? null : l[5].toString();
+85             e.avoirReference = (String) l[6];
+86             e.avoirUrl = (String) l[7];
+87             e.avoirDate = (Date) l[8];
+88             res.put((String) l[0], e);
+89         }
+90         return res;
+929                         + 'd&eacute;finitif : il ne peut pas &ecirc;tre annul&eacute; depuis le logiciel.'),
+930                 function () {
+931                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
+932                     Ext.Ajax.request({
+933                         url: '../api/v1/fne/invoices/avoir-group' + modeVu,
+934                         method: 'POST',
+935                         params: {ids: rec.get('ids')},
+936                         success: function (response) {
+937                             progress.hide();
+938                             var object = Ext.JSON.decode(response.responseText, false);
+939                             moi.getStore().load();
+940                             Ext.MessageBox.show({
+941                                 title: object.success ? 'Avoirs FNE' : 'Aucun avoir &eacute;mis',
+942                                 minWidth: 420,
+943                                 maxWidth: 560,
+944                                 msg: object.message || 'Op&eacute;ration effectu&eacute;e',
+945                                 buttons: Ext.MessageBox.OK,
+946                                 icon: object.success ? Ext.MessageBox.INFO : Ext.MessageBox.WARNING
+947                             });
+948                         },
+949                         failure: function (response) {
+950                             progress.hide();
+951                             moi.getStore().load();
+952                             var motif = '';
+953                             try {
+954                                 motif = Ext.JSON.decode(response.responseText, false).message || '';
+955                             } catch (e) {
+956                             }
+957                             if (!motif) {
+958                                 // Ne plus accuser le privilege par defaut : le refus de privilege est un 403,
+959                                 // tout le reste est une erreur technique dont le detail est dans le journal.
+960                                 motif = response.status === 403
+961                                         ? 'Vous n\'avez pas le privil&egrave;ge d\'&eacute;mission d\'avoir. '
+962                                         + 'Demandez-le au responsable.'
+963                                         : 'L\'op&eacute;ration n\'a pas abouti (erreur technique '
+964                                         + response.status + '). Le d&eacute;tail figure dans le journal du '
+965                                         + 'serveur : transmettez-le au support.';
+966                             }
+967                             Ext.MessageBox.show({
+968                                 title: 'Avoirs FNE',
+969                                 minWidth: 420,
+970                                 maxWidth: 560,
+971                                 msg: motif,
+972                                 buttons: Ext.MessageBox.OK,
+973                                 icon: Ext.MessageBox.WARNING
+37     }
+38 
+39     /**
+40      * Compte actif.
+41      *
+42      * @param attendu
+43      *            mode affiche a l'ecran au moment du clic, ou null s'il n'est pas connu. S'il a change depuis, rien ne
+44      *            part : une piece ne doit jamais aller sur un autre compte que celui que l'utilisateur voit.
+45      */
+46     public CompteFne actif(ModeFne attendu) {
+47         ModeFne mode = mode(false);
+48         if (attendu != null && attendu != mode) {
+49             throw new FneExeception("Rien n'a ǸtǸ envoyǸ : la FNE vient de passer en mode " + mode.getLibelle()
+50                     + ". VǸrifiez le mode affichǸ, puis recommencez.");
+51         }
+52         CompteFne compte = compte(mode);
+53         // le point de vente restait facultatif pour les reglages du fichier : seules l'adresse et la cle bloquent
+54         if (compte.getUrl() == null || !compte.aCle()) {
+55             throw new FneExeception("Rien n'a ǸtǸ envoyǸ : le compte FNE " + mode.getLibelle() + " est incomplet ("
+56                     + String.join(", ", compte.manquants()) + "). ComplǸtez-le dans PARAMETRAGES > Param��tres FNE.");
+57         }
+58         if (mode == ModeFne.TEST) {
+59             // reglages du fichier changes depuis la bascule : le controle est refait avant chaque envoi
+60             try {
+61                 exigerTestUtilisable();
+62             } catch (FneExeception e) {
+63                 throw new FneExeception("Rien n'a ǸtǸ envoyǸ. " + e.getMessage());
+64             }
+65         }
+66         return compte;
+67     }
+68 
+69     public ModeFne mode() {
+70         return mode(false);
+71     }
+72 
+73     private ModeFne mode(boolean verrou) {
+74         List<?> l = em.createNativeQuery("SELECT mode FROM fne_mode WHERE id = 1" + (verrou ? " FOR UPDATE" : ""))
+75                 .getResultList();
+485     await b.close().catch(() => {});
+486     faux.close();
+487     const cols = (t) => q(`SELECT GROUP_CONCAT(CONCAT('t.\`', COLUMN_NAME, '\` = s.\`', COLUMN_NAME, '\`')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND EXTRA NOT LIKE '%GENERATED%'`);
+488     const remettre = (t, s, cle) => q(`SET SESSION group_concat_max_len = 100000; UPDATE ${t} t JOIN ${S}_${s} s ON s.${cle} = t.${cle} SET ${cols(t)}`);
+489     remettre('t_compte_client_tiers_payant', 'cpt', 'lg_COMPTE_CLIENT_TIERS_PAYANT_ID');
+490     retirer();
+491     q(`DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
+492        DELETE FROM fne_journal WHERE id > ${jour0}; REPLACE INTO fne_mode SELECT * FROM ${S}_mode; REPLACE INTO fne_compte SELECT * FROM ${S}_compte;
+493        INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
+494     ok('Remise en Ǹtat : aucune facture ni dossier d\'essai restant, rǸglages et droits comme au dǸpart', compter() === comptes0 && droits() === droits0
+495       && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME IN ('P_SM_PARAMETRES_FNE', 'AUTORISATION_AVOIR_FNE')`) === q(`SELECT COUNT(*) FROM ${S}_droit`)
+src/main/java/rest/service/impl/RappelHabitudeServiceImpl.java:93:        em.createNativeQuery("SET SESSION group_concat_max_len = 65536").executeUpdate();
+
+src\main\java\rest\GroupeTierspayantRessource.java:75:            @QueryParam("lg_GROUPE_ID") String groupe, 
+@QueryParam("search_value") String recherche,
+src\main\java\rest\GroupeTierspayantRessource.java:76:            @QueryParam("CODEGROUPE") String codeFacture, 
+@QueryParam("regroupement") String regroupement)
+src\main\java\rest\GroupeTierspayantRessource.java:91:                codeFacture, mode);
+src\main\java\rest\GroupeTierspayantRessource.java:161:                json.put("lg_GROUPE_ID", 
+obj.getLgGROUPEID()).put("str_LIBELLE", obj.getStrLIBELLE())
+src\main\java\rest\GroupeTierspayantRessource.java:202:                json.put("lg_GROUPE_ID", 
+obj.getLgGROUPEID()).put("str_LIBELLE", obj.getStrLIBELLE())
+src\main\java\rest\GroupeTierspayantRessource.java:208:                json.put("lg_GROUPE_ID", -1).put("str_LIBELLE", 
+"Tous les groupes").put("str_ADRESSE", "")
+src\main\java\rest\GroupeTierspayantRessource.java:228:            @DefaultValue("-1") @QueryParam("lg_GROUPE_ID") 
+String lgGroupeIdParam,
+src\main\java\rest\GroupeTierspayantRessource.java:290:     * lg_GROUPE_ID (transmis desormais par le front) pour 
+eviter les collisions de codes facture reutilises d'une annee
+src\main\java\rest\GroupeTierspayantRessource.java:294:    @Path("invoice-details")
+src\main\java\rest\GroupeTierspayantRessource.java:296:            @DefaultValue("") @QueryParam("CODEFACTURE") String 
+codeFacture,
+src\main\java\rest\GroupeTierspayantRessource.java:298:            @DefaultValue("-1") @QueryParam("lg_GROUPE_ID") 
+String lgGroupeIdParam,
+src\main\java\rest\GroupeTierspayantRessource.java:315:            List<TFacture> tps = 
+groupeCtl.getGroupeInvoiceDetails(false, query, lgTP, codeFacture, lgGroupeId, start,
+src\main\java\rest\GroupeTierspayantRessource.java:317:            int count = 
+groupeCtl.getGroupeInvoiceDetails(query, lgTP, codeFacture, lgGroupeId);
+src\main\java\rest\GroupeTierspayantRessource.java:335:                json.put("str_CODE_FACTURE", 
+f.getStrCODEFACTURE());
+src\main\java\rest\GroupeTierspayantRessource.java:377:            @DefaultValue("") @QueryParam("CODEFACTURE") String 
+codeFacture,
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Lire "$j/FneServiceImpl.java" (416..454);Lire src/main/java/rest/FneRessource.java (106..136);Lire src/main/java/rest/GroupeTierspayantRessource.java (296..315);Select-String -Path "$j/FneServiceImpl.java" -Pattern '"'Lock|refund|envoyer|postAvoir|avoirFne|@Stateless|@Singleton'; git grep -n 'PrestigeConfirmation =' -- 'src/main/webapp/general/resources/js/*';Select-String -Path \""'$v/sm_user/editfacture/EditFactureManagerSo.js" -Pattern '"'groupeInvoices|groupFactureModel|lg_GROUPE_ID|CODEFACTURE'" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 741ms:
+416     private JSONObject createAvoirTotal(String idFacture, CompteFne compte) throws FneExeception {
+417         if (compte.estTest()) {
+418             return createAvoirTest(idFacture, null, compte);
+419         }
+420         FneInvoiceEntity sale = requireSaleRecord(idFacture, compte);
+421         List<FneAvoirItem> items = extractAvoirItems(sale.getResponse());
+422         if (items.isEmpty()) {
+423             throw new FneExeception("Avoir impossible : aucune ligne exploitable dans la certification enregistrǸe "
+424                     + "pour la facture n�� " + numeroFacture(idFacture) + ". Le rattachement manuel, avec le JSON "
+425                     + "complet de la facture, permet de la corriger.");
+426         }
+427         return doRefund(sale, items, compte);
+428     }
+429 
+430     /**
+431      * Avoir de TEST : seulement sur une piece certifiee en test, sur le compte de test. La facture de Prestige n'est
+432      * jamais touchee (ni annulation, ni ventes liberees). Une piece reelle est refusee : son avoir part en Production.
+433      */
+434     private JSONObject createAvoirTest(String idFacture, List<FneAvoirItem> lignes, CompteFne compte)
+435             throws FneExeception {
+436         PiecesFneTest.Etat vente = PiecesFneTest.etat(em, idFacture);
+437         if (vente == null || !vente.enCours()) {
+438             TFacture facture = em.find(TFacture.class, idFacture);
+439             if (Objects.nonNull(facture) && StringUtils.isNotEmpty(facture.getFneUrl())) {
+440                 throw new FneExeception("Avoir impossible en mode Test : la facture n�� " + numeroFacture(idFacture)
+441                         + " est certifiǸe sur le compte Production. Rebasculez en Production pour son avoir.");
+442             }
+443             throw new FneExeception("Avoir de test impossible : la facture n�� " + numeroFacture(idFacture)
+444                     + " n'a pas de certification de test en cours.");
+445         }
+446         List<FneAvoirItem> items = lignes == null ? extractAvoirItems(vente.reponse) : lignes;
+447         if (items.isEmpty()) {
+448             throw new FneExeception(
+449                     "Avoir de test impossible : aucune ligne exploitable dans la certification de test.");
+450         }
+451         String[] brut = new String[1];
+452         FneResponse reponse = envoyerAvoir(vente.fneId, items, compte, brut);
+453         PiecesFneTest.enregistrer(em, idFacture, FneInvoiceEntity.TYPE_AVOIR, resolveAvoirRecordId(reponse),
+454                 vente.fneId, reponse.getReference(), reponse.getToken(), sansSecret(brut[0]));
+106     @Path("invoices/avoir-group")
+107     // Un POST d'ExtJS transmet ses parametres dans le CORPS de la requete, pas dans l'URL : avec le
+108     // seul @QueryParam, ids arrivait toujours vide et l'appel echouait en erreur technique. On lit
+109     // donc le corps (@FormParam) en priorite, et l'URL en secours pour un appel construit a la main.
+110     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+111     public Response createAvoirGroupe(@FormParam(value = "ids") String idsCorps,
+112             @QueryParam(value = "ids") String idsUrl, @DefaultValue("PRODUCTION") @QueryParam("mode") ModeFne mode) {
+113         if (!hasAvoirPrivilege()) {
+114             return forbidden();
+115         }
+116         String ids = StringUtils.defaultIfEmpty(idsCorps, idsUrl);
+117         if (StringUtils.isEmpty(ids)) {
+118             LOG.log(Level.WARNING, "avoir-group appele sans identifiants de factures");
+119             return Response.status(Response.Status.BAD_REQUEST).entity(new JSONObject().put("success", false).put(
+120                     "message",
+121                     "Aucune facture transmise : rouvrez la liste des factures de groupe " + "et relancez l'opǸration.")
+122                     .toString()).build();
+123         }
+124         try {
+125             JSONObject compteRendu = fneService.createGroupeAvoir(ids, mode);
+126             return Response.ok(compteRendu.put("success", compteRendu.optInt("emis", 0) > 0).toString()).build();
+127         } catch (FneExeception e) {
+128             return badRequest(e);
+129         } catch (Exception e) {
+130             // sans ce filet, une erreur technique remontait en HTTP 500 sans message : l'ecran
+131             // affichait alors son texte par defaut, qui accusait le privilege a tort
+132             LOG.log(Level.SEVERE, "avoir-group : echec pour les factures " + ids, e);
+133             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+134                     .entity(new JSONObject().put("success", false)
+135                             .put("message",
+136                                     "L'Ǹmission des avoirs a ǸchouǸ pour une raison technique : "
+296             @DefaultValue("") @QueryParam("CODEFACTURE") String codeFacture,
+297             @DefaultValue("") @QueryParam("query") String query,
+298             @DefaultValue("-1") @QueryParam("lg_GROUPE_ID") String lgGroupeIdParam,
+299             @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("20") @QueryParam("limit") int limit) {
+300         TUser sessionUser = utilisateurSession();
+301         if (sessionUser == null) {
+302             return reponseDeconnecte();
+303         }
+304         dataManager odm = new dataManager();
+305         try {
+306             Integer lgGroupeId = null;
+307             if (StringUtils.isNotEmpty(lgGroupeIdParam) && !"undefined".equals(lgGroupeIdParam)) {
+308                 try {
+309                     lgGroupeId = Integer.valueOf(lgGroupeIdParam);
+310                 } catch (NumberFormatException n) {
+311                 }
+312             }
+313             odm.initEntityManager();
+314             GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+315             List<TFacture> tps = groupeCtl.getGroupeInvoiceDetails(false, query, lgTP, codeFacture, lgGroupeId, start,
+
+src\main\java\rest\service\fne\FneServiceImpl.java:53:@Stateless
+src\main\java\rest\service\fne\FneServiceImpl.java:377:     * /refund exige invoice.id et les ids des lignes). Non 
+bloquant : un echec ici ne remet pas en cause la
+src\main\java\rest\service\fne\FneServiceImpl.java:427:        return doRefund(sale, items, compte);
+src\main\java\rest\service\fne\FneServiceImpl.java:452:        FneResponse reponse = envoyerAvoir(vente.fneId, items, 
+compte, brut);
+src\main\java\rest\service\fne\FneServiceImpl.java:595:        return doRefund(sale, items, compte);
+src\main\java\rest\service\fne\FneServiceImpl.java:703:    private FneResponse envoyerAvoir(String fneInvoiceId, 
+List<FneAvoirItem> items, CompteFne compte, String[] brut)
+src\main\java\rest\service\fne\FneServiceImpl.java:727:    private JSONObject doRefund(FneInvoiceEntity sale, 
+List<FneAvoirItem> items, CompteFne compte)
+src\main\java\rest\service\fne\FneServiceImpl.java:731:        FneResponse fneResponse = envoyerAvoir(sale.getId(), 
+items, compte, brut);
+src\main\java\rest\service\fne\FneServiceImpl.java:741:            LOG.log(Level.SEVERE, "doRefund: enregistrement 
+fne_invoice de l'avoir", e);
+src\main\java\rest\service\fne\FneServiceImpl.java:752:            LOG.log(Level.SEVERE, "doRefund: annulation locale 
+apres avoir certifie", e);
+src/main/webapp/general/resources/js/correctifs-affichage.js:2944:window.PrestigeConfirmation = (function () {
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:37:        
+'testextjs.model.groupFactureModel',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:101:            model: 
+'testextjs.model.groupFactureModel',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:106:                url: 
+'../webservices/sm_user/facturation/ws_groupeInvoices.jsp',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:205:                                var 
+lg_GROUPE_ID = '';
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:207:                                    
+lg_GROUPE_ID = Ext.getCmp('cmbfactGROUPECOMPAGNIES').getValue();
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:216:                                      
+  lg_GROUPE_ID: lg_GROUPE_ID,
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:253:                                      
+      lg_GROUPE_ID: cmbfactGROUPECOMPAGNIES
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:299:                        valueField: 
+'lg_GROUPE_ID',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:331:                                      
+  lg_GROUPE_ID: field.getValue(),
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:470:                            
+lg_GROUPE_ID: '',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:479:                        var 
+lg_GROUPE_ID = '';
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:481:                            
+lg_GROUPE_ID = Ext.getCmp('cmbfactGROUPECOMPAGNIES').getValue();
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:490:                        
+myProxy.setExtraParam('lg_GROUPE_ID', lg_GROUPE_ID);
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:751:                dataIndex: 
+'lg_GROUPE_ID',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:758:                dataIndex: 
+'CODEFACTURE',
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:823:                                
+odatasource: rec.get('CODEFACTURE'),
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:910:                                    
+CODEFACTURE: rec.get('CODEFACTURE'),
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:911:                                    
+lg_GROUPE_ID: rec.get('lg_GROUPE_ID')
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:962:            
+testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "Faire un r&eacute;glement", 
+rec.get('lg_GROUPE_ID'), rec.data);
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:977:            var xtype = 
+"groupeInvoices";
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1090:        var lg_GROUPE_ID = '';
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1092:            lg_GROUPE_ID = 
+Ext.getCmp('cmbfactGROUPECOMPAGNIES').getValue();
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1101:                lg_GROUPE_ID: 
+lg_GROUPE_ID,
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1159:            linkUrl = 
+"../webservices/sm_user/facturation/ws_relever_facture_groupe.jsp" + "?lg_GROUPE_ID=" + lgGROUPEID + "&dt_debut=" + 
+dt_debut + "&dt_fin=" + dt_fin ;
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1182:        var lg_GROUPE_ID = 
+rec.get('lg_GROUPE_ID');
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1183:        var CODEFACTURE = 
+rec.get('CODEFACTURE');
+src\main\webapp\general\app\view\sm_user\editfacture\EditFactureManagerSo.js:1184:        var linkUrl = 
+"../webservices/configmanagement/groupe/group_invoice_pdf.jsp" + "?lg_GROUPE_ID=" + lg_GROUPE_ID + "&CODEFACTURE=" + 
+CODEFACTURE;
+
+
+
+codex
+J’ai repéré un risque de troncature des identifiants et un écart entre les paramètres de recherche de la fenêtre et ceux de l’API. Je vérifie encore la confirmation au double clic et le nettoyage des données d’essai.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Lire "$j/FneServiceImpl.java" (727..764);Lire src/main/java/rest/GroupeTierspayantRessource.java (295..297);Lire src/main/webapp/general/resources/js/correctifs-affichage.js (2944..3170) | Select-String '"'clic|ligne|confirmer|appel|action|delai|Time|disabled';Select-String -Path src/main/java/bll/configManagement/GroupeTierspayantController.java -Pattern 'getGroupeInvoiceDetails|lgGroupeId "'!=|isNotEmpty'"\\(query\\)' | Select-Object -First 15;Lire \""'$g/action/facturegroupe.js" (1..23+60..72);git grep -n '"'win =' -- '*detailTransactionTiersPayant.js';Select-String -Path src/test/e2e/fne/test-comptes-fne-2212.js -Pattern 'droits =|retirer|ZZE2E-|groupe =' | ForEach-Object {\""'$($_.LineNumber) $($_.Line)"}' in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 674ms:
+727     private JSONObject doRefund(FneInvoiceEntity sale, List<FneAvoirItem> items, CompteFne compte)
+728             throws FneExeception {
+729         TFacture facture = sale.getFacture();
+730         String[] brut = new String[1];
+731         FneResponse fneResponse = envoyerAvoir(sale.getId(), items, compte, brut);
+732 
+733         facture.setFneAvoirReference(fneResponse.getReference());
+734         facture.setFneAvoirUrl(fneResponse.getToken());
+735         em.merge(facture);
+736         try {
+737             saveFneInvoiceRecord(resolveAvoirRecordId(fneResponse), FneInvoiceEntity.TYPE_AVOIR,
+738                     fneResponse.getReference(), sansSecret(brut[0]), facture);
+739         } catch (Exception e) {
+740             // trace non bloquante : la reference et l'URL de l'avoir sont deja sur la facture
+741             LOG.log(Level.SEVERE, "doRefund: enregistrement fne_invoice de l'avoir", e);
+742         }
+743 
+744         JSONObject result = new JSONObject().put("success", true).put("reference", fneResponse.getReference())
+745                 .put("url", StringUtils.defaultString(fneResponse.getToken()));
+746         // L'avoir est certifie : annulation locale de la facture (liberation des ventes, statut 'avoir').
+747         // Un echec local ne doit pas masquer le succes FNE : on le signale sans annuler l'operation.
+748         try {
+749             annulerFactureLocalement(facture);
+750             result.put("annulation", true);
+751         } catch (Exception e) {
+752             LOG.log(Level.SEVERE, "doRefund: annulation locale apres avoir certifie", e);
+753             result.put("annulation", false).put("warning",
+754                     "Avoir certifie a la FNE, mais l'annulation locale de la facture est incomplete. Contactez le support");
+755         }
+756         return result;
+757     }
+758 
+759     /**
+760      * Annulation locale d'une facture apres certification de son avoir total : memes effets que la suppression de
+761      * facture (dossiers liberes et refacturables, consommation du compte client reajustee, lien de groupe supprime),
+762      * mais la facture ET SES LIGNES sont conservees (statut 'avoir', restant a 0) pour la consultation des details, la
+763      * reedition et le releve du tiers payant. Les balances de creances l'ignorent (elles filtrent sur restant &gt; 0)
+764      * et les controles 'vente deja facturee' ignorent le statut 'avoir'.
+295     public Response invoiceDetails(@DefaultValue("") @QueryParam("lgTP") String lgTP,
+296             @DefaultValue("") @QueryParam("CODEFACTURE") String codeFacture,
+297             @DefaultValue("") @QueryParam("query") String query,
+
+2945     var DELAI = 5000, GARDE = 400;
+2948         if (document.getElementById('prestige-confirmer-style')) {
+2952         st.id = 'prestige-confirmer-style';
+2953         st.textContent = '.x-btn.prestige-confirmer-bouton,.x-btn.prestige-confirmer-bouton.x-btn-over,'
+2954                 + '.x-btn.prestige-confirmer-bouton.x-btn-focus,.x-btn.prestige-confirmer-bouton.x-btn-pressed'
+2956                 + '.x-btn.prestige-confirmer-bouton .x-btn-inner{color:#fff !important}';
+2964         btn.addCls('prestige-confirmer-bouton');
+2971         if (!btn || btn.isDestroyed || !btn.removeCls || !btn.hasCls('prestige-confirmer-bouton')) {
+2974         btn.removeCls('prestige-confirmer-bouton');
+2980     function icone(img, texte, action) {
+2985         bouton.className = 'prestige-confirmer-icone';
+2988         bouton.textContent = texte || 'Confirmer ?';
+2989         /* pose sur la page, au-dessus de l'icone, aligne sur son bord droit : une cellule etroite (colonne d'une
+3007         /* la liste defile : le bouton ne doit pas rester sur une autre ligne */
+3009         var minuterie = setTimeout(rendre, DELAI);
+3011             /* le clic ne remonte pas a la grille (selection de ligne, autres icones) */
+3017             clearTimeout(minuterie);
+3019             action();
+3021         bouton.addEventListener('click', valider);
+3027                 clearTimeout(minuterie);
+3033      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
+3034      * PrestigeConfirmation.ligne : la confirmation se fait dans cette icone si l'appel suit directement le clic.
+3036     var dernierClic = {el: null, t: 0};
+3037     document.addEventListener('click', function (ev) {
+3038         var el = ev.target && ev.target.closest ? ev.target.closest('.x-action-col-icon') : null;
+3039         dernierClic = {el: el, t: Date.now()};
+3043      * de ligne. Appel issu directement d'un clic sur une icone de ligne : confirmation dans l'icone. Sinon 
+(clavier,
+3046     function ligne(titre, message, action) {
+3047         var el = dernierClic.el;
+3048         if (el && document.body.contains(el) && Date.now() - dernierClic.t < 1000 && el.offsetWidth > 0) {
+3049             dernierClic = {el: null, t: 0};
+3050             icone(el, 'Confirmer ?', action);
+3055                 action();
+3060      * Plan du 08/11 : la meme confirmation dans un bouton de barre (Ext.button.Button). Premier clic : le bouton
+3061      * affiche �� texte �� en rouge ; second clic (apres 400 ms) : l'action. Sans second clic, il revient au bout 
+de 5 s.
+3062      *   handler: function (b) { PrestigeConfirmation.bouton(b, 'Confirmer : supprimer 3 ?', function () { ... 
+}); }
+3064     function bouton(btn, texte, action) {
+3073             clearTimeout(etat.minuterie);
+3075             action();
+3078         btn.prestigeConfirmation = {ouvert: Date.now(), texte: btn.getText(), infobulle: btn.tooltip, minuterie: 
+setTimeout(function () {
+3080             }, DELAI)};
+3082            prenait le second clic ; elle est retiree le temps de la confirmation */
+3089         btn.setText(texte || 'Confirmer ?');
+3090         btn.addCls('prestige-confirmer-bouton');
+3105         btn.removeCls('prestige-confirmer-bouton');
+3112     /* demande du 13/12 : rendre un bouton arme avant la fin du delai (la saisie qu'il confirmait a change) */
+3113     return {icone: icone, ligne: ligne, bouton: bouton, armer: armer, desarmer: desarmer, rendre: rendreBouton};
+3137         setTimeout(function () {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2068:    public List<TFacture> 
+getGroupeInvoiceDetails(String search, String codeFacture) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2104:    public List<TFacture> 
+getGroupeInvoiceDetails(boolean all, String search, String lgTP, String codeFacture,
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2106:        return getGroupeInvoiceDetails(all, 
+search, lgTP, codeFacture, null, start, limit);
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2113:    public List<TFacture> 
+getGroupeInvoiceDetails(boolean all, String search, String lgTP, String codeFacture,
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2158:    public int getGroupeInvoiceDetails(String 
+search, String lgTP, String codeFacture) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2159:        return 
+getGroupeInvoiceDetails(search, lgTP, codeFacture, null);
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2162:    public int getGroupeInvoiceDetails(String 
+search, String lgTP, String codeFacture, Integer idGroupe) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2203:    public List<TFacture> 
+getGroupeInvoiceDetails(JSONArray excludList, String codeFacture) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:2241:    public int 
+getGroupeInvoiceDetailsCount(String search, String codeFacture) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:5233:    public List<TFacture> 
+getGroupeInvoiceDetails(String codeFacture) {
+src\main\java\bll\configManagement\GroupeTierspayantController.java:5254:    public List<TFacture> 
+getGroupeInvoiceDetails(int groupeId, String codeFacture) {
+1 /* global Ext */
+2 
+3 
+4 
+5 var url_services_data_typefacture = '../webservices/sm_user/typefacture/ws_data.jsp';
+6 var url_services_transaction_facturation = '../api/v1/facture-tiers-payant/transaction?mode=';
+7 var url_services_pdf_tiers_payant = '../webservices/sm_user/facturation/ws_rp_facture_tiers_payant.jsp?lg_FACTURE_ID=';
+8 var url_services_pdf_fournisseurs = '../webservices/sm_user/facturation/ws_rp_facture_fournisseur.jsp?lg_FACTURE_ID=';
+9 var url_services_data_tiers_payant = '../webservices/tierspayantmanagement/tierspayant/ws_search_data.jsp';
+10 var Me;
+11 var valdatedebut;
+12 var valdatefin;
+13 var myAppController;
+14 var CODEFACTURE = "";
+15 var GROUPE_ID_FACTURE = "";
+16  var win ;
+17 function amountformat(val) {
+18     return Ext.util.Format.number(val, '0,000.');
+19 }
+20 Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.facturegroupe', {
+21     extend: 'Ext.window.Window',
+22     
+23     maximizable: true,
+60             autoLoad: false,
+61             proxy: {
+62                 type: 'ajax',
+63                 url: '../api/v1/groupe-tierspayant/invoice-details',
+64                 reader: {
+65                     type: 'json',
+66                     root: 'data',
+67                     totalProperty: 'total'
+68                 }
+69             }
+70 
+71         });
+72         store.load({params: {CODEFACTURE: CODEFACTURE, lg_GROUPE_ID: GROUPE_ID_FACTURE}});
+src/main/webapp/general/app/view/sm_user/editfacture/action/detailTransactionTiersPayant.js:466:        var win = new Ext.window.Window({
+26 const CLE = { prod: 'ZZE2E-CLE-PROD-7391', test: 'ZZE2E-CLE-TEST-4826' };
+40     const id = `ZZE2E-${compte}-${process.pid}-${n}`, company = { apiKey: CLE[compte] };
+144 const boutonGroupe = (p, nom) => p.evaluateHandle((nom) => {
+173 const CONNUS_GROUPE = [{ re: '^goupInvoiceGRIDID : titre de colonne coupe', tailles: ['1280x600', '1366x768', '1920x1080'], pourquoi: 'largeurs de colonnes du detail, non touchees par ce travail' }];
+200   const M = 'ZZE2E-FNE-' + process.pid;
+209   const retirer = () => q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${M}-DROIT'; DELETE FROM fne_invoice WHERE facture_id LIKE '${M}-%'; DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'; DELETE FROM t_facture_detail WHERE lg_FACTURE_ID LIKE '${M}-%';
+212   const droits = () => q('SELECT COUNT(*) FROM t_role_privelege');
+214   process.on('uncaughtException', (e) => { console.log('FAIL  Pr�paration du jeu d\'essai  [' + String(e.stack).slice(0, 600) + ']'); retirer(); q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS zze2e_fne_${process.pid}_${t}`).join(';')); process.exit(1); });
+236   const groupe = lignes(`SELECT GROUP_CONCAT(id SEPARATOR '_'), COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`)[0];
+238   const idsGroupe = groupe[0].split('_').map(Number).join(',');
+239   const etatGroupe = () => q(`SELECT t.* FROM t_facture t JOIN t_groupe_factures g ON g.lg_FACTURES_ID = t.lg_FACTURE_ID WHERE g.id IN (${idsGroupe}) ORDER BY t.lg_FACTURE_ID`);
+299       && cfg.every((c) => /^v1:/.test(c[3])) && JSON.stringify(cfg).indexOf('ZZE2E-CLE') < 0, JSON.stringify(cfg.map((c) => c.slice(0, 3))));
+398     q(`INSERT INTO fne_piece_test (facture_id, type, fne_id, reference, url, dt) VALUES ('${G1[0]}', 'SALE', 'ZZE2E-partiel', 'ZZE2E-partiel', 'x', NOW())`);
+401     q("DELETE FROM fne_piece_test WHERE fne_id = 'ZZE2E-partiel'");
+416     ok('Groupe en Test : d�tail du groupe = base, � en TEST � sur chaque facture', det.certifiees.length === NG && det.certifiees.every((t) => /en TEST/.test(t)) && det.avoirs.length === 0, JSON.stringify(det));
+453     const resteGroupe = await p.evaluate(() => Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getCount()) + '/' + q(`SELECT COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`);
+454     ok('Groupe en Production : un avoir par facture sur le compte Production, factures pass�es en avoir et retir�es du groupe', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && resteGroupe === '0/0'
+467     const html = await p.content(), trace = q(`SELECT GROUP_CONCAT(reponse) FROM fne_piece_test WHERE num > ${piece0}`) + q(`SELECT GROUP_CONCAT(response) FROM fne_invoice WHERE id LIKE 'ZZE2E-%'`) + base.join();
+470     ok('Cl�s absentes de la page, des r�ponses de l\'API, de la base et du journal du serveur', journal0 >= 0 && [html, corpsApi.join(), trace, serveur].every((t) => t.indexOf('ZZE2E-CLE') < 0), 'journal lu : ' + serveur.length);
+490     retirer();
+491     q(`DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Lire src/main/java/bll/configManagement/GroupeTierspayantController.java (2120..2149);Lire src/main/webapp/general/resources/js/correctifs-affichage.js (3009..3021);Lire "$g/groupeInvoices.js" (214..229);Lire src/test/e2e/fne/test-comptes-fne-2212.js (200..213+222..236);Select-String -Path "$j/FneServiceImpl.java" -Pattern '"'requireSaleRecord|PESSIMISTIC'" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 540ms:
+2120 
+2121             CriteriaBuilder cb = em.getCriteriaBuilder();
+2122             CriteriaQuery<TFacture> cq = cb.createQuery(TFacture.class);
+2123             Root<TFacture> root = cq.from(TFacture.class);
+2124             Join<TGroupeFactures, TFacture> pr = root.join("tGroupeFacturesList", JoinType.INNER);
+2125             Predicate criteria = cb.conjunction();
+2126             if (!"".equals(lgTP)) {
+2127                 // Join<TFacture, TTiersPayant> tp = root.join("str_CUSTOMER", JoinType.INNER);
+2128 
+2129                 criteria = cb.and(criteria, cb.equal(root.get("strCUSTOMER"), lgTP));
+2130             }
+2131             if (!"".equals(search)) {
+2132                 criteria = cb.and(criteria, cb.or(cb.like(root.get("strCODEFACTURE"), search + "%")));
+2133             }
+2134             criteria = cb.and(criteria, cb.equal(pr.get("strCODEFACTURE"), codeFacture));
+2135             if (idGroupe != null && idGroupe > 0) {
+2136                 criteria = cb.and(criteria, cb.equal(pr.get("lgGROUPEID").get("lgGROUPEID"), idGroupe));
+2137             }
+2138 
+2139             cq.orderBy(cb.asc(pr.get("strCODEFACTURE")));
+2140             cq.where(criteria);
+2141 
+2142             Query q = em.createQuery(cq);
+2143 
+2144             if (!all) {
+2145                 q.setMaxResults(limit);
+2146                 q.setFirstResult(start);
+2147             }
+2148             return q.getResultList();
+2149 
+3009         var minuterie = setTimeout(rendre, DELAI);
+3010         function valider(ev) {
+3011             /* le clic ne remonte pas a la grille (selection de ligne, autres icones) */
+3012             ev.stopPropagation();
+3013             ev.preventDefault();
+3014             if (fini || Date.now() - ouvert < GARDE) {
+3015                 return;
+3016             }
+3017             clearTimeout(minuterie);
+3018             rendre();
+3019             action();
+3020         }
+3021         bouton.addEventListener('click', valider);
+214                                                 : 'x-hide-display';
+215                                     },
+216                                     getTip: function (v, meta, rec) {
+217                                         return '&Eacute;mettre les avoirs FNE des factures certifi&eacute;es '
+218                                                 + 'de ce groupe';
+219                                     },
+220                                     icon: 'resources/images/icons/fam/retour.png',
+221                                     scope: this,
+222                                     handler: this.onAvoirGroupeClick
+223                                 }]
+224                         },
+225                         {
+226                             xtype: 'actioncolumn',
+227                             width: 30,
+228                             sortable: false,
+229                             menuDisabled: true,
+200   const M = 'ZZE2E-FNE-' + process.pid;
+201   const modeles = lignes(`SELECT d.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID, c.lg_TIERS_PAYANT_ID, d.int_PRICE, d.lg_PREENREGISTREMENT_ID FROM t_preenregistrement_compte_client_tiers_payent d
+202     JOIN t_compte_client_tiers_payant c ON c.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = d.lg_COMPTE_CLIENT_TIERS_PAYANT_ID
+203     WHERE d.int_PRICE > 0 AND EXISTS (SELECT 1 FROM t_preenregistrement_detail x WHERE x.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID)
+204       AND c.lg_TIERS_PAYANT_ID = (SELECT c2.lg_TIERS_PAYANT_ID FROM t_preenregistrement_compte_client_tiers_payent d2 JOIN t_compte_client_tiers_payant c2 ON c2.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = d2.lg_COMPTE_CLIENT_TIERS_PAYANT_ID
+205         WHERE d2.int_PRICE > 0 GROUP BY c2.lg_TIERS_PAYANT_ID HAVING COUNT(DISTINCT d2.int_PRICE) > 1 ORDER BY COUNT(*) DESC LIMIT 1)
+206     ORDER BY d.dt_CREATED DESC LIMIT 2`);
+207   ok('Jeu d\'essai : deux dossiers de montants �� copier', modeles.length === 2, JSON.stringify(modeles.map((x) => x[2]))); if (modeles.length < 2) { process.exit(1); }
+208   const compter = () => ['t_facture', 't_facture_detail', 't_groupe_factures', 't_preenregistrement_compte_client_tiers_payent', 't_preenregistrement_detail', 't_preenregistrement'].map((t) => q('SELECT COUNT(*) FROM ' + t)).join('/');
+209   const retirer = () => q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${M}-DROIT'; DELETE FROM fne_invoice WHERE facture_id LIKE '${M}-%'; DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'; DELETE FROM t_facture_detail WHERE lg_FACTURE_ID LIKE '${M}-%';
+210     DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '${M}-%';
+211     DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'`);
+212   const droits = () => q('SELECT COUNT(*) FROM t_role_privelege');
+213   const comptes0 = compter(), droits0 = droits();
+222       UPDATE tmp_v SET lg_PREENREGISTREMENT_ID = '${id}-V${i}'; INSERT INTO t_preenregistrement SELECT * FROM tmp_v;
+223       CREATE TEMPORARY TABLE tmp_l SELECT * FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${x[3]}';
+224       SET @n := 0; UPDATE tmp_l SET lg_PREENREGISTREMENT_DETAIL_ID = CONCAT('${id}-V${i}-', @n := @n + 1), lg_PREENREGISTREMENT_ID = '${id}-V${i}';
+225       INSERT INTO t_preenregistrement_detail SELECT * FROM tmp_l;
+226       CREATE TEMPORARY TABLE tmp_d SELECT * FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID = '${x[0]}';
+227       UPDATE tmp_d SET lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID = '${id}-D${i}', lg_PREENREGISTREMENT_ID = '${id}-V${i}', str_STATUT_FACTURE = 'paid';
+228       INSERT INTO t_preenregistrement_compte_client_tiers_payent SELECT * FROM tmp_d;
+229       INSERT INTO t_facture_detail (lg_FACTURE_DETAIL_ID, str_REF, dbl_MONTANT, dbl_MONTANT_PAYE, dbl_MONTANT_RESTANT, lg_FACTURE_ID, str_STATUT, dt_CREATED, dt_UPDATED, P_KEY, dbl_MONTANT_Brut, montantVente, dateOperation, taux)
+230       VALUES ('${id}-L${i}', '${id}-D${i}', ${x[2]}, 0, ${x[2]}, '${id}', 'enable', NOW(), NOW(), '${id}-V${i}', ${x[2]}, ${x[2]}, NOW(), 80)`));
+231     return [id, `ZF${process.pid}${n}`];
+232   };
+233   const [ID, CODE] = creer(1, modeles), G1 = creer(2, [modeles[0]]), G2 = creer(3, [modeles[1]]);
+234   q([G1, G2].map((g) => `INSERT INTO t_groupe_factures (int_AMOUNT, lg_GROUPE_ID, lg_FACTURES_ID, dt_DEBUT_FACTURE, dt_FIN_FACTURE, int_NB_DOSSIER, str_CODE_FACTURE, dt_CREATED, dt_UPDATED, int_PAYE)
+235     VALUES (1, (SELECT MIN(lg_GROUPE_ID) FROM t_groupe_tierspayant), '${g[0]}', CURDATE(), CURDATE(), 1, 'ZG${process.pid}', NOW(), NOW(), 0)`).join(';'));
+236   const groupe = lignes(`SELECT GROUP_CONCAT(id SEPARATOR '_'), COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`)[0];
+
+src\main\java\rest\service\fne\FneServiceImpl.java:420:        FneInvoiceEntity sale = requireSaleRecord(idFacture, 
+compte);
+src\main\java\rest\service\fne\FneServiceImpl.java:594:        FneInvoiceEntity sale = requireSaleRecord(idFacture, 
+compte);
+src\main\java\rest\service\fne\FneServiceImpl.java:602:    private FneInvoiceEntity requireSaleRecord(String 
+idFacture, CompteFne compte) throws FneExeception {
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'function Lire($f,$r){$a=Get-Content $f;foreach($i in $r){"$i "+$a[$i-1]}};$j='"'src/main/java/rest/service/fne';"'$v='"'src/main/webapp/general/app/view';"'$g="$v/tierspayantmanagement/groupetierspayant";Select-String -Path "$v/sm_user/editfacture/action/detailTransactionTiersPayant.js" -Pattern '"'extend:|callParent|initComponent|new Ext.window';Lire \""'$j/FneServiceImpl.java" (602..621);Select-String -Path src/main/webapp/general/resources/js/mode-fne.js -Pattern '"'refresh|reload|groupe';Select-String -Path \""'$g/groupeInvoices.js" -Pattern '"'ogroupe'" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 711ms:
+
+src\main\webapp\general\app\view\sm_user\editfacture\action\detailTransactionTiersPayant.js:28:    extend: 
+'Ext.window.Window',
+src\main\webapp\general\app\view\sm_user\editfacture\action\detailTransactionTiersPayant.js:57:    initComponent: 
+function () {
+src\main\webapp\general\app\view\sm_user\editfacture\action\detailTransactionTiersPayant.js:449:        
+this.callParent();
+src\main\webapp\general\app\view\sm_user\editfacture\action\detailTransactionTiersPayant.js:466:        var win = new 
+Ext.window.Window({
+602     private FneInvoiceEntity requireSaleRecord(String idFacture, CompteFne compte) throws FneExeception {
+603         TFacture facture = em.find(TFacture.class, idFacture);
+604         if (Objects.isNull(facture)) {
+605             throw new FneExeception("Facture introuvable : elle a peut-Ǧtre ǸtǸ supprimǸe depuis "
+606                     + "l'affichage de la liste. Actualisez la liste et recommencez (rǸfǸrence technique " + idFacture
+607                     + ").");
+608         }
+609         String numero = StringUtils.defaultString(facture.getStrCODEFACTURE());
+610         if (StringUtils.isEmpty(facture.getFneUrl())) {
+611             throw new FneExeception("Avoir impossible : la facture n�� " + numero + " n'est pas certifiǸe �� la FNE. "
+612                     + "Un avoir ne peut porter que sur une facture certifiǸe.");
+613         }
+614         if (StringUtils.isNotEmpty(facture.getFneAvoirReference())) {
+615             throw new FneExeception("Avoir dǸj�� Ǹmis : un avoir FNE valide (rǸfǸrence " + facture.getFneAvoirReference()
+616                     + ") existe dǸj�� pour la facture n�� " + numero
+617                     + ". Elle ne peut pas faire l'objet d'un second avoir.");
+618         }
+619         // Meme regle que la suppression de facture : pas d'avoir sur une facture ayant fait l'objet d'un reglement
+620         // (le cas facture reglee + avoir/trop-percu est un chantier ulterieur).
+621         Long nbReglements = em
+src\main\webapp\general\resources\js\mode-fne.js:50:                g.getView().refresh();
+src\main\webapp\general\resources\js\mode-fne.js:102:        /** Nombre de factures certifiees d'une ligne de facture 
+de groupe, selon le mode. */
+src\main\webapp\general\app\view\tierspayantmanagement\groupetierspayant\groupeInvoices.js:239:                        
+                    ogroupe: rec.get('lg_GROUPE_ID'),
+
+
+
+codex
+## Contre-vérification du 22/12
+
+**Avis : correction des deux défauts confirmée à la lecture, mais trois risques importants subsistent avant mise en production.**
+
+| Gravité | Origine | Fichier et ligne | Scénario concret et test qui échouerait |
+|---|---|---|---|
+| **Élevée** | Préexistant, désormais exposé aux avoirs | `GroupeTierspayantController.java:1961,1993` ; `CertificationsGroupe.java:40-51` | `GROUP_CONCAT` peut tronquer les identifiants, voire couper le dernier en un autre identifiant valide. Compteur incomplet et risque d’avoir sur une facture étrangère. **Test** — groupe dépassant `group_concat_max_len`, vérifier le nombre et l’identité exacte des factures transmises. |
+| **Élevée** | Préexistant, désormais accessible | `FneServiceImpl.java:467-484,603-618,731-735` | Deux postes confirment simultanément le même groupe. Les deux peuvent franchir le contrôle avant l’enregistrement du premier avoir. Aucun verrou visible avant l’appel externe. **Test** — deux requêtes concurrentes synchronisées, exiger un seul appel au simulateur par facture. |
+| **Élevée** | Introduit | `groupeInvoices.js:922-930` ; `correctifs-affichage.js:3046-3051` | Au clic souris, `PrestigeConfirmation.ligne` ignore le message préparé et affiche seulement « Confirmer ? ». L’utilisateur ne voit ni le nombre, ni le groupe, ni le caractère définitif de l’opération. **Test** — vérifier ces mentions visibles avant confirmation en Production. |
+| **Moyenne** | Préexistant | `FneServiceImpl.java:483-484,749-755` | L’avoir est certifié mais l’annulation locale échoue. Le groupe ignore le `warning` retourné et comptabilise un succès. **Test** — provoquer l’échec local après succès simulé et exiger un avertissement dans le bilan. |
+| **Moyenne** | Préexistant | `EditFactureManagerSo.js:822-827` ; `GroupeTierspayantController.java:2134-2137` | Deux groupes portent le même code. Cette entrée ne transmet pas `ogroupe`, contrairement à `groupeInvoices.js:239`. Les factures se mélangent. **Test** — ouvrir chacun des deux groupes depuis cet écran et vérifier les identifiants affichés. |
+| **Moyenne** | Préexistant | `facturegroupe.js:324,416,527` ; `GroupeTierspayantRessource.java:297` | La recherche transmet `search_value`, l’API attend `query`. **Test** — rechercher un préfixe discriminant puis paginer et vérifier que toutes les lignes correspondent. |
+| **Moyenne** | Préexistant | `facturegroupe.js:72,413-416,498` | Après suppression avant toute pagination, `load()` ne reprend pas les paramètres initiaux du groupe. **Test** — supprimer une facture sur deux dès l’ouverture et vérifier que l’autre reste affichée. |
+| **Moyenne** | Introduit | `test-comptes-fne-2212.js:398-401` | L’identifiant `ZZE2E-partiel` est fixe et sa suppression ne filtre ni la facture ni l’exécution. **Test** — conserver une pièce homonyme préexistante et vérifier sa présence après nettoyage. |
+
+**Contrôles sans autre défaut identifié**
+
+- **Compteur** — règles réel/test et cas partiels cohérents avec le service. Un avoir réel reste compté comme certification mais est ignoré à l’émission. Deux requêtes pour la page, paramètres positionnels adaptés à EclipseLink, pas de N+1. Performance réelle non mesurée.
+- **Droits et mode** — contrôle du privilège côté écran et serveur, refus si le mode a changé, protection du double clic rapide de 400 ms et contrôle des avoirs déjà enregistrés.
+- **Fenêtre** — initialisation par `callParent`, fermeture, réouverture, détail individuel et impression sans régression manifeste.
+- **Tests** — aucune assertion nouvellement ajoutée manifestement toujours vraie. Le test de cohérence exerce le comptage en mémoire, pas les requêtes EclipseLink. Le changement de mode testé concerne la certification du groupe, pas sa confirmation d’avoir. Le parcours depuis `EditFactureManagerSo.js`, la recherche, la pagination et la suppression restent sans couverture dans ce scénario.
+
+Relecture statique uniquement, sans modification, exécution, accès à la base, appel FNE ni ouverture du répertoire interdit.
+tokens used
+39 475
+## Contre-vérification du 22/12
+
+**Avis : correction des deux défauts confirmée à la lecture, mais trois risques importants subsistent avant mise en production.**
+
+| Gravité | Origine | Fichier et ligne | Scénario concret et test qui échouerait |
+|---|---|---|---|
+| **Élevée** | Préexistant, désormais exposé aux avoirs | `GroupeTierspayantController.java:1961,1993` ; `CertificationsGroupe.java:40-51` | `GROUP_CONCAT` peut tronquer les identifiants, voire couper le dernier en un autre identifiant valide. Compteur incomplet et risque d’avoir sur une facture étrangère. **Test** — groupe dépassant `group_concat_max_len`, vérifier le nombre et l’identité exacte des factures transmises. |
+| **Élevée** | Préexistant, désormais accessible | `FneServiceImpl.java:467-484,603-618,731-735` | Deux postes confirment simultanément le même groupe. Les deux peuvent franchir le contrôle avant l’enregistrement du premier avoir. Aucun verrou visible avant l’appel externe. **Test** — deux requêtes concurrentes synchronisées, exiger un seul appel au simulateur par facture. |
+| **Élevée** | Introduit | `groupeInvoices.js:922-930` ; `correctifs-affichage.js:3046-3051` | Au clic souris, `PrestigeConfirmation.ligne` ignore le message préparé et affiche seulement « Confirmer ? ». L’utilisateur ne voit ni le nombre, ni le groupe, ni le caractère définitif de l’opération. **Test** — vérifier ces mentions visibles avant confirmation en Production. |
+| **Moyenne** | Préexistant | `FneServiceImpl.java:483-484,749-755` | L’avoir est certifié mais l’annulation locale échoue. Le groupe ignore le `warning` retourné et comptabilise un succès. **Test** — provoquer l’échec local après succès simulé et exiger un avertissement dans le bilan. |
+| **Moyenne** | Préexistant | `EditFactureManagerSo.js:822-827` ; `GroupeTierspayantController.java:2134-2137` | Deux groupes portent le même code. Cette entrée ne transmet pas `ogroupe`, contrairement à `groupeInvoices.js:239`. Les factures se mélangent. **Test** — ouvrir chacun des deux groupes depuis cet écran et vérifier les identifiants affichés. |
+| **Moyenne** | Préexistant | `facturegroupe.js:324,416,527` ; `GroupeTierspayantRessource.java:297` | La recherche transmet `search_value`, l’API attend `query`. **Test** — rechercher un préfixe discriminant puis paginer et vérifier que toutes les lignes correspondent. |
+| **Moyenne** | Préexistant | `facturegroupe.js:72,413-416,498` | Après suppression avant toute pagination, `load()` ne reprend pas les paramètres initiaux du groupe. **Test** — supprimer une facture sur deux dès l’ouverture et vérifier que l’autre reste affichée. |
+| **Moyenne** | Introduit | `test-comptes-fne-2212.js:398-401` | L’identifiant `ZZE2E-partiel` est fixe et sa suppression ne filtre ni la facture ni l’exécution. **Test** — conserver une pièce homonyme préexistante et vérifier sa présence après nettoyage. |
+
+**Contrôles sans autre défaut identifié**
+
+- **Compteur** — règles réel/test et cas partiels cohérents avec le service. Un avoir réel reste compté comme certification mais est ignoré à l’émission. Deux requêtes pour la page, paramètres positionnels adaptés à EclipseLink, pas de N+1. Performance réelle non mesurée.
+- **Droits et mode** — contrôle du privilège côté écran et serveur, refus si le mode a changé, protection du double clic rapide de 400 ms et contrôle des avoirs déjà enregistrés.
+- **Fenêtre** — initialisation par `callParent`, fermeture, réouverture, détail individuel et impression sans régression manifeste.
+- **Tests** — aucune assertion nouvellement ajoutée manifestement toujours vraie. Le test de cohérence exerce le comptage en mémoire, pas les requêtes EclipseLink. Le changement de mode testé concerne la certification du groupe, pas sa confirmation d’avoir. Le parcours depuis `EditFactureManagerSo.js`, la recherche, la pagination et la suppression restent sans couverture dans ce scénario.
+
+Relecture statique uniquement, sans modification, exécution, accès à la base, appel FNE ni ouverture du répertoire interdit.
