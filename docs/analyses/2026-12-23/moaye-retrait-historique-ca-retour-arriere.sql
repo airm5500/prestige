@@ -4,6 +4,9 @@
 -- Remet, depuis les tables sauv_hca_*, tout ce que le script
 -- moaye-retrait-historique-ca.sql a retire ou modifie.
 -- Un second passage est sans effet.
+-- A lancer sur la meme version que le retrait, ou apres une mise a jour
+-- controlee : verifie en 8.6.2 (essai complet) et en 9.0.3 (structure
+-- comparee, une seule table changee : t_ajustement).
 -- A lancer hors ouverture. Les tables sauv_hca_* sont conservees :
 -- la liste des DROP est en fin de fichier, en commentaire.
 -- =====================================================================
@@ -57,7 +60,12 @@ INSERT INTO vente_suppression SELECT s.* FROM sauv_hca_vente_suppression s
 WHERE NOT EXISTS (SELECT 1 FROM vente_suppression v WHERE v.id = s.id);
 
 -- Ajustement, mouvements et statistiques du produit.
-INSERT INTO t_ajustement SELECT s.* FROM sauv_hca_t_ajustement s
+-- Colonnes nommees : t_ajustement gagne une colonne str_TYPE (valeur par defaut AJUSTEMENT) apres mise a jour.
+INSERT INTO t_ajustement (lg_AJUSTEMENT_ID, lg_USER_ID, str_NAME, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED,
+                          str_ZONE, lg_AJUSTEMENT_ORIGINE_ID)
+SELECT s.lg_AJUSTEMENT_ID, s.lg_USER_ID, s.str_NAME, s.str_COMMENTAIRE, s.str_STATUT, s.dt_CREATED, s.dt_UPDATED,
+       s.str_ZONE, s.lg_AJUSTEMENT_ORIGINE_ID
+FROM sauv_hca_t_ajustement s
 WHERE NOT EXISTS (SELECT 1 FROM t_ajustement a WHERE a.lg_AJUSTEMENT_ID = s.lg_AJUSTEMENT_ID);
 INSERT INTO t_ajustement_detail SELECT s.* FROM sauv_hca_t_ajustement_detail s
 WHERE NOT EXISTS (SELECT 1 FROM t_ajustement_detail d WHERE d.lg_AJUSTEMENTDETAIL_ID = s.lg_AJUSTEMENTDETAIL_ID);
