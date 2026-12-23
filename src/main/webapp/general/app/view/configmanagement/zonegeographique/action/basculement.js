@@ -4,6 +4,8 @@ var Oview;
 var Omode;
 var Me;
 var lg_ZONE_GEO_ID = '%%';
+// Plan du 23/12 : recherche de la liste AFFICHEE ; un texte tape mais pas relance ne change ni les pages ni la bascule
+var rechercheAffichee = '';
 var str_LIBELLEE = '',
         str_CODE = '';
 var listProductSelected;
@@ -81,6 +83,7 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
 
         });
 
+        rechercheAffichee = '';
         store.load({
             params: {
                 zoneID: lg_ZONE_GEO_ID,
@@ -260,10 +263,7 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
                                     emptyText: 'Sélectionner un emplacement...',
                                     listeners: {
                                         select: function (cmp) {
-
-                                            if (Ext.getCmp('zoneID').getValue() !== null) {
-                                                lg_ZONE_GEO_ID = Ext.getCmp('zoneID').getValue();
-                                            }
+                                            // l'emplacement retenu est pose par la recherche, et rendu si elle echoue
                                             var combostore = cmp.getStore();
                                             var record = combostore.findRecord('lg_ZONE_GEO_ID', cmp.getValue());
 
@@ -405,7 +405,7 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
                                             zoneID: '',
                                             search_value: ''
                                         };
-                                        myProxy.setExtraParam('search_value', Ext.getCmp('rechercher').getValue());
+                                        myProxy.setExtraParam('search_value', rechercheAffichee);
                                         myProxy.setExtraParam('zoneID', lg_ZONE_GEO_ID);
                                     }
 
@@ -527,7 +527,7 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
                             });
                             return;
                         }
-                        if (all.getValue() && (lg_ZONE_GEO_ID === null || lg_ZONE_GEO_ID === undefined || lg_ZONE_GEO_ID === '') && (val.getValue()===null || val.getValue()===undefined || val.getValue()==='')) {
+                        if (all.getValue() && (lg_ZONE_GEO_ID === null || lg_ZONE_GEO_ID === undefined || lg_ZONE_GEO_ID === '') && Ext.isEmpty(rechercheAffichee)) {
                             Ext.MessageBox.show({
                                 title: 'Avertissement',
                                 width: 320,
@@ -549,7 +549,7 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
                                 MODE_SELECTION: all.getValue() ? 'ALL' : 'SELECTED',
                                 zoneID: zoneDESID,
                                 zoneIDO: lg_ZONE_GEO_ID,
-                                search_value: val.getValue(),
+                                search_value: rechercheAffichee,
                                 uncheckedList: Ext.encode(checkedList),
                                 recordsToSend: Ext.encode(listProductSelected)
 
@@ -644,11 +644,23 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.action.basculement'
         if (zoneID === null) {
             zoneID = '';
         }
-        Ext.getCmp('basculID').getStore().load({
+        // Plan du 23/12 (point 2) : la liste affichee, ses pages et « Tous selectionner » portent sur le meme emplacement
+        var zoneAvant = lg_ZONE_GEO_ID, rechercheAvant = rechercheAffichee;
+        lg_ZONE_GEO_ID = zoneID;
+        rechercheAffichee = val.getValue() || '';
+        // une recherche repart de la premiere page (depuis la page 3, elle affichait une liste vide)
+        Ext.getCmp('basculID').getStore().loadPage(1, {
             params: {
 
                 zoneID: zoneID,
-                search_value: val.getValue()
+                search_value: rechercheAffichee
+            },
+            callback: function (lignes, operation, reussi) {
+                // chargement en echec : la liste d'avant reste affichee, la bascule doit porter sur elle
+                if (!reussi) {
+                    lg_ZONE_GEO_ID = zoneAvant;
+                    rechercheAffichee = rechercheAvant;
+                }
             }
         });
     },

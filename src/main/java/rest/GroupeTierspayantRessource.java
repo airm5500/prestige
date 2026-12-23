@@ -176,6 +176,49 @@ public class GroupeTierspayantRessource {
     }
 
     /**
+     * Plan du 23/12, point 1 : tiers payants du groupe (associes) ou des autres (non associes), fenetre « Gerer les
+     * details ». MEME logique que ws_groupe_tierspayant.jsp et ws_groupe_notein.jsp ; l'ecriture passe par «
+     * transaction », deja en REST.
+     */
+    @GET
+    @Path("tiers-payants")
+    public Response tiersPayants(@DefaultValue("true") @QueryParam("associes") boolean associes,
+            @DefaultValue("0") @QueryParam("lg_GROUPE_ID") int lgGroupeId,
+            @DefaultValue("") @QueryParam("search_value") String searchValue,
+            @DefaultValue("") @QueryParam("query") String query, @DefaultValue("0") @QueryParam("start") int start,
+            @DefaultValue("15") @QueryParam("limit") int limit) {
+        if (utilisateurSession() == null) {
+            return reponseDeconnecte();
+        }
+        dataManager odm = new dataManager();
+        try {
+            odm.initEntityManager();
+            GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            String search = StringUtils.isNotEmpty(query) ? query : searchValue;
+            List<TTiersPayant> liste = associes
+                    ? groupeCtl.findTGroupeTierspayantTierspayant(false, limit, start, lgGroupeId, search)
+                    : groupeCtl.findTGroupeTierspayantNOTINTierspayant(false, limit, start, lgGroupeId, search);
+            int total = associes ? groupeCtl.findTGroupeTierspayantTierspayantCount(lgGroupeId, search)
+                    : groupeCtl.findTGroupeTierspayantNOTINTierspayantcount(lgGroupeId, search);
+            JSONArray data = new JSONArray();
+            for (TTiersPayant t : liste) {
+                data.put(new JSONObject().put("lg_GROUPE_ID", lgGroupeId)
+                        .put("str_GROUPE_LIB", t.getLgGROUPEID() == null ? "" : t.getLgGROUPEID().getStrLIBELLE())
+                        .put("str_LIB", t.getStrFULLNAME()).put("lgTIERSPAYANTID", t.getLgTIERSPAYANTID())
+                        .put("isChecked", false));
+            }
+            return Response.ok().entity(new JSONObject().put("data", data).put("total", total).toString()).build();
+        } catch (Exception e) {
+            /* une panne ne se presente pas comme un groupe vide */
+            LOG.log(Level.SEVERE, "tiers payants du groupe " + lgGroupeId, e);
+            return Response.serverError().entity(new JSONObject().put("success", false)
+                    .put("msg", "Liste des organismes illisible, réessayez.").toString()).build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
      * Liste des groupes pour l'ecran de facturation (+ ligne "Tous les groupes") : MEME logique que facture_data.jsp.
      */
     @GET

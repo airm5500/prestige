@@ -41,7 +41,8 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.groupe
             autoLoad: true,
             proxy: {
                 type: 'ajax',
-                url: '../webservices/configmanagement/groupe/ws_groupe_tierspayant.jsp?lg_GROUPE_ID=' + lg_GROUPE_ID,
+                url: '../api/v1/groupe-tierspayant/tiers-payants', // REST (plan du 23/12, point 1)
+                extraParams: {associes: true, lg_GROUPE_ID: lg_GROUPE_ID},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -56,7 +57,8 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.groupe
             autoLoad: true,
             proxy: {
                 type: 'ajax',
-                url: '../webservices/configmanagement/groupe/ws_groupe_notein.jsp?lg_GROUPE_ID=' + lg_GROUPE_ID,
+                url: '../api/v1/groupe-tierspayant/tiers-payants', // REST (plan du 23/12, point 1)
+                extraParams: {associes: false, lg_GROUPE_ID: lg_GROUPE_ID},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -203,7 +205,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.groupe
                                         specialKey: function (field, e, options) {
                                             if (e.getKey() === e.ENTER)
                                             {
-                                                Ext.getCmp('notINGrid').getStore().load({
+                                                Ext.getCmp('notINGrid').getStore().loadPage(1, {
                                                     params: {
 
                                                         lg_GROUPE_ID: lg_GROUPE_ID,
@@ -457,7 +459,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.groupe
                                         specialKey: function (field, e, options) {
                                             if (e.getKey() === e.ENTER)
                                             {
-                                                Ext.getCmp('INGrid').getStore().load({
+                                                Ext.getCmp('INGrid').getStore().loadPage(1, {
                                                     params: {
 
                                                         lg_GROUPE_ID: lg_GROUPE_ID,

@@ -15,7 +15,7 @@
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 const ENV_E2E = require('../outils/poste');
-const { connexion, ouvrirMenu } = require('../outils/vues');
+const { connexion, ouvrirMenu, menuParent } = require('../outils/vues');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
@@ -31,7 +31,7 @@ const repartition = () => q("SELECT MD5(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', 
   try {
     ok('Jeu d\'essai : au moins un emplacement avec 3 produits actifs', pleines.length > 0 && pleines[0] !== '', pleines.length);
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await ouvrirMenu(p, 'GESTION DU STOCK', 'Emplacement');
+    await ouvrirMenu(p, await menuParent(p, 'zonegeographiquemanager'), 'Emplacement'); // menu parent variable selon la base
     await p.waitForFunction(() => { const g = Ext.getCmp('zonegeographiquegridID'); return g && g.isVisible(true) && g.getStore().getCount() > 0 && !g.getStore().isLoading(); }, null, { timeout: 60000 });
     const ligne = await p.evaluate((z) => {
       const g = Ext.getCmp('zonegeographiquegridID');

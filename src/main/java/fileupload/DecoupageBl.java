@@ -238,11 +238,16 @@ public final class DecoupageBl {
             return ligneCopharmed(rang, c, ignorees, n);
         }
         return NumeroBlImport.DPCI.equals(modele) ? ligneDpci(rang, c, ignorees, n)
-                : ligneUbipharm(rang, c, ignorees, n);
+                : ligneUbipharm(rang, c, ignorees, n, FormatUbipharm.lire(null, null));
     }
 
     /** Decoupe le fichier ; modele DPCI ou LABOREX (UBIPHARM), sinon refus. */
     public static Resultat decouper(Reader fichier, String modele) throws IOException {
+        return decouper(fichier, modele, null);
+    }
+
+    /** Plan du 23/12, point 3 : le nom du fichier porte l'etablissement quand ses lignes ne le donnent pas. */
+    public static Resultat decouper(Reader fichier, String modele, String nomFichier) throws IOException {
         List<Erreur> erreurs = new ArrayList<>();
         int[] nbErreurs = { 0 };
         if (!NumeroBlImport.modeleAvecNumero(modele)) {
@@ -255,28 +260,36 @@ public final class DecoupageBl {
         Map<String, Bl> parNumero = new LinkedHashMap<>();
         int rang = 0;
         int nbLignes = 0;
+        FormatUbipharm disposition = FormatUbipharm.lire(null, null);
         try (CSVParser parser = new CSVParser(fichier, CSVFormat.EXCEL.withDelimiter(';'))) {
             for (CSVRecord r : parser) {
                 rang++;
-                if (!dpci && rang == 1) {
-                    continue; // en-tete UBIPHARM ou COPHARMED
-                }
                 List<String> c = new ArrayList<>(r.size());
                 r.forEach(c::add);
+                if (!dpci && rang == 1) {
+                    if (!copharmed) {
+                        disposition = FormatUbipharm.lire(c, nomFichier);
+                    }
+                    continue; // en-tete UBIPHARM ou COPHARMED
+                }
+                c = disposition.colonnes(c);
                 if (ligneVide(c)) {
                     continue;
                 }
                 nbLignes++;
-                Ligne ligne = dpci ? ligneDpci(rang, c, erreurs, nbErreurs) : copharmed
-                        ? ligneCopharmed(rang, c, erreurs, nbErreurs) : ligneUbipharm(rang, c, erreurs, nbErreurs);
+                Ligne ligne = dpci ? ligneDpci(rang, c, erreurs, nbErreurs)
+                        : copharmed ? ligneCopharmed(rang, c, erreurs, nbErreurs)
+                                : ligneUbipharm(rang, c, erreurs, nbErreurs, disposition);
                 if (ligne == null) {
                     continue;
                 }
                 String numero = NumeroBlImport.lire(modele, c);
                 if (numero == null) {
-                    erreur(erreurs, nbErreurs, rang,
-                            dpci ? "numéro de BL absent (colonne I) ou de plus de 20 caractères"
-                                    : copharmed ? "numéro de BL absent (colonne B) ou de plus de 20 caractères"
+                    erreur(erreurs, nbErreurs, rang, dpci
+                            ? "numéro de BL absent (colonne I) ou de plus de 20 caractères"
+                            : copharmed ? "numéro de BL absent (colonne B) ou de plus de 20 caractères"
+                                    : disposition.isSansEtablissement()
+                                            ? "numéro de BL incomplet : ce fichier ne donne pas l'établissement, gardez-lui le nom d'origine du grossiste (exemple : FACTURE-BKE-787599.csv)"
                                             : "numéro de BL absent (colonnes A et B) ou de plus de 20 caractères");
                     continue;
                 }
@@ -310,9 +323,11 @@ public final class DecoupageBl {
         return new Ligne(rang, code, c.get(1), ug ? 0 : qte, ug ? qte : 0, pa.intValue(), pv.intValue(), c.get(5), c);
     }
 
-    private static Ligne ligneUbipharm(int rang, List<String> c, List<Erreur> erreurs, int[] nbErreurs) {
+    private static Ligne ligneUbipharm(int rang, List<String> c, List<Erreur> erreurs, int[] nbErreurs,
+            FormatUbipharm disposition) {
         if (c.size() < 10) {
-            erreur(erreurs, nbErreurs, rang, "colonne manquante (" + c.size() + " colonnes, 10 au moins attendues)");
+            erreur(erreurs, nbErreurs, rang, "colonne manquante (" + c.size() + " colonnes, " + disposition.attendues()
+                    + " au moins attendues)");
             return null;
         }
         Integer qte = entier(c.get(7));
@@ -320,9 +335,11 @@ public final class DecoupageBl {
         Double pa = decimal(c.get(8));
         Double pv = decimal(c.get(9));
         String code = c.get(3);
-        String refus = refus(StringUtils.trimToNull(code), qte, pa, pv, "H", "I", "J");
+        String refus = refus(StringUtils.trimToNull(code), qte, pa, pv, disposition.lettre('H'),
+                disposition.lettre('I'), disposition.lettre('J'));
         if (refus == null && (ug == null || ug < 0)) {
-            refus = "unités gratuites non numériques ou négatives (colonne G : « " + c.get(6) + " »)";
+            refus = "unités gratuites non numériques ou négatives (colonne " + disposition.lettre('G') + " : « "
+                    + c.get(6) + " »)";
         }
         if (refus != null) {
             erreur(erreurs, nbErreurs, rang, refus);
