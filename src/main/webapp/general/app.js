@@ -803,6 +803,7 @@ Ext.application({
         'testextjs.view.commandemanagement.MessagesInternes',
         'testextjs.view.commandemanagement.TachesInternes',
         'testextjs.view.commandemanagement.PrixNonReportes',
+        'testextjs.view.fne.ParametresFne',
         'testextjs.view.notification.JournalMessages',
         'testextjs.view.vente.VentesEnCoursSaisie',
         'testextjs.view.vente.JournalSaisieVente',

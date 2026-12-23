@@ -35,6 +35,7 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.fne.PiecesFneTest;
 import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
 import util.DateConverter;
@@ -309,6 +310,7 @@ public class GroupeTierspayantRessource {
                 idsFacture.add(f.getLgFACTUREID());
             }
             Map<String, Date[]> datesFne = new factureManagement(odm, sessionUser).getDatesFne(idsFacture);
+            Map<String, PiecesFneTest.Etat> piecesTest = PiecesFneTest.pourAffichage(odm.getEm(), idsFacture);
             JSONArray arrayObj = new JSONArray();
             for (TFacture f : tps) {
                 TTiersPayant otp = tiersPayants.get(f.getStrCUSTOMER());
@@ -338,6 +340,7 @@ public class GroupeTierspayantRessource {
                         ? date.backabaseUiFormat1.format(datesFneFacture[0]) : "");
                 json.put("fneDateAvoir", datesFneFacture != null && datesFneFacture[1] != null
                         ? date.backabaseUiFormat1.format(datesFneFacture[1]) : "");
+                PiecesFneTest.completer(json, piecesTest.get(f.getLgFACTUREID()));
                 json.put("isChecked", false);
                 arrayObj.put(json);
             }

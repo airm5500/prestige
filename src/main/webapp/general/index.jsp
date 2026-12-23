@@ -105,6 +105,7 @@
         <script src="metro/metro-icones.js?v=<%= JetonDeploiement.JETON %>"></script>
         <script src="metro/metro.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Controle de saisie commun (dates impossibles refusees au lieu d'etre decalees) -->
+        <script src="resources/js/mode-fne.js?v=<%= JetonDeploiement.JETON %>"></script>
         <script src="resources/js/controle-saisie.js?v=<%= JetonDeploiement.JETON %>"></script>
         <script src="resources/js/selecteur-periodes.js?v=<%= JetonDeploiement.JETON %>"></script>
         <script src="resources/js/veille-geometrie.js?v=<%= JetonDeploiement.JETON %>"></script>

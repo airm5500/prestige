@@ -697,6 +697,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
         });
 
         this.callParent();
+        PrestigeModeFne.suivre(this);
 
         this.on('afterlayout', this.loadStore, this, {
             delay: 1,
@@ -805,7 +806,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
         }
     },
     shwoChoiceModal: function (grid, rowIndex) {
-        const me = this;
+        const me = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
         const choice = new Ext.data.Store({
             fields: ['code', 'libelle'],
@@ -884,7 +885,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                                                 if (formulaire.isValid()) {
 
                                                     const formValues = formulaire.getValues();
-                                                    me.certify(rec.get('ids'), formValues.typeInvoice, win);
+                                                    me.certify(rec.get('ids'), formValues.typeInvoice, win, modeVu);
                                                 }
                                             }
                                         },
@@ -915,7 +916,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
      * fait. Les factures deja avoirees ne sont jamais renvoyees, les non certifiees sont ignorees.
      */
     onAvoirGroupeClick: function (grid, rowIndex) {
-        const moi = this;
+        const moi = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
         const certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
         Ext.MessageBox.confirm('Avoirs FNE',
@@ -930,7 +931,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                     }
                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
                     Ext.Ajax.request({
-                        url: '../api/v1/fne/invoices/avoir-group',
+                        url: '../api/v1/fne/invoices/avoir-group' + modeVu,
                         method: 'POST',
                         params: {ids: rec.get('ids')},
                         success: function (response) {
@@ -976,11 +977,11 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                     });
                 });
     },
-    certify: function (ids, typeInvoice, win) {
+    certify: function (ids, typeInvoice, win, modeVu) {
         const moi = this;
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
         Ext.Ajax.request({
-            url: '../api/v1/fne/invoices/sign-group',
+            url: '../api/v1/fne/invoices/sign-group' + modeVu,
             method: 'GET',
             params: {
                 ids,
@@ -1006,7 +1007,8 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
             failure: function (response)
             {
                 progress.hide();
-                Ext.MessageBox.alert('Error Message', response.responseText);
+                const refus = Ext.JSON.decode(response.responseText, true);
+                Ext.MessageBox.alert('Certification', (refus && refus.message) || 'Erreur technique ' + response.status);
             }
         });
 
