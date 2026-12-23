@@ -96,4 +96,56 @@ class EditionControleBlCoherenceTest {
             }
         }
     }
+
+    /**
+     * Demande 89 : une section de remarques juste apres un bon explique, ses seules lignes expliquees, dans l'ordre.
+     */
+    @Test
+    void remarquesDuPointage() {
+        Random r = new Random(8923L);
+        int expliques = 0;
+        for (int k = 0; k < 2000; k++) {
+            List<EditionControleBl.Bon> bons = new ArrayList<>();
+            List<String> attendu = new ArrayList<>();
+            int nb = 1 + r.nextInt(4);
+            for (int b = 0; b < nb; b++) {
+                EditionControleBl.Bon bon = new EditionControleBl.Bon("BL" + b, "", "");
+                attendu.add("BL N° BL" + b);
+                StringBuilder cips = new StringBuilder();
+                for (int i = 0; i < r.nextInt(12); i++) {
+                    EditionControleBl.Ligne l = new EditionControleBl.Ligne("C" + b + "-" + i, "P", 1, 1, r.nextInt(9),
+                            r.nextInt(9), true, "", "");
+                    if (r.nextInt(4) == 0) {
+                        l.expliquee(new org.json.JSONObject().put("motif", "M" + i).put("commentaire", "K" + i));
+                        cips.append(l.cip).append('=').append(l.ecart()).append("=M").append(i).append("=K").append(i)
+                                .append(';');
+                    }
+                    bon.lignes.add(l);
+                }
+                if (cips.length() > 0) {
+                    attendu.add("Remarques du pointage — BL N° BL" + b + " " + cips);
+                    expliques++;
+                }
+                bons.add(bon);
+            }
+            if (nb > 1) {
+                attendu.add("Total général (" + nb + " BL)");
+            }
+            List<String> obtenu = new ArrayList<>();
+            for (TableauPdf.Section s : EditionControleBl.sections(bons)) {
+                StringBuilder x = new StringBuilder(s.titre);
+                if (s.titre.startsWith("Remarques")) {
+                    x.append(' ');
+                    for (String[] c : s.lignes) {
+                        assertEquals(s.entetes.length, c.length);
+                        x.append(c[0]).append('=').append(c[2]).append('=').append(c[3]).append('=').append(c[5])
+                                .append(';');
+                    }
+                }
+                obtenu.add(x.toString());
+            }
+            assertEquals(attendu, obtenu, "edition " + k);
+        }
+        assertTrue(expliques > 1000);
+    }
 }

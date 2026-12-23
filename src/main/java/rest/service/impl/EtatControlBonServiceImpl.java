@@ -336,6 +336,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<Object[]> lignes = em.createNativeQuery(LIGNES_DU_BON_SQL).setParameter(1, bonId.trim()).getResultList();
         Map<String, org.json.JSONObject> controleurs = rest.service.impl.controle.ControleBl.parLigne(em,
                 java.util.Collections.singletonList(bonId.trim()));
+        /* demande 89 : explication de l'ecart donnee au pointage */
+        Map<String, rest.service.impl.controle.ExplicationsBl.Explication> explications = rest.service.impl.controle.ExplicationsBl
+                .parLigne(em, bonId.trim());
         for (Object[] l : lignes) {
             JSONObject produit = new JSONObject().put("intCIP", texte(l[1])).put("strNAME", texte(l[2]))
                     .put("strDESCRIPTION", texte(l[3])).put("intEAN13", texte(l[4]));
@@ -353,6 +356,10 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
             org.json.JSONObject c = controleurs.get(String.valueOf(l[0]));
             if (c != null) {
                 ligne.put("controlePar", c.optString("par")).put("controleLe", c.optString("le"));
+            }
+            rest.service.impl.controle.ExplicationsBl.Explication x = explications.get(String.valueOf(l[0]));
+            if (x != null) {
+                ligne.put("explication", x.ecran());
             }
             data.put(ligne);
         }

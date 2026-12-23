@@ -277,4 +277,94 @@ public class ReceptionMobileRessource {
         return repondre(new JSONObject(mobileClientRefService.uneFois(clientRef, "RETOUR_MANQUANTS",
                 () -> manquants.creerRetourManquants(blId, u), r -> r.optString("retourId", null))));
     }
+
+    /** Demande 89 : explications des ecarts de pointage du BL ; lecture avec la session. */
+    @GET
+    @Path("{blId}/explications")
+    public Response explications(@PathParam("blId") String blId) {
+        return utilisateur() == null ? sansSession() : repondre(service.explications(blId));
+    }
+
+    /**
+     * Demande 89 : cree ou remplace l'explication d'une ligne. Droit du pointage ; permis apres l'entree en stock ;
+     * meme X-Client-Ref = meme reponse, rien n'est rejoue.
+     */
+    @PUT
+    @Path("{blId}/explications/{detailId}")
+    public Response expliquer(@PathParam("blId") String blId, @PathParam("detailId") String detailId,
+            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef, String c) {
+        Response refus = refusExplication(clientRef);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = corps(c);
+        if (in == null) {
+            return Response.status(400).entity(new JSONObject().put("success", false).put("code", "JSON")
+                    .put("msg", "Demande illisible.").toString()).build();
+        }
+        TUser u = utilisateur();
+        String appareil = servletRequest.getHeader("X-Appareil");
+        JSONObject r = new JSONObject(mobileClientRefService.uneFois(clientRef, "EXPLICATION_ECART",
+                () -> service.expliquer(blId, detailId, in, u, appareil),
+                x -> x.getJSONObject("data").getString("detailId")));
+        JSONObject data = r.optJSONObject("data");
+        return repondreUneFois(r, data == null ? null : data.optString("detailId"), blId, detailId);
+    }
+
+    /** Demande 89 : efface l'explication ; 200 aussi s'il n'y en avait pas. L'appareil est un parametre (voir 88). */
+    @DELETE
+    @Path("{blId}/explications/{detailId}")
+    public Response effacerExplication(@PathParam("blId") String blId, @PathParam("detailId") String detailId,
+            @QueryParam("appareil") String appareil, @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef) {
+        Response refus = refusExplication(clientRef);
+        if (refus != null) {
+            return refus;
+        }
+        TUser u = utilisateur();
+        String entete = servletRequest.getHeader("X-Appareil");
+        JSONObject r = new JSONObject(mobileClientRefService.uneFois(clientRef, "EXPLICATION_EFFACE",
+                () -> service.effacerExplication(blId, detailId, u, appareil, entete), x -> x.getString("detailId")));
+        return repondreUneFois(r, r.optString("detailId", null), blId, detailId);
+    }
+
+    private Response refusExplication(String clientRef) {
+        if (utilisateur() == null) {
+            return sansSession();
+        }
+        Response refus = Droits.refusMessage(servletRequest, CommandeRessource.MSG_MODIFIER_POINTAGE,
+                CommandeRessource.P_BL_MODIFIER_POINTAGE);
+        if (refus != null) {
+            return refus;
+        }
+        String ref = rest.service.mobile.MobileClientRefService.normaliser(clientRef);
+        return ref == null || ref.length() <= rest.service.mobile.MobileClientRefService.LONGUEUR_MAX ? null
+                : cleRefusee(400, "Clé client trop longue.");
+    }
+
+    private static Response cleRefusee(int status, String msg) {
+        return Response.status(status)
+                .entity(new JSONObject().put("success", false).put("code", "CLIENT_REF").put("msg", msg).toString())
+                .build();
+    }
+
+    /**
+     * L'application efface sa copie locale des qu'elle recoit 200 : un echec ou une cle deja prise par une autre
+     * ecriture ne doit donc jamais repondre 200.
+     */
+    private static Response repondreUneFois(JSONObject r, String ligneEcrite, String blId, String detailId) {
+        if (r.optBoolean("success")) {
+            return detailId.equalsIgnoreCase(ligneEcrite) && blId.equalsIgnoreCase(r.optString("blId")) ? repondre(r)
+                    : cleRefusee(409, "Clé client déjà utilisée pour une autre ligne.");
+        }
+        if (r.has("status")) {
+            return repondre(r);
+        }
+        return r.optString("msg")
+                .startsWith("Clé client")
+                        ? cleRefusee(409, r.optString("msg"))
+                        : Response.status(500)
+                                .entity(new JSONObject().put("success", false).put("code", "ECHEC")
+                                        .put("msg", "L'explication n'a pas été enregistrée. Réessayez.").toString())
+                                .build();
+    }
 }

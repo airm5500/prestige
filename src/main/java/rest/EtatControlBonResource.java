@@ -233,7 +233,8 @@ public class EtatControlBonResource {
                         produit == null ? "" : produit.optString("intCIP", ""),
                         produit == null ? "" : produit.optString("strDESCRIPTION", ""), d.optLong("intPAF", 0),
                         d.optLong("intPRIXVENTE", 0), d.optInt("intINITSTOCK", 0), d.optInt("quantiteControle", 0),
-                        d.optBoolean("checked", false), d.optString("controlePar", ""), d.optString("controleLe", "")));
+                        d.optBoolean("checked", false), d.optString("controlePar", ""), d.optString("controleLe", ""))
+                                .expliquee(d.optJSONObject("explication")));
             }
             bons.add(bon);
         }

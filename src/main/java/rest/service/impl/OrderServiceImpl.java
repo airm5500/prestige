@@ -2224,6 +2224,9 @@ public class OrderServiceImpl implements OrderService {
     public void deleteBonLivraison(String id) {
         TBonLivraison bonLivraison = getEmg().find(TBonLivraison.class, id);
         bonLivraison.getTBonLivraisonDetailCollection().forEach(getEmg()::remove);
+        /* demande 89 : les explications d'ecarts partent avec les lignes du BL */
+        getEmg().createNativeQuery("DELETE FROM t_reception_explication WHERE lg_BON_LIVRAISON_ID = ?1")
+                .setParameter(1, id).executeUpdate();
         deleteLots(bonLivraison.getStrREFLIVRAISON(),
                 bonLivraison.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
         TOrder order = bonLivraison.getLgORDERID();
