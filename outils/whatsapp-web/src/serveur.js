@@ -43,7 +43,7 @@ const journal = (m) => console.log(new Date().toISOString() + ' ' + m);
 async function rapporter(corps) {
   if (!config.PRESTIGE_WEBHOOK) { return; }
   const r = await fetch(config.PRESTIGE_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.JETON }, body: JSON.stringify(corps) });
-  if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); }
+  if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); throw new Error('HTTP ' + r.status); }
 }
 
 let file;
@@ -71,6 +71,7 @@ file = new FileEnvoi({ connecteur, journal, fichier: path.join(config.DOSSIER, '
 (async function boucle() {
   for (;;) {
     let r;
+    file.rejouerRapports().catch(() => {});
     try { r = await file.etape(); } catch (e) { journal('erreur de la file : ' + e.message); r = { attente: 'ERREUR' }; }
     if (r.attente) {
       const ms = r.reprise ? Math.min(Math.max(1000, new Date(r.reprise) - Date.now()), 60000) : 3000;

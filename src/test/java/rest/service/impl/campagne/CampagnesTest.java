@@ -71,4 +71,15 @@ class CampagnesTest {
         assertEquals(Campagnes.Categorie.FETE, Campagnes.Categorie.de("fete"));
         assertNull(Campagnes.Categorie.de("X"));
     }
+
+    /** Demande du 24/12 : remis a WhatsApp Web et pas encore parti, meme si la notification est marquee partie. */
+    @Test
+    void messageEnFileWhatsAppWebResteEnAttente() {
+        for (String nc : new String[] { null, "SENT", "NOT_SEND" }) {
+            org.junit.jupiter.api.Assertions.assertEquals("En attente",
+                    CampagneService.etatMessage(true, "EN_ATTENTE", nc, null));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals("Exclu",
+                CampagneService.etatMessage(false, "EN_ATTENTE", null, null));
+    }
 }

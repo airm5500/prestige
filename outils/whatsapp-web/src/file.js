@@ -18,6 +18,8 @@ const R = require('./regles');
 
 /** Poids maximal d'une piece jointe (WhatsApp accepte 16 Mo pour une image). */
 const MAX_MEDIA = 16 * 1024 * 1024;
+/** Rapports gardes au plus pendant que Prestige ne repond pas. */
+const MAX_A_RAPPORTER = 1000;
 
 /** Piece jointe recue (base64) controlee : {donnees, type, mimeType, nomFichier, empreinte} ou {refuse}. */
 function lireMedia(m) {
@@ -46,7 +48,7 @@ class FileEnvoi {
     this.alea = alea || Math.random;
     this.attendre = attendre || ((ms) => new Promise((ok) => setTimeout(ok, ms)));
     this.journal = journal || (() => {});
-    this.d = { messages: [], arrets: [], premiereConnexion: null, compteurs: {}, envoyesDepuisPause: 0, echecsConsecutifs: 0, pauseJusqua: 0 };
+    this.d = { messages: [], arrets: [], premiereConnexion: null, compteurs: {}, envoyesDepuisPause: 0, echecsConsecutifs: 0, pauseJusqua: 0, aRapporter: [] };
     this.charger();
     this.enCours = false;
   }
@@ -194,8 +196,34 @@ class FileEnvoi {
       }
     }
     this.sauver();
-    this.rapporter([{ id: m.id, statut, erreur: erreur || '' }]).catch(() => {});
+    this.signaler({ id: m.id, statut, erreur: erreur || '' });
     return statut === 'sent' ? { envoye: m.id } : { echec: m.id, erreur };
+  }
+
+  /**
+   * Rapport d'un statut a Prestige. Prestige n'affiche « Envoyé » qu'a ce rapport : s'il ne repond pas (redemarrage),
+   * le rapport est garde avec la file et rejoue, sinon un message parti resterait « En attente ».
+   */
+  signaler(statut) {
+    this.rapporter([statut]).catch(() => {
+      this.d.aRapporter.push(statut);
+      this.d.aRapporter = this.d.aRapporter.slice(-MAX_A_RAPPORTER);
+      this.dernierRejeu = this.dernierRejeu || this.horloge().getTime();
+      this.sauver();
+    });
+  }
+
+  /** Rapports gardes, rejoues au plus une fois par minute (appele par la boucle du service). */
+  async rejouerRapports() {
+    const maintenant = this.horloge().getTime();
+    if (!this.d.aRapporter.length || maintenant - (this.dernierRejeu || 0) < 60000) { return; }
+    this.dernierRejeu = maintenant;
+    const lot = this.d.aRapporter.slice();
+    try {
+      await this.rapporter(lot);
+      this.d.aRapporter = this.d.aRapporter.filter((x) => !lot.includes(x));
+      this.sauver();
+    } catch (e) { /* toujours injoignable : au prochain essai */ }
   }
 
   /** Accuse de reception de WhatsApp (2 = distribue, 3 = lu, -1 = refuse apres l'envoi) pour un message envoye. */
@@ -206,11 +234,11 @@ class FileEnvoi {
       if (m.statut !== 'sent') { return; } /* deja distribue ou lu : un refus en retard ne compte pas */
       m.statut = 'failed'; m.erreur = String(motif || 'WhatsApp a refusé le message.').slice(0, 200);
       this.sauver();
-      this.rapporter([{ id: m.id, statut: 'failed', erreur: m.erreur }]).catch(() => {});
+      this.signaler({ id: m.id, statut: 'failed', erreur: m.erreur });
       return;
     }
     const statut = niveau >= 3 ? 'read' : (niveau >= 2 ? 'delivered' : null);
-    if (statut && m.statut !== statut) { m.statut = statut; this.sauver(); this.rapporter([{ id: m.id, statut, erreur: '' }]).catch(() => {}); }
+    if (statut && m.statut !== statut) { m.statut = statut; this.sauver(); this.signaler({ id: m.id, statut, erreur: '' }); }
   }
 
   resume() {

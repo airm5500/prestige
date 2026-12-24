@@ -31,6 +31,9 @@ public interface WhatsAppService {
      */
     JSONObject envoyerTexte(String numero, String texte, String origine, String userId);
 
+    /** Demande du 24/12 : depart prevu des messages remis a WhatsApp Web, selon les heures d'envoi enregistrees. */
+    String departPrevu();
+
     /** Plan du 09/11, point 13 : lien wa.me ouvert depuis Campagne client (le clic seul est garde). */
     JSONObject lienOuvert(String clientId, String userId);
 

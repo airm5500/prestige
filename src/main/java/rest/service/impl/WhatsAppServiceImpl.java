@@ -179,11 +179,10 @@ public class WhatsAppServiceImpl implements WhatsAppService {
         LOG.log(Level.INFO, "Essai WhatsApp ({0}) : {1}",
                 new Object[] { modeDefaut(), r.accepte ? "accepte" : "refuse" });
         return new JSONObject()
-                .put("success", r.accepte).put("simule",
-                        r.simule)
-                .put("mode", modeDefaut())
+                .put("success", r.accepte).put("simule", r.simule).put("mode",
+                        modeDefaut())
                 .put("message", r.accepte ? (r.simule ? "Message simulé (mode test) : aucun envoi réel."
-                        : "Message accepté par WhatsApp.") : "Envoi refusé : " + r.erreur);
+                        : accepte(r, "Message accepté par WhatsApp.")) : "Envoi refusé : " + r.erreur);
     }
 
     @Override
@@ -196,13 +195,12 @@ public class WhatsAppServiceImpl implements WhatsAppService {
         WhatsAppEnvoi.Resultat r = WhatsAppEnvoi.envoyer(c, tel.getInternational(), texte);
         journaliser(null, null, tel.getLocal(), c == null ? modeDefaut() : c.mode, r, false,
                 rest.service.impl.whatsapp.OrigineEnvoi.valide(origine), userId);
-        String statut = r.accepte ? (r.simule ? "SIMULE" : "ENVOYE") : "ECHEC";
+        String statut = r.statut();
         return new JSONObject()
-                .put("success", r.accepte).put("simule",
-                        r.simule)
-                .put("statut", statut)
+                .put("success", r.accepte).put("simule", r.simule).put("statut",
+                        statut)
                 .put("message", r.accepte ? (r.simule ? "Message simulé (mode test) : aucun envoi réel."
-                        : "Message accepté par WhatsApp.") : "Envoi refusé : " + r.erreur);
+                        : accepte(r, "Message accepté par WhatsApp.")) : "Envoi refusé : " + r.erreur);
     }
 
     @Override
@@ -272,6 +270,25 @@ public class WhatsAppServiceImpl implements WhatsAppService {
                 .put("repliNotificationId", repliId == null ? JSONObject.NULL : repliId);
     }
 
+    /** Demande du 24/12 : un message remis a WhatsApp Web n'est pas encore parti ; l'ecran le dit, avec son depart. */
+    private String accepte(WhatsAppEnvoi.Resultat r, String parti) {
+        return r.enFile ? "Message en attente d'envoi. " + departPrevu() + "." : parti;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public String departPrevu() {
+        List<Object> l = em.createNativeQuery("SELECT web_regles FROM whatsapp_compte WHERE mode = 'WEB'")
+                .getResultList();
+        JSONObject s = null;
+        try {
+            s = l.isEmpty() || l.get(0) == null ? null : new JSONObject(String.valueOf(l.get(0)));
+        } catch (RuntimeException e) {
+            s = null; // regles illisibles : celles par defaut
+        }
+        return util.whatsapp.DepartWhatsApp.prevu(WhatsAppWebServiceImpl.normaliser(s), java.time.LocalDateTime.now());
+    }
+
     /** Plan du 09/11, point 13 : la notification appartient-elle a une campagne ? */
     @SuppressWarnings("unchecked")
     private boolean deCampagne(String notificationId) {
@@ -320,9 +337,8 @@ public class WhatsAppServiceImpl implements WhatsAppService {
                 + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NOW(), NOW(), ?11, ?12)")
                 .setParameter(1, UUID.randomUUID().toString()).setParameter(2, notificationId).setParameter(3, clientId)
                 .setParameter(4, telephone).setParameter(5, mode).setParameter(6, r.simule ? 1 : 0)
-                .setParameter(7, r.accepte ? (r.simule ? "SIMULE" : "ENVOYE") : "ECHEC").setParameter(8, r.messageId)
-                .setParameter(9, r.erreur).setParameter(10, repli ? 1 : 0).setParameter(11, origine)
-                .setParameter(12, userId).executeUpdate();
+                .setParameter(7, r.statut()).setParameter(8, r.messageId).setParameter(9, r.erreur)
+                .setParameter(10, repli ? 1 : 0).setParameter(11, origine).setParameter(12, userId).executeUpdate();
     }
 
     /* ------------------------------------------------------------------ fils de discussion (demande du 25/10) */
@@ -392,13 +408,13 @@ public class WhatsAppServiceImpl implements WhatsAppService {
         journaliser(null, r.clientId, r.numero, c == null ? modeDefaut() : c.mode, res, false, origine, userId);
         rest.service.impl.whatsapp.DiscussionStockage.sortant(em, r, t, piece == null ? null : piece.nomFichier,
                 piece == null ? "TEXTE" : ("IMAGE".equalsIgnoreCase(piece.type) ? "IMAGE" : "DOCUMENT"), res, userId);
-        String statut = res.accepte ? (res.simule ? "SIMULE" : "ENVOYE") : "ECHEC";
-        return new JSONObject()
-                .put("success", res.accepte).put("simule",
-                        res.simule)
-                .put("statut", statut)
-                .put("message", res.accepte ? (res.simule ? "Réponse simulée (mode test) : aucun envoi réel."
-                        : "Réponse acceptée par WhatsApp.") : "Envoi refusé : " + res.erreur);
+        String statut = res.statut();
+        return new JSONObject().put("success", res.accepte).put("simule", res.simule).put("statut", statut)
+                .put("message",
+                        res.accepte
+                                ? (res.simule ? "Réponse simulée (mode test) : aucun envoi réel."
+                                        : accepte(res, "Réponse acceptée par WhatsApp."))
+                                : "Envoi refusé : " + res.erreur);
     }
 
     /** Variables d'un modele ({prenom}, {nom}, {client}, {officine}, {telephone_officine}) remplacees si presentes. */
@@ -551,7 +567,7 @@ public class WhatsAppServiceImpl implements WhatsAppService {
 
     /*
      * Plan du 09/11, point 14 : les accuses de Meta arrivent dans le desordre (un « sent » en retard apres « read ») ;
-     * un statut ne recule jamais : ENVOYE < ECHEC < DELIVRE < LU. Les autres etats (SIMULE, attente...) valent 0.
+     * un statut ne recule jamais : ENVOYE < ECHEC < DELIVRE < LU. Les autres etats (SIMULE, EN_ATTENTE...) valent 0.
      */
     static final String[] ORDRE_STATUTS = { "ENVOYE", "ECHEC", "DELIVRE", "LU" };
 

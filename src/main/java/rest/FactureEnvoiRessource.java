@@ -294,8 +294,14 @@ public class FactureEnvoiRessource {
                     : (r.optBoolean("simule") ? EnvoiFacture.STATUT_SIMULEE : EnvoiFacture.STATUT_ENVOYEE);
             String erreur = EnvoiFacture.STATUT_ECHEC.equals(statut) ? StringUtils.defaultIfBlank(
                     StringUtils.removeStart(r.optString("message"), "Envoi refusé : "), "L'envoi a échoué") : null;
-            return journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero, statut, erreur,
-                    nomFichier, pdf.length);
+            Response reponse = journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero, statut,
+                    erreur, nomFichier, pdf.length);
+            if (util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(r.optString("statut"))) {
+                /* 24/12 : remise a WhatsApp Web, pas encore partie : le dire, avec le depart prevu */
+                return json(new JSONObject(String.valueOf(reponse.getEntity())).put("message", "Facture "
+                        + facture.getStrCODEFACTURE() + " : " + StringUtils.uncapitalize(r.optString("message"))));
+            }
+            return reponse;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "envoyerParWhatsApp " + factureId, e);
             return refus("L'envoi de la facture n'a pas pu être fait");

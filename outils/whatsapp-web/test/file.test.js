@@ -94,3 +94,20 @@ test('refus tardif de WhatsApp : un message parti puis refuse passe en echec ave
   f.accuse('wa-2', 2); f.accuse('wa-2', -1, 'tard');
   assert.strictEqual(rapports[rapports.length - 1].statut, 'delivered', 'un message distribue ne redevient pas un echec');
 });
+
+test('Prestige injoignable au moment du depart : le rapport est garde et rejoue, une seule fois', async () => {
+  let joignable = false; const recus = [];
+  const { f, avancer } = file();
+  f.rapporter = async (s) => { if (!joignable) { throw new Error('injoignable'); } recus.push(...s); };
+  f.ajouter({ id: 'g', to: '2250708091011', text: 'x' });
+  await f.etape();
+  await new Promise((ok) => setImmediate(ok));
+  assert.strictEqual(f.d.aRapporter.length, 1, 'garde (et sauve avec la file)');
+  await f.rejouerRapports();
+  assert.strictEqual(f.d.aRapporter.length, 1, 'pas de martelage avant une minute');
+  avancer(61000); joignable = true;
+  await f.rejouerRapports();
+  assert.deepStrictEqual(recus.map((x) => [x.id, x.statut]), [['g', 'sent']]);
+  avancer(61000); await f.rejouerRapports();
+  assert.strictEqual(recus.length, 1);
+});
