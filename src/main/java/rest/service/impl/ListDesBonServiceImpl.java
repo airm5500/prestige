@@ -64,16 +64,23 @@ public class ListDesBonServiceImpl implements ListDesBonService {
             + " AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND\n"
             + " cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID \n"
             + "AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` AND cpt.`lg_CLIENT_ID`=clt.`lg_CLIENT_ID`\n"
-            + "AND p.`lg_PREENREGISTREMENT_ID`=cp.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`dt_UPDATED` >= ?1 AND p.`dt_UPDATED` <= ?2  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?3 AND m.`lg_EMPLACEMENT_ID` =?4 "
+            + "AND p.`lg_PREENREGISTREMENT_ID`=cp.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`dt_UPDATED` >= :debut AND p.`dt_UPDATED` <= :fin  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> :depotExtension AND m.`lg_EMPLACEMENT_ID` =:emplacementId "
             + " AND p.imported=0 AND p.`b_IS_CANCEL`=0 AND p.`int_PRICE` >0 {excludeStatement} {search} {tierspayantId} {typeTp} {groupeTp} ORDER BY  libelleTiersPayant,p.`dt_UPDATED`  ";
 
     /*
-     * Plan du 14/11, point 3 : la recherche et le tiers payant passent en parametres lies (?5 a ?10). Colles dans le
-     * SQL, le tiers payant (sans guillemets) faisait echouer la requete pour un identifiant non numerique (liste vide)
-     * et etait compare en nombre ; une apostrophe dans la recherche cassait la requete. Memes conditions qu'avant.
+     * Plan du 14/11, point 3 : la recherche et le tiers payant passent en parametres lies. Colles dans le SQL, le tiers
+     * payant (sans guillemets) faisait echouer la requete pour un identifiant non numerique (liste vide) et etait
+     * compare en nombre ; une apostrophe dans la recherche cassait la requete. Memes conditions qu'avant.
      */
-    private static final String RAPPORT_SQL_LIKE = " AND (cp.`str_REF_BON` LIKE ?6 OR cl.`str_NUMERO_SECURITE_SOCIAL` LIKE ?7 OR tp.str_NAME LIKE ?8 OR clt.`str_FIRST_NAME` LIKE ?9 OR clt.`str_FIRST_NAME` LIKE ?10) ";
-    private static final String TIERS_PAYANT_ID = " AND tp.`lg_TIERS_PAYANT_ID`= ?5 ";
+    /*
+     * Audit du 24/12 : parametres NOMMES pour ces deux filtres. Numerotes, la recherche sans tiers payant laissait un
+     * trou dans la suite (?4 puis ?6) : la requete etait refusee et la liste toujours vide. Le nom du client est
+     * cherche en entier (le prenom l'etait deux fois), ainsi que la reference de la vente et celle du ticket.
+     */
+    static final String RAPPORT_SQL_LIKE = " AND (cp.`str_REF_BON` LIKE :recherche OR cl.`str_NUMERO_SECURITE_SOCIAL` LIKE :recherche OR tp.str_NAME LIKE :recherche"
+            + " OR clt.`str_FIRST_NAME` LIKE :recherche OR clt.`str_LAST_NAME` LIKE :recherche OR CONCAT(clt.`str_FIRST_NAME`, ' ', clt.`str_LAST_NAME`) LIKE :recherche"
+            + " OR p.`str_REF` LIKE :recherche OR p.`str_REF_TICKET` LIKE :recherche) ";
+    static final String TIERS_PAYANT_ID = " AND tp.`lg_TIERS_PAYANT_ID`= :tiersPayantId ";
     private static final String TYPE_TIERS_PAYANT_ID = " AND tp.`lg_TYPE_TIERS_PAYANT_ID`= '%s' ";
     private static final String GROUPE_TIERS_PAYANT_ID = " AND tp.`lg_GROUPE_ID`= %s ";
 
@@ -85,7 +92,7 @@ public class ListDesBonServiceImpl implements ListDesBonService {
             + " AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND\n"
             + " cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID \n"
             + "AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` AND cpt.`lg_CLIENT_ID`=clt.`lg_CLIENT_ID`\n"
-            + "AND p.`lg_PREENREGISTREMENT_ID`=cp.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`dt_UPDATED` >= ?1 AND p.`dt_UPDATED` <= ?2  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?3 AND m.`lg_EMPLACEMENT_ID` =?4 "
+            + "AND p.`lg_PREENREGISTREMENT_ID`=cp.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`dt_UPDATED` >= :debut AND p.`dt_UPDATED` <= :fin  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> :depotExtension AND m.`lg_EMPLACEMENT_ID` =:emplacementId "
             + " AND p.imported=0 AND p.`b_IS_CANCEL`=0 AND p.`int_PRICE` >0 {excludeStatement} {search} {tierspayantId} {typeTp} {groupeTp} ";
 
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -112,10 +119,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
             // etait tronquee a minuit (les bons du dernier jour etaient exclus) et les champs
             // heure debut/fin de l'ecran etaient ignores.
             Query query = lierFiltres(em.createNativeQuery(sql, Tuple.class), bonsParam)
-                    .setParameter(3, DateConverter.DEPOT_EXTENSION).setParameter(4, bonsParam.getEmplacementId())
-                    .setParameter(1, DateCommonUtils.convertLocalDateTimeToDate(dateParams.getLeft()),
+                    .setParameter("depotExtension", DateConverter.DEPOT_EXTENSION)
+                    .setParameter("emplacementId", bonsParam.getEmplacementId())
+                    .setParameter("debut", DateCommonUtils.convertLocalDateTimeToDate(dateParams.getLeft()),
                             TemporalType.TIMESTAMP)
-                    .setParameter(2, DateCommonUtils.convertLocalDateTimeToDate(dateParams.getRight()),
+                    .setParameter("fin", DateCommonUtils.convertLocalDateTimeToDate(dateParams.getRight()),
                             TemporalType.TIMESTAMP);
 
             return Optional.ofNullable((Tuple) query.getSingleResult()).map(this::buildBonsTotaux)
@@ -166,13 +174,10 @@ public class ListDesBonServiceImpl implements ListDesBonService {
     /** Valeurs des parametres lies poses par replacePlaceHolder (memes conditions de presence). */
     private static Query lierFiltres(Query query, BonsParam bonsParam) {
         if (StringUtils.isNotEmpty(bonsParam.getTiersPayantId())) {
-            query.setParameter(5, bonsParam.getTiersPayantId());
+            query.setParameter("tiersPayantId", bonsParam.getTiersPayantId());
         }
         if (StringUtils.isNotEmpty(bonsParam.getSearch())) {
-            String debut = bonsParam.getSearch() + "%";
-            for (int i = 6; i <= 10; i++) {
-                query.setParameter(i, debut);
-            }
+            query.setParameter("recherche", bonsParam.getSearch() + "%");
         }
         return query;
     }
@@ -184,10 +189,11 @@ public class ListDesBonServiceImpl implements ListDesBonService {
         try {
             // TIMESTAMP : memes bornes exactes que la requete des totaux (heures respectees)
             Query query = lierFiltres(em.createNativeQuery(sql, Tuple.class), bonsParam)
-                    .setParameter(3, DateConverter.DEPOT_EXTENSION).setParameter(4, bonsParam.getEmplacementId())
-                    .setParameter(1, DateCommonUtils.convertLocalDateTimeToDate(dateParams.getLeft()),
+                    .setParameter("depotExtension", DateConverter.DEPOT_EXTENSION)
+                    .setParameter("emplacementId", bonsParam.getEmplacementId())
+                    .setParameter("debut", DateCommonUtils.convertLocalDateTimeToDate(dateParams.getLeft()),
                             TemporalType.TIMESTAMP)
-                    .setParameter(2, DateCommonUtils.convertLocalDateTimeToDate(dateParams.getRight()),
+                    .setParameter("fin", DateCommonUtils.convertLocalDateTimeToDate(dateParams.getRight()),
                             TemporalType.TIMESTAMP);
             if (!bonsParam.isAll()) {
                 query.setFirstResult(bonsParam.getStart());

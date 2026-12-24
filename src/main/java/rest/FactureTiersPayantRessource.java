@@ -602,16 +602,7 @@ public class FactureTiersPayantRessource {
                     tiersPayant);
             // Recherche de la selection massive : filtre sur le nom du tiers payant, applique
             // en memoire AVANT la pagination (parametre optionnel : sans recherche, liste inchangee)
-            if (StringUtils.isNotEmpty(searchValue)) {
-                String cherche = searchValue.toLowerCase();
-                List<EntityData> filtres = new ArrayList<>();
-                for (EntityData ed : listEntityData) {
-                    if (ed.getStr_value1() != null && ed.getStr_value1().toLowerCase().contains(cherche)) {
-                        filtres.add(ed);
-                    }
-                }
-                listEntityData = filtres;
-            }
+            listEntityData = parNom(listEntityData, searchValue);
             double montantTotal = 0;
 
             int pgInt;
@@ -665,6 +656,21 @@ public class FactureTiersPayantRessource {
         }
     }
 
+    /** Organismes dont le nom contient le texte ; sans texte, tous. Meme filtre pour la liste et la generation. */
+    static List<EntityData> parNom(List<EntityData> organismes, String texte) {
+        if (StringUtils.isEmpty(texte)) {
+            return organismes;
+        }
+        String cherche = texte.toLowerCase();
+        List<EntityData> filtres = new ArrayList<>();
+        for (EntityData ed : organismes) {
+            if (ed.getStr_value1() != null && ed.getStr_value1().toLowerCase().contains(cherche)) {
+                filtres.add(ed);
+            }
+        }
+        return filtres;
+    }
+
     /**
      * Creation des factures tiers payant et suppression d'une facture : MEME logique que ws_transaction.jsp (modes
      * "create facture tiers" et "delete"), y compris le stockage en session des factures a imprimer consomme par
@@ -682,7 +688,8 @@ public class FactureTiersPayantRessource {
             @DefaultValue("") @FormParam("lg_TIERS_PAYANT") String lgTiersPayant,
             @DefaultValue("") @FormParam("uncheckedList") String uncheckedListParam,
             @DefaultValue("") @FormParam("recordsToSend") String recordsToSend,
-            @DefaultValue("") @FormParam("lg_FACTURE_ID") String lgFactureId) {
+            @DefaultValue("") @FormParam("lg_FACTURE_ID") String lgFactureId,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -708,7 +715,10 @@ public class FactureTiersPayantRessource {
                 List<EntityData> listEntityData;
                 if ("ALL".equals(modeSelection)) {
                     JSONArray array = new JSONArray(uncheckedList);
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
+                    /* audit du 24/12 : seulement les organismes de la liste affichee (recherche comprise) */
+                    listEntityData = parNom(
+                            ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant),
+                            searchValue);
                     if (array.length() > 0) {
                         for (int i = 0; i < array.length(); i++) {
                             for (int j = 0; j < listEntityData.size(); j++) {
@@ -747,7 +757,9 @@ public class FactureTiersPayantRessource {
                         }
                     }
                 } else if ("OTHERS".equals(modeSelection)) {
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
+                    listEntityData = parNom(
+                            ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant),
+                            searchValue);
                     for (EntityData oEntityData : listEntityData) {
                         creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, oEntityData.getStr_value2(),
                                 dtDebut, dtFin);

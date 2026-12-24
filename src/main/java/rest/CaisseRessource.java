@@ -287,13 +287,10 @@ public class CaisseRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        LocalDate dtSt = LocalDate.now();
-        LocalDate dtEn = dtSt;
-        try {
-            dtSt = LocalDate.parse(dtStart);
-            dtEn = LocalDate.parse(dtEnd);
-        } catch (Exception e) {
-        }
+        /* « Au » seul etait ignore (audit du 24/12) ; meme regle dans l'edition, Balance.gestionCaissepdf */
+        util.PeriodeSaisie periode = util.PeriodeSaisie.lire(dtStart, dtEnd);
+        LocalDate dtSt = periode.debut;
+        LocalDate dtEn = periode.fin;
         List<TPrivilege> lstTPrivilege = (List<TPrivilege>) hs.getAttribute(Constant.USER_LIST_PRIVILEGE);
         boolean cancel = DateConverter.hasAuthorityByName(lstTPrivilege, Constant.P_BT_ANNULER_CLOTURE_CAISSE);
         boolean allActivitis = Constant.hasAuthorityByName(lstTPrivilege, Constant.P_SHOW_ALL_ACTIVITY);

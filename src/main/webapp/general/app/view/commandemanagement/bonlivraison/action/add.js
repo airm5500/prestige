@@ -319,7 +319,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                                     listeners: {select: function (cmp) {
                                             const value = cmp.getValue();
                                             const store = Ext.getCmp('gridpanelID').getStore();
-                                            store.load({params: {checkDatePeremption: value}});
+                                            /* attache a la liste : la page suivante et les autres filtres le gardent */
+                                            store.getProxy().setExtraParam('checkDatePeremption', value);
+                                            store.loadPage(1);
                                         }}
                                 }
                             ],

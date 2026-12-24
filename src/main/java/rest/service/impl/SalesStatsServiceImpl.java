@@ -530,8 +530,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
     }
 
-    private void listePreenregistrement(SalesStatsParams params, CriteriaBuilder cb, Root<TPreenregistrement> root,
-            List<Predicate> predicates) {
+    private void listePreenregistrement(SalesStatsParams params, CriteriaBuilder cb, CriteriaQuery<?> cq,
+            Root<TPreenregistrement> root, List<Predicate> predicates) {
         params.setUserId(this.sessionHelperService.getCurrentUser());
 
         predicates.add(cb.between(cb.function("DATE", Date.class, root.get(TPreenregistrement_.dtUPDATED)),
@@ -551,14 +551,16 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
         if (StringUtils.isNotEmpty(params.getQuery())) {
             var search = params.getQuery() + "%";
-            Join<TPreenregistrement, TPreenregistrementDetail> st = root
-                    .join(TPreenregistrement_.tPreenregistrementDetailCollection, JoinType.INNER);
-            predicates.add(cb.or(
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.intCIP),
-                            params.getQuery() + "%"),
-                    cb.like(root.get(TPreenregistrement_.strREF), search),
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.strNAME), search),
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.intEAN13), search)));
+            /* audit du 24/12 : sous-requete ; la jointure comptait et montrait une vente par ligne trouvee */
+            Subquery<Integer> produits = cq.subquery(Integer.class);
+            Root<TPreenregistrementDetail> ligne = produits.from(TPreenregistrementDetail.class);
+            Join<TPreenregistrementDetail, TFamille> produit = ligne.join(TPreenregistrementDetail_.lgFAMILLEID);
+            produits.select(cb.literal(1)).where(
+                    cb.equal(ligne.get(TPreenregistrementDetail_.lgPREENREGISTREMENTID), root),
+                    cb.or(cb.like(produit.get(TFamille_.intCIP), search),
+                            cb.like(produit.get(TFamille_.strNAME), search),
+                            cb.like(produit.get(TFamille_.intEAN13), search)));
+            predicates.add(cb.or(cb.like(root.get(TPreenregistrement_.strREF), search), cb.exists(produits)));
 
         }
         if (StringUtils.isNotEmpty(params.getTypeVenteId())) {
@@ -585,7 +587,7 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             CriteriaQuery<Long> cq = cb.createQuery(Long.class);
             Root<TPreenregistrement> root = cq.from(TPreenregistrement.class);
             cq.select(cb.count(root));
-            listePreenregistrement(params, cb, root, predicates);
+            listePreenregistrement(params, cb, cq, root, predicates);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             Query q = getEntityManager().createQuery(cq);
             return (Long) q.getSingleResult();
@@ -611,7 +613,7 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             CriteriaQuery<TPreenregistrement> cq = cb.createQuery(TPreenregistrement.class);
             Root<TPreenregistrement> root = cq.from(TPreenregistrement.class);
             cq.select(root).orderBy(cb.asc(root.get(TPreenregistrement_.dtUPDATED)));
-            listePreenregistrement(params, cb, root, predicates);
+            listePreenregistrement(params, cb, cq, root, predicates);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             Query q = getEntityManager().createQuery(cq);
             if (!params.isAll()) {
@@ -3443,6 +3445,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         if (StringUtils.isNotEmpty(params.getDepotId())) {
             query.setParameter("depotId", params.getDepotId());
         }
+        if (StringUtils.isNotEmpty(params.getTypeDepotId())) {
+            query.setParameter("typeDepotId", params.getTypeDepotId());
+        }
         if (StringUtils.isNotEmpty(params.getCaissierId())) {
             query.setParameter("caissierId", params.getCaissierId());
         }
@@ -3754,6 +3759,10 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
         if (StringUtils.isNotEmpty(params.getDepotId())) {
             finalSql.append(" AND p.pk_BRAND=:depotId ");
+        }
+        /* type de depot des ventes aux depots (audit du 24/12) : porte par le type de vente */
+        if (StringUtils.isNotEmpty(params.getTypeDepotId())) {
+            finalSql.append(" AND p.lg_TYPE_VENTE_ID=:typeDepotId ");
         }
         return finalSql;
 
