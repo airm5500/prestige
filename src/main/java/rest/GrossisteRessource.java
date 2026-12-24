@@ -183,6 +183,105 @@ public class GrossisteRessource {
         }
     }
 
+    /**
+     * Plan du 24/12, point 4 : suppression (bouton masque a l'ecran, fonction conservee), par la meme methode metier et
+     * avec les memes messages que la JSP historique (mode=delete).
+     */
+    @POST
+    @Path("delete")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    public Response delete(@FormParam("lg_GROSSISTE_ID") String grossisteId) {
+        if (currentUser() == null) {
+            return deconnecte();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            grossisteManagement ogm = new grossisteManagement(odm);
+            ogm.deleteGrossiste(StringUtils.defaultString(grossisteId));
+            return reponseTransaction(ogm.getMessage(), ogm.getDetailmessage());
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "deleteGrossiste", e);
+            return reponseTransaction(commonparameter.PROCESS_FAILED, "Echec de suppression ou  grossiste inexistant");
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
+     * Plan du 24/12, point 4 : liste des grossistes en PDF, meme modele (rp_liste_grossiste) et memes parametres que la
+     * JSP historique ws_generate_pdf.jsp. Le PDF est rendu directement, sans fichier laisse dans le dossier des
+     * editions.
+     */
+    @GET
+    @Path("pdf")
+    @Produces({ "application/pdf", "application/json" })
+    public Response pdf(@QueryParam("search_value") String searchValue) {
+        TUser user = currentUser();
+        if (user == null) {
+            return Response
+                    .ok(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
+                            .put("errors", Constant.DECONNECTED_MESSAGE).toString())
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+        java.nio.file.Path fichier = null;
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            toolkits.utils.jdom ojdom = new toolkits.utils.jdom();
+            ojdom.InitRessource();
+            ojdom.LoadRessource();
+            fichier = java.nio.file.Files.createTempFile("liste_grossiste_", ".pdf");
+            rest.report.ReserveReportBuilder.buildParNom(ojdom.scr_report_file, "rp_liste_grossiste",
+                    fichier.toString(), parametresListe(odm.getEm().find(dal.TOfficine.class, "1"), user, searchValue));
+            return Response.ok(java.nio.file.Files.readAllBytes(fichier)).type("application/pdf")
+                    .header("Content-Disposition", "inline; filename=\"liste_grossiste.pdf\"").build();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "pdf des grossistes", e);
+            return Response.serverError().entity("La liste des grossistes n'a pas pu être éditée.")
+                    .type("text/plain; charset=UTF-8").build();
+        } finally {
+            odm.closeEntityManager();
+            if (fichier != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(fichier);
+                } catch (java.io.IOException e) {
+                    LOG.log(Level.FINE, "fichier temporaire", e);
+                }
+            }
+        }
+    }
+
+    /** Parametres du modele, identiques a ceux de la JSP (en-tete de l'officine, recherche sur le debut du texte). */
+    static java.util.Map<String, Object> parametresListe(dal.TOfficine o, TUser user, String recherche) {
+        java.util.Map<String, Object> p = new java.util.HashMap<>();
+        p.put("P_H_LOGO", toolkits.utils.jdom.scr_report_file_logo);
+        p.put("P_H_INSTITUTION", o.getStrNOMABREGE());
+        p.put("P_INSTITUTION_ADRESSE", o.getStrADRESSSEPOSTALE());
+        p.put("P_PRINTED_BY", user.getStrFIRSTNAME() + "  " + user.getStrLASTNAME());
+        p.put("P_H_CC_RC",
+                mention("CC:", o.getStrCOMPTECONTRIBUABLE()) + mention(" / RC: ", o.getStrREGISTRECOMMERCE()));
+        p.put("P_H_CI_RI",
+                mention("CI:", o.getStrCENTREIMPOSITION()) + mention(" / RI: ", o.getStrREGISTREIMPOSITION()));
+        p.put("P_AUTRE_DESC",
+                (StringUtils.defaultString(o.getStrFIRSTNAME()) + " " + StringUtils.defaultString(o.getStrLASTNAME()))
+                        .trim());
+        StringBuilder tel = new StringBuilder(o.getStrPHONE() == null ? ""
+                : "Tel: " + toolkits.utils.conversion.PhoneNumberFormat("+225", o.getStrPHONE()));
+        for (String autre : StringUtils.split(StringUtils.defaultString(o.getStrAUTRESPHONES()), ';')) {
+            tel.append(" / ").append(toolkits.utils.conversion.PhoneNumberFormat(autre));
+        }
+        p.put("P_H_PHONE", tel.toString());
+        p.put("P_REFERENCE", "%%");
+        p.put("P_SEARCH", StringUtils.defaultString(recherche) + "%");
+        p.put("P_H_CLT_INFOS", "LISTE DES GROSSISTES");
+        return p;
+    }
+
+    private static String mention(String libelle, String valeur) {
+        return StringUtils.isEmpty(valeur) ? "" : libelle + valeur;
+    }
+
     @POST
     @Path("toggle-statut")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)

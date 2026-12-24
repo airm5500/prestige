@@ -138,6 +138,15 @@ public interface CommonService {
     /** Villes actives (memes cles JSON que la JSP historique ville/ws_data.jsp). */
     org.json.JSONObject loadVilles(String query, int start, int limit);
 
+    /**
+     * Meme liste, avec les filtres de la JSP : search_value (contient) et lg_VILLE_ID ; query (debut du nom tape dans
+     * une liste deroulante) l'emporte sur search_value.
+     */
+    org.json.JSONObject loadVilles(String query, String recherche, String villeId, int start, int limit);
+
+    /** Types de reglement (memes lignes et memes cles JSON que la JSP historique typereglement/ws_data.jsp). */
+    org.json.JSONObject loadTypesReglement(String query, String typeReglementId, String flag, int start, int limit);
+
     /** Types de client actifs, filtrables par str_TYPE (memes cles que typeclient/ws_data.jsp). */
     org.json.JSONObject loadTypesClient(String type, String query, int start, int limit);
 
