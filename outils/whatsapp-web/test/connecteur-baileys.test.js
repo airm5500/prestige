@@ -9,12 +9,12 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { creerConnecteur } = require('../src/connecteur-baileys');
 
-function fausseBibliotheque() {
+function fausseBibliotheque(opts = {}) {
   const sockets = [];
   const lib = {
     sockets,
     loggedOut: 401,
-    useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: () => {} }),
+    useMultiFileAuthState: async () => { if (opts.lire) { opts.lire(); } return { state: { creds: {}, keys: {} }, saveCreds: opts.sauver || (() => {}) }; },
     makeCacheableSignalKeyStore: (k) => k,
     fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1] }),
     fabrique: (opts) => {
@@ -34,11 +34,11 @@ function fausseBibliotheque() {
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 function connecteur(opts = {}) {
-  const lib = fausseBibliotheque();
+  const lib = fausseBibliotheque(opts);
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-b-'));
   const recus = [], accuses = [], santes = [], notes = [];
   let t = 10000000;
-  const c = creerConnecteur({ dossierSession: dossier, journal: (m) => notes.push(m), baileys: async () => lib, horloge: () => t, delaiReconnexionMs: 10,
+  const c = creerConnecteur({ dossierSession: dossier, journal: (m) => notes.push(m), baileys: async () => lib, horloge: () => t, delaiReconnexionMs: opts.delai || 10,
     surMessage: (n, texte, info) => recus.push([n, texte, info.type]), surAccuse: (id, niv) => accuses.push([id, niv]), surSante: (r) => santes.push(r.sante) });
   return { c, lib, dossier, recus, accuses, santes, notes, avancer: (ms) => { t += ms; } };
 }
@@ -208,4 +208,57 @@ test('vraie bibliotheque : les cles de chiffrement se demandent par @lid (une ve
   try {
     assert.strictEqual(typeof (s.signalRepository && s.signalRepository.lidMapping && s.signalRepository.lidMapping.getLIDForPN), 'function');
   } finally { s.end(undefined); fs.rmSync(dossier, { recursive: true, force: true }); }
+});
+
+/* 24/12 : apres le scan, WhatsApp ferme la connexion (515) et attend le service AUSSITOT ; notre delai avait grandi a
+   chaque QR perime (1 min) : le telephone affichait « connexion impossible », et la liaison etait perdue. */
+const fermer = (s, code, raison) => s.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: raison, output: { statusCode: code } } } });
+const attendreSocket = async (x, n, ms) => { const t = Date.now(); while (x.lib.sockets.length < n && Date.now() - t < ms) { await pause(2); } return x.lib.sockets.length >= n; };
+
+test('QR perimes puis scan : un nouveau QR revient sans attendre, et la reconnexion apres le scan est immediate', async () => {
+  const x = connecteur({ delai: 60 });
+  await pause(20);
+  for (let i = 0; i < 6; i++) {
+    const s = x.lib.sockets[x.lib.sockets.length - 1];
+    s.ev.emit('connection.update', { qr: 'QR' + i }); await pause(30);
+    fermer(s, 408, 'QR refs attempts ended');
+    assert.ok(await attendreSocket(x, i + 2, 150), 'QR perime n° ' + (i + 1) + ' : le delai ne grandit pas');
+  }
+  const s = x.lib.sockets[x.lib.sockets.length - 1], n = x.lib.sockets.length;
+  s.ev.emit('connection.update', { qr: 'QR' }); await pause(30);
+  fermer(s, 515, 'Stream Errored (restart required)');
+  assert.strictEqual(x.c.etat().etat, 'AUTHENTIFIE', 'connexion en cours, pas « Déconnecté »');
+  assert.ok(await attendreSocket(x, n + 1, 40), 'reconnexion immediate apres le scan');
+  x.c.fermer();
+});
+
+test('reconnexion apres le scan : attend que les cles du scan soient ecrites', async () => {
+  let ecrites = false, vues = null;
+  const x = connecteur({ sauver: async () => { await pause(40); ecrites = true; }, lire: () => { vues = ecrites; } });
+  await pause(20);
+  const s = x.lib.sockets[0];
+  s.ev.emit('creds.update', {});
+  fermer(s, 515, 'restart required');
+  assert.ok(await attendreSocket(x, 2, 400));
+  assert.strictEqual(vues, true);
+  x.c.fermer();
+});
+
+test('redemarrages demandes sans fin (515) : espaces apres trois, pas de martelage', async () => {
+  const x = connecteur({ delai: 30 });
+  await pause(20);
+  const t = Date.now();
+  for (let i = 0; i < 6; i++) { fermer(x.lib.sockets[x.lib.sockets.length - 1], 515, 'restart required'); await attendreSocket(x, i + 2, 2000); }
+  assert.ok(Date.now() - t >= 200, (Date.now() - t) + ' ms');
+  x.c.fermer();
+});
+
+test('coupure : le journal dit le code et la raison, sans numero ; deliaison par WhatsApp ou par le telephone', async () => {
+  const x = connecteur();
+  const s = await connecte(x);
+  fermer(s, 401, 'Stream Errored (conflict) 2250701020304');
+  const l = x.notes.find((m) => /code 401/.test(m)) || '';
+  assert.ok(/conflict/.test(l) && !/2250701020304/.test(l), l);
+  assert.match(x.c.etat().erreur, /délié/);
+  x.c.fermer();
 });

@@ -36,7 +36,7 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
   const sante = new O.Sante({ horloge, surChangement: (r) => { journal('sante de la reception : ' + r.sante); if (surSante) { surSante(r); } } });
   const relances = new Map();
   const cacheRelances = { get: (k) => relances.get(k), set: (k, v) => relances.set(k, v), del: (k) => relances.delete(k), flushAll: () => relances.clear() };
-  let sock = null, demarrage = null, arrete = false, lib = null, echecs = 0, enregistre = false;
+  let sock = null, demarrage = null, arrete = false, lib = null, echecs = 0, enregistre = false, redemarrages = 0, clesEcrites = Promise.resolve();
   /* reseau coupe : on ne martele pas WhatsApp ; le delai double a chaque echec (2 s, 4 s ... 1 min), remis a zero a l'ouverture */
   const delaiReprise = () => Math.min(60000, (delaiReconnexionMs || 2000) * Math.pow(2, Math.min(echecs, 10)));
 
@@ -44,6 +44,7 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
     if (arrete || demarrage || (sock && etat.etat !== 'DECONNECTE')) { return demarrage; }
     demarrage = (async () => {
       lib = lib || (baileys ? await baileys() : await chargerBaileys());
+      await clesEcrites; /* les cles du scan doivent etre sur disque avant d'etre relues */
       const { state, saveCreds } = await lib.useMultiFileAuthState(dossierSession);
       enregistre = !!(state.creds && state.creds.registered);
       let version;
@@ -64,9 +65,11 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
         }
       });
       sock = s;
-      s.ev.on('creds.update', saveCreds);
+      let vuQr = false, ouverte = false;
+      s.ev.on('creds.update', () => { clesEcrites = clesEcrites.then(() => saveCreds()).catch((e) => journal('cles non ecrites : ' + (e.code || 'erreur'))); });
       s.ev.on('connection.update', async (u) => {
         if (u.qr) {
+          vuQr = true;
           let image = null;
           try { image = await require('qrcode').toDataURL(u.qr, { margin: 1, width: 280 }); } catch (e) { /* QR a regenerer */ }
           changer('QR', { qrImage: image });
@@ -74,7 +77,7 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
         /* numero deja appaire : « connexion en cours » ; jamais appaire : « demarrage » jusqu'au QR */
         if (u.connection === 'connecting' && etat.etat !== 'QR') { changer(enregistre ? 'AUTHENTIFIE' : 'INITIALISATION'); }
         if (u.connection === 'open') {
-          echecs = 0; enregistre = true;
+          echecs = 0; redemarrages = 0; ouverte = true; enregistre = true;
           sante.reinitialiser();
           const id = s.user && s.user.id ? String(s.user.id).split(/[:@]/)[0] : null;
           changer('CONNECTE', { qrImage: null, numero: id, nom: s.user ? s.user.name || null : null, erreur: null });
@@ -83,12 +86,24 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
           const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode;
           const delie = code === lib.loggedOut;
           sock = null;
-          changer('DECONNECTE', { qrImage: null, numero: delie ? null : etat.numero, erreur: delie ? 'Appareil délié depuis le téléphone' : 'Connexion coupée (code ' + (code || '?') + ')' });
+          const raison = String((u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.message) || '').replace(/[0-9]{5,}/g, '…').slice(0, 80);
+          journal('connexion fermee : code ' + (code || '?') + (raison ? ' (' + raison + ')' : ''));
+          /* 515 : WhatsApp ferme toujours une fois apres le scan, et attend le service aussitot. Attendre ici faisait
+             echouer le scan (« connexion impossible » sur le telephone, 24/12). Au-dela de 3 de suite : delai normal. */
+          if (code === 515 && ++redemarrages <= 3 && !arrete) {
+            changer('AUTHENTIFIE', { qrImage: null });
+            demarrage = null;
+            setTimeout(() => demarrer().catch((e) => changer('ERREUR', { erreur: String(e.message) })), 0);
+            return;
+          }
+          changer('DECONNECTE', { qrImage: null, numero: delie ? null : etat.numero, erreur: delie ? 'Appareil délié, depuis le téléphone ou par WhatsApp' : 'Connexion coupée (code ' + (code || '?') + ')' });
           if (delie) {
             /* appareil delie : la session ne vaut plus rien, un nouveau QR sera propose */
             try { fs.rmSync(dossierSession, { recursive: true, force: true }); } catch (e) { /* deja absent */ }
           }
           if (!arrete) {
+            /* QR perime faute de scan, ou coupure d'une connexion ouverte : ce n'est pas un reseau en panne */
+            if (code !== 515 && (vuQr || ouverte)) { echecs = 0; }
             const d = delaiReprise(); echecs++;
             setTimeout(() => demarrer().catch((e) => changer('ERREUR', { erreur: String(e.message) })), d);
           }
