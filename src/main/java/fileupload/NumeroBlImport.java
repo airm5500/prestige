@@ -101,9 +101,11 @@ public final class NumeroBlImport {
         }
 
         /** Demande du 23/12 : ligne deja lue par un modele regle ({@link ModeleFichier}). */
-        public void ajouter(String numero, DecoupageBl.Ligne l) {
+        public void ajouter(String numero, DecoupageBl.Ligne l, boolean avecPrix) {
             ajouter(numero);
-            if (montants != null) {
+            if (!avecPrix) {
+                montants = null; // sans prix dans le fichier : montant inconnu, jamais 0
+            } else if (montants != null) {
                 montants.ajouter(l.getQuantite(), l.getPrixAchat(), l.getTaux());
             }
         }

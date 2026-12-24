@@ -208,6 +208,8 @@ public class FileFormaManager extends HttpServlet {
                         ? "La commande est créée, mais la liste des produits non reconnus n'a pas pu être préparée : vérifiez la commande."
                         : "L'import a échoué : aucune commande n'a été créée.";
             }
+            /* le message cite des valeurs du fichier : texte, jamais du HTML */
+            refus = refus.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
             out.println(Json.createObjectBuilder().add("success", false).add("msg", refus).add("statut", 0).build());
         } finally {
             itemsDeLaRequete.remove();
@@ -227,7 +229,7 @@ public class FileFormaManager extends HttpServlet {
             NumeroBlImport.NumerosDuFichier numerosBl = new NumeroBlImport.NumerosDuFichier();
             FraisExpedition frais = FraisExpedition.du(em, grossisteId);
             for (DecoupageBl.Ligne l : lecture.getLignes()) {
-                numerosBl.ajouter(lecture.getNumeros().get(count), l);
+                numerosBl.ajouter(lecture.getNumeros().get(count), l, modele.avecPrixAchat());
                 count++;
                 if (modele.avecPrixAchat() && frais.prendre(l.getCode(), l.getQuantite(), l.getPrixAchat())) {
                     continue;

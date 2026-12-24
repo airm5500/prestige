@@ -35,6 +35,8 @@ public final class ModeleFichier {
 
     /** Prefixe de la valeur « modele » des ecrans d'import : PERSO:&lt;identifiant&gt;. */
     public static final String PREFIXE = "PERSO:";
+    private static final int QUANTITE_MAX = 999999;
+    private static final Pattern MILLIERS = Pattern.compile("(?<=\\d)[ \\u00A0\\u202F](?=\\d{3}(?!\\d))");
     private static final int COLONNES_REFERENCE = CodesContradictoires.PREMIERE_COLONNE_LABOREX;
     private static final Pattern GROUPES_VIRGULE = Pattern.compile("-?\\d{1,3}(,\\d{3})+(\\.\\d+)?");
     private static final Pattern GROUPES_POINT = Pattern.compile("-?\\d{1,3}(\\.\\d{3})+(,\\d+)?");
@@ -81,6 +83,8 @@ public final class ModeleFichier {
     private final String formatDate;
     private final boolean ignorerSansCode;
     private final boolean prixNulsUg;
+    /** Nombre de colonnes de l'exemple ; 0 : inconnu. Sans titres, seul moyen de voir qu'une colonne a disparu. */
+    private final int largeur;
     private final Map<Rubrique, List<Colonne>> colonnes = new EnumMap<>(Rubrique.class);
 
     private ModeleFichier(JSONObject o) {
@@ -91,6 +95,8 @@ public final class ModeleFichier {
         formatDate = o.optString("formatDate", "jj/mm/aaaa");
         ignorerSansCode = o.optBoolean("ignorerSansCode", false);
         prixNulsUg = o.optBoolean("prixNulsUg", false);
+        JSONArray exemple = o.optJSONArray("listeColonnes");
+        largeur = exemple == null ? 0 : exemple.length();
         JSONObject c = o.optJSONObject("colonnes");
         for (Rubrique r : Rubrique.values()) {
             JSONArray a = c == null ? null : c.optJSONArray(r.name());
@@ -186,6 +192,7 @@ public final class ModeleFichier {
         private final List<String> absentes = new ArrayList<>();
         private int nbErreurs;
         private int sansCode;
+        private int prixDecimaux;
 
         public List<DecoupageBl.Ligne> getLignes() {
             return Collections.unmodifiableList(lignes);
@@ -214,6 +221,11 @@ public final class ModeleFichier {
             return sansCode;
         }
 
+        /** Lignes dont un prix a des decimales : la commande garde l'entier, comme avec les modeles fixes. */
+        public int getPrixDecimaux() {
+            return prixDecimaux;
+        }
+
         private void erreur(int rang, String message) {
             nbErreurs++;
             if (erreurs.size() < DecoupageBl.ERREURS_MAX) {
@@ -237,8 +249,17 @@ public final class ModeleFichier {
         List<List<String>> l;
         try {
             l = LecteurTableau.lire(contenu, separateur, decimale);
+        } catch (LecteurTableau.TropGrand e) {
+            r.erreur(0, e.getMessage());
+            return r;
         } catch (IOException | IllegalStateException e) {
             r.erreur(0, "Le fichier n'a pas pu être lu : il est abîmé ou n'est ni un CSV, ni un texte, ni un Excel");
+            return r;
+        }
+        int lue = l.stream().skip(ignorees).mapToInt(List::size).max().orElse(0);
+        if (ligneTitres == 0 && largeur > 0 && lue > 0 && lue != largeur) {
+            r.erreur(0, "Le fichier a " + lue + " colonnes au lieu de " + largeur
+                    + " : sa disposition a changé, corrigez le modèle dans le menu Grossiste");
             return r;
         }
         Map<Rubrique, List<Integer>> places = places(l, r);
@@ -249,6 +270,11 @@ public final class ModeleFichier {
             if (!LecteurTableau.vide(l.get(i))) {
                 ligne(i + 1, l.get(i), places, r);
             }
+        }
+        /* la commande et ses lignes gardent leurs montants dans des entiers : au-dela, le total deviendrait negatif */
+        if (r.lignes.stream().mapToLong(DecoupageBl.Ligne::getMontantHt).sum() > Integer.MAX_VALUE) {
+            r.erreur(0,
+                    "Le montant du fichier dépasse 2 147 483 647 : vérifiez les colonnes des quantités et des prix");
         }
         if (r.lignes.isEmpty() && r.nbErreurs == 0) {
             r.erreur(0, "Le fichier ne contient aucune ligne de produit");
@@ -332,6 +358,9 @@ public final class ModeleFichier {
             r.erreur(rang, refus);
             return;
         }
+        if (pa.stripTrailingZeros().scale() > 0 || pv.stripTrailingZeros().scale() > 0) {
+            r.prixDecimaux++;
+        }
         if (prixNulsUg && pa.signum() == 0 && pv.signum() == 0) {
             ug += qte;
             qte = 0;
@@ -351,16 +380,17 @@ public final class ModeleFichier {
             c.add(caseDe(l, place));
         }
         r.lignes.add(new DecoupageBl.Ligne(rang, code, designation, qte, ug, pa.intValue(), pv.intValue(), tva, c, lot,
-                lot == null ? null : peremption));
+                peremption));
         r.numeros.add(numero);
     }
 
     private String illisible(List<String> l, Map<Rubrique, List<Integer>> places, Rubrique r) {
         String v = valeur(l, places, r);
         return r.libelle + (v.isEmpty() ? " : case vide"
-                : " : « " + StringUtils.abbreviate(v, 30) + " » n'est pas " + (r == Rubrique.PEREMPTION
-                        ? "une date au format " + formatDate
-                        : r == Rubrique.QUANTITE || r == Rubrique.UG ? "un nombre entier positif" : "un prix positif"));
+                : " : « " + StringUtils.abbreviate(v, 30) + " » n'est pas "
+                        + (r == Rubrique.PEREMPTION ? "une date au format " + formatDate
+                                : r == Rubrique.QUANTITE || r == Rubrique.UG ? "un nombre entier de 0 à 999 999"
+                                        : "un prix positif"));
     }
 
     private static String valeur(List<String> l, Map<Rubrique, List<Integer>> places, Rubrique r) {
@@ -409,7 +439,8 @@ public final class ModeleFichier {
      * groupes de trois chiffres (« 1.250 » avec une virgule decimale vaut 1250), sinon la decimale. null : illisible.
      */
     static BigDecimal nombre(String brut, char decimale) {
-        String s = StringUtils.defaultString(brut).replaceAll("[\\s\\u00A0\\u202F]", "");
+        String s = MILLIERS.matcher(StringUtils.strip(StringUtils.defaultString(brut), " \t\u00A0\u202F"))
+                .replaceAll("");
         if (decimale == ',' && GROUPES_POINT.matcher(s).matches()) {
             s = s.replace(".", "");
         } else if (decimale == '.' && GROUPES_VIRGULE.matcher(s).matches()) {
@@ -423,7 +454,7 @@ public final class ModeleFichier {
     private Integer entier(String brut) {
         BigDecimal n = nombre(brut);
         try {
-            return n == null || n.signum() < 0 ? null : n.intValueExact();
+            return n == null || n.signum() < 0 || n.intValue() > QUANTITE_MAX ? null : n.intValueExact();
         } catch (ArithmeticException e) {
             return null;
         }

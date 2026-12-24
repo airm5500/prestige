@@ -58,12 +58,30 @@ public class ImportBlMasseService {
     @Resource
     private SessionContext contexte;
 
-    /** Demande du 23/12 : decoupage avec un modele regle dans le menu Grossiste ; modele supprime : fichier refuse. */
-    public DecoupageBl.Resultat decouperPerso(byte[] contenu, String modele, String grossisteId) {
+    /**
+     * Demande du 23/12 : decoupage avec un modele regle dans le menu Grossiste ; modele supprime : fichier refuse. La
+     * creation porte sur le reglage analyse : modifie depuis un autre poste, il faut analyser de nouveau.
+     */
+    public DecoupageBl.Resultat decouperPerso(byte[] contenu, String modele, String grossisteId, String version) {
         try {
-            return fileupload.ModelesEnregistres.charger(em, modele, grossisteId).decouper(contenu);
+            String reglage = fileupload.ModelesEnregistres.reglage(em, modele, grossisteId);
+            if (!fileupload.ModelesEnregistres.version(reglage).equals(version)) {
+                return DecoupageBl.refuse(
+                        "Le modèle de fichier a été modifié depuis l'analyse : cliquez « Analyser » de nouveau.");
+            }
+            return fileupload.ModeleFichier.de(reglage).decouper(contenu);
         } catch (IllegalArgumentException e) {
             return DecoupageBl.refuse(e.getMessage());
+        }
+    }
+
+    /** Empreinte du reglage actuel ; vide si le modele n'existe plus. */
+    public String versionPerso(String modele, String grossisteId) {
+        try {
+            return fileupload.ModelesEnregistres
+                    .version(fileupload.ModelesEnregistres.reglage(em, modele, grossisteId));
+        } catch (IllegalArgumentException e) {
+            return "";
         }
     }
 

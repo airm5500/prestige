@@ -118,8 +118,8 @@ public class FichiersGrossisteRessource {
         return repondre("enregistrement de modele", u -> {
             JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
             JSONObject reglage = o.optJSONObject("reglage");
-            return service.enregistrer(o.optString("id"), o.optString("grossisteId"), o.optString("nom"),
-                    reglage == null ? "{}" : reglage.toString(), u);
+            return service.enregistrer(o.optString("id"), o.optString("version"), o.optString("grossisteId"),
+                    o.optString("nom"), reglage == null ? "{}" : reglage.toString(), u);
         });
     }
 
@@ -134,6 +134,7 @@ public class FichiersGrossisteRessource {
     private Map<String, Object> champs() throws IOException, FileUploadException {
         ServletFileUpload envoi = new ServletFileUpload(new DiskFileItemFactory());
         envoi.setFileSizeMax(TAILLE_MAX);
+        envoi.setSizeMax(2 * TAILLE_MAX);
         Map<String, Object> c = new HashMap<>();
         for (FileItem i : envoi.parseRequest(requete)) {
             c.put(i.getFieldName(), i.isFormField() ? i.getString("UTF-8") : i.get());

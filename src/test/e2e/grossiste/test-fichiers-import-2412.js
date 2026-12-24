@@ -69,7 +69,7 @@ function retirer() {
 /* lignes d'une commande : produit:quantite:UG:prix:lot:peremption */
 const enBase = (id) => q(`SELECT CONCAT_WS('~', lg_FAMILLE_ID, int_NUMBER, IFNULL(ug, 0), int_PAF_DETAIL, int_PRICE_DETAIL, IFNULL(lots, '[]')) FROM t_order_detail WHERE lg_ORDER_ID = '${id}'`).split('\n').filter(Boolean).map((l) => {
   const [f, n, ug, pa, pv, lots] = l.split('~'); const o = (JSON.parse(lots) || [])[0] || {};
-  return [f, n, ug, pa, pv, o.numeroLot || '', o.datePeremption || ''].join(':');
+  return [f, n, ug, pa, pv, o.numeroLot || '', o.datePeremption || ''].join(':') + (JSON.parse(lots) || []).slice(1).map((y) => '+' + y.numeroLot).join('');
 }).sort().join(' ');
 const attendu = (l) => l.map((x) => [x.id, x.qte, x.ug, x.pa, x.pv, x.lot, x.per].join(':')).sort().join(' ');
 
@@ -133,6 +133,10 @@ const attendu = (l) => l.map((x) => [x.id, x.qte, x.ug, x.pa, x.pv, x.lot, x.per
     ok('3. Sans nom : refus dit à l\'écran, sans fenêtre', /nom au modèle/.test(await etat()) && await p.evaluate(() => !Ext.Msg.isVisible()), await etat());
     const nomId = await p.evaluate((o) => Ext.ComponentQuery.query(o)[0].down('#fiNom').inputEl.dom.id, O);
     await p.fill('#' + nomId, 'ZZE2E ' + T + ' <b>x</b>');
+    await bouton('fiEnregistrer'); await p.waitForTimeout(700); await bouton('fiEnregistrer');
+    ok('3. Nom avec du HTML : refusé', /ne peut pas contenir/.test(await attendreEtat(/ne peut pas/)) && q(`SELECT COUNT(*) FROM modele_fichier_grossiste WHERE nom LIKE 'ZZE2E ${T}%'`) === '0', await etat());
+    await p.fill('#' + nomId, 'ZZE2E ' + T);
+    await p.waitForTimeout(400);
     await bouton('fiEnregistrer'); await p.waitForTimeout(700);
     ok('3. Premier clic : rien d\'enregistré', q(`SELECT COUNT(*) FROM modele_fichier_grossiste WHERE nom LIKE 'ZZE2E ${T}%'`) === '0');
     await bouton('fiEnregistrer');
@@ -179,6 +183,20 @@ const attendu = (l) => l.map((x) => [x.id, x.qte, x.ug, x.pa, x.pv, x.lot, x.per
     const nr = (i1.nonReconnus || [])[0] || {};
     ok('4. Produit inconnu proposé à la réconciliation avec les valeurs du fichier', (i1.nonReconnus || []).length === 1 && nr.cip === INCONNU.cip && nr.cmdeL === 7 && nr.prixAchat === 500 && nr.prixUn === 700 && nr.facture === BL1, JSON.stringify(nr));
 
+    /* Codex 6 et 15 : deux postes */
+    const poster = (route, champs) => p.evaluate(async ([r, c]) => { const f = new FormData(); Object.keys(c).forEach((k) => (k === 'fichier' ? f.append(k, new Blob([c[k]]), 'x.csv') : f.append(k, c[k]))); return (await fetch('../api/v1/commande/import-bl/' + r, { method: 'POST', body: f })).json(); }, [route, champs]);
+    const enreg = (o) => p.evaluate(async (c) => (await fetch('../api/v1/grossiste-fichiers/enregistrer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })).json(), o);
+    const lire = () => p.evaluate(async (g) => (await (await fetch('../api/v1/grossiste-fichiers?grossisteId=' + g)).json()).data[0], GID);
+    const m0 = await lire(), champsM = { fichier: fs.readFileSync(F2, 'latin1'), modele: 'PERSO:' + MID, grossiste: GID };
+    const an = await poster('analyse', champsM);
+    const r2 = JSON.parse(JSON.stringify(m0.reglage)); r2.ignorerSansCode = true;
+    const p1 = await enreg({ id: MID, version: m0.version, grossisteId: GID, nom: m0.nom, reglage: r2 });
+    const p2 = await enreg({ id: MID, version: m0.version, grossisteId: GID, nom: m0.nom, reglage: m0.reglage });
+    ok('Deux postes : le second enregistrement, sur un réglage dépassé, est refusé', p1.success && !p2.success && /autre poste/.test(p2.msg) && (await lire()).reglage.ignorerSansCode === true, JSON.stringify([p1, p2]));
+    const cr = await poster('creation', Object.assign({ numeros: JSON.stringify([BL2]), versionModele: an.versionModele }, champsM));
+    ok('Modèle modifié entre l\'analyse et la création : rien n\'est créé, nouvelle analyse demandée', !!an.versionModele && !cr.success && /Analyser/.test(JSON.stringify(cr)) && q(`SELECT COUNT(*) FROM t_order WHERE str_REF_BL_IMPORT = '${BL2}'`) === '0', JSON.stringify(cr));
+    await enreg({ id: MID, version: (await lire()).version, grossisteId: GID, nom: m0.nom, reglage: m0.reglage });
+
     /* 5 */
     await commandes();
     await p.getByText('IMPORTER DES BL', { exact: true }).first().click();
@@ -217,6 +235,10 @@ const attendu = (l) => l.map((x) => [x.id, x.qte, x.ug, x.pa, x.pv, x.lot, x.per
     await deposer(F4);
     await attendreEtat(/sont dans ce fichier/);
     ok('Réglage conservé après un fichier incomplet (rien enregistré)', q(`SELECT reglage LIKE '%"QUANTITE":%' FROM modele_fichier_grossiste WHERE id = '${MID}'`) === '1');
+
+    const F5 = ecrire('html.csv', fichierDe([ligne(Object.assign({}, L[0], { qte: '<img src=x onerror=alert(1)>' }), BL1)]));
+    const i5 = await importer(F5, true);
+    ok('6. Valeur HTML dans le fichier : refus affiché en texte', i5.success === false && i5.message.includes('<img src=x'), i5.message);
 
     /* 7 */
     await ouvrirGrossistes();

@@ -31,6 +31,28 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 final class LecteurTableau {
 
     static final int LIGNES_MAX = 50000;
+    /** Un classeur Excel est ouvert en entier en memoire : 5 Mo font deja plus de 50 000 lignes. */
+    private static final int EXCEL_MAX = 5 * 1024 * 1024;
+
+    /** Fichier au-dela des limites : refuse en entier, jamais lu a moitie. Message affichable. */
+    static final class TropGrand extends IOException {
+        TropGrand(String message) {
+            super(message);
+        }
+    }
+
+    private static void controlerLignes(int n) throws TropGrand {
+        if (n > LIGNES_MAX) {
+            throw new TropGrand("Le fichier a plus de 50 000 lignes : partagez-le en plusieurs fichiers");
+        }
+    }
+
+    private static void controlerColonnes(int n) throws TropGrand {
+        if (n > COLONNES_MAX) {
+            throw new TropGrand("Le fichier a plus de 200 colonnes : ce n'est pas un fichier de BL");
+        }
+    }
+
     private static final int COLONNES_MAX = 200;
     private static final char[] SEPARATEURS = { ';', '\t', '|', ',' };
 
@@ -72,7 +94,12 @@ final class LecteurTableau {
     }
 
     static List<List<String>> lire(byte[] contenu, char separateur, char decimale) throws IOException {
-        return estExcel(contenu) ? excel(contenu, decimale) : csv(texte(contenu), separateur, LIGNES_MAX);
+        if (estExcel(contenu)) {
+            return excel(contenu, decimale);
+        }
+        List<List<String>> l = csv(texte(contenu), separateur, LIGNES_MAX + 1);
+        controlerLignes(l.size());
+        return l;
     }
 
     static boolean vide(List<String> l) {
@@ -85,6 +112,7 @@ final class LecteurTableau {
         try (CSVParser p = new CSVParser(new StringReader(texte),
                 CSVFormat.EXCEL.withDelimiter(separateur).withIgnoreEmptyLines(false))) {
             for (CSVRecord r : p) {
+                controlerColonnes(r.size());
                 List<String> c = new ArrayList<>(r.size());
                 r.forEach(c::add);
                 l.add(c);
@@ -97,13 +125,18 @@ final class LecteurTableau {
     }
 
     private static List<List<String>> excel(byte[] contenu, char decimale) throws IOException {
+        if (contenu.length > EXCEL_MAX) {
+            throw new TropGrand("Le fichier Excel dépasse 5 Mo : enregistrez-le en CSV");
+        }
         List<List<String>> l = new ArrayList<>();
         try (Workbook w = WorkbookFactory.create(new ByteArrayInputStream(contenu))) {
             Sheet f = w.getSheetAt(0);
-            for (int i = 0; i <= Math.min(f.getLastRowNum(), LIGNES_MAX - 1); i++) {
+            controlerLignes(f.getLastRowNum() + 1);
+            for (int i = 0; i <= f.getLastRowNum(); i++) {
                 Row r = f.getRow(i);
                 List<String> c = new ArrayList<>();
-                for (int k = 0; r != null && k < Math.min(r.getLastCellNum(), COLONNES_MAX); k++) {
+                controlerColonnes(r == null ? 0 : r.getLastCellNum());
+                for (int k = 0; r != null && k < r.getLastCellNum(); k++) {
                     c.add(cellule(r.getCell(k), decimale));
                 }
                 l.add(c);

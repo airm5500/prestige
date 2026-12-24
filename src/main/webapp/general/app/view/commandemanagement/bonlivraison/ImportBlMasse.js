@@ -309,12 +309,13 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
             me.champ('btnAnalyserBl').disable();
             var d = me.donnees(me.fichier);
             d.append('numeros', Ext.JSON.encode(numeros));
+            d.append('versionModele', (me.analyse && me.analyse.versionModele) || '');
             me.setLoading('Import de ' + numeros.length + ' BL…');
             me.envoyer('creation', d, function (o) {
                 me.enCours = false;
                 me.champ('btnAnalyserBl').enable();
                 if (!o.success) {
-                    me.champ('resumeBl').update('<span style="color:#b91c1c"><b>' + Ext.String.htmlEncode(o.msg || 'Import impossible.') + '</b></span>');
+                    me.champ('resumeBl').update('<span style="color:#b91c1c"><b>' + Ext.String.htmlEncode([o.msg || 'Import impossible.'].concat(Ext.Array.map((o.erreurs || []).slice(0, 3), function (e) { return e.msg; })).join(' ')) + '</b></span>');
                     me.majBouton();
                     return;
                 }

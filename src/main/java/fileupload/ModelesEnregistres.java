@@ -17,6 +17,15 @@ public final class ModelesEnregistres {
 
     /** Modele actif de ce grossiste ; {@link IllegalArgumentException}, message affichable, sinon. */
     public static ModeleFichier charger(EntityManager em, String modele, String grossisteId) {
+        return ModeleFichier.de(reglage(em, modele, grossisteId));
+    }
+
+    /** Empreinte d'un reglage : change des qu'il est modifie (autre poste, entre l'analyse et la creation). */
+    public static String version(String reglage) {
+        return java.util.UUID.nameUUIDFromBytes(reglage.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    public static String reglage(EntityManager em, String modele, String grossisteId) {
         List<?> l = em
                 .createNativeQuery("SELECT reglage FROM modele_fichier_grossiste WHERE id = ?1"
                         + " AND lg_GROSSISTE_ID = ?2 AND sens = 'IMPORT' AND statut = 'enable'")
@@ -25,6 +34,6 @@ public final class ModelesEnregistres {
         if (l.isEmpty()) {
             throw new IllegalArgumentException(ABSENT);
         }
-        return ModeleFichier.de(String.valueOf(l.get(0)));
+        return String.valueOf(l.get(0));
     }
 }

@@ -255,4 +255,83 @@ class ModeleFichierCoherenceTest {
             assertThrows(IllegalArgumentException.class, () -> ModeleFichier.de(s), s);
         }
     }
+
+    /* contre-verification Codex du 24/12 */
+
+    private static JSONObject sansTitres(int largeur, String... rubriques) {
+        JSONObject c = new JSONObject();
+        for (int k = 0; k < rubriques.length; k++) {
+            c.put(rubriques[k], rang(k + 1));
+        }
+        JSONArray l = new JSONArray();
+        for (int k = 1; k <= largeur; k++) {
+            l.put(new JSONObject().put("rang", k));
+        }
+        return new JSONObject().put("entete", false).put("colonnes", c).put("listeColonnes", l);
+    }
+
+    private static ModeleFichier.Lecture lire(JSONObject o, String texte) {
+        return ModeleFichier.de(o.toString()).lire(texte.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("Codex 1 : au-dela de 50 000 lignes, refus et jamais de lecture partielle")
+    void tropDeLignes() {
+        JSONObject o = sansTitres(2, "CODE", "QUANTITE");
+        assertEquals(50000, lire(o, "1234567;1\n".repeat(50000)).getLignes().size());
+        ModeleFichier.Lecture l = lire(o, "1234567;1\n".repeat(50001));
+        assertEquals(0, l.getLignes().size());
+        assertEquals(1, l.getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Codex 2 : sans titres, un fichier qui n'a plus le meme nombre de colonnes est refuse")
+    void largeurChangee() {
+        JSONObject o = sansTitres(3, "CODE", "QUANTITE", "QUANTITE_COMMANDEE");
+        assertEquals(0, lire(o, "1234567;4;20\n").getNbErreurs());
+        assertEquals(1, lire(o, "1234567;20\n").getNbErreurs());
+        assertEquals(1, lire(o, "1234567;4;9;20\n").getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Codex 3 : montant au-dela de la capacite de la commande refuse, jamais negatif")
+    void montantTropGrand() {
+        JSONObject o = sansTitres(4, "CODE", "QUANTITE", "PRIX_ACHAT", "PRIX_PUBLIC");
+        assertEquals(1, lire(o, "1234567;50000;50000;60000\n").getNbErreurs());
+        assertEquals(1, lire(o, "1234567;30000;50000;60000\n1234567;30000;50000;60000\n").getNbErreurs());
+        assertEquals(0, lire(o, "1234567;40000;50000;60000\n").getNbErreurs());
+        assertEquals(1, lire(sansTitres(2, "CODE", "QUANTITE"), "1234567;900000000\n").getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Codex 4 : les prix a decimales sont comptes, pour etre annonces a l'essai")
+    void prixDecimaux() {
+        JSONObject o = sansTitres(4, "CODE", "QUANTITE", "PRIX_ACHAT", "PRIX_PUBLIC");
+        ModeleFichier.Lecture l = lire(o, "1234567;100;1250.99;1500\n1234567;1;100.0;130\n");
+        assertEquals(1250, l.getLignes().get(0).getPrixAchat());
+        assertEquals(1, l.getPrixDecimaux());
+    }
+
+    @Test
+    @DisplayName("Codex 11 : espace accepte entre milliers seulement")
+    void espaces() {
+        for (String faux : new String[] { "1 2", "2 5 0", "12 34", "1 2500" }) {
+            assertNull(ModeleFichier.nombre(faux, '.'), faux);
+        }
+        assertEquals(0, new BigDecimal("1250000.5").compareTo(ModeleFichier.nombre(" 1 250 000,5 ", ',')));
+        assertEquals(0, new BigDecimal("1250").compareTo(ModeleFichier.nombre("1\u202F250", '.')));
+    }
+
+    @Test
+    @DisplayName("Codex 13 : la peremption d'une ligne sans numero de lot n'est pas perdue")
+    void peremptionSansLot() {
+        JSONObject o = sansTitres(6, "CODE", "QUANTITE", "PRIX_ACHAT", "PRIX_PUBLIC", "LOT", "PEREMPTION");
+        assertEquals("31/12/2028", lire(o, "1234567;4;100;130;;31/12/2028\n").getLignes().get(0).getPeremption());
+    }
+
+    @Test
+    @DisplayName("Codex 10 : fichier au nombre de colonnes demesure refuse")
+    void tropDeColonnes() {
+        assertEquals(1, lire(sansTitres(2, "CODE", "QUANTITE"), "1234567;1" + ";".repeat(500) + "\n").getNbErreurs());
+    }
 }

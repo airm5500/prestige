@@ -4,7 +4,9 @@ import dal.TGrossiste;
 import dal.TUser;
 import fileupload.DecoupageBl;
 import fileupload.LignesCommandeImport;
+import fileupload.CodesContradictoires;
 import fileupload.ModeleFichier;
+import fileupload.ModelesEnregistres;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -43,7 +45,8 @@ public class FichiersGrossisteService {
         JSONArray data = new JSONArray();
         for (Object[] x : l) {
             JSONObject o = new JSONObject().put("id", x[0]).put("nom", x[1]).put("valeur", ModeleFichier.PREFIXE + x[0])
-                    .put("reglage", new JSONObject(String.valueOf(x[2])));
+                    .put("reglage", new JSONObject(String.valueOf(x[2])))
+                    .put("version", ModelesEnregistres.version(String.valueOf(x[2])));
             boolean enMasse;
             try {
                 enMasse = ModeleFichier.de(String.valueOf(x[2])).enMasse();
@@ -84,6 +87,7 @@ public class FichiersGrossisteService {
         long gratuites = 0;
         long montant = 0;
         int inconnus = 0;
+        int conflits = 0;
         for (int i = 0; i < r.getLignes().size(); i++) {
             DecoupageBl.Ligne x = r.getLignes().get(i);
             String numero = r.getNumeros().get(i);
@@ -91,6 +95,13 @@ public class FichiersGrossisteService {
                 bls.add(numero);
             }
             boolean reconnu = reconnus.computeIfAbsent(x.getCode(), c -> import_.estReconnu(grossisteId, c));
+            /* codes qui designent deux produits : l'import la mettra « a verifier », l'essai le dit aussi */
+            boolean conflit = reconnu && m.avecPrix()
+                    && import_.enConflit(grossisteId, x.getCode(),
+                            CodesContradictoires.autresCodes(x.getColonnes(),
+                                    CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                                    CodesContradictoires.NB_COLONNES_LABOREX, x.getCode()));
+            conflits += conflit ? 1 : 0;
             inconnus += reconnu ? 0 : 1;
             unites += x.getQuantite();
             gratuites += x.getUg();
@@ -102,18 +113,20 @@ public class FichiersGrossisteService {
                         .put("prixAchat", x.getPrixAchat()).put("prixPublic", x.getPrixVente())
                         .put("tva", StringUtils.defaultString(x.getTaux()))
                         .put("lot", StringUtils.defaultString(x.getLot()))
-                        .put("peremption", StringUtils.defaultString(x.getPeremption())).put("reconnu", reconnu));
+                        .put("peremption", StringUtils.defaultString(x.getPeremption())).put("reconnu", reconnu)
+                        .put("conflit", conflit));
             }
         }
         return new JSONObject().put("success", r.getNbErreurs() == 0).put("erreurs", erreurs)
                 .put("nbErreurs", r.getNbErreurs()).put("lignes", lignes).put("nbLignes", r.getLignes().size())
                 .put("unites", unites).put("ug", gratuites).put("montantHt", montant).put("nbBl", bls.size())
-                .put("nonReconnus", inconnus).put("absentes", new JSONArray(r.getAbsentes()))
-                .put("sansCode", r.getSansCode()).put("avecPrix", m.avecPrix()).put("enMasse", m.enMasse());
+                .put("nonReconnus", inconnus).put("aVerifier", conflits).put("prixDecimaux", r.getPrixDecimaux())
+                .put("absentes", new JSONArray(r.getAbsentes())).put("sansCode", r.getSansCode())
+                .put("avecPrix", m.avecPrix()).put("enMasse", m.enMasse());
     }
 
     /** Cree ou modifie un modele. Verrou sur le grossiste : deux postes ne creent pas deux modeles du meme nom. */
-    public JSONObject enregistrer(String id, String grossisteId, String nom, String reglage, TUser u) {
+    public JSONObject enregistrer(String id, String version, String grossisteId, String nom, String reglage, TUser u) {
         TGrossiste g = StringUtils.isBlank(grossisteId) ? null
                 : em.find(TGrossiste.class, grossisteId, LockModeType.PESSIMISTIC_WRITE);
         if (g == null || !Constant.STATUT_ENABLE.equals(g.getStrSTATUT())) {
@@ -122,6 +135,9 @@ public class FichiersGrossisteService {
         String n = StringUtils.normalizeSpace(StringUtils.defaultString(nom));
         if (n.isEmpty() || n.length() > NOM_MAX) {
             return refus("Donnez un nom au modèle (" + NOM_MAX + " caractères au plus).");
+        }
+        if (!StringUtils.containsNone(n, '<', '>', '&', '"')) {
+            return refus("Le nom ne peut pas contenir < > & ni de guillemets.");
         }
         try {
             ModeleFichier.de(reglage);
@@ -135,6 +151,18 @@ public class FichiersGrossisteService {
                 .getSingleResult();
         if (memes.intValue() > 0) {
             return refus("Ce grossiste a déjà un modèle « " + n + " » : donnez un autre nom.");
+        }
+        if (StringUtils.isNotBlank(id)) {
+            /* le verrou du grossiste est tenu : la version relue ici est celle qui sera remplacee */
+            try {
+                if (!ModelesEnregistres.version(ModelesEnregistres.reglage(em, ModeleFichier.PREFIXE + id, grossisteId))
+                        .equals(version)) {
+                    return refus("Ce modèle a été modifié depuis un autre poste : choisissez-le de nouveau"
+                            + " pour voir son réglage actuel.");
+                }
+            } catch (IllegalArgumentException e) {
+                return refus("Ce modèle a été supprimé depuis un autre poste.");
+            }
         }
         Date maintenant = new Date();
         String cle = id;

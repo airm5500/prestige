@@ -50,7 +50,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                     });
                     retirer();
                     s.insert(0, Ext.Array.map(l, function (m) {
-                        return {name: m.valeur, value: Ext.String.htmlEncode(m.nom) + ' (modèle de ce grossiste)'};
+                        return {name: m.valeur, value: m.nom + ' (modèle de ce grossiste)'};
                     }));
                     if (l.length === 1 && !combo.getValue()) {
                         combo.setValue(l[0].valeur);
@@ -67,7 +67,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
             Ext.util.CSS.createStyleSheet('.x-toolbar.fi-barre{margin:0 0 2px 0 !important;padding:4px 8px !important}', 'fi-barre-style');
         }
         me.colonnes = Ext.create('Ext.data.Store', {fields: ['cle', 'libelle', 'titre', 'occurrence', 'rang'], data: []});
-        me.modeles = Ext.create('Ext.data.Store', {fields: ['id', 'nom', 'reglage', 'enMasse'], data: []});
+        me.modeles = Ext.create('Ext.data.Store', {fields: ['id', 'nom', 'reglage', 'enMasse', 'version'], data: []});
         var grossistes = Ext.create('Ext.data.Store', {
             fields: ['id', 'libelle'], pageSize: 99999,
             proxy: {type: 'ajax', url: '../api/v1/common/grossiste', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
@@ -76,7 +76,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                 }}
         });
         me.lignes = Ext.create('Ext.data.Store', {fields: [{name: 'ligne', type: 'int'}, 'bl', 'code', 'designation', {name: 'quantite', type: 'int'}, {name: 'ug', type: 'int'},
-                {name: 'prixAchat', type: 'int'}, {name: 'prixPublic', type: 'int'}, 'tva', 'lot', 'peremption', {name: 'reconnu', type: 'boolean'}], data: []});
+                {name: 'prixAchat', type: 'int'}, {name: 'prixPublic', type: 'int'}, 'tva', 'lot', 'peremption', {name: 'reconnu', type: 'boolean'}, {name: 'conflit', type: 'boolean'}], data: []});
         var texte = function (v) { return Ext.String.htmlEncode(v === null || v === undefined ? '' : String(v)); };
         var nombre = function (v) { return Ext.util.Format.number(v || 0, '0,000'); };
         Ext.apply(me, {
@@ -137,8 +137,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                                 {header: 'TVA', dataIndex: 'tva', width: 58, align: 'right', renderer: texte},
                                 {header: 'Lot', dataIndex: 'lot', width: 100, renderer: texte},
                                 {header: 'Péremption', dataIndex: 'peremption', width: 104, renderer: texte},
-                                {header: 'Produit', dataIndex: 'reconnu', width: 88, renderer: function (v) {
-                                        return v ? '<span style="color:#166534">Reconnu</span>' : '<b style="color:#b45309">Non reconnu</b>';
+                                {header: 'Produit', dataIndex: 'reconnu', width: 88, renderer: function (v, m, r) {
+                                        return r.get('conflit') ? '<b style="color:#b45309">À vérifier</b>' : v ? '<span style="color:#166534">Reconnu</span>' : '<b style="color:#b45309">Non reconnu</b>';
                                     }}],
                             viewConfig: {emptyText: 'Cliquez « Essayer » pour voir les lignes lues.', deferEmptyText: false}}]
                 }]
@@ -246,6 +246,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
     vider: function () {
         var me = this;
         me.modeleId = null;
+        me.version = null;
+        me.demande = (me.demande || 0) + 1;
         me.fichier = null;
         me.champ('fiFichier').reset();
         me.champ('fiNom').setValue('');
@@ -270,6 +272,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
         var message = garderEtat && me.dernierEtat;
         me.vider();
         me.modeleId = r.get('id');
+        me.version = r.get('version');
         me.champ('fiNom').setValue(r.get('nom'));
         me.poser(g, cols);
         Ext.each(['fiSupprimer', 'fiNouveau', 'fiEnregistrer'], function (x) { me.champ(x).enable(); });
@@ -349,13 +352,14 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
     },
 
     envoyerFichier: function (route, donnees, suite) {
-        var me = this, x = new XMLHttpRequest(), d = new FormData();
+        var me = this, x = new XMLHttpRequest(), d = new FormData(), demande = me.demande = (me.demande || 0) + 1;
         d.append('fichier', me.fichier, me.fichier.name);
         Ext.Object.each(donnees, function (k, v) { d.append(k, v); });
         x.open('POST', me.URL + '/' + route);
         x.timeout = 120000;
         var fin = function (o) {
-            if (!me.isDestroyed) {
+            /* seule la derniere demande compte : une reponse tardive ne remet pas un ancien reglage */
+            if (!me.isDestroyed && me.demande === demande) {
                 me.setLoading(false);
                 suite(o);
             }
@@ -465,6 +469,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
             }
             var notes = [];
             if (o.nonReconnus) { notes.push(o.nonReconnus + ' ligne(s) à associer après l\'import (produit non reconnu)' + (me.champ('col-LOT').getValue() ? ' ; leur lot sera à saisir à la réception' : '')); }
+            if (o.aVerifier) { notes.push(o.aVerifier + ' ligne(s) dont les codes désignent deux produits, à vérifier après l\'import'); }
+            if (o.prixDecimaux) { notes.push(o.prixDecimaux + ' ligne(s) avec un prix à décimales, gardé sans ses décimales'); }
             if (o.absentes.length) { notes.push('absent de ce fichier : ' + Ext.String.htmlEncode(o.absentes.join(', '))); }
             if (o.sansCode) { notes.push(o.sansCode + ' ligne(s) sans code ignorée(s)'); }
             if (!o.avecPrix) { notes.push('prix manquants pris sur la fiche du produit'); }
@@ -477,7 +483,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
     enregistrer: function () {
         var me = this, creation = !me.modeleId;
         me.setLoading('Enregistrement…');
-        me.demander({url: me.URL + '/enregistrer', method: 'POST', jsonData: {id: me.modeleId || '', grossisteId: me.champ('fiGrossiste').getValue(), nom: me.champ('fiNom').getValue(), reglage: me.reglage()}}, function (o) {
+        me.demander({url: me.URL + '/enregistrer', method: 'POST', jsonData: {id: me.modeleId || '', version: me.version || '', grossisteId: me.champ('fiGrossiste').getValue(), nom: me.champ('fiNom').getValue(), reglage: me.reglage()}}, function (o) {
             if (!o.success) {
                 return me.etat(Ext.String.htmlEncode(o.msg), 'erreur');
             }
