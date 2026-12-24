@@ -1607,11 +1607,20 @@ public class OrderServiceImpl implements OrderService {
                 .setParameter("id", id).executeUpdate();
     }
 
+    /**
+     * Audit du 24/12 : reference, grossiste, ou un produit de la commande (CIP, nom, EAN). Le produit est cherche dans
+     * une sous-requete : filtrer les lignes jointes ne laissait que les lignes trouvees dans le nombre de lignes, la
+     * quantite et les montants de la commande.
+     */
+    static final String RECHERCHE_COMMANDE = " AND (o.`str_REF_ORDER` LIKE ?2 OR g.`str_LIBELLE` LIKE ?2"
+            + " OR EXISTS (SELECT 1 FROM t_order_detail dr JOIN t_famille pr ON pr.`lg_FAMILLE_ID`=dr.`lg_FAMILLE_ID`"
+            + " WHERE dr.`lg_ORDER_ID`=o.`lg_ORDER_ID` AND (pr.`int_CIP` LIKE ?2 OR pr.`str_NAME` LIKE ?2"
+            + " OR pr.`int_EAN13` LIKE ?2))) ";
+
     /** Demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete. */
     private Query requeteCommandes(String search, Set<String> status, String sql, Class<?> type) {
         boolean cherche = StringUtils.isNotEmpty(search);
-        String texte = sql.replace("{searchPlaceHolder}",
-                cherche ? " AND (o.`str_REF_ORDER` LIKE ?2 OR p.`int_CIP` LIKE ?2 OR p.`str_NAME` LIKE ?2) " : " ");
+        String texte = sql.replace("{searchPlaceHolder}", cherche ? RECHERCHE_COMMANDE : " ");
         Query q = (type == null ? em.createNativeQuery(texte) : em.createNativeQuery(texte, type)).setParameter(1,
                 status);
         return cherche ? q.setParameter(2, search + "%") : q;
@@ -2000,12 +2009,21 @@ public class OrderServiceImpl implements OrderService {
 
     }
 
-    private List<Predicate> getListBonsPredicats(CriteriaBuilder cb, Root<TBonLivraison> root, String statut,
-            String search, String dtStart, String dtEnd) {
+    private List<Predicate> getListBonsPredicats(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TBonLivraison> root,
+            String statut, String search, String dtStart, String dtEnd) {
         List<Predicate> predicates = new ArrayList<>();
         predicates.add(cb.equal(root.get(TBonLivraison_.strSTATUT), statut));
         if (StringUtils.isNotEmpty(search)) {
-            predicates.add(cb.or(cb.like(root.get(TBonLivraison_.strREFLIVRAISON), search + "%")));
+            /* audit du 24/12 : le bon, ou un produit du bon (CIP, nom, EAN) ; sous-requete : chaque bon une fois */
+            String debut = search + "%";
+            Subquery<Integer> produits = cq.subquery(Integer.class);
+            Root<TBonLivraisonDetail> ligne = produits.from(TBonLivraisonDetail.class);
+            Join<TBonLivraisonDetail, TFamille> produit = ligne.join(TBonLivraisonDetail_.lgFAMILLEID);
+            produits.select(cb.literal(1)).where(cb.equal(ligne.get(TBonLivraisonDetail_.lgBONLIVRAISONID), root),
+                    cb.or(cb.like(produit.get(TFamille_.intCIP), debut), cb.like(produit.get(TFamille_.strNAME), debut),
+                            cb.like(produit.get(TFamille_.strDESCRIPTION), debut),
+                            cb.like(produit.get(TFamille_.intEAN13), debut)));
+            predicates.add(cb.or(cb.like(root.get(TBonLivraison_.strREFLIVRAISON), debut), cb.exists(produits)));
         }
         if (StringUtils.isNotEmpty(dtStart) && StringUtils.isNotEmpty(dtEnd)) {
             // Comparaison sur la colonne elle-meme, entre le debut du premier jour et la fin du dernier. Enveloppee
@@ -2024,7 +2042,7 @@ public class OrderServiceImpl implements OrderService {
             CriteriaQuery<Long> cq = cb.createQuery(Long.class);
             Root<TBonLivraison> root = cq.from(TBonLivraison.class);
             cq.select(cb.count(root));
-            List<Predicate> predicates = getListBonsPredicats(cb, root, statut, search, dtStart, dtEnd);
+            List<Predicate> predicates = getListBonsPredicats(cb, cq, root, statut, search, dtStart, dtEnd);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             TypedQuery<Long> q = getEmg().createQuery(cq);
 
@@ -2049,7 +2067,7 @@ public class OrderServiceImpl implements OrderService {
             root.fetch(TBonLivraison_.lgORDERID, JoinType.LEFT).fetch(TOrder_.lgGROSSISTEID, JoinType.LEFT);
 
             cq.select(root).orderBy(cb.desc(root.get(TBonLivraison_.dtUPDATED)));
-            List<Predicate> predicates = getListBonsPredicats(cb, root, statut, search, dtStart, dtEnd);
+            List<Predicate> predicates = getListBonsPredicats(cb, cq, root, statut, search, dtStart, dtEnd);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             TypedQuery<TBonLivraison> q = getEmg().createQuery(cq);
             if (limit != 0) {
@@ -2282,6 +2300,24 @@ public class OrderServiceImpl implements OrderService {
     private static final String RECHERCHE_LIGNE_BL = " AND (t.lgFAMILLEID.intCIP LIKE ?2"
             + " OR t.lgFAMILLEID.intEAN13 LIKE ?2 OR t.lgFAMILLEID.strDESCRIPTION LIKE ?2) ";
 
+    /**
+     * Audit du 24/12 : condition commune au nombre et a la liste des lignes d'un bon. « Quantite recue a zero » et le
+     * controle de la date de peremption n'etaient appliques qu'avec le filtre des prix.
+     */
+    static String conditionFiltreLignes(EntreeStockDetailFiltre filtre, boolean checkDate) {
+        StringBuilder condition = new StringBuilder();
+        if (filtre == EntreeStockDetailFiltre.QTEZERO || filtre == EntreeStockDetailFiltre.PRIX) {
+            condition.append(" AND t.intQTERECUE = 0");
+        }
+        if (filtre == EntreeStockDetailFiltre.PRIX) {
+            condition.append(" AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE");
+        }
+        if (checkDate) {
+            condition.append(" AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE");
+        }
+        return condition.append(' ').toString();
+    }
+
     private int getListBonsDetailsCount(String bonId, String search, EntreeStockDetailFiltre filtre,
             Boolean checkDatePeremption, String sort, String dir) {
         boolean checkDate = Objects.requireNonNullElse(checkDatePeremption, false);
@@ -2289,13 +2325,8 @@ public class OrderServiceImpl implements OrderService {
         String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
         try {
-            String query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s ";
-            if (filtre == EntreeStockDetailFiltre.PRIX) {
-                String prix = checkDate ? "  AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE  " : "";
-                query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE  t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s AND t.intQTERECUE = 0 AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE "
-                        + prix;
-
-            }
+            String query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s "
+                    + conditionFiltreLignes(filtre, checkDate);
 
             Query q = getEmg().createQuery(String.format(query, searchQueryFinal)).setParameter(1, bonId);
             if (!searchQueryFinal.isEmpty()) {
@@ -2318,14 +2349,8 @@ public class OrderServiceImpl implements OrderService {
             String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
             // Base SANS ORDER BY en dur
-            String base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s";
-
-            // Filtre PRIX (toujours sans ORDER BY en dur)
-            if (filtre == EntreeStockDetailFiltre.PRIX) {
-                String prix = checkDate ? " AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE " : " ";
-                base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s"
-                        + " AND t.intQTERECUE = 0 AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE" + prix;
-            }
+            String base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s"
+                    + conditionFiltreLignes(filtre, checkDate);
 
             // champs triables
             String sortField;

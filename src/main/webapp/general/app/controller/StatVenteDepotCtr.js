@@ -174,22 +174,20 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
     },
     doSearch: function () {
         const me = this;
-        me.getVentemanagerGrid().getStore().load({
-            params: {
-                "query": me.getQueryField().getValue(),
-                "dtStart": me.getDtStart().getSubmitValue(),
-                "dtEnd": me.getDtEnd().getSubmitValue(),
-                "typeDepotId": me.getTypeVente().getValue(),
-                "hStart": me.getHStart().getSubmitValue(),
-                "hEnd": me.getHEnd().getSubmitValue(),
-                "onlyAvoir": false,
-                "sansBon": false,
-                "depotOnly": true,
-                "depotId": me.getDepotId().getValue()
-
-            }
-        });
-        me.fetchAmount();
+        const filtres = {
+            "query": me.getQueryField().getValue(),
+            "dtStart": me.getDtStart().getSubmitValue(),
+            "dtEnd": me.getDtEnd().getSubmitValue(),
+            "typeDepotId": me.getTypeVente().getValue(),
+            "hStart": me.getHStart().getSubmitValue(),
+            "hEnd": me.getHEnd().getSubmitValue(),
+            "onlyAvoir": false,
+            "sansBon": false,
+            "depotOnly": true,
+            "depotId": me.getDepotId().getValue()
+        };
+        me.getVentemanagerGrid().getStore().load({params: filtres});
+        me.fetchAmount(filtres);
     },
 
     onShowProduits: function (record) {
@@ -276,15 +274,19 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
     },
 
 
-    fetchAmount: function () {
+    /* audit du 24/12 : montant des ventes de la liste, memes filtres ; il restait toujours a zero */
+    fetchAmount: function (filtres) {
         const me = this;
+        me.filtresMontant = filtres;
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/ventestats/depot-amount',
+            params: filtres,
             success: function (response, options) {
                 const result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
-                    me.amount = result.amount;
+                /* seule la derniere demande est affichee ; l'ecran a pu etre ferme entre-temps */
+                if (result && filtres === me.filtresMontant && me.getAmount()) {
+                    me.getAmount().setValue(result.amount);
                 }
             }
 

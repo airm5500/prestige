@@ -182,7 +182,15 @@ public class ListCaisseServiceImpl implements ListCaisseService {
                             cb.equal(pr.get(VenteReglement_.typeReglement).get(TTypeReglement_.lgTYPEREGLEMENTID),
                                     caisseParams.getTypeReglementId())));
 
-            predicates.add(cb.in(root.get(MvtTransaction_.pkey)).value(sub));
+            /*
+             * Audit du 24/12 : les reglements d'une vente sont dans vente_reglement ; ceux des autres mouvements
+             * (entrees et sorties de caisse, reglements...) sur le mouvement lui-meme. Ces derniers disparaissaient.
+             */
+            predicates.add(cb.or(cb.in(root.get(MvtTransaction_.pkey)).value(sub),
+                    cb.and(cb.not(root.get(MvtTransaction_.typeTransaction).in(TypeTransaction.VENTE_COMPTANT,
+                            TypeTransaction.VENTE_CREDIT)),
+                            cb.equal(root.get(MvtTransaction_.reglement).get(TTypeReglement_.lgTYPEREGLEMENTID),
+                                    caisseParams.getTypeReglementId()))));
 
         }
         if (caisseParams.getUtilisateurId() != null) {
@@ -298,8 +306,12 @@ public class ListCaisseServiceImpl implements ListCaisseService {
         }
         if (StringUtils.isNotEmpty(caisseParams.getTypeReglementId())) {
             valeurs.add(caisseParams.getTypeReglementId());
-            sql.append(" AND m.pkey IN (SELECT r.vente_id FROM vente_reglement r WHERE r.type_regelement = ?")
-                    .append(valeurs.size()).append(")");
+            /* meme regle que predicates() : ventes par vente_reglement, autres mouvements par leur propre reglement */
+            sql.append(" AND (m.pkey IN (SELECT r.vente_id FROM vente_reglement r WHERE r.type_regelement = ?")
+                    .append(valeurs.size()).append(") OR (m.typeTransaction NOT IN (")
+                    .append(TypeTransaction.VENTE_COMPTANT.ordinal()).append(",")
+                    .append(TypeTransaction.VENTE_CREDIT.ordinal()).append(") AND m.typeReglementId = ?")
+                    .append(valeurs.size()).append("))");
         }
         if (caisseParams.getUtilisateurId() != null) {
             valeurs.add(caisseParams.getUtilisateurId());

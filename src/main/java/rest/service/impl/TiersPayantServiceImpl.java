@@ -460,6 +460,7 @@ public class TiersPayantServiceImpl implements TiersPayantService {
             search = search + "%";
             predicates.add(cb.or(cb.like(j.get(TTypeTiersPayant_.strLIBELLETYPETIERSPAYANT), search),
                     cb.like(root.get(TTiersPayant_.strNAME), search),
+                    cb.like(root.get(TTiersPayant_.strFULLNAME), search),
                     cb.like(root.get(TTiersPayant_.strCODEORGANISME), search)));
 
         }

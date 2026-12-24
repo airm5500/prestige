@@ -479,8 +479,11 @@ public class BilletageServiceImpl implements BilletageService {
 
         if (StringUtils.isNotEmpty(search)) {
 
+            /* « prenom nom » aussi (audit du 24/12) : c'est ce que la liste affiche */
             predicates.add(cb.or(cb.like(root.get(TCoffreCaisse_.lgUSERID).get(TUser_.strFIRSTNAME), search + "%"),
-                    cb.like(root.get(TCoffreCaisse_.lgUSERID).get(TUser_.strLASTNAME), search + "%")));
+                    cb.like(root.get(TCoffreCaisse_.lgUSERID).get(TUser_.strLASTNAME), search + "%"),
+                    cb.like(cb.concat(cb.concat(root.get(TCoffreCaisse_.lgUSERID).get(TUser_.strFIRSTNAME), " "),
+                            root.get(TCoffreCaisse_.lgUSERID).get(TUser_.strLASTNAME)), search + "%")));
         }
 
         return predicates;

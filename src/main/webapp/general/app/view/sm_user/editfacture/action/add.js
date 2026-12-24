@@ -231,6 +231,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 beforeload: function (st) {
                     var champ = Ext.getCmp('rechAssietteMassive');
                     st.getProxy().setExtraParam('search_value', champ ? (champ.getValue() || '') : '');
+                },
+                /* audit du 24/12 : recherche de la liste AFFICHEE, connue seulement quand son chargement a reussi */
+                load: function (st, lignes, reussi) {
+                    if (reussi) {
+                        st.rechercheAffichee = st.getProxy().extraParams.search_value;
+                    }
                 }
             }
         });
@@ -1574,6 +1580,9 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
             return;
         }
         var all = Ext.getCmp('All');
+        /* audit du 24/12 : recherche de la liste AFFICHEE (celle du dernier chargement, pas le texte en cours de
+           frappe) ; sans elle, tous les organismes de la periode etaient factures */
+        var rechercheListe = store.rechercheAffichee || '';
 
         if (MODE_SELECTION === "1") {
             if (!all.getValue()) {
@@ -1601,6 +1610,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                     uncheckedList: Ext.encode(uncheckedList),
                     recordsToSend: Ext.encode(listProductSelected),
                     dt_debut: dt_debut,
+                    search_value: rechercheListe,
                     mode: str_mode
 
                 },
@@ -1658,6 +1668,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                     lg_TYPE_TIERS_PAYANT_ID: lg_TYPE_TIERS_PAYANT_ID,
                     lg_TIERS_PAYANT: cmb_fact_TIERS_PAYANT,
                     dt_debut: dt_debut,
+                    search_value: rechercheListe,
                     mode: str_mode
                 },
                 success: function (response, options) {

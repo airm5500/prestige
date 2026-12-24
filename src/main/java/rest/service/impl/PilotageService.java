@@ -707,9 +707,15 @@ public class PilotageService {
         public final String emplacementId;
 
         public Filtres(String grossisteId, String familleId, String emplacementId) {
-            this.grossisteId = StringUtils.trimToNull(grossisteId);
-            this.familleId = StringUtils.trimToNull(familleId);
-            this.emplacementId = StringUtils.trimToNull(emplacementId);
+            this.grossisteId = choisi(grossisteId);
+            this.familleId = choisi(familleId);
+            this.emplacementId = choisi(emplacementId);
+        }
+
+        /** « Tous » (valeur ALL des listes) = aucun filtre (audit du 24/12). */
+        private static String choisi(String valeur) {
+            String v = StringUtils.trimToNull(valeur);
+            return "ALL".equals(v) ? null : v;
         }
 
         /**

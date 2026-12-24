@@ -83,9 +83,18 @@ public class SuggestionImpl implements SuggestionService {
             + " WHERE x.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID AND x.str_LOT = (SELECT MAX(y.str_LOT)"
             + " FROM t_suggestion_fusion y WHERE y.lg_CIBLE_ID = o.lg_SUGGESTION_ORDER_ID))";
 
+    /**
+     * Audit du 24/12 : reference, ou un produit de la suggestion (CIP, nom, EAN), cherche dans une sous-requete :
+     * filtrer les lignes jointes faussait le nombre de lignes, la quantite et les montants affiches.
+     */
+    static final String RECHERCHE_SUGGESTION = " (o.`str_REF` LIKE ?1 OR EXISTS (SELECT 1 FROM t_suggestion_order_details dr"
+            + " JOIN t_famille fr ON fr.lg_FAMILLE_ID=dr.lg_FAMILLE_ID WHERE dr.lg_SUGGESTION_ORDER_ID=o.lg_SUGGESTION_ORDER_ID"
+            + " AND (fr.int_CIP LIKE ?1 OR fr.str_NAME LIKE ?1 OR fr.int_EAN13 LIKE ?1))) ";
+
     private static final String SUGGESTION_QUERY = "SELECT g.int_DATE_BUTOIR_ARTICLE AS dateButoir, SUM(d.`int_NUMBER` * d.`int_PRICE_DETAIL`) AS montantVente,SUM(d.`int_NUMBER` * d.`int_PAF_DETAIL`) AS montantAchat, o.`lg_SUGGESTION_ORDER_ID` AS id,o.`str_REF` AS reference,o.`str_STATUT` AS statut, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateSuggession,DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureSuggession, COUNT(d.`lg_SUGGESTION_ORDER_DETAILS_ID`) AS itemCount , SUM(d.`int_NUMBER`) AS productCount,o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, IFNULL(o.`str_COMMENTAIRE`, '') AS commentaire, DATE_FORMAT(o.`dt_COMMANDEE`, '%d/%m/%Y %H:%i') AS dateCommande, o.`str_MODE_COMMANDE` AS modeCommande, o.`lg_ORDER_ID` AS commandeId, DATE_FORMAT(o.`dt_CLOTURE`, '%d/%m/%Y %H:%i') AS dateCloture, "
             + PROVENANCE_CIBLE
-            + " AS fusionSources, CAST(NULL AS CHAR) AS fusionneeDans, o.str_DEJA_COMMANDEE AS dejaCommandee FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1) GROUP BY id ORDER BY o.`dt_UPDATED` desc";
+            + " AS fusionSources, CAST(NULL AS CHAR) AS fusionneeDans, o.str_DEJA_COMMANDEE AS dejaCommandee FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND "
+            + RECHERCHE_SUGGESTION + " GROUP BY id ORDER BY o.`dt_UPDATED` desc";
     /**
      * Plan du 20/12, point 2 : les suggestions fusionnees (gardees sans ligne) ne sont pas dans la liste par defaut ;
      * le filtre « Fusionnée » les montre par cette requete, recherche sur la reference seule. Memes colonnes que
@@ -108,7 +117,8 @@ public class SuggestionImpl implements SuggestionService {
     private static final String SUGGESTION_FUSIONNEES_COUNT = "SELECT COUNT(*) FROM t_suggestion_order o"
             + " JOIN t_grossiste g ON o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID WHERE o.str_STATUT = 'fusionnee' AND o.str_REF LIKE ?1";
 
-    private static final String SUGGESTION_QUERY_COUNT = "SELECT COUNT( distinct o.`lg_SUGGESTION_ORDER_ID`) AS COUNT_SUGGESTION  FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND (o.`str_REF` LIKE ?1 OR f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1)";
+    private static final String SUGGESTION_QUERY_COUNT = "SELECT COUNT( distinct o.`lg_SUGGESTION_ORDER_ID`) AS COUNT_SUGGESTION  FROM  t_suggestion_order_details d JOIN t_suggestion_order o ON o.`lg_SUGGESTION_ORDER_ID`=d.`lg_SUGGESTION_ORDER_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` WHERE o.`str_STATUT` IN ('is_Process','auto','pending','cloturee','commandee') AND (?2 = '' OR o.`str_STATUT` = ?2) AND "
+            + RECHERCHE_SUGGESTION;
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
     @EJB
