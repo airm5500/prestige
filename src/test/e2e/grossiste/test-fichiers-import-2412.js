@@ -197,6 +197,10 @@ const attendu = (l) => l.map((x) => [x.id, x.qte, x.ug, x.pa, x.pv, x.lot, x.per
     ok('Deux postes : le second enregistrement, sur un réglage dépassé, est refusé', p1.success && !p2.success && /autre poste/.test(p2.msg) && (await lire()).reglage.ignorerSansCode === true, JSON.stringify([p1, p2]));
     const cr = await poster('creation', Object.assign({ numeros: JSON.stringify([BL2]), versionModele: an.versionModele }, champsM));
     ok('Modèle modifié entre l\'analyse et la création : rien n\'est créé, nouvelle analyse demandée', !!an.versionModele && !cr.success && /Analyser/.test(JSON.stringify(cr)) && q(`SELECT COUNT(*) FROM t_order WHERE str_REF_BL_IMPORT = '${BL2}'`) === '0', JSON.stringify(cr));
+    const m1 = await lire();
+    const n1 = await enreg({ id: MID, version: m1.version, grossisteId: GID, nom: m0.nom + ' bis', reglage: m1.reglage });
+    const n2 = await enreg({ id: MID, version: m1.version, grossisteId: GID, nom: m0.nom, reglage: m1.reglage });
+    ok('Deux postes : un changement de nom n\'est pas écrasé non plus', n1.success && !n2.success && (await lire()).nom === m0.nom + ' bis', JSON.stringify([n1, n2]));
     await enreg({ id: MID, version: (await lire()).version, grossisteId: GID, nom: m0.nom, reglage: m0.reglage });
 
     /* 5 */

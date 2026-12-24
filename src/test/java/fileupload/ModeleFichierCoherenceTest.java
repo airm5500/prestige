@@ -315,7 +315,7 @@ class ModeleFichierCoherenceTest {
     @Test
     @DisplayName("Codex 11 : espace accepte entre milliers seulement")
     void espaces() {
-        for (String faux : new String[] { "1 2", "2 5 0", "12 34", "1 2500" }) {
+        for (String faux : new String[] { "1 2", "2 5 0", "12 34", "1 2500", "1234 567" }) {
             assertNull(ModeleFichier.nombre(faux, '.'), faux);
         }
         assertEquals(0, new BigDecimal("1250000.5").compareTo(ModeleFichier.nombre(" 1 250 000,5 ", ',')));
@@ -333,5 +333,36 @@ class ModeleFichierCoherenceTest {
     @DisplayName("Codex 10 : fichier au nombre de colonnes demesure refuse")
     void tropDeColonnes() {
         assertEquals(1, lire(sansTitres(2, "CODE", "QUANTITE"), "1234567;1" + ";".repeat(500) + "\n").getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Seconde relecture : ligne plus courte ou plus longue que les autres refusee, jamais decalee")
+    void ligneIrreguliere() {
+        JSONObject o = sansTitres(3, "CODE", "QUANTITE", "QUANTITE_COMMANDEE");
+        ModeleFichier.Lecture l = lire(o, "1234567;4;20\n1234567;20\n");
+        assertEquals(1, l.getNbErreurs());
+        assertEquals(2, l.getErreurs().get(0).getNumeroLigne());
+        List<Integer> ordre = List.of(3, 7, 8, 9, 6);
+        ModeleFichier m = ModeleFichier.de(reglage(ordre, ";", true, 1, '.').toString());
+        String titres = ordre.stream().map(k -> TITRES[k]).collect(Collectors.joining(";")) + "\n";
+        assertEquals(1, m.lire((titres + "1234567;4;100;130\n").getBytes(StandardCharsets.UTF_8)).getNbErreurs());
+        assertEquals(1, m.lire((titres + "1234567;4;100;130;0;9\n").getBytes(StandardCharsets.UTF_8)).getNbErreurs());
+        assertEquals(0, m.lire((titres + "1234567;4;100;130;0;;\n").getBytes(StandardCharsets.UTF_8)).getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Seconde relecture : quantites demesurees refusees, sans prix et en UG cumulees")
+    void quantitesDemesurees() {
+        assertEquals(1, lire(sansTitres(2, "CODE", "QUANTITE"), "1234567;50000\n").getNbErreurs());
+        JSONObject o = sansTitres(5, "CODE", "QUANTITE", "PRIX_ACHAT", "PRIX_PUBLIC", "UG");
+        assertEquals(1, lire(o, "1234567;0;0;0;99999\n".repeat(2148)).getNbErreurs());
+        assertEquals(0, lire(o, "1234567;9999;100;130;10\n").getNbErreurs());
+    }
+
+    @Test
+    @DisplayName("Seconde relecture : ligne geante refusee avant lecture")
+    void ligneGeante() {
+        ModeleFichier.Lecture l = lire(sansTitres(2, "CODE", "QUANTITE"), "1".repeat(200000) + ";1\n");
+        assertTrue(l.refus().contains("trop longue"), l.refus());
     }
 }

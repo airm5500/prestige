@@ -1,6 +1,7 @@
 package rest;
 
 import dal.TUser;
+import fileupload.FichierRefuse;
 import fileupload.PropositionModele;
 import java.io.IOException;
 import java.util.HashMap;
@@ -58,6 +59,8 @@ public class FichiersGrossisteRessource {
             return reponse(refus(e.getMessage()));
         } catch (FileUploadException e) {
             return reponse(refus("Fichier trop volumineux ou mal reçu (20 Mo au plus)."));
+        } catch (FichierRefuse e) {
+            return reponse(refus(e.getMessage()));
         } catch (IOException | JSONException e) {
             LOG.log(Level.INFO, quoi, e);
             return reponse(refus(

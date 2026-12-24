@@ -29,6 +29,9 @@ public final class PropositionModele {
     public static JSONObject proposer(byte[] contenu, String separateur, Boolean entete, int ligneTitres)
             throws IOException {
         boolean excel = LecteurTableau.estExcel(contenu);
+        if (!excel) {
+            LecteurTableau.controlerLongueur(LecteurTableau.texte(contenu));
+        }
         char s = excel ? ';'
                 : StringUtils.isEmpty(separateur) ? LecteurTableau.separateur(LecteurTableau.texte(contenu))
                         : "TAB".equals(separateur) ? '\t' : separateur.charAt(0);

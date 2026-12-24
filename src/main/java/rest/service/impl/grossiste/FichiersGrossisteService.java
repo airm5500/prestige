@@ -46,7 +46,7 @@ public class FichiersGrossisteService {
         for (Object[] x : l) {
             JSONObject o = new JSONObject().put("id", x[0]).put("nom", x[1]).put("valeur", ModeleFichier.PREFIXE + x[0])
                     .put("reglage", new JSONObject(String.valueOf(x[2])))
-                    .put("version", ModelesEnregistres.version(String.valueOf(x[2])));
+                    .put("version", ModelesEnregistres.versionComplete(x[1], x[2]));
             boolean enMasse;
             try {
                 enMasse = ModeleFichier.de(String.valueOf(x[2])).enMasse();
@@ -154,14 +154,11 @@ public class FichiersGrossisteService {
         }
         if (StringUtils.isNotBlank(id)) {
             /* le verrou du grossiste est tenu : la version relue ici est celle qui sera remplacee */
-            try {
-                if (!ModelesEnregistres.version(ModelesEnregistres.reglage(em, ModeleFichier.PREFIXE + id, grossisteId))
-                        .equals(version)) {
-                    return refus("Ce modèle a été modifié depuis un autre poste : choisissez-le de nouveau"
-                            + " pour voir son réglage actuel.");
-                }
-            } catch (IllegalArgumentException e) {
-                return refus("Ce modèle a été supprimé depuis un autre poste.");
+            String actuelle = ModelesEnregistres.versionComplete(em, id);
+            if (!actuelle.equals(version)) {
+                return refus(actuelle.isEmpty() ? "Ce modèle a été supprimé depuis un autre poste."
+                        : "Ce modèle a été modifié depuis un autre poste : choisissez-le de nouveau"
+                                + " pour voir son réglage actuel.");
             }
         }
         Date maintenant = new Date();

@@ -397,7 +397,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                 me.champ('fiEssayer').disable();
                 return me.etat(Ext.String.htmlEncode(o.msg), 'erreur');
             }
-            var g = o.reglage, perdues = [];
+            var g = o.reglage, perdues = [], avantN = (me.listeColonnes || []).length;
             if (me.modeleId) {
                 /* un modele existant garde ses choix : seules les colonnes disparues sont signalees */
                 g = Ext.apply({}, {separateur: o.reglage.separateur}, avant);
@@ -411,13 +411,16 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
             } else if (avant) {
                 g = Ext.apply({}, {colonnes: o.reglage.colonnes, decimale: o.reglage.decimale, separateur: o.reglage.separateur}, avant);
             }
+            var largeurChangee = me.modeleId && !avant.entete && avantN && avantN !== o.colonnes.length;
             me.poser(g, o.colonnes);
             me.montrerExemple(o);
             me.lignes.removeAll();
             me.champ('fiVues').setActiveTab(0);
             me.champ('fiEssayer').enable();
             me.champ('fiEnregistrer').enable();
-            if (perdues.length) {
+            if (largeurChangee) {
+                me.etat('Ce fichier a ' + o.colonnes.length + ' colonnes au lieu de ' + avantN + ' : une colonne a pu se décaler. Vérifiez chaque choix à gauche, puis « Essayer ».', 'erreur');
+            } else if (perdues.length) {
                 me.etat('Ce fichier n\'a plus : ' + perdues.join(', ') + '. Choisissez la colonne qui les remplace, puis « Essayer ».', 'erreur');
             } else if (me.modeleId) {
                 me.etat('Toutes les colonnes du modèle sont dans ce fichier : cliquez « Essayer ».');

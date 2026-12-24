@@ -34,26 +34,33 @@ final class LecteurTableau {
     /** Un classeur Excel est ouvert en entier en memoire : 5 Mo font deja plus de 50 000 lignes. */
     private static final int EXCEL_MAX = 5 * 1024 * 1024;
 
-    /** Fichier au-dela des limites : refuse en entier, jamais lu a moitie. Message affichable. */
-    static final class TropGrand extends IOException {
-        TropGrand(String message) {
-            super(message);
-        }
-    }
-
-    private static void controlerLignes(int n) throws TropGrand {
+    private static void controlerLignes(int n) throws FichierRefuse {
         if (n > LIGNES_MAX) {
-            throw new TropGrand("Le fichier a plus de 50 000 lignes : partagez-le en plusieurs fichiers");
+            throw new FichierRefuse("Le fichier a plus de 50 000 lignes : partagez-le en plusieurs fichiers");
         }
     }
 
-    private static void controlerColonnes(int n) throws TropGrand {
+    /** Avant tout decoupage : une ligne geante remplirait la memoire. */
+    static void controlerLongueur(String texte) throws FichierRefuse {
+        int debut = 0;
+        while (debut < texte.length()) {
+            int fin = texte.indexOf('\n', debut);
+            fin = fin < 0 ? texte.length() : fin;
+            if (fin - debut > LONGUEUR_MAX) {
+                throw new FichierRefuse("Une ligne du fichier est trop longue : ce n'est pas un fichier de BL");
+            }
+            debut = fin + 1;
+        }
+    }
+
+    private static void controlerColonnes(int n) throws FichierRefuse {
         if (n > COLONNES_MAX) {
-            throw new TropGrand("Le fichier a plus de 200 colonnes : ce n'est pas un fichier de BL");
+            throw new FichierRefuse("Le fichier a plus de 200 colonnes : ce n'est pas un fichier de BL");
         }
     }
 
     private static final int COLONNES_MAX = 200;
+    private static final int LONGUEUR_MAX = 100000;
     private static final char[] SEPARATEURS = { ';', '\t', '|', ',' };
 
     private LecteurTableau() {
@@ -97,7 +104,9 @@ final class LecteurTableau {
         if (estExcel(contenu)) {
             return excel(contenu, decimale);
         }
-        List<List<String>> l = csv(texte(contenu), separateur, LIGNES_MAX + 1);
+        String texte = texte(contenu);
+        controlerLongueur(texte);
+        List<List<String>> l = csv(texte, separateur, LIGNES_MAX + 1);
         controlerLignes(l.size());
         return l;
     }
@@ -126,7 +135,7 @@ final class LecteurTableau {
 
     private static List<List<String>> excel(byte[] contenu, char decimale) throws IOException {
         if (contenu.length > EXCEL_MAX) {
-            throw new TropGrand("Le fichier Excel dépasse 5 Mo : enregistrez-le en CSV");
+            throw new FichierRefuse("Le fichier Excel dépasse 5 Mo : enregistrez-le en CSV");
         }
         List<List<String>> l = new ArrayList<>();
         try (Workbook w = WorkbookFactory.create(new ByteArrayInputStream(contenu))) {
@@ -141,6 +150,13 @@ final class LecteurTableau {
                 }
                 l.add(c);
             }
+            /* Excel ne garde pas les dernieres cases vides : meme largeur partout, comme un CSV */
+            int largeur = l.stream().mapToInt(List::size).max().orElse(0);
+            l.stream().filter(x -> !x.isEmpty()).forEach(x -> {
+                while (x.size() < largeur) {
+                    x.add("");
+                }
+            });
         } catch (RuntimeException e) {
             throw new IOException("fichier Excel illisible", e);
         }

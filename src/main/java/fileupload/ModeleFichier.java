@@ -35,8 +35,11 @@ public final class ModeleFichier {
 
     /** Prefixe de la valeur « modele » des ecrans d'import : PERSO:&lt;identifiant&gt;. */
     public static final String PREFIXE = "PERSO:";
-    private static final int QUANTITE_MAX = 999999;
-    private static final Pattern MILLIERS = Pattern.compile("(?<=\\d)[ \\u00A0\\u202F](?=\\d{3}(?!\\d))");
+    private static final int QUANTITE_MAX = 99999;
+    /** Sans prix d'achat, le montant depend de la fiche : borne plus basse pour qu'il tienne dans un entier. */
+    private static final int QUANTITE_MAX_SANS_PRIX = 9999;
+    private static final long UNITES_MAX = 10000000L;
+    private static final Pattern MILLIERS = Pattern.compile("-?\\d{1,3}([ \\u00A0\\u202F]\\d{3})+([.,]\\d+)?");
     private static final int COLONNES_REFERENCE = CodesContradictoires.PREMIERE_COLONNE_LABOREX;
     private static final Pattern GROUPES_VIRGULE = Pattern.compile("-?\\d{1,3}(,\\d{3})+(\\.\\d+)?");
     private static final Pattern GROUPES_POINT = Pattern.compile("-?\\d{1,3}(\\.\\d{3})+(,\\d+)?");
@@ -249,7 +252,7 @@ public final class ModeleFichier {
         List<List<String>> l;
         try {
             l = LecteurTableau.lire(contenu, separateur, decimale);
-        } catch (LecteurTableau.TropGrand e) {
+        } catch (FichierRefuse e) {
             r.erreur(0, e.getMessage());
             return r;
         } catch (IOException | IllegalStateException e) {
@@ -268,13 +271,16 @@ public final class ModeleFichier {
         }
         for (int i = ignorees; i < l.size(); i++) {
             if (!LecteurTableau.vide(l.get(i))) {
-                ligne(i + 1, l.get(i), places, r);
+                ligne(i + 1, l.get(i), places, ligneTitres > 0 ? l.get(ligneTitres - 1).size() : largeur, r);
             }
         }
         /* la commande et ses lignes gardent leurs montants dans des entiers : au-dela, le total deviendrait negatif */
         if (r.lignes.stream().mapToLong(DecoupageBl.Ligne::getMontantHt).sum() > Integer.MAX_VALUE) {
             r.erreur(0,
                     "Le montant du fichier dépasse 2 147 483 647 : vérifiez les colonnes des quantités et des prix");
+        }
+        if (r.lignes.stream().mapToLong(x -> (long) x.getQuantite() + x.getUg()).sum() > UNITES_MAX) {
+            r.erreur(0, "Le fichier dépasse 10 millions d'unités : vérifiez les colonnes des quantités et des UG");
         }
         if (r.lignes.isEmpty() && r.nbErreurs == 0) {
             r.erreur(0, "Le fichier ne contient aucune ligne de produit");
@@ -322,7 +328,7 @@ public final class ModeleFichier {
         return -1;
     }
 
-    private void ligne(int rang, List<String> l, Map<Rubrique, List<Integer>> places, Lecture r) {
+    private void ligne(int rang, List<String> l, Map<Rubrique, List<Integer>> places, int attendues, Lecture r) {
         String code = valeur(l, places, Rubrique.CODE);
         if (code.isEmpty()) {
             if (ignorerSansCode) {
@@ -330,6 +336,13 @@ public final class ModeleFichier {
             } else {
                 r.erreur(rang, "code produit absent");
             }
+            return;
+        }
+        /* case en moins ou en trop (« ; » dans un libelle…) : les valeurs suivantes seraient decalees */
+        boolean courte = ligneTitres == 0 ? attendues > 0 && l.size() < attendues
+                : places.values().stream().flatMap(List::stream).anyMatch(p -> p >= l.size());
+        if (courte || attendues > 0 && l.stream().skip(attendues).anyMatch(StringUtils::isNotBlank)) {
+            r.erreur(rang, l.size() + " colonnes au lieu de " + attendues);
             return;
         }
         Integer qte = entier(valeur(l, places, Rubrique.QUANTITE));
@@ -386,11 +399,11 @@ public final class ModeleFichier {
 
     private String illisible(List<String> l, Map<Rubrique, List<Integer>> places, Rubrique r) {
         String v = valeur(l, places, r);
-        return r.libelle + (v.isEmpty() ? " : case vide"
-                : " : « " + StringUtils.abbreviate(v, 30) + " » n'est pas "
-                        + (r == Rubrique.PEREMPTION ? "une date au format " + formatDate
-                                : r == Rubrique.QUANTITE || r == Rubrique.UG ? "un nombre entier de 0 à 999 999"
-                                        : "un prix positif"));
+        return r.libelle + (v.isEmpty() ? " : case vide" : " : « " + StringUtils.abbreviate(v, 30) + " » n'est pas "
+                + (r == Rubrique.PEREMPTION ? "une date au format " + formatDate
+                        : r == Rubrique.QUANTITE || r == Rubrique.UG
+                                ? "un nombre entier de 0 à " + (avecPrixAchat() ? QUANTITE_MAX : QUANTITE_MAX_SANS_PRIX)
+                                : "un prix positif"));
     }
 
     private static String valeur(List<String> l, Map<Rubrique, List<Integer>> places, Rubrique r) {
@@ -439,8 +452,10 @@ public final class ModeleFichier {
      * groupes de trois chiffres (« 1.250 » avec une virgule decimale vaut 1250), sinon la decimale. null : illisible.
      */
     static BigDecimal nombre(String brut, char decimale) {
-        String s = MILLIERS.matcher(StringUtils.strip(StringUtils.defaultString(brut), " \t\u00A0\u202F"))
-                .replaceAll("");
+        String s = StringUtils.strip(StringUtils.defaultString(brut), " \t\u00A0\u202F");
+        if (MILLIERS.matcher(s).matches()) {
+            s = s.replaceAll("[ \\u00A0\\u202F]", "");
+        }
         if (decimale == ',' && GROUPES_POINT.matcher(s).matches()) {
             s = s.replace(".", "");
         } else if (decimale == '.' && GROUPES_VIRGULE.matcher(s).matches()) {
@@ -454,7 +469,9 @@ public final class ModeleFichier {
     private Integer entier(String brut) {
         BigDecimal n = nombre(brut);
         try {
-            return n == null || n.signum() < 0 || n.intValue() > QUANTITE_MAX ? null : n.intValueExact();
+            return n == null || n.signum() < 0
+                    || n.intValue() > (avecPrixAchat() ? QUANTITE_MAX : QUANTITE_MAX_SANS_PRIX) ? null
+                            : n.intValueExact();
         } catch (ArithmeticException e) {
             return null;
         }
