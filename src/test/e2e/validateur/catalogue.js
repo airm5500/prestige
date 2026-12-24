@@ -142,8 +142,10 @@ const MODULES = [
       t('retours/test-commande-boite-par-scan-2211.js', 'ecran', ['non-regression']),
       /* plan du 20/12, point 2 : fusion de suggestions (statut, bulle (i), garde-fou en deux clics et cote serveur) */
       t('plan2012/test-fusion-suggestion-statut-2112.js', 'ecran', ['rapprochement', 'bilan', 'non-regression']),
-      t('plan2012/test-ancienne-fusion-garde-fou-2112.js', 'ecran', ['bilan', 'non-regression'])],
-    ['FormatCommandeCoherenceTest', 'LotsCommandeCoherenceTest', 'SeuilReapproCoherenceTest', 'FusionSuggestionsCoherenceTest']),
+      t('plan2012/test-ancienne-fusion-garde-fou-2112.js', 'ecran', ['bilan', 'non-regression']),
+      /* demande du 24/12 : une commande a toujours un utilisateur ; script de correction des anciennes */
+      t('commande/test-commande-toujours-un-auteur-2412.js', 'ecran', ['rapprochement', 'bilan', 'non-regression'])],
+    ['FormatCommandeCoherenceTest', 'LotsCommandeCoherenceTest', 'SeuilReapproCoherenceTest', 'FusionSuggestionsCoherenceTest', 'AuteurCommandeListenerTest']),
   M('reserve', 'Commandes', 'Suggestions de reserve (automatiques au nom de Systeme, cloture)',
     'Seconde suggestion automatique par caissiere, suggestion impossible a terminer, ligne traitee sans avoir ete vue.',
     [t('reserve/test-suggestion-auto-systeme-2112.js', 'ecran', ['rapprochement', 'bilan']),

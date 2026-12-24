@@ -1176,7 +1176,9 @@ public class OrderServiceImpl implements OrderService {
         detail.setPrixUnitaire(dto.getPrixVente());
         this.getEmg().merge(detail);
         order.setDtUPDATED(detail.getDtUPDATED());
-        order.setLgUSERID(user);
+        /* demande du 24/12 : une session vide (connexion par en-tetes) effacait l'auteur de la commande */
+        order.setLgUSERID(AuteurCommandeListener.auteur(
+                AuteurCommandeListener.auteur(user, sessionHelperService.getCurrentUser()), order.getLgUSERID()));
         this.getEmg().merge(order);
         Map<String, Object> donnee = new HashMap<>();
         donnee.put(NotificationUtils.PRIX_INIT.getId(), NumberUtils.formatIntToString(prixInitial));
