@@ -47,7 +47,7 @@ function retirer() {
       + ` AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable' WHERE d.lg_BON_LIVRAISON_ID = '${bon.id}'`);
     ok('Précondition : un bon avec des produits en stock', Number(attendus) > 0, bon.ref + ' : ' + attendus);
 
-    const icone = async () => { await p.evaluate(() => { const g = Ext.getCmp('gridID'); const col = g.down('[header=INVENT.]') || g.columns.find((c) => c.text === 'INVENT.' || c.header === 'INVENT.');
+    const icone = async () => { await p.evaluate(() => { const g = Ext.getCmp('gridID'); const col = g.down('#inventaireDuBon');
       const c0 = g.getView().getCell(0, col); const cell = c0.dom || c0; cell.querySelector('img, .x-action-col-icon').setAttribute('data-e2e', 'inv'); });
       await p.click('[data-e2e=inv]'); await p.waitForTimeout(600); };
     const bande = () => p.evaluate(() => { const c = Ext.ComponentQuery.query('etatscontrolemanager #bandeInventaire')[0];

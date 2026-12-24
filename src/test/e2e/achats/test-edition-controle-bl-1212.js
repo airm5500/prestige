@@ -137,7 +137,7 @@ const somme = (ls) => ({ lignes: ls.length, controlees: ls.filter((l) => l.contr
 
     const vueId = await p.evaluate(() => Ext.ComponentQuery.query('etatscontrolemanager')[0].getView().getEl().dom.id);
     const colId = (requete) => p.evaluate((r) => { const g = Ext.ComponentQuery.query('etatscontrolemanager')[0];
-      const c = r === 'DETAIL' ? g.headerCt.getGridColumns().find((x) => x.text === 'DETAIL') : (r === 'case' ? g.headerCt.getGridColumns().find((x) => x.dataIndex === 'bl_SELECTED') : g.down(r));
+      const c = r === 'case' ? g.headerCt.getGridColumns().find((x) => x.dataIndex === 'bl_SELECTED') : g.down(r);
       return c ? c.getItemId() : null; }, requete);
     const cellule = async (requete, rang, sel) => { const id = await colId(requete); const loc = p.locator(`#${vueId} .x-grid-cell-${id} ${sel}`).nth(rang); await loc.scrollIntoViewIfNeeded(); return loc; };
 
@@ -152,7 +152,7 @@ const somme = (ls) => ({ lignes: ls.length, controlees: ls.filter((l) => l.contr
     ok(`Total du BL ${A} dans le PDF = somme des lignes en base`, JSON.stringify(sA.total) === JSON.stringify(somme(attendus[A])), JSON.stringify({ pdf: sA.total, base: somme(attendus[A]) }));
     ok('PDF d\'un seul BL : titre au singulier, pas de total général', /DU BON DE LIVRAISON/.test(un.texte) && !/Total général/.test(un.texte) && un.texte.indexOf('BL N° ' + A) >= 0, un.texte.slice(0, 200));
     /* fenetre « Detail » du meme BL : memes lignes */
-    await (await cellule('DETAIL', rangs[0], 'img')).click();
+    await (await cellule('#detailControleBon', rangs[0], 'img')).click();
     await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('#fenetreDetailControle')[0]; return w && w.down('grid').getStore().getCount() > 0; }, null, { timeout: 15000 }).catch(() => {});
     const detail = await p.evaluate(() => { const w = Ext.ComponentQuery.query('#fenetreDetailControle')[0]; if (!w) { return null; }
       return w.down('grid').getStore().getRange().map((r) => ({ cip: String(r.get('cip')), stock: r.get('stock'), comptage: r.get('comptage'), ecart: r.get('ecart'), controle: r.get('checked') ? 'Oui' : 'Non' })); });
