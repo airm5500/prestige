@@ -44,7 +44,9 @@ const TITRES = ['Prix achat', 'Réf. BL', 'Désignation', 'Unités gratuites', '
 const ligne = (l, bl) => [l.pa + ',00', bl, l.nom, l.ug, l.cip, l.tva, l.qte, l.pv + ',00', l.lot, l.per];
 const fichierDe = (lignes, sans) => [TITRES, ...lignes].map((x) => x.filter((_, k) => k !== sans).join('|')).join('\r\n') + '\r\n';
 const BL1 = 'ZC' + T + 'A', BL2 = 'ZC' + T + 'B', BL3 = 'ZC' + T + 'C';
-const INCONNU = { id: null, cip: '0000' + T.slice(-3), nom: 'ZZE2E INCONNU', qte: 7, ug: 0, pa: 500, pv: 700, tva: 0, lot: 'ZLX', per: '31/01/2029' };
+/* code absent de toutes les fiches et de tous les codes grossiste (sur plaque, un code tire au hasard existait) */
+const CIP_INCONNU = Array.from({ length: 50 }, (_, i) => String(9900000 + (Number(T) * 7 + i * 131) % 99999)).find((c) => q(`SELECT (SELECT COUNT(*) FROM t_famille WHERE int_CIP LIKE '%${c}%' OR int_EAN13 LIKE '%${c}%') + (SELECT COUNT(*) FROM t_famille_grossiste WHERE str_CODE_ARTICLE LIKE '%${c}%')`) === '0');
+const INCONNU = { id: null, cip: CIP_INCONNU, nom: 'ZZE2E INCONNU', qte: 7, ug: 0, pa: 500, pv: 700, tva: 0, lot: 'ZLX', per: '31/01/2029' };
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-fic2412-'));
 const ecrire = (nom, t) => { const f = path.join(DOSSIER, nom); fs.writeFileSync(f, t, 'latin1'); return f; };
 const F1 = ecrire('bl.exemple.csv', fichierDe([...L.map((l) => ligne(l, BL1)), ligne(INCONNU, BL1)]));

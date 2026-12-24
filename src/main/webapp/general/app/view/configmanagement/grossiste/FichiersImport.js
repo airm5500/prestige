@@ -109,7 +109,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                         {xtype: 'button', itemId: 'fiSupprimer', text: 'Supprimer', disabled: true, handler: function (b) {
                                 PrestigeConfirmation.bouton(b, 'Confirmer la suppression ?', function () { me.supprimer(); });
                             }},
-                        {xtype: 'button', itemId: 'fiEssayer', text: 'Essayer', disabled: true, tooltip: 'Lit le fichier d\'exemple avec ce réglage ; rien n\'est importé', handler: function () { me.essayer(); }},
+                        {xtype: 'button', itemId: 'fiEssayer', text: 'Essayer', disabled: true, handler: function () { me.essayer(); }},
                         {xtype: 'button', itemId: 'fiEnregistrer', text: 'Enregistrer', cls: 'btn-primary', disabled: true, handler: function (b) {
                                 if (!me.controler()) {
                                     return;
