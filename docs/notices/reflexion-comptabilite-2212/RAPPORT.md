@@ -56,7 +56,7 @@ Trois mots reviennent partout. **Constaté** : lu dans le code ou dans un texte,
 - **L'annulation d'un BL** supprime la ligne d'achat du suivi des opérations. Un BL inverse est bien créé, mais l'opération d'origine n'y est plus.
 - **L'annulation de clôture de caisse** efface le billetage compté. Le journal n'en garde pas le détail.
 - **L'état de TVA** ignore les ventes annulées, un type de vente et les ventes exclues. L'état d'un mois passé change donc si une vente est annulée plus tard.
-- **La « ponction »** : une fonction, active si un paramètre l'autorise, retire un montant choisi de certains états, dont celui de TVA. Elle marque aussi la vente, son mouvement et son règlement. Le prix et le montant encaissé, eux, ne changent pas. **La comptabilité doit lire ces deux montants, jamais les états réduits.** Voir la décision D7.
+- **La « ponction »** : une fonction retire un montant choisi de certains états, dont celui de TVA. Elle marque aussi la vente, son mouvement et son règlement. Le prix et le montant encaissé, eux, ne changent pas. **La comptabilité doit lire ces deux montants, jamais les états réduits.** Un paramètre existe, mais d'après le code il masque seulement le chiffre d'affaires affiché dans l'écran : il ne bloque ni le retrait, ni son effet sur l'état de TVA (lu dans le code, pas prouvé par un test). Voir la décision D7.
 
 ## 3. Le cadre à respecter
 
@@ -274,7 +274,7 @@ La comptabilité n'oblige pas à changer les principes communs. Elle en **préci
 
 **D6. À partir de quel montant faut-il un second regard sur une correction ?** Toujours : lent. Jamais : risqué. Au-delà d'un seuil : équilibré. **Je recommande un seuil réglable, par opération et en cumul du jour**, le même pour les sujets 1, 2 et 3.
 
-**D7. La fonction de « ponction ».** La garder fait qu'un état de TVA peut différer des ventes. La retirer aligne tout. **Je recommande de la retirer**, et dans tous les cas de ne jamais l'utiliser pour la comptabilité. Parlez-en à l'expert-comptable : c'est un risque fiscal pour la pharmacie.
+**D7. La fonction de « ponction ». Décidé le 24/12/2026 : on n'y touche pas.** Elle reste telle quelle, avec son paramètre. J'avais recommandé de la retirer. Conséquence pour la comptabilité : elle lit toujours le prix et le montant encaissé réels, jamais les états réduits. Si la fonction a servi, l'état de TVA et le journal comptable montreront donc un écart. Ce point reste à signaler à l'expert-comptable.
 
 **D8. Les opérations de banque et les frais mobiles.** La proposition du 14/12 a été mise de côté. Sans elle, la trésorerie s'arrête à la caisse. **Je recommande de la reprendre juste après le registre.**
 
@@ -559,6 +559,7 @@ Chemins sous `src/main/java/`, sauf mention. Lecture seule, version du 22/12/202
 | Plusieurs modes par vente | `dal/VenteReglement.java` ; `rest/service/impl/VenteReglementServiceImpl.java:81` |
 | TVA calculée sur le prix de ligne, avant remise ; même total repris au calcul du net (non testé) | `rest/service/impl/SalesServiceImpl.java:2387` à `:2395`, `:2434`, `:5371` à `:5387` |
 | État de TVA : ventes annulées, exclues et un type de vente ignorés ; montant brut | `rest/service/impl/TvaDataServiceImpl.java:370` à `:376` |
+| Paramètre de la ponction : lu pour l'affichage du chiffre d'affaires, pas avant le retrait | `rest/service/impl/FlagService.java:265` et `:113` ; `rest/CustomRessource.java:39` |
 | Montant retiré de l'état de TVA | `rest/service/impl/TvaDataServiceImpl.java:77` et `:103` ; `rest/service/impl/FlagService.java:113` ; `rest/service/impl/BalanceServiceImpl.java:144` |
 | Deux modes au plus par vente | `rest/service/impl/SalesServiceImpl.java:4290` |
 | Restes de moins de 5 F remis à zéro | `rest/service/impl/SalesServiceImpl.java:252` et `:307` |
