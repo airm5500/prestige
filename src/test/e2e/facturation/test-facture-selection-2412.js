@@ -9,11 +9,18 @@
  *  7. par groupe, recherche puis « Tous » : seulement les organismes affiches ;
  *  8. bons et groupes, case cochee puis decochee avant « Tous » : ce qui est coche a l'ecran est facture ;
  * 10. par bons, organisme ou periode change : les bons coches avant, devenus invisibles, ne sont plus factures ; les cases
- *     de plusieurs recherches du meme organisme restent ;
+ *     de plusieurs recherches du meme organisme restent, comme en massive et par groupe (10c, 10d, 10e : decision du 24/12) ;
  * 11. date de fin effacee : la generation va jusqu'a aujourd'hui, comme la liste ;
  * 12. reponse des bons recue apres un retour en selection massive : les cases et l'envoi restent d'accord ;
  * 13. fenetre fermee avant la reponse des bons : aucune erreur ;
+ * 14 a 17. reponse d'une demande depassee ou d'une fenetre fermee : ignoree (fenetre rouverte, deux groupes, deux
+ *     recherches en massive, fermeture avec « Tous » coche) ;
+ * 18. reponse tardive de l'ouverture : pas de case dans le mode par defaut (tout est facture), cases gardees en massive ;
+ * 19. cases affichees seulement en selection massive : mode par groupes sans groupe, menu des colonnes ;
  *  9. mode choisi de nouveau : plus rien de coche, rien n'est facture ; sans recherche, « Tous » facture tout, comme avant.
+ * Donnees exigees : bons clos, non factures, non annules, des 200 jours avant la derniere vente : un jour a 5-12
+ * organismes ; un organisme et un jour a 4-10 bons (3 references), avec un autre organisme ce jour-la et un jour anterieur ;
+ * un groupe et un jour a 3 organismes actifs ; un autre groupe avec des bons.
  * Rapprochement : cases et lignes affichees = factures = base. Bilan : factures, details, groupes, statuts des bons,
  * encours et compteur identiques a la fin. Aucun nom affiche dans la sortie.
  */
@@ -39,6 +46,9 @@ const nomGroupe = q(`SELECT str_LIBELLE FROM t_groupe_tierspayant WHERE lg_GROUP
 const nomTpb = q(`SELECT str_FULLNAME FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID = '${TPB}'`);
 const autreTp = lignes(`SELECT tp.lg_TIERS_PAYANT_ID, tp.str_FULLNAME FROM ${JOINT} WHERE ${FILTRE} AND DATE(p.dt_UPDATED) = '${JB}' AND tp.lg_TIERS_PAYANT_ID <> '${TPB}' AND tp.str_FULLNAME = TRIM(tp.str_FULLNAME) ORDER BY 1 LIMIT 1`)[0];
 const autreJour = q(`SELECT DATE(p.dt_UPDATED) j FROM ${JOINT} WHERE ${FILTRE} AND ${RECENT} AND tp.lg_TIERS_PAYANT_ID = '${TPB}' AND DATE(p.dt_UPDATED) < '${JB}' ORDER BY j DESC LIMIT 1`);
+/* un autre groupe, sur son propre jour : pour une reponse tardive du premier */
+const [JG2, GRP2] = lignes(`SELECT DATE(p.dt_UPDATED) j, tp.lg_GROUPE_ID g FROM ${JOINT} WHERE ${FILTRE} AND ${RECENT} AND tp.str_STATUT = 'enable' AND tp.lg_GROUPE_ID <> '${GRP}' GROUP BY j, g ORDER BY j DESC, g LIMIT 1`)[0] || [];
+const nomGroupe2 = q(`SELECT str_LIBELLE FROM t_groupe_tierspayant WHERE lg_GROUPE_ID = '${GRP2}'`);
 /* deux ventes d'une seule part, de deux organismes, deplacees aux deux bords du jour puis remises */
 const bords = lignes(`SELECT MIN(p.lg_PREENREGISTREMENT_ID), tp.lg_TIERS_PAYANT_ID FROM ${JOINT} WHERE ${FILTRE} AND DATE(p.dt_UPDATED) = '${JOUR}' GROUP BY 2`).slice(0, 2);
 const dates = bords.map((b) => [b[0], q(`SELECT dt_UPDATED FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${b[0]}'`)]);
@@ -49,10 +59,13 @@ joursEssai.push(JOUR, JB, JG, autreJour);
 (async () => {
   const avant = empreinte();
   /* parties du bilan qui different : nombres seulement */
-  const ecart = () => { const a = avant.split('/'), b = empreinte().split('/'); return a.map((x, i) => (x === b[i] ? '' : ['factures', 'détails', 'groupes', 'bons', 'encours'][i] + ' ' + x + ' → ' + b[i])).filter(Boolean).join(' ; '); };
+  const ecart = () => { const a = avant.split('/'), b = empreinte().split('/'); return a.map((x, i) => (x === b[i] ? '' : ['factures', 'détails', 'groupes', 'bons', 'encours des liens', 'encours des organismes'][i] + ' ' + x + ' → ' + b[i])).filter(Boolean).join(' ; '); };
   await jouer(async (p) => {
     const E = ecran(p);
-    ok('Jeu d\'essai : organismes, bons et groupe', orgs.length >= 5 && bons.length >= 4 && !!REFB && membres.length >= 3 && !!cibleG && bords.length === 2, [orgs.length, bons.length, membres.length].join('/'));
+    /* donnees exigees de la base : chaque absence est nommee (parametres et comptes a part) */
+    const manque = [[orgs.length >= 5 && bords.length === 2, 'un jour à 5-12 organismes'], [bons.length >= 4 && REFB, 'un organisme et un jour à 4-10 bons, 3 références'], [autreTp, 'un autre organisme ce jour-là'],
+      [autreJour, 'un jour antérieur du même organisme'], [membres.length >= 3 && cibleG, 'un groupe et un jour à 3 organismes'], [GRP2, 'un autre groupe avec des bons']].filter((x) => !x[0]).map((x) => x[1]);
+    ok('Jeu d\'essai : organismes, bons et groupes', !manque.length, [orgs.length, bons.length, membres.length].join('/') + (manque.length ? ', manque : ' + manque.join(' ; ') : ''));
     /* factures creees = organismes attendus, une fois chacun, montant et dossiers de la base */
     const verifier = (n, attendus, source) => {
       const f = nouvelles(), s = (source || orgs).filter((o) => attendus.includes(o[0])), k = (source || orgs)[0].length;
@@ -62,7 +75,7 @@ joursEssai.push(JOUR, JB, JG, autreJour);
     };
     const rendre = async (n) => { await E.retirer(); await E.fermer(); ok(`${n} : factures d'essai retirées, bilan identique`, !ecart(), ecart()); };
     const massive = async () => { await E.ouvrir(); await E.mode('Sélection massive'); await E.periode(JOUR); const l = await E.lister(T); return l.l.map((x) => x[0]); };
-    const cas = async (nom, f) => { if (process.env.CAS && !nom.startsWith(process.env.CAS + '.')) { return; } await section(nom, f); if (nouvelles().length) { await E.retirer(); } await E.fermer(); };
+    const cas = async (nom, f) => { if (process.env.CAS && !process.env.CAS.split(',').some((c) => nom.startsWith(c + '.'))) { return; } await section(nom, f); if (nouvelles().length) { await E.retirer(); } await E.fermer(); };
 
     await cas('1. « Tous », deux décochés, « Tous » décoché, un coché', async () => {
       const l = await massive();
@@ -135,11 +148,12 @@ joursEssai.push(JOUR, JB, JG, autreJour);
     });
 
     /* groupes */
-    const parGroupe = async () => {
-      await E.ouvrir(); await E.periode(JG); await E.mode('Par groupes'); await vues.cliquer(p, '#cmb_fact_GROUPECOMPAGNIES'); await p.keyboard.type(nomGroupe, { delay: 15 }); await p.waitForTimeout(1500);
-      const n = await p.evaluate((id) => Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').getStore().findBy((r) => String(r.get('lg_GROUPE_ID')) === id), GRP);
-      await p.locator('#' + await p.evaluate(() => Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').getPicker().getId()) + ' .x-boundlist-item').nth(n).click(); await prete(p, GR); return E.lister(GR);
+    const choisirGroupe = async (nom, id) => {
+      await vues.cliquer(p, '#cmb_fact_GROUPECOMPAGNIES'); await p.keyboard.press('Control+A'); await p.keyboard.type(nom, { delay: 15 }); await p.waitForTimeout(1500);
+      const n = await p.evaluate((g) => Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').getStore().findBy((r) => String(r.get('lg_GROUPE_ID')) === g), id);
+      await p.locator('#' + await p.evaluate(() => Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').getPicker().getId()) + ' .x-boundlist-item').nth(n).click();
     };
+    const parGroupe = async () => { await E.ouvrir(); await E.periode(JG); await E.mode('Par groupes'); await choisirGroupe(nomGroupe, GRP); await prete(p, GR); return E.lister(GR); };
     await cas('7. Groupe, recherche puis « Tous »', async () => {
       const t = await parGroupe(); ok('7. Liste du groupe = base', memes(t.l.map((x) => x[0]), membres.map((x) => x[0])), t.l.length + ' / ' + membres.length);
       const l = await E.chercher(GR, '#rechercherINGROUPE', cibleG[1]); ok('7. Recherche : un seul organisme', memes(l.l.map((x) => x[0]), [cibleG[0]]), l.l.length);
@@ -152,6 +166,22 @@ joursEssai.push(JOUR, JB, JG, autreJour);
       ok('8b. Toutes les cases cochées à l\'écran', (await E.cochees(GR)).length === membres.length);
       await E.generer(); verifier('8b', membres.map((x) => x[0]), membres); await rendre('8b');
     });
+
+    /* decision du 24/12 : les cases de plusieurs recherches s'ajoutent, meme si la premiere n'est plus affichee */
+    const deuxRecherches = async (g, champ, noms, n, source) => {
+      const [x, y] = noms;
+      await E.chercher(g, champ, x[1]); await E.cocher(g, x[0]); const l = await E.chercher(g, champ, y[1]); await E.cocher(g, y[0]);
+      ok(`${n} : la première case n'est plus à l'écran`, !l.l.some((v) => v[0] === x[0]) && memes(await E.cochees(g), [y[0]]));
+      await E.generer(); verifier(n, [x[0], y[0]], source); await rendre(n);
+    };
+    const nomsOrgs = () => lignes(`SELECT DISTINCT tp.lg_TIERS_PAYANT_ID, tp.str_FULLNAME FROM ${JOINT} WHERE ${FILTRE} AND DATE(p.dt_UPDATED) = '${JOUR}' ORDER BY 1`);
+    /* deux organismes dont la recherche de l'un n'affiche pas l'autre */
+    const paire = (l) => { const s = l.filter((o) => o[1] === o[1].trim()); for (const x of s) { const y = s.find((o) => o !== x && !x[1].toLowerCase().startsWith(o[1].toLowerCase()) && !o[1].toLowerCase().startsWith(x[1].toLowerCase())); if (y) { return [x, y]; } } return []; };
+    await cas('10d. Massive, cases de deux recherches', async () => {
+      await massive(); const noms = nomsOrgs();
+      await deuxRecherches(T, '#rechAssietteMassive', paire(noms), '10d');
+    });
+    await cas('10e. Groupe, cases de deux recherches', async () => { await parGroupe(); await deuxRecherches(GR, '#rechercherINGROUPE', paire(membres), '10e', membres); });
 
     /* demandes lues sans etre envoyees */
     let envoye = null;
@@ -220,6 +250,65 @@ joursEssai.push(JOUR, JB, JG, autreJour);
       const id = await p.evaluate(() => Ext.ComponentQuery.query('#fenetreCreerFacture button').filter((x) => x.text === 'Retour' && x.isVisible(true))[0].getId()); await p.click('#' + id);
       await p.waitForTimeout(500); lacher(); await rep; await p.waitForTimeout(800); await p.unroute(R); p.off('pageerror', noter);
       ok('13. Aucune erreur à la réception', err.length === 0, err.join(' | '));
+    });
+    /* la premiere demande de la liste est retenue, les suivantes passent ; lacher() : sa reponse arrive, en dernier */
+    const retenir = async (R) => {
+      let ouvrir, prise = null; const attente = new Promise((r) => { ouvrir = r; });
+      await p.route(R, async (r) => { if (!prise) { prise = r.request(); await attente; } return r.continue(); });
+      return { prise: () => !!prise, lacher: async () => { const q1 = prise, fin = p.waitForEvent('requestfinished', { predicate: (x) => x === q1, timeout: 30000 }); ouvrir(); await fin; await p.waitForTimeout(800); await p.unroute(R); } };
+    };
+    const retour = async () => { const id = await p.evaluate(() => Ext.ComponentQuery.query('#fenetreCreerFacture button').filter((x) => x.text === 'Retour' && x.isVisible(true))[0].getId()); await p.click('#' + id); await p.waitForTimeout(500); };
+    const R_BONS = /groupe-tierspayant\/tous-bons/, R_GROUPE = /groupe-tierspayant\/bons-groupe/, R_ORG = /facture-tiers-payant\/assiette/;
+    await cas('14. Fenêtre rouverte avant la réponse de la précédente', async () => {
+      await parBons(); await E.periode(autreJour); const h = await retenir(R_BONS); await vues.cliquer(p, '#btn_add'); await p.waitForTimeout(400); await retour();
+      const t = await parBons(); await E.cocher(B, t.l[0][0]); await h.lacher(); const c = await E.cochees(B), e = await demander();
+      ok('14. Le bon coché reste coché et il est envoyé', h.prise() && c.length === 1 && !!e && memes(JSON.parse(e.get('listProductSelected')), c), 'coché(s) ' + c.length + ', envoyé(s) ' + (e ? JSON.parse(e.get('listProductSelected')).length : 0));
+    });
+    await cas('15. Groupe A, puis groupe B, puis réponse tardive de A', async () => {
+      await E.ouvrir(); await E.periode(JG); await E.mode('Par groupes'); const h = await retenir(R_GROUPE); await choisirGroupe(nomGroupe, GRP); await p.waitForTimeout(400);
+      await E.periode(JG2); await choisirGroupe(nomGroupe2, GRP2); await prete(p, GR); const l = await E.lister(GR); await E.cocher(GR, l.l[0][0]); await h.lacher();
+      const vue = await p.evaluate(() => Ext.getCmp('INGridGROUPE').getStore().getRange().map((x) => x.get('lgTIERSPAYANTID'))), c = await E.cochees(GR), e = await demander();
+      ok('15. La liste affichée reste celle du groupe B', h.prise() && memes(vue, l.l.map((x) => x[0])));
+      ok('15. Organisme coché à l\'écran = envoyé, avec son groupe et sa période', c.length === 1 && !!e && memes(JSON.parse(e.get('listProductSelected')), c) && e.get('lg_GROUPE_ID') === GRP2 && e.get('dt_start') === JG2, 'coché(s) ' + c.length + ', groupe envoyé ' + (e ? (e.get('lg_GROUPE_ID') === GRP2 ? 'B' : 'A') : 'aucun'));
+    });
+    /* « Rechercher » ignore deja un second clic pendant l'attente : le chemin est la touche Entree de la recherche */
+    await cas('16. Massive, deux recherches, réponse tardive de la première', async () => {
+      await massive(); const [x, y] = paire(nomsOrgs()), champ = '#rechAssietteMassive', h = await retenir(R_ORG);
+      await vues.cliquer(p, champ); await p.keyboard.type(x[1], { delay: 20 }); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
+      const l = await E.chercher(T, champ, y[1]); await E.cocher(T, y[0]); await h.lacher(); const vue = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((r) => r.get('lg_TIERS_PAYANT_ID'))), c = await E.cochees(T), e = await demander();
+      ok('16. La liste affichée reste celle de la dernière recherche', h.prise() && memes(vue, l.l.map((r) => r[0])));
+      ok('16. Organisme coché à l\'écran = envoyé', memes(c, [y[0]]) && !!e && memes(JSON.parse(e.get('recordsToSend')), c), 'coché(s) ' + c.length + ', envoyé(s) ' + (e ? JSON.parse(e.get('recordsToSend')).length : 0));
+    });
+    for (const [n, nom, prepare, caseTous, R] of [['17', 'bons', parBons, 'selectALLSELECT', R_BONS], ['17b', 'groupe', parGroupe, 'selectGROUPSELECT', R_GROUPE], ['17c', 'massive', massive, 'All', R_ORG]]) {
+      await cas(n + '. Fenêtre fermée, « Tous » coché, avant la réponse (' + nom + ')', async () => {
+        const err = [], noter = (e) => err.push(e.message); await prepare(); await E.tous(caseTous); p.on('pageerror', noter);
+        const h = await retenir(R); await vues.cliquer(p, '#btn_add'); await p.waitForTimeout(400); await retour(); await h.lacher(); p.off('pageerror', noter);
+        ok(n + '. Aucune erreur à la réception', h.prise() && !err.length, err.join(' | '));
+      });
+    }
+    /* mode par defaut : tout ce qui est affiche est facture, donc aucune case a l'ecran, meme si la premiere liste tarde */
+    const caseVisible = () => p.evaluate(() => Ext.getCmp('gridpanelID').headerCt.getGridColumns().some((c) => c.dataIndex === 'isChecked' && c.isVisible()));
+    await cas('18. Mode par défaut, réponse tardive de l\'ouverture', async () => {
+      const h = await retenir(R_ORG); await E.ouvrir(); await E.periode(JOUR); const l = await E.lister(T); await h.lacher();
+      ok('18. Aucune case affichée : tout ce qui est affiché est facturé', h.prise() && l.l.length > 1 && !(await caseVisible()));
+      const e = await demander(); ok('18. Demande sans sélection, sur la période affichée', !!e && !e.get('recordsToSend') && e.get('dt_debut') === JOUR, e && e.get('mode'));
+    });
+    await cas('18b. Sélection massive choisie avant la réponse de l\'ouverture', async () => {
+      const h = await retenir(R_ORG); await E.ouvrir(); await E.mode('Sélection massive'); await h.lacher();
+      ok('18b. Les cases restent affichées', h.prise() && await caseVisible());
+    });
+    await cas('19. Massive, puis « Par groupes » sans choisir de groupe', async () => {
+      await massive(); await E.mode('Par groupes'); const e = await demander();
+      ok('19. Tout serait facturé : aucune case affichée', !!e && !e.get('recordsToSend') && !(await caseVisible()));
+      await E.fermer(); await massive(); await E.mode('Par groupes'); await E.mode('Sélection massive'); ok('19. Cases de nouveau affichées en sélection massive', await caseVisible());
+    });
+    await cas('19b. Colonne des cases absente du menu des colonnes', async () => {
+      const menu = async () => { const id = await p.evaluate(() => Ext.getCmp('gridpanelID').headerCt.getGridColumns().find((c) => c.dataIndex === 'dbl_MONTANT').getId());
+        const h = p.locator('#' + id); await h.hover(); await p.waitForTimeout(300); await h.locator('.x-column-header-trigger').click(); await p.waitForTimeout(400);
+        await p.locator('.x-menu-item').filter({ visible: true, hasText: /^\s*Colon/ }).first().hover(); await p.waitForTimeout(600);
+        const l = await p.evaluate(() => Ext.ComponentQuery.query('menucheckitem').filter((x) => x.isVisible(true) && x.headerId).map((x) => x.text)); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); return l; };
+      await E.ouvrir(); await E.mode('Tous les tiers payant'); await E.periode(JOUR); await E.lister(T); const l = await menu();
+      ok('19b. Le menu ne propose que les colonnes nommées', l.length >= 3 && l.every((x) => /\w/.test(String(x).replace(/&[^;]+;/g, ''))), l.length + ' entrée(s)');
     });
     await cas('9b. Sans recherche, « Tous »', async () => {
       await parBons(); await E.tous('selectALLSELECT'); const e = await demander();

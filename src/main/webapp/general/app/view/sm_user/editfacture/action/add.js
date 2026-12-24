@@ -55,10 +55,21 @@ function retourListeFactures(titre) {
 /*
  * Audit du 24/12 : la facture suit la liste AFFICHEE. Chaque liste retient les filtres (periode, organisme, groupe, type,
  * recherche) de sa derniere reponse reussie ; un champ change sans relancer la liste ne change pas ce qui est facture.
+ * Une reponse n'est lue que si sa demande est la derniere de la liste et que la fenetre est ouverte : une reponse
+ * depassee ne touche ni la liste, ni la selection.
  */
-function retenirFiltresAffiches(store, surNouvelleListe) {
+function retenirFiltresAffiches(store, fenetre, surNouvelleListe) {
+    var proxy = store.getProxy(), lireReponse = proxy.processResponse, derniereDemande = null;
     store.filtresAffiches = {};
-    store.getProxy().afterRequest = function (request) {
+    store.on('beforeload', function (st, operation) {
+        derniereDemande = operation;
+    });
+    proxy.processResponse = function (success, operation) {
+        if (operation === derniereDemande && !fenetre.isDestroyed) {
+            lireReponse.apply(proxy, arguments);
+        }
+    };
+    proxy.afterRequest = function (request) {
         if (request.operation.wasSuccessful()) {
             var avant = store.filtresAffiches;
             store.filtresAffiches = Ext.apply(Ext.Object.fromQueryString((request.url || '').split('?')[1] || ''), request.params);
@@ -269,13 +280,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 }
             }
         });
-        retenirFiltresAffiches(tpstore);
+        retenirFiltresAffiches(tpstore, this);
         /* organisme ou periode change : les bons coches avant ne sont plus affiches, ils ne sont plus a facturer ; une
            recherche ou une autre page du meme organisme gardent les cases */
-        retenirFiltresAffiches(storenotinSelect, function (avant, f) {
-            /* reponse recue apres un changement de mode (selection d'une autre liste) ou apres la fermeture */
-            var cartes = Ext.getCmp('detailfacturevente');
-            if (!cartes || cartes.getLayout().getActiveItem().id !== 'SELECTIONGRID') {
+        retenirFiltresAffiches(storenotinSelect, this, function (avant, f) {
+            /* reponse recue apres un changement de mode : la selection est celle d'une autre liste */
+            if (Ext.getCmp('detailfacturevente').getLayout().getActiveItem().id !== 'SELECTIONGRID') {
                 return;
             }
             if (avant.dt_start && !Ext.getCmp('selectALLSELECT').getValue() && ((avant.lg_TIERS_PAYANT_ID || '') !== (f.lg_TIERS_PAYANT_ID || '')
@@ -287,7 +297,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 storenotinSelect.commitChanges();
             }
         });
-        retenirFiltresAffiches(store_detail_tiers_payant);
+        retenirFiltresAffiches(store_detail_tiers_payant, this);
         store_detail_facture_fournisseur = new Ext.data.Store({
             model: 'testextjs.model.Facture',
             pageSize: itemsPerPage,
@@ -433,6 +443,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                                             Ext.getCmp('selectGROUPSELECT').setValue(false);
                                                             Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').clearValue();
                                                             Ext.getCmp('cmb_fact_GROUPECOMPAGNIES').show();
+                                                            grid.columns[4].setVisible(false);
                                                             break;
                                                         case "7":
                                                             Ext.getCmp('cmb_TYPE_TIERS_PAYANT').hide();
@@ -764,8 +775,10 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                     flex: 1
                                 },
                                 {
+                                    /* affichee en selection massive seulement : le menu des colonnes ne la propose pas */
                                     xtype: 'checkcolumn',
                                     dataIndex: 'isChecked',
+                                    hideable: false,
                                     width: 50,
                                     listeners: {
                                         checkChange: this.onCheckChange
@@ -1301,12 +1314,10 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
 
     },
     loadStore: function () {
-        Ext.getCmp('gridpanelID').getStore().load({
-            callback: function (records, operation, success) {
-
-                Ext.getCmp('gridpanelID').columns[4].setVisible(false);
-            }
-        });
+        /* cases masquees des l'ouverture, sans attendre la reponse : hors selection massive, tout ce qui est affiche est
+           facture */
+        Ext.getCmp('gridpanelID').columns[4].setVisible(false);
+        Ext.getCmp('gridpanelID').getStore().load();
     },
     onStoreLoad: function () {
         var ObStore = Ext.getCmp('gridpanelID');

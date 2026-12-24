@@ -6,7 +6,7 @@ const fr = (d) => d.split('-').reverse().join('/');
 const FILTRE = "p.str_STATUT = 'is_Closed' AND cp.str_STATUT = 'is_Closed' AND cp.str_STATUT_FACTURE = 'unpaid' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND p.b_WITHOUT_BON = 0 AND cp.int_PRICE > 0";
 const JOINT = 't_preenregistrement_compte_client_tiers_payent cp JOIN t_preenregistrement p USING (lg_PREENREGISTREMENT_ID) JOIN t_compte_client_tiers_payant ct USING (lg_COMPTE_CLIENT_TIERS_PAYANT_ID) JOIN t_tiers_payant tp ON tp.lg_TIERS_PAYANT_ID = ct.lg_TIERS_PAYANT_ID';
 const RECENT = 'p.dt_UPDATED > (SELECT MAX(dt_UPDATED) FROM t_preenregistrement) - INTERVAL 200 DAY';
-const empreinte = () => q("SELECT CONCAT_WS('/', (SELECT CONCAT(COUNT(*), ':', SUM(dbl_MONTANT_CMDE)) FROM t_facture), (SELECT COUNT(*) FROM t_facture_detail), (SELECT COUNT(*) FROM t_groupe_factures), (SELECT GROUP_CONCAT(x.t) FROM (SELECT CONCAT(str_STATUT_FACTURE, '=', COUNT(*), ':', SUM(CRC32(CONCAT_WS('|', lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID, int_PRICE_RESTE)))) t FROM t_preenregistrement_compte_client_tiers_payent GROUP BY str_STATUT_FACTURE ORDER BY 1) x), (SELECT SUM(CRC32(CONCAT_WS('|', lg_COMPTE_CLIENT_TIERS_PAYANT_ID, IFNULL(db_CONSOMMATION_MENSUELLE, 'NULL'), IFNULL(b_CANBEUSE + 0, 'NULL')))) FROM t_compte_client_tiers_payant))");
+const empreinte = () => q("SELECT CONCAT_WS('/', (SELECT CONCAT(COUNT(*), ':', SUM(dbl_MONTANT_CMDE)) FROM t_facture), (SELECT COUNT(*) FROM t_facture_detail), (SELECT COUNT(*) FROM t_groupe_factures), (SELECT GROUP_CONCAT(x.t) FROM (SELECT CONCAT(str_STATUT_FACTURE, '=', COUNT(*), ':', SUM(CRC32(CONCAT_WS('|', lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID, int_PRICE_RESTE)))) t FROM t_preenregistrement_compte_client_tiers_payent GROUP BY str_STATUT_FACTURE ORDER BY 1) x), (SELECT SUM(CRC32(CONCAT_WS('|', lg_COMPTE_CLIENT_TIERS_PAYANT_ID, IFNULL(db_CONSOMMATION_MENSUELLE, 'NULL'), IFNULL(b_CANBEUSE + 0, 'NULL')))) FROM t_compte_client_tiers_payant), (SELECT SUM(CRC32(CONCAT_WS('|', lg_TIERS_PAYANT_ID, IFNULL(db_CONSOMMATION_MENSUELLE, 'NULL'), IFNULL(b_CANBEUSE + 0, 'NULL')))) FROM t_tiers_payant))");
 const compteur = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_CODE_FACTURE'");
 const avantIds = new Set(lignes('SELECT lg_FACTURE_ID FROM t_facture').map((x) => x[0]));
 /* factures creees par l'essai seulement : absentes au depart, creees depuis, sur un jour d'essai */
@@ -14,10 +14,13 @@ const debut = q('SELECT NOW()'), joursEssai = [];
 const nouvelles = () => lignes(`SELECT lg_FACTURE_ID, str_CUSTOMER, dbl_MONTANT_CMDE, int_NB_DOSSIER, DATE(dt_DEBUT_FACTURE) FROM t_facture WHERE dt_CREATED >= '${debut}'`).filter((x) => !avantIds.has(x[0]) && joursEssai.includes(x[4]));
 const toutes = () => lignes('SELECT lg_FACTURE_ID FROM t_facture').filter((x) => !avantIds.has(x[0]));
 const bonsDe = (ids) => (ids.length ? lignes('SELECT str_REF FROM t_facture_detail WHERE lg_FACTURE_ID IN (' + ids.map((x) => "'" + x + "'").join(',') + ')').map((x) => x[0]) : []);
-/* la suppression d'une facture diminue l'encours des comptes (regle existante) : encours d'origine remis apres l'essai */
-const comptes = lignes(`SELECT DISTINCT ct.lg_COMPTE_CLIENT_TIERS_PAYANT_ID, ct.db_CONSOMMATION_MENSUELLE, IFNULL(ct.b_CANBEUSE + 0, 'NULL') FROM ${JOINT} WHERE ${FILTRE} AND ${RECENT}`);
-const remettreEncours = () => { const l = new Map(lignes('SELECT lg_COMPTE_CLIENT_TIERS_PAYANT_ID, db_CONSOMMATION_MENSUELLE, IFNULL(b_CANBEUSE + 0, \'NULL\') FROM t_compte_client_tiers_payant').map((x) => [x[0], x[1] + '|' + x[2]]));
-  for (const c of comptes) { if (l.get(c[0]) !== c[1] + '|' + c[2]) { exec(`UPDATE t_compte_client_tiers_payant SET db_CONSOMMATION_MENSUELLE = ${c[1]}, b_CANBEUSE = ${c[2]} WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '${sql(c[0])}'`); } } };
+/* facturer ou supprimer une facture recalcule l'encours de TOUS les liens de l'organisme et celui de l'organisme (regle
+   existante, EncoursTiersPayant) : valeurs d'origine de toutes les lignes, remises la ou elles different */
+const ENCOURS = [['t_compte_client_tiers_payant', 'lg_COMPTE_CLIENT_TIERS_PAYANT_ID'], ['t_tiers_payant', 'lg_TIERS_PAYANT_ID']].map(([table, cle]) => {
+  const lire = () => new Map(lignes(`SELECT ${cle}, IFNULL(db_CONSOMMATION_MENSUELLE, 'NULL'), IFNULL(b_CANBEUSE + 0, 'NULL') FROM ${table}`).map((x) => [x[0], x[1] + '|' + x[2]]));
+  return { table, cle, lire, origine: lire() };
+});
+const remettreEncours = () => { for (const t of ENCOURS) { const l = t.lire(); for (const [id, v] of t.origine) { if (l.has(id) && l.get(id) !== v) { const [c, b] = v.split('|'); exec(`UPDATE ${t.table} SET db_CONSOMMATION_MENSUELLE = ${c}, b_CANBEUSE = ${b} WHERE ${t.cle} = '${sql(id)}'`); } } } };
 /* compteur remis seulement si aucune facture ne reste, de l'essai ou d'un autre poste */
 const nettoyer = () => { remettreEncours(); if (toutes().length) { C.ok('Nettoyage : aucune facture ajoutée', false, toutes().length); } else { exec(`UPDATE t_parameters SET str_VALUE = '${sql(compteur)}' WHERE str_KEY = 'KEY_CODE_FACTURE'`); } };
 

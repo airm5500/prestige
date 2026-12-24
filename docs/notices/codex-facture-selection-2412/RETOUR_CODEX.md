@@ -630,3 +630,68 @@ La liste prend aujourd'hui comme fin, la génération prend la date de début. R
 **Test demandé — 66/66 OK**, code retour 0. Bilan des données identique après nettoyage. Le scénario de fermeture ci-dessus échoue dans un contrôle complémentaire.
 
 Aucun fichier modifié.
+
+
+---
+
+# Quatrième passe (réponses tardives)
+
+### Défaut prouvé — gravité critique, introduit
+
+**Cases visibles mais ignorées lors de la facturation.**
+
+- Ouvrir « Créer une facture » et laisser « Filtrer par » vide.
+- Avant la réponse du chargement initial, choisir une période comportant plusieurs organismes et cliquer sur « Rechercher ».
+- Attendre les deux réponses, cocher une seule ligne puis cliquer sur « Générer facture ».
+
+**Reproduit sur domain9** avec la première réponse retardée. Six lignes affichées, une cochée, demande envoyée en `OTHERS`, sans `recordsToSend`. Le serveur facturerait les six. Demande interceptée avant exécution.
+
+Le nouveau filtrage (`add.js:67-71`) abandonne aussi le rappel initial qui masque les cases (`1314-1317`). Le traitement `OTHERS` préexistait (`1690-1705`, `FactureTiersPayantRessource.java:748-755`), mais le changement rend les cases durablement visibles dans ce scénario.
+
+**Autres défauts introduits prouvés : aucun.** Masque, `isLoading()`, échec HTTP, pagination, changements de mode et autres utilisateurs des listes vérifiés.
+
+### Tests rejoués
+
+| Test | Résultat |
+|---|---:|
+| `test-facture-selection-2412.js` | 85/85 OK |
+| `test-facture-recherche-2412.js` | 20/20 OK |
+
+Cas 14 à 17c réussis. Le défaut ci-dessus échappe aux deux suites.
+
+Aucun fichier modifié.
+
+---
+
+# Cinquième passe
+
+**Deux défauts préexistants prouvés sur domain9. Aucun défaut introduit identifié.**
+
+1. **Grave — `add.js:439-446`**  
+   Créer → afficher une liste → Sélection massive → Par groupes, sans choisir de groupe → cocher une ligne → Générer facture.  
+   Les cases restent visibles. La requête interceptée envoie `OTHERS`, sans `recordsToSend` : la sélection est ignorée.
+
+2. **Grave — `add.js:776-784`**  
+   Créer → Tous les tiers payant → flèche de la colonne Montant → Colonnes → cocher la dernière entrée sans libellé.  
+   Les cases apparaissent hors sélection massive. Inversement, en sélection massive, décocher cette entrée fait disparaître les cases.
+
+**Réponse écartée à tort :** aucun cas prouvé. La correction de `loadStore` tient pour les cas 18 et 18b.
+
+**Tests rejoués successivement**
+- `test-facture-selection-2412.js` — **88/88 OK**
+- `test-facture-recherche-2412.js` — **20/20 OK**
+
+Bilans de données identiques après nettoyage. Aucun fichier modifié.
+
+---
+
+# Sixième passe
+
+**Relecture du diff : aucun défaut introduit et atteignable depuis l’écran identifié.**
+
+Test E2E rejoué deux fois sur domain9 : **90/91**, échec aux deux passages.
+- Cas 19 : réussi.
+- Cas 19b : exception pendant le parcours du menu des colonnes. La correction reste donc non validée par ce test.
+- Bilan après nettoyage : réussi.
+
+Aucun fichier modifié.
