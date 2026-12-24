@@ -18,8 +18,8 @@ const R = require('./regles');
 
 /** Poids maximal d'une piece jointe (WhatsApp accepte 16 Mo pour une image). */
 const MAX_MEDIA = 16 * 1024 * 1024;
-/** Rapports gardes au plus pendant que Prestige ne repond pas. */
-const MAX_A_RAPPORTER = 1000;
+/** Rapports gardes au plus : plus que 7 jours d'envois au plafond (150 par jour, 3 etats chacun). */
+const MAX_A_RAPPORTER = 5000;
 
 /** Piece jointe recue (base64) controlee : {donnees, type, mimeType, nomFichier, empreinte} ou {refuse}. */
 function lireMedia(m) {
@@ -51,6 +51,14 @@ class FileEnvoi {
     this.d = { messages: [], arrets: [], premiereConnexion: null, compteurs: {}, envoyesDepuisPause: 0, echecsConsecutifs: 0, pauseJusqua: 0, aRapporter: [] };
     this.charger();
     this.enCours = false;
+    for (const m of this.d.messages) {
+      if (m.statut === 'sending') {
+        /* coupe pendant l'envoi : parti ou non, on ne sait pas ; le renvoyer seul risquerait un doublon chez le client */
+        m.statut = 'failed'; m.erreur = 'Envoi interrompu : vérifiez sur le téléphone avant de renvoyer.';
+        this.effacerMedia(m);
+        this.d.aRapporter.push({ id: m.id, statut: 'failed', erreur: m.erreur });
+      }
+    }
   }
 
   charger() {
@@ -127,7 +135,7 @@ class FileEnvoi {
   arreter(numero) {
     const n = R.numero(numero);
     if (n && !this.d.arrets.includes(n)) { this.d.arrets.push(n); }
-    for (const m of this.d.messages) { if (m.to === n && m.statut === 'queued') { m.statut = 'failed'; m.erreur = 'Désinscrit (STOP)'; this.effacerMedia(m); } }
+    for (const m of this.d.messages) { if (m.to === n && m.statut === 'queued') { m.statut = 'failed'; m.erreur = 'Désinscrit (STOP)'; this.effacerMedia(m); this.signaler({ id: m.id, statut: 'failed', erreur: m.erreur }); } }
     this.sauver();
   }
 
@@ -164,9 +172,11 @@ class FileEnvoi {
         const donnees = m.media.fichier ? fs.readFileSync(path.join(this.dossierMedias, m.media.fichier)) : null;
         if (!donnees) { return this.fini(m, 'failed', 'Pièce jointe introuvable sur le poste.', false); }
         if (texte.trim()) { await this.connecteur.ecrire(m.to, R.dureeFrappeMs(this.r, texte, this.alea)); }
+        this.debutEnvoi(m);
         m.waId = await this.connecteur.envoyerMedia(m.to, { type: m.media.type, mimeType: m.media.mimeType, nomFichier: m.media.nomFichier, donnees }, texte);
       } else {
         await this.connecteur.ecrire(m.to, R.dureeFrappeMs(this.r, texte, this.alea));
+        this.debutEnvoi(m);
         m.waId = await this.connecteur.envoyer(m.to, texte);
       }
       const res = this.fini(m, 'sent', null, true);
@@ -176,6 +186,9 @@ class FileEnvoi {
       return this.fini(m, 'failed', String(e && e.message || e).slice(0, 200), false, true);
     }
   }
+
+  /** Ecrit AVANT l'envoi : si le service est coupe pendant l'envoi, le message ne repartira pas une seconde fois. */
+  debutEnvoi(m) { m.statut = 'sending'; this.sauver(); }
 
   fini(m, statut, erreur, compte, echecTechnique) {
     const maintenant = this.horloge();
@@ -201,16 +214,30 @@ class FileEnvoi {
   }
 
   /**
-   * Rapport d'un statut a Prestige. Prestige n'affiche « Envoyé » qu'a ce rapport : s'il ne repond pas (redemarrage),
-   * le rapport est garde avec la file et rejoue, sinon un message parti resterait « En attente ».
+   * Rapport d'un statut a Prestige. Prestige n'affiche « Envoyé » qu'a ce rapport : il est ecrit avec la file AVANT
+   * l'appel, et retire seulement quand Prestige l'a pris. Prestige arrete, service coupe, message pas encore enregistre
+   * par Prestige : il est rejoue, sinon un message parti resterait « En attente ».
    */
   signaler(statut) {
-    this.rapporter([statut]).catch(() => {
-      this.d.aRapporter.push(statut);
-      this.d.aRapporter = this.d.aRapporter.slice(-MAX_A_RAPPORTER);
-      this.dernierRejeu = this.dernierRejeu || this.horloge().getTime();
-      this.sauver();
+    this.d.aRapporter.push(statut);
+    this.d.aRapporter = this.d.aRapporter.slice(-MAX_A_RAPPORTER);
+    this.dernierRejeu = this.dernierRejeu || this.horloge().getTime();
+    this.sauver();
+    this.transmettre([statut]).catch(() => { /* garde : rejoue plus tard */ });
+  }
+
+  async transmettre(lot) {
+    const r = await this.rapporter(lot.map((x) => ({ id: x.id, statut: x.statut, erreur: x.erreur })));
+    const inconnus = r && Array.isArray(r.inconnus) ? r.inconnus : [];
+    const maintenant = this.horloge().getTime();
+    this.d.aRapporter = this.d.aRapporter.filter((x) => {
+      if (!lot.includes(x)) { return true; }
+      if (!inconnus.includes(x.id)) { return false; }
+      /* message pas (encore) enregistre par Prestige : rejoue pendant une heure au plus */
+      x.inconnuDepuis = x.inconnuDepuis || maintenant;
+      return maintenant - x.inconnuDepuis < 3600000;
     });
+    this.sauver();
   }
 
   /** Rapports gardes, rejoues au plus une fois par minute (appele par la boucle du service). */
@@ -218,12 +245,7 @@ class FileEnvoi {
     const maintenant = this.horloge().getTime();
     if (!this.d.aRapporter.length || maintenant - (this.dernierRejeu || 0) < 60000) { return; }
     this.dernierRejeu = maintenant;
-    const lot = this.d.aRapporter.slice();
-    try {
-      await this.rapporter(lot);
-      this.d.aRapporter = this.d.aRapporter.filter((x) => !lot.includes(x));
-      this.sauver();
-    } catch (e) { /* toujours injoignable : au prochain essai */ }
+    try { await this.transmettre(this.d.aRapporter.slice()); } catch (e) { /* toujours injoignable : au prochain essai */ }
   }
 
   /** Accuse de reception de WhatsApp (2 = distribue, 3 = lu, -1 = refuse apres l'envoi) pour un message envoye. */

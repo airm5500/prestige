@@ -41,9 +41,10 @@ if (!config.JETON || String(config.JETON).length < 16 || /^A_REMPLACER/.test(Str
 const journal = (m) => console.log(new Date().toISOString() + ' ' + m);
 
 async function rapporter(corps) {
-  if (!config.PRESTIGE_WEBHOOK) { return; }
+  if (!config.PRESTIGE_WEBHOOK) { throw new Error('PRESTIGE_WEBHOOK absent'); }
   const r = await fetch(config.PRESTIGE_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.JETON }, body: JSON.stringify(corps) });
   if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); throw new Error('HTTP ' + r.status); }
+  return r.json().catch(() => ({}));
 }
 
 let file;
@@ -62,6 +63,7 @@ const connecteur = require({ faux: './connecteur-faux', wwebjs: './connecteur-ww
   surSante: (s) => rapporter({ sante: s }).catch(() => {})
 });
 journal('moteur WhatsApp : ' + moteur);
+if (!config.PRESTIGE_WEBHOOK) { journal('PRESTIGE_WEBHOOK absent de config.json : Prestige ne saura pas quels messages sont partis'); }
 const fichierRegles = path.join(config.DOSSIER, 'regles.json');
 file = new FileEnvoi({ connecteur, journal, fichier: path.join(config.DOSSIER, 'file.json'), dossierMedias: path.join(config.DOSSIER, 'medias'),
   regles: fs.existsSync(fichierRegles) ? JSON.parse(fs.readFileSync(fichierRegles, 'utf8')) : {},

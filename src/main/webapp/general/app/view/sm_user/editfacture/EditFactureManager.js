@@ -202,6 +202,12 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 cls = 'fm-envoyee';
                 bulle = 'Envoyée ' + canal + ' le ' + rec.get('envoiDate') + ' à ' + rec.get('envoiDestinataire')
                         + '. Cliquez pour la renvoyer.';
+            } else if (statut === 'EN_ATTENTE') {
+                /* 24/12 : remise a WhatsApp Web, pas encore partie */
+                texte = '◷ En attente';
+                cls = 'fm-simulee';
+                bulle = 'Demandée le ' + rec.get('envoiDate') + ' pour ' + rec.get('envoiDestinataire')
+                        + ' : WhatsApp Web l\'enverra selon ses heures d\'envoi. Rien d\'autre à faire.';
             } else if (statut === 'SIMULEE') {
                 texte = '◌ Simulée le ' + String(rec.get('envoiDate')).substring(0, 16);
                 cls = 'fm-simulee';
@@ -294,7 +300,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 rafraichir();
                 if (window.PrestigeToast) {
                     PrestigeToast.afficher((o && o.message) || rec.refusEnvoi,
-                            {niveau: o && o.statut === 'SIMULEE' ? 'info' : (o && o.success ? 'ok' : 'erreur'),
+                            {niveau: o && (o.statut === 'SIMULEE' || o.statut === 'EN_ATTENTE') ? 'info' : (o && o.success ? 'ok' : 'erreur'),
                                 titre: 'Facture ' + rec.get('str_CODE_FACTURE')});
                 }
             }

@@ -51,6 +51,44 @@ public final class EnvoiFacture {
     /** Compte WhatsApp en mode test : rien n'est parti. */
     public static final String STATUT_SIMULEE = "SIMULEE";
     public static final String STATUT_ECHEC = "ECHEC";
+    /** Remise a WhatsApp Web, pas encore partie (24/12) : jamais enregistre, deduit du message lie. */
+    public static final String STATUT_EN_ATTENTE = "EN_ATTENTE";
+
+    /**
+     * Statut montre pour un envoi : celui enregistre, corrige par l'etat actuel de son message WhatsApp (en attente
+     * tant qu'il n'est pas parti, echec si WhatsApp l'a refuse ensuite).
+     */
+    public static String statutActuel(String enregistre, String statutMessage) {
+        if (!STATUT_ENVOYEE.equals(enregistre) || statutMessage == null) {
+            return enregistre;
+        }
+        if (util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(statutMessage)) {
+            return STATUT_EN_ATTENTE;
+        }
+        return "ECHEC".equals(statutMessage) ? STATUT_ECHEC : enregistre;
+    }
+
+    /** Etat actuel de ces messages WhatsApp : identifiant -> [statut, motif d'echec]. */
+    @SuppressWarnings("unchecked")
+    public static java.util.Map<String, String[]> messages(javax.persistence.EntityManager em,
+            java.util.Collection<String> messageIds) {
+        java.util.Map<String, String[]> m = new java.util.HashMap<>();
+        java.util.List<String> ids = new java.util.ArrayList<>(new java.util.TreeSet<>(messageIds));
+        if (ids.isEmpty()) {
+            return m;
+        }
+        String marques = java.util.stream.IntStream.rangeClosed(1, ids.size()).mapToObj(i -> "?" + i)
+                .collect(java.util.stream.Collectors.joining(","));
+        javax.persistence.Query q = em.createNativeQuery(
+                "SELECT message_id, statut, erreur FROM whatsapp_message WHERE message_id IN (" + marques + ")");
+        for (int i = 0; i < ids.size(); i++) {
+            q.setParameter(i + 1, ids.get(i));
+        }
+        for (Object[] l : (java.util.List<Object[]>) q.getResultList()) {
+            m.put((String) l[0], new String[] { (String) l[1], (String) l[2] });
+        }
+        return m;
+    }
 
     /** Une adresse : une partie locale, un @, un domaine avec au moins un point ; ni espace ni second @. */
     private static final Pattern ADRESSE = Pattern

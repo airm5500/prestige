@@ -14,6 +14,13 @@ $ErrorActionPreference = 'Stop'
 $source = Split-Path -Parent $PSScriptRoot
 $programme = @('src', 'node_modules', 'package.json', 'package-lock.json')
 $donnees = @('session-baileys', 'file.json', 'regles.json', 'medias')
+# dossier des donnees : comme le service (DOSSIER de config.json, sinon <Dossier>\donnees) ; rien d'autre n'est lu ni affiche
+$dossierDonnees = Join-Path $Dossier 'donnees'
+$fichierConfig = Join-Path $Dossier 'config.json'
+if (Test-Path $fichierConfig) {
+  $d = (Get-Content $fichierConfig -Raw | ConvertFrom-Json).DOSSIER
+  if ($d) { $dossierDonnees = if ([IO.Path]::IsPathRooted($d)) { $d } else { Join-Path $Dossier $d } }
+}
 $sauvegarde = Join-Path $Dossier ('sauvegarde-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $journal = Join-Path $Dossier 'mise-a-jour.log'
 function Noter([string]$m) { $l = (Get-Date -Format 'HH:mm:ss') + ' ' + $m; Write-Host $l; Add-Content -Path $journal -Value $l -Encoding UTF8 }
@@ -33,12 +40,13 @@ if ((Resolve-Path $source).Path -eq (Resolve-Path $Dossier).Path) { throw 'Lance
 
 $retour = $false
 $deplaces = @()
+$lancee = $false
 Noter 'debut de la mise a jour'
 try {
   Arreter-Compagnon
   Noter 'service arrete'
   New-Item -ItemType Directory -Path $sauvegarde | Out-Null
-  foreach ($d in $donnees) { $c = Join-Path $Dossier $d; if (Test-Path $c) { Copy-Item $c $sauvegarde -Recurse } }
+  foreach ($d in $donnees) { $c = Join-Path $dossierDonnees $d; if (Test-Path $c) { Copy-Item $c $sauvegarde -Recurse } }
   foreach ($p in $programme) {
     $c = Join-Path $Dossier $p
     if (Test-Path $c) { Move-Item $c $sauvegarde; $deplaces += $p }
@@ -46,6 +54,7 @@ try {
   Noter 'version precedente et session sauvegardees'
   foreach ($p in $programme) { Copy-Item (Join-Path $source $p) $Dossier -Recurse }
   Noter 'nouvelle version copiee'
+  $lancee = $true
   if (-not (Demarrer-Compagnon)) { throw 'le service ne repond pas' }
   Noter 'service redemarre : il repond'
 } catch {
@@ -59,10 +68,11 @@ if ($retour) {
     if (Test-Path $c) { Remove-Item $c -Recurse -Force }
     Move-Item (Join-Path $sauvegarde $p) $Dossier
   }
-  # la session seule : la nouvelle version la convertit. La file reste celle du moment, sinon un message deja parti
+  # la session, seulement si la nouvelle version a pu demarrer (elle la convertit) : la sauvegarde est alors complete.
+  # Une copie interrompue (disque plein) ne remplace donc jamais la session d'origine. La file reste celle du moment, sinon un message deja parti
   # repartirait une seconde fois.
-  $s = Join-Path $sauvegarde 'session-baileys'; $c = Join-Path $Dossier 'session-baileys'
-  if (Test-Path $s) { if (Test-Path $c) { Remove-Item $c -Recurse -Force }; Copy-Item $s $Dossier -Recurse }
+  $s = Join-Path $sauvegarde 'session-baileys'; $c = Join-Path $dossierDonnees 'session-baileys'
+  if ($lancee -and (Test-Path $s)) { if (Test-Path $c) { Remove-Item $c -Recurse -Force }; Copy-Item $s $dossierDonnees -Recurse }
   if (Demarrer-Compagnon) { Noter 'version precedente remise en place et redemarree' } else { Noter 'version precedente remise en place, mais le service ne repond pas' }
   exit 1
 }

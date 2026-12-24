@@ -258,17 +258,18 @@ function nettoyer() {
 
     const e1 = await envoyer(FACTURES[0].code);
     const j1 = journal(), w1 = journalWa(), d1 = fil();
-    ok('Deux clics : la facture part, la cellule dit « Envoyée le … »', e1.statut === 'ENVOYEE' && e1.mode === 'WHATSAPP' && /Envoyée le/.test(e1.texte), masquer(JSON.stringify(e1)));
+    /* 24/12 : WhatsApp Web met en file ; « Envoyée » seulement quand le service rapporte le depart */
+    ok('Deux clics : la facture est remise à WhatsApp Web, la cellule dit « En attente », pas « Envoyée »', e1.statut === 'EN_ATTENTE' && e1.mode === 'WHATSAPP' && /En attente/.test(e1.texte), masquer(JSON.stringify(e1)));
     ok('Bilan de l\'envoi : une ligne au journal des factures, une au journal WhatsApp, une dans le fil, un message reçu',
       j1.length === 1 && w1.length === 1 && d1.length === 1 && RECUS.length === 1, j1.length + ' / ' + w1.length + ' / ' + d1.length + ' / ' + RECUS.length);
     const r1 = RECUS[0] || {}, pdf1 = r1.media ? Buffer.from(r1.media.base64, 'base64') : Buffer.alloc(0);
     ok('Rapprochement journal des factures : WHATSAPP, ENVOYEE, numéro de la fiche, compte e2e ; date = cellule',
       j1[0] && j1[0][0] === FACTURES[0].id && j1[0][1] === 'WHATSAPP' && j1[0][2] === 'ENVOYEE' && j1[0][3] === NUMERO && j1[0][7] === U && e1.date === j1[0][6] && e1.dest === NUMERO,
       masquer(JSON.stringify(j1[0] && j1[0].slice(0, 8))));
-    ok('Rapprochement journal WhatsApp : origine FACTURE, mode WEB, envoyé (non simulé), compte e2e, identifiant du service',
-      w1[0] && w1[0][1] === 'WEB' && w1[0][2] === '0' && w1[0][3] === 'ENVOYE' && w1[0][4] === 'FACTURE' && w1[0][5] === U && w1[0][6] === 'E2E-WA-1', masquer(JSON.stringify(w1[0])));
+    ok('Rapprochement journal WhatsApp : origine FACTURE, mode WEB, envoyé (non simulé), compte e2e, identifiant du service (en attente)',
+      w1[0] && w1[0][1] === 'WEB' && w1[0][2] === '0' && w1[0][3] === 'EN_ATTENTE' && w1[0][4] === 'FACTURE' && w1[0][5] === U && w1[0][6] === 'E2E-WA-1', masquer(JSON.stringify(w1[0])));
     ok('Rapprochement fil de discussion : message sortant, document, nom du fichier = journal, même identifiant',
-      d1[0] && d1[0][0] === 'S' && d1[0][1] === 'DOCUMENT' && d1[0][2] === j1[0][5] && d1[0][3] === 'ENVOYE' && d1[0][4] === U && d1[0][5] === 'E2E-WA-1', JSON.stringify(d1[0]));
+      d1[0] && d1[0][0] === 'S' && d1[0][1] === 'DOCUMENT' && d1[0][2] === j1[0][5] && d1[0][3] === 'EN_ATTENTE' && d1[0][4] === U && d1[0][5] === 'E2E-WA-1', JSON.stringify(d1[0]));
     ok('Message reçu par le service : jeton du compte, numéro 225 + 10 chiffres de la fiche, document PDF nommé comme au journal, de la taille journalisée',
       r1.autorise && r1.to === NUMERO && r1.media && r1.media.type === 'document' && r1.media.mimeType === 'application/pdf' && r1.media.nomFichier === j1[0][5]
       && pdf1.slice(0, 4).toString() === '%PDF' && pdf1.length === Number(j1[0][4]) && r1.media.nomFichier.indexOf(FACTURES[0].code.replace(/[^A-Za-z0-9]+/g, '_')) > 0,
@@ -293,6 +294,18 @@ function nettoyer() {
       ok('PDF envoyé : numéro de facture présent', tEnvoye.indexOf(FACTURES[0].code) >= 0, '');
     }
 
+    /* 3 bis. rapports du service : la liste relue et le journal suivent le message (24/12) */
+    const rapport = async (id, statut, erreur) => (await fetch(vues.BASE + '/api/v1/whatsapp/webhook-web', { method: 'POST', headers: { Authorization: 'Bearer ' + JETON, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ statuts: [{ id, statut, erreur: erreur || '' }] }) })).json();
+    const relire = async (i) => { await chercherFacture(FACTURES[i].code, FACTURES[i].cree); const c = await cellule(FACTURES[i].code);
+      const l = (await (await ctx.request.get(vues.BASE + '/api/v1/facture-envoi/facture/' + FACTURES[i].id)).json()).data[0]; return { c, l }; };
+    const attente = await relire(0);
+    ok('Liste relue : toujours « En attente » ; journal de la facture identique', attente.c.statut === 'EN_ATTENTE' && attente.l.statut === 'EN_ATTENTE', attente.c.texte);
+    const inconnu = await rapport('E2E-WA-INCONNU', 'sent'), connu = await rapport('E2E-WA-1', 'sent');
+    ok('Rapport d\'un message inconnu : signalé au service (il le rejouera) ; rapport connu : pris', JSON.stringify(inconnu.inconnus) === '["E2E-WA-INCONNU"]' && JSON.stringify(connu.inconnus) === '[]', JSON.stringify([inconnu, connu]));
+    const parti = await relire(0);
+    ok('Départ rapporté : « Envoyée le … » dans la liste, au journal de la facture et au journal WhatsApp', parti.c.statut === 'ENVOYEE' && /Envoyée le/.test(parti.c.texte) && parti.l.statut === 'ENVOYEE' && journalWa()[0][3] === 'ENVOYE', parti.c.texte);
+
     /* 4. seconde facture du meme organisme, puis renvoi de la premiere */
     await chercherFacture(FACTURES[1].code, FACTURES[1].cree);
     const e2 = await envoyer(FACTURES[1].code);
@@ -301,9 +314,13 @@ function nettoyer() {
     const e3 = await envoyer(FACTURES[0].code);
     const j3 = journal(), w3 = journalWa(), d3 = fil();
     ok('Seconde facture puis renvoi : un envoi de plus à chaque fois (3 lignes dans chaque journal et dans le fil, 3 messages reçus)',
-      e2.statut === 'ENVOYEE' && /Envoyée le/.test(avantRenvoi.texte) && e3.statut === 'ENVOYEE' && j3.length === 3 && w3.length === 3 && d3.length === 3 && RECUS.length === 3
+      e2.statut === 'EN_ATTENTE' && /Envoyée le/.test(avantRenvoi.texte) && e3.statut === 'EN_ATTENTE' && j3.length === 3 && w3.length === 3 && d3.length === 3 && RECUS.length === 3
       && j3.filter((l) => l[0] === FACTURES[0].id).length === 2 && e3.date === j3[2][6] && RECUS[1].media.nomFichier === j3[1][5],
       j3.map((l) => l[0].slice(0, 6) + ':' + l[2]).join(',') + ' | ' + RECUS.length);
+
+    await rapport('E2E-WA-2', 'failed', 'bad-request');
+    const refusee = await relire(1);
+    ok('Refus de WhatsApp après la mise en file : la liste dit « Échec » avec le motif, comme le journal', refusee.c.statut === 'ECHEC' && /Échec/.test(refusee.c.texte) && refusee.c.erreur === 'bad-request' && refusee.l.statut === 'ECHEC' && refusee.l.erreur === 'bad-request', JSON.stringify(refusee.c));
 
     /* 5. compte en mode API : les documents ne partent que par WhatsApp Web */
     modeDefaut('API');

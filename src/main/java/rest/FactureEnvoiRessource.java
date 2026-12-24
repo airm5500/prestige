@@ -109,13 +109,26 @@ public class FactureEnvoiRessource {
             @SuppressWarnings("unchecked")
             List<Object[]> lignes = odm.getEm().createNativeQuery(
                     "SELECT e.dt_CREATED, e.str_MODE, e.str_DESTINATAIRE, e.str_STATUT, e.str_ERREUR, e.str_FICHIER,"
-                            + " e.int_TAILLE, CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)"
+                            + " e.int_TAILLE, CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME) AS par,"
+                            + " e.str_MESSAGE_ID"
                             + " FROM t_facture_envoi e LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID"
                             + " WHERE e.lg_FACTURE_ID = ?1 ORDER BY e.dt_CREATED DESC, e.id DESC")
                     .setParameter(1, factureId).getResultList();
             JSONArray data = new JSONArray();
             SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+            List<String> liens = new java.util.ArrayList<>();
             for (Object[] l : lignes) {
+                if (l[8] != null) {
+                    liens.add((String) l[8]);
+                }
+            }
+            java.util.Map<String, String[]> messages = EnvoiFacture.messages(odm.getEm(), liens);
+            for (Object[] l : lignes) {
+                String[] w = l[8] == null ? null : messages.get((String) l[8]);
+                if (w != null) {
+                    l[3] = EnvoiFacture.statutActuel((String) l[3], w[0]);
+                    l[4] = EnvoiFacture.STATUT_ECHEC.equals(l[3]) && l[4] == null ? w[1] : l[4];
+                }
                 data.put(new JSONObject().put("date", l[0] == null ? "" : f.format((Date) l[0])).put("mode", l[1])
                         .put("destinataire", StringUtils.defaultString((String) l[2])).put("statut", l[3])
                         .put("erreur", StringUtils.defaultString((String) l[4]))
@@ -296,10 +309,13 @@ public class FactureEnvoiRessource {
                     StringUtils.removeStart(r.optString("message"), "Envoi refusé : "), "L'envoi a échoué") : null;
             Response reponse = journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero, statut,
                     erreur, nomFichier, pdf.length);
+            lierMessage(em, facture.getLgFACTUREID(), r.optString("messageId", null));
             if (util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(r.optString("statut"))) {
                 /* 24/12 : remise a WhatsApp Web, pas encore partie : le dire, avec le depart prevu */
-                return json(new JSONObject(String.valueOf(reponse.getEntity())).put("message", "Facture "
-                        + facture.getStrCODEFACTURE() + " : " + StringUtils.uncapitalize(r.optString("message"))));
+                return json(new JSONObject(String.valueOf(reponse.getEntity()))
+                        .put("statut", EnvoiFacture.STATUT_EN_ATTENTE)
+                        .put("message", "Facture " + facture.getStrCODEFACTURE() + " : "
+                                + StringUtils.uncapitalize(r.optString("message"))));
             }
             return reponse;
         } catch (Exception e) {
@@ -307,6 +323,25 @@ public class FactureEnvoiRessource {
             return refus("L'envoi de la facture n'a pas pu être fait");
         } finally {
             odm.closeEntityManager();
+        }
+    }
+
+    /** Lien de la derniere trace d'envoi de cette facture vers son message WhatsApp, pour en suivre l'etat. */
+    private static void lierMessage(EntityManager em, String factureId, String messageId) {
+        if (StringUtils.isBlank(messageId)) {
+            return;
+        }
+        javax.persistence.EntityTransaction tx = em.getTransaction();
+        boolean aNous = !tx.isActive();
+        if (aNous) {
+            tx.begin();
+        }
+        em.createNativeQuery("UPDATE t_facture_envoi SET str_MESSAGE_ID = ?1 WHERE lg_FACTURE_ID = ?2"
+                + " AND str_MODE = ?3 AND str_MESSAGE_ID IS NULL AND str_STATUT <> 'ECHEC'"
+                + " ORDER BY dt_CREATED DESC, id DESC LIMIT 1").setParameter(1, StringUtils.left(messageId, 200))
+                .setParameter(2, factureId).setParameter(3, EnvoiFacture.WHATSAPP).executeUpdate();
+        if (aNous) {
+            tx.commit();
         }
     }
 

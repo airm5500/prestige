@@ -410,7 +410,7 @@ public class WhatsAppServiceImpl implements WhatsAppService {
                 piece == null ? "TEXTE" : ("IMAGE".equalsIgnoreCase(piece.type) ? "IMAGE" : "DOCUMENT"), res, userId);
         String statut = res.statut();
         return new JSONObject().put("success", res.accepte).put("simule", res.simule).put("statut", statut)
-                .put("message",
+                .put("messageId", res.messageId == null ? JSONObject.NULL : res.messageId).put("message",
                         res.accepte
                                 ? (res.simule ? "Réponse simulée (mode test) : aucun envoi réel."
                                         : accepte(res, "Réponse acceptée par WhatsApp."))
@@ -469,14 +469,14 @@ public class WhatsAppServiceImpl implements WhatsAppService {
     }
 
     @Override
-    public boolean webhookWeb(String corpsBrut, String jeton) {
+    public JSONObject webhookWeb(String corpsBrut, String jeton) {
         WhatsAppCompte c = compte(WhatsAppCompte.WEB);
         if (c == null || StringUtils.isBlank(c.webJeton) || jeton == null
                 || !java.security.MessageDigest.isEqual(
                         c.webJeton.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         jeton.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             LOG.log(Level.WARNING, "Webhook WhatsApp Web refuse : jeton absent ou invalide");
-            return false;
+            return null;
         }
         try {
             JSONObject o = new JSONObject(corpsBrut);
@@ -530,25 +530,34 @@ public class WhatsAppServiceImpl implements WhatsAppService {
             value.put("statuses", statuses).put("messages", messages).put("contacts", contacts);
             meta.put("entry", new JSONArray()
                     .put(new JSONObject().put("changes", new JSONArray().put(new JSONObject().put("value", value)))));
-            appliquer(WhatsAppWebhook.analyser(meta));
-            return true;
+            return new JSONObject().put("inconnus", new JSONArray(appliquer(WhatsAppWebhook.analyser(meta))));
         } catch (RuntimeException e) {
-            return false;
+            return null;
         }
     }
 
-    private void appliquer(WhatsAppWebhook.Contenu contenu) {
+    /**
+     * Applique les statuts et les messages recus. Rend les identifiants des messages que Prestige ne connait pas
+     * (encore) : le rapport du service peut arriver avant l'enregistrement du message ; le service le rejoue.
+     */
+    private List<String> appliquer(WhatsAppWebhook.Contenu contenu) {
+        List<String> inconnus = new ArrayList<>();
         int statuts = 0;
         for (WhatsAppWebhook.Statut s : contenu.statuts) {
             String statut = statutJournal(s.statut);
             if (statut == null || StringUtils.isBlank(s.messageId)) {
                 continue;
             }
-            statuts += em
+            int maj = em
                     .createNativeQuery("UPDATE whatsapp_message SET statut = ?1, erreur = COALESCE(?2, erreur),"
                             + " updated_at = NOW() WHERE message_id = ?3 AND " + avanceSql("statut", "?1"))
                     .setParameter(1, statut).setParameter(2, s.erreur).setParameter(3, s.messageId).executeUpdate();
+            statuts += maj;
             rest.service.impl.whatsapp.DiscussionStockage.statut(em, s.messageId, statut);
+            if (maj == 0 && em.createNativeQuery("SELECT 1 FROM whatsapp_message WHERE message_id = ?1")
+                    .setParameter(1, s.messageId).setMaxResults(1).getResultList().isEmpty()) {
+                inconnus.add(s.messageId);
+            }
         }
         int desinscrits = 0, gardes = 0;
         for (WhatsAppWebhook.Entrant e : contenu.entrants) {
@@ -563,6 +572,7 @@ public class WhatsAppServiceImpl implements WhatsAppService {
         /* ni texte ni numero dans le journal : seulement des nombres */
         LOG.log(Level.INFO, "Webhook WhatsApp : {0} statut(s), {1} desinscription(s), {2} message(s) recu(s) garde(s)",
                 new Object[] { statuts, desinscrits, gardes });
+        return inconnus;
     }
 
     /*

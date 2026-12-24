@@ -54,7 +54,7 @@ public interface WhatsAppService {
     boolean webhookMeta(String corpsBrut, String signature);
 
     /** Notification du service compagnon WhatsApp Web (jeton partage). */
-    boolean webhookWeb(String corpsBrut, String jeton);
+    JSONObject webhookWeb(String corpsBrut, String jeton);
 
     /** Mode d'envoi par defaut : API (Meta) ou WEB (service WhatsApp Web). */
     String modeDefaut();
