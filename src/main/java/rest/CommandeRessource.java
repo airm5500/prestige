@@ -62,6 +62,8 @@ public class CommandeRessource {
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
     @EJB
+    private rest.service.impl.grossiste.ExportCommandeService exportCommande;
+    @EJB
     CommandeService commandeService;
     @EJB
     OrderService orderService;
@@ -537,7 +539,17 @@ public class CommandeRessource {
     @GET
     @Path("export-csv")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
-    public Response exportToCsv(@QueryParam("id") String commandId) {
+    public Response exportToCsv(@QueryParam("id") String commandId) throws IOException {
+        /*
+         * demande du 23/12 : reglage du grossiste (menu Grossiste, « Fichiers d'exportation ») ; sinon rien ne change
+         */
+        rest.service.impl.grossiste.ExportCommandeService.Fichier regle = exportCommande.fichier(commandId);
+        if (regle != null) {
+            String nom = String.format(regle.getNom(),
+                    LocalDateTime.now().format(DateTimeFormatter.ofPattern("H_mm_ss")));
+            return Response.ok(regle.getContenu(), MediaType.APPLICATION_OCTET_STREAM)
+                    .header("content-disposition", "attachment; filename = " + nom).build();
+        }
         Map<String, List<CommandeCsvDTO>> map = orderService.commandeEncoursCsv(commandId);
         StreamingOutput output = (OutputStream out) -> {
             try {

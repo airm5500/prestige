@@ -84,6 +84,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                     xtype: 'toolbar', dock: 'top', itemId: 'choixFichiers', cls: 'fi-barre', items: [
                         {xtype: 'combobox', itemId: 'fiGrossiste', fieldLabel: 'Grossiste', labelWidth: 62, store: grossistes, valueField: 'id', displayField: 'libelle',
                             queryMode: 'remote', minChars: 2, forceSelection: true, flex: 1, emptyText: 'Choisir le grossiste…', pageSize: 0,
+                            listConfig: {getInnerTpl: function () { return '{libelle:htmlEncode}'; }},
                             listeners: {select: function () { me.chargerModeles(); }}},
                         {xtype: 'combobox', itemId: 'fiModele', fieldLabel: 'Modèle', labelWidth: 52, store: me.modeles, valueField: 'id', displayField: 'nom', queryMode: 'local',
                             editable: false, flex: 1, disabled: true, emptyText: 'Aucun modèle',
@@ -107,14 +108,14 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
                         {xtype: 'textfield', itemId: 'fiNom', fieldLabel: 'Nom du modèle', labelWidth: 104, labelStyle: 'white-space:nowrap', width: 380, maxLength: 60, enforceMaxLength: true, emptyText: 'Exemple : BL janvier 2027'},
                         '->',
                         {xtype: 'button', itemId: 'fiSupprimer', text: 'Supprimer', disabled: true, handler: function (b) {
-                                PrestigeConfirmation.bouton(b, 'Confirmer la suppression ?', function () { me.supprimer(); });
+                                me.confirmer(b, 'Confirmer la suppression ?', function () { me.supprimer(); });
                             }},
                         {xtype: 'button', itemId: 'fiEssayer', text: 'Essayer', disabled: true, handler: function () { me.essayer(); }},
                         {xtype: 'button', itemId: 'fiEnregistrer', text: 'Enregistrer', cls: 'btn-primary', disabled: true, handler: function (b) {
                                 if (!me.controler()) {
                                     return;
                                 }
-                                PrestigeConfirmation.bouton(b, me.modeleId ? 'Confirmer la modification ?' : 'Confirmer la création ?', function () { me.enregistrer(); });
+                                me.confirmer(b, me.modeleId ? 'Confirmer la modification ?' : 'Confirmer la création ?', function () { me.enregistrer(); });
                             }}
                     ]
                 }, {xtype: 'toolbar', dock: 'bottom', itemId: 'etatFichiersBarre', items: [{xtype: 'component', itemId: 'fiEtat', flex: 1, html: ''}]}],
@@ -492,6 +493,21 @@ Ext.define('testextjs.view.configmanagement.grossiste.FichiersImport', {
             }
             me.dernierEtat = '<b>Modèle « ' + Ext.String.htmlEncode(o.nom) + ' » ' + (creation ? 'créé' : 'modifié') + '.</b> Il est proposé à l\'import dès que ce grossiste est choisi.';
             me.chargerModeles(o.id);
+        });
+    },
+
+    /** La confirmation ne vaut que pour le grossiste et le modele du premier clic (contre-verification du 24/12). */
+    confirmer: function (b, texte, action) {
+        var me = this, vu = function () { return [me.champ('fiGrossiste').getValue(), me.modeleId, me.version].join('|'); };
+        /* le bouton execute l'action de son second clic : l'etat du premier est garde sur lui, tant qu'il est arme */
+        if (!b.prestigeConfirmation) {
+            b.vuAuPremierClic = vu();
+        }
+        PrestigeConfirmation.bouton(b, texte, function () {
+            if (vu() !== b.vuAuPremierClic) {
+                return me.etat('Le grossiste ou le modèle a changé depuis le premier clic : rien n\'est modifié. Cliquez de nouveau.', 'alerte');
+            }
+            action();
         });
     },
 
