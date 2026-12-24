@@ -1,0 +1,33 @@
+# Menu Grossiste : configurer les fichiers d'importation (24/12/2026)
+
+Branche `PRES-/config-fichiers-2412`, migration V9.0.4. L'exportation des commandes viendra ensuite.
+
+## Ce qui change
+- Liste des grossistes : icone « Configurer les fichiers » ; nouvel onglet « Fichiers d'importation ».
+- Fichier d'exemple (CSV, texte, Excel) : separateur, titres, decimale et colonnes proposes ; correction ; « Essayer »
+  (n'ecrit rien) ; « Enregistrer » (confirmation dans le bouton). Plusieurs modeles par grossiste.
+- « Importer une commande » et « Importer des BL » : modeles du grossiste choisi, en plus des six modeles fixes.
+- Sans reglage, rien ne change.
+
+## Ou la donnee apparait, et le test qui compare
+Fichier, essai, reponse de l'import, base (commande, lignes, UG, prix, lots, peremption, numero de BL), analyse en masse :
+`src/test/e2e/grossiste/test-fichiers-import-2412.js`.
+
+## Regles de calcul
+`ModeleFichierCoherenceTest` : 3 000 fichiers tires au hasard (graine fixe), colonnes melangees, 4 separateurs, 2
+decimales, 2 jeux de caracteres : lecture reglee = modele UBIPHARM. Fichier faux refuse en entier, avec la ligne.
+
+## Traces attendues
+Une commande et ses lignes par import ; ni BL, ni lot en stock, ni mouvement ; stock intact ; essai et refus : rien.
+
+## Contre-verification Codex
+Deux relectures (`codex-config-fichiers-2412/`).
+- Premiere : 16 points, 13 corriges ; 7 defauts prouves d'abord par un test en echec, les autres reconfirmes a la
+  lecture du code.
+- Seconde : 10 points, 7 corriges, dont 4 prouves d'abord par un test en echec.
+- Gardes, comme dans Prestige aujourd'hui : acces identique a l'ecran Grossiste ; prix sans decimales (annonce a
+  l'essai) ; prix public nul remplace par celui de la fiche.
+- Ecartes : anciens noms HTML (table nouvelle) ; total de plusieurs BL au-dela de 2 milliards (refus sans danger).
+
+## Limite
+Lot et peremption d'un produit non reconnu : a saisir a la reception (deja le cas avec Tedis). Annonce a l'essai.
