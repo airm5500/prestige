@@ -1156,7 +1156,9 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public String modifierProduitPrixVenteCommandeEnCours(ArticleDTO dto, TUser user) {
+    public String modifierProduitPrixVenteCommandeEnCours(ArticleDTO dto, TUser utilisateurSession) {
+        /* demande du 24/12 : connexion par en-tetes, sans session : la modification echouait faute d'utilisateur */
+        TUser user = AuteurCommandeListener.auteur(utilisateurSession, sessionHelperService.getCurrentUser());
 
         TOrderDetail detail = this.getEmg().find(TOrderDetail.class, dto.getId());
         TFamille f = detail.getLgFAMILLEID();
@@ -1176,9 +1178,7 @@ public class OrderServiceImpl implements OrderService {
         detail.setPrixUnitaire(dto.getPrixVente());
         this.getEmg().merge(detail);
         order.setDtUPDATED(detail.getDtUPDATED());
-        /* demande du 24/12 : une session vide (connexion par en-tetes) effacait l'auteur de la commande */
-        order.setLgUSERID(AuteurCommandeListener.auteur(
-                AuteurCommandeListener.auteur(user, sessionHelperService.getCurrentUser()), order.getLgUSERID()));
+        order.setLgUSERID(AuteurCommandeListener.auteur(user, order.getLgUSERID()));
         this.getEmg().merge(order);
         Map<String, Object> donnee = new HashMap<>();
         donnee.put(NotificationUtils.PRIX_INIT.getId(), NumberUtils.formatIntToString(prixInitial));
