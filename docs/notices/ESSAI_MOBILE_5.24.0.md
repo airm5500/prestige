@@ -48,9 +48,21 @@ attendre la ligne « libère le BL » (ou 2 minutes).
 Si l'application ne permet pas de se déconnecter ou de se connecter sans réseau (étapes 5 et 7), le noter : l'étape est
 « non jouée », pas « réussie ».
 
+## Avec l'application 5.27.0+81
+
+Message du mobile du 24/12 : les écritures en attente restent rattachées à leur auteur. Les étapes 1 à 6 ne changent pas.
+L'étape 7 est remplacée, et l'étape 8 s'ajoute. Noter la version installée sur chaque terminal avant de commencer.
+
+| N° | À faire | Attendu sur les terminaux | Attendu dans le suivi |
+|---|---|---|---|
+| 7 | Réseau de A coupé, Paul pointe 5 sur la ligne 2 et se déconnecte. Réseau remis, Marie se connecte, ouvre le BL et pointe 6 sur la ligne 2. Elle confirme. Elle ferme le BL, puis Paul se reconnecte et l'ouvre. | L'application demande confirmation à Marie avant de remplacer la saisie de Paul | `D2=6 marie`, **jamais `D2=5`**, même après le retour de Paul |
+| 8 | Réseau de A coupé, Paul pointe 20 sur la ligne 3. **Arrêter l'application**, remettre le réseau, la relancer. Marie se connecte et ouvre le BL 1 minute, puis le ferme. Paul se reconnecte, puis demande de réessayer. | La quantité de Paul est toujours là à son retour | Rien sur `D3` tant que Marie est connectée, ni au retour de Paul avant sa demande ; ensuite `D3=20 paul` |
+
+**Bloquant aussi :** `D3=20 marie`, ou `D2=5` après `D2=6 marie`.
+
 ## Résultat
 
-L'essai est réussi si les sept étapes donnent l'attendu. **Bloquant pour l'officine :** une ligne « À VÉRIFIER » ou
+L'essai est réussi si toutes les étapes donnent l'attendu. **Bloquant pour l'officine :** une ligne « À VÉRIFIER » ou
 « marie libère le BL » aux étapes 3 ou 4, Marie refusée sur A, ou une quantité de Paul qui remplace celle de Marie. Pour un défaut, noter l'heure et l'étape :
 le journal est dans `D:\projet\p3\essai-524\journal.txt`.
 
