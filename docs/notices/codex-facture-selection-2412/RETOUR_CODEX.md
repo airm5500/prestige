@@ -580,3 +580,53 @@ Avant validation définitive, je traiterais dans cet ordre :
 6. Décider explicitement du maintien ou du retrait des anciennes JSP.
 
 **Bilan final : 100 contrôles sur 100 réussis, avec des réserves fonctionnelles importantes.** Le correctif résout les incidents ciblés, mais les tests actuels ne suffisent pas à garantir qu’aucune ligne extérieure à la sélection affichée ne puisse encore être facturée.
+
+---
+
+# Deuxième passe
+
+**F1 — Grave, préexistant, réponse de la notice fausse.**  
+`add.js:1135,1188,1391,1627` ; `FactureTiersPayantRessource.java:745` ; `GroupeTierspayantController.java:801`.
+
+- Sélection massive → Rechercher → cocher A → rechercher le nom de B avec Entrée → cocher B → Générer facture.
+- Par groupes → choisir un groupe → cocher A → rechercher le nom de B avec Entrée → cocher B → Générer facture.
+
+Reproduit sur domain9 dans les deux modes : **1 case visible cochée, 2 organismes envoyés**. Le serveur traite aussi A. La réponse « la case reste visible ou rien n'est facturé » est fausse.
+
+**F2 — Grave, introduit par la correction F1.**  
+`add.js:275-283`.
+
+- Sélection massive → Rechercher.
+- Par Sélection de bons → Rechercher → changer de période → Rechercher.
+- Avant la réponse, revenir en Sélection massive → cocher A.
+- Attendre la réponse des bons → cocher B → Générer facture.
+
+Reproduit en retardant la réponse des bons : **2 cases visibles cochées, 1 organisme envoyé**. La réponse de la grille désormais masquée efface la sélection commune sans décocher A à l'écran.
+
+**F3 — Grave, préexistant, date de fin vide.**  
+`GroupeTierspayantRessource.java:608-611,648-650,708-711,766-768`.
+
+- Par Sélection de bons → saisir une date de début ancienne → effacer « Au » → Rechercher → Tous → Générer facture.
+- Même défaut par groupes.
+
+La liste prend aujourd'hui comme fin, la génération prend la date de début. Reproduit par bons avec 2 596 résultats affichés et une date de fin vide envoyée.
+
+**Test demandé — 62/62 OK**, code retour 0, aucune erreur JavaScript, bilan final identique. Cas 10, 10b et 10c réussis. Les vérifications complémentaires ont intercepté les demandes de génération sans créer de facture. Aucun fichier modifié.
+
+---
+
+# Troisième passe
+
+**Un défaut introduit, reproduit sur domain9 — gravité faible.**
+
+`src/main/webapp/general/app/view/sm_user/editfacture/action/add.js:277`
+
+1. Factures → Créer → Par Sélection de bons.
+2. Cliquer sur « Rechercher ».
+3. Cliquer sur « Retour » avant la première réponse des bons.
+
+À réception, la fenêtre est détruite et `Ext.getCmp('detailfacturevente')` vaut `undefined`. Erreur JavaScript constatée en retardant la réponse réseau : `Cannot read properties of undefined (reading 'getLayout')`.
+
+**Test demandé — 66/66 OK**, code retour 0. Bilan des données identique après nettoyage. Le scénario de fermeture ci-dessus échoue dans un contrôle complémentaire.
+
+Aucun fichier modifié.

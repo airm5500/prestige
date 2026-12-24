@@ -647,7 +647,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)
@@ -765,7 +766,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)

@@ -17,22 +17,28 @@ Suite de `AUDIT_FILTRES_JSP_REST_2026-12-24.md`. Branche `PRES-/facture-selectio
 | 7 | Par groupe : recherche, puis « Tous » | 3 organismes facturés pour 1 affiché | 1 |
 | 8, 8b | Case cochée puis décochée, puis « Tous » | un élément coché à l'écran, non facturé | tout ce qui est coché |
 | 10, 10b | Par bons : organisme ou période changé après une case | bon devenu invisible encore facturé | non |
+| 11 | Par bons ou groupes : date « Au » effacée | liste jusqu'à aujourd'hui, facture limitée au jour « Du » (règle de la JSP perdue au passage en REST) | jusqu'à aujourd'hui |
+| 12 | Réponse des bons reçue après un retour en massive (défaut de la 1re version de cette correction) | 2 cases, 1 envoyée | cases = envoi |
+| 13 | Fenêtre fermée avant la réponse des bons (défaut de la 2e version de cette correction) | erreur JavaScript | aucune |
 | 1re case | Massive : première case cochée après l'ouverture de Prestige | erreur JavaScript | aucune |
 
-Le cas 2 (« Tous » moins deux) était déjà juste. Le cas 10 vient de Codex.
+Le cas 2 (« Tous » moins deux) était déjà juste. Les cas 10 à 13 viennent de Codex.
 
 ## Règles
 - La facture suit la dernière liste affichée (période, type, organisme, groupe, recherche), pas les champs modifiés depuis.
 - « Tous sélectionner » : toutes les pages de la liste affichée, moins les cases décochées.
 - Cocher ou décocher « Tous » remet les choix à zéro ; changer de mode aussi.
-- Par bons, les cases de plusieurs recherches du même organisme et de la même période restent (cas 10c). Elles sont
-  abandonnées si l'organisme ou la période change.
+- Les cases cochées pendant plusieurs recherches s'ajoutent, dans les trois modes (règle d'origine, cas 10c) : cocher A,
+  chercher B, cocher B, facture A et B, même si A n'est plus à l'écran. Codex y voit un défaut ; règle gardée, à trancher.
+- Par bons, elles sont abandonnées si l'organisme ou la période change.
 
 ## Points de Codex
-Il a rejoué lui-même les quatre tests d'écran : 100 contrôles sur 100.
+Trois passes. Il a rejoué lui-même les quatre tests d’écran (100 sur 100), puis le test de sélection après chaque
+correction (62 sur 62, 66 sur 66). La garde du cas 13, ajoutée après sa troisième passe, est prouvée par le test seul.
+
 | Point | Reconfirmation | Suite |
 |---|---|---|
-| F1 sélection devenue invisible | exact par bons ; par organismes et groupes, la case reste visible ou rien n'est facturé | prouvé (10, 10b), corrigé |
+| F1 sélection devenue invisible | exact par bons (organisme, période) ; entre deux recherches, le cumul est la règle d'origine | prouvé (10, 10b), corrigé ; cumul à trancher |
 | F4 groupe zéro avec recherche | non accessible : l'écran revient à la première liste | rien changé |
 | F2 critères des bons différents (ligne non close, « sans bon ») | exact, préexistant ; 0 ligne non close et 1 « sans bon » dans `capitale` | suspecté, règle à confirmer |
 | F3 organisme désactivé d'un groupe : affiché, puis écarté par « Tous » | exact à la lecture, préexistant ; 1 bon dans `capitale` | suspecté |

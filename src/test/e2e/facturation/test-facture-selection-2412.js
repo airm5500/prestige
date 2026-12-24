@@ -10,6 +10,9 @@
  *  8. bons et groupes, case cochee puis decochee avant « Tous » : ce qui est coche a l'ecran est facture ;
  * 10. par bons, organisme ou periode change : les bons coches avant, devenus invisibles, ne sont plus factures ; les cases
  *     de plusieurs recherches du meme organisme restent ;
+ * 11. date de fin effacee : la generation va jusqu'a aujourd'hui, comme la liste ;
+ * 12. reponse des bons recue apres un retour en selection massive : les cases et l'envoi restent d'accord ;
+ * 13. fenetre fermee avant la reponse des bons : aucune erreur ;
  *  9. mode choisi de nouveau : plus rien de coche, rien n'est facture ; sans recherche, « Tous » facture tout, comme avant.
  * Rapprochement : cases et lignes affichees = factures = base. Bilan : factures, details, groupes, statuts des bons,
  * encours et compteur identiques a la fin. Aucun nom affiche dans la sortie.
@@ -41,7 +44,7 @@ const bords = lignes(`SELECT MIN(p.lg_PREENREGISTREMENT_ID), tp.lg_TIERS_PAYANT_
 const dates = bords.map((b) => [b[0], q(`SELECT dt_UPDATED FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${b[0]}'`)]);
 const remettreDates = () => dates.forEach((d) => exec(`UPDATE t_preenregistrement SET dt_UPDATED = '${d[1]}' WHERE lg_PREENREGISTREMENT_ID = '${d[0]}'`));
 
-joursEssai.push(JOUR, JB, JG);
+joursEssai.push(JOUR, JB, JG, autreJour);
 
 (async () => {
   const avant = empreinte();
@@ -124,6 +127,13 @@ joursEssai.push(JOUR, JB, JG);
       await E.generer(); verifierBons('8', c); await rendre('8');
     });
 
+    await cas('11. Bons, date de fin effacée', async () => {
+      await parBons(); await E.periode(autreJour); await vues.saisir(p, '#dt_fin', ''); if (await p.evaluate(() => Ext.getCmp('dt_fin').getValue())) { await vues.cliquer(p, '#dt_fin'); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete'); await p.keyboard.press('Tab'); }
+      const l = await E.lister(B); ok('11. La liste va jusqu\'à aujourd\'hui', l.total > bons.length, l.total);
+      await E.tous('selectALLSELECT'); await E.generer(); const d = bonsDe(nouvelles().map((x) => x[0]));
+      ok('11. Nombre de bons affichés = facturés', d.length === l.total, d.length + ' / ' + l.total); await rendre('11');
+    });
+
     /* groupes */
     const parGroupe = async () => {
       await E.ouvrir(); await E.periode(JG); await E.mode('Par groupes'); await vues.cliquer(p, '#cmb_fact_GROUPECOMPAGNIES'); await p.keyboard.type(nomGroupe, { delay: 15 }); await p.waitForTimeout(1500);
@@ -191,6 +201,25 @@ joursEssai.push(JOUR, JB, JG);
       await E.cocher(B, b); await E.chercher(B, '#rechercherSELECT', REFB); await E.cocher(B, a); await E.chercher(B, '#rechercherSELECT', '');
       ok('10c. Les deux cases restent cochées', memes(await E.cochees(B), [a, b])); const e = await demander();
       ok('10c. Les deux bons sont envoyés', !!e && memes(JSON.parse(e.get('listProductSelected')), [a, b]));
+    });
+    await cas('12. Réponse des bons reçue après un retour en sélection massive', async () => {
+      await massive(); await E.periode(JB); await E.mode('Par Sélection de bons'); await choisirTp(nomTpb, TPB); await E.lister(B); await E.periode(JOUR);
+      let lacher; const attente = new Promise((r) => { lacher = r; }), R = /groupe-tierspayant\/tous-bons/;
+      await p.route(R, async (r) => { await attente; return r.continue(); });
+      await vues.cliquer(p, '#btn_add'); await p.waitForTimeout(400); await E.mode('Sélection massive');
+      const l = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((x) => x.get('lg_TIERS_PAYANT_ID')));
+      await E.cocher(T, l[0]); const rep = p.waitForResponse((r) => R.test(r.url())); lacher(); await rep; await p.waitForTimeout(800); await p.unroute(R);
+      await E.cocher(T, l[1]); const c = await E.cochees(T), e = await demander();
+      ok('12. Cases cochées à l\'écran = organismes envoyés', c.length === 2 && !!e && memes(JSON.parse(e.get('recordsToSend')), c), 'cochées ' + c.length + ', envoyées ' + (e ? JSON.parse(e.get('recordsToSend')).length : 0));
+    });
+    await cas('13. Fenêtre fermée avant la réponse des bons', async () => {
+      await E.ouvrir(); await E.mode('Par Sélection de bons'); const err = []; const noter = (e) => err.push(e.message); p.on('pageerror', noter);
+      let lacher; const attente = new Promise((r) => { lacher = r; }), R = /groupe-tierspayant\/tous-bons/;
+      await p.route(R, async (r) => { await attente; return r.continue(); });
+      await vues.cliquer(p, '#btn_add'); await p.waitForTimeout(400); const rep = p.waitForResponse((r) => R.test(r.url()));
+      const id = await p.evaluate(() => Ext.ComponentQuery.query('#fenetreCreerFacture button').filter((x) => x.text === 'Retour' && x.isVisible(true))[0].getId()); await p.click('#' + id);
+      await p.waitForTimeout(500); lacher(); await rep; await p.waitForTimeout(800); await p.unroute(R); p.off('pageerror', noter);
+      ok('13. Aucune erreur à la réception', err.length === 0, err.join(' | '));
     });
     await cas('9b. Sans recherche, « Tous »', async () => {
       await parBons(); await E.tous('selectALLSELECT'); const e = await demander();

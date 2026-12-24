@@ -273,6 +273,11 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
         /* organisme ou periode change : les bons coches avant ne sont plus affiches, ils ne sont plus a facturer ; une
            recherche ou une autre page du meme organisme gardent les cases */
         retenirFiltresAffiches(storenotinSelect, function (avant, f) {
+            /* reponse recue apres un changement de mode (selection d'une autre liste) ou apres la fermeture */
+            var cartes = Ext.getCmp('detailfacturevente');
+            if (!cartes || cartes.getLayout().getActiveItem().id !== 'SELECTIONGRID') {
+                return;
+            }
             if (avant.dt_start && !Ext.getCmp('selectALLSELECT').getValue() && ((avant.lg_TIERS_PAYANT_ID || '') !== (f.lg_TIERS_PAYANT_ID || '')
                     || avant.dt_start !== f.dt_start || avant.dt_end !== f.dt_end)) {
                 listProductSelected = [];
