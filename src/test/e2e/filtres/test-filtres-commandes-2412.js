@@ -68,7 +68,7 @@ function creer() {
         const e = await chercher(p, SUG, t);
         const n = nombre(`SELECT COUNT(DISTINCT o.lg_SUGGESTION_ORDER_ID) FROM t_suggestion_order o JOIN t_grossiste g USING (lg_GROSSISTE_ID) JOIN t_suggestion_order_details d USING (lg_SUGGESTION_ORDER_ID) JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE o.str_STATUT IN ('is_Process','auto','pending','cloturee','commandee') AND (o.str_REF LIKE '${sql(t)}%' OR f.str_NAME LIKE '${sql(t)}%' OR f.int_CIP LIKE '${sql(t)}%' OR f.int_EAN13 LIKE '${sql(t)}%')`);
         ok(`2. Suggestions, recherche par ${quoi} : total écran = base`, n > 0 && e.total === n && (!t || e.l.some((r) => r[0] === id)), e.total + ' / ' + n);
-        const faux = e.l.map((r) => [r, lignes(`SELECT COUNT(*), SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${sql(r[0])}'`)[0].map(Number)]).filter(([r, b]) => Number(r[1]) !== b[0] && Number(r[1]) !== b[1] || Number(r[2]) !== b[1] && Number(r[2]) !== b[0]);
+        const faux = e.l.map((r) => [r, lignes(`SELECT COUNT(*), SUM(int_NUMBER) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${sql(r[0])}'`)[0].map(Number)]).filter(([r, b]) => Number(r[1]) !== b[0] || Number(r[2]) !== b[1]);
         ok(`2. Suggestions, recherche par ${quoi} : nombre de lignes et quantité de la suggestion entière`, e.l.length > 0 && faux.length === 0, JSON.stringify(faux[0] || e.l.length));
       }
     });

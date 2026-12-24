@@ -31,14 +31,33 @@ function creer() {
       await ouvrir(p, E, G);
       await vues.saisir(p, E + ' #dtStart', fr(JOUR)); await vues.saisir(p, E + ' #dtEnd', fr(JOUR));
       const go = () => recharger(p, R, G, () => vues.cliquer(p, E + ' #rechercher'), ['strREF', 'intPRICE']);
-      const verifier = async (nom, t) => {
-        const e = await go(), b = lignes(`SELECT COUNT(*), IFNULL(SUM(int_PRICE), 0) FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND lg_NATURE_VENTE_ID = '3' AND DATE(dt_UPDATED) = '${JOUR}' ${t ? `AND lg_TYPE_VENTE_ID = '${t}'` : ''}`)[0].map(Number);
+      const verifier = async (nom, t, plus) => {
+        const e = await go(), b = lignes(`SELECT COUNT(*), IFNULL(SUM(int_PRICE), 0) FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND lg_NATURE_VENTE_ID = '3' AND DATE(dt_UPDATED) = '${JOUR}' ${t ? `AND lg_TYPE_VENTE_ID = '${t}'` : ''} ${plus || ''}`)[0].map(Number);
         const somme = e.l.reduce((s, r) => s + Number(r[1]), 0);
         ok(`1. Ventes dépôts, ${nom} : lignes et montants = base`, b[0] > 0 && e.total === b[0] && e.l.length === b[0] && somme === b[1], JSON.stringify([e.total, somme, b]));
+        await p.waitForFunction(() => !Ext.Ajax.isLoading(), null, { timeout: 20000 }); await p.waitForTimeout(300);
+        const affiche = Number((await p.evaluate((r) => Ext.ComponentQuery.query(r)[0].getEl().dom.innerText, E + ' #amount')).replace(/[^0-9-]/g, ''));
+        ok(`1. Ventes dépôts, ${nom} : « Montant Total » affiché = base`, affiche === b[1], affiche + ' / ' + b[1]);
       };
       await verifier('tous les types', '');
       await vues.choisir(p, E + ' #typeVente', 'agr'); await verifier('dépôt agréé', '4');
       await vues.choisir(p, E + ' #typeVente', 'extension'); await verifier('dépôt extension', '5');
+      /* recherche : le montant est celui des ventes trouvees, entieres */
+      await vues.cliquer(p, E + ' #query'); await p.keyboard.type('ZZE2E2412-2', { delay: 20 }); await p.waitForTimeout(200);
+      await verifier('extension + référence', '5', "AND str_REF LIKE 'ZZE2E2412-2%'");
+      /* ergonomie : molette jusqu'en bas, montant lisible en entier et pagination non recouverte, aux trois tailles
+         d'ecran. « Rechercher » sort a droite sous 1600 de large (defaut ancien, note dans l'audit) : signale seulement */
+      for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+        await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(900);
+        await p.mouse.move(w * 0.6, h * 0.6); await p.mouse.wheel(0, 800); await p.waitForTimeout(500);
+        const v = await p.evaluate((x) => {
+          const recoit = (d) => { const r = d.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 0 && r.bottom <= innerHeight && r.right <= innerWidth && !!t && (d.contains(t) || t.contains(d)); };
+          const un = (s) => Ext.ComponentQuery.query(x + ' ' + s)[0].getEl().dom;
+          return { montant: recoit(un('#amount').querySelector('.x-form-display-field')), rafraichir: recoit(un('pagingtoolbar #refresh')), rechercher: recoit(un('#rechercher')) };
+        }, E);
+        ok(`1. Ventes dépôts, ${w} × ${h} : montant et pagination visibles et non recouverts`, v.montant && v.rafraichir, JSON.stringify(v));
+      }
+      await p.setViewportSize({ width: 1600, height: 950 }); await p.waitForTimeout(500);
     });
 
     await section('2. Proforma', async () => {

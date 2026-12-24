@@ -43,6 +43,11 @@ const fr = (d) => d.split('-').reverse().join('/');
       await verifier('type de règlement espèces : ventes et mouvements hors vente', { r: '1' });
       const horsVente = nombre(`SELECT COUNT(*) FROM mvttransaction WHERE mvtdate = '${J}' AND typeTransaction IN (3, 4) AND typeReglementId = '1'`);
       ok('1. Jeu d\'essai : ce jour a des mouvements hors vente en espèces', horsVente > 0, horsVente);
+      /* barre des totaux : le mode choisi affiche la somme de ses mouvements, ventes (montant du) et hors vente */
+      const especes = nombre(`SELECT IFNULL(SUM(x.m), 0) FROM (SELECT r.montant_attentu m FROM mvttransaction t JOIN vente_reglement r ON r.vente_id = t.pkey AND r.type_regelement = '1' WHERE t.typeTransaction IN (0, 1) AND t.createdAt BETWEEN '${J} 00:00' AND '${J} 23:59' UNION ALL SELECT t.montant FROM mvttransaction t WHERE t.typeTransaction NOT IN (0, 1, 2) AND t.typeReglementId = '1' AND t.createdAt BETWEEN '${J} 00:00' AND '${J} 23:59') x`);
+      const nu = (t) => t.normalize('NFD').replace(/[^A-Za-z]/g, '').toUpperCase();
+      const barre = await p.evaluate(() => Ext.ComponentQuery.query('listecaissemanager #caisseTotauxBar component').map((c) => c.getEl().dom.innerText.replace(/\u00a0/g, ' ')));
+      ok('1. Liste de caisse, espèces : total en bas = somme des mouvements', barre.some((t) => nu(t.split(':')[0]) === nu(lib) && Number(t.split(':').pop().replace(/[^0-9-]/g, '')) === especes && especes !== 0), barre.join(' | ') + ' / ' + especes);
       /* derniere page : les lignes se suivent jusqu'au total */
       const derniere = await recharger(p, R, G, () => p.locator('.x-tbar-page-last').filter({ visible: true }).first().click(), ['reference']);
       ok('1. Liste de caisse, dernière page : lignes présentes', derniere.page > 1 && derniere.rangs > 0 && derniere.total === attendu({ r: '1' }), JSON.stringify([derniere.page, derniere.rangs, derniere.total]));

@@ -36,7 +36,8 @@ class FiltresJspRestCoherenceTest {
             assertFalse(m.find(), sql);
         }
         for (String colonne : new String[] { "str_REF_BON", "str_NUMERO_SECURITE_SOCIAL", "tp.str_NAME",
-                "clt.`str_FIRST_NAME` LIKE", "clt.`str_LAST_NAME` LIKE", "p.`str_REF` LIKE", "p.`str_REF_TICKET`" }) {
+                "clt.`str_FIRST_NAME` LIKE", "clt.`str_LAST_NAME` LIKE", "p.`str_FIRST_NAME_CUSTOMER` LIKE",
+                "ayd.`str_FIRST_NAME` LIKE", "p.`str_REF` LIKE", "p.`str_REF_TICKET`" }) {
             assertTrue(ListDesBonServiceImpl.RAPPORT_SQL_LIKE.contains(colonne), colonne);
         }
     }

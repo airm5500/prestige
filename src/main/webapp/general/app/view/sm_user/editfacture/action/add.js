@@ -231,6 +231,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 beforeload: function (st) {
                     var champ = Ext.getCmp('rechAssietteMassive');
                     st.getProxy().setExtraParam('search_value', champ ? (champ.getValue() || '') : '');
+                },
+                /* audit du 24/12 : recherche de la liste AFFICHEE, connue seulement quand son chargement a reussi */
+                load: function (st, lignes, reussi) {
+                    if (reussi) {
+                        st.rechercheAffichee = st.getProxy().extraParams.search_value;
+                    }
                 }
             }
         });
@@ -1576,7 +1582,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
         var all = Ext.getCmp('All');
         /* audit du 24/12 : recherche de la liste AFFICHEE (celle du dernier chargement, pas le texte en cours de
            frappe) ; sans elle, tous les organismes de la periode etaient factures */
-        var rechercheListe = (store.getProxy().extraParams || {}).search_value || '';
+        var rechercheListe = store.rechercheAffichee || '';
 
         if (MODE_SELECTION === "1") {
             if (!all.getValue()) {

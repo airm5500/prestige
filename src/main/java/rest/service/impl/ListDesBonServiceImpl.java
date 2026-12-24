@@ -75,10 +75,14 @@ public class ListDesBonServiceImpl implements ListDesBonService {
     /*
      * Audit du 24/12 : parametres NOMMES pour ces deux filtres. Numerotes, la recherche sans tiers payant laissait un
      * trou dans la suite (?4 puis ?6) : la requete etait refusee et la liste toujours vide. Le nom du client est
-     * cherche en entier (le prenom l'etait deux fois), ainsi que la reference de la vente et celle du ticket.
+     * cherche en entier (le prenom l'etait deux fois), ainsi que la reference de la vente et celle du ticket. Le nom
+     * garde sur la vente (regle de l'ancienne page) et celui de l'ayant droit, affiche dans la ligne, sont trouves
+     * aussi.
      */
     static final String RAPPORT_SQL_LIKE = " AND (cp.`str_REF_BON` LIKE :recherche OR cl.`str_NUMERO_SECURITE_SOCIAL` LIKE :recherche OR tp.str_NAME LIKE :recherche"
             + " OR clt.`str_FIRST_NAME` LIKE :recherche OR clt.`str_LAST_NAME` LIKE :recherche OR CONCAT(clt.`str_FIRST_NAME`, ' ', clt.`str_LAST_NAME`) LIKE :recherche"
+            + " OR p.`str_FIRST_NAME_CUSTOMER` LIKE :recherche OR p.`str_LAST_NAME_CUSTOMER` LIKE :recherche OR CONCAT(p.`str_FIRST_NAME_CUSTOMER`, ' ', p.`str_LAST_NAME_CUSTOMER`) LIKE :recherche"
+            + " OR ayd.`str_FIRST_NAME` LIKE :recherche OR ayd.`str_LAST_NAME` LIKE :recherche OR CONCAT(ayd.`str_FIRST_NAME`, ' ', ayd.`str_LAST_NAME`) LIKE :recherche"
             + " OR p.`str_REF` LIKE :recherche OR p.`str_REF_TICKET` LIKE :recherche) ";
     static final String TIERS_PAYANT_ID = " AND tp.`lg_TIERS_PAYANT_ID`= :tiersPayantId ";
     private static final String TYPE_TIERS_PAYANT_ID = " AND tp.`lg_TYPE_TIERS_PAYANT_ID`= '%s' ";
@@ -87,7 +91,8 @@ public class ListDesBonServiceImpl implements ListDesBonService {
     private static final String QUERY_TOTAUX = "SELECT  COUNT(cp.`lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID`)  AS nbreBon, SUM(cp.`int_PRICE`) AS montant "
             + " FROM  t_preenregistrement_compte_client_tiers_payent cp,\n"
             + " t_compte_client_tiers_payant cl, t_tiers_payant tp LEFT JOIN t_groupe_tierspayant grp ON grp.lg_GROUPE_ID = tp.lg_GROUPE_ID,\n"
-            + " t_compte_client cpt,t_type_tiers_payant typeTp, t_client clt, t_preenregistrement p,mvttransaction m\n"
+            + " t_compte_client cpt,t_type_tiers_payant typeTp, t_client clt, mvttransaction m,"
+            + " t_preenregistrement p LEFT JOIN t_ayant_droit ayd ON ayd.`lg_AYANTS_DROITS_ID` = p.`lg_AYANTS_DROITS_ID`\n"
             + " WHERE cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID\n"
             + " AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND\n"
             + " cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID \n"

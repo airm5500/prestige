@@ -11,12 +11,15 @@ const { ok, q, lignes, nombre, exec, sql, ouvrir, prete, lire, recharger, jouer,
 const T = ['t_suggestion_order', 't_suggestion_order_details'], CLE = { t_suggestion_order: 'lg_SUGGESTION_ORDER_ID', t_suggestion_order_details: 'lg_SUGGESTION_ORDER_DETAILS_ID' };
 const existe = () => nombre("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'e2e_2412_t_suggestion_order_details'") === 1;
 const garder = () => { remettre(); exec(T.map((t) => `CREATE TABLE e2e_2412_${t} AS SELECT * FROM ${t}`).join('; ')); };
-/* lignes creees retirees, lignes existantes remises telles quelles */
+/* lignes creees retirees, lignes existantes remises telles quelles : seulement celles ecrites dans les trois minutes qui
+   suivent la copie (une copie laissee par un essai coupe ne defait donc pas un travail plus recent) */
 function remettre() {
   if (!existe()) { return; }
   const cols = (t) => q(`SELECT GROUP_CONCAT(CONCAT('a.', column_name, ' = s.', column_name)) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = '${t}' AND column_name <> '${CLE[t]}'`);
-  exec([...T].reverse().map((t) => `DELETE FROM ${t} WHERE ${CLE[t]} NOT IN (SELECT ${CLE[t]} FROM e2e_2412_${t})`).join('; '));
-  exec(T.map((t) => `UPDATE ${t} a JOIN e2e_2412_${t} s ON s.${CLE[t]} = a.${CLE[t]} SET ${cols(t)}`).join('; '));
+  const pris = q("SELECT create_time FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'e2e_2412_t_suggestion_order'");
+  const pendant = (c) => `${c} BETWEEN '${pris}' - INTERVAL 1 SECOND AND '${pris}' + INTERVAL 3 MINUTE`;
+  exec([...T].reverse().map((t) => `DELETE FROM ${t} WHERE ${pendant('dt_CREATED')} AND ${CLE[t]} NOT IN (SELECT ${CLE[t]} FROM e2e_2412_${t})`).join('; '));
+  exec(T.map((t) => `UPDATE ${t} a JOIN e2e_2412_${t} s ON s.${CLE[t]} = a.${CLE[t]} SET ${cols(t)} WHERE ${pendant('a.dt_UPDATED')}`).join('; '));
   exec(T.map((t) => `DROP TABLE e2e_2412_${t}`).join('; '));
 }
 const empreinte = () => q("SELECT CONCAT_WS('/', (SELECT COUNT(*) FROM t_suggestion_order), (SELECT CONCAT(COUNT(*), ':', SUM(int_NUMBER), ':', SUM(CRC32(CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, int_NUMBER, dt_UPDATED)))) FROM t_suggestion_order_details), (SELECT SUM(bool_ACCOUNT) FROM t_famille))");

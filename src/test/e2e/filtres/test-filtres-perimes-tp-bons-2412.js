@@ -51,7 +51,7 @@ const fr = (d) => d.split('-').reverse().join('/');
       await vues.ouvrirMenu(p, m[0], m[1]);
       await p.waitForFunction(() => Ext.ComponentQuery.query('#query').some((c) => c.isVisible(true)), null, { timeout: 60000 }); await p.waitForTimeout(1500);
       const G = '#' + await p.evaluate(() => { let c = Ext.ComponentQuery.query('#query').filter((x) => x.isVisible(true))[0].ownerCt; while (c && !c.down('gridview')) { c = c.ownerCt; } return (c.isXType('grid') ? c : c.down('gridpanel')).getId(); });
-      const jour = q("SELECT DATE(p.dt_UPDATED) j FROM t_preenregistrement p WHERE p.str_STATUT = 'is_Closed' AND p.lg_TYPE_VENTE_ID <> '1' AND p.int_PRICE > 0 AND p.b_IS_CANCEL = 0 GROUP BY j HAVING COUNT(*) > 40 ORDER BY j DESC LIMIT 1");
+      const jour = q("SELECT DATE(p.dt_UPDATED) j FROM t_preenregistrement p WHERE p.str_STATUT = 'is_Closed' AND p.lg_TYPE_VENTE_ID <> '1' AND p.int_PRICE > 0 AND p.b_IS_CANCEL = 0 GROUP BY j HAVING COUNT(*) > 40 AND SUM(EXISTS (SELECT 1 FROM t_ayant_droit a JOIN t_client c ON c.lg_CLIENT_ID = p.lg_CLIENT_ID WHERE a.lg_AYANTS_DROITS_ID = p.lg_AYANTS_DROITS_ID AND a.str_FIRST_NAME <> c.str_FIRST_NAME)) > 0 ORDER BY j DESC LIMIT 1");
       await vues.saisir(p, '#dtStart', fr(jour)); await vues.saisir(p, '#dtEnd', fr(jour)); await p.waitForTimeout(500);
       const chercherBon = async (t) => { const e = await recharger(p, R, G, async () => { await vues.cliquer(p, '#query'); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete'); if (t) { await p.keyboard.type(t, { delay: 20 }); } await p.waitForTimeout(200); await vues.cliquer(p, '#rechercher'); }, ['id'], (r) => (new URL(r.url()).searchParams.get('query') || '').trim() === t.trim());
         await p.waitForTimeout(500);
@@ -60,16 +60,24 @@ const fr = (d) => d.split('-').reverse().join('/');
       const tout = await chercherBon('');
       ok('3. Bons par organisme, sans texte : liste non vide, nombre de bons = lignes', tout.total > 0 && tout.nb === tout.total, JSON.stringify(tout));
       /* perimetre de la liste : celui de la requete sans texte ; la recherche ne fait que le reduire */
-      const socle = `FROM t_preenregistrement_compte_client_tiers_payent cp JOIN t_preenregistrement p USING (lg_PREENREGISTREMENT_ID) JOIN t_compte_client_tiers_payant ct USING (lg_COMPTE_CLIENT_TIERS_PAYANT_ID) JOIN t_tiers_payant tp ON tp.lg_TIERS_PAYANT_ID = ct.lg_TIERS_PAYANT_ID JOIN t_compte_client cc ON cc.lg_COMPTE_CLIENT_ID = ct.lg_COMPTE_CLIENT_ID JOIN t_client c ON c.lg_CLIENT_ID = cc.lg_CLIENT_ID
+      const socle = `FROM t_preenregistrement_compte_client_tiers_payent cp JOIN t_preenregistrement p USING (lg_PREENREGISTREMENT_ID) JOIN t_compte_client_tiers_payant ct USING (lg_COMPTE_CLIENT_TIERS_PAYANT_ID) JOIN t_tiers_payant tp ON tp.lg_TIERS_PAYANT_ID = ct.lg_TIERS_PAYANT_ID JOIN t_compte_client cc ON cc.lg_COMPTE_CLIENT_ID = ct.lg_COMPTE_CLIENT_ID JOIN t_client c ON c.lg_CLIENT_ID = cc.lg_CLIENT_ID LEFT JOIN t_ayant_droit ayd ON ayd.lg_AYANTS_DROITS_ID = p.lg_AYANTS_DROITS_ID
         WHERE p.str_STATUT = 'is_Closed' AND cp.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND DATE(p.dt_UPDATED) = '${jour}'`;
       const n0 = lignes(`SELECT COUNT(*), SUM(cp.int_PRICE) ${socle}`)[0].map(Number);
       ok('3. Bons par organisme, sans texte : nombre et montant = base', tout.total === n0[0] && tout.montant === n0[1], JSON.stringify([tout, n0]));
-      const filtre = (t) => { const v = sql(t); return `AND (cp.str_REF_BON LIKE '${v}%' OR ct.str_NUMERO_SECURITE_SOCIAL LIKE '${v}%' OR tp.str_NAME LIKE '${v}%' OR c.str_FIRST_NAME LIKE '${v}%' OR c.str_LAST_NAME LIKE '${v}%' OR CONCAT(c.str_FIRST_NAME, ' ', c.str_LAST_NAME) LIKE '${v}%' OR p.str_REF LIKE '${v}%' OR p.str_REF_TICKET LIKE '${v}%')`; };
+      const filtre = (t) => { const v = sql(t); return `AND (cp.str_REF_BON LIKE '${v}%' OR ct.str_NUMERO_SECURITE_SOCIAL LIKE '${v}%' OR tp.str_NAME LIKE '${v}%' OR c.str_FIRST_NAME LIKE '${v}%' OR c.str_LAST_NAME LIKE '${v}%' OR CONCAT(c.str_FIRST_NAME, ' ', c.str_LAST_NAME) LIKE '${v}%' ${['p.str_%_CUSTOMER', 'ayd.str_%'].map((m) => { const [a, b] = ['FIRST_NAME', 'LAST_NAME'].map((x) => m.replace('%', x)); return `OR ${a} LIKE '${v}%' OR ${b} LIKE '${v}%' OR CONCAT(${a}, ' ', ${b}) LIKE '${v}%'`; }).join(' ')} OR p.str_REF LIKE '${v}%' OR p.str_REF_TICKET LIKE '${v}%')`; };
       /* les textes cherches viennent de la base et ne sont jamais ecrits dans la sortie */
       const [nom, prenom, ref, ticket, bon] = lignes(`SELECT c.str_FIRST_NAME, c.str_LAST_NAME, p.str_REF, IFNULL(p.str_REF_TICKET, ''), cp.str_REF_BON ${socle} AND c.str_FIRST_NAME REGEXP '^[A-Za-z]{3,}$' AND c.str_LAST_NAME REGEXP '^[A-Za-z]{4,}' AND c.str_FIRST_NAME NOT LIKE CONCAT(c.str_LAST_NAME, '%') AND CHAR_LENGTH(cp.str_REF_BON) > 3 ORDER BY cp.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIMIT 1`)[0];
       for (const [quoi, t] of [['numéro de bon', bon], ['nom', nom], ['prénom', prenom], ['nom et prénom', nom + ' ' + prenom], ['référence de la vente', ref], ['numéro de ticket', ticket]].filter((x) => x[1])) {
         const e = await chercherBon(t), n = lignes(`SELECT COUNT(*), IFNULL(SUM(cp.int_PRICE), 0) ${socle} ${filtre(t)}`)[0].map(Number);
         ok(`3. Bons par organisme, recherche par ${quoi} : lignes, nombre et montant = base`, n[0] > 0 && e.total === n[0] && e.nb === n[0] && e.montant === n[1], JSON.stringify([e, n]));
+      }
+      /* vente au nom d'un ayant droit : le nom AFFICHE dans la ligne et celui garde sur la vente (regle de l'ancienne page)
+         different de celui du titulaire */
+      const [ayd] = lignes(`SELECT ayd.str_FIRST_NAME, ayd.str_LAST_NAME ${socle} AND CHAR_LENGTH(ayd.str_FIRST_NAME) > 2 AND ayd.str_FIRST_NAME NOT LIKE CONCAT(c.str_FIRST_NAME, '%') AND ayd.str_FIRST_NAME NOT LIKE CONCAT(c.str_LAST_NAME, '%') ORDER BY cp.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIMIT 1`);
+      ok('3. Jeu d\'essai : un bon au nom d\'un ayant droit différent du titulaire', !!ayd);
+      if (ayd) {
+        const t = (ayd[0] + ' ' + ayd[1]).trim(), e = await chercherBon(t), n = lignes(`SELECT COUNT(*), IFNULL(SUM(cp.int_PRICE), 0) ${socle} ${filtre(t)}`)[0].map(Number);
+        ok('3. Bons par organisme, recherche par le nom affiché (ayant droit) : lignes, nombre et montant = base', n[0] > 0 && e.total === n[0] && e.nb === n[0] && e.montant === n[1], JSON.stringify([e, n]));
       }
     });
   });

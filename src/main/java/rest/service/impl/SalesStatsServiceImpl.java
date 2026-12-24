@@ -199,6 +199,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     private static final String VENTE_SQL_COUNT = "SELECT COUNT({distinct} p.lg_PREENREGISTREMENT_ID)  from {select_placeholder} INNER JOIN t_user caissier ON caissier.lg_USER_ID=p.lg_USER_CAISSIER_ID LEFT  JOIN  t_client c ON p.lg_CLIENT_ID=c.lg_CLIENT_ID "
             + " LEFT JOIN t_emplacement em ON em.lg_EMPLACEMENT_ID=p.PK_BRAND {produit_join} where p.dt_UPDATED >=:dtStart and p.dt_UPDATED <=:dtEnd and p.str_STATUT=:status";
 
+    static final String VENTE_SQL_MONTANT = VENTE_SQL_COUNT.replace("COUNT({distinct} p.lg_PREENREGISTREMENT_ID)",
+            "SUM(p.int_PRICE)");
+
     /*
      * Compteur des avoirs non clôturés SANS borne de période : destiné au badge de la cloche (rafraîchi toutes les 60
      * s). Le drapeau b_IS_AVOIR suffit — un avoir ouvert reste à signaler quel que soit son âge.
@@ -3088,25 +3091,22 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
     }
 
+    /*
+     * Audit du 24/12 : somme des ventes de la liste, avec exactement les memes conditions qu'elle (requete du
+     * compteur). L'ancienne somme portait sur les lignes de vente : une recherche par produit ne comptait que ses
+     * lignes.
+     */
     @Override
     public long montantDepot(SalesStatsParams params) {
         try {
-
-            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<Long> cq = cb.createQuery(Long.class);
-            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
-            Join<TPreenregistrementDetail, TPreenregistrement> st = root.join("lgPREENREGISTREMENTID", JoinType.INNER);
-            cq.select(cb.sumAsLong(root.get(TPreenregistrementDetail_.intPRICE)));
-            List<Predicate> predicates = predicatesVentes(params, cb, root, st);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            Query q = getEntityManager().createQuery(cq);
-            return (Long) q.getSingleResult();
-
+            Query query = getEntityManager().createNativeQuery(buildWhereClose(params, VENTE_SQL_MONTANT).toString());
+            buildParameters(query, params);
+            Number montant = (Number) query.getSingleResult();
+            return montant == null ? 0 : montant.longValue();
         } catch (Exception e) {
-
+            LOG.log(Level.SEVERE, null, e);
             return 0;
         }
-
     }
 
     private SummaryDTO buildFromPreenregistrement(List<TPreenregistrement> preenregistrements) {
