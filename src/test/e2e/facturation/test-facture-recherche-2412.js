@@ -11,6 +11,8 @@
  * bons, factures et compteur identiques a la fin. Aucun nom affiche dans la sortie.
  */
 const { ok, q, lignes, nombre, exec, sql, prete, lire, recharger, jouer, section, finir, vues } = require('../filtres/jsp-rest-2412-commun');
+const { remettreEncours, empreinte: bilanComplet } = require('./creer-facture-2412-commun'); /* la suppression diminue l'encours : remis a la fin */
+const bilanAvant = bilanComplet();
 const fr = (d) => d.split('-').reverse().join('/');
 const empreinte = () => q("SELECT CONCAT_WS('/', (SELECT CONCAT(COUNT(*), ':', SUM(dbl_MONTANT_CMDE)) FROM t_facture), (SELECT COUNT(*) FROM t_facture_detail), (SELECT GROUP_CONCAT(x.t) FROM (SELECT CONCAT(str_STATUT_FACTURE, '=', COUNT(*)) t FROM t_preenregistrement_compte_client_tiers_payent GROUP BY str_STATUT_FACTURE ORDER BY 1) x))");
 const compteur = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_CODE_FACTURE'");
@@ -106,7 +108,8 @@ const nouvelles = () => lignes('SELECT lg_FACTURE_ID, str_CUSTOMER, dbl_MONTANT_
       await fermer();
     });
     /* compteur remis seulement si aucune facture n'a ete ajoutee entre-temps, par l'essai ou par un autre poste */
-  }, () => { if (lignes('SELECT lg_FACTURE_ID FROM t_facture').every((x) => avantIds.has(x[0]))) { exec(`UPDATE t_parameters SET str_VALUE = '${sql(compteur)}' WHERE str_KEY = 'KEY_CODE_FACTURE'`); } else { ok('Nettoyage : aucune facture ajoutée', false); } });
+  }, () => { remettreEncours(); if (lignes('SELECT lg_FACTURE_ID FROM t_facture').every((x) => avantIds.has(x[0]))) { exec(`UPDATE t_parameters SET str_VALUE = '${sql(compteur)}' WHERE str_KEY = 'KEY_CODE_FACTURE'`); } else { ok('Nettoyage : aucune facture ajoutée', false); } });
   ok('Bilan : factures, détails et statut des bons identiques', empreinte() === avant && !nouvelles().length, nouvelles().length);
+  ok('Bilan complet : groupes et encours des comptes compris', bilanComplet() === bilanAvant);
   finir();
 })();
