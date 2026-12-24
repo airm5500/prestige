@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Branchement sur Baileys (@whiskeysockets/baileys 6.7.24, version figee : l'API change entre versions mineures), repris
+ * Branchement sur Baileys (@whiskeysockets/baileys 7.2.4, version figee : l'API change entre versions mineures), repris
  * du service WhatsApp Web du CRM UBIPHARM. Pas de navigateur : le protocole de WhatsApp Web est parle directement, ce qui
  * est plus leger et plus stable que whatsapp-web.js (Chromium). Meme interface que les autres connecteurs (voir
  * file.js) ; la file d'envoi et les regles anti-bannissement de Prestige restent devant.
@@ -8,6 +8,8 @@
  * Ce que ce connecteur reprend du CRM : cache des cles de chiffrement, reponse aux demandes de renvoi (cache des
  * messages envoyes garde sur disque), correspondance @lid <-> numero, sante de la reception (DEGRADE), reconnexion
  * automatique apres une coupure, arret propre qui ferme sans delier l'appareil.
+ * Version 7 obligatoire (24/12) : la 6.7.24 demandait les cles de chiffrement par numero de telephone ; WhatsApp n'accepte
+ * plus que l'identifiant masque (@lid) et refusait chaque envoi (« bad-request »).
  * Etats rendus a Prestige (inchanges) : INITIALISATION, QR, AUTHENTIFIE, CONNECTE, DECONNECTE, ERREUR.
  * Les journaux ne recoivent jamais le texte des messages ni les numeros.
  */
@@ -20,7 +22,7 @@ async function chargerBaileys() {
   const b = await import('@whiskeysockets/baileys');
   const fabrique = [b.makeWASocket, b.default && b.default.default, b.default].find((c) => typeof c === 'function');
   if (typeof fabrique !== 'function') {
-    throw new Error('fabrique de connexion introuvable dans @whiskeysockets/baileys : reinstaller la version 6.7.24');
+    throw new Error('fabrique de connexion introuvable dans @whiskeysockets/baileys : reinstaller la version 7.2.4');
   }
   return { fabrique, useMultiFileAuthState: b.useMultiFileAuthState, makeCacheableSignalKeyStore: b.makeCacheableSignalKeyStore,
     fetchLatestBaileysVersion: b.fetchLatestBaileysVersion, loggedOut: (b.DisconnectReason || {}).loggedOut || 401 };
@@ -52,6 +54,8 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
       const s = lib.fabrique({
         version, auth: { creds: state.creds, keys: cles }, printQRInTerminal: false, logger: silencieux,
         browser: ['Prestige', 'Chrome', '1.0.0'], msgRetryCounterCache: cacheRelances,
+        /* la version 7 demande par defaut TOUT l'historique du telephone : inutile ici, et ce sont des messages prives */
+        syncFullHistory: false,
         /* demande de renvoi du telephone du destinataire (« En attente de ce message ») */
         getMessage: async (cle) => {
           if (cle && cle.id && envoyes.has(cle.id)) { journal('demande de renvoi : message retrouve'); return envoyes.get(cle.id); }
@@ -110,6 +114,13 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
       s.ev.on('messages.update', (maj) => {
         for (const u of (Array.isArray(maj) ? maj : [])) {
           if (!u || !u.key || !u.key.fromMe || !u.update) { continue; }
+          /* refuse par WhatsApp APRES l'envoi (0 = erreur) : sans cela, le message resterait « Envoyé » a tort */
+          if (u.update.status === 0) {
+            const code = String((u.update.messageStubParameters || [])[0] || '').replace(/[^0-9]/g, '').slice(0, 5);
+            journal('message refuse par WhatsApp apres envoi' + (code ? ' (code ' + code + ')' : ''));
+            if (surAccuse) { surAccuse(u.key.id, -1, 'WhatsApp a refusé le message' + (code ? ' (code ' + code + ')' : '') + '.'); }
+            continue;
+          }
           const niveau = O.niveauAccuse(u.update.status);
           if (niveau && surAccuse) { surAccuse(u.key.id, niveau); }
         }
@@ -126,7 +137,12 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
     if (!sock || propre.length < 6) { return null; }
     const r = await sock.onWhatsApp(propre);
     if (r && r[0] && r[0].exists) {
-      if (r[0].lid) { lid.apprendre(String(r[0].lid).split('@')[0], String(r[0].jid).split('@')[0]); }
+      /* version 7 : la correspondance @lid ne vient plus avec le numero, la bibliotheque la garde a part */
+      let masque = r[0].lid || null;
+      if (!masque && sock.signalRepository && sock.signalRepository.lidMapping) {
+        try { masque = await sock.signalRepository.lidMapping.getLIDForPN(r[0].jid); } catch (e) { /* apprise plus tard, a la reception */ }
+      }
+      if (masque) { lid.apprendre(String(masque).split(/[:@]/)[0], String(r[0].jid).split('@')[0]); }
       return r[0].jid;
     }
     return null;

@@ -58,7 +58,7 @@ const connecteur = require({ faux: './connecteur-faux', wwebjs: './connecteur-ww
     const i = info || {};
     rapporter({ entrants: [{ numero, texte, type: i.type || 'TEXTE', nom: i.nom || null, id: i.id || null }] }).catch(() => {});
   },
-  surAccuse: (waId, ack) => file && file.accuse(waId, ack),
+  surAccuse: (waId, ack, motif) => file && file.accuse(waId, ack, motif),
   surSante: (s) => rapporter({ sante: s }).catch(() => {})
 });
 journal('moteur WhatsApp : ' + moteur);

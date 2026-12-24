@@ -81,3 +81,16 @@ test('accuses de reception rapportes (distribue, lu)', async () => {
   f.accuse('wa-1', 2); f.accuse('wa-1', 3);
   assert.deepStrictEqual(rapports.map((x) => x.statut), ['sent', 'delivered', 'read']);
 });
+
+test('refus tardif de WhatsApp : un message parti puis refuse passe en echec avec son motif, jamais un message distribue', async () => {
+  const { f, rapports } = file();
+  f.ajouter({ id: 'r', to: '2250708091011', text: 'x' });
+  await f.etape();
+  f.accuse('wa-1', -1, 'WhatsApp a refusé le message (code 463).');
+  assert.deepStrictEqual(rapports.map((x) => x.statut), ['sent', 'failed']);
+  assert.match(rapports[1].erreur, /463/);
+  assert.ok(f.ajouter({ to: '2250708091011', text: 'x' }).id, 'refuse : le meme texte peut etre renvoye le jour meme');
+  await f.etape();
+  f.accuse('wa-2', 2); f.accuse('wa-2', -1, 'tard');
+  assert.strictEqual(rapports[rapports.length - 1].statut, 'delivered', 'un message distribue ne redevient pas un echec');
+});

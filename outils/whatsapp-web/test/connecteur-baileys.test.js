@@ -174,3 +174,38 @@ test('pieces jointes : image avec legende, PDF en document avec son nom', async 
   assert.deepStrictEqual(s.envois[1][1], { document: pdf, mimetype: 'application/pdf', fileName: 'facture.pdf', caption: undefined });
   x.c.fermer();
 });
+
+test('Baileys 7 : le numero verifie ne rend plus le @lid, la correspondance vient de la bibliotheque', async () => {
+  const x = connecteur();
+  const s = await connecte(x);
+  s.onWhatsApp = async (n) => [{ exists: true, jid: n + '@s.whatsapp.net' }];
+  s.signalRepository = { lidMapping: { getLIDForPN: async (pn) => (pn === '2250708091011@s.whatsapp.net' ? '888011:0@lid' : null) } };
+  assert.strictEqual(await x.c.existe('2250708091011'), true);
+  s.ev.emit('messages.upsert', { type: 'notify', messages: [{ key: { remoteJid: '888011@lid', id: 'E9' }, message: { conversation: 'Merci' } }] });
+  assert.deepStrictEqual(x.recus, [['2250708091011', 'Merci', 'TEXTE']]);
+  s.signalRepository.lidMapping.getLIDForPN = async () => { throw new Error('indisponible'); };
+  assert.strictEqual(await x.c.existe('2250102030405'), true, 'correspondance indisponible : l\'envoi reste possible');
+  x.c.fermer();
+});
+
+test('refus tardif de WhatsApp (accuse en erreur) : signale avec son code, sans numero', async () => {
+  const x = connecteur();
+  const s = await connecte(x);
+  s.ev.emit('messages.update', [{ key: { id: 'W1', fromMe: true }, update: { status: 0, messageStubParameters: ['463'] } }]);
+  assert.strictEqual(x.accuses.length, 1);
+  assert.deepStrictEqual(x.accuses[0].slice(0, 2), ['W1', -1]);
+  x.c.fermer();
+});
+
+test('vraie bibliotheque : les cles de chiffrement se demandent par @lid (une version 6 est refusee par WhatsApp : bad-request)', async () => {
+  const { chargerBaileys } = require('../src/connecteur-baileys');
+  const lib = await chargerBaileys();
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-v-'));
+  const { state } = await lib.useMultiFileAuthState(dossier);
+  const muet = { level: 'silent', child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} };
+  const s = lib.fabrique({ auth: state, logger: muet, waWebSocketUrl: 'ws://127.0.0.1:9', printQRInTerminal: false });
+  s.ev.on('connection.update', () => {});
+  try {
+    assert.strictEqual(typeof (s.signalRepository && s.signalRepository.lidMapping && s.signalRepository.lidMapping.getLIDForPN), 'function');
+  } finally { s.end(undefined); fs.rmSync(dossier, { recursive: true, force: true }); }
+});

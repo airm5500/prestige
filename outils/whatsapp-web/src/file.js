@@ -198,10 +198,17 @@ class FileEnvoi {
     return statut === 'sent' ? { envoye: m.id } : { echec: m.id, erreur };
   }
 
-  /** Accuse de reception de WhatsApp (2 = distribue, 3 = lu) pour un message envoye. */
-  accuse(waId, niveau) {
+  /** Accuse de reception de WhatsApp (2 = distribue, 3 = lu, -1 = refuse apres l'envoi) pour un message envoye. */
+  accuse(waId, niveau, motif) {
     const m = this.d.messages.find((x) => x.waId === waId);
     if (!m) { return; }
+    if (niveau < 0) {
+      if (m.statut !== 'sent') { return; } /* deja distribue ou lu : un refus en retard ne compte pas */
+      m.statut = 'failed'; m.erreur = String(motif || 'WhatsApp a refusé le message.').slice(0, 200);
+      this.sauver();
+      this.rapporter([{ id: m.id, statut: 'failed', erreur: m.erreur }]).catch(() => {});
+      return;
+    }
     const statut = niveau >= 3 ? 'read' : (niveau >= 2 ? 'delivered' : null);
     if (statut && m.statut !== statut) { m.statut = statut; this.sauver(); this.rapporter([{ id: m.id, statut, erreur: '' }]).catch(() => {}); }
   }

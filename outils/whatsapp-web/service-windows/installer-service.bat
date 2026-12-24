@@ -42,7 +42,7 @@ echo  ERREUR : Node.js n'est pas dans "%ProgramFiles%\nodejs". Indiquez le chemi
 echo  prestige-whatsapp.xml (balise executable), puis relancez.
 goto FIN
 :PAS_DE_NODE
-echo  ERREUR : Node.js est introuvable. Installez Node.js 18 ou plus : https://nodejs.org
+echo  ERREUR : Node.js est introuvable. Installez Node.js 20 ou plus : https://nodejs.org
 goto FIN
 :PAS_CONFIG
 echo  ERREUR : C:\prestige\whatsapp-web\config.json absent.
