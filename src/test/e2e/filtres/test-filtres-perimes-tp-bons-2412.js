@@ -40,6 +40,8 @@ const fr = (d) => d.split('-').reverse().join('/');
         if (!complet) { console.log('SANS OBJET  2. Tiers payants ' + nomE + ' : aucun nom complet différent du nom dans cette base'); }
         for (const [quoi, t] of [['sans texte', ''], ['nom', court], ['nom complet', complet]].filter((x) => x[0] === 'sans texte' || x[1])) {
           const e = await chercher(p, o, t.trim()), b = base(t.trim());
+          /* aucun organisme de ce statut dans la base (plaque : aucun desactive) : l'ecran doit etre vide lui aussi */
+          if (quoi === 'sans texte' && b.length === 0) { ok(`2. Tiers payants ${nomE} : aucun dans la base, écran vide`, e.total === 0 && e.l.length === 0, e.total); continue; }
           ok(`2. Tiers payants ${nomE}, recherche par ${quoi} : total écran = base`, b.length > 0 && e.total === b.length && e.l.length > 0 && e.l.every((r) => b.includes(r[0])), e.total + ' / ' + b.length);
         }
       }

@@ -11,11 +11,13 @@ const nettoyer = () => exec("DELETE FROM t_preenregistrement_detail WHERE lg_PRE
 const empreinte = () => q(`SELECT CONCAT_WS('/', COUNT(*), SUM(int_PRICE)) FROM t_preenregistrement WHERE DATE(dt_UPDATED) = '${JOUR}'`);
 function creer() {
   nettoyer();
-  const src = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_NATURE_VENTE_ID = '3' AND str_STATUT = 'is_Closed' LIMIT 1");
-  if (!src) { throw new Error('Aucune vente de dépôt à copier'); }
+  const src = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_NATURE_VENTE_ID = '3' AND str_STATUT = 'is_Closed' LIMIT 1")
+    /* base sans vente de depot (plaque) : une vente ordinaire est copiee, les copies seules passent en nature « depot » */
+    || q("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.str_STATUT = 'is_Closed' AND p.lg_TYPE_VENTE_ID = '1' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID) LIMIT 1");
+  if (!src) { throw new Error('Aucune vente à copier'); }
   /* une vente de depot agree (4), deux d'extension (5), montants differents */
   exec([[1, 4, 1100], [2, 5, 2300], [3, 5, 4700]].map(([i, t, m]) => `CREATE TEMPORARY TABLE zz${i} AS SELECT * FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${src}';
-    UPDATE zz${i} SET lg_PREENREGISTREMENT_ID = 'ZZE2E2412-${i}', str_REF = 'ZZE2E2412-${i}', str_REF_TICKET = 'ZZ2412${i}', lg_TYPE_VENTE_ID = '${t}', PK_BRAND = '1', int_PRICE = ${m}, dt_CREATED = '${JOUR} 10:0${i}:00', dt_UPDATED = '${JOUR} 10:0${i}:00';
+    UPDATE zz${i} SET lg_PREENREGISTREMENT_ID = 'ZZE2E2412-${i}', str_REF = 'ZZE2E2412-${i}', str_REF_TICKET = 'ZZ2412${i}', lg_TYPE_VENTE_ID = '${t}', lg_NATURE_VENTE_ID = '3', PK_BRAND = '1', int_PRICE = ${m}, dt_CREATED = '${JOUR} 10:0${i}:00', dt_UPDATED = '${JOUR} 10:0${i}:00';
     INSERT INTO t_preenregistrement SELECT * FROM zz${i};
     CREATE TEMPORARY TABLE zd${i} AS SELECT * FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${src}' LIMIT 1;
     UPDATE zd${i} SET lg_PREENREGISTREMENT_DETAIL_ID = 'ZZE2E2412-${i}', lg_PREENREGISTREMENT_ID = 'ZZE2E2412-${i}', dt_CREATED = '${JOUR} 10:0${i}:00', dt_UPDATED = '${JOUR} 10:0${i}:00';
