@@ -951,7 +951,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                         ModificationBl.montant(bon.getIntMONTANTRESTANT()));
                 ModificationBl.ajouter(champs, ModificationBl.REGLE_LE, ModificationBl.date(jourDe(dateAvant)),
                         ModificationBl.date(jourDe(bon.getDtREGLEMENTDATE())));
-                tracer(user, bon, TypeLog.REGLEMENT_BL, "Règlement du BL", champs);
+                tracer(em, user, bon, TypeLog.REGLEMENT_BL, "Règlement du BL", champs);
                 marques++;
             }
         } catch (Exception e) {
@@ -1014,10 +1014,16 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
             }
         }
         long amount = getDetailsAmount(new ArrayList<>(bonLivraison.getTBonLivraisonDetailCollection()));
-        if (bonEdit.getMontantHt() != amount) {
+        /*
+         * demande du 24/12 : le HT du bon comprend ses frais d'expedition, les lignes non ; sans eux, un BL avec frais
+         * ne pouvait plus etre modifie (ou perdait ses frais)
+         */
+        long frais = fileupload.FraisExpedition.duBon(em, bonLivraison.getLgBONLIVRAISONID());
+        if (bonEdit.getMontantHt() != fileupload.FraisExpedition.montantAttendu(amount, frais)) {
             json.put("status", 0).put("message",
                     "Le montant HT saisie est différent du montant HT de la somme des différents articles du BL qui est : "
-                            + amount);
+                            + amount + (frais == 0 ? ""
+                                    : ", plus les frais d'expédition " + frais + ", soit " + (amount + frais)));
             return json;
         }
         order.setLgGROSSISTEID(grossiste);
@@ -1054,7 +1060,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<ModificationBl.Champ> champs = ModificationBl.differences(avant, apres);
         ModificationBl.ajouter(champs, ModificationBl.RESTANT, ModificationBl.montant(resteAvant),
                 ModificationBl.montant(bonLivraison.getIntMONTANTRESTANT()));
-        tracer(user, bonLivraison, TypeLog.MODIFICATION_BL, "Modification du BL", champs);
+        tracer(em, user, bonLivraison, TypeLog.MODIFICATION_BL, "Modification du BL", champs);
 
         return json.put("status", 1).put("message", "Le BL mis à jour avec succès");
     }
@@ -1071,7 +1077,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
      * Plan du 19/11, point 12 : une ligne de journal par operation sur un BL, si quelque chose a change. Reference
      * (str_TYPE_LOG) = identifiant du BL ; detail = un champ par ligne (relu par l'onglet « Modifications des BL »).
      */
-    private void tracer(dal.TUser user, TBonLivraison bon, TypeLog type, String quoi,
+    static void tracer(EntityManager em, dal.TUser user, TBonLivraison bon, TypeLog type, String quoi,
             List<ModificationBl.Champ> champs) {
         if (user == null || champs.isEmpty()) {
             return;

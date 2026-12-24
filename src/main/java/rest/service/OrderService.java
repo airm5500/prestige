@@ -40,6 +40,21 @@ public interface OrderService {
 
     JSONObject creerBonLivraison(Params params) throws JSONException;
 
+    /**
+     * Demande du 24/12 : creation en lot ; {@code fraisPlusTard} : frais d'expedition absents du fichier, demandes a
+     * l'entree en stock au lieu de refuser la creation. Jamais lu dans une requete.
+     */
+    JSONObject creerBonLivraison(Params params, boolean fraisPlusTard) throws JSONException;
+
+    /** Demande du 24/12 : {actif, frais} de la commande ({@code frais} null = non renseignes). */
+    JSONObject fraisExpeditionCommande(String orderId) throws JSONException;
+
+    /** Demande du 24/12 : {actif, ouvert, frais, ht, ttc} du bon ({@code frais} null = non renseignes). */
+    JSONObject fraisExpeditionBon(String bonId) throws JSONException;
+
+    /** Range les frais d'expedition saisis sur un bon pas encore entre en stock ; rend le HT et le TTC du bon. */
+    JSONObject enregistrerFraisExpedition(String bonId, Integer frais, TUser user) throws JSONException;
+
     TOrder findByRef(String reference, String idCommande);
 
     List<TOrderDetail> findByOrderId(String idCommande);

@@ -87,6 +87,12 @@ public class CreationBlImportesService {
             LocalDate date = BlImportes.dateProposee(sesDates, c.getString("numero"), aujourdhui);
             boolean extranet = date.equals(sesDates.get(BlSaisis.normal(c.getString("numero"))));
             c.remove("dejaSaisi");
+            /*
+             * demande du 24/12 : case des frais cochee, aucune ligne de frais dans le fichier : le BL se cree, mais
+             * l'utilisateur est prevenu ; l'entree en stock demandera les frais
+             */
+            boolean fraisASaisir = BlImportes.creable(etat) && c.getBoolean("fraisASaisir");
+            c.put("fraisASaisir", fraisASaisir);
             if (doublonDe != null) {
                 c.put("doublonDe", doublonDe);
             }
@@ -100,7 +106,8 @@ public class CreationBlImportesService {
                             BlImportes.libelle(etat)
                                     + (doublonDe == null ? "" : " (même numéro que la commande " + doublonDe + ")")
                                     + (semblable == null || !BlImportes.creable(etat) ? ""
-                                            : " (numéro semblable déjà saisi : " + semblable + ")"))
+                                            : " (numéro semblable déjà saisi : " + semblable + ")")
+                                    + (fraisASaisir ? " (" + fileupload.FraisExpedition.A_SAISIR + ")" : ""))
                     .put("creable", BlImportes.creable(etat)).put("date", date.toString())
                     .put("sourceDate", extranet ? "extranet" : "jour"));
         }
@@ -169,7 +176,7 @@ public class CreationBlImportesService {
         /* la ligne signalee « numéro semblable » a ete cochee puis la creation confirmee dans le bouton */
         p.setConfirmerSemblable(e.has("semblable"));
         try {
-            JSONObject res = orderService.creerBonLivraison(p);
+            JSONObject res = orderService.creerBonLivraison(p, e.optBoolean("fraisASaisir"));
             if (!res.optBoolean("success")) {
                 r.put("resultat", ECHEC).put("raison", res.optString("msg", "Bon de livraison non créé"));
                 return false;
@@ -181,6 +188,9 @@ public class CreationBlImportesService {
                     .setParameter(1, e.getString("orderId")).setParameter(2, Constant.STATUT_DELETE).setMaxResults(1)
                     .getResultList();
             r.put("resultat", CREE).put("date", date.toString());
+            if (e.optBoolean("fraisASaisir")) {
+                r.put("raison", fileupload.FraisExpedition.A_SAISIR);
+            }
             if (!bl.isEmpty()) {
                 r.put("blId", bl.get(0)[0]).put("reference", bl.get(0)[1]);
             }
@@ -209,7 +219,8 @@ public class CreationBlImportesService {
                 + " o.int_MHT_BL_IMPORT, o.int_TVA_BL_IMPORT, g.lg_GROSSISTE_ID, g.str_LIBELLE,"
                 + " (SELECT COUNT(*) FROM t_order_detail d WHERE d.lg_ORDER_ID = o.lg_ORDER_ID),"
                 + " (SELECT IFNULL(SUM(d.int_PRICE), 0) FROM t_order_detail d WHERE d.lg_ORDER_ID = o.lg_ORDER_ID),"
-                + " DATE_FORMAT(o.dt_CREATED, '%d/%m/%Y'), IFNULL(o.int_FRAIS_EXPEDITION_IMPORT, 0)"
+                + " DATE_FORMAT(o.dt_CREATED, '%d/%m/%Y'), IFNULL(o.int_FRAIS_EXPEDITION_IMPORT, 0),"
+                + " CASE WHEN g.bool_FRAIS_EXPEDITION = 1 AND o.int_FRAIS_EXPEDITION_IMPORT IS NULL THEN 1 ELSE 0 END"
                 + " FROM t_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
                 + " WHERE o.str_REF_BL_IMPORT IS NOT NULL AND o.str_REF_BL_IMPORT <> '' AND o.str_STATUT NOT IN (?1, ?2)"
                 + " AND NOT EXISTS (SELECT 1 FROM t_bon_livraison b WHERE b.lg_ORDER_ID = o.lg_ORDER_ID AND b.str_STATUT <> ?2)"
@@ -227,7 +238,7 @@ public class CreationBlImportesService {
                     .put("tva", o[4] == null ? JSONObject.NULL : ((Number) o[4]).longValue()).put("grossisteId", o[5])
                     .put("grossiste", o[6]).put("lignes", ((Number) o[7]).intValue())
                     .put("montantCommande", ((Number) o[8]).longValue()).put("dateCommande", o[9])
-                    .put("frais", ((Number) o[10]).longValue())
+                    .put("frais", ((Number) o[10]).longValue()).put("fraisASaisir", ((Number) o[11]).intValue() == 1)
                     .put("dejaSaisi",
                             saisis.getOrDefault(o[5] + "|" + NumeroBlImport.cle((String) o[2]), List.of()).stream()
                                     .anyMatch(b -> fileupload.RegleNumeroBl.memeNumero(b, (String) o[2])))

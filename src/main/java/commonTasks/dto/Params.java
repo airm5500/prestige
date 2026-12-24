@@ -133,6 +133,17 @@ public class Params implements Serializable {
      */
     private boolean confirmerSemblable;
 
+    /** Creation d'un BL (demande du 24/12) : frais d'expedition saisis, compris dans le HT ; null = non saisis. */
+    private Integer fraisExpedition;
+
+    public Integer getFraisExpedition() {
+        return fraisExpedition;
+    }
+
+    public void setFraisExpedition(Integer fraisExpedition) {
+        this.fraisExpedition = fraisExpedition;
+    }
+
     public boolean isConfirmerSemblable() {
         return confirmerSemblable;
     }

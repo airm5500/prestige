@@ -289,6 +289,17 @@ public class CommandeServiceImpl implements CommandeService {
                 return json.put("success", false).put("msg",
                         "Impossible de trouver ce bon. Verifier s'il ce bon n'est pas deja cloturé");
             }
+            /*
+             * demande du 24/12 : case « Ajout frais d'expédition » cochee, un bon sans frais renseignes (0 admis)
+             * n'entre pas en stock ; le controle vaut pour l'ecran, l'entree en lot et le mobile
+             */
+            if (fileupload.FraisExpedition.aSaisir(
+                    fileupload.FraisExpedition.du(getEm(), grossiste.getLgGROSSISTEID()).isActif(),
+                    fileupload.FraisExpedition.deLaCommande(getEm(), order.getLgORDERID()),
+                    fileupload.FraisExpedition.duBon(getEm(), id))) {
+                return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                        fileupload.FraisExpedition.MSG_OBLIGATOIRES);
+            }
             List<TBonLivraisonDetail> lstTBonLivraisonDetail = bonLivraisonDetail(id);
             /*
              * Chantier de performance du 13/11 : les lots du bon sont lus en UNE requete (avant : une requete par

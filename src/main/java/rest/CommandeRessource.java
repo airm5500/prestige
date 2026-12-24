@@ -328,6 +328,46 @@ public class CommandeRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /** Demande du 24/12 : « Créer BL » affiche « Frais d'expédition » si la case du grossiste est cochee. */
+    @GET
+    @Path("{orderId}/frais-expedition")
+    public Response fraisExpeditionCommande(@PathParam("orderId") String orderId) throws JSONException {
+        return Response.ok().entity(orderService.fraisExpeditionCommande(orderId).toString()).build();
+    }
+
+    /** Demande du 24/12 : frais d'expedition d'un bon, a l'entree en stock. */
+    @GET
+    @Path("bons/{id}/frais-expedition")
+    public Response fraisExpeditionBon(@PathParam("id") String id) throws JSONException {
+        return Response.ok().entity(orderService.fraisExpeditionBon(id).toString()).build();
+    }
+
+    /** Corps {"frais": 17760} ; droit de l'entree en stock. */
+    @PUT
+    @Path("bons/{id}/frais-expedition")
+    public Response enregistrerFraisExpedition(@PathParam("id") String id, String corps) throws JSONException {
+        if (!commandeService.hasEntreeStockPrivilege()) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", "Vous n'avez pas le privilège requis pour faire une entrée en stock").toString())
+                    .build();
+        }
+        Integer frais = null;
+        try {
+            JSONObject j = new JSONObject(corps == null || corps.isBlank() ? "{}" : corps);
+            frais = j.isNull("frais") ? null
+                    : new java.math.BigDecimal(j.get("frais").toString().trim()).intValueExact();
+        } catch (JSONException | ArithmeticException | NumberFormatException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false)
+                            .put("code", fileupload.FraisExpedition.CODE_INVALIDES)
+                            .put("msg", "Frais d'expédition invalides : un montant entier est attendu.").toString())
+                    .build();
+        }
+        return Response.ok().entity(
+                orderService.enregistrerFraisExpedition(id, frais, Droits.utilisateur(servletRequest)).toString())
+                .build();
+    }
+
     @POST
     @Path("updateorderitem")
     public Response modifierProduitCommande(ArticleDTO dto) throws JSONException {
