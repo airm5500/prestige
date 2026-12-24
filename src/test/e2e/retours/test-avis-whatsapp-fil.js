@@ -151,10 +151,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     const journalA = q(`SELECT CONCAT_WS('|', mode, statut, simule, message_id) FROM whatsapp_message WHERE telephone = '${N.A}' AND created_at >= '${DEBUT}'`);
     ok('A. WhatsApp Web : le faux service a reçu une seule demande, au bon numéro, avec le texte tel quel', recus.length === 1 && recus[0].autorise && recus[0].to === '225' + N.A && recus[0].text === TEXTES.A, JSON.stringify(recus));
     ok('A. Avis : « Traité », WhatsApp, envoyé, réponse gardée', avisA === 'TRAITE|WHATSAPP|ENVOYE|' + TEXTES.A, avisA);
-    ok('A. Fil du client : la réponse, sortante, « envoyé », son identifiant WhatsApp et son auteur', filA === 'S|ENVOYE|FAUX-1|1|' + TEXTES.A, filA);
-    ok('A. Journal des envois : mode WEB, envoyé, même identifiant', journalA === 'WEB|ENVOYE|0|FAUX-1', journalA);
+    ok('A. Fil du client : la réponse, sortante, « en attente » (en file, 24/12), son identifiant WhatsApp et son auteur', filA === 'S|EN_ATTENTE|FAUX-1|1|' + TEXTES.A, filA);
+    ok('A. Journal des envois : mode WEB, en attente, même identifiant', journalA === 'WEB|EN_ATTENTE|0|FAUX-1', journalA);
     ok('A. Bilan : une trace d\'envoi et un message dans le fil, ni plus ni moins', avant === '0|0' && traces(N.A) === '1|1', avant + ' -> ' + traces(N.A));
-    ok('A. Écran de l\'avis : réponse affichée, ligne « ✓ WhatsApp »', /accepté/i.test(ecranA.etat) && ecranA.detail.includes(TEXTES.A) && /✓ WhatsApp/.test(ecranA.ligne), JSON.stringify(ecranA));
+    ok('A. Écran de l\'avis : réponse affichée, ligne « ✓ WhatsApp »', /en attente d'envoi/i.test(ecranA.etat) && ecranA.detail.includes(TEXTES.A) && /✓ WhatsApp/.test(ecranA.ligne), JSON.stringify(ecranA));
 
     /* ---------------------------------------------------------------- B : API WhatsApp (mode test) */
     modeDefaut('API');
