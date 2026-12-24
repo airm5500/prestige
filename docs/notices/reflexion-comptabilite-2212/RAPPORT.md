@@ -56,7 +56,7 @@ Trois mots reviennent partout. **Constaté** : lu dans le code ou dans un texte,
 - **L'annulation d'un BL** supprime la ligne d'achat du suivi des opérations. Un BL inverse est bien créé, mais l'opération d'origine n'y est plus.
 - **L'annulation de clôture de caisse** efface le billetage compté. Le journal n'en garde pas le détail.
 - **L'état de TVA** ignore les ventes annulées, un type de vente et les ventes exclues. L'état d'un mois passé change donc si une vente est annulée plus tard.
-- **La « ponction »** : une fonction retire un montant choisi de certains états, dont celui de TVA. Elle marque aussi la vente, son mouvement et son règlement. Le prix et le montant encaissé, eux, ne changent pas. **La comptabilité doit lire ces deux montants, jamais les états réduits.** Un paramètre existe, mais d'après le code il masque seulement le chiffre d'affaires affiché dans l'écran : il ne bloque ni le retrait, ni son effet sur l'état de TVA (lu dans le code, pas prouvé par un test). Voir la décision D7.
+- **La « ponction »** : une fonction retire un montant choisi de certains états, dont celui de TVA. Elle marque aussi la vente, son mouvement et son règlement. Le prix et le montant encaissé, eux, ne changent pas. **La comptabilité doit lire ces deux montants, jamais les états réduits.** Un paramètre (`KEY_PARAMS`) existe, mis à 0 par une ancienne migration. À 0, il cache le chiffre d'affaires dans l'écran de la fonction et neutralise d'anciens états. Mais, d'après le code, il ne bloque ni le retrait lui-même, ni son effet sur l'état de TVA actuel (lu dans le code, pas prouvé par un test). Voir la décision D7.
 
 ## 3. Le cadre à respecter
 
@@ -559,7 +559,7 @@ Chemins sous `src/main/java/`, sauf mention. Lecture seule, version du 22/12/202
 | Plusieurs modes par vente | `dal/VenteReglement.java` ; `rest/service/impl/VenteReglementServiceImpl.java:81` |
 | TVA calculée sur le prix de ligne, avant remise ; même total repris au calcul du net (non testé) | `rest/service/impl/SalesServiceImpl.java:2387` à `:2395`, `:2434`, `:5371` à `:5387` |
 | État de TVA : ventes annulées, exclues et un type de vente ignorés ; montant brut | `rest/service/impl/TvaDataServiceImpl.java:370` à `:376` |
-| Paramètre de la ponction : lu pour l'affichage du chiffre d'affaires, pas avant le retrait | `rest/service/impl/FlagService.java:265` et `:113` ; `rest/CustomRessource.java:39` |
+| Paramètre de la ponction : lu pour l'affichage du chiffre d'affaires et d'anciens états, pas avant le retrait | `src/main/resources/db/migration/V4.8.3__update_params.sql` ; `controller/MyBean.java:2433` ; `rest/service/impl/FlagService.java:265` et `:113` ; `rest/CustomRessource.java:39` |
 | Montant retiré de l'état de TVA | `rest/service/impl/TvaDataServiceImpl.java:77` et `:103` ; `rest/service/impl/FlagService.java:113` ; `rest/service/impl/BalanceServiceImpl.java:144` |
 | Deux modes au plus par vente | `rest/service/impl/SalesServiceImpl.java:4290` |
 | Restes de moins de 5 F remis à zéro | `rest/service/impl/SalesServiceImpl.java:252` et `:307` |
