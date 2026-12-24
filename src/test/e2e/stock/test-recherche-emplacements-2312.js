@@ -118,12 +118,12 @@ const DEBUTS = q(`SELECT d FROM (SELECT LEFT(str_NAME, 3) d, COUNT(*) n, COUNT(D
     await choisirDestination(origine);
     await p.click('#rechercher-inputEl'); await p.keyboard.press('Control+A'); await p.keyboard.type('d');
     let envoye = null;
-    await p.route(/zones-geographiques\/basculer/, (r) => { envoye = new URLSearchParams(r.request().postData()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"status":0,"message":"essai"}' }); });
+    await p.route(/zones-geographiques\/basculer/, async (r) => { envoye = new URLSearchParams(r.request().postData()); /* serveur lent : le message arrive apres la demande */ await new Promise((f) => setTimeout(f, 800)); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"status":0,"message":"essai"}' }); });
     await p.locator('.x-window .x-toolbar-footer .x-btn').filter({ visible: true, hasText: 'Basculer' }).click();
     for (let i = 0; i < 40 && !envoye; i++) { await p.waitForTimeout(150); }
     ok('7. Recherche modifiée sans être relancée : la bascule porte sur la liste affichée (« dol »)', !!envoye && envoye.get('MODE_SELECTION') === 'ALL' && envoye.get('search_value') === 'dol', envoye && envoye.toString().slice(0, 160));
     /* 8. recherche coupee par le reseau : la liste d'avant reste affichee, la bascule porte sur elle */
-    if (await okMsg.count()) { await okMsg.first().click(); await p.waitForTimeout(500); await pret(); }
+    await okMsg.first().waitFor({ timeout: 15000 }); await okMsg.first().click(); await p.waitForTimeout(500); await pret();
     const l1 = await chercher('dol');
     await p.route(/zones-geographiques\/produits/, (r) => r.abort());
     await p.click('#rechercher-inputEl'); await p.keyboard.press('Control+A'); await p.keyboard.type('para');
@@ -138,7 +138,7 @@ const DEBUTS = q(`SELECT d FROM (SELECT LEFT(str_NAME, 3) d, COUNT(*) n, COUNT(D
     for (let i = 0; i < 40 && !envoye; i++) { await p.waitForTimeout(150); }
     ok('8. Recherche en échec : la bascule porte sur la liste restée affichée (« dol »)', l2.ids.join() === l1.ids.join() && !!envoye && envoye.get('search_value') === 'dol', JSON.stringify([l1.ids.length, l2.ids.length, envoye && envoye.get('search_value')]));
     /* 8 bis. emplacement d'origine choisi, liste coupee par le reseau : l'origine envoyee reste celle de la liste affichee */
-    if (await okMsg.count()) { await okMsg.first().click(); await p.waitForTimeout(500); await pret(); }
+    await okMsg.first().waitFor({ timeout: 15000 }); await okMsg.first().click(); await p.waitForTimeout(500); await pret();
     const l3 = await chercher('dol');
     const zoneAvant = await p.evaluate(() => Ext.getCmp('zoneID').getValue() || '');
     await p.route(/zones-geographiques\/produits/, (r) => r.abort());
