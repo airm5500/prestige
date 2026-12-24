@@ -26,11 +26,12 @@ import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
+import rest.service.impl.grossiste.ExportCommandeService;
 import rest.service.impl.grossiste.FichiersGrossisteService;
 
 /**
- * Configuration des fichiers grossiste (demande du 23/12) : menu Grossiste, onglet « Fichiers d'importation ». Memes
- * acces que l'ecran Grossiste (utilisateur connecte).
+ * Configuration des fichiers grossiste (demande du 23/12) : menu Grossiste, onglets « Fichiers d'importation » et «
+ * Fichiers d'exportation » (routes export). Memes acces que l'ecran Grossiste (utilisateur connecte).
  */
 @Path("v1/grossiste-fichiers")
 @Produces(MediaType.APPLICATION_JSON)
@@ -43,6 +44,8 @@ public class FichiersGrossisteRessource {
     private HttpServletRequest requete;
     @EJB
     private FichiersGrossisteService service;
+    @EJB
+    private ExportCommandeService export;
 
     private interface Action {
         JSONObject faire(TUser u) throws IOException, FileUploadException;
@@ -132,6 +135,45 @@ public class FichiersGrossisteRessource {
     public Response supprimer(String corps) {
         return repondre("suppression de modele",
                 u -> service.supprimer(new JSONObject(StringUtils.defaultIfBlank(corps, "{}")).optString("id"), u));
+    }
+
+    @GET
+    @Path("export")
+    public Response lireExport(@QueryParam("grossisteId") String grossisteId) {
+        return repondre("reglage d'export", u -> export.lire(grossisteId));
+    }
+
+    /** Corps : {grossisteId, reglage: {...}}. N'ecrit rien. */
+    @POST
+    @Path("export/apercu")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response apercuExport(String corps) {
+        return repondre("apercu d'export", u -> {
+            JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+            return export.apercu(o.optString("grossisteId"), String.valueOf(o.optJSONObject("reglage")));
+        });
+    }
+
+    /** Corps : {grossisteId, version (vide : aucun reglage a l'ouverture), reglage: {...}}. */
+    @POST
+    @Path("export/enregistrer")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response enregistrerExport(String corps) {
+        return repondre("enregistrement du reglage d'export", u -> {
+            JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+            return export.enregistrer(o.optString("grossisteId"), o.optString("version"),
+                    String.valueOf(o.optJSONObject("reglage")), u);
+        });
+    }
+
+    @POST
+    @Path("export/retirer")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response retirerExport(String corps) {
+        return repondre("retrait du reglage d'export", u -> {
+            JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+            return export.retirer(o.optString("grossisteId"), o.optString("version"), u);
+        });
     }
 
     private Map<String, Object> champs() throws IOException, FileUploadException {

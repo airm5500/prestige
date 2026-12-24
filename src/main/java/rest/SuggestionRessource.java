@@ -302,8 +302,8 @@ public class SuggestionRessource {
         /* garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit */
         String garde = suggestionService.refusGardeFou(id, confirme);
         if (garde != null) {
-            return Response.status(Response.Status.CONFLICT)
-                    .entity(new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde).toString())
+            return Response.status(Response.Status.CONFLICT).entity(
+                    new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde).toString())
                     .build();
         }
         String m = SuggestionService.MODE_COMMANDE_PHARMAML.equals(mode) ? SuggestionService.MODE_COMMANDE_MANUEL
