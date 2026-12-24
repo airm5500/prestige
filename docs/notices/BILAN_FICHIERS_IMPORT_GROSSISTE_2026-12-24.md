@@ -35,8 +35,12 @@ Lot et peremption d'un produit non reconnu : a saisir a la reception (deja le ca
 ## Resultats (version finale)
 - laborex_v1_db : nouveau parcours 36/36, UBIPHARM 18/18, commande vide 35/35, prix decimaux 9/9, mise a jour d'un
   grossiste 39/39, import en masse 86/86. plaque : 36/36, UBIPHARM 18/18, Copharmed 15/15, codes contradictoires 36/36.
-- Quatre anciens tests en echec sur laborex, memes controles en echec sur la version du 23/12 : creation des BL en lot,
-  prix d'achat multiples, reconciliation par similarite et journal (fichier Copharmed sans TVA).
+- Quatre anciens tests en echec sur laborex, memes controles en echec sur la version du 23/12. Causes :
+  - reconciliation par similarite et journal : test perime. Le fichier Copharmed du test porte 18 en colonne M, lue
+    depuis le plan du 15/12 ; le test attendait encore une TVA vide. Test corrige (18, 0% et vide) : 63/63 ;
+  - prix d'achat multiples (66 381 F au lieu de 64 981 F) : constat connu depuis le 16/12, jamais vu dans les bases du
+    poste, laisse tel quel ;
+  - creation des BL en lot : la copie ne contient pas la liste extranet DPCI (precondition du test).
 
 ## Troisieme relecture Codex (dernieres corrections) : defavorable, 2 points reconfirmes, aucun corrige
 - Excel, ligne completee par des cases vides : ecarte. Dans Excel, chaque case garde sa colonne (A, B, C) ; une case vide
