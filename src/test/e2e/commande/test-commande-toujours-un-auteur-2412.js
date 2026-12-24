@@ -49,8 +49,13 @@ const lancer = (appliquer, doublons = '', garder = '') => { if (!SCRIPT.includes
   return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE], { input: SCRIPT.replace('SET @APPLIQUER := 0;', `SET @APPLIQUER := ${appliquer};`).replace("SET @DOUBLONS := '';", `SET @DOUBLONS := '${doublons}';`).replace("SET @A_GARDER := '';", `SET @A_GARDER := '${garder}';`), encoding: 'utf8' }); };
 const empreinte = () => q(`SET SESSION group_concat_max_len = 1000000000; SELECT CONCAT((SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', lg_ORDER_ID, str_REF_ORDER, lg_GROSSISTE_ID, IFNULL(lg_USER_ID, '-'), str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu) ORDER BY lg_ORDER_ID)) FROM t_order), (SELECT MD5(GROUP_CONCAT(CONCAT_WS('|', lg_ORDERDETAIL_ID, int_NUMBER, int_PRICE, str_STATUT, dt_UPDATED) ORDER BY lg_ORDERDETAIL_ID)) FROM t_order_detail))`);
 
+/* commandes sans utilisateur deja dans la base (plaque : deux, juillet 2025) : toleres si le script les laisse telles quelles */
+const sansAuteur = () => nombre("SELECT COUNT(*) FROM t_order WHERE lg_USER_ID IS NULL AND IFNULL(str_STATUT, '') <> 'delete'");
+const DEJA = sansAuteur();
+const aConfirmer = (r) => Number(r.split('\n')[1].split('\t')[2]);
+
 (async () => {
-  if (PR.length < 6 || tableAvant || nombre("SELECT COUNT(*) FROM t_order WHERE lg_USER_ID IS NULL AND IFNULL(str_STATUT, '') <> 'delete'") > 0) { ok("Précondition : six produits libres, aucune commande sans utilisateur ni table de sauvegarde avant l'essai", false); finir(); }
+  if (PR.length < 6 || tableAvant || DEJA !== aConfirmer(lancer(0))) { ok("Précondition : six produits libres, aucune commande sans utilisateur ni table de sauvegarde avant l'essai", false); finir(); }
   await jouer(async (p) => {
     await section('1. Connexion par en-têtes, sans session', async () => {
       exec(`UPDATE t_parameters SET str_VALUE = '1', str_STATUT = 'enable' WHERE str_KEY = '${CLE}'`);
@@ -111,7 +116,7 @@ const empreinte = () => q(`SET SESSION group_concat_max_len = 1000000000; SELECT
       ok('3. Quantité différente ou sans jumelle : gardées avec leur statut', etat('C') === '00/is_Process/is_Process' && etat('D') === '00/passed/passed', etat('C') + ' ' + etat('D'));
       ok('3. Historique : seul l\'utilisateur est posé', etat('E') === '00/is_Closed/is_Closed', etat('E'));
       ok('3. Commandes normales intactes', etat('R') === MOI + '/is_Closed/is_Closed' && etat('0') === MOI + '/is_Process/is_Process');
-      ok('3. Plus aucune commande sans utilisateur', nombre("SELECT COUNT(*) FROM t_order WHERE lg_USER_ID IS NULL AND IFNULL(str_STATUT, '') <> 'delete'") === 0);
+      ok('3. Plus aucune commande d\'essai sans utilisateur', sansAuteur() === DEJA);
       const vu = await chercher(p, CMD, 'ZZE2EAUTC'), pasVu = await chercher(p, CMD, 'ZZE2EAUTA');
       ok('3. A l\'écran : la commande à reprendre est là, le doublon non', vu.total === 1 && pasVu.total === 0, vu.total + ' / ' + pasVu.total);
       const e1 = empreinte(); lancer(1, 'ZZE2EAUTA,ZZE2EAUTB,ZZE2EAUTG');
