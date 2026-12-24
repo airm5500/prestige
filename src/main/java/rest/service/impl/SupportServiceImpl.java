@@ -52,6 +52,8 @@ public class SupportServiceImpl implements SupportService {
     private static final Logger LOG = Logger.getLogger(SupportServiceImpl.class.getName());
 
     private static final String KEY_SUPPORT_EMAIL = "SUPPORT_EMAIL";
+    /** Valeur de SUPPORT_EMAIL qui coupe tout envoi au support. */
+    static final String ENVOI_COUPE = "AUCUN";
     private static final String KEY_NOTIFY_ENABLED = "SUPPORT_NOTIFY_ENABLED";
     private static final String KEY_SUPPORT_STORAGE_DIR = "SUPPORT_STORAGE_DIR";
 
@@ -89,10 +91,19 @@ public class SupportServiceImpl implements SupportService {
         if (demande == null) {
             return;
         }
-        String supportEmail = getParameterValue(KEY_SUPPORT_EMAIL);
-        if (StringUtils.isBlank(supportEmail)) {
+        String parametre;
+        try {
+            parametre = lireParametre(em, KEY_SUPPORT_EMAIL);
+        } catch (RuntimeException e) {
+            /* illisible n'est pas vide : sans certitude que l'envoi n'est pas coupe, rien ne part */
+            LOG.log(Level.SEVERE, "sendDemandeEmail : parametre illisible", e);
             demande.setStatutEnvoi(SupportDemande.STATUT_ENVOI_ECHOUEE);
-            demande.setErreurEnvoi("Adresse e-mail du support non configurée (paramètre SUPPORT_EMAIL)");
+            demande.setErreurEnvoi("Paramètre SUPPORT_EMAIL illisible : demande non envoyée");
+            return;
+        }
+        if (envoiCoupe(parametre)) {
+            demande.setStatutEnvoi(SupportDemande.STATUT_ENVOI_ECHOUEE);
+            demande.setErreurEnvoi("Envoi au support coupé (paramètre SUPPORT_EMAIL = " + ENVOI_COUPE + ")");
             return;
         }
         if (!AppParameters.getInstance().expediteurConfigure()) {
@@ -106,7 +117,7 @@ public class SupportServiceImpl implements SupportService {
             Session session = Session.getInstance(rest.service.notification.template.Mail.getEmailProperties());
             MimeMessage msg = new MimeMessage(session);
             msg.setFrom(new InternetAddress(sp.email));
-            msg.setRecipients(Message.RecipientType.TO, buildRecipients(supportEmail));
+            msg.setRecipients(Message.RecipientType.TO, buildRecipients(destinataireSupport(parametre, sp.email)));
             msg.setSubject("[Support Prestige][" + demande.getUrgence() + "] " + demande.getObjet(), "UTF-8");
 
             Multipart multipart = new MimeMultipart();
@@ -180,6 +191,20 @@ public class SupportServiceImpl implements SupportService {
         }
     }
 
+    /**
+     * Plan du 24/12, point 7 : destinataire d'une demande au support. Le parametre SUPPORT_EMAIL a la priorite ; vide,
+     * c'est l'adresse mail du support du dicisms.properties (cle email), qui est aussi l'expediteur. Les incidents
+     * automatiques (notifyAutoTicket) n'ont pas ce repli : ils ne partent que si SUPPORT_EMAIL est renseigne.
+     */
+    static String destinataireSupport(String parametre, String adresseFichier) {
+        return StringUtils.isNotBlank(parametre) ? parametre : StringUtils.trimToEmpty(adresseFichier);
+    }
+
+    /** Vrai si le parametre coupe les envois : copie de base, poste d'essai (une valeur vide n'y suffit plus). */
+    static boolean envoiCoupe(String parametre) {
+        return ENVOI_COUPE.equalsIgnoreCase(StringUtils.trimToEmpty(parametre));
+    }
+
     private String buildIncidentHtml(String numero, String sujet, String module, String priorite, String description) {
         StringBuilder sb = new StringBuilder();
         sb.append("<html><body>");
@@ -200,7 +225,7 @@ public class SupportServiceImpl implements SupportService {
     private Address[] buildRecipients(String supportEmail) throws Exception {
         List<Address> recipients = new ArrayList<>();
         for (String email : supportEmail.split(";")) {
-            if (StringUtils.isNotBlank(email)) {
+            if (StringUtils.isNotBlank(email) && !envoiCoupe(email)) {
                 recipients.add(new InternetAddress(email.trim()));
             }
         }
@@ -265,10 +290,15 @@ public class SupportServiceImpl implements SupportService {
         return dir;
     }
 
+    /** Valeur du parametre, null s'il n'existe pas ; une erreur de lecture est transmise, jamais prise pour un vide. */
+    static String lireParametre(EntityManager em, String key) {
+        TParameters parameter = em.find(TParameters.class, key);
+        return parameter != null ? parameter.getStrVALUE() : null;
+    }
+
     private String getParameterValue(String key) {
         try {
-            TParameters parameter = em.find(TParameters.class, key);
-            return parameter != null ? parameter.getStrVALUE() : null;
+            return lireParametre(em, key);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "getParameterValue", e);
             return null;
