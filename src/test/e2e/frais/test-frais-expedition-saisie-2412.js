@@ -6,7 +6,7 @@
  *     curseur dedans, aucune fenetre ; montant illisible et montant superieur au HT refuses de meme ; puis 4 500 : cree
  *     sans question d'ecart (HT = commande + frais) ;
  *  B. 0 saisi expres : accepte ; a l'entree en stock, 0 affiche, rien n'est redemande ;
- *  C. frais importes (17 760) proposes, corriges a 9 000 ; ceux du fichier restent sur la commande ;
+ *  C. frais importes (17 760) proposes, corriges a 9 000 : le BL et la commande portent la derniere valeur ;
  *  D. case decochee : aucun champ, BL cree comme avant ;
  *  F. commande importee sans ligne de frais, « Créer les BL importés » : signalee « à saisir avant l'entrée en stock »,
  *     BL cree ; detail du BL : champ vide, « ENTREE EN STOCK » : aucune question, message a cote du champ ; le serveur
@@ -15,6 +15,8 @@
  *  Rapprochement : saisie = base = liste des BL = detail = pointage BL ; journal « Modifications des BL ».
  *  Bilan : creation = aucun mouvement ni stock ; entree = stock + quantites, un mouvement par ligne, une transaction au
  *  TTC frais compris. Etat de controle : la modification d'un BL avec frais attend HT = lignes + frais.
+ *  Reglement : aucun reste a payer avant ; transaction d'achat = TTC corrige ; reglement en partie : reste a payer du BL et
+ *  de la transaction = TTC corrige - regle.
  * Donnees marquees ZZE2E, retirees ; produits et fiche grossiste remis.
  * Lancement seul : node src/test/e2e/frais/test-frais-expedition-saisie-2412.js
  */
@@ -61,7 +63,10 @@ function creer() {
 }
 function retirer() {
   const ids = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_BON_LIVRAISON_ID, "'")), "''") FROM t_bon_livraison WHERE lg_ORDER_ID IN (${CMDS})`);
-  for (const o of [`DELETE FROM HMvtProduit WHERE pkey IN (SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${ids}))`,
+  const reglements = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", reglement_id, "'")), "''") FROM reglement_fournisseur_bl WHERE bl_id IN (${ids})`);
+  for (const o of [`DELETE FROM reglement_fournisseur_bl WHERE bl_id IN (${ids})`, `DELETE FROM reglement_fournisseur WHERE id IN (${reglements})`,
+    `DELETE FROM t_event_log WHERE dt_CREATED >= '${DEBUT}' AND str_DETAIL LIKE '%${MARQUE}%'`,
+    `DELETE FROM HMvtProduit WHERE pkey IN (SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${ids}))`,
     `DELETE FROM MvtTransaction WHERE pkey IN (${ids})`,
     `DELETE e FROM t_etiquette e JOIN t_warehouse w ON w.str_CODE_ETIQUETTE = e.str_CODE AND w.lg_FAMILLE_ID = e.lg_FAMILLE_ID AND ABS(TIMESTAMPDIFF(SECOND, w.dt_CREATED, e.dt_CREATED)) <= 2 WHERE w.str_REF_LIVRAISON LIKE '${MARQUE}%'`,
     `DELETE FROM t_warehouse WHERE str_REF_LIVRAISON LIKE '${MARQUE}%'`, `DELETE FROM t_lot WHERE str_REF_LIVRAISON LIKE '${MARQUE}%'`,
@@ -302,6 +307,12 @@ function retirer() {
     const edit = (ht) => api('POST', 'etat-control-bon/edit', { bonId: x.id, dateLivraison: iso, montantHt: ht, tva: TVA, referenceBon: REF('F'), grossisteId: G });
     const e1 = await edit(lignes('F')), e2 = await edit(x.ht);
     ok('État de contrôle, modification : HT = lignes + frais admis, HT sans les frais refusé', e1.status === 0 && e2.status === 1 && bl('F').ht === x.ht, JSON.stringify([e1, e2]));
+    /* question du 24/12 : le reste a payer et la transaction d'achat suivent le TTC corrige par les frais */
+    const du = () => q(`SELECT CONCAT_WS('|', b.int_HTTC, IFNULL(b.int_MONTANT_REGLE, 0), IFNULL(b.int_MONTANT_RESTANT, 'null'), b.STATUS, m.montant, m.montantNet, m.montantRestant) FROM t_bon_livraison b JOIN MvtTransaction m ON m.pkey = b.lg_BON_LIVRAISON_ID WHERE b.lg_BON_LIVRAISON_ID = '${x.id}'`);
+    const ttcF = lignes('F') + FRAIS.F + TVA, d0 = du();
+    ok('Règlement, avant : transaction d\'achat au TTC et au HT corrigés, rien de réglé', d0 === [ttcF, 0, 'null', 'NON REGLE', ttcF, lignes('F') + FRAIS.F, ttcF].join('|'), d0);
+    const rg = await api('POST', 'etat-control-bon/reglement', { bons: [x.id], statut: 'REGLE EN PARTIE', date: iso, montantRegle: 5000 }), d1 = du();
+    ok('Règlement en partie (5 000) : reste à payer = TTC corrigé - réglé, sur le BL et la transaction', rg.success === true && d1 === [ttcF, 5000, ttcF - 5000, 'REGLE EN PARTIE', ttcF, lignes('F') + FRAIS.F, ttcF - 5000].join('|'), JSON.stringify([rg, d1]));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

@@ -585,6 +585,15 @@ public class OrderServiceImpl implements OrderService {
         if (avant == null || avant.longValue() != frais) {
             bon.setIntMHT((int) ht);
             bon.setIntHTTC((int) ttc);
+            /*
+             * bon encore ouvert mais deja regle (aucun ecran ne le propose, le service l'accepte) : le montant regle
+             * est garde, le reste a payer suit le nouveau TTC, comme a la modification du BL ; jamais regle : inchange
+             */
+            Integer resteAvant = bon.getIntMONTANTRESTANT();
+            Object[] reglement = rest.service.impl.achats.ModificationBl.reglement((int) ttc, bon.getIntMONTANTREGLE(),
+                    bon.getSTATUS(), resteAvant);
+            bon.setIntMONTANTRESTANT((Integer) reglement[0]);
+            bon.setSTATUS((String) reglement[1]);
             getEmg().flush();
             fileupload.FraisExpedition.enregistrerSurBon(getEmg(), bonId, bon.getLgORDERID().getLgORDERID(), frais);
             List<rest.service.impl.achats.ModificationBl.Champ> champs = new ArrayList<>();
@@ -594,6 +603,9 @@ public class OrderServiceImpl implements OrderService {
             rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.HT,
                     rest.service.impl.achats.ModificationBl.montant(htAvant),
                     rest.service.impl.achats.ModificationBl.montant(bon.getIntMHT()));
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.RESTANT,
+                    rest.service.impl.achats.ModificationBl.montant(resteAvant),
+                    rest.service.impl.achats.ModificationBl.montant(bon.getIntMONTANTRESTANT()));
             EtatControlBonServiceImpl.tracer(getEmg(), user, bon, TypeLog.MODIFICATION_BL, "Frais d'expédition du BL",
                     champs);
         }

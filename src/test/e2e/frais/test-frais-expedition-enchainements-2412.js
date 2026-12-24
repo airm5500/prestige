@@ -10,6 +10,7 @@
  *  7. entree en stock en lot : BL sans frais refuse, avec la raison.
  *  8. frais ecrits mais reponse perdue, retour a l'ancienne valeur : elle est renvoyee, la base suit l'ecran ;
  *  9. frais repris de la commande, superieurs au HT : refuses comme des frais saisis.
+ * 10. BL encore ouvert deja regle en partie : le reste a payer suit les frais corriges.
  * Donnees marquees ZZE2E, retirees ; aucune entree en stock n'est attendue (si le serveur en laisse passer une, le test
  * echoue et la defait).
  * Lancement seul : node src/test/e2e/frais/test-frais-expedition-enchainements-2412.js
@@ -23,7 +24,8 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r\n/g, '\n').trim();
 const M = 'ZZE2E' + String(Date.now()).slice(-5) + 'E', DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 const [G, F, PAF, PRIX] = q("SELECT f.lg_GROSSISTE_ID, f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
-  + " JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_STATUT = 'enable' WHERE f.str_STATUT = 'enable' AND f.int_PAF > 100 ORDER BY f.lg_FAMILLE_ID LIMIT 1 OFFSET 31").split('\t');
+  + " JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_STATUT = 'enable' WHERE f.str_STATUT = 'enable' AND f.int_PAF > 100 AND f.bool_RESERVE = 0 AND COALESCE(f.bool_CHECKEXPIRATIONDATE, 0) = 0 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0"
+  + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1 ORDER BY f.lg_FAMILLE_ID LIMIT 1 OFFSET 31").split('\t');
 const REGLAGE0 = q(`SELECT bool_FRAIS_EXPEDITION FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G}'`);
 const HT = 7 * Number(PAF), stock = () => q(`SELECT CONCAT(int_NUMBER, ',', int_NUMBER_AVAILABLE) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${F}' AND lg_EMPLACEMENT_ID = '1'`), STOCK0 = stock();
 const cmd = (k) => M + '-' + k, ref = (k) => M + k;
@@ -34,7 +36,10 @@ function commande(k) {
 }
 function retirer() {
   const ids = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_BON_LIVRAISON_ID, "'")), "''") FROM t_bon_livraison WHERE lg_ORDER_ID LIKE '${M}-%'`);
-  for (const o of [`DELETE FROM HMvtProduit WHERE pkey IN (SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${ids}))`, `DELETE FROM MvtTransaction WHERE pkey IN (${ids})`,
+  const reglements = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", reglement_id, "'")), "''") FROM reglement_fournisseur_bl WHERE bl_id IN (${ids})`);
+  for (const o of [`DELETE FROM reglement_fournisseur_bl WHERE bl_id IN (${ids})`, `DELETE FROM reglement_fournisseur WHERE id IN (${reglements})`,
+    `DELETE FROM t_event_log WHERE dt_CREATED >= '${DEBUT}' AND str_DETAIL LIKE '%${M}%'`,
+    `DELETE FROM HMvtProduit WHERE pkey IN (SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${ids}))`, `DELETE FROM MvtTransaction WHERE pkey IN (${ids})`,
     `DELETE e FROM t_etiquette e JOIN t_warehouse w ON w.str_CODE_ETIQUETTE = e.str_CODE AND w.lg_FAMILLE_ID = e.lg_FAMILLE_ID AND ABS(TIMESTAMPDIFF(SECOND, w.dt_CREATED, e.dt_CREATED)) <= 2 WHERE w.str_REF_LIVRAISON LIKE '${M}%'`,
     `DELETE FROM t_warehouse WHERE str_REF_LIVRAISON LIKE '${M}%'`, `DELETE FROM t_lot WHERE str_REF_LIVRAISON LIKE '${M}%'`,
     `UPDATE t_famille_stock SET int_NUMBER = ${STOCK0.split(',')[0]}, int_NUMBER_AVAILABLE = ${STOCK0.split(',')[1]} WHERE lg_FAMILLE_ID = '${F}' AND lg_EMPLACEMENT_ID = '1' AND CONCAT(int_NUMBER, ',', int_NUMBER_AVAILABLE) <> '${STOCK0}'`,
@@ -138,6 +143,17 @@ function retirer() {
     ok('8. Réponse perdue après écriture (900), retour à 800 : la base porte 800 avant la suite', ecrit === 900 && !!ug8 && bl('Y').frais === 800 && bl('Y').ht === HT + 800, JSON.stringify([ecrit, puts, bl('Y')]));
     if (await boite()) { await vues.repondre(p, 'no'); }
     await p.unroute(lent);
+    /* 10. BL encore ouvert deja regle en partie (aucun ecran ne le propose, l'API l'accepte), puis frais corriges */
+    const reste = () => q(`SELECT CONCAT_WS('|', int_HTTC, int_MONTANT_REGLE, int_MONTANT_RESTANT, STATUS) FROM t_bon_livraison WHERE lg_ORDER_ID = '${cmd('Y')}'`);
+    const r10 = await api('POST', '../etat-control-bon/reglement', { bons: [bl('Y').id], statut: 'REGLE EN PARTIE', date: iso, montantRegle: 5000 }), avant10 = reste();
+    const corriger = async (frais) => { await api('PUT', `bons/${bl('Y').id}/frais-expedition`, { frais }); return reste(); };
+    const apres10 = await corriger(1300);
+    ok('10. BL ouvert réglé en partie (5 000), frais 800 puis 1 300 : reste à payer = nouveau TTC - réglé', r10.success === true && avant10 === [HT + 800, 5000, HT - 4200, 'REGLE EN PARTIE'].join('|')
+      && apres10 === [HT + 1300, 5000, HT - 3700, 'REGLE EN PARTIE'].join('|'), JSON.stringify([r10, avant10, apres10]));
+    const r11 = await api('POST', '../etat-control-bon/reglement', { bons: [bl('Y').id], statut: 'REGLE', date: iso, montantRegle: 0 }), solde = reste();
+    const hausse = await corriger(1500), baisse = await corriger(1300);
+    ok('10. BL ouvert entièrement réglé : frais +200 = reste 200, réglé en partie ; frais remis = reste 0, réglé', r11.success === true && solde === [HT + 1300, HT + 1300, 0, 'REGLE'].join('|')
+      && hausse === [HT + 1500, HT + 1300, 200, 'REGLE EN PARTIE'].join('|') && baisse === solde, JSON.stringify([r11, solde, hausse, baisse]));
     /* 5. correction, suppression du BL, commande rouverte */
     await api('PUT', `bons/${bl('X').id}/frais-expedition`, { frais: 2000 });
     await api('DELETE', 'bon/' + bl('X').id);
