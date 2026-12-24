@@ -107,6 +107,11 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public JSONObject creerBonLivraison(Params params) throws JSONException {
+        return creerBonLivraison(params, false);
+    }
+
+    @Override
+    public JSONObject creerBonLivraison(Params params, boolean fraisPlusTard) throws JSONException {
         JSONObject json = new JSONObject();
         params.setOperateur(this.sessionHelperService.getCurrentUser());
         List<String> erro = new ArrayList<>();
@@ -154,6 +159,28 @@ public class OrderServiceImpl implements OrderService {
             return json.put("success", false).put("msg", "Date du BL illisible (attendu AAAA-MM-JJ).");
         }
         /*
+         * demande du 24/12 : case « Ajout frais d'expédition » du grossiste cochee, les frais sont obligatoires (0
+         * admis) : saisis, sinon ceux lus a l'import. Case non cochee : rien ne change.
+         */
+        boolean fraisDemandes = fileupload.FraisExpedition.du(getEmg(), grossiste.getLgGROSSISTEID()).isActif();
+        Long frais = fileupload.FraisExpedition.deLaCommande(getEmg(), order.getLgORDERID());
+        if (fraisDemandes && params.getFraisExpedition() != null) {
+            frais = params.getFraisExpedition().longValue();
+        }
+        /* meme regle pour les frais repris de la commande ; HT absent de la demande (D6) : pas de comparaison */
+        if (fraisDemandes && frais != null && (params.getFraisExpedition() != null || params.getValue() != null)) {
+            String refusFrais = fileupload.FraisExpedition.refusSaisie(frais,
+                    Objects.requireNonNullElse(params.getValue(), 0));
+            if (refusFrais != null) {
+                return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_INVALIDES).put("msg",
+                        refusFrais);
+            }
+        }
+        if (fraisDemandes && frais == null && !fraisPlusTard) {
+            return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                    fileupload.FraisExpedition.MSG_OBLIGATOIRES);
+        }
+        /*
          * demande du 01/12 : l'unicite du numero de BL se controle ici (« Créer BL » et creation en lot), plus a
          * l'import. Le grossiste est verrouille le temps de la creation : de deux commandes au meme numero creees en
          * meme temps, la seconde voit le BL de la premiere et est refusee. Meme numero (fileupload.RegleNumeroBl) :
@@ -189,7 +216,7 @@ public class OrderServiceImpl implements OrderService {
         /* D6 : montant HT ou TVA absent -> 0 (avant : erreur) */
         TBonLivraison oBonLivraison = createBL(order, params.getOperateur(), params.getRef(),
                 DateCommonUtils.convertLocalDateToDate(dateBl), Objects.requireNonNullElse(params.getValue(), 0),
-                Objects.requireNonNullElse(params.getValueTwo(), 0));
+                Objects.requireNonNullElse(params.getValueTwo(), 0), frais);
 
         int montant = 0;
         int count = 0;
@@ -458,7 +485,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private TBonLivraison createBL(TOrder order, TUser user, String strREFLIVRAISON, Date dtDATELIVRAISON, int intMHT,
-            int intTVA) {
+            int intTVA, Long frais) {
         TBonLivraison bonLivraison = new TBonLivraison(UUID.randomUUID().toString());
         bonLivraison.setStrREFLIVRAISON(strREFLIVRAISON);
         bonLivraison.setDtDATELIVRAISON(dtDATELIVRAISON);
@@ -473,16 +500,116 @@ public class OrderServiceImpl implements OrderService {
         bonLivraison.setDirectImport(order.getDirectImport());
         getEmg().persist(bonLivraison);
         /*
-         * plan du 17/12, point 7 : frais d'expedition lus a l'import de la commande (ligne de frais du grossiste),
-         * gardes sur le bon ; ils sont compris dans son montant HT (celui de la facture du grossiste)
+         * plan du 17/12, point 7 : frais d'expedition lus a l'import de la commande (ligne de frais du grossiste) ou
+         * saisis (demande du 24/12), gardes sur le bon ; ils sont compris dans son montant HT (celui de la facture)
          */
         getEmg().flush();
-        getEmg().createNativeQuery("UPDATE t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
-                + " SET b.int_FRAIS_EXPEDITION = o.int_FRAIS_EXPEDITION_IMPORT"
-                + " WHERE b.lg_BON_LIVRAISON_ID = ?1 AND o.int_FRAIS_EXPEDITION_IMPORT IS NOT NULL")
-                .setParameter(1, bonLivraison.getLgBONLIVRAISONID()).executeUpdate();
+        if (frais != null) {
+            fileupload.FraisExpedition.enregistrerSurBon(getEmg(), bonLivraison.getLgBONLIVRAISONID(),
+                    order.getLgORDERID(), frais);
+        }
         return bonLivraison;
 
+    }
+
+    @Override
+    public JSONObject fraisExpeditionCommande(String orderId) throws JSONException {
+        TOrder order = orderId == null ? null : getEmg().find(TOrder.class, orderId);
+        if (order == null) {
+            return new JSONObject().put("success", false).put("msg", "Commande introuvable.");
+        }
+        Long frais = fileupload.FraisExpedition.deLaCommande(getEmg(), orderId);
+        return new JSONObject().put("success", true)
+                .put("actif",
+                        fileupload.FraisExpedition.du(getEmg(), order.getLgGROSSISTEID().getLgGROSSISTEID()).isActif())
+                .put("frais", frais == null ? JSONObject.NULL : frais);
+    }
+
+    @Override
+    public JSONObject fraisExpeditionBon(String bonId) throws JSONException {
+        TBonLivraison bon = bonId == null ? null : getEmg().find(TBonLivraison.class, bonId);
+        if (bon == null) {
+            return new JSONObject().put("success", false).put("msg", "Bon de livraison introuvable.");
+        }
+        return etatFrais(bon);
+    }
+
+    private JSONObject etatFrais(TBonLivraison bon) {
+        TOrder order = bon.getLgORDERID();
+        boolean actif = fileupload.FraisExpedition.du(getEmg(), order.getLgGROSSISTEID().getLgGROSSISTEID()).isActif();
+        Long commande = fileupload.FraisExpedition.deLaCommande(getEmg(), order.getLgORDERID());
+        long frais = fileupload.FraisExpedition.duBon(getEmg(), bon.getLgBONLIVRAISONID());
+        return new JSONObject().put("success", true).put("actif", actif)
+                .put("ouvert", Constant.STATUT_ENABLE.equals(bon.getStrSTATUT()))
+                .put("frais", commande == null && frais == 0 ? JSONObject.NULL : frais)
+                .put("ht", Objects.requireNonNullElse(bon.getIntMHT(), 0))
+                .put("ttc", Objects.requireNonNullElse(bon.getIntHTTC(), 0));
+    }
+
+    /**
+     * Demande du 24/12 : frais d'expedition saisis a l'entree en stock d'un bon deja cree (sans frais, ou a corriger).
+     * Le HT suit la regle {@link fileupload.FraisExpedition#htApres} ; le changement est trace comme une modification
+     * du BL.
+     */
+    @Override
+    public JSONObject enregistrerFraisExpedition(String bonId, Integer frais, TUser user) throws JSONException {
+        JSONObject json = new JSONObject().put("success", false);
+        TBonLivraison bon = bonId == null ? null
+                : getEmg().find(TBonLivraison.class, bonId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (bon == null) {
+            return json.put("msg", "Bon de livraison introuvable.");
+        }
+        getEmg().refresh(bon);
+        JSONObject etat = etatFrais(bon);
+        if (!etat.getBoolean("ouvert")) {
+            return json.put("msg", "Ce bon est déjà entré en stock : ses frais ne changent plus.");
+        }
+        if (!etat.getBoolean("actif")) {
+            return json.put("msg", "Les frais d'expédition ne sont pas activés sur la fiche de ce grossiste.");
+        }
+        if (frais == null) {
+            return json.put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                    fileupload.FraisExpedition.MSG_OBLIGATOIRES);
+        }
+        Long avant = etat.isNull("frais") ? null : etat.getLong("frais");
+        ResumeBon resume = resumerLignesDesBons(List.of(bonId)).getOrDefault(bonId, ResumeBon.VIDE);
+        int htAvant = Objects.requireNonNullElse(bon.getIntMHT(), 0);
+        long ht = fileupload.FraisExpedition.htApres(htAvant, resume.prixAchat, avant, frais);
+        int ttcAvant = Objects.requireNonNullElse(bon.getIntHTTC(), 0);
+        long ttc = ttcAvant + ht - htAvant;
+        String refus = Math.max(ht, ttc) > Integer.MAX_VALUE ? "Frais d'expédition invalides : montant trop grand."
+                : fileupload.FraisExpedition.refusSaisie(frais, ht);
+        if (refus != null) {
+            return json.put("code", fileupload.FraisExpedition.CODE_INVALIDES).put("msg", refus);
+        }
+        if (avant == null || avant.longValue() != frais) {
+            bon.setIntMHT((int) ht);
+            bon.setIntHTTC((int) ttc);
+            /*
+             * bon encore ouvert mais deja regle (aucun ecran ne le propose, le service l'accepte) : le montant regle
+             * est garde, le reste a payer suit le nouveau TTC, comme a la modification du BL ; jamais regle : inchange
+             */
+            Integer resteAvant = bon.getIntMONTANTRESTANT();
+            Object[] reglement = rest.service.impl.achats.ModificationBl.reglement((int) ttc, bon.getIntMONTANTREGLE(),
+                    bon.getSTATUS(), resteAvant);
+            bon.setIntMONTANTRESTANT((Integer) reglement[0]);
+            bon.setSTATUS((String) reglement[1]);
+            getEmg().flush();
+            fileupload.FraisExpedition.enregistrerSurBon(getEmg(), bonId, bon.getLgORDERID().getLgORDERID(), frais);
+            List<rest.service.impl.achats.ModificationBl.Champ> champs = new ArrayList<>();
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.FRAIS,
+                    rest.service.impl.achats.ModificationBl.montant(avant == null ? null : avant.intValue()),
+                    rest.service.impl.achats.ModificationBl.montant(frais));
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.HT,
+                    rest.service.impl.achats.ModificationBl.montant(htAvant),
+                    rest.service.impl.achats.ModificationBl.montant(bon.getIntMHT()));
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.RESTANT,
+                    rest.service.impl.achats.ModificationBl.montant(resteAvant),
+                    rest.service.impl.achats.ModificationBl.montant(bon.getIntMONTANTRESTANT()));
+            EtatControlBonServiceImpl.tracer(getEmg(), user, bon, TypeLog.MODIFICATION_BL, "Frais d'expédition du BL",
+                    champs);
+        }
+        return json.put("success", true).put("frais", frais).put("ht", bon.getIntMHT()).put("ttc", bon.getIntHTTC());
     }
 
     @Override

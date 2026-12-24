@@ -160,8 +160,11 @@ const MODULES = [
       t('achats/test-annulation-bl-ressaisie.js', 'ecran', ['bilan', 'rapprochement']),
       t('retours/test-creer-bl-double-clic.js', 'ecran', ['rude']),
       /* plan du 20/12, point 5 : etiquette personnalisee (sans grossiste) respectee apres l'entree en stock */
-      t('retours/test-etiquette-disposition-route-2112.js', 'ecran', ['rapprochement', 'non-regression'], false)],
-    ['ReceptionBlCoherenceTest', 'ReceptionBoiteCoherenceTest', 'ReceptionEcartCoherenceTest', 'PmpReceptionTest', 'EntreeStockEnLotCoherenceTest',
+      t('retours/test-etiquette-disposition-route-2112.js', 'ecran', ['rapprochement', 'non-regression'], false),
+      /* demande du 24/12 : frais d'expedition saisis a la main, obligatoires si la case du grossiste est cochee */
+      t('frais/test-frais-expedition-saisie-2412.js', 'ecran', ['rapprochement', 'bilan', 'ergonomie']),
+      t('frais/test-frais-expedition-enchainements-2412.js', 'ecran', ['rude', 'non-regression'])],
+    ['FraisExpeditionSaisieCoherenceTest', 'ReceptionBlCoherenceTest', 'ReceptionBoiteCoherenceTest', 'ReceptionEcartCoherenceTest', 'PmpReceptionTest', 'EntreeStockEnLotCoherenceTest',
       'MontantsBlCoherenceTest', 'PrixLigneBlCoherenceTest', 'ModificationBlCoherenceTest', 'EtiquetteDispositionRouteTest']),
   /* question du 24/12 : la recherche des emplacements, perdue au passage en REST du 13/09, n'etait dans aucune campagne */
   M('emplacements', 'Commandes', 'Emplacements : recherche, basculement, export',

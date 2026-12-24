@@ -24,6 +24,8 @@ public final class ModificationBl {
     public static final String DATE = "Date de livraison";
     public static final String HT = "Montant HT";
     public static final String TVA = "TVA";
+    /** Demande du 24/12 : frais d'expedition, compris dans le HT. */
+    public static final String FRAIS = "Frais d'expédition";
     public static final String TTC = "Montant TTC";
     public static final String GROSSISTE = "Grossiste";
     public static final String RESTANT = "Reste à payer";
