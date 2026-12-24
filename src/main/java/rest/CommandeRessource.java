@@ -234,8 +234,15 @@ public class CommandeRessource {
             String modele = champs.get("modele");
             String grossiste = champs.get("grossiste");
             // meme lecture que l'import d'une commande (jeu de caracteres du serveur)
-            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl.decouper(
-                    new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
+            fileupload.DecoupageBl.Resultat fichier;
+            if (fileupload.ModelesEnregistres.estPerso(modele)) {
+                /* demande du 23/12 : modele regle dans le menu Grossiste, rendu dans la disposition UBIPHARM */
+                fichier = importBlMasse.decouperPerso(contenu, modele, grossiste);
+                modele = fileupload.NumeroBlImport.UBIPHARM;
+            } else {
+                fichier = fileupload.DecoupageBl.decouper(
+                        new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
+            }
             JSONObject json;
             if (creation) {
                 List<String> numeros = new java.util.ArrayList<>();

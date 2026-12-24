@@ -46,9 +46,17 @@ public final class DecoupageBl {
         private final int prixVente;
         private final String taux;
         private final List<String> colonnes;
+        private final String lot;
+        private final String peremption;
 
         Ligne(int numeroLigne, String code, String designation, int quantite, int ug, int prixAchat, int prixVente,
                 String taux, List<String> colonnes) {
+            this(numeroLigne, code, designation, quantite, ug, prixAchat, prixVente, taux, colonnes, null, null);
+        }
+
+        /** Modele regle par l'utilisateur ({@link ModeleFichier}) : lot et peremption (jj/mm/aaaa) de la ligne. */
+        Ligne(int numeroLigne, String code, String designation, int quantite, int ug, int prixAchat, int prixVente,
+                String taux, List<String> colonnes, String lot, String peremption) {
             this.numeroLigne = numeroLigne;
             this.code = code;
             this.designation = designation;
@@ -58,6 +66,17 @@ public final class DecoupageBl {
             this.prixVente = prixVente;
             this.taux = taux;
             this.colonnes = Collections.unmodifiableList(colonnes);
+            this.lot = lot;
+            this.peremption = peremption;
+        }
+
+        /** Numero de lot, ou null : les modeles fixes de l'import en masse n'en portent pas. */
+        public String getLot() {
+            return lot;
+        }
+
+        public String getPeremption() {
+            return peremption;
         }
 
         /** Rang de la ligne dans le fichier, a partir de 1 (en-tete compris). */
@@ -113,6 +132,10 @@ public final class DecoupageBl {
 
         Bl(String numero) {
             this.numero = numero;
+        }
+
+        void ajouter(Ligne l) {
+            lignes.add(l);
         }
 
         public String getNumero() {
@@ -239,6 +262,11 @@ public final class DecoupageBl {
         }
         return NumeroBlImport.DPCI.equals(modele) ? ligneDpci(rang, c, ignorees, n)
                 : ligneUbipharm(rang, c, ignorees, n, FormatUbipharm.lire(null, null));
+    }
+
+    /** Fichier refuse en entier, pour cette raison. */
+    public static Resultat refuse(String raison) {
+        return new Resultat(Collections.emptyList(), List.of(new Erreur(0, raison)), 1, 0);
     }
 
     /** Decoupe le fichier ; modele DPCI ou LABOREX (UBIPHARM), sinon refus. */

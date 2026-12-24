@@ -58,6 +58,15 @@ public class ImportBlMasseService {
     @Resource
     private SessionContext contexte;
 
+    /** Demande du 23/12 : decoupage avec un modele regle dans le menu Grossiste ; modele supprime : fichier refuse. */
+    public DecoupageBl.Resultat decouperPerso(byte[] contenu, String modele, String grossisteId) {
+        try {
+            return fileupload.ModelesEnregistres.charger(em, modele, grossisteId).decouper(contenu);
+        } catch (IllegalArgumentException e) {
+            return DecoupageBl.refuse(e.getMessage());
+        }
+    }
+
     /** Analyse du fichier : n'ecrit rien. */
     public JSONObject analyser(DecoupageBl.Resultat fichier, String modele, String grossisteId) {
         JSONObject json = new JSONObject().put("modele", modele).put("grossisteId", grossisteId);
@@ -206,7 +215,7 @@ public class ImportBlMasseService {
                             fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode())
                     : java.util.Collections.emptyList();
             int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
-                    l.getUg(), null, null, l.getDesignation(), l.getCode(), autres);
+                    l.getUg(), l.getLot(), l.getPeremption(), l.getDesignation(), l.getCode(), autres);
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);

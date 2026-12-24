@@ -182,6 +182,23 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteManager', {
                             handler: this.onEditClick
                         }]
                 },
+                /* demande du 23/12 : reglage des fichiers de ce grossiste (onglet « Fichiers d'importation ») */
+                {
+                    xtype: 'actioncolumn',
+                    width: 30,
+                    sortable: false,
+                    menuDisabled: true,
+                    items: [{
+                            icon: 'resources/images/icons/fam/cog.png',
+                            tooltip: 'Configurer les fichiers',
+                            handler: function (grid, rowIndex) {
+                                var r = grid.getStore().getAt(rowIndex), hub = grid.up('grossisteonglets');
+                                if (hub) {
+                                    hub.afficher('fichiers').ouvrir(r.get('lg_GROSSISTE_ID'), r.get('str_LIBELLE'));
+                                }
+                            }
+                        }]
+                },
                 {
                     xtype: 'actioncolumn',
                     width: 30,

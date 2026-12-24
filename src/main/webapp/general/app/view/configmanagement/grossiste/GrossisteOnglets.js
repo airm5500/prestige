@@ -1,18 +1,19 @@
 /* global Ext, PrestigeConfirmation */
 
 /*
- * Plan du 03/12, point 5 : menu « Grossiste » en deux onglets.
+ * Plan du 03/12, point 5 : menu « Grossiste » en onglets.
  *  - Liste : l'ecran existant (grossistemanager), sans changement ;
  *  - Mise a jour grossiste : selection de produits (filtres famille, grossiste principal actuel, emplacement,
  *    recherche), toutes les lignes du resultat ou certaines, puis changement de leur grossiste principal. Un produit
  *    sans fiche chez le nouveau grossiste y recoit une fiche avec le meme code ; chaque changement est trace dans le
  *    journal de la fiche ; un rapport donne les succes, les echecs et les produits ignores.
+ *  - Fichiers d'importation (demande du 23/12) : modeles de fichier de chaque grossiste (FichiersImport).
  * Confirmation dans le bouton (aucune fenetre surgissante). Le menu ouvre ce conteneur (App.ecranReel).
  */
 Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
     extend: 'Ext.panel.Panel',
     xtype: 'grossisteonglets',
-    requires: ['testextjs.view.configmanagement.grossiste.GrossisteManager', 'Ext.selection.CheckboxModel'],
+    requires: ['testextjs.view.configmanagement.grossiste.GrossisteManager', 'testextjs.view.configmanagement.grossiste.FichiersImport', 'Ext.selection.CheckboxModel'],
     layout: 'card',
     border: false,
     header: false,
@@ -26,7 +27,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
     PAGE: 50,
 
     ONGLETS: [{cle: 'liste', texte: 'Liste', aide: 'Grossistes enregistrés'},
-        {cle: 'maj', texte: 'Mise à jour grossiste', aide: 'Changer le grossiste principal d\'une sélection de produits'}],
+        {cle: 'maj', texte: 'Mise à jour grossiste', aide: 'Changer le grossiste principal d\'une sélection de produits'},
+        {cle: 'fichiers', texte: 'Fichiers d\'importation', aide: 'Indiquer à Prestige comment lire les fichiers de chaque grossiste'}],
 
     initComponent: function () {
         var me = this;
@@ -35,8 +37,9 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
         me.liste = Ext.create('testextjs.view.configmanagement.grossiste.GrossisteManager', {header: false});
         me.habiller(me.liste);
         me.maj = me.creerMiseAJour();
+        me.fichiers = Ext.create('testextjs.view.configmanagement.grossiste.FichiersImport');
         Ext.apply(me, {
-            items: [me.liste, me.maj],
+            items: [me.liste, me.maj, me.fichiers],
             dockedItems: [{
                     xtype: 'toolbar', dock: 'top', itemId: 'ongletsGrossiste', cls: 'cec-onglets', layout: {type: 'hbox', pack: 'start', align: 'middle'},
                     items: Ext.Array.map(me.ONGLETS, function (o) {
@@ -74,6 +77,10 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
                 me.rechercher();
             }
             return me.maj;
+        }
+        if (cle === 'fichiers') {
+            me.getLayout().setActiveItem(me.fichiers);
+            return me.fichiers;
         }
         me.getLayout().setActiveItem(me.liste);
         me.liste.getStore().reload();

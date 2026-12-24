@@ -1,0 +1,132 @@
+package fileupload;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.StringReader;
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+
+/**
+ * Configuration des fichiers grossiste (demande du 23/12) : lignes d'un fichier CSV, texte ou Excel, en valeurs brutes.
+ * Le jeu de caracteres est reconnu (UTF-8, sinon Windows) ; un fichier Excel est lu sur sa premiere feuille, avec le
+ * meme separateur decimal que celui du modele pour que les nombres se lisent comme dans un CSV.
+ */
+final class LecteurTableau {
+
+    static final int LIGNES_MAX = 50000;
+    private static final int COLONNES_MAX = 200;
+    private static final char[] SEPARATEURS = { ';', '\t', '|', ',' };
+
+    private LecteurTableau() {
+    }
+
+    static boolean estExcel(byte[] c) {
+        return c != null && c.length > 4 && (c[0] == 'P' && c[1] == 'K' && c[2] == 3 && c[3] == 4
+                || (c[0] & 0xFF) == 0xD0 && (c[1] & 0xFF) == 0xCF && (c[2] & 0xFF) == 0x11);
+    }
+
+    static String texte(byte[] contenu) {
+        String s;
+        try {
+            s = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(contenu)).toString();
+        } catch (CharacterCodingException e) {
+            s = new String(contenu, Charset.forName("windows-1252"));
+        }
+        return s.startsWith("\uFEFF") ? s.substring(1) : s;
+    }
+
+    /** Separateur qui donne le plus de colonnes, le meme nombre sur les premieres lignes ; « ; » a defaut. */
+    static char separateur(String texte) {
+        char choix = ';';
+        int meilleur = 1;
+        for (char s : SEPARATEURS) {
+            try {
+                List<List<String>> l = csv(texte, s, 20);
+                int min = l.stream().filter(x -> !vide(x)).mapToInt(List::size).min().orElse(0);
+                if (min > meilleur) {
+                    meilleur = min;
+                    choix = s;
+                }
+            } catch (IOException | IllegalStateException e) {
+                // guillemet mal ferme avec ce separateur : pas le bon
+            }
+        }
+        return choix;
+    }
+
+    static List<List<String>> lire(byte[] contenu, char separateur, char decimale) throws IOException {
+        return estExcel(contenu) ? excel(contenu, decimale) : csv(texte(contenu), separateur, LIGNES_MAX);
+    }
+
+    static boolean vide(List<String> l) {
+        return l.stream().allMatch(StringUtils::isBlank);
+    }
+
+    private static List<List<String>> csv(String texte, char separateur, int max) throws IOException {
+        List<List<String>> l = new ArrayList<>();
+        /* lignes vides gardees : le numero d'une ligne refusee est celui du fichier */
+        try (CSVParser p = new CSVParser(new StringReader(texte),
+                CSVFormat.EXCEL.withDelimiter(separateur).withIgnoreEmptyLines(false))) {
+            for (CSVRecord r : p) {
+                List<String> c = new ArrayList<>(r.size());
+                r.forEach(c::add);
+                l.add(c);
+                if (l.size() >= max) {
+                    break;
+                }
+            }
+        }
+        return l;
+    }
+
+    private static List<List<String>> excel(byte[] contenu, char decimale) throws IOException {
+        List<List<String>> l = new ArrayList<>();
+        try (Workbook w = WorkbookFactory.create(new ByteArrayInputStream(contenu))) {
+            Sheet f = w.getSheetAt(0);
+            for (int i = 0; i <= Math.min(f.getLastRowNum(), LIGNES_MAX - 1); i++) {
+                Row r = f.getRow(i);
+                List<String> c = new ArrayList<>();
+                for (int k = 0; r != null && k < Math.min(r.getLastCellNum(), COLONNES_MAX); k++) {
+                    c.add(cellule(r.getCell(k), decimale));
+                }
+                l.add(c);
+            }
+        } catch (RuntimeException e) {
+            throw new IOException("fichier Excel illisible", e);
+        }
+        return l;
+    }
+
+    private static String cellule(Cell c, char decimale) {
+        if (c == null) {
+            return "";
+        }
+        CellType t = c.getCellType() == CellType.FORMULA ? c.getCachedFormulaResultType() : c.getCellType();
+        if (t == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(c)) {
+                return c.getLocalDateTimeCellValue().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+            }
+            String n = BigDecimal.valueOf(c.getNumericCellValue()).stripTrailingZeros().toPlainString();
+            return decimale == ',' ? n.replace('.', ',') : n;
+        }
+        return t == CellType.STRING ? c.getStringCellValue()
+                : t == CellType.BOOLEAN ? String.valueOf(c.getBooleanCellValue()) : "";
+    }
+}

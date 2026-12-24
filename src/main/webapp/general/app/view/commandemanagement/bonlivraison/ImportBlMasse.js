@@ -16,7 +16,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
     extend: 'Ext.window.Window',
     xtype: 'importblmasse',
     id: 'fenetreImportBlMasse',
-    requires: ['testextjs.model.Grossiste'],
+    requires: ['testextjs.model.Grossiste', 'testextjs.view.configmanagement.grossiste.FichiersImport'],
     title: 'Importer des BL (une commande par numéro de BL)',
     modal: true,
     autoShow: true,
@@ -68,7 +68,11 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                         xtype: 'combo', itemId: 'grossisteBl', fieldLabel: 'Grossiste', labelWidth: 70, flex: 1,
                         valueField: 'lg_GROSSISTE_ID', displayField: 'str_LIBELLE', typeAhead: true, queryMode: 'remote',
                         pageSize: 999, emptyText: 'Choisir un grossiste…', store: grossistes, allowBlank: false,
-                        listeners: {change: function () { me.vider(); }}
+                        listeners: {change: function (c) {
+                                me.vider();
+                                /* demande du 23/12 : modeles regles pour ce grossiste, qui portent un numero de BL */
+                                testextjs.view.configmanagement.grossiste.FichiersImport.modelesDuGrossiste(me.champ('modeleBl'), c.getValue(), true);
+                            }}
                     }, {
                         xtype: 'button', itemId: 'btnAnalyserBl', text: 'Analyser', margin: '0 0 0 8', cls: 'btn-primary',
                         handler: function () { me.analyser(); }

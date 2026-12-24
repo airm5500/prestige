@@ -100,6 +100,14 @@ public final class NumeroBlImport {
             }
         }
 
+        /** Demande du 23/12 : ligne deja lue par un modele regle ({@link ModeleFichier}). */
+        public void ajouter(String numero, DecoupageBl.Ligne l) {
+            ajouter(numero);
+            if (montants != null) {
+                montants.ajouter(l.getQuantite(), l.getPrixAchat(), l.getTaux());
+            }
+        }
+
         /** Montants du fichier quand il ne porte qu'un numero, sinon null. */
         public MontantsBl montants() {
             return unique() == null ? null : montants;
