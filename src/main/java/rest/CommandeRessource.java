@@ -234,8 +234,17 @@ public class CommandeRessource {
             String modele = champs.get("modele");
             String grossiste = champs.get("grossiste");
             // meme lecture que l'import d'une commande (jeu de caracteres du serveur)
-            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl.decouper(
-                    new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
+            fileupload.DecoupageBl.Resultat fichier;
+            String versionModele = null;
+            if (fileupload.ModelesEnregistres.estPerso(modele)) {
+                /* demande du 23/12 : modele regle dans le menu Grossiste, rendu dans la disposition UBIPHARM */
+                versionModele = creation ? champs.get("versionModele") : importBlMasse.versionPerso(modele, grossiste);
+                fichier = importBlMasse.decouperPerso(contenu, modele, grossiste, versionModele);
+                modele = fileupload.NumeroBlImport.UBIPHARM;
+            } else {
+                fichier = fileupload.DecoupageBl.decouper(
+                        new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
+            }
             JSONObject json;
             if (creation) {
                 List<String> numeros = new java.util.ArrayList<>();
@@ -251,7 +260,7 @@ public class CommandeRessource {
                 }
                 json = importBlMasse.creer(fichier, modele, grossiste, numeros, Droits.utilisateur(servletRequest));
             } else {
-                json = importBlMasse.analyser(fichier, modele, grossiste);
+                json = importBlMasse.analyser(fichier, modele, grossiste).put("versionModele", versionModele);
             }
             return Response.ok().entity(json.toString()).build();
         } catch (Exception e) {

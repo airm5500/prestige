@@ -141,6 +141,11 @@ public class FileFormaManager extends HttpServlet {
             }
             return;
         }
+        if (ModelesEnregistres.estPerso(modeBL)) {
+            /* demande du 23/12 : modele regle dans le menu Grossiste ; un fichier refuse ne cree rien */
+            importPerso(request, response, part, modeBL, lgGROSSISTEID);
+            return;
+        }
         String extension = fileName.substring(fileName.indexOf(".") + 1, fileName.length());
         HttpSession session = request.getSession();
         TUser user = (TUser) session.getAttribute(Constant.AIRTIME_USER);
@@ -159,55 +164,160 @@ public class FileFormaManager extends HttpServlet {
 
                 break;
             }
-            json.add("orderId", responseJson.optString("orderId", ""));
-            json.add("numeroBl", responseJson.optString("numeroBl", ""));
-            json.add("nbNumerosBl", responseJson.optInt("nbNumerosBl", 0));
-            if (!items().isEmpty()) {
-                json.add("toBe", true);
-                String finalFile = fichierReponse(request.getServletContext(),
-                        fileName.substring(0, fileName.indexOf('.')), Format.valueOf(modeBL), items());
-                jdom.InitRessource();
-                javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items());
-                if (Format.valueOf(modeBL) == Format.DPCI) {
-                    /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
-                    nonReconnusArray = fusionUgDpci(nonReconnusArray);
-                }
-                /*
-                 * contre-verification du 07/12, point 5 : le lien annonce le nombre de produits de la grille de
-                 * reconciliation (lignes d'UG fusionnees), plus le nombre de lignes du BL qu'il ouvre s'il differe
-                 * (avant : 9 « produits » pour 5 produits affiches).
-                 */
-                json.add("success",
-                        "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
-                                + responseJson.getInt("ligne")
-                                + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
-                                + " \" style=\"color:red !important;\">Cliquez ici pour voir "
-                                + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items().size())
-                                + "</a>" + messageNumerosBl(responseJson));
-                json.add("nonReconnus", nonReconnusArray);
-                json.add("csvFile", finalFile);
-                json.add("nbReconnus", responseJson.getInt("count"));
-                json.add("nbTotal", responseJson.getInt("ligne"));
-                // persistance pour pouvoir rouvrir la reconciliation plus tard
-                persistReconciliationFile(responseJson.optString("orderId", ""), lgGROSSISTEID,
-                        responseJson.getInt("count"), responseJson.getInt("ligne"), nonReconnusArray, finalFile);
-            } else {
-                json.add("toBe", false);
-                json.add("success", "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
-                        + responseJson.getInt("ligne") + "</span> produits mis à jour" + messageNumerosBl(responseJson)
-                        + (responseJson.optBoolean("aucuneCommande", false)
-                                ? "<br>Aucun produit de ce fichier n'a pu être repris : aucune commande n'a été créée."
-                                : ""));
-            }
-            json.add("statut", 1);
-
-            out.println(json.build());
+            repondreImport(request, out, json, responseJson, fileName, Format.valueOf(modeBL), lgGROSSISTEID);
         } catch (Exception ex) {
             LOG.log(Level.SEVERE, null, ex);
 
         } finally {
             itemsDeLaRequete.remove();
         }
+    }
+
+    /** Demande du 23/12 : import d'une commande avec un modele regle par l'utilisateur ({@link ModeleFichier}). */
+    private void importPerso(HttpServletRequest request, HttpServletResponse response, Part part, String modeBL,
+            String grossisteId) throws IOException {
+        JsonObjectBuilder json = Json.createObjectBuilder();
+        try (PrintWriter out = response.getWriter()) {
+            String refus;
+            boolean creee = false;
+            try {
+                ModeleFichier modele = null;
+                refus = null;
+                try {
+                    modele = ModelesEnregistres.charger(em, modeBL, grossisteId);
+                } catch (IllegalArgumentException e) {
+                    refus = e.getMessage();
+                }
+                ModeleFichier.Lecture lecture = modele == null ? null
+                        : modele.lire(part.getInputStream().readAllBytes());
+                if (lecture != null && lecture.getNbErreurs() > 0) {
+                    refus = lecture.refus();
+                }
+                if (refus == null) {
+                    TUser user = (TUser) request.getSession().getAttribute(Constant.AIRTIME_USER);
+                    JSONObject resultat = bulkInsertPerso(modele, lecture, grossisteId, user);
+                    creee = !resultat.optString("orderId", "").isEmpty();
+                    String nom = part.getSubmittedFileName();
+                    repondreImport(request, out, json, resultat, nom.indexOf('.') < 0 ? nom + "." : nom, Format.LABOREX,
+                            grossisteId);
+                    return;
+                }
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, "import avec un modele regle", e);
+                refus = creee
+                        ? "La commande est créée, mais la liste des produits non reconnus n'a pas pu être préparée : vérifiez la commande."
+                        : "L'import a échoué : aucune commande n'a été créée.";
+            }
+            /* le message cite des valeurs du fichier : texte, jamais du HTML */
+            refus = refus.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+            out.println(Json.createObjectBuilder().add("success", false).add("msg", refus).add("statut", 0).build());
+        } finally {
+            itemsDeLaRequete.remove();
+        }
+    }
+
+    private JSONObject bulkInsertPerso(ModeleFichier modele, ModeleFichier.Lecture lecture, String grossisteId,
+            TUser user) throws Exception {
+        JSONObject json = new JSONObject();
+        int reconnues = 0;
+        int count = 0;
+        try {
+            TGrossiste grossiste = em.find(TGrossiste.class, grossisteId);
+            userTransaction.begin();
+            TOrder order = createOrder(grossiste, user);
+            json.put("orderId", order.getLgORDERID());
+            NumeroBlImport.NumerosDuFichier numerosBl = new NumeroBlImport.NumerosDuFichier();
+            FraisExpedition frais = FraisExpedition.du(em, grossisteId);
+            for (DecoupageBl.Ligne l : lecture.getLignes()) {
+                numerosBl.ajouter(lecture.getNumeros().get(count), l, modele.avecPrixAchat());
+                count++;
+                if (modele.avecPrixAchat() && frais.prendre(l.getCode(), l.getQuantite(), l.getPrixAchat())) {
+                    continue;
+                }
+                LignesCommandeImport lignes = lignes();
+                /* sans les deux prix : ceux de la fiche completent, comme les modeles « CIP-QTE » */
+                int ok = modele.avecPrix() ? lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(),
+                        l.getPrixAchat(), l.getPrixVente(), l.getUg(), l.getLot(), l.getPeremption(),
+                        l.getDesignation(), l.getCode(),
+                        CodesContradictoires.autresCodes(l.getColonnes(), CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                                CodesContradictoires.NB_COLONNES_LABOREX, l.getCode()))
+                        : lignes.createTOrderDetailViaCsv(order, l.getCode(), l.getQuantite(),
+                                modele.avecPrixAchat() ? l.getPrixAchat() : null);
+                if (ok == 0) {
+                    buildOrderItemFromLaborexRecord(l.getColonnes());
+                    OrderItem item = items().get(items().size() - 1);
+                    if (l.getLot() != null) {
+                        item.setNumeroLot(l.getLot());
+                        if (l.getPeremption() != null) {
+                            item.setDatePeremption(DateUtil.fromString(l.getPeremption()));
+                        }
+                    }
+                    if (modele.avecPrix() && lignes.aVerifier() != null) {
+                        item.aVerifier(lignes.aVerifier().toString());
+                    }
+                }
+                reconnues += ok;
+                if ((count % 20) == 0) {
+                    em.flush();
+                    em.clear();
+                }
+            }
+            em.flush();
+            FraisExpedition.enregistrer(em, order.getLgORDERID(), frais);
+            numeroBlCommande(order, numerosBl, json);
+            validerSiUtile(reconnues, json);
+            return json.put("count", reconnues).put("ligne", count);
+        } catch (Exception e) {
+            annulerTransaction();
+            throw e;
+        }
+    }
+
+    private void repondreImport(HttpServletRequest request, PrintWriter out, JsonObjectBuilder json,
+            JSONObject responseJson, String fileName, Format format, String lgGROSSISTEID) throws IOException {
+        json.add("orderId", responseJson.optString("orderId", ""));
+        json.add("numeroBl", responseJson.optString("numeroBl", ""));
+        json.add("nbNumerosBl", responseJson.optInt("nbNumerosBl", 0));
+        if (!items().isEmpty()) {
+            json.add("toBe", true);
+            String finalFile = fichierReponse(request.getServletContext(), fileName.substring(0, fileName.indexOf('.')),
+                    format, items());
+            jdom.InitRessource();
+            javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items());
+            if (format == Format.DPCI) {
+                /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
+                nonReconnusArray = fusionUgDpci(nonReconnusArray);
+            }
+            /*
+             * contre-verification du 07/12, point 5 : le lien annonce le nombre de produits de la grille de
+             * reconciliation (lignes d'UG fusionnees), plus le nombre de lignes du BL qu'il ouvre s'il differe (avant :
+             * 9 « produits » pour 5 produits affiches).
+             */
+            json.add("success",
+                    "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
+                            + responseJson.getInt("ligne")
+                            + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
+                            + " \" style=\"color:red !important;\">Cliquez ici pour voir "
+                            + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items().size())
+                            + "</a>" + messageNumerosBl(responseJson));
+            json.add("nonReconnus", nonReconnusArray);
+            json.add("csvFile", finalFile);
+            json.add("nbReconnus", responseJson.getInt("count"));
+            json.add("nbTotal", responseJson.getInt("ligne"));
+            // persistance pour pouvoir rouvrir la reconciliation plus tard
+            persistReconciliationFile(responseJson.optString("orderId", ""), lgGROSSISTEID,
+                    responseJson.getInt("count"), responseJson.getInt("ligne"), nonReconnusArray, finalFile);
+        } else {
+            json.add("toBe", false);
+            json.add("success", "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
+                    + responseJson.getInt("ligne") + "</span> produits mis à jour" + messageNumerosBl(responseJson)
+                    + (responseJson.optBoolean("aucuneCommande", false)
+                            ? "<br>Aucun produit de ce fichier n'a pu être repris : aucune commande n'a été créée."
+                            : ""));
+        }
+        json.add("statut", 1);
+
+        out.println(json.build());
     }
 
     /** Demande du 16/12 (suivi, point 2) : la derniere ligne non reconnue ajoutee porte l'identifiant de sa trace. */
