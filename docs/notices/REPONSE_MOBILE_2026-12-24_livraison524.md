@@ -18,9 +18,4 @@ Marie garde le BL.
 **Pas encore essayé ensemble :** ces cas n'ont été joués que séparément, contre un faux serveur chez vous, et sans
 l'application chez nous. Un essai de l'application 5.24.0 sur un vrai serveur reste à faire avant de les dire vérifiés.
 
-**Reste à confirmer :** que devient la file des quantités de Paul encore en attente quand Marie se connecte ? Le serveur les
-accepte désormais, au nom de la session qui les envoie, et garde la dernière reçue. Il faut les envoyer avant que Marie
-commence, ou retirer les lignes qu'elle a recomptées. Si vous avez déjà répondu à ce point, ne tenez pas compte de cette
-question.
-
 Merci.
