@@ -31,3 +31,15 @@ Deux relectures (`codex-config-fichiers-2412/`).
 
 ## Limite
 Lot et peremption d'un produit non reconnu : a saisir a la reception (deja le cas avec Tedis). Annonce a l'essai.
+
+## Resultats (version finale)
+- laborex_v1_db : nouveau parcours 36/36, UBIPHARM 18/18, commande vide 35/35, prix decimaux 9/9, mise a jour d'un
+  grossiste 39/39, import en masse 86/86. plaque : 36/36, UBIPHARM 18/18, Copharmed 15/15, codes contradictoires 36/36.
+- Quatre anciens tests en echec sur laborex, memes controles en echec sur la version du 23/12 : creation des BL en lot,
+  prix d'achat multiples, reconciliation par similarite et journal (fichier Copharmed sans TVA).
+
+## Troisieme relecture Codex (dernieres corrections) : defavorable, 2 points reconfirmes, aucun corrige
+- Excel, ligne completee par des cases vides : ecarte. Dans Excel, chaque case garde sa colonne (A, B, C) ; une case vide
+  en fin de ligne ne deplace pas les autres. Le decalage n'existe que dans un fichier texte, ou il est refuse.
+- Fichier texte avec titres, derniere case vide omise : refus voulu. Rien ne dit quelle case manque ; accepter pourrait
+  prendre une valeur pour une autre. Le refus nomme la ligne et n'ecrit rien. Limite connue.
