@@ -52,6 +52,40 @@ function retourListeFactures(titre) {
     testextjs.app.getController('App').onLoadNewComponent('facturemanager', titre, '');
 }
 
+/*
+ * Audit du 24/12 : la facture suit la liste AFFICHEE. Chaque liste retient les filtres (periode, organisme, groupe, type,
+ * recherche) de sa derniere reponse reussie ; un champ change sans relancer la liste ne change pas ce qui est facture.
+ */
+function retenirFiltresAffiches(store, surNouvelleListe) {
+    store.filtresAffiches = {};
+    store.getProxy().afterRequest = function (request) {
+        if (request.operation.wasSuccessful()) {
+            var avant = store.filtresAffiches;
+            store.filtresAffiches = Ext.apply(Ext.Object.fromQueryString((request.url || '').split('?')[1] || ''), request.params);
+            if (surNouvelleListe) {
+                surNouvelleListe(avant, store.filtresAffiches);
+            }
+        }
+    };
+}
+
+/* selection remise a zero, a l'ecran comme en memoire : une case decochee n'est jamais facturee */
+function viderSelectionFacture() {
+    listProductSelected = [];
+    uncheckedList = [];
+    selectedrecords = [];
+    Ext.each(['All', 'selectGROUPSELECT', 'selectALLSELECT'], function (id) {
+        Ext.getCmp(id).setValue(false);
+    });
+    Ext.each(['gridpanelID', 'INGridGROUPE', 'notINGridSELECT'], function (id) {
+        var st = Ext.getCmp(id).getStore();
+        st.each(function (rec) {
+            rec.set('isChecked', false);
+        });
+        st.commitChanges();
+    });
+}
+
 function verifierSelectionDossiersAvantGeneration(grille, caseToutSelectionner) {
     if (caseToutSelectionner && caseToutSelectionner.getValue()) {
         return true;
@@ -144,6 +178,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
         var searchstore = Ext.create('testextjs.store.Statistics.TiersPayans');
         listProductSelected = [];
         uncheckedList = [];
+        selectedrecords = [];
         var store_type_filter = Ext.create('Ext.data.Store', {
             autoLoad: true,
             fields: ['value', 'name'],
@@ -231,15 +266,28 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 beforeload: function (st) {
                     var champ = Ext.getCmp('rechAssietteMassive');
                     st.getProxy().setExtraParam('search_value', champ ? (champ.getValue() || '') : '');
-                },
-                /* audit du 24/12 : recherche de la liste AFFICHEE, connue seulement quand son chargement a reussi */
-                load: function (st, lignes, reussi) {
-                    if (reussi) {
-                        st.rechercheAffichee = st.getProxy().extraParams.search_value;
-                    }
                 }
             }
         });
+        retenirFiltresAffiches(tpstore);
+        /* organisme ou periode change : les bons coches avant ne sont plus affiches, ils ne sont plus a facturer ; une
+           recherche ou une autre page du meme organisme gardent les cases */
+        retenirFiltresAffiches(storenotinSelect, function (avant, f) {
+            /* reponse recue apres un changement de mode (selection d'une autre liste) ou apres la fermeture */
+            var cartes = Ext.getCmp('detailfacturevente');
+            if (!cartes || cartes.getLayout().getActiveItem().id !== 'SELECTIONGRID') {
+                return;
+            }
+            if (avant.dt_start && !Ext.getCmp('selectALLSELECT').getValue() && ((avant.lg_TIERS_PAYANT_ID || '') !== (f.lg_TIERS_PAYANT_ID || '')
+                    || avant.dt_start !== f.dt_start || avant.dt_end !== f.dt_end)) {
+                listProductSelected = [];
+                storenotinSelect.each(function (rec) {
+                    rec.set('isChecked', false);
+                });
+                storenotinSelect.commitChanges();
+            }
+        });
+        retenirFiltresAffiches(store_detail_tiers_payant);
         store_detail_facture_fournisseur = new Ext.data.Store({
             model: 'testextjs.model.Facture',
             pageSize: itemsPerPage,
@@ -336,8 +384,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                             listeners: {
                                                 select: function () {
                                                     lg_GROUPE_ID = 0;
-                                                    listProductSelected = [];
-                                                    selectedrecords = [];
+                                                    viderSelectionFacture();
                                                     var value = this.getValue();
                                                     var grid = Ext.getCmp('gridpanelID');
                                                     switch (value) {
@@ -626,6 +673,8 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                                 change: function () {
                                                     var grid = Ext.getCmp('gridpanelID');
                                                     var CODEstore = grid.getStore();
+                                                    listProductSelected = [];
+                                                    uncheckedList = [];
                                                     if (this.getValue()) {
                                                         for (var i = 0; i < CODEstore.getCount(); i++) {
                                                             var record = CODEstore.getAt(i);
@@ -834,9 +883,9 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                                             //
                                                             var grid = Ext.getCmp('INGridGROUPE');
                                                             var CODEstore = grid.getStore();
+                                                            listProductSelected = [];
+                                                            selectedrecords = [];
                                                             if (this.getValue()) {
-                                                                listProductSelected = [];
-
 
                                                                 for (var i = 0; i < CODEstore.getCount(); i++) {
                                                                     var record = CODEstore.getAt(i);
@@ -991,9 +1040,9 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                                             //
                                                             var grid = Ext.getCmp('notINGridSELECT');
                                                             var CODEstore = grid.getStore();
+                                                            listProductSelected = [];
+                                                            selectedrecords = [];
                                                             if (this.getValue()) {
-                                                                listProductSelected = [];
-
 
                                                                 for (var i = 0; i < CODEstore.getCount(); i++) {
                                                                     var record = CODEstore.getAt(i);
@@ -1329,18 +1378,11 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 mode = 1;
             }
         } else {
-            if (listProductSelected.length > 0) {
-                mode = 2;
-            }
+            /* jamais « tout » sans « Tous selectionner » */
+            mode = 2;
         }
 
-        var val = Ext.getCmp('rechercherINGROUPE').getValue();
-
-        var gridStore = Ext.getCmp('INGridGROUPE').getStore();
-
-
-
-
+        var filtres = Ext.getCmp('INGridGROUPE').getStore().filtresAffiches;
         testextjs.app.getController('App').ShowWaitingProcess();
         Ext.Ajax.request({
             url: '../api/v1/groupe-tierspayant/facturation-groupe',
@@ -1348,15 +1390,13 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
             timeout: 24000000,
             params: {
                 MODE_SELECTION: mode,
-                lg_GROUPE_ID: lg_GROUPE_ID,
+                lg_GROUPE_ID: filtres.lg_GROUPE_ID,
                 tierspayantarray: Ext.encode(groupetierspayant),
                 unselectedrecords: Ext.encode(selectedrecords),
                 listProductSelected: Ext.encode(listProductSelected),
-                search_value: val,
-                dt_start: Ext.getCmp('dt_debut').getSubmitValue(),
-                dt_end: Ext.getCmp('dt_fin').getSubmitValue()
-
-
+                search_value: filtres.search_value || '',
+                dt_start: filtres.dt_start,
+                dt_end: filtres.dt_end
             },
             success: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
@@ -1405,10 +1445,6 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
 
     },
     onGenerateSelectedBonsInvoice: function () {
-        var lg_TIERS_PAYANT_ID = Ext.getCmp('cmb_fact_TIERS_PAYANT').getValue();
-        if (lg_TIERS_PAYANT_ID === '' || lg_TIERS_PAYANT_ID === null) {
-            lg_TIERS_PAYANT_ID = '';
-        }
         if (Ext.getCmp('notINGridSELECT').getStore().getCount() === 0) {
             return;
         }
@@ -1424,11 +1460,10 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                 mode = 1;
             }
         } else {
-            if (listProductSelected.length > 0) {
-                mode = 2;
-            }
+            /* jamais « tout » sans « Tous selectionner » */
+            mode = 2;
         }
-        var gridStore = Ext.getCmp('notINGridSELECT').getStore();
+        var filtres = Ext.getCmp('notINGridSELECT').getStore().filtresAffiches;
         testextjs.app.getController('App').ShowWaitingProcess();
         Ext.Ajax.request({
             url: '../api/v1/groupe-tierspayant/facturation-bons',
@@ -1436,13 +1471,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
             timeout: 24000000,
             params: {
                 MODE_SELECTION: mode,
-                lg_TIERS_PAYANT_ID: lg_TIERS_PAYANT_ID,
+                lg_TIERS_PAYANT_ID: filtres.lg_TIERS_PAYANT_ID || '',
                 unselectedrecords: Ext.encode(selectedrecords),
                 listProductSelected: Ext.encode(listProductSelected),
-                dt_start: Ext.getCmp('dt_debut').getSubmitValue(),
-                dt_end: Ext.getCmp('dt_fin').getSubmitValue()
-
-
+                search_value: filtres.search_value || '',
+                dt_start: filtres.dt_start,
+                dt_end: filtres.dt_end
             },
             success: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
@@ -1551,24 +1585,13 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
 
     },
     CreateFacture: function (val) {
-        var dt_debut = Ext.Date.format(Ext.getCmp('dt_debut').getValue(), 'Y-m-d'),
-                dt_fin = Ext.Date.format(Ext.getCmp('dt_fin').getValue(), 'Y-m-d'),
+        /* audit du 24/12 : filtres de la liste AFFICHEE, pas ceux des champs changes depuis */
+        var filtres = Ext.getCmp('gridpanelID').getStore().filtresAffiches,
+                dt_debut = filtres.dt_debut || Ext.Date.format(Ext.getCmp('dt_debut').getValue(), 'Y-m-d'),
+                dt_fin = filtres.dt_fin || Ext.Date.format(Ext.getCmp('dt_fin').getValue(), 'Y-m-d'),
                 MODE_SELECTION = Ext.getCmp('MODE_SELECTION').getValue(),
-                cmb_fact_TIERS_PAYANT = Ext.getCmp('cmb_fact_TIERS_PAYANT').getValue(),
-                lg_TYPE_TIERS_PAYANT_ID = Ext.getCmp('cmb_TYPE_TIERS_PAYANT').getValue();
-        if (cmb_fact_TIERS_PAYANT === null) {
-            cmb_fact_TIERS_PAYANT = "";
-        }
-        if (lg_TYPE_TIERS_PAYANT_ID === null) {
-            lg_TYPE_TIERS_PAYANT_ID = "";
-
-        }
-        if (MODE_SELECTION !== "2") {
-            lg_TYPE_TIERS_PAYANT_ID = "";
-        }
-        if (MODE_SELECTION !== "5") {
-            cmb_fact_TIERS_PAYANT = "";
-        }
+                cmb_fact_TIERS_PAYANT = filtres.lg_TIERS_PAYANT || '',
+                lg_TYPE_TIERS_PAYANT_ID = filtres.lg_TYPE_TIERS_PAYANT_ID || '';
 
         url_services_data_detail_transaction = '../api/v1/facture-tiers-payant/transaction';
 
@@ -1580,9 +1603,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
             return;
         }
         var all = Ext.getCmp('All');
-        /* audit du 24/12 : recherche de la liste AFFICHEE (celle du dernier chargement, pas le texte en cours de
-           frappe) ; sans elle, tous les organismes de la periode etaient factures */
-        var rechercheListe = store.rechercheAffichee || '';
+        var rechercheListe = filtres.search_value || '';
 
         if (MODE_SELECTION === "1") {
             if (!all.getValue()) {
@@ -1736,7 +1757,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
         //alert(rec.get('lg_DOSSIER_FACTURE'));str_NOM
         if (checked === true) {
             listProductSelected.push(rec.get('lg_TIERS_PAYANT_ID')); //on ajoute l'index de la ligne selectionnée au tableau
-            uncheckedList.unset(rec.get('lg_TIERS_PAYANT_ID'));
+            Ext.Array.remove(uncheckedList, rec.get('lg_TIERS_PAYANT_ID'));
         } else {
             var all = Ext.getCmp('All');
             if (all.getValue()) {

@@ -47,6 +47,7 @@ import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
 import toolkits.utils.jdom;
 import util.DateConverter;
+import util.SelectionFacture;
 
 /**
  * Migration REST des webservices JSP de facturation tiers payant (webservices/sm_user/facturation/ws_data.jsp,
@@ -588,7 +589,7 @@ public class FactureTiersPayantRessource {
         try {
             String dtDebut = StringUtils.isNotEmpty(dtDebutParam) ? dtDebutParam
                     : date.formatterMysqlShort.format(new Date()) + " 23:59";
-            String dtFin = StringUtils.isNotEmpty(dtFinParam) ? dtFinParam + " 23:59"
+            String dtFin = StringUtils.isNotEmpty(dtFinParam) ? dtFinParam + " 23:59:59"
                     : date.formatterMysql.format(new Date());
             String typeTp = StringUtils.isNotEmpty(lgTypeTiersPayantId) ? lgTypeTiersPayantId : "%%";
             String codeRegroupement = StringUtils.isNotEmpty(strCodeRegroupement) ? strCodeRegroupement : "%%";
@@ -738,23 +739,11 @@ public class FactureTiersPayantRessource {
                         }
                     }
                 } else if ("SELECTED".equals(modeSelection)) {
-                    JSONArray array = new JSONArray(uncheckedList);
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
-                    if (array.length() > 0) {
-                        for (EntityData oEntityData : listEntityData) {
-                            for (int i = 0; i < array.length(); i++) {
-                                if (!oEntityData.getStr_value2().equals(array.getString(i))) {
-                                    creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint,
-                                            oEntityData.getStr_value2(), dtDebut, dtFin);
-                                }
-                            }
-                        }
-                    } else {
-                        JSONArray arrayselected = new JSONArray(recordsToSend);
-                        for (int i = 0; i < arrayselected.length(); i++) {
-                            creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, arrayselected.getString(i),
-                                    dtDebut, dtFin);
-                        }
+                    /*
+                     * audit du 24/12 : seulement les organismes coches ; un organisme decoche facturait tous les autres
+                     */
+                    for (String id : SelectionFacture.coches(new JSONArray(recordsToSend))) {
+                        creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, id, dtDebut, dtFin);
                     }
                 } else if ("OTHERS".equals(modeSelection)) {
                     listEntityData = parNom(

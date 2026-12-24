@@ -43,6 +43,7 @@ import toolkits.utils.date;
 import util.CommonUtils;
 import util.Constant;
 import util.DateConverter;
+import util.SelectionFacture;
 
 /**
  * Migration REST des webservices JSP des groupes tiers payants (webservices/configmanagement/groupe/ws_data.jsp,
@@ -636,7 +637,8 @@ public class GroupeTierspayantRessource {
             @DefaultValue("") @FormParam("dt_start") String dtStartParam,
             @DefaultValue("") @FormParam("dt_end") String dtEndParam,
             @DefaultValue("") @FormParam("listProductSelected") String listProductSelectedParam,
-            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam) {
+            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -645,7 +647,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)
@@ -654,6 +657,20 @@ public class GroupeTierspayantRessource {
             odm.initEntityManager();
             TUser user = odm.getEm().find(TUser.class, sessionUser.getLgUSERID());
             GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            /* audit du 24/12 : « Tous selectionner » suit la recherche de la liste affichee */
+            if (modeSelection != 2 && StringUtils.isNotEmpty(searchValue)) {
+                List<String> affiches = new ArrayList<>();
+                JSONArray lignes = groupeCtl.getGoupBons(true, dtStart, dtEnd, lgGroupeId, searchValue, 0, 0);
+                for (int i = 0; i < lignes.length(); i++) {
+                    affiches.add(lignes.getJSONObject(i).getString("lgTIERSPAYANTID"));
+                }
+                List<String> membres = new ArrayList<>();
+                for (TTiersPayant tp : groupeCtl.findTGroupeTierspayantTierspayant(lgGroupeId, new JSONArray())) {
+                    membres.add(tp.getLgTIERSPAYANTID());
+                }
+                unselectedrecords = SelectionFacture.aEcarter(membres, affiches, unselectedrecords);
+                modeSelection = 1;
+            }
             Map<String, LinkedHashSet<TFacture>> grfact = groupeCtl.generateGroupeFacture(dtStart, dtEnd, lgGroupeId,
                     listProductSelected, unselectedrecords, modeSelection, user);
             int success = grfact != null ? grfact.size() : 0;
@@ -739,7 +756,8 @@ public class GroupeTierspayantRessource {
             @DefaultValue("") @FormParam("dt_start") String dtStartParam,
             @DefaultValue("") @FormParam("dt_end") String dtEndParam,
             @DefaultValue("") @FormParam("listProductSelected") String listProductSelectedParam,
-            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam) {
+            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -748,7 +766,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)
@@ -757,6 +776,16 @@ public class GroupeTierspayantRessource {
             odm.initEntityManager();
             TUser user = odm.getEm().find(TUser.class, sessionUser.getLgUSERID());
             GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            /* audit du 24/12 : « Tous selectionner » suit la recherche de la liste affichee */
+            if (modeSelection != 2 && StringUtils.isNotEmpty(searchValue)) {
+                List<String> affiches = new ArrayList<>();
+                for (TPreenregistrementCompteClientTiersPayent bon : groupeCtl.findAllBons(true, dtStart, dtEnd, 0, 0,
+                        StringUtils.defaultString(lgTiersPayantId), searchValue)) {
+                    affiches.add(bon.getLgPREENREGISTREMENTCOMPTECLIENTPAYENTID());
+                }
+                listProductSelected = new JSONArray(SelectionFacture.tousSauf(affiches, unselectedrecords));
+                modeSelection = 2;
+            }
             Set<TFacture> grfact = groupeCtl.generateFacture(dtStart, dtEnd, unselectedrecords, listProductSelected,
                     StringUtils.defaultString(lgTiersPayantId), modeSelection, user);
             int success = grfact != null ? grfact.size() : 0;
