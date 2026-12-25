@@ -108,6 +108,7 @@ public final class LivreNonFacture {
         long instant;
         long ligneEntree;
         int deja;
+        int dejaAnciennes;
         int valorisees;
         double avant;
         double apres;
@@ -145,14 +146,19 @@ public final class LivreNonFacture {
             return e;
         }
 
-        /** Prix moyen apres cette etape ; {@code deja} : boites corrigees depuis l'entree de la ligne. */
+        /**
+         * Prix moyen apres cette etape. {@code deja} : boites corrigees depuis l'entree de la ligne, a retirer du stock
+         * ; {@code dejaAnciennes} : celles de BL entres au plus tard avec elle, a retirer des boites presentes. Une
+         * boite d'un BL plus recent n'occupe donc pas la place d'une boite de cette ligne.
+         */
         double appliquer(double prixMoyen) {
             avant = prixMoyen;
             if (entree) {
                 Double p = rest.service.impl.PmpReception.calculer(stock, prixMoyen, quantite, ug, prix);
                 apres = p == null ? prixMoyen : p;
             } else {
-                valorisees = aValoriser(Math.min(stock, presentes), quantite, deja);
+                valorisees = Math.min(aValoriser(stock, quantite, deja),
+                        aValoriser(presentes, quantite, dejaAnciennes));
                 apres = prixMoyenApres(stock, prixMoyen, valorisees, prixPrevu, prix);
             }
             return apres;
@@ -165,8 +171,12 @@ public final class LivreNonFacture {
         for (int i = 0; i < etapes.size(); i++) {
             Etape e = etapes.get(i);
             e.deja = 0;
+            e.dejaAnciennes = 0;
             for (Etape p : etapes.subList(0, i)) {
-                e.deja += !p.entree && p.instant >= e.ligneEntree ? p.valorisees : 0;
+                if (!p.entree && p.instant >= e.ligneEntree) {
+                    e.deja += p.valorisees;
+                    e.dejaAnciennes += p.ligneEntree <= e.ligneEntree ? p.valorisees : 0;
+                }
             }
             prixMoyen = e.appliquer(prixMoyen);
         }

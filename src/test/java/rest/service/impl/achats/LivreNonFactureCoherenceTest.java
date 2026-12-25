@@ -219,19 +219,47 @@ public class LivreNonFactureCoherenceTest {
     /** Calcul de controle, ecrit autrement : valeur du stock, boites corrigees comptees depuis l'entree de la ligne. */
     private static double pasAPas(double base, java.util.List<int[]> histoire, java.util.Set<Integer> annulees) {
         double pmp = base;
-        java.util.TreeMap<Integer, Integer> corrigees = new java.util.TreeMap<>();
+        java.util.List<int[]> corrigees = new java.util.ArrayList<>();
         for (int k = 0; k < histoire.size(); k++) {
             int[] h = histoire.get(k);
             if (h[0] == 0) {
                 double valeur = Math.max(0, h[2]) * pmp + (double) (h[3] - h[4]) * h[5];
                 pmp = Math.round(valeur / (h[2] + h[3]));
             } else if (!annulees.contains(k)) {
-                int deja = corrigees.tailMap(h[7], true).values().stream().mapToInt(x -> x).sum();
-                int boites = Math.max(0, Math.min(h[4], Math.min(h[2], h[3]) - deja));
-                corrigees.merge(h[1], boites, Integer::sum);
+                int ligne = h[7];
+                int deja = corrigees.stream().filter(c -> c[0] >= ligne).mapToInt(c -> c[2]).sum();
+                int anciennes = corrigees.stream().filter(c -> c[0] >= ligne && c[1] <= ligne).mapToInt(c -> c[2])
+                        .sum();
+                int boites = Math.max(0, Math.min(h[4], Math.min(h[2] - deja, h[3] - anciennes)));
+                corrigees.add(new int[] { h[1], ligne, boites });
                 pmp = h[2] <= 0 ? pmp : Math.max(0, Math.round(pmp + (double) boites * (h[6] - h[5]) / h[2]));
             }
         }
         return pmp;
+    }
+
+    /** Sans vente, l'ordre d'arrivee des factures ne compte pas : toutes les boites facturees sont corrigees. */
+    @Test
+    void facturesRecuesDansNImporteQuelOrdre() {
+        java.util.Random r = new java.util.Random(2519);
+        for (int i = 0; i < CAS; i++) {
+            int n = 1 + r.nextInt(6), stock = 0;
+            java.util.List<int[]> lignes = new java.util.ArrayList<>();
+            for (int k = 1; k <= n; k++) {
+                int q = 1 + r.nextInt(20);
+                stock += q;
+                lignes.add(new int[] { k, q, stock });
+            }
+            java.util.Collections.shuffle(lignes, r);
+            java.util.List<LivreNonFacture.Etape> etapes = new java.util.ArrayList<>();
+            for (int[] l : lignes) {
+                LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(stock, l[2], l[1], 1000, 1200);
+                e.instant = 100 + etapes.size();
+                e.ligneEntree = l[0];
+                etapes.add(e);
+            }
+            assertEquals(1200, LivreNonFacture.rejouer(1000, etapes), n);
+            assertEquals(stock, etapes.stream().mapToInt(e -> e.valorisees).sum());
+        }
     }
 }

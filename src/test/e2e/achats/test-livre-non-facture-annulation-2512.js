@@ -9,6 +9,10 @@
  *  N16. deux factures du meme produit annulees en meme temps, 12 fois : les deux passent ;
  *  N17. facture arrivee apres une rupture : les boites du BL suivant ne sont pas corrigees ;
  *  N18. entree entre la facture et son annulation, stock restant : prix moyen comme sans la facture.
+ *  S1. factures reçues dans l'ordre inverse des livraisons : chaque boîte présente est corrigée ;
+ *  S2. nouveau BL au prix de la facture, puis annulations : la fiche garde le prix du dernier BL ;
+ *  S3. facture et BL suivant à la même seconde : l'entrée n'est pas oubliée ;
+ *  S4. prix tarif et marque changés à la main après la facture : l'annulation ne les écrase pas.
  *
  *   node achats/test-livre-non-facture-annulation-2512.js */
 const { chromium } = require('playwright-core');
@@ -26,12 +30,13 @@ const CAND = " FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1";
 const G = q('SELECT f.lg_GROSSISTE_ID' + CAND + ' GROUP BY 1 HAVING COUNT(*) > 30 ORDER BY COUNT(*) DESC LIMIT 1');
 const REGLAGE0 = q(`SELECT bool_FRAIS_EXPEDITION FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G}'`);
-const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 7 OFFSET 24`).split('\n').filter(Boolean).map((l) => l.split('\t'));
+const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 11 OFFSET 24`).split('\n').filter(Boolean).map((l) => l.split('\t'));
 const LISTE = PR.map((x) => `'${x[0]}'`).join(',') || "''", P = PR.map((x) => Number(x[1]));
 const [DBL, DFA] = q("SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 DAY, '%Y-%m-%d'), CURDATE()").split('\t');
 /* [cle, produit, boites, ecart de prix du BL, UG] */
 const BL = [['A', 0, 1, 0], ['B', 0, 1, 0], ['C', 0, 1, 0], ['D', 1, 1, 0], ['E', 1, 2, 0], ['F', 2, 1, 0], ['G', 2, 1, 0], ['H', 3, 1, 0], ['I', 3, 1, 100],
-  ['J', 4, 1, 0], ['K', 4, 1, 0], ['L', 5, 1, 0], ['M', 5, 1, 0], ['N', 6, 4, 0], ['O', 6, 6, 40]];
+  ['J', 4, 1, 0], ['K', 4, 1, 0], ['L', 5, 1, 0], ['M', 5, 1, 0], ['N', 6, 4, 0], ['O', 6, 6, 40],
+  ['P', 7, 2, 0], ['Q', 7, 1, 0], ['R', 8, 1, 0], ['S', 8, 1, 20], ['T', 9, 1, 0], ['U', 9, 1, 100], ['V', 10, 1, 0]];
 const CMDS = BL.map((x) => MARQUE + '-' + x[0]), LC = CMDS.map((c) => `'${c}'`).join(',');
 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
 const STOCK = () => q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY FIELD(lg_FAMILLE_ID, ${LISTE})) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE}) AND lg_EMPLACEMENT_ID = '1'`);
@@ -83,8 +88,8 @@ function retirer() {
 }
 
 (async () => {
-  ok('Précondition : 7 produits d\'un grossiste', PR.length === 7, G);
-  if (PR.length !== 7) { process.exit(1); }
+  ok('Précondition : 11 produits d\'un grossiste', PR.length === 11, G);
+  if (PR.length !== 11) { process.exit(1); }
   const STOCK0 = STOCK();
   let b;
   try {
@@ -164,6 +169,32 @@ function retirer() {
       await entrer('O'); const v = pmp(6), att = Math.round((3 * (x + 25) + 6 * (x + 40)) / 9);
       await annuler(a);
       ok('N18. Entrée entre la facture et son annulation : prix moyen comme si la facture n\'avait pas existé', v === att && pmp(6) === Math.round((3 * x + 6 * (x + 40)) / 9), [x, v, att, pmp(6), Math.round((3 * x + 6 * (x + 40)) / 9)].join());
+    });
+    await cas('S1', async () => {
+      const x = P[7]; await entrer('P'); await vendu(7, 1); await entrer('Q');
+      const b1 = await facturer('Q', 1, x + 40), v1 = pmp(7), a = await facturer('P', 1, x + 20), v2 = pmp(7);
+      ok('S1. Facture du 2e BL reçue avant celle du 1er : les deux boîtes sont corrigées', v1 === x + 20 && v2 === x + 30, [x, v1, v2].join());
+      await annuler(b1); const v3 = pmp(7); await annuler(a);
+      ok('S1. Annulations : même règle', v3 === x + 10 && pmp(7) === x, [v3, pmp(7)].join());
+    });
+    await cas('S2', async () => {
+      const x = P[8]; await entrer('R'); const a = await facturer('R', 1, x + 20); await entrer('S'); const f0 = FICHE(8).split('|');
+      const s = await facturer('S', 1, x + 40); await annuler(a); const f1 = FICHE(8).split('|'); await annuler(s); const f2 = FICHE(8).split('|');
+      ok('S2. Nouveau BL au prix facturé : la fiche garde le prix de ce BL après les annulations', f0[0] === String(x + 20) && f1[0] === String(x + 40) && f2[0] === String(x + 20) && f2[1] === f0[1] && f2[2] === f0[2] && f2[4] === f0[4] && Number(f2[3]) === x + 10, JSON.stringify([x, f0, f1, f2]));
+      const a2 = await facturer('R', 1, x + 20); await annuler(a2); const f3 = FICHE(8).split('|');
+      ok('S2. Facture du 1er BL seule, après le nouveau BL : fiche inchangée', f3.join('|') === f2.join('|'), JSON.stringify([f2, f3]));
+    });
+    await cas('S3', async () => {
+      const x = P[9]; await entrer('T'); const a = await facturer('T', 1, x + 20); await entrer('U');
+      q(`UPDATE HMvtProduit h JOIN t_bl_non_facture_operation o ON o.bl_facture_id = '${a}' SET h.createdAt = o.created_at WHERE h.pkey = '${det('U')}'`);
+      const v = pmp(9); await annuler(a);
+      ok('S3. Facture et entrée suivante à la même seconde : prix moyen des deux entrées', v === x + 60 && pmp(9) === x + 50, [x, v, pmp(9)].join());
+    });
+    await cas('S4', async () => {
+      const x = P[10]; await entrer('V'); const a = await facturer('V', 1, x + 20);
+      q(`UPDATE t_famille SET int_PAT = ${x + 15}, int_TAUX_MARQUE = 77 WHERE lg_FAMILLE_ID = '${PR[10][0]}'`);
+      await annuler(a); const f = FICHE(10).split('|');
+      ok('S4. Prix tarif et marque changés à la main après la facture : gardés ; prix d\'achat rendu', f[0] === String(x) && f[1] === String(x + 15) && f[2] === '77', JSON.stringify([x, f]));
     });
     ok('Aucune opération active ne corrige plus de boîtes qu\'elle n\'en facture', q(`SELECT COUNT(*) FROM t_bl_non_facture_operation o JOIN t_bl_non_facture n ON n.id = o.ligne_id JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = n.bl_id WHERE b.lg_ORDER_ID IN (${LC}) AND o.annule_le IS NULL AND (o.valorisees > o.quantite OR o.valorisees < 0)`) === '0');
   } catch (e) {

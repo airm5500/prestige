@@ -538,10 +538,15 @@ public class LivreNonFactureService {
             l.presentes = presentes(l);
             LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(l.stock, l.presentes, l.quantite, l.prixPrevu,
                     l.prix);
-            e.deja = ((Number) em
-                    .createNativeQuery("SELECT IFNULL(SUM(p.valorisees), 0)" + OPERATIONS_DU_PRODUIT
-                            + " AND p.created_at >= (SELECT x.updated_at FROM t_bl_non_facture x WHERE x.id = ?2)")
-                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, l.id).getSingleResult()).intValue();
+            Object[] deja = (Object[]) em.createNativeQuery("SELECT IFNULL(SUM(p.valorisees), 0),"
+                    + " IFNULL(SUM(IF(n.updated_at <= x.updated_at, p.valorisees, 0)), 0)"
+                    + " FROM t_bl_non_facture x JOIN t_bl_non_facture_operation p ON p.created_at >= x.updated_at"
+                    + " JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                    + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+                    + " WHERE d.lg_FAMILLE_ID = ?1 AND p.annule_le IS NULL AND x.id = ?2")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, l.id).getSingleResult();
+            e.deja = entier(deja[0]);
+            e.dejaAnciennes = entier(deja[1]);
             l.pmpAvant = f.getDblPRIXMOYENPONDERE();
             l.pmpApres = e.appliquer(l.pmpAvant);
             l.valorisees = e.valorisees;
@@ -625,7 +630,7 @@ public class LivreNonFactureService {
                 .createNativeQuery("SELECT h.createdAt, h.qteDebut, h.qteMvt, IFNULL(d.int_QTE_UG, 0), h.prixAchat"
                         + " FROM HMvtProduit h LEFT JOIN t_bon_livraison_detail d"
                         + " ON d.lg_BON_LIVRAISON_DETAIL = h.pkey WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?2"
-                        + " AND h.createdAt > ?3 ORDER BY h.createdAt")
+                        + " AND h.createdAt >= ?3 ORDER BY h.createdAt, h.qteDebut")
                 .setParameter(1, f.getLgFAMILLEID()).setParameter(2, Constant.ENTREE_EN_STOCK)
                 .setParameter(3, ops.get(0)[7]).getResultList();
         double depart = ((Number) ops.get(0)[6]).doubleValue();
@@ -643,15 +648,24 @@ public class LivreNonFactureService {
     }
 
     /**
-     * Entrees et factures dans l'ordre ; a la meme seconde, l'entree d'abord. {@code sauf} : facture laissee de cote.
+     * Entrees et factures dans l'ordre. A la meme seconde, le stock departage : une entree qui part du stock lu a la
+     * facture la suit. Ce qui precede la premiere facture est deja dans son prix moyen d'avant. {@code sauf} : facture
+     * laissee de cote.
      */
     private static List<LivreNonFacture.Etape> etapes(List<Object[]> ops, List<?> entrees, String sauf) {
         List<LivreNonFacture.Etape> out = new ArrayList<>();
         int i = 0;
         for (Object[] o : ops) {
             long instant = ((Date) o[7]).getTime();
-            for (; i < entrees.size() && ((Date) ((Object[]) entrees.get(i))[0]).getTime() <= instant; i++) {
-                out.add(entree((Object[]) entrees.get(i)));
+            for (; i < entrees.size(); i++) {
+                Object[] h = (Object[]) entrees.get(i);
+                long quand = ((Date) h[0]).getTime();
+                if (quand > instant || quand == instant && entier(h[1]) == entier(o[1])) {
+                    break;
+                }
+                if (o != ops.get(0)) {
+                    out.add(entree(h));
+                }
             }
             if (!o[9].equals(sauf)) {
                 LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(entier(o[1]), entier(o[2]), entier(o[3]),
@@ -674,28 +688,49 @@ public class LivreNonFactureService {
 
     /**
      * Fiche apres l'annulation d'une facture qui l'avait changee : l'etat d'avant, puis les factures suivantes encore
-     * actives l'appliquent a leur tour, comme si la facture annulee n'avait pas existe. Une fiche changee autrement
-     * entre-temps n'est pas touchee.
+     * actives l'appliquent a leur tour, comme si la facture annulee n'avait pas existe. Une entree en stock fixe
+     * elle-meme les prix : ceux qu'elle a poses depuis ne sont pas touches, ni ceux changes a la main.
      */
-    private void rendreFiche(TFamille f, String grossisteId, int prixPrevu, int prix, Object[] op) {
+    private void rendreFiche(TFamille f, String grossisteId, int prix, Object[] op) {
         if (op[3] == null) {
+            return;
+        }
+        List<?> entreesDepuis = em.createNativeQuery("SELECT DISTINCT o.lg_GROSSISTE_ID FROM HMvtProduit h"
+                + " JOIN t_bl_non_facture_operation x ON x.ordre = ?2 AND (h.createdAt > x.created_at"
+                + " OR (h.createdAt = x.created_at AND h.qteDebut = x.stock))"
+                + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = h.pkey"
+                + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = d.lg_BON_LIVRAISON_ID"
+                + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?3")
+                .setParameter(1, f.getLgFAMILLEID()).setParameter(2, op[11]).setParameter(3, Constant.ENTREE_EN_STOCK)
+                .getResultList();
+        if (!entreesDepuis.isEmpty()) {
+            if (entier(op[6]) == 1 && !entreesDepuis.contains(grossisteId)) {
+                prixGrossiste(f.getLgFAMILLEID(), grossisteId, prix).forEach(fg -> fg.setIntPAF(entier(op[3])));
+            }
             return;
         }
         if (zero(f.getIntPAF()) != prix) {
             /* une facture suivante est partie de ce prix : elle garde le sien, et rendra l'etat d'avant celle-ci */
-            em.createNativeQuery("UPDATE t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
-                    + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
-                    + " JOIN t_order o ON o.lg_ORDER_ID = (SELECT b.lg_ORDER_ID FROM t_bon_livraison b"
-                    + " WHERE b.lg_BON_LIVRAISON_ID = n.bl_id) SET p.fiche_paf = ?3, p.fiche_pat = ?4, p.fiche_marque = ?5"
-                    + " WHERE d.lg_FAMILLE_ID = ?1 AND p.annule_le IS NULL AND p.ordre > ?2 AND p.fiche_paf = ?6"
-                    + " AND o.lg_GROSSISTE_ID = ?7").setParameter(1, f.getLgFAMILLEID()).setParameter(2, op[11])
-                    .setParameter(3, op[3]).setParameter(4, op[4]).setParameter(5, op[5]).setParameter(6, prix)
-                    .setParameter(7, grossisteId).executeUpdate();
+            for (Object id : em
+                    .createNativeQuery("SELECT p.id" + OPERATIONS_DU_PRODUIT
+                            + " AND p.ordre > ?2 AND p.fiche_paf = ?3 AND EXISTS (SELECT 1 FROM t_bon_livraison b"
+                            + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE b.lg_BON_LIVRAISON_ID = n.bl_id"
+                            + " AND o.lg_GROSSISTE_ID = ?4)")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, op[11]).setParameter(3, prix)
+                    .setParameter(4, grossisteId).getResultList()) {
+                em.createNativeQuery("UPDATE t_bl_non_facture_operation SET fiche_paf = ?1, fiche_pat = ?2,"
+                        + " fiche_marque = ?3 WHERE id = ?4").setParameter(1, op[3]).setParameter(2, op[4])
+                        .setParameter(3, op[5]).setParameter(4, id).executeUpdate();
+            }
             return;
         }
+        if (Objects.equals(f.getIntTAUXMARQUE(), rest.service.impl.TauxMarque.calculer(f.getIntPRICE(), prix))) {
+            f.setIntTAUXMARQUE(op[5] == null ? null : entier(op[5]));
+        }
+        if (zero(f.getIntPAT()) == prix) {
+            f.setIntPAT(op[4] == null ? null : entier(op[4]));
+        }
         f.setIntPAF(entier(op[3]));
-        f.setIntPAT(op[4] == null ? null : entier(op[4]));
-        f.setIntTAUXMARQUE(op[5] == null ? null : entier(op[5]));
         if (entier(op[6]) == 1) {
             prixGrossiste(f.getLgFAMILLEID(), grossisteId, prix).forEach(fg -> fg.setIntPAF(entier(op[3])));
         }
@@ -791,7 +826,7 @@ public class LivreNonFactureService {
             Object[] r = (Object[]) o;
             TBonLivraisonDetail detail = em.find(TBonLivraisonDetail.class, (String) r[7]);
             TFamille f = fiche(detail);
-            rendreFiche(f, grossisteId, entier(r[8]), entier(r[9]), r);
+            rendreFiche(f, grossisteId, entier(r[9]), r);
             if (familles.remove(f.getLgFAMILLEID())) {
                 recalculerPrixMoyen(f, factureId);
             }
