@@ -85,13 +85,37 @@ retire ce qu'il a posé (marque `ZZAUDIT`).
   montant payé … »).
 - **Test unitaire** : `ClotureMontantsTest` (cas A et B, et 5 000 cas : accepté si et seulement si reçu ≥ payé).
 
-## Observé en passant (hors des quatre points, non corrigé)
+## Point 5 (demandé ensuite) : dette client de −1 F après paiement de la part arrondie — confirmé, corrigé
 
-Premier passage du test du point 3, avec un prix non multiple de 50 : part client affichée par le net à payer
-1 135 F, part enregistrée sur la vente 1 134 F. L'arrondi de l'affichage au multiple de 5 F est voulu (écart de 2 F
-au plus, selon Codex). Mais verser toute la part affichée laisse une **dette de −1 F**, que les services du client
-ne lisent pas tous de la même façon (solde brut contre relevé plafonné à 0). Défaut réel selon Codex, non prouvé par
-un test dédié ici : proposé à part, test d'abord.
+Observé au premier passage du test du point 3, avec un prix non multiple de 50 : net affiché 1 135 F pour une part
+enregistrée de 1 134 F. L'arrondi de l'affichage au multiple de 5 F est voulu (`NumberUtils.arrondiModuloOfNumber` :
+dernier chiffre 3 ou 4 arrondi vers le haut, 1 ou 2 vers le bas).
+
+- **Cause** : `SalesServiceImpl.addDiffere` (clôture en mode différé) écrivait la dette sous la forme part brute − montant
+  payé, sans plancher, alors que la clôture d'une vente modifiée a déjà `Math.max(0, …)`.
+- **Test** : `src/test/e2e/caisse/test-dette-arrondi-differe-2012.js`. Vente assurance en mode 4, produits choisis par
+  le calcul de l'arrondi, un produit différent par cas :
+  - A : 80 %, 2 boîtes, part brute 1 484, net affiché 1 485 ;
+  - B : 60 %, 1 boîte, part brute 1 548, net affiché 1 550 ;
+  - C : 70 %, 3 boîtes, part brute 1 179, net affiché 1 180 ;
+  - D (témoin) : la part brute est versée ;
+  - E (témoin) : aucun arrondi.
+  Il rapproche la dette en base, le solde de la gestion des différés (requête de `getSoldeByClient`) et le solde du
+  relevé des différés (route `/reglement/relevé`), et contrôle le mouvement de caisse et la ligne de dette.
+- **Sur le WAR de la branche avant correction (`5ff5cdca4`)** : 22/31. Dette −1 (A), −2 (B), −1 (C), reprise telle
+  quelle par la gestion des différés, alors que le relevé affiche 0. Témoins verts.
+- **Correction** : `SalesServiceImpl.detteDiffere` = `Math.max(0, part − payé)` (commits `59ccee947` : calcul isolé,
+  `ded00728c` : correction).
+- **Test unitaire** : `DetteDiffereArrondiTest` (cas A et B, témoins, 5 000 cas tirés au hasard : dette ≥ 0,
+  = max(0, part − payé), dette + réglé = part). Avant correction : 2 échecs sur 3, témoins verts.
+- **Après correction** : 31/31, puis 36/36 avec le test renforcé après Codex.
+- **Anciennes dettes négatives** : aucune dans la copie locale `laborex_v1_db` (comptage seul).
+- **Laissé sans verdict (règle métier à trancher)**, cas I : part brute 551, net affiché et versé 550. Il reste 1 F de
+  dette sans différé de caisse (reste inférieur à 5 F), affiché 1 au relevé et à la gestion. Codex recommande de tenir
+  pour soldé un client qui a versé tout le net affiché, sans effacer les vrais acomptes incomplets.
+- **Incident de test, réparé** : au premier passage complet, A, C et D avaient pris le même produit. Le nettoyage a
+  remis le stock posé par le test (297 au lieu de 4). Le stock a été remis à 4 d'après l'historique réel
+  (`hmvtproduit`, dernière entrée du 30/10, aucun mouvement depuis). Le test exclut désormais un produit déjà pris.
 
 ## Résultats après correction
 
@@ -122,11 +146,44 @@ Avis : favorable aux corrections 1 et 3 ; favorable avec réserve aux correction
 mouvement de type 2 garde l'ancien calcul, test `mouvementDeType2InchangeParLaCorrection`) ; réserve 4 consignée comme
 nouveaux soupçons, non corrigés faute de preuve.
 
+## Point 5 : résultats, non-régression et contre-vérification
+
+WAR `ded00728c`, domaine 6, base `laborex_v1_db`.
+
+- `test-dette-arrondi-differe-2012` : 36/36 ;
+- `test-credit-differe-solde-2012` : 18/18 ;
+- `test-montants-incoherents-cloture-2012` : 6/6 ;
+- non-régression e2e : `audits/repro-differes` 13/13, `retours/test-differes-modification` 13/13,
+  `retours/test-differes-reglement` 14/14, `retours/test-differes-solde` 16/16,
+  `retours/test-differes-solde-client-1111` 30/30, `audits/repro-vente-assurance` 17/17,
+  `audits/repro-vente-comptant` 17/17, `balance/test-balance-differe-client-1012` 12/12,
+  `plan0512/test-ticketz-balance-especes-0512` 29/29 ;
+- suite unitaire complète (`mvn -o test`, code corrigé) : 3 648 tests, 0 échec, 15 ignorés.
+
+Contre-vérification par Codex (consignes `CONSIGNES_CODEX_DETTE.md`, réponse `codex-dette.log`, synthèse dans
+`RETOUR_CODEX.md`) : **favorable** à la correction, aucun défaut bloquant. Il a vérifié les autres appelants (vente
+comptant différée, dépôt agréé, vente modifiée, règlements) et n'a trouvé aucun crédit client légitime perdu. Ses
+réserves portaient sur le test ; reprises :
+- une seule ligne de dette active, au prix de la part brute ;
+- mouvement complet (reste, payé, réglé, mode) ;
+- part brute lue sans soustraire la remise, puisque la part assurance est déjà nette.
+
+Non repris, avec la raison :
+- la gestion des différés est lue par la même requête que l'écran : la liste `/reglement/delayed` ne montre pas un
+  client qui n'a encore aucun règlement ;
+- les nouveaux soupçons ci-dessous.
+
 ## Suites proposées (non faites, test d'abord)
 
 1. Autres incohérences de montants à la clôture (Codex, P1) : reçu = payé = 3 930 avec 6 550 de règlements ; reçu
    6 550, payé 3 930 ; crédit différé, part 600, reçu 600, payé 300 ; écart de 5 F hors différé.
-2. Dette de −1 F après paiement de la part arrondie (ci-dessus).
+2. ~~Dette de −1 F après paiement de la part arrondie~~ : fait (point 5). Reste à trancher le cas I (arrondi vers le
+   bas, 1 ou 2 F dus).
 3. Double comptage préexistant du mouvement de type 2 au ticket Z (positif compté deux fois), à mesurer d'abord en
    base (seuls des imports le créent).
 4. Couverture : vente **assurance** en dépôt modifiée (même `cloneVente`, non jouée en e2e ici).
+5. Cas I de la dette arrondie (arrondi vers le bas) : règle métier à faire trancher, puis test (Codex propose
+   551/550/550 → 0, 551/550/549 → 2).
+6. Soupçons de Codex, préexistants, non reproduits : reste de bon tiers payant négatif possible
+   (`reglementManager.makePartialInvoice`), `tpnet` repris sans contrôle de signe (`SalesServiceImpl`) ;
+   `DelayedDTO` recalcule le payé à partir du reste (1 484 affiché pour 1 485 encaissés).
