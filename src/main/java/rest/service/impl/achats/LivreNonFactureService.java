@@ -562,10 +562,17 @@ public class LivreNonFactureService {
         if (zero(f.getIntPAF()) == l.prixPrevu) {
             l.fichePaf = f.getIntPAF();
             l.fichePat = f.getIntPAT();
-            l.ficheMarque = f.getIntTAUXMARQUE();
+            l.ficheMarque = marqueSaisie(f);
             l.grossisteCorrige = mettreAuPrix(f, l.grossisteId, l.prixPrevu, l.prix);
         }
         f.setDtUPDATED(new Date());
+    }
+
+    /** Taux de marque de la fiche s'il a ete saisi a la main ; null s'il est celui que donnent ses prix. */
+    private static Integer marqueSaisie(TFamille f) {
+        Integer marque = f.getIntTAUXMARQUE();
+        return Objects.equals(marque, rest.service.impl.TauxMarque.calculer(f.getIntPRICE(), f.getIntPAF())) ? null
+                : marque;
     }
 
     /** Fiche et prix du grossiste au prix facture. @return vrai si un prix du grossiste a change */
@@ -734,13 +741,16 @@ public class LivreNonFactureService {
             }
             return;
         }
-        if (Objects.equals(f.getIntTAUXMARQUE(), rest.service.impl.TauxMarque.calculer(f.getIntPRICE(), prix))) {
-            f.setIntTAUXMARQUE(op[5] == null ? null : entier(op[5]));
-        }
         if (zero(f.getIntPAT()) == prix) {
             f.setIntPAT(op[4] == null ? null : entier(op[4]));
         }
+        boolean marqueSuivie = marqueSaisie(f) == null;
         f.setIntPAF(entier(op[3]));
+        if (marqueSuivie) {
+            /* le prix de vente a pu changer depuis : un taux calcule se recalcule, un taux saisi est rendu */
+            f.setIntTAUXMARQUE(op[5] != null ? Integer.valueOf(entier(op[5]))
+                    : rest.service.impl.TauxMarque.calculer(f.getIntPRICE(), f.getIntPAF()));
+        }
         if (entier(op[6]) == 1) {
             prixGrossiste(f.getLgFAMILLEID(), grossisteId, prix).forEach(fg -> fg.setIntPAF(entier(op[3])));
         }
@@ -758,7 +768,7 @@ public class LivreNonFactureService {
             }
             Integer paf = f.getIntPAF();
             Integer pat = f.getIntPAT();
-            Integer marque = f.getIntTAUXMARQUE();
+            Integer marque = marqueSaisie(f);
             boolean grossiste = mettreAuPrix(f, (String) r[3], entier(r[1]), entier(r[2]));
             em.flush();
             em.createNativeQuery("UPDATE t_bl_non_facture_operation SET fiche_paf = ?1, fiche_pat = ?2,"
