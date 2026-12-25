@@ -7,7 +7,8 @@
  *  B. retour fournisseur ordinaire d'une boite pas encore facturee : refuse ; apres facture : admis ;
  *  C. deux factures simultanees de la meme ligne, et deux au meme numero : une seule passe ;
  *  D. pilotage des achats par famille : la boite compte au mois de la facture ;
- *  E. BL ouvert supprime : ses declarations partent avec lui ; reception partielle (6 sur 10) : rien a regulariser.
+ *  E. BL ouvert supprime : ses declarations partent avec lui ; reception partielle : seules les boites
+ *     recues au-dela des facturees ; annulation de tout le BL : montant sans elles.
  *
  *   node achats/test-livre-non-facture-valeur-2512.js */
 const { chromium } = require('playwright-core');
@@ -145,6 +146,16 @@ function retirer() {
     const s = blId('S'), n0 = q(`SELECT COUNT(*) FROM t_bl_non_facture WHERE bl_id = '${s}'`);
     await api('DELETE', 'commande/bon/' + s);
     ok('E. BL ouvert supprimé : aucune déclaration orpheline', n0 === '1' && q(`SELECT COUNT(*) FROM t_bl_non_facture WHERE bl_id = '${s}'`) === '0', n0);
+    /* reception partielle (mode « recu ») : 6 recues sur 10 dont 4 non facturees, 4 sur 5 dont 3 non facturees, rien du 3e */
+    await creerBl('R'); await declarer('R', 0, 4); await declarer('R', 1, 3); await declarer('R', 2, 2);
+    [[0, 6], [1, 4]].forEach(([i, n]) => q("INSERT INTO t_lot (lg_LOT_ID, lg_FAMILLE_ID, lg_USER_ID, lg_GROSSISTE_ID, int_NUMBER, int_NUMBER_GRATUIT, str_REF_LIVRAISON, str_REF_ORDER, int_NUM_LOT, str_STATUT, dt_CREATED, dt_UPDATED, dt_PEREMPTION)"
+      + ` SELECT UUID(), '${PR[i][0]}', lg_USER_ID, '${G}', ${n}, 0, '${MARQUE}R', '${CMDS[2]}', '${MARQUE}', 'enable', NOW(), NOW(), CURDATE() + INTERVAL 400 DAY FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN_SUPPORT}'`));
+    const sr0 = STOCK(), vr = await api('PUT', `commande/validerbl/${blId('R')}?mode=RECU`), sr1 = STOCK();
+    const ent = [0, 1, 2].map((i) => ligne('R', i)[1]).join();
+    ok('E. Réception partielle : seules les boîtes reçues au-delà des facturées sont à régulariser', vr.success === true && ent === '0,2,0' && sr1.split(',').map((x, i) => x - sr0.split(',')[i]).join() === '6,4,0', JSON.stringify([vr.msg, ent, sr0, sr1]));
+    const rf = await api('PUT', 'retourfournisseur/full-bl/' + blId('R'), { lgMOTIFRETOUR: '01' });
+    const mr = q(`SELECT GROUP_CONCAT(r.dl_AMOUNT) FROM t_retour_fournisseur r JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = r.lg_BON_LIVRAISON_ID WHERE b.str_REF_LIVRAISON = '${MARQUE}R'`);
+    ok('E. Annulation de tout le BL : stock rendu, avoir demandé sur les seules boîtes facturées', rf.success === true && STOCK() === sr0 && Number(mr) === 6 * P[0] + 2 * P[1], JSON.stringify([rf.msg, mr, 6 * P[0] + 2 * P[1], sr0, STOCK()]));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
   } finally {
