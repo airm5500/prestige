@@ -139,4 +139,99 @@ public class LivreNonFactureCoherenceTest {
             assertTrue(recues - e <= commandee - nf || e == nf);
         }
     }
+
+    /**
+     * Historique au hasard : BL, ventes, factures, puis annulations dans un ordre quelconque. A chaque annulation, le
+     * prix moyen rejoue est celui d'un stock ou seules les factures restantes ont existe ; tout annuler rend celui des
+     * entrees seules.
+     */
+    @Test
+    void annulationCommeSiLaFactureNavaitPasExiste() {
+        java.util.Random r = new java.util.Random(2518);
+        for (int i = 0; i < CAS; i++) {
+            java.util.List<int[]> histoire = new java.util.ArrayList<>();
+            java.util.List<Integer> factures = new java.util.ArrayList<>();
+            java.util.List<int[]> lignes = new java.util.ArrayList<>();
+            int stock = 0;
+            for (int t = 1; t <= 4 + r.nextInt(12); t++) {
+                int genre = lignes.isEmpty() ? 0 : r.nextInt(3);
+                if (genre == 0) {
+                    int q = 1 + r.nextInt(12), ug = r.nextInt(3) == 0 ? r.nextInt(q) : 0, prix = 50 + r.nextInt(400);
+                    histoire.add(new int[] { 0, t, stock, q, ug, prix });
+                    lignes.add(new int[] { t, prix, q - ug, stock + q });
+                    stock += q;
+                } else if (genre == 1) {
+                    stock -= r.nextInt(stock + 1);
+                    for (int[] l : lignes) {
+                        l[3] = Math.min(l[3], stock);
+                    }
+                } else {
+                    int[] l = lignes.get(r.nextInt(lignes.size()));
+                    if (l[2] > 0) {
+                        int q = 1 + r.nextInt(l[2]);
+                        l[2] -= q;
+                        factures.add(histoire.size());
+                        histoire.add(
+                                new int[] { 1, t, stock, l[3], q, l[1], Math.max(1, l[1] + r.nextInt(81) - 40), l[0] });
+                    }
+                }
+            }
+            java.util.Set<Integer> annulees = new java.util.HashSet<>();
+            double base = 100, actuel = LivreNonFacture.rejouer(base, etapes(histoire, annulees));
+            java.util.Collections.shuffle(factures, r);
+            for (int f : factures) {
+                double avec = LivreNonFacture.rejouer(base, etapes(histoire, annulees));
+                annulees.add(f);
+                java.util.List<LivreNonFacture.Etape> reste = etapes(histoire, annulees);
+                actuel += LivreNonFacture.rejouer(base, reste) - avec;
+                assertEquals(pasAPas(base, histoire, annulees), actuel, 0.0001);
+                for (LivreNonFacture.Etape e : reste) {
+                    assertTrue(e.valorisees >= 0 && e.apres >= 0);
+                }
+            }
+            double seules = base;
+            for (int[] h : histoire) {
+                if (h[0] == 0) {
+                    seules = rest.service.impl.PmpReception.calculer(h[2], seules, h[3], h[4], h[5]);
+                }
+            }
+            assertEquals(seules, actuel, 0.0001);
+        }
+    }
+
+    private static java.util.List<LivreNonFacture.Etape> etapes(java.util.List<int[]> histoire,
+            java.util.Set<Integer> annulees) {
+        java.util.List<LivreNonFacture.Etape> out = new java.util.ArrayList<>();
+        for (int k = 0; k < histoire.size(); k++) {
+            int[] h = histoire.get(k);
+            if (h[0] == 0) {
+                out.add(LivreNonFacture.Etape.entree(h[2], h[3], h[4], h[5]));
+            } else if (!annulees.contains(k)) {
+                LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(h[2], h[3], h[4], h[5], h[6]);
+                e.instant = h[1];
+                e.ligneEntree = h[7];
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Calcul de controle, ecrit autrement : valeur du stock, boites corrigees comptees depuis l'entree de la ligne. */
+    private static double pasAPas(double base, java.util.List<int[]> histoire, java.util.Set<Integer> annulees) {
+        double pmp = base;
+        java.util.TreeMap<Integer, Integer> corrigees = new java.util.TreeMap<>();
+        for (int k = 0; k < histoire.size(); k++) {
+            int[] h = histoire.get(k);
+            if (h[0] == 0) {
+                double valeur = Math.max(0, h[2]) * pmp + (double) (h[3] - h[4]) * h[5];
+                pmp = Math.round(valeur / (h[2] + h[3]));
+            } else if (!annulees.contains(k)) {
+                int deja = corrigees.tailMap(h[7], true).values().stream().mapToInt(x -> x).sum();
+                int boites = Math.max(0, Math.min(h[4], Math.min(h[2], h[3]) - deja));
+                corrigees.merge(h[1], boites, Integer::sum);
+                pmp = h[2] <= 0 ? pmp : Math.max(0, Math.round(pmp + (double) boites * (h[6] - h[5]) / h[2]));
+            }
+        }
+        return pmp;
+    }
 }

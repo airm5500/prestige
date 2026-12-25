@@ -101,4 +101,75 @@ public final class LivreNonFacture {
         double ecart = (double) Math.min(stock, facturee) * ((long) prixFacture - prixPrevu);
         return Math.max(0, Math.round((stock * prixMoyen + ecart) / stock));
     }
+
+    /** Une entree en stock ou une facture d'un produit, dans l'historique rejoue a l'annulation d'une facture. */
+    static final class Etape {
+        String id;
+        long instant;
+        long ligneEntree;
+        int deja;
+        int valorisees;
+        double avant;
+        double apres;
+        private boolean entree;
+        private int stock;
+        private int presentes;
+        private int quantite;
+        private int ug;
+        private int prixPrevu;
+        private int prix;
+
+        static Etape entree(int stockAvant, int quantite, int ug, int prixAchat) {
+            Etape e = new Etape();
+            e.entree = true;
+            e.stock = stockAvant;
+            e.quantite = quantite;
+            e.ug = ug;
+            e.prix = prixAchat;
+            return e;
+        }
+
+        /**
+         * @param stock
+         *            stock du produit a la facture
+         * @param presentes
+         *            boites de la ligne qui peuvent encore y etre
+         */
+        static Etape facture(int stock, int presentes, int quantite, int prixPrevu, int prix) {
+            Etape e = new Etape();
+            e.stock = stock;
+            e.presentes = presentes;
+            e.quantite = quantite;
+            e.prixPrevu = prixPrevu;
+            e.prix = prix;
+            return e;
+        }
+
+        /** Prix moyen apres cette etape ; {@code deja} : boites corrigees depuis l'entree de la ligne. */
+        double appliquer(double prixMoyen) {
+            avant = prixMoyen;
+            if (entree) {
+                Double p = rest.service.impl.PmpReception.calculer(stock, prixMoyen, quantite, ug, prix);
+                apres = p == null ? prixMoyen : p;
+            } else {
+                valorisees = aValoriser(Math.min(stock, presentes), quantite, deja);
+                apres = prixMoyenApres(stock, prixMoyen, valorisees, prixPrevu, prix);
+            }
+            return apres;
+        }
+    }
+
+    /** Prix moyen apres toutes les etapes ; chaque facture recoit ses boites corrigees et ses prix d'avant et apres. */
+    static double rejouer(double depart, java.util.List<Etape> etapes) {
+        double prixMoyen = depart;
+        for (int i = 0; i < etapes.size(); i++) {
+            Etape e = etapes.get(i);
+            e.deja = 0;
+            for (Etape p : etapes.subList(0, i)) {
+                e.deja += !p.entree && p.instant >= e.ligneEntree ? p.valorisees : 0;
+            }
+            prixMoyen = e.appliquer(prixMoyen);
+        }
+        return prixMoyen;
+    }
 }
