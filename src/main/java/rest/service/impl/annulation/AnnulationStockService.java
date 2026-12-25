@@ -614,6 +614,8 @@ public class AnnulationStockService {
             retour.setStrSTATUT(STATUT_ANNULE);
             retour.setDtUPDATED(maintenant);
             em.merge(retour);
+            /* livre non facture (25/12) : une reprise annulee remet ses boites a regulariser */
+            rest.service.impl.achats.LivreNonFactureService.retourAnnule(em, retourId, operateur.getLgUSERID());
             RetourEtats.tracer(em, retourId, ACTION_ANNULATION, StringUtils.left(libelleMotif(motif, commentaire), 500),
                     operateur.getLgUSERID());
             tracer(RegleAnnulationStock.RETOUR_FRS, retourId, null, motif, commentaire, lignes.size(), quantite,

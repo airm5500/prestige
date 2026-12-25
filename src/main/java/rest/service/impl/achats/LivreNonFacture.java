@@ -31,6 +31,27 @@ public final class LivreNonFacture {
         return (long) (commandee - nonFacturee) * prixAchat;
     }
 
+    /**
+     * HT a retirer du BL. Le montant saisi a la creation peut etre celui des lignes livrees (on retire) ou deja celui
+     * de la facture du grossiste (rien a retirer) : on retient le plus proche des deux.
+     *
+     * @param ht
+     *            HT du BL avant la declaration
+     * @param attendu
+     *            somme des lignes et des frais, avant la declaration
+     * @param nonFacture
+     *            valeur des boites declarees non facturees
+     */
+    public static int htARetirer(long ht, long attendu, long nonFacture) {
+        boolean dejaExclu = Math.abs(ht - (attendu - nonFacture)) < Math.abs(ht - attendu);
+        return dejaExclu ? 0 : (int) Math.max(0, Math.min(ht, nonFacture));
+    }
+
+    /** TVA a retirer avec le HT, au taux du produit ; jamais plus que la TVA du BL. */
+    public static int tvaARetirer(int tva, int htRetire, int taux) {
+        return (int) Math.max(0, Math.min(tva, Math.round((double) htRetire * taux / 100)));
+    }
+
     /** Boites encore a regulariser. */
     public static int reste(int nonFacturee, int dejaFacturee, int dejaReprise) {
         return Math.max(0, nonFacturee - dejaFacturee - dejaReprise);

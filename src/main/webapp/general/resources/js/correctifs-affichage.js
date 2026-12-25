@@ -939,6 +939,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'tachesinternes',
     // menu « Prix de vente non reportés » (GESTION DES COMMANDES, plan du 17/12, point 9 ; V8.8.3, droit P_SM_PRIX_NON_REPORTES)
     'prixnonreportes',
+    // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)
+    'livrenonfacture',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1143,6 +1145,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'tachesinternes',
     // menu « Prix de vente non reportés » (plan du 17/12, point 9)
     'prixnonreportes',
+    // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)
+    'livrenonfacture',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)

@@ -582,6 +582,10 @@ public class CommandeServiceImpl implements CommandeService {
                         null);
             }
 
+            /* livre non facture (25/12) : les boites entrees passent « à régulariser » */
+            this.getEm().flush();
+            rest.service.impl.achats.LivreNonFactureService.entreeEnStock(this.getEm(),
+                    bonLivraison.getLgBONLIVRAISONID());
             closureOrder(order);
             bonLivraison.setStrSTATUT(Constant.STATUT_IS_CLOSED);
             bonLivraison.setDtUPDATED(new Date());

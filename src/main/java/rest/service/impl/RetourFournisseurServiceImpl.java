@@ -424,6 +424,12 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (bonLivraison == null) {
             throw new RefusMetier("BL introuvable : il a peut-être été supprimé. Actualisez la liste.");
         }
+        /* livre non facture (25/12) : boites deja facturees ou reprises, ou facture de regularisation */
+        String refusNonFacture = rest.service.impl.achats.LivreNonFactureService
+                .refusAnnulationBl(this.getEntityManager(), bonId);
+        if (refusNonFacture != null) {
+            throw new RefusMetier(refusNonFacture);
+        }
         TRetourFournisseur retourFournisseur = createRetourFournisseur(this.sessionHelperService.getCurrentUser(), "",
                 null, bonLivraison);
         retourFournisseur.setStrSTATUT(Constant.STATUT_ENABLE);
@@ -526,6 +532,7 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
     public void updateQuantiteReponse(UpdateRetourItemDTO retourItem) {
         TRetourFournisseurDetail retourFournisseurDetail = this.getEntityManager().find(TRetourFournisseurDetail.class,
                 retourItem.getRetourtItemId());
+        refuserAvoirReprise(retourFournisseurDetail.getLgRETOURFRSID().getLgRETOURFRSID());
         retourFournisseurDetail.setIntNUMBERANSWER(retourItem.getQuantity());
         this.getEntityManager().merge(retourFournisseurDetail);
     }
@@ -534,6 +541,7 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
     public void finaliserRetourFournisseur(UpdateRetourDTO updateRetour) {
         TRetourFournisseur retourFournisseur = this.getEntityManager().find(TRetourFournisseur.class,
                 updateRetour.getRetourId());
+        refuserAvoirReprise(retourFournisseur.getLgRETOURFRSID());
         retourFournisseur.setDlAMOUNT(0.0);
         retourFournisseur.getTRetourFournisseurDetailCollection().forEach(retourFournisseurDetail -> {
             TBonLivraisonDetail bonLivraisonDetail = retourFournisseurDetail.getBonLivraisonDetail();
@@ -548,6 +556,13 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         retourFournisseur.setStrREPONSEFRS(updateRetour.getComment());
         retourFournisseur.setLgUSERID(this.sessionHelperService.getCurrentUser());
         this.getEntityManager().merge(retourFournisseur);
+    }
+
+    /** Reprise de boites jamais facturees : le grossiste ne doit aucun avoir. */
+    private void refuserAvoirReprise(String retourId) {
+        if (rest.service.impl.achats.LivreNonFactureService.estReprise(this.getEntityManager(), retourId)) {
+            throw new RefusMetier("Reprise de produits livrés non facturés : aucun avoir à attendre.");
+        }
     }
 
     private void deleteMvtTransactionByPkey(String bonId) {

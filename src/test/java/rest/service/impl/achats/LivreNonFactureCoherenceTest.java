@@ -70,4 +70,31 @@ public class LivreNonFactureCoherenceTest {
         /* 10 anciennes a 1000 et 10 non facturees : l'ecart se repartit sur les 20 */
         assertEquals(1100, LivreNonFacture.prixMoyenApres(20, 1000, 10, 1000, 1200), 0);
     }
+
+    /** Montant du BL : jamais retire deux fois, jamais negatif, TVA dans les bornes. */
+    @Test
+    void montantRetireDuBl() {
+        java.util.Random r = new java.util.Random(2515);
+        for (int i = 0; i < 20000; i++) {
+            int prix = 1 + r.nextInt(20000);
+            int commandee = 1 + r.nextInt(200);
+            int q = r.nextInt(commandee + 1);
+            long autres = r.nextInt(3_000_000);
+            long attendu = autres + (long) prix * commandee;
+            long nonFacture = (long) q * prix;
+            assertEquals(nonFacture, LivreNonFacture.htARetirer(attendu, attendu, nonFacture));
+            assertEquals(0, LivreNonFacture.htARetirer(attendu - nonFacture, attendu, nonFacture));
+            int ht = r.nextInt(5_000_000);
+            int retire = LivreNonFacture.htARetirer(ht, attendu, nonFacture);
+            assertTrue(retire >= 0 && retire <= ht && retire <= nonFacture);
+            int tva = r.nextInt(500_000);
+            int taux = r.nextBoolean() ? 18 : 0;
+            int tvaRetiree = LivreNonFacture.tvaARetirer(tva, retire, taux);
+            assertTrue(tvaRetiree >= 0 && tvaRetiree <= tva);
+            assertTrue(tvaRetiree <= retire * 0.18 + 0.5);
+            if (taux == 0) {
+                assertEquals(0, tvaRetiree);
+            }
+        }
+    }
 }

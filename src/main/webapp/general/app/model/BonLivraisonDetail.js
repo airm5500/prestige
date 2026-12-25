@@ -226,6 +226,10 @@ Ext.define('testextjs.model.BonLivraisonDetail', {
         {
             name: 'quantiteSaisie',
             type: 'number'
+        },
+        {
+            name: 'nonFacturee',
+            type: 'int'
         }
     ]
 });
