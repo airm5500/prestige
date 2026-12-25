@@ -578,7 +578,11 @@ public class RetourFournisseurRessource {
             return refusDroit;
         }
 
-        retourFournisseurService.updateQuantiteReponse(retourItem);
+        try {
+            retourFournisseurService.updateQuantiteReponse(retourItem);
+        } catch (RefusMetier e) {
+            return Response.ok().entity(ResultFactory.getFailResult(e.getMessage())).build();
+        }
 
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }
@@ -593,7 +597,11 @@ public class RetourFournisseurRessource {
             return refusDroit;
         }
 
-        retourFournisseurService.finaliserRetourFournisseur(updateRetourDTO);
+        try {
+            retourFournisseurService.finaliserRetourFournisseur(updateRetourDTO);
+        } catch (RefusMetier e) {
+            return Response.ok().entity(ResultFactory.getFailResult(e.getMessage())).build();
+        }
 
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
     }

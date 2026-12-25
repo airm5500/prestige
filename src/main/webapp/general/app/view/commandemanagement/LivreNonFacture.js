@@ -87,7 +87,9 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
                             me.charger();
                         }}, items: [
                         {xtype: 'grid', title: 'À régulariser', itemId: 'lnfGrille', store: me.store, columnLines: true,
-                            selModel: Ext.create('Ext.selection.CheckboxModel', {checkOnly: true, mode: 'MULTI'}),
+                            selModel: Ext.create('Ext.selection.CheckboxModel', {checkOnly: true, mode: 'MULTI',
+                                /* ouvrir une cellule selectionnait sa ligne seule et decochait toutes les autres */
+                                selectByPosition: Ext.emptyFn}),
                             plugins: [Ext.create('Ext.grid.plugin.CellEditing', {pluginId: 'lnfSaisie', clicksToEdit: 1})],
                             viewConfig: {emptyText: '<div style="padding:12px">Aucun produit livré non facturé en attente.</div>', deferEmptyText: false},
                             columns: [
@@ -271,7 +273,7 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
             return;
         }
         var corps = {reference: ref, date: Ext.Date.format(date.getValue(), 'Y-m-d'), tva: Number(tva), lignes: Ext.Array.map(l, function (r) {
-                return {id: r.get('id'), quantite: r.get('aTraiter'), prix: r.get('prixFacture')};
+                return {id: r.get('id'), reste: r.get('reste'), quantite: r.get('aTraiter'), prix: r.get('prixFacture')};
             })};
         PrestigeConfirmation.bouton(b, 'Confirmer la facture ?', function () {
             me.envoyer('factures', corps, function (o) {
@@ -283,7 +285,7 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
 
     reprendre: function (b) {
         var me = this, l = me.cochees(), corps = {lignes: Ext.Array.map(l, function (r) {
-                return {id: r.get('id'), quantite: r.get('aTraiter')};
+                return {id: r.get('id'), reste: r.get('reste'), quantite: r.get('aTraiter')};
             })};
         var boites = Ext.Array.sum(Ext.Array.map(l, function (r) {
             return r.get('aTraiter');
@@ -325,6 +327,8 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
             if (o.success === true) {
                 apres(o);
                 me.tvaSaisie = false;
+                /* une ligne traitee en partie reste dans la liste : elle ne doit pas rester cochee */
+                me.down('#lnfGrille').getSelectionModel().deselectAll();
                 me.charger();
             } else {
                 me.dire(o.msg || 'Le serveur n\'a pas répondu : vérifiez la liste avant de recommencer.', false);

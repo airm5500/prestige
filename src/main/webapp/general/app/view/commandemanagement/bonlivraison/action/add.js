@@ -227,7 +227,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                             plugins: [Ext.create('Ext.grid.plugin.CellEditing', {pluginId: 'saisieNonFacture', clicksToEdit: 1,
                                     listeners: {
                                         beforeedit: function () {
-                                            return Me_Workflow.saisieNonFactureAdmise === true;
+                                            /* une saisie a la fois : le montant affiche est toujours celui de la derniere */
+                                            return Me_Workflow.saisieNonFactureAdmise === true && !Me_Workflow.nonFactureEnvois;
                                         },
                                         validateedit: function (ed, c) {
                                             var v = String(c.value === null ? '' : c.value) || '0';
@@ -489,13 +490,18 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
             if (me.isDestroyed || !Ext.getCmp('gridpanelID') || lg_BON_LIVRAISON_ID_2 !== bon) {
                 return;
             }
-            if (!me.nonFactureEnvois) {
-                bouton.enable();
+            if (!o.success && !o.msg) {
+                /* reponse perdue : la quantite a pu etre ecrite ; pas d'entree en stock sur un montant inconnu */
+                rec.commit();
+                me.saisieNonFactureAdmise = false;
+                me.infoNonFacture('Le serveur ne répond pas : revenez à la liste et rouvrez ce bon pour vérifier la quantité non facturée.', true);
+                return;
             }
+            bouton.enable();
             if (!o.success) {
                 rec.set('nonFacturee', avant);
                 rec.commit();
-                me.infoNonFacture(o.msg || 'Quantité non facturée non enregistrée : le serveur ne répond pas.', true);
+                me.infoNonFacture(o.msg, true);
                 return;
             }
             rec.commit();

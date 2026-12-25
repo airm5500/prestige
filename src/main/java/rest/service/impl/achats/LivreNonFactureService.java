@@ -6,7 +6,6 @@ import dal.TBonLivraison;
 import dal.TBonLivraisonDetail;
 import dal.TFamille;
 import dal.TFamilleGrossiste;
-import dal.TGrossiste;
 import dal.TMotifRetour;
 import dal.TRetourFournisseur;
 import dal.TRetourFournisseurDetail;
@@ -16,12 +15,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Resource;
 import javax.ejb.EJB;
@@ -182,11 +179,12 @@ public class LivreNonFactureService {
                 .setParameter(2, detailId).executeUpdate();
     }
 
-    /** Entree en stock : seules les boites vraiment entrees sont a regulariser. A appeler apres un flush. */
+    /** Entree en stock : boites a regulariser ({@link LivreNonFacture#entrees}). A appeler apres un flush. */
     public static void entreeEnStock(EntityManager em, String blId) {
         em.createNativeQuery("UPDATE t_bl_non_facture n JOIN t_bon_livraison_detail d"
                 + " ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
-                + " SET n.quantite_entree = LEAST(n.quantite, GREATEST(0, IFNULL(d.int_QTE_RECUE, 0))),"
+                + " SET n.quantite_entree = GREATEST(0, LEAST(n.quantite, IFNULL(d.int_QTE_RECUE, 0) - IFNULL(d.int_QTE_UG, 0)"
+                + " - (d.int_QTE_CMDE - n.quantite))),"
                 + " n.prix_prevu = IFNULL(d.int_PAF, 0), n.updated_at = NOW() WHERE n.bl_id = ?1").setParameter(1, blId)
                 .executeUpdate();
     }
@@ -199,16 +197,56 @@ public class LivreNonFactureService {
 
     /** Refus de l'annulation complete d'un BL, ou null. */
     public static String refusAnnulationBl(EntityManager em, String blId) {
+        /* meme verrou que la facture et la reprise, puis lecture verrouillante : l'une voit toujours l'autre */
+        em.createNativeQuery(
+                "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1 FOR UPDATE")
+                .setParameter(1, blId).getResultList();
         if (estRegularisation(em, blId)) {
             return "Cette facture régularise des produits livrés non facturés : annulez-la depuis le menu"
                     + " « Livré non facturé ».";
         }
         boolean engage = !em
                 .createNativeQuery("SELECT o.id FROM t_bl_non_facture_operation o JOIN t_bl_non_facture n"
-                        + " ON n.id = o.ligne_id WHERE n.bl_id = ?1 AND o.annule_le IS NULL LIMIT 1")
+                        + " ON n.id = o.ligne_id WHERE n.bl_id = ?1 AND o.annule_le IS NULL LIMIT 1 LOCK IN SHARE MODE")
                 .setParameter(1, blId).getResultList().isEmpty();
         return engage ? "Des produits non facturés de ce BL ont déjà été facturés ou repris : annulez d'abord ces"
                 + " opérations depuis le menu « Livré non facturé »." : null;
+    }
+
+    /** BL ouvert supprime : ses declarations partent avec ses lignes. */
+    public static void supprimerDeclarations(EntityManager em, String blId) {
+        em.createNativeQuery("DELETE FROM t_bl_non_facture WHERE bl_id = ?1").setParameter(1, blId).executeUpdate();
+    }
+
+    /** Boites non facturees entrees en stock, par ligne d'un BL. */
+    public static Map<String, Integer> entrees(EntityManager em, String blId) {
+        Map<String, Integer> m = new HashMap<>();
+        for (Object o : em.createNativeQuery(
+                "SELECT detail_id, quantite_entree FROM t_bl_non_facture WHERE bl_id = ?1 AND quantite_entree > 0")
+                .setParameter(1, blId).getResultList()) {
+            m.put((String) ((Object[]) o)[0], entier(((Object[]) o)[1]));
+        }
+        return m;
+    }
+
+    /**
+     * Retour fournisseur ordinaire (avec avoir) : les boites pas encore facturees n'y passent pas.
+     *
+     * @return le message du refus, ou null
+     */
+    public static String refusRetour(EntityManager em, String detailId, int recue, int quantite, int ailleurs) {
+        List<?> l = em
+                .createNativeQuery("SELECT n.quantite_entree - IFNULL((SELECT SUM(p.quantite)"
+                        + " FROM t_bl_non_facture_operation p WHERE p.ligne_id = n.id AND p.annule_le IS NULL), 0)"
+                        + " FROM t_bl_non_facture n WHERE n.detail_id = ?1 AND n.quantite_entree IS NOT NULL")
+                .setParameter(1, detailId).getResultList();
+        int attente = l.isEmpty() ? 0 : entier(l.get(0));
+        if (attente <= 0 || quantite + ailleurs <= recue - attente) {
+            return null;
+        }
+        return attente + " boîte(s) de cette ligne ne sont pas encore facturées : elles repartent par le menu"
+                + " « Livré non facturé », sans avoir. Ce retour peut porter sur "
+                + Math.max(0, recue - attente - ailleurs) + " boîte(s) au plus.";
     }
 
     /** Un retour annule (stock rendu) remet ses boites a regulariser. */
@@ -337,11 +375,18 @@ public class LivreNonFactureService {
         int quantite;
         int prix;
         int prixPrevu;
-        int entree;
         int reste;
+        String grossisteId;
+        int valorisees;
+        Double pmpAvant;
+        Double pmpApres;
+        Integer fichePaf;
+        Integer fichePat;
+        Integer ficheMarque;
+        boolean grossisteCorrige;
     }
 
-    /** Corps : {reference, date, tva, lignes : [{id, quantite, prix}]}. */
+    /** Corps : {reference, date, tva, lignes : [{id, reste, quantite, prix}]} ; reste : celui que l'ecran affichait. */
     public JSONObject facturer(JSONObject corps, TUser user) {
         String ref = StringUtils.upperCase(StringUtils.trimToEmpty(corps.optString("reference")),
                 java.util.Locale.FRENCH);
@@ -370,10 +415,10 @@ public class LivreNonFactureService {
         if (motif != null) {
             return refus(motif);
         }
-        TGrossiste grossiste = lignes.get(0).bon.getLgORDERID().getLgGROSSISTEID();
+        String grossisteId = lignes.get(0).grossisteId;
         long ht = 0;
         for (Ligne l : lignes) {
-            if (!grossiste.equals(l.bon.getLgORDERID().getLgGROSSISTEID())) {
+            if (!grossisteId.equals(l.grossisteId)) {
                 return refus("Une facture ne concerne qu'un seul grossiste.");
             }
             if (l.bon.getDtDATELIVRAISON() != null && date.isBefore(
@@ -385,12 +430,9 @@ public class LivreNonFactureService {
         if (ht + tva > Integer.MAX_VALUE) {
             return refus("Montant de la facture trop grand.");
         }
-        /* meme verrou que la creation d'un BL : deux pieces ne prennent pas le meme numero en meme temps */
-        em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
-                .setParameter(1, grossiste.getLgGROSSISTEID()).getResultList();
         if (!em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_ID FROM t_bon_livraison b JOIN t_order o"
                 + " ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE o.lg_GROSSISTE_ID = ?1 AND b.str_STATUT <> ?2"
-                + " AND UPPER(TRIM(b.str_REF_LIVRAISON)) = ?3 LIMIT 1").setParameter(1, grossiste.getLgGROSSISTEID())
+                + " AND UPPER(TRIM(b.str_REF_LIVRAISON)) = ?3 LIMIT 1").setParameter(1, grossisteId)
                 .setParameter(2, Constant.STATUT_DELETE).setParameter(3, ref).getResultList().isEmpty()) {
             return refus("Le numéro " + ref + " est déjà celui d'un BL ou d'une facture de ce grossiste.");
         }
@@ -409,10 +451,11 @@ public class LivreNonFactureService {
         transactionService.addTransactionBL(user, piece);
         em.flush();
         for (Ligne l : lignes) {
-            boolean[] corriges = corrigerPrix(l, grossiste, l.prixPrevu, l.prix,
-                    l.entree == zero(l.detail.getIntQTECMDE()) && l.quantite == l.entree, true);
+            corrigerValeur(l);
             em.flush();
-            tracerOperation(l, FACTURE, l.prix, piece.getLgBONLIVRAISONID(), null, corriges, user);
+            tracerOperation(l, FACTURE, l.prix, piece.getLgBONLIVRAISONID(), null, user);
+            corrigerLigne(l.id, l.detail);
+            em.flush();
         }
         logService.updateItem(user, ref,
                 "Facture " + ref + " reçue pour " + lignes.size() + " ligne(s) livrée(s) non facturée(s), HT " + ht,
@@ -421,54 +464,113 @@ public class LivreNonFactureService {
                 .put("tva", tva).put("ttc", ht + tva);
     }
 
-    /**
-     * Prix facture different du prix prevu (regle 3) : la ligne du BL si elle etait entierement non facturee et l'est
-     * en une fois, la valeur du stock (prix d'achat de la fiche s'il est toujours le prix prevu, et prix moyen). Les
-     * ventes ne sont pas touchees. A l'annulation d'une facture, seuls les prix qu'elle avait corriges reviennent.
-     */
-    private boolean[] corrigerPrix(Ligne l, TGrossiste grossiste, int ancien, int nouveau, boolean corrigerLigne,
-            boolean corrigerFiche) {
-        boolean[] r = new boolean[2];
-        if (ancien == nouveau) {
-            return r;
-        }
-        TFamille f = em.find(TFamille.class, l.detail.getLgFAMILLEID().getLgFAMILLEID(),
-                LockModeType.PESSIMISTIC_WRITE);
-        em.refresh(f);
-        if (corrigerLigne) {
-            l.detail.setIntPAF(nouveau);
-            r[0] = true;
-        }
-        int stock = ((Number) em
+    private int stock(String familleId, String emplacementId) {
+        return ((Number) em
                 .createNativeQuery("SELECT IFNULL(SUM(int_NUMBER_AVAILABLE), 0) FROM t_famille_stock"
                         + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2 AND str_STATUT = 'enable'")
-                .setParameter(1, f.getLgFAMILLEID())
-                .setParameter(2, l.bon.getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getSingleResult())
-                        .intValue();
-        if (f.getDblPRIXMOYENPONDERE() != null) {
-            f.setDblPRIXMOYENPONDERE(
-                    LivreNonFacture.prixMoyenApres(stock, f.getDblPRIXMOYENPONDERE(), l.quantite, ancien, nouveau));
+                .setParameter(1, familleId).setParameter(2, emplacementId).getSingleResult()).intValue();
+    }
+
+    private TFamille fiche(TBonLivraisonDetail detail) {
+        TFamille f = em.find(TFamille.class, detail.getLgFAMILLEID().getLgFAMILLEID(), LockModeType.PESSIMISTIC_WRITE);
+        em.refresh(f);
+        return f;
+    }
+
+    private static String emplacement(TBonLivraison bon) {
+        return bon.getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+    }
+
+    private List<TFamilleGrossiste> prixGrossiste(String familleId, String grossisteId, int prix) {
+        return em
+                .createQuery("SELECT o FROM TFamilleGrossiste o WHERE o.lgFAMILLEID.lgFAMILLEID = ?1"
+                        + " AND o.lgGROSSISTEID.lgGROSSISTEID = ?2 AND o.intPAF = ?3", TFamilleGrossiste.class)
+                .setParameter(1, familleId).setParameter(2, grossisteId).setParameter(3, prix).getResultList();
+    }
+
+    /**
+     * Prix facture different du prix prevu (regle 3) : la valeur du stock (prix moyen des boites encore la, prix
+     * d'achat de la fiche s'il est toujours le prix prevu). Les ventes ne sont pas touchees. Ce qui etait ecrit avant
+     * est garde dans l'operation, pour que l'annulation le rende exactement.
+     */
+    private void corrigerValeur(Ligne l) {
+        if (l.prixPrevu == l.prix) {
+            return;
         }
-        if (corrigerFiche && zero(f.getIntPAF()) == ancien) {
-            f.setIntPAF(nouveau);
-            f.setIntPAT(nouveau);
+        TFamille f = fiche(l.detail);
+        int deja = ((Number) em.createNativeQuery("SELECT IFNULL(SUM(valorisees), 0) FROM t_bl_non_facture_operation"
+                + " WHERE ligne_id = ?1 AND annule_le IS NULL").setParameter(1, l.id).getSingleResult()).intValue();
+        int stock = stock(f.getLgFAMILLEID(), emplacement(l.bon));
+        int boites = LivreNonFacture.aValoriser(stock, l.quantite, deja);
+        if (f.getDblPRIXMOYENPONDERE() != null && boites > 0) {
+            l.valorisees = boites;
+            l.pmpAvant = f.getDblPRIXMOYENPONDERE();
+            l.pmpApres = LivreNonFacture.prixMoyenApres(stock, l.pmpAvant, boites, l.prixPrevu, l.prix);
+            f.setDblPRIXMOYENPONDERE(l.pmpApres);
+        }
+        if (zero(f.getIntPAF()) == l.prixPrevu) {
+            l.fichePaf = f.getIntPAF();
+            l.fichePat = f.getIntPAT();
+            l.ficheMarque = f.getIntTAUXMARQUE();
+            f.setIntPAF(l.prix);
+            f.setIntPAT(l.prix);
             Integer marque = rest.service.impl.TauxMarque.calculer(f.getIntPRICE(), f.getIntPAF());
             if (marque != null) {
                 f.setIntTAUXMARQUE(marque);
             }
-            for (TFamilleGrossiste fg : em
-                    .createQuery(
-                            "SELECT o FROM TFamilleGrossiste o WHERE o.lgFAMILLEID.lgFAMILLEID = ?1"
-                                    + " AND o.lgGROSSISTEID.lgGROSSISTEID = ?2 AND o.intPAF = ?3",
-                            TFamilleGrossiste.class)
-                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, grossiste.getLgGROSSISTEID())
-                    .setParameter(3, ancien).getResultList()) {
-                fg.setIntPAF(nouveau);
+            for (TFamilleGrossiste fg : prixGrossiste(f.getLgFAMILLEID(), l.grossisteId, l.prixPrevu)) {
+                fg.setIntPAF(l.prix);
+                l.grossisteCorrige = true;
             }
-            r[1] = true;
         }
         f.setDtUPDATED(new Date());
-        return r;
+    }
+
+    /**
+     * Prix de la ligne du BL : celui des factures quand toute la ligne etait non facturee et qu'elle est entierement
+     * facturee a un seul prix ; sinon le prix prevu (une ligne n'a qu'un prix).
+     */
+    private void corrigerLigne(String ligneId, TBonLivraisonDetail detail) {
+        Object[] r = (Object[]) em
+                .createNativeQuery("SELECT n.quantite, n.quantite_entree, n.prix_prevu,"
+                        + " IFNULL(SUM(p.quantite), 0), COUNT(DISTINCT p.prix), MAX(p.prix) FROM t_bl_non_facture n"
+                        + " LEFT JOIN t_bl_non_facture_operation p ON p.ligne_id = n.id AND p.annule_le IS NULL"
+                        + " AND p.type = 'FACTURE' WHERE n.id = ?1 GROUP BY n.id")
+                .setParameter(1, ligneId).getSingleResult();
+        boolean complete = entier(r[0]) == zero(detail.getIntQTECMDE()) && entier(r[1]) == entier(r[0])
+                && entier(r[3]) == entier(r[1]) && entier(r[4]) == 1;
+        int prix = complete ? entier(r[5]) : entier(r[2]);
+        if (entier(r[0]) == zero(detail.getIntQTECMDE()) && zero(detail.getIntPAF()) != prix) {
+            detail.setIntPAF(prix);
+        }
+    }
+
+    /**
+     * Retour en arriere de {@link #corrigerValeur} : l'etat exact s'il n'a pas bouge, sinon le seul effet de l'ecart.
+     */
+    private void rendreValeur(TBonLivraisonDetail detail, String grossisteId, int prixPrevu, int prix, Object[] op) {
+        int valorisees = entier(op[0]);
+        if (valorisees == 0 && op[3] == null) {
+            return;
+        }
+        TFamille f = fiche(detail);
+        if (valorisees > 0 && f.getDblPRIXMOYENPONDERE() != null) {
+            double actuel = f.getDblPRIXMOYENPONDERE();
+            f.setDblPRIXMOYENPONDERE(
+                    Math.abs(actuel - ((Number) op[2]).doubleValue()) < 0.001 ? ((Number) op[1]).doubleValue()
+                            : LivreNonFacture.prixMoyenApres(
+                                    stock(f.getLgFAMILLEID(), emplacement(detail.getLgBONLIVRAISONID())), actuel,
+                                    valorisees, prix, prixPrevu));
+        }
+        if (op[3] != null && zero(f.getIntPAF()) == prix) {
+            f.setIntPAF(entier(op[3]));
+            f.setIntPAT(op[4] == null ? null : entier(op[4]));
+            f.setIntTAUXMARQUE(op[5] == null ? null : entier(op[5]));
+            if (entier(op[6]) == 1) {
+                prixGrossiste(f.getLgFAMILLEID(), grossisteId, prix).forEach(fg -> fg.setIntPAF(prixPrevu));
+            }
+        }
+        f.setDtUPDATED(new Date());
     }
 
     /** Facture saisie par erreur : la piece sort des achats, ses boites redeviennent a regulariser. */
@@ -486,23 +588,22 @@ public class LivreNonFactureService {
             return refus("Cette facture est déjà réglée, en tout ou partie : annulez d'abord son règlement.");
         }
         List<?> ops = em
-                .createNativeQuery("SELECT p.id, p.ligne_id, p.quantite, p.prix_prevu, p.prix, p.ligne_corrigee,"
-                        + " p.fiche_corrigee, n.detail_id FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n"
-                        + " ON n.id = p.ligne_id WHERE p.bl_facture_id = ?1 AND p.annule_le IS NULL ORDER BY n.id FOR UPDATE")
+                .createNativeQuery("SELECT p.valorisees, p.pmp_avant, p.pmp_apres, p.fiche_paf, p.fiche_pat,"
+                        + " p.fiche_marque, p.grossiste_corrige, n.detail_id, p.prix_prevu, p.prix, n.id"
+                        + " FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                        + " WHERE p.bl_facture_id = ?1 AND p.annule_le IS NULL ORDER BY n.id DESC FOR UPDATE")
                 .setParameter(1, factureId).getResultList();
-        TGrossiste grossiste = piece.getLgORDERID().getLgGROSSISTEID();
-        for (Object o : ops) {
-            Object[] r = (Object[]) o;
-            Ligne l = new Ligne();
-            l.detail = em.find(TBonLivraisonDetail.class, (String) r[7]);
-            l.bon = l.detail.getLgBONLIVRAISONID();
-            l.quantite = entier(r[2]);
-            corrigerPrix(l, grossiste, entier(r[4]), entier(r[3]), entier(r[5]) == 1, entier(r[6]) == 1);
-            em.flush();
-        }
         em.createNativeQuery("UPDATE t_bl_non_facture_operation SET annule_le = NOW(), annule_par = ?1"
                 + " WHERE bl_facture_id = ?2 AND annule_le IS NULL").setParameter(1, user.getLgUSERID())
                 .setParameter(2, factureId).executeUpdate();
+        String grossisteId = piece.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID();
+        for (Object o : ops) {
+            Object[] r = (Object[]) o;
+            TBonLivraisonDetail detail = em.find(TBonLivraisonDetail.class, (String) r[7]);
+            rendreValeur(detail, grossisteId, entier(r[8]), entier(r[9]), r);
+            corrigerLigne((String) r[10], detail);
+            em.flush();
+        }
         piece.setStrSTATUT(Constant.STATUT_DELETE);
         piece.setSTATUS(Constant.STATUT_DELETE);
         piece.setDtUPDATED(new Date());
@@ -516,7 +617,7 @@ public class LivreNonFactureService {
 
     /* ---------------------------------------------------------------- reprise */
 
-    /** Corps : {lignes : [{id, quantite}]}. Un retour fournisseur par BL ; tout ou rien. */
+    /** Corps : {lignes : [{id, reste, quantite}]}. Un retour fournisseur par BL ; tout ou rien. */
     public JSONObject reprendre(JSONObject corps, TUser user) {
         List<Ligne> lignes = new ArrayList<>();
         String motif = lire(corps.optJSONArray("lignes"), false, lignes);
@@ -576,6 +677,10 @@ public class LivreNonFactureService {
                 em.persist(d);
             }
             em.flush();
+            /* avant la validation : ces boites ne sont plus « en attente de facture » pour le plafond des retours */
+            for (Ligne l : duBl) {
+                tracerOperation(l, REPRISE, 0, null, retour.getLgRETOURFRSID(), user);
+            }
             Params p = new Params();
             p.setRef(retour.getLgRETOURFRSID());
             p.setOperateur(user);
@@ -586,10 +691,6 @@ public class LivreNonFactureService {
                 contexte.setRollbackOnly();
                 return refus(valide.optString("msg", "Reprise impossible : rien n'est sorti du stock."));
             }
-            em.flush();
-            for (Ligne l : duBl) {
-                tracerOperation(l, REPRISE, 0, null, retour.getLgRETOURFRSID(), new boolean[2], user);
-            }
             retours.put(retour.getStrREFRETOURFRS());
         }
         return new JSONObject().put("success", true).put("retours", retours);
@@ -597,7 +698,10 @@ public class LivreNonFactureService {
 
     /* ---------------------------------------------------------------- outils */
 
-    /** Lit et verrouille les lignes demandees (dans l'ordre des identifiants : pas d'interblocage). */
+    /**
+     * Lit et verrouille les lignes demandees, leurs BL et leurs grossistes, dans l'ordre des identifiants. Ces verrous
+     * passent AVANT toute lecture ordinaire : sous REPEATABLE READ, la premiere fige ce que la transaction voit.
+     */
     private String lire(JSONArray demandees, boolean avecPrix, List<Ligne> lignes) {
         if (demandees == null || demandees.length() == 0) {
             return "Cochez au moins une ligne.";
@@ -609,33 +713,45 @@ public class LivreNonFactureService {
                 return "Lignes invalides : actualisez la liste.";
             }
         }
-        Set<String> vues = new HashSet<>();
+        Map<String, Object[]> verrouillees = new HashMap<>();
+        for (Object o : em.createNativeQuery("SELECT n.id, n.detail_id, n.quantite_entree, n.prix_prevu, b.str_STATUT,"
+                + " o.lg_GROSSISTE_ID, n.quantite, d.int_QTE_CMDE FROM t_bl_non_facture n"
+                + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = n.bl_id"
+                + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+                + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE n.id IN (?1) ORDER BY n.id FOR UPDATE")
+                .setParameter(1, new ArrayList<>(parId.keySet())).getResultList()) {
+            verrouillees.put((String) ((Object[]) o)[0], (Object[]) o);
+        }
+        /* meme verrou que la creation d'un BL : deux pieces ne prennent pas le meme numero en meme temps */
+        for (String g : new java.util.TreeSet<>(
+                verrouillees.values().stream().map(v -> (String) v[5]).collect(java.util.stream.Collectors.toList()))) {
+            em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
+                    .setParameter(1, g).getResultList();
+        }
         for (Map.Entry<String, JSONObject> e : parId.entrySet()) {
-            List<?> verrou = em
-                    .createNativeQuery("SELECT n.detail_id, n.quantite_entree, n.prix_prevu"
-                            + " FROM t_bl_non_facture n WHERE n.id = ?1 FOR UPDATE")
-                    .setParameter(1, e.getKey()).getResultList();
-            if (verrou.isEmpty() || ((Object[]) verrou.get(0))[1] == null) {
-                return "Une ligne n'existe plus : actualisez la liste.";
+            Object[] n = verrouillees.get(e.getKey());
+            if (n == null || n[2] == null || !Constant.STATUT_IS_CLOSED.equals(n[4])) {
+                return "Une ligne n'est plus à régulariser (BL annulé ?) : actualisez la liste.";
             }
-            Object[] n = (Object[]) verrou.get(0);
-            Object[] c = (Object[]) em
-                    .createNativeQuery("SELECT IFNULL(SUM(IF(type = 'FACTURE', quantite, 0)), 0),"
-                            + " IFNULL(SUM(IF(type = 'REPRISE', quantite, 0)), 0) FROM t_bl_non_facture_operation"
-                            + " WHERE ligne_id = ?1 AND annule_le IS NULL")
-                    .setParameter(1, e.getKey()).getSingleResult();
             Ligne l = new Ligne();
             l.id = e.getKey();
-            l.detail = em.find(TBonLivraisonDetail.class, (String) n[0]);
-            l.bon = l.detail == null ? null : l.detail.getLgBONLIVRAISONID();
-            if (l.bon == null || !Constant.STATUT_IS_CLOSED.equals(l.bon.getStrSTATUT()) || !vues.add(l.id)) {
-                return "Le BL de cette ligne a été annulé : actualisez la liste.";
-            }
-            l.entree = entier(n[1]);
-            l.prixPrevu = entier(n[2]);
-            l.reste = LivreNonFacture.reste(l.entree, entier(c[0]), entier(c[1]));
-            Integer q = montant(e.getValue(), "quantite");
+            l.detail = em.find(TBonLivraisonDetail.class, (String) n[1]);
+            l.bon = l.detail.getLgBONLIVRAISONID();
+            l.grossisteId = (String) n[5];
+            l.prixPrevu = entier(n[3]);
+            l.reste = entier(n[2])
+                    - ((Number) em
+                            .createNativeQuery("SELECT IFNULL(SUM(quantite), 0) FROM t_bl_non_facture_operation"
+                                    + " WHERE ligne_id = ?1 AND annule_le IS NULL")
+                            .setParameter(1, l.id).getSingleResult()).intValue();
             String nom = l.detail.getLgFAMILLEID().getIntCIP() + " " + l.detail.getLgFAMILLEID().getStrNAME();
+            /* demande renvoyee apres une reponse perdue, ou faite sur un autre poste : elle ne passe pas deux fois */
+            Integer vu = montant(e.getValue(), "reste");
+            if (vu == null || vu != l.reste) {
+                return nom + " : il reste " + Math.max(0, l.reste)
+                        + " boîte(s) à régulariser, la liste affichée n'est plus à jour. Actualisez-la.";
+            }
+            Integer q = montant(e.getValue(), "quantite");
             if (q == null || q == 0 || q > l.reste) {
                 return nom + " : quantité entre 1 et " + l.reste + ".";
             }
@@ -652,15 +768,17 @@ public class LivreNonFactureService {
         return null;
     }
 
-    private void tracerOperation(Ligne l, String type, int prix, String blFactureId, String retourId,
-            boolean[] corriges, TUser user) {
+    private void tracerOperation(Ligne l, String type, int prix, String blFactureId, String retourId, TUser user) {
         em.createNativeQuery("INSERT INTO t_bl_non_facture_operation (id, ligne_id, type, quantite, prix_prevu, prix,"
-                + " bl_facture_id, retour_id, ligne_corrigee, fiche_corrigee, user_id, created_at)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NOW())")
+                + " bl_facture_id, retour_id, valorisees, pmp_avant, pmp_apres, fiche_paf, fiche_pat, fiche_marque,"
+                + " grossiste_corrige, user_id, created_at)"
+                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, NOW())")
                 .setParameter(1, UUID.randomUUID().toString()).setParameter(2, l.id).setParameter(3, type)
                 .setParameter(4, l.quantite).setParameter(5, l.prixPrevu).setParameter(6, prix)
-                .setParameter(7, blFactureId).setParameter(8, retourId).setParameter(9, corriges[0] ? 1 : 0)
-                .setParameter(10, corriges[1] ? 1 : 0).setParameter(11, user.getLgUSERID()).executeUpdate();
+                .setParameter(7, blFactureId).setParameter(8, retourId).setParameter(9, l.valorisees)
+                .setParameter(10, l.pmpAvant).setParameter(11, l.pmpApres).setParameter(12, l.fichePaf)
+                .setParameter(13, l.fichePat).setParameter(14, l.ficheMarque)
+                .setParameter(15, l.grossisteCorrige ? 1 : 0).setParameter(16, user.getLgUSERID()).executeUpdate();
     }
 
     /** Entier positif ou nul du corps, ou null (absent, illisible, negatif, trop grand). */

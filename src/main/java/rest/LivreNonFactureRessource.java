@@ -29,6 +29,7 @@ import rest.service.impl.achats.LivreNonFactureService;
 public class LivreNonFactureRessource {
 
     static final String DROIT = "P_SM_LIVRE_NON_FACTURE";
+    static final String DROIT_RETOUR = util.DateConverter.P_VALIDER_RETOUR_FRS;
     static final String LIBELLE = "Livré non facturé";
 
     @Context
@@ -100,6 +101,10 @@ public class LivreNonFactureRessource {
     @Path("reprises")
     public Response reprendre(String corps) {
         Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        if (refus == null) {
+            /* la reprise sort du stock aussitot : meme droit que la validation d'un retour fournisseur */
+            refus = Droits.refus(servletRequest, "Valider un retour fournisseur", DROIT_RETOUR);
+        }
         return refus != null ? refus : ok(service.reprendre(corps(corps), Droits.utilisateur(servletRequest)));
     }
 

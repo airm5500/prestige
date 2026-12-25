@@ -255,6 +255,11 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (RetourEtats.depasse(quantite, deja, recue)) {
             throw new RefusMetier(RetourEtats.messagePlafond(quantite, recue, deja));
         }
+        String nonFacturees = rest.service.impl.achats.LivreNonFactureService.refusRetour(getEntityManager(),
+                ligne.getLgBONLIVRAISONDETAIL(), recue, quantite, deja);
+        if (nonFacturees != null) {
+            throw new RefusMetier(nonFacturees);
+        }
     }
 
     /* demandes des applications mobiles (3, D4) : une ligne de retour ne depasse jamais le stock disponible */

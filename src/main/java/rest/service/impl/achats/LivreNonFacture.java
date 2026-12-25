@@ -73,6 +73,22 @@ public final class LivreNonFacture {
     }
 
     /**
+     * Boites declarees non facturees vraiment entrees : ce qui est recu au-dela des boites facturees. Dix commandees,
+     * quatre non facturees : six recues = rien a regulariser, huit recues = deux.
+     */
+    public static int entrees(int recues, int commandee, int nonFacturee) {
+        return Math.max(0, Math.min(nonFacturee, recues - (commandee - nonFacturee)));
+    }
+
+    /**
+     * Boites dont la valeur est a corriger : encore en stock, et pas deja corrigees par une facture precedente de la
+     * meme ligne (sinon la meme boite serait revalorisee a chaque facture partielle).
+     */
+    public static int aValoriser(int stock, int facturee, int dejaValorisees) {
+        return Math.max(0, Math.min(facturee, stock - dejaValorisees));
+    }
+
+    /**
      * Prix moyen apres une facture a un prix different du prix prevu. L'ecart ne porte que sur les boites encore en
      * stock : celles deja vendues gardent leur cout.
      *

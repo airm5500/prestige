@@ -2191,13 +2191,18 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         TUser user = retourFournisseur.getLgUSERID();
         final TEmplacement empl = user.getLgEMPLACEMENTID();
         final String emplecementId = empl.getLgEMPLACEMENTID();
+        /* livre non facture (25/12) : le grossiste ne doit rien sur les boites qu'il n'a pas facturees */
+        Map<String, Integer> nonFacturees = rest.service.impl.achats.LivreNonFactureService.entrees(emg,
+                bonLivraison.getLgBONLIVRAISONID());
         for (TBonLivraisonDetail bonLivraisonDetail : bonLivraisonDetails) {
             bonLivraisonDetail.setIntQTERETURN(bonLivraisonDetail.getIntQTERECUE());
             TFamille tf = bonLivraisonDetail.getLgFAMILLEID();
             TFamilleStock stock = findStockByProduitId(tf.getLgFAMILLEID(), emplecementId);
             int sockInit = stock.getIntNUMBERAVAILABLE();
             int finalQty = sockInit - bonLivraisonDetail.getIntQTERECUE();
-            amount.add(bonLivraisonDetail.getIntQTERECUE() * bonLivraisonDetail.getIntPAF());
+            amount.add((bonLivraisonDetail.getIntQTERECUE()
+                    - nonFacturees.getOrDefault(bonLivraisonDetail.getLgBONLIVRAISONDETAIL(), 0))
+                    * bonLivraisonDetail.getIntPAF());
             stock.setIntNUMBERAVAILABLE(finalQty);
             stock.setIntNUMBER(stock.getIntNUMBERAVAILABLE());
             stock.setDtUPDATED(new Date());

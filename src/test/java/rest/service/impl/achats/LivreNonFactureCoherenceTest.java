@@ -97,4 +97,46 @@ public class LivreNonFactureCoherenceTest {
             }
         }
     }
+
+    /** Une boite n'est revalorisee qu'une fois, quel que soit le decoupage des factures. */
+    @Test
+    void facturesPartielles() {
+        java.util.Random r = new java.util.Random(2516);
+        for (int i = 0; i < 20000; i++) {
+            int prevu = 1 + r.nextInt(20000);
+            int facture = 1 + r.nextInt(20000);
+            int entrees = 1 + r.nextInt(60);
+            int stock = r.nextInt(80);
+            int deja = 0;
+            int reste = entrees;
+            while (reste > 0) {
+                int q = 1 + r.nextInt(reste);
+                int b = LivreNonFacture.aValoriser(stock, q, deja);
+                assertTrue(b >= 0 && b <= q);
+                deja += b;
+                reste -= q;
+            }
+            assertEquals(Math.min(stock, entrees), deja);
+            double pmp = LivreNonFacture.prixMoyenApres(stock, prevu, deja, prevu, facture);
+            assertTrue(pmp >= Math.min(prevu, facture) && pmp <= Math.max(prevu, facture));
+        }
+    }
+
+    /** Dix commandees, quatre non facturees : ce qui entre au-dela des six facturees est a regulariser. */
+    @Test
+    void boitesEntrees() {
+        assertEquals(4, LivreNonFacture.entrees(10, 10, 4));
+        assertEquals(2, LivreNonFacture.entrees(8, 10, 4));
+        assertEquals(0, LivreNonFacture.entrees(6, 10, 4));
+        assertEquals(0, LivreNonFacture.entrees(0, 10, 4));
+        java.util.Random r = new java.util.Random(2517);
+        for (int i = 0; i < 20000; i++) {
+            int commandee = 1 + r.nextInt(100);
+            int nf = r.nextInt(commandee + 1);
+            int recues = r.nextInt(commandee + 1);
+            int e = LivreNonFacture.entrees(recues, commandee, nf);
+            assertTrue(e >= 0 && e <= nf && e <= recues);
+            assertTrue(recues - e <= commandee - nf || e == nf);
+        }
+    }
 }

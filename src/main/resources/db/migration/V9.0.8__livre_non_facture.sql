@@ -1,6 +1,7 @@
 -- Livre non facture (regles du 25/12) : boites livrees et entrees en stock que le grossiste n'a pas facturees.
 -- Une ligne par ligne de BL. ht_retire / tva_retiree : ce qui a ete retire du montant du BL a la declaration (0 si le
--- montant saisi etait deja celui de la facture), pour pouvoir le remettre. quantite_entree : ecrite a l'entree en stock.
+-- montant saisi etait deja celui de la facture), pour pouvoir le remettre. quantite_entree : ecrite a l'entree en stock
+-- (boites recues, UG exclues, au-dela des boites facturees).
 -- Rejouable.
 CREATE TABLE IF NOT EXISTS t_bl_non_facture (
     id              VARCHAR(40) NOT NULL,
@@ -30,8 +31,13 @@ CREATE TABLE IF NOT EXISTS t_bl_non_facture_operation (
     prix           INT         NOT NULL DEFAULT 0 COMMENT 'prix facture',
     bl_facture_id  VARCHAR(40) NULL,
     retour_id      VARCHAR(40) NULL,
-    ligne_corrigee TINYINT(1)  NOT NULL DEFAULT 0 COMMENT 'prix de la ligne du BL corrige',
-    fiche_corrigee TINYINT(1)  NOT NULL DEFAULT 0 COMMENT 'prix d''achat de la fiche corrige',
+    valorisees     INT         NOT NULL DEFAULT 0 COMMENT 'boites en stock dont la valeur a ete corrigee',
+    pmp_avant      DOUBLE      NULL COMMENT 'prix moyen avant et apres la correction : annulation exacte',
+    pmp_apres      DOUBLE      NULL,
+    fiche_paf      INT         NULL COMMENT 'fiche avant la correction ; NULL : fiche non touchee',
+    fiche_pat      INT         NULL,
+    fiche_marque   INT         NULL,
+    grossiste_corrige TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'prix du grossiste corrige avec la fiche',
     user_id        VARCHAR(40) NOT NULL,
     created_at     DATETIME    NOT NULL,
     annule_le      DATETIME    NULL,
