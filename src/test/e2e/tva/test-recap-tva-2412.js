@@ -29,9 +29,12 @@ const retirer = () => q("DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID L
 const fin = (a, m) => a + '-' + String(m).padStart(2, '0') + '-' + String(new Date(a, m, 0).getDate()).padStart(2, '0');
 const debut = (a, m) => a + '-' + String(m).padStart(2, '0') + '-01';
 
+/* sur plaque, le role du compte d'essai n'a pas le menu « Statistique sur TVA2 » : compte super administrateur d'essai */
+const LOGIN = Number(q(`SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID
+  JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND p.str_NAME = 'P_SM_TVASTATS'`)) ? ENV_E2E.LOGIN : ENV_E2E.LOGIN_SUPPORT;
 (async () => {
   retirer();
-  const user = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
+  const user = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + LOGIN + "'");
   const empl = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + user + "'");
   q("INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID) VALUES"
     + " ('" + BL + "-1', 'ZZE2E1', '2019-05-31 00:00:00', 1000, 12345, 13345, 'is_Closed', NOW(), NOW(), '" + user + "'),"
@@ -140,7 +143,7 @@ const debut = (a, m) => a + '-' + String(m).padStart(2, '0') + '-01';
   /* toute la largeur est occupee, la presentation affichee se distingue, les cases d'une ligne ont la meme hauteur */
   const soigne = (x, actif, autre) => x.cols >= x.grille[0] - 40 && x[actif] !== x[autre] && /rgb\(31, 59, 90\) rgb\(255, 255, 255\)/.test(x[actif]) && x.hauteurs.every((h) => h === 1);
   try {
-    await connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    await connexion(p, LOGIN, 'e2etest');
     await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Statistique sur TVA2');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tvastat #tvaGrid')[0], null, { timeout: 60000 });
     const t0 = Date.now();
