@@ -153,10 +153,27 @@ const ident = (code) => q(`SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_COD
       const x = await jsp0(r), y = await rest0(r); compares++; lignesComparees += a.length;
       if (x.length <= a.length || x.join('\n') !== y.join('\n')) { ecPdf.push(r + ' ' + x.length + '/' + y.length + ' ' + seulement(x, y).concat(seulement(y, x)).slice(0, 3).join(' ; ')); }
     }
+    /* bases trop differentes (plaque et capitale) : la JSP n'est pas un temoin, le PDF est compare a sa propre base
+       (telephone : 8 premiers chiffres, un numero long passe a la ligne) */
+    const temoin = compares >= 3;
+    if (temoin) {
     ok('PDF avec recherche : JSP et API identiques, en-tête compris, partout où les deux bases ont les mêmes grossistes', compares >= 3 && ecPdf.length === 0, compares + ' recherches, ' + lignesComparees + ' grossistes ' + ecPdf.join(' | '));
     const x0 = await jsp0(''), y0 = prop(await rest0('')), dBase = seulement(liste(BASE_JSP, ''), liste(ENV_E2E.BASE, '')).concat(seulement(prop(liste(ENV_E2E.BASE, '')), liste(BASE_JSP, '')));
     const dPdf = seulement(x0, y0).concat(seulement(y0, x0)), inexplique = dPdf.filter((l) => !dBase.some((d) => l.startsWith(d.split('|')[0].replace(/\s+/g, ' ').trim())));
     ok('PDF sans recherche : seuls diffèrent les grossistes différents entre les deux bases', x0.length > 5 && y0.length > 5 && inexplique.length === 0, dPdf.length + ' ligne(s) différente(s), ' + dBase.length + ' grossiste(s) différent(s) ' + inexplique.slice(0, 4).join(' ; '));
+    } else {
+      const serre = (t) => t.replace(/\s+/g, '').toLowerCase(), imprime = serre((await rest0('')).join('')), tous = prop(liste(ENV_E2E.BASE, ''));
+      const absents = tous.filter((l) => { const c = l.split('|'); return !imprime.includes(serre(c[1].split(' ')[0])) || (c[3].trim() && !imprime.includes(serre(c[3]).slice(0, 8))); });
+      ok('PDF sans recherche = base : chaque grossiste, son nom et son téléphone (JSP branchée sur une autre base)', tous.length > 5 && absents.length === 0, tous.length + ' grossistes, absents ' + absents.length + ' ' + absents.slice(0, 3).map((l) => l.split('|')[1]).join(' ; '));
+      const fautes = []; let essais = 0;
+      for (const r of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')) {
+        const c = liste(ENV_E2E.BASE, r); if (essais >= 8 || !c.length) { continue; }
+        const y = serre((await rest0(r)).join('')); essais++;
+        const intrus = tous.filter((l) => !c.includes(l) && l.split('|')[3].trim().length > 7 && !c.some((d) => d.split('|')[3] === l.split('|')[3]) && y.includes(serre(l.split('|')[3])));
+        if (intrus.length || c.some((l) => !y.includes(serre(l.split('|')[1].split(' ')[0])))) { fautes.push(r + ' intrus ' + intrus.length); }
+      }
+      ok('PDF avec recherche = base : les grossistes cherchés, aucun autre', essais >= 3 && fautes.length === 0, essais + ' recherches ' + fautes.join(' | '));
+    }
     const yM = await rest0(M);
     ok('PDF avec recherche = base : les deux grossistes d\'essai, et eux seuls', yM.filter((l) => l.includes(M)).length === 2, yM.filter((l) => l.includes(M)).join(' ; '));
     suivre = true;
@@ -189,7 +206,7 @@ const ident = (code) => q(`SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_COD
     /* grossiste d'essai rattache a un article d'essai : jamais un vrai grossiste */
     await appel(A + 'grossistes/create', corps(M + 'U', M + ' UTILISE', S, v1[0], '2'));
     const pris = ident(M + 'U'), art = F.creer('A', { rayon: 1 });
-    q(`UPDATE t_famille_grossiste SET lg_GROSSISTE_ID = '${pris}' WHERE lg_FAMILLE_ID = '${art.id}'`);
+    q(`UPDATE t_famille_grossiste SET lg_GROSSISTE_ID = '${pris}' WHERE lg_FAMILLE_ID = '${art.id}' LIMIT 1`);
     ok('Jeu d\'essai : un grossiste d\'essai utilisé', pris && Number(q(`SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_GROSSISTE_ID = '${pris}'`)) > 0);
     const prJ = await appel(W + 'grossiste/ws_transaction.jsp?mode=delete', { lg_GROSSISTE_ID: pris }), prR = await appel(A + 'grossistes/delete', { lg_GROSSISTE_ID: pris });
     ok('Suppression d\'un grossiste déjà utilisé : même refus, il reste en base', prR.success === '0' && prJ.success === prR.success && prJ.errors === prR.errors && q(`SELECT COUNT(*) FROM t_grossiste WHERE lg_GROSSISTE_ID = '${pris}'`) === '1', JSON.stringify([prJ, prR]));
