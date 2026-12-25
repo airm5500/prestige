@@ -176,4 +176,18 @@ class EnvoiFactureWhatsAppCoherenceTest {
             assertEquals(4 + (periode.isEmpty() ? 0 : 1) + (officine.isEmpty() ? 0 : 1) - 1, lignes.length, l);
         }
     }
+
+    /** 24/12 : une facture remise a WhatsApp Web est en attente, puis suit son message ; sans lien, rien ne change. */
+    @Test
+    void statutActuelSuitLeMessage() {
+        String[] enregistres = { "ENVOYEE", "SIMULEE", "ECHEC", null };
+        String[] messages = { null, "EN_ATTENTE", "ENVOYE", "DELIVRE", "LU", "ECHEC", "SIMULE" };
+        for (String e : enregistres) {
+            for (String m : messages) {
+                String attendu = !"ENVOYEE".equals(e) ? e
+                        : "EN_ATTENTE".equals(m) ? "EN_ATTENTE" : "ECHEC".equals(m) ? "ECHEC" : e;
+                org.junit.jupiter.api.Assertions.assertEquals(attendu, EnvoiFacture.statutActuel(e, m));
+            }
+        }
+    }
 }

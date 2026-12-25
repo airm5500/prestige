@@ -104,7 +104,13 @@ Ext.define('testextjs.view.notification.JournalMessages', {
                         {header: 'État', dataIndex: 'etat', width: 100, itemId: 'jmColEtat', sortable: false, menuDisabled: true, renderer: function (v) {
                                 return '<span class="av-msg ' + (me.CLASSES[v] || 'av-msg-attente') + '">' + etiquette(v) + '</span>';
                             }},
-                        {header: 'Motif d\'échec', dataIndex: 'motif', flex: 1, minWidth: 140, sortable: false, menuDisabled: true, renderer: function (v, m) {
+                        {header: 'Motif d\'échec', dataIndex: 'motif', flex: 1, minWidth: 140, sortable: false, menuDisabled: true, renderer: function (v, m, rec, l, c, store) {
+                                /* 24/12 : remis a WhatsApp Web, pas encore parti : le depart prevu, en gris */
+                                if (rec.get('etat') === 'En attente' && rec.get('canal') === 'WhatsApp') {
+                                    var brut = store.getProxy().getReader().rawData;
+                                    v = brut && brut.departWhatsApp || '';
+                                    m.style = 'color:#5a6b7a;font-style:italic';
+                                }
                                 var t = etiquette(v);
                                 if (t) {
                                     m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(t) + '"';

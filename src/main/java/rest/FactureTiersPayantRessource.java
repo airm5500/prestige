@@ -95,7 +95,7 @@ public class FactureTiersPayantRessource {
             marques.append(i == 1 ? "" : ",").append('?').append(i);
         }
         javax.persistence.Query q = em.createNativeQuery("SELECT e.lg_FACTURE_ID, e.dt_CREATED, e.str_STATUT,"
-                + " e.str_DESTINATAIRE, e.str_ERREUR, e.str_MODE FROM t_facture_envoi e WHERE e.lg_FACTURE_ID IN ("
+                + " e.str_DESTINATAIRE, e.str_ERREUR, e.str_MODE, e.str_MESSAGE_ID FROM t_facture_envoi e WHERE e.lg_FACTURE_ID IN ("
                 + marques + ") ORDER BY e.dt_CREATED, e.id");
         for (int i = 0; i < ids.size(); i++) {
             q.setParameter(i + 1, ids.get(i));
@@ -103,6 +103,22 @@ public class FactureTiersPayantRessource {
         // dans l'ordre chronologique : le dernier ecrase les precedents
         for (Object[] l : (List<Object[]>) q.getResultList()) {
             m.put((String) l[0], l);
+        }
+        /* 24/12 : un envoi WhatsApp suit son message : en attente jusqu'au depart reel, en echec s'il est refuse */
+        List<String> liens = new java.util.ArrayList<>();
+        for (Object[] l : m.values()) {
+            if (l[6] != null) {
+                liens.add((String) l[6]);
+            }
+        }
+        Map<String, String[]> messages = rest.service.facture.EnvoiFacture.messages(em, liens);
+        for (Object[] l : m.values()) {
+            String[] w = l[6] == null ? null : messages.get((String) l[6]);
+            if (w != null) {
+                String actuel = rest.service.facture.EnvoiFacture.statutActuel((String) l[2], w[0]);
+                l[4] = rest.service.facture.EnvoiFacture.STATUT_ECHEC.equals(actuel) && l[4] == null ? w[1] : l[4];
+                l[2] = actuel;
+            }
         }
         return m;
     }

@@ -260,7 +260,7 @@ Ext.define('testextjs.view.campagnes.DiscussionsWhatsApp', {
                 var dt = Ext.Date.parse(j, 'Y-m-d');
                 h += '<div class="wad-jour"><span>' + (dt ? Ext.Date.format(dt, 'd/m/Y') : me.esc(j)) + '</span></div>';
             }
-            var statut = m.sens === 'S' ? ({SIMULE: ' · simulé', ENVOYE: ' · envoyé', DELIVRE: ' · distribué', LU: ' · lu', ECHEC: ' · échec'}[m.statut] || '') : '';
+            var statut = m.sens === 'S' ? ({SIMULE: ' · simulé', EN_ATTENTE: ' · en attente', ENVOYE: ' · envoyé', DELIVRE: ' · distribué', LU: ' · lu', ECHEC: ' · échec'}[m.statut] || '') : '';
             h += '<div class="wad-ligne"><div class="wad-msg wad-' + (m.sens === 'S' ? 'S' : 'E') + '">'
                     + (m.pieceNom ? '<div class="wad-piece"><i class="fa fa-paperclip"></i> ' + me.esc(m.pieceNom) + '</div>' : '')
                     + (m.type && m.type !== 'TEXTE' && !m.pieceNom ? '<div class="wad-piece"><i class="fa fa-file-o"></i> ' + me.esc({IMAGE: 'Image', VIDEO: 'Vidéo', DOCUMENT: 'Document', AUDIO: 'Message vocal', AUTRE: 'Message'}[m.type] || m.type) + '</div>' : '')

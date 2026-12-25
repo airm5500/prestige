@@ -10,7 +10,7 @@ Le service utilise WinSW 2.12, comme le CRM UBIPHARM (un service a part pour cha
 une panne ou un bannissement d'un cote ne coupe pas l'autre).
 
 Installation (une fois, en administrateur) :
-  1. Node.js 18 ou plus installe (https://nodejs.org).
+  1. Node.js 20 ou plus installe (https://nodejs.org).
   2. Telecharger WinSW-x64.exe version 2.12.0 :
        https://github.com/winsw/winsw/releases/tag/v2.12.0
      le copier dans CE dossier et le renommer prestige-whatsapp.exe
@@ -28,5 +28,7 @@ Ensuite :
   - ne jamais arreter le service par le Gestionnaire des taches (fin de tache) : les cles de
     chiffrement peuvent rester a demi ecrites (messages illisibles ensuite).
 
-Mise a jour du service : arreter-service.bat, remplacer les fichiers du dossier, puis
-"prestige-whatsapp.exe start" (ou redemarrer le service dans services.msc).
+Mise a jour du service (sauvegarde, remplacement, redemarrage, retour automatique en cas d'echec) :
+  1. dans le NOUVEAU dossier whatsapp-web : npm ci --ignore-scripts
+  2. en administrateur : powershell -ExecutionPolicy Bypass -File service-windows\mettre-a-jour-service.ps1
+La configuration, la session et la file sont gardees ; la version d'avant reste dans sauvegarde-<date>.

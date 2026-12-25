@@ -3,7 +3,7 @@
 Envoi des messages WhatsApp **par WhatsApp Web** (numéro de l'officine connecté par QR code, comme ubisenderpro),
 avec des règles anti-bannissement. Prestige ne parle qu'à ce service ; il ne voit jamais la session WhatsApp.
 
-Moteur : **Baileys** (`@whiskeysockets/baileys` **6.7.24**, version figée), repris du service WhatsApp Web du CRM
+Moteur : **Baileys** (`@whiskeysockets/baileys` **7.2.4**, version figée), repris du service WhatsApp Web du CRM
 UBIPHARM. Pas de navigateur : le protocole de WhatsApp Web est parlé directement (plus léger et plus stable que
 l'ancien moteur whatsapp-web.js, qui embarquait Chromium). Ce que le moteur reprend du CRM :
 
@@ -23,7 +23,7 @@ session). Retour à l'ancien moteur possible : `"MOTEUR": "wwebjs"` dans `config
 
 ## Installation (poste serveur de l'officine)
 
-1. Node 18 ou plus récent (aucun navigateur n'est nécessaire).
+1. Node 20 ou plus récent (aucun navigateur n'est nécessaire).
 2. `npm install --omit=dev --omit=optional` dans ce dossier.
 3. Créer `config.json` à côté de `package.json` (jamais dans Git, déjà ignoré) :
    ```json

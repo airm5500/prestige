@@ -292,7 +292,7 @@ public class WhatsAppRessource {
     @Consumes(MediaType.WILDCARD)
     public Response webhookWeb(@HeaderParam("Authorization") String autorisation, String corps) {
         String jeton = autorisation != null && autorisation.startsWith("Bearer ") ? autorisation.substring(7) : null;
-        return service.webhookWeb(corps, jeton) ? Response.ok("{}").build()
-                : Response.status(Response.Status.UNAUTHORIZED).build();
+        org.json.JSONObject r = service.webhookWeb(corps, jeton);
+        return r != null ? Response.ok(r.toString()).build() : Response.status(Response.Status.UNAUTHORIZED).build();
     }
 }

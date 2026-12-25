@@ -64,7 +64,8 @@ public class JournalMessagesRessource {
         }
         List<JournalMessages.Ligne> l = service.selection(du, au,
                 new JournalMessages.Filtre(canal, origine, etat, query));
-        return Response.ok(JournalMessages.page(l, start, Math.min(limit, 500)).toString()).build();
+        return Response.ok(JournalMessages.page(l, start, Math.min(limit, 500))
+                .put("departWhatsApp", whatsAppService.departPrevu()).toString()).build();
     }
 
     /** Valeurs des listes de l'ecran (origines et etats). */
@@ -110,6 +111,8 @@ public class JournalMessagesRessource {
                 .header("Content-Disposition", "inline; filename=journal-messages-" + LocalDate.now() + ".pdf").build();
     }
 
+    @EJB
+    private rest.service.WhatsAppService whatsAppService;
     @EJB
     private rest.service.impl.JournalRenvoiService renvoiService;
 
