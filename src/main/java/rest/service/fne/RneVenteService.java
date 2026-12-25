@@ -120,7 +120,11 @@ public class RneVenteService {
             return new JSONObject().put("actif", true).put("statut", l == null ? SANS_OBJET : l[0]).put("msg",
                     "Vente annulée : elle n'est pas certifiée.");
         }
-        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        if (!estClose(venteId)) {
+            return new JSONObject().put("actif", true).put("statut", SANS_OBJET).put("msg",
+                    "Vente non clôturée : elle n'est pas certifiée.");
+        }
+        ComptesFneService.CompteTicket choix = compteTicket();
         String mode = choix.mode == null ? null : choix.mode.name();
         Object[] deja = verrouiller(venteId);
         if (deja != null && dejaCertifiee((String) deja[0], (String) deja[3], mode)) {
@@ -230,18 +234,28 @@ public class RneVenteService {
     /** Annulation d'une vente certifiee : avoir total RNE. Jamais d'exception (l'annulation est deja faite). */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject avoirSiCertifiee(String venteId) {
-        if (StringUtils.isEmpty(venteId) || ligne(venteId) == null) {
+        try {
+            return avoir(venteId);
+        } catch (RuntimeException e) {
+            LOG.log(Level.SEVERE, "RNE : avoir de la vente " + venteId, e);
+            return new JSONObject().put("avoir", false).put("msg", "Erreur technique : avoir non émis.");
+        }
+    }
+
+    private JSONObject avoir(String venteId) {
+        // lecture verrouillante : une certification en cours sur un autre poste est attendue, puis vue
+        if (StringUtils.isEmpty(venteId) || verrouillerExistante(venteId) == null) {
             return new JSONObject().put("avoir", false);
         }
         TPreenregistrement v = em.find(TPreenregistrement.class, venteId);
         if (v == null || !Boolean.TRUE.equals(v.getBISCANCEL())) {
             return new JSONObject().put("avoir", false).put("msg", "Vente non annulée : pas d'avoir.");
         }
-        Object[] l = verrouiller(venteId);
+        Object[] l = verrouillerExistante(venteId);
         if (l == null || !(CERTIFIE.equals(l[0]) || AVOIR_ECHEC.equals(l[0]))) {
             return new JSONObject().put("avoir", false);
         }
-        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        ComptesFneService.CompteTicket choix = compteTicket();
         // sans mode : ticket d'avant le reglage Production / Test, donc de Production
         ModeFne modeVente = ModeFne.TEST.name().equals(l[3]) ? ModeFne.TEST : ModeFne.PRODUCTION;
         if (choix.mode != null && choix.mode != modeVente) {
@@ -368,6 +382,20 @@ public class RneVenteService {
 
     /* ---------- base ---------- */
 
+    /** Compte de l'envoi. Une reponse simulee (serveur d'essai) n'est jamais notee ni imprimee comme de Production. */
+    private ComptesFneService.CompteTicket compteTicket() {
+        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        return StringUtils.isEmpty(System.getProperty(PROP_SIMULATION)) ? choix
+                : new ComptesFneService.CompteTicket(ModeFne.TEST, choix.compte, choix.motif);
+    }
+
+    private boolean estClose(String venteId) {
+        List<?> l = em
+                .createNativeQuery("SELECT str_STATUT FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = ?1")
+                .setParameter(1, venteId).getResultList();
+        return !l.isEmpty() && Constant.STATUT_IS_CLOSED.equals(l.get(0));
+    }
+
     private MvtTransaction mouvement(String venteId) {
         List<MvtTransaction> l = em
                 .createQuery("SELECT o FROM MvtTransaction o WHERE o.pkey = ?1", MvtTransaction.class)
@@ -403,8 +431,15 @@ public class RneVenteService {
                 "INSERT IGNORE INTO t_rne_vente (vente_id, statut, montant, essais, created_at, updated_at) "
                         + "VALUES (?1, ?2, 0, 0, ?3, ?3)")
                 .setParameter(1, venteId).setParameter(2, NON_CERTIFIE).setParameter(3, now).executeUpdate();
-        // lecture verrouillante : elle voit le dernier etat valide (une lecture simple verrait l'instantane de debut
-        // de transaction, d'avant la certification faite par l'appel concurrent)
+        return verrouillerExistante(venteId);
+    }
+
+    /**
+     * Lecture verrouillante : elle voit le dernier etat valide (une lecture simple verrait l'instantane de debut de
+     * transaction, d'avant la certification faite par l'appel concurrent).
+     */
+    @SuppressWarnings("unchecked")
+    private Object[] verrouillerExistante(String venteId) {
         List<Object[]> l = em
                 .createNativeQuery(
                         "SELECT statut, fne_invoice_id, reponse, mode FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE")
@@ -485,7 +520,7 @@ public class RneVenteService {
             d.ncc = o.getStrCOMPTECONTRIBUABLE();
         }
         d.test = ModeFne.TEST.name().equals(r[8]);
-        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        ComptesFneService.CompteTicket choix = compteTicket();
         // point de vente du compte de cet envoi ; l'autre compte n'est pas affiche a sa place
         d.pointDeVente = choix.compte == null || choix.compte.estTest() != d.test ? null
                 : choix.compte.getPointDeVente();
@@ -523,7 +558,7 @@ public class RneVenteService {
                     .put("avoirMessage", StringUtils.defaultString((String) r[11]))
                     .put("mode", StringUtils.defaultString((String) r[12])));
         }
-        ModeFne actif = comptesFne.pourTicket().mode;
+        ModeFne actif = compteTicket().mode;
         return new JSONObject().put("actif", actif()).put("modeFne", actif == null ? "" : actif.name())
                 .put("data", data).put("total", data.length());
     }

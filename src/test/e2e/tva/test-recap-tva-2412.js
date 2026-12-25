@@ -143,6 +143,8 @@ const LOGIN = Number(q(`SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.
   /* toute la largeur est occupee, la presentation affichee se distingue, les cases d'une ligne ont la meme hauteur */
   const soigne = (x, actif, autre) => x.cols >= x.grille[0] - 40 && x[actif] !== x[autre] && /rgb\(31, 59, 90\) rgb\(255, 255, 255\)/.test(x[actif]) && x.hauteurs.every((h) => h === 1);
   try {
+    /* pastille « gels / lentes » affichee comme en officine, quel que soit le reglage de la base ; aucun releve envoye */
+    await p.route(/\/support\/sonde-gels(\/etat)?(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"actif":true,"success":true}' }));
     await connexion(p, LOGIN, 'e2etest');
     await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Statistique sur TVA2');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tvastat #tvaGrid')[0], null, { timeout: 60000 });

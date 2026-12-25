@@ -27,11 +27,11 @@ const FENETRE = 'addaddclientwindow{isVisible()}';
   const { A, D, E } = TP, TC = TP.C;
   const K1 = C.tiersPayant('RRK1', '2'), K2 = C.tiersPayant('RRK2', '2');
   const cas = {};
-  for (const nom of ['RR1', 'RR2', 'RR4']) { cas[nom] = await C.clientAssure(null, nom, [{ tp: A, taux: 80 }, { tp: TC, taux: 20 }]); }
+  for (const nom of ['RR1', 'RR2', 'RR4', 'RR5', 'RR6']) { cas[nom] = await C.clientAssure(null, nom, [{ tp: A, taux: 80 }, { tp: TC, taux: 20 }]); }
   cas.RR3 = await C.clientAssure(null, 'RR3', [{ tp: K1, taux: 100 }, { tp: K2, taux: 100 }]);
   exec("UPDATE t_client SET lg_TYPE_CLIENT_ID = '2' WHERE lg_CLIENT_ID = '" + cas.RR3.clientId + "'");
   /* etat apres un retrait par l'application : inactif, priorite -1, consommation gardee */
-  for (const nom of ['RR1', 'RR2', 'RR3']) {
+  for (const nom of ['RR1', 'RR2', 'RR3', 'RR5', 'RR6']) {
     exec("UPDATE t_compte_client_tiers_payant SET str_STATUT = 'delete', int_PRIORITY = -1, db_CONSOMMATION_MENSUELLE = 12345 WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '" + cas[nom].clientId + "-L1'");
   }
   /* organisme/statut/priorite/principale/taux/consommation, dans l'ordre des organismes */
@@ -195,11 +195,13 @@ const FENETRE = 'addaddclientwindow{isVisible()}';
     let graine = 251226;
     const alea = (n) => { graine = (graine * 1103515245 + 12345) % 2147483648; return Math.floor(graine / 65536) % n; };
     const orgs = [A, TC, D, E], fautes = [];
-    const lignes = () => q("SELECT CONCAT_WS('/', l.lg_TIERS_PAYANT_ID, l.str_STATUT, l.int_PRIORITY, l.b_IS_RO, l.int_POURCENTAGE, l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID) FROM t_compte_client_tiers_payant l"
+    const lignes = () => q("SELECT CONCAT_WS('/', l.lg_TIERS_PAYANT_ID, l.str_STATUT, l.int_PRIORITY, l.b_IS_RO, l.int_POURCENTAGE, l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID, ROUND(IFNULL(l.db_CONSOMMATION_MENSUELLE, 0))) FROM t_compte_client_tiers_payant l"
       + " JOIN t_compte_client c ON c.lg_COMPTE_CLIENT_ID = l.lg_COMPTE_CLIENT_ID WHERE c.lg_CLIENT_ID = '" + cas.RR4.clientId + "' ORDER BY l.int_PRIORITY").split(/\r?\n/).filter(Boolean).map((x) => x.split('/'));
     const TIRAGES = 80;
     let remises = 0;
     for (let n = 0; n < TIRAGES; n++) {
+      /* une consommation differente a chaque tirage : elle doit rester sur sa ligne */
+      lignes().forEach((l, i) => exec('UPDATE t_compte_client_tiers_payant SET db_CONSOMMATION_MENSUELLE = ' + (1000 * n + i + 1) + " WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '" + l[5] + "'"));
       /* une ligne sur trois est retiree, comme par « Retirer » (inactive, priorite -1), sauf la principale */
       lignes().filter((l) => l[1] === 'enable' && l[3] !== '1' && alea(3) === 0).forEach((l) => exec("UPDATE t_compte_client_tiers_payant SET str_STATUT = 'delete', int_PRIORITY = -1"
         + " WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '" + l[5] + "'"));
@@ -227,10 +229,24 @@ const FENETRE = 'addaddclientwindow{isVisible()}';
           : act.filter((l) => l[3] === '1').length !== 1 || !de(nouvelle) || de(nouvelle)[3] !== '1' || de(nouvelle)[2] !== '1' || de(nouvelle)[4] !== String(taux) ? 'principale fausse'
             : new Set(act.map((l) => l[2])).size !== act.length || act.some((l) => Number(l[2]) < 1) ? 'priorités en double ou invalides'
               : complementaires.some((c) => !de(c.lgTIERSPAYANTID) || de(c.lgTIERSPAYANTID)[4] !== String(c.taux)) ? 'complémentaire absente ou taux faux'
-                : avant.some((l) => !apres.some((x) => x[5] === l[5])) ? 'ligne perdue' : '';
+                : avant.some((l) => !apres.some((x) => x[5] === l[5])) ? 'ligne perdue'
+                  : avant.some((l) => apres.find((x) => x[5] === l[5])[6] !== l[6] && l[0] === apres.find((x) => x[5] === l[5])[0]) ? 'consommation changée' : '';
       if (faute) { fautes.push('n° ' + n + ' ' + faute + ' : ' + act.map((l) => l.slice(0, 5).join('/')).join(',')); if (fautes.length > 4) { break; } }
     }
     ok('Cas 4 : ' + TIRAGES + ' enregistrements tirés au hasard, dont ' + remises + ' assurances remises : toutes les règles tenues', fautes.length === 0 && remises > 15, fautes.join(' | '));
+
+    /* 5 et 6 : par le service de la fiche (contre-verification du 25/12) */
+    const fiche = (cl, nom, comp) => p.evaluate(async (c) => (await fetch('../api/v1/client/add/assurance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })).json(),
+      { lgCLIENTID: cl.clientId, strFIRSTNAME: 'ESSAI', strLASTNAME: MARQUE + ' ' + nom, strNUMEROSECURITESOCIAL: MARQUE + '-' + nom, strSEXE: 'M', lgTYPECLIENTID: '1', dtNAISSANCE: '', lgTIERSPAYANTID: A, intPOURCENTAGE: 80,
+        intPRIORITY: 1, compteTp: cl.clientId + '-L0', dbPLAFONDENCOURS: 0, dblQUOTACONSOMENSUELLE: 0, bIsAbsolute: false, tiersPayants: [Object.assign({ order: 2, taux: 15, numSecurity: 'S5', bIsAbsolute: false, dbPLAFONDENCOURS: 0 }, comp)] });
+    const utilisable = () => q("SELECT CONCAT_WS('/', str_STATUT, b_CANBEUSE + 0, ROUND(db_PLAFOND_ENCOURS)) FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '" + cas.RR5.clientId + "-L1'");
+    await fiche(cas.RR5, 'RR5', { compteTp: '', lgTIERSPAYANTID: TC, dbPLAFONDENCOURS: 10000 });
+    const sous = utilisable();
+    exec("UPDATE t_compte_client_tiers_payant SET str_STATUT = 'delete', int_PRIORITY = -1 WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '" + cas.RR5.clientId + "-L1'");
+    await fiche(cas.RR5, 'RR5', { compteTp: '', lgTIERSPAYANTID: TC, dbPLAFONDENCOURS: 20000 });
+    ok('Cas 5 : remise avec 12 345 F déjà consommés : plafond 10 000 F, bloquée ; plafond 20 000 F, utilisable', sous === 'enable/0/10000' && utilisable() === 'enable/1/20000', sous + ' puis ' + utilisable());
+    await fiche(cas.RR6, 'RR6', { compteTp: cas.RR6.clientId + '-L1', lgTIERSPAYANTID: D });
+    ok('Cas 6 : ancien identifiant de C envoyé avec l\'organisme D : D est ajoutée, C reste retirée', /C\/delete\/-1\/0\/20\/12345/.test(liens(cas.RR6)) && /D\/enable\/2\/0\/15\/0/.test(liens(cas.RR6)), liens(cas.RR6));
 
     ok('Bilan : aucun client créé, aucune ligne de vente touchée', nbClients() === clients0 && nbVentes() === ventes0, [nbClients(), clients0, nbVentes(), ventes0].join(' '));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

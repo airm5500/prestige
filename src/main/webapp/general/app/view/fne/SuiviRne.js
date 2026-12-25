@@ -106,8 +106,8 @@ Ext.define('testextjs.view.fne.SuiviRne', {
                         }}}]
         });
         me.callParent(arguments);
+        PrestigeModeFne.suivre(me);
         me.on('afterrender', function () {
-            PrestigeModeFne.suivre(me);
             me.store.load();
             me.getEl().on('keydown', function (e) {
                 if (e.getKey() === e.ESC) {

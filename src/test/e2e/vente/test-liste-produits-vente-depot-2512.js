@@ -33,6 +33,8 @@ const empreinte = (id) => q(`SELECT CONCAT_WS('|', (SELECT CONCAT_WS('/', str_ST
       UPDATE zz_dep SET lg_EMPLACEMENT_ID = '${DEPOT}', str_NAME = '${NOM}', str_DESCRIPTION = '${NOM}', lg_TYPEDEPOT_ID = '2'; INSERT INTO t_emplacement SELECT * FROM zz_dep;
       UPDATE t_preenregistrement SET str_STATUT = 'is_Process', PK_BRAND = '${DEPOT}', lg_NATURE_VENTE_ID = '3', lg_TYPE_VENTE_ID = '5' WHERE lg_PREENREGISTREMENT_ID = '${id}';
       UPDATE t_preenregistrement_detail SET int_QUANTITY_SERVED = int_QUANTITY - 1 WHERE lg_PREENREGISTREMENT_ID = '${id}' AND int_QUANTITY = 4`);
+    /* ajouts par l'API : plusieurs dans la meme seconde ; a l'ecran, chaque produit a la sienne */
+    P.forEach((x, i) => exec(`UPDATE t_preenregistrement_detail SET dt_UPDATED = NOW() - INTERVAL ${60 - i} SECOND WHERE lg_PREENREGISTREMENT_ID = '${id}' AND lg_FAMILLE_ID = '${x.id}'`));
     const lignes = base(id), total = Number(q(`SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`)), ref = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`);
     ok('Jeu d\'essai : 45 lignes, des quantités servies plus petites', lignes.length === 45 && lignes.some((l) => l.split('|')[2] !== l.split('|')[3]));
     const ouvrir = async (l, h) => {
@@ -73,7 +75,7 @@ const empreinte = (id) => q(`SELECT CONCAT_WS('|', (SELECT CONCAT_WS('/', str_ST
     }
     /* colonne deplacee a la place de Supprimer : imprime toujours, ne supprime pas */
     await ouvrir(1366, 768);
-    const actions = []; p.on('request', (r) => { if (r.method() !== 'GET' && /api/.test(r.url())) { actions.push(r.url()); } });
+    const actions = []; p.on('request', (r) => { if (r.method() !== 'GET' && /api/.test(r.url()) && !/support\/(rum|sonde-gels)/.test(r.url())) { actions.push(r.url()); } });
     await p.evaluate(() => { const h = Ext.ComponentQuery.query('ventedepot gridpanel')[0]; const cols = h.headerCt.getGridColumns(), i = cols.findIndex((c) => c.itemId === 'colListeProduits'), j = cols.findIndex((c) => c.itemId === 'colSupprimer'); h.headerCt.move(i, j); h.getView().refresh(); });
     await p.waitForTimeout(800);
     const e2 = await icone(), d2 = e2 && await imprimer(e2);

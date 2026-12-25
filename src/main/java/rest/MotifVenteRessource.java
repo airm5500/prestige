@@ -95,6 +95,8 @@ public class MotifVenteRessource {
                     ? motifVenteService.origine(liee.getString("venteLieeId")) : null;
             JSONObject res = salesService.annulerVenteEtLiee(tu, id);
             if (res.optBoolean("success")) {
+                res.put("rne", rneVenteService.avoirSiCertifiee(id));
+                res.put("rneVenteLiee", rneVenteService.avoirSiCertifiee(res.optString("venteLieeId", null)));
                 if (origine != null) {
                     motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
                 }

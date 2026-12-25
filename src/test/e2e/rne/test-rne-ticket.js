@@ -89,7 +89,7 @@ async function vendre(p, produits, quantites) {
     ok('Hors ligne : la vente est enregistrée et marquée NON_CERTIFIE, avec le motif', v2.fin.success !== false && b2 && b2.statut === 'NON_CERTIFIE' && /injoignable/.test(b2.message) && !b2.qr && !b2.reference, JSON.stringify(b2));
     const r2 = await recu(p, v2.id);
     ok('Hors ligne : reçu « TICKET NON CERTIFIÉ », mention d\'attente, sans QR ni numéro',
-      r2.certifie === false && r2.qr === '' && r2.lignes[0] === 'TICKET NON CERTIFIÉ' && r2.lignes.some((x) => /En attente de certification/.test(x)) && !r2.lignes.some((x) => /RECU No/.test(x)), JSON.stringify(r2));
+      r2.certifie === false && r2.qr === '' && /SANS VALEUR FISCALE/.test(r2.lignes[0]) && r2.lignes[1] === 'TICKET NON CERTIFIÉ' /* certification simulee : jamais presentee comme reelle */ && r2.lignes.some((x) => /En attente de certification/.test(x)) && !r2.lignes.some((x) => /RECU No/.test(x)), JSON.stringify(r2));
     simulation('ok');
     await L.ouvrirEcran(p, 'suivirne');
     await L.visible(p, 'suivirne #rneGrille');

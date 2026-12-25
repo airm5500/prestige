@@ -44,6 +44,7 @@ const MODULES = [
       t('vente/test-deuxieme-assurance.js', 'api', ['non-regression']),
       /* 25/12 : assurance retiree puis remise a un client (rien n'etait enregistre) */
       t('client/test-assurance-remise-apres-retrait-2512.js', 'ecran', ['rapprochement', 'coherence', 'bilan']),
+      t('vente/test-bon-deja-utilise-2512.js', 'ecran', ['bilan', 'rude']),
       t('retours/test-vente-assurance-enchainement.js', 'ecran', ['ergonomie'], false)],
     ['BaseParTiersPayantCoherenceTest', 'PartsParModeCoherenceTest', 'TicketCombineCreditCoherenceTest']),
   M('vente-carnet', 'Ventes', 'Vente carnet (depot) et retours carnet',

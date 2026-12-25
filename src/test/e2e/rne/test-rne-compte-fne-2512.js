@@ -11,6 +11,9 @@
  *     « Émettre l'avoir » part sur le compte Production ;
  *  4. vente certifiée en Test, annulée en Production : aucun appel ;
  *  5. compte Test sans clé lisible et refus de la FNE : vente enregistrée, non certifiée, clé jamais montrée.
+ *  6. contre-verification du 25/12 : vente annulee pendant sa certification (avoir emis) ; vente non close jamais
+ *     envoyee ; reglage FNE illisible (table absente) : l'annulation repond quand meme ; reponse simulee en Production :
+ *     le recu dit TEST.
  * Lancement : BASE=... DB_TEST=laborex_v1_db E2E_BASE_LIBRE=1 node src/test/e2e/rne/test-rne-compte-fne-2512.js
  */
 const http = require('http');
@@ -20,19 +23,29 @@ const { ok, q, exec, A, vues } = L;
 const PORT = Number(process.env.FAUX_FNE_PORT || 18997), S = 'zze2e_rne_' + process.pid;
 const CLE = { PRODUCTION: 'ZZE2E-CLE-PROD-5521', TEST: 'ZZE2E-CLE-TEST-6632' }, PDV = { PRODUCTION: 'ZZE2E PDV PROD', TEST: 'ZZE2E PDV TEST' };
 const adresse = (m) => `http://127.0.0.1:${PORT}/${m}/external/invoices/sign`;
-const appels = []; let numero = 0, refuser = false;
+const appels = []; let numero = 0, refuser = false, retard = 0;
 const faux = http.createServer((rq, rp) => {
   let corps = ''; rq.on('data', (d) => { corps += d; });
   rq.on('end', () => {
     const mode = rq.url.split('/')[1], avoir = /\/refund$/.test(rq.url), n = ++numero, j = JSON.parse(corps || '{}');
     appels.push({ mode, avoir, url: rq.url, cle: String(rq.headers.authorization || '').replace('Bearer ', ''), corps: j });
     rp.setHeader('Content-Type', 'application/json');
+    if (retard && !avoir) { const r = retard; retard = 0; return setTimeout(() => repondre(rp, mode, avoir, n, j), r); }
     if (refuser) { rp.statusCode = 400; return rp.end(JSON.stringify({ message: 'jeton ' + CLE[mode] + ' refuse' })); }
+    repondre(rp, mode, avoir, n, j);
+  });
+});
+function repondre(rp, mode, avoir, n, j) {
     const id = `ZZE2E-${mode}-${process.pid}-${n}`, company = { apiKey: CLE[mode] };
     rp.end(JSON.stringify({ reference: (avoir ? 'A' : 'F') + mode + n, token: `http://127.0.0.1:${PORT}/${mode}/verification/${id}`, company,
       invoice: avoir ? undefined : { id, company, items: (j.items || []).map((x, i) => ({ id: id + '-L' + i, quantity: x.quantity || 1 })) } }));
-  });
-});
+}
+const { execFileSync } = require('child_process');
+function simulation(m) {
+  const env = Object.assign({}, process.env, { AS_JAVA: process.env.AS_JAVA || 'C:/Program Files/Eclipse Adoptium/jdk-17.0.20.101-hotspot' });
+  const args = ['--port', process.env.RNE_ASADMIN_PORT || '11048'].concat(m ? ['create-system-properties', 'prestige.rne.simulation=' + m] : ['delete-system-property', 'prestige.rne.simulation']);
+  try { execFileSync('cmd', ['/c', process.env.ASADMIN || 'D:/payara5/payara5/bin/asadmin.bat'].concat(args), { env, encoding: 'utf8', stdio: 'pipe' }); } catch (e) { if (m) { throw e; } }
+}
 const ligne = (id) => { const r = q("SELECT CONCAT_WS('|', statut, IFNULL(mode,''), montant, IFNULL(reference,''), IFNULL(avoir_reference,''), essais, IFNULL(message,''), IFNULL(avoir_message,'')) FROM t_rne_vente WHERE vente_id = '" + id + "'");
   if (!r) { return null; } const c = r.split('|'); return { statut: c[0], mode: c[1], montant: Number(c[2]), reference: c[3], avoir: c[4], essais: Number(c[5]), message: c[6], avoirMessage: c[7] }; };
 const mode = (m) => exec("UPDATE fne_mode SET mode = '" + m + "' WHERE id = 1");
@@ -70,7 +83,7 @@ async function agir(p, bouton, action, deux) {
   q(`CREATE TABLE ${S}_mode AS SELECT * FROM fne_mode; CREATE TABLE ${S}_compte AS SELECT * FROM fne_compte`);
   const jour0 = Number(q('SELECT IFNULL(MAX(id), 0) FROM fne_journal'));
   const P = [L.produitSimple(3), L.produitSimple(4), L.produitSimple(5), L.produitSimple(6)];
-  A.ouvrirCaisse(); A.parametre('KEY_RNE_TICKET', '1');
+  A.ouvrirCaisse(); A.parametre('KEY_RNE_TICKET', '1'); A.parametre('KEY_LIGNE_COMPTANT_VO', '1'); A.parametre('KEY_ANNULER_VENTE_LIEE', '1'); A.parametre('KEY_PRIX_REF_CAISSE', '0');
   let sess = null;
   try {
     sess = await L.connecterEtOuvrirVente();
@@ -134,11 +147,61 @@ async function agir(p, bouton, action, deux) {
     const v6 = await vendre(p, P[3], 1), b6 = ligne(v6.id);
     ok('Clé Test illisible : vente enregistrée, aucun envoi (surtout pas en Production), motif clair', q("SELECT str_STATUT FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v6.id + "'") === 'is_Closed'
       && appels.length === 0 && b6 && b6.statut === 'NON_CERTIFIE' && /illisible/.test(b6.message), JSON.stringify(b6));
+    /* 6. contre-verification */
+    const poster = (u) => p.evaluate(async (x) => { const r = await fetch('../api/v1/' + x, { method: 'POST' }); return r.status; }, u);
+    const annuler = (id) => p.evaluate(async (v) => { const r = await fetch('../api/v1/vente/annulation/' + v); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* page d'erreur */ } return { http: r.status, success: j.success, rne: j.rne }; }, id);
+    mode('PRODUCTION'); refuser = true;
+    const v7 = await vendre(p, P[0], 1); refuser = false; appels.length = 0; retard = 5000;
+    exec("DELETE FROM t_rne_vente WHERE vente_id = '" + v7.id + "'"); /* premier envoi : aucune ligne de suivi encore visible */
+    const enCours = poster('rne/' + v7.id + '/relancer'); await p.waitForTimeout(1500);
+    const a7 = await annuler(v7.id); await enCours; await p.waitForTimeout(500);
+    const b7 = ligne(v7.id);
+    ok('Vente annulée pendant sa certification : l\'avoir est émis (ou reste à traiter), jamais oublié', a7.success === true && ['AVOIR_CERTIFIE', 'AVOIR_ECHEC'].includes(b7.statut), JSON.stringify(b7) + ' ' + appels.map((x) => x.url).join(','));
+
+    const v8 = await vendre(p, P[1], 1); /* close et certifiee */
+    await L.nouvelleVente(p); await L.taperArticle(p, L.cip(P[2]));
+    const v9 = await L.venteCourante(p); L.noterVente(v9); appels.length = 0;
+    await poster('rne/' + v9 + '/relancer');
+    ok('Vente non close : jamais envoyée à la FNE, absente du suivi', appels.length === 0 && ligne(v9) === null, appels.length + ' ' + JSON.stringify(ligne(v9)));
+
+    exec('RENAME TABLE fne_mode TO ' + S + '_absente');
+    let a8; try { a8 = await annuler(v8.id); } finally { exec('RENAME TABLE ' + S + '_absente TO fne_mode'); }
+    ok('Réglage FNE illisible : l\'annulation répond normalement, la vente est annulée', a8.http === 200 && a8.success === true && q("SELECT b_IS_CANCEL + 0 FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v8.id + "'") === '1', JSON.stringify(a8));
+
+    /* table des tickets illisible : ni la vente ni l'annulation n'en souffrent, le motif est garde */
+    const v13 = await vendre(p, P[2], 1), motif13 = q('SELECT MIN(id) FROM t_motif_vente_annulation WHERE NOT texte_libre');
+    const annulee = (id) => q("SELECT CONCAT(b_IS_CANCEL + 0, '/', (SELECT COUNT(*) FROM vente_motif m WHERE m.vente_id = v.lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement v WHERE v.lg_PREENREGISTREMENT_ID = '" + id + "'");
+    exec('RENAME TABLE t_rne_vente TO ' + S + '_ticket');
+    let a13, v14 = null, x14 = '';
+    try {
+      a13 = await p.evaluate(async ([v, m]) => { const r = await fetch('../api/v1/vente-motifs/annulation/' + v, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m }) }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* page d'erreur */ } return { http: r.status, success: j.success }; }, [v13.id, motif13]);
+      try { v14 = await vendre(p, P[2], 1); } catch (e) { x14 = String(e).slice(0, 160); }
+    } finally { exec('RENAME TABLE ' + S + '_ticket TO t_rne_vente'); }
+    ok('Table des tickets illisible : annulation normale, motif gardé', a13.http === 200 && a13.success === true && annulee(v13.id) === '1/1', JSON.stringify(a13) + ' ' + annulee(v13.id));
+    ok('Table des tickets illisible : la vente se termine normalement', !!v14 && v14.fin.success !== false && q("SELECT str_STATUT FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v14.id + "'") === 'is_Closed', x14 || JSON.stringify(v14 && v14.fin).slice(0, 200));
+
+    /* vente assurance et sa vente comptant liee, annulees ensemble : un avoir chacune */
+    const org = A.tiersPayant('RNEL', '1'); await A.clientAssure(sess.api, 'RNEL', [{ tp: org, taux: 70 }]);
+    await L.nouvelleVente(p); await L.passerEnAssurance(p); await L.choisirClient(p, L.MARQUE + ' RNEL'); await L.saisirBon(p, 1, L.MARQUE + '-RNEL');
+    await L.taperArticle(p, L.cip(P[0])); await L.taperArticle(p, L.cip(P[1])); await L.cocher(p, L.cip(P[1]));
+    const v11 = await L.venteCourante(p); L.noterVente(v11);
+    const c11 = await L.terminerVente(p, false), v12 = c11.venteLiee; L.noterVente(v12);
+    ok('Vente assurance et vente comptant liée : une certification chacune, part du client seulement', !!v12 && ligne(v11) && ligne(v11).statut === 'CERTIFIE' && ligne(v12).statut === 'CERTIFIE' && ligne(v11).montant < P[0].pu, JSON.stringify([ligne(v11), v12 && ligne(v12)]));
+    appels.length = 0;
+    const motif = q('SELECT MIN(id) FROM t_motif_vente_annulation WHERE NOT texte_libre');
+    const a11 = await p.evaluate(async ([v, m]) => (await fetch('../api/v1/vente-motifs/annulation/' + v, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m, avecLiee: true }) })).json(), [v11, motif]);
+    ok('Annulées ensemble : un avoir pour chacune', a11.success === true && appels.filter((x) => x.avoir).length === 2 && ligne(v11).statut === 'AVOIR_CERTIFIE' && ligne(v12).statut === 'AVOIR_CERTIFIE', JSON.stringify([a11.msg, ligne(v11).statut, ligne(v12).statut, appels.length]));
+
+    simulation('ok'); appels.length = 0;
+    const v10 = await vendre(p, P[3], 1), r10 = await recu(p, v10.id);
+    ok('Réponse simulée en Production : aucun envoi, reçu marqué « sans valeur fiscale »', appels.length === 0 && ligne(v10.id).statut === 'CERTIFIE' && mentions(r10) === 2, JSON.stringify(ligne(v10.id)) + ' ' + mentions(r10));
+    simulation(null);
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (x) { ok('Parcours sans exception', false, x.stack); }
   finally {
     if (sess) { L.noterVente(await L.venteCourante(sess.p).catch(() => null)); await sess.b.close().catch(() => {}); }
-    faux.close();
+    faux.close(); simulation(null);
+    if (q("SHOW TABLES LIKE '" + S + "_absente'")) { exec('RENAME TABLE ' + S + '_absente TO fne_mode'); }
     q(`REPLACE INTO fne_mode SELECT * FROM ${S}_mode; DELETE FROM fne_compte; INSERT INTO fne_compte SELECT * FROM ${S}_compte; DELETE FROM fne_journal WHERE id > ${jour0}; DROP TABLE ${S}_mode; DROP TABLE ${S}_compte`);
     exec('DELETE FROM t_rne_vente WHERE vente_id IN (' + A.liste(A.ventesDuTest()) + ')');
     A.nettoyer();
