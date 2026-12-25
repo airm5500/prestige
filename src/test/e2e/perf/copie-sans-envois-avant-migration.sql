@@ -9,6 +9,8 @@
 -- ferme). Les vider ne suffirait pas : SmsFournisseurBootstrap recopie la configuration dans les valeurs vides.
 -- Complement apres la migration : copie-sans-envois-apres-migration.sql.
 
+-- SUPPORT_EMAIL = AUCUN : vide, la demande au support partirait a l'adresse du dicisms.properties (plan du 24/12).
+
 INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT) VALUES
  ('KEY_SMS_CLOTURE_CAISSE', '0', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
  ('KEY_MAIL_CLOTURE_CAISSE', '0', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
@@ -20,7 +22,7 @@ INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STA
  ('KEY_SMS_DR_CALLBACK_URL', '', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
  ('SUPPORT_AUTO_TICKET_ENABLED', '0', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
  ('SUPPORT_NOTIFY_ENABLED', '0', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
- ('SUPPORT_EMAIL', '', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
+ ('SUPPORT_EMAIL', 'AUCUN', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
  ('KEY_MONOGRAPHIE_ACTIF', '0', 'copie de mesure : envois coupes', 'SYSTEME', 'enable'),
  ('KEY_MONOGRAPHIE_URL', '', 'copie de mesure : envois coupes', 'SYSTEME', 'enable')
 ON DUPLICATE KEY UPDATE str_VALUE = VALUES(str_VALUE);

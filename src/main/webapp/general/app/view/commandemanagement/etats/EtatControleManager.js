@@ -361,9 +361,10 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     }
                 },
                 {
+                    /* plan du 24/12, point 5 : pas d'en-tete sur les colonnes de boutons, l'infobulle dit l'action */
                     xtype: 'actioncolumn',
-                    header: 'DETAIL',
-                    width: 45,
+                    itemId: 'detailControleBon',
+                    width: 30,
                     align: 'center',
                     sortable: false,
                     menuDisabled: true,
@@ -377,9 +378,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 {
                     /* retour du 12/12 (point 3) : edition de controle de ce seul BL (lignes de la fenetre Detail) */
                     xtype: 'actioncolumn',
-                    header: 'CONTR.',
                     itemId: 'editionControleBon',
-                    width: 55,
+                    width: 30,
                     align: 'center',
                     sortable: false,
                     menuDisabled: true,
@@ -393,8 +393,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 },
                 {
                     xtype: 'actioncolumn',
-                    header: 'INVENT.',
-                    width: 55,
+                    itemId: 'inventaireDuBon',
+                    width: 30,
                     align: 'center',
                     sortable: false,
                     menuDisabled: true,
@@ -408,9 +408,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 {
                     /* Produits en avoir de ce bon (demande du 05/10) : clients a prevenir, liste imprimable. */
                     xtype: 'actioncolumn',
-                    header: 'AVOIRS',
                     itemId: 'avoirsDuBon',
-                    width: 55,
+                    width: 30,
                     align: 'center',
                     sortable: false,
                     menuDisabled: true,

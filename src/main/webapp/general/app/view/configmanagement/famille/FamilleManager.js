@@ -547,12 +547,13 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                         m.tdAttr = 'data-qtip="Rayon ' + rayon + ' + Réserve ' + reserve
                                 + ' = ' + total + '" data-qwidth="180"';
                         // chaque puce reserve quatre caracteres pour son nombre : les colonnes restent alignees
-                        var puces = '<span style="border:1px solid #d5dde2;border-radius:5px;padding:0 5px;color:#555;font-weight:800;display:inline-block;min-width:6ch;text-align:center;">RAY '
-                                + rayon + '</span>';
-                        if (reserve !== 0) {
-                            puces += ' <span style="border:1px solid #c9b6e3;border-radius:5px;padding:0 5px;color:#6600cc;font-weight:800;display:inline-block;min-width:6ch;text-align:center;">RES '
-                                    + reserve + '</span>';
-                        }
+                        /* plan du 24/12, point 3 (presentation C choisie) : pastilles a fond clair ; RES toujours affiche,
+                         * meme a 0 et sans reserve ; une valeur a 0 est attenuee. Largeur de quatre chiffres reservee */
+                        var pastille = function (cls, nom, valeur, encre, fond) {
+                            return '<span class="' + cls + '" style="background:' + (valeur === 0 ? '#eef1f4' : fond) + ';color:' + (valeur === 0 ? '#5a6b7a' : encre)
+                                    + ';border-radius:5px;padding:1px 5px;font-weight:800;display:inline-block;min-width:11ch;text-align:center;">' + nom + ' ' + valeur + '</span>';
+                        };
+                        var puces = pastille('puce-ray', 'RAY', rayon, '#083f78', '#d9e9f9') + ' ' + pastille('puce-res', 'RES', reserve, '#4b0096', '#e9dcfa');
                         return '<span style="white-space:nowrap;">'
                                 + '<b style="font-size:16px;color:' + couleur + ';vertical-align:middle;display:inline-block;min-width:4ch;text-align:right;">' + total + '</b>'
                                 + '<span style="font-size:10px;margin-left:6px;vertical-align:middle;">' + puces + '</span></span>';

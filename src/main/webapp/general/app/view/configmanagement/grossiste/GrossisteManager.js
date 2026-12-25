@@ -1,4 +1,3 @@
-var url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
 /* Cellule longue (lien) : texte coupe proprement, valeur entiere en info-bulle. */
 function grossisteCelluleLongue(v, meta) {
     var t = Ext.String.htmlEncode(v || '');
@@ -7,8 +6,8 @@ function grossisteCelluleLongue(v, meta) {
     }
     return t;
 }
-var url_services_transaction_grossiste = '../webservices/configmanagement/grossiste/ws_transaction.jsp?mode=';
-var url_services_pdf_grossiste = '../webservices/configmanagement/grossiste/ws_generate_pdf.jsp';
+/* plan du 24/12, point 4 : plus aucune JSP dans cet ecran */
+var url_services_pdf_grossiste = '../api/v1/grossistes/pdf';
 // REST dedie a cet ecran (memes formats JSON que les JSP) : liste + create/update/toggle-statut
 var url_rest_data_grossiste = '../api/v1/grossistes';
 var url_services_rest_grossiste = '../api/v1/grossistes/';
@@ -38,7 +37,6 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteManager', {
     frame: true,
     initComponent: function() {
 
-        url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
         Me_Workflow = this;
 
         var itemsPerPage = 20;
@@ -387,7 +385,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteManager', {
         var reg = new RegExp("[/]+", "g");
         var tableau = chaine.split(reg);
         var sitename = tableau[1];
-        var linkUrl = url_services_pdf_grossiste + '?search_value=' + Ext.getCmp('rechecher').getValue();
+        var linkUrl = url_services_pdf_grossiste + '?search_value=' + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '');
         testextjs.app.getController('App').onGeneratePdfFile(linkUrl);
 
 
@@ -430,7 +428,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteManager', {
                         var rec = grid.getStore().getAt(rowIndex);
                         testextjs.app.getController('App').ShowWaitingProcess();
                         Ext.Ajax.request({
-                            url: url_services_transaction_grossiste + 'delete',
+                            url: url_services_rest_grossiste + 'delete',
+                            method: 'POST',
                             params: {
                                 lg_GROSSISTE_ID: rec.get('lg_GROSSISTE_ID')
                             },
