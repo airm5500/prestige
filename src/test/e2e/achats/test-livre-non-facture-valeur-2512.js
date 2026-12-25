@@ -121,8 +121,17 @@ function retirer() {
     await creerBl('Q'); await declarer('Q', 0, 10); await api('PUT', 'commande/validerbl/' + blId('Q')); mettre(0, 1);
     q(`UPDATE t_famille SET dbl_PRIX_MOYEN_PONDERE = ${P[0]}, int_PAT = int_PAF - 7, int_TAUX_MARQUE = 11 WHERE lg_FAMILLE_ID = '${PR[0][0]}'`);
     const f1 = FICHE(0), a8 = await facturer('F9', 0, 5, N), a9 = await facturer('FA', 0, 5, N, undefined, 'Q'), p9 = pmp(0);
-    await annuler(a8.factureId); await annuler(a9.factureId);
+    await annuler(a8.factureId); const p10 = pmp(0); await annuler(a9.factureId);
     ok('A. Deux BL du même produit, une boîte en stock : corrigée une seule fois ; PAT et marque d\'origine rendus', a8.success && a9.success && p9 === N && FICHE(0) === f1, JSON.stringify([p9, N, f1, FICHE(0), a9.msg]));
+    ok('A. Première annulée seule : la seconde facture, toujours valable, garde son effet sur la valeur', p10 === N, [p10, N].join());
+    /* trois factures de prix differents sur 4 boites en stock, annulees dans les 6 ordres possibles */
+    mettre(0, 4); const mauvais = [];
+    for (const [n, ordre] of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].entries()) {
+      const fs = [await facturer('M' + n + 'a', 0, 3, P[0] + 21), await facturer('M' + n + 'b', 0, 3, P[0] - 8, undefined, 'Q'), await facturer('M' + n + 'c', 0, 2, P[0] + 33)];
+      for (const i of ordre) { await annuler(fs[i].factureId); }
+      if (!fs.every((x) => x.success) || FICHE(0) !== f1) { mauvais.push(ordre.join('') + ' ' + FICHE(0) + ' ' + fs.map((x) => x.msg || '').join()); }
+    }
+    ok('A. Trois factures annulées dans les 6 ordres : toujours l\'état d\'avant', mauvais.length === 0, JSON.stringify([f1, mauvais]));
     /* suppression par la route des BL ouverts */
     const aX = await facturer('FX', 0, 1, P[0]); const dx = await api('DELETE', 'commande/bon/' + aX.factureId), dy = await api('DELETE', 'commande/bon/' + blId('Q'));
     ok('A. Facture ou BL entré : la suppression est refusée', dx.success === false && dy.success === false && q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN ('${aX.factureId}', '${blId('Q')}')`) === '2', JSON.stringify([dx, dy]));

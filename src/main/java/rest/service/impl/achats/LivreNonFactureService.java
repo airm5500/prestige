@@ -619,6 +619,7 @@ public class LivreNonFactureService {
                         stock(f.getLgFAMILLEID(), emplacement(detail.getLgBONLIVRAISONID())), actuel, valorisees, prix,
                         prixPrevu));
             }
+            redonner(f, detail, valorisees, ordre);
         }
         if (op[3] != null && zero(f.getIntPAF()) == prix && !passerLaFiche(f, grossisteId, prixPrevu, prix, op)) {
             f.setIntPAF(entier(op[3]));
@@ -629,6 +630,46 @@ public class LivreNonFactureService {
             }
         }
         f.setDtUPDATED(new Date());
+    }
+
+    /**
+     * Boites liberees par une annulation : elles reviennent aux autres factures actives du produit, qui n'avaient pas
+     * pu les corriger. Le prix moyen ne depend donc pas de l'ordre des annulations.
+     */
+    private void redonner(TFamille f, TBonLivraisonDetail detail, int liberees, long ordre) {
+        int stock = stock(f.getLgFAMILLEID(), emplacement(detail.getLgBONLIVRAISONID()));
+        List<?> autres = em.createNativeQuery("SELECT p.id, p.ordre, p.quantite, p.valorisees, p.prix_prevu, p.prix"
+                + OPERATIONS_DU_PRODUIT + " AND p.type = 'FACTURE' AND p.prix <> p.prix_prevu AND n.updated_at <="
+                + " (SELECT x.created_at FROM t_bl_non_facture_operation x WHERE x.ordre = ?2) ORDER BY p.ordre")
+                .setParameter(1, f.getLgFAMILLEID()).setParameter(2, ordre).getResultList();
+        int occupees = autres.stream().mapToInt(o -> entier(((Object[]) o)[3])).sum();
+        int libres = Math.min(liberees, Math.max(0, stock - occupees));
+        for (Object o : autres) {
+            Object[] r = (Object[]) o;
+            int boites = Math.min(libres, entier(r[2]) - entier(r[3]));
+            if (boites <= 0) {
+                continue;
+            }
+            libres -= boites;
+            double actuel = f.getDblPRIXMOYENPONDERE();
+            double nouveau = LivreNonFacture.prixMoyenApres(stock, actuel, boites, entier(r[4]), entier(r[5]));
+            double ecart = nouveau - actuel;
+            List<?> suivante = em
+                    .createNativeQuery("SELECT p.pmp_avant" + OPERATIONS_DU_PRODUIT
+                            + " AND p.valorisees > 0 AND p.ordre > ?2 ORDER BY p.ordre LIMIT 1")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, r[1]).getResultList();
+            double place = suivante.isEmpty() ? actuel : ((Number) suivante.get(0)).doubleValue();
+            em.createNativeQuery("UPDATE t_bl_non_facture_operation SET pmp_avant = IF(valorisees = 0, ?1, pmp_avant),"
+                    + " pmp_apres = IF(valorisees = 0, ?1, pmp_apres) + ?2, valorisees = valorisees + ?3 WHERE id = ?4")
+                    .setParameter(1, place).setParameter(2, ecart).setParameter(3, boites).setParameter(4, r[0])
+                    .executeUpdate();
+            em.createNativeQuery("UPDATE t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                    + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+                    + " SET p.pmp_avant = p.pmp_avant + ?3, p.pmp_apres = p.pmp_apres + ?3 WHERE d.lg_FAMILLE_ID = ?1"
+                    + " AND p.annule_le IS NULL AND p.valorisees > 0 AND p.ordre > ?2")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, r[1]).setParameter(3, ecart).executeUpdate();
+            f.setDblPRIXMOYENPONDERE(nouveau);
+        }
     }
 
     /**
