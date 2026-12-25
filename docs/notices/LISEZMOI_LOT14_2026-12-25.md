@@ -1,6 +1,6 @@
 # Prestige : installation du lot 14 (25/12/2026)
 
-**État : en validation, campagne 49 en cours. Ne pas installer en pharmacie avant son résultat.**
+**État : campagne 49 terminée le 25/12 : 127 tests joués, 12 échecs déjà connus, aucun nouveau. Fusionné sur integration.**
 
 Fichier : `D:\projet\p3\wars-session-principale\prestige-officine-2026-12-25-lot14.war`
 
