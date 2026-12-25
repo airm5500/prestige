@@ -1,0 +1,4 @@
+Seconde relecture en LECTURE SEULE (branche PRES-/whatsapp-etat-file-2412). Ne regarder que : git diff 16367a22a HEAD.
+Contenu : corrections de la premiere relecture (docs/notices/RETOUR_CODEX_WHATSAPP_2412.md) ; liste des factures reliee au message WhatsApp (V9.0.6, str_MESSAGE_ID) ; reconnexion apres le scan du QR (code 515 immediat, cles du scan attendues, QR perime sans delai croissant).
+Verifier : rapports perdus ou rejoues a tort, double envoi, boucle de reconnexion, deux connexions ouvertes en meme temps, session effacee a tort, lien facture-message pose sur la mauvaise ligne, statut faux dans la liste ou le journal d'une facture, compatibilite entre nouvelle version de Prestige et ancien service et inversement, numeros ou textes dans les journaux.
+Pour chaque point : fichier:ligne, scenario concret, gravite, introduit ou preexistant. Ne rien modifier.

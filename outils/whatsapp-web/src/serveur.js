@@ -44,7 +44,7 @@ async function rapporter(corps) {
   if (!config.PRESTIGE_WEBHOOK) { throw new Error('PRESTIGE_WEBHOOK absent'); }
   const r = await fetch(config.PRESTIGE_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.JETON }, body: JSON.stringify(corps) });
   if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); throw new Error('HTTP ' + r.status); }
-  return r.json().catch(() => ({}));
+  return r.json(); /* reponse illisible : ce n'est pas Prestige qui a repondu, le rapport est garde */
 }
 
 let file;

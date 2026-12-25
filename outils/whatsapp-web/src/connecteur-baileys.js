@@ -28,6 +28,16 @@ async function chargerBaileys() {
     fetchLatestBaileysVersion: b.fetchLatestBaileysVersion, loggedOut: (b.DisconnectReason || {}).loggedOut || 401 };
 }
 
+/** Raison d'une coupure, prise dans une liste connue : le texte brut pourrait contenir un numero ou un message. */
+function raisonCoupure(erreur) {
+  const connues = ['restart required', 'conflict', 'QR refs attempts ended', 'Connection Closed', 'Connection Terminated', 'Connection was lost',
+    'Connection Failure', 'Intentional Logout', 'Timed Out', 'WebSocket Error'];
+  const texte = String((erreur && erreur.message) || '').toLowerCase();
+  const raison = connues.find((c) => texte.includes(c.toLowerCase())) || '';
+  const type = erreur && erreur.data && erreur.data.attrs && String(erreur.data.attrs.type || '');
+  return [raison, /^[a-z_]{3,30}$/.test(type || '') ? type : ''].filter(Boolean).join(', ');
+}
+
 function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSante, baileys, horloge, delaiReconnexionMs }) {
   const etat = { etat: 'INITIALISATION', qrImage: null, numero: null, nom: null, depuis: new Date().toISOString(), erreur: null };
   const changer = (e, extra) => { Object.assign(etat, { etat: e, depuis: new Date().toISOString() }, extra || {}); journal('etat : ' + e); };
@@ -65,19 +75,20 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
         }
       });
       sock = s;
-      let vuQr = false, ouverte = false;
+      let vuQr = false, ouverte = 0;
       s.ev.on('creds.update', () => { clesEcrites = clesEcrites.then(() => saveCreds()).catch((e) => journal('cles non ecrites : ' + (e.code || 'erreur'))); });
       s.ev.on('connection.update', async (u) => {
+        if (sock !== s) { return; } /* connexion remplacee : son evenement tardif ne touche ni la session ni la nouvelle */
         if (u.qr) {
           vuQr = true;
           let image = null;
           try { image = await require('qrcode').toDataURL(u.qr, { margin: 1, width: 280 }); } catch (e) { /* QR a regenerer */ }
-          changer('QR', { qrImage: image });
+          if (sock === s && !ouverte) { changer('QR', { qrImage: image }); }
         }
         /* numero deja appaire : « connexion en cours » ; jamais appaire : « demarrage » jusqu'au QR */
         if (u.connection === 'connecting' && etat.etat !== 'QR') { changer(enregistre ? 'AUTHENTIFIE' : 'INITIALISATION'); }
         if (u.connection === 'open') {
-          echecs = 0; redemarrages = 0; ouverte = true; enregistre = true;
+          echecs = 0; ouverte = Date.now(); enregistre = true;
           sante.reinitialiser();
           const id = s.user && s.user.id ? String(s.user.id).split(/[:@]/)[0] : null;
           changer('CONNECTE', { qrImage: null, numero: id, nom: s.user ? s.user.name || null : null, erreur: null });
@@ -86,7 +97,8 @@ function creerConnecteur({ dossierSession, journal, surMessage, surAccuse, surSa
           const code = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output && u.lastDisconnect.error.output.statusCode;
           const delie = code === lib.loggedOut;
           sock = null;
-          const raison = String((u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.message) || '').replace(/[0-9]{5,}/g, '…').slice(0, 80);
+          const raison = raisonCoupure(u.lastDisconnect && u.lastDisconnect.error);
+          if (ouverte && Date.now() - ouverte > 60000) { redemarrages = 0; } /* connexion stable */
           journal('connexion fermee : code ' + (code || '?') + (raison ? ' (' + raison + ')' : ''));
           /* 515 : WhatsApp ferme toujours une fois apres le scan, et attend le service aussitot. Attendre ici faisait
              echouer le scan (« connexion impossible » sur le telephone, 24/12). Au-dela de 3 de suite : delai normal. */

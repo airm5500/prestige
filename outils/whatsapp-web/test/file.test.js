@@ -155,3 +155,11 @@ test('arret du service : le rapport est sur disque avant l\'appel ; un envoi int
   assert.strictEqual(g.d.aRapporter[0].statut, 'failed');
   assert.match(g.d.aRapporter[0].erreur, /interrompu/);
 });
+
+test('STOP recu pendant la frappe : le message ne part pas', async () => {
+  let f; const c = faux(); c.ecrire = async () => { f.arreter('2250708091011'); }; const x = file({ c }); f = x.f;
+  f.ajouter({ id: 'p', to: '2250708091011', text: 'x' });
+  await f.etape(); await tick();
+  assert.strictEqual(c.envois.length, 0);
+  assert.deepStrictEqual(x.rapports.map((r) => [r.id, r.statut]), [['p', 'failed']]);
+});

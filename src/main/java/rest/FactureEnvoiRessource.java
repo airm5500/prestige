@@ -282,14 +282,14 @@ public class FactureEnvoiRessource {
             }
             if (pdf == null || pdf.length == 0) {
                 return journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero,
-                        EnvoiFacture.STATUT_ECHEC, "La facture n'a pas pu être éditée en PDF", null, 0);
+                        EnvoiFacture.STATUT_ECHEC, "La facture n'a pas pu être éditée en PDF", null, 0, null);
             }
             String nomFichier = EnvoiFacture.nomPieceJointe(tp.getStrNAME(), facture.getStrCODEFACTURE());
             if (pdf.length > util.whatsapp.PieceJointe.MAX_OCTETS) {
                 return journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero,
                         EnvoiFacture.STATUT_ECHEC,
                         "Facture trop lourde pour WhatsApp (5 Mo au plus) : envoyez-la par email ou imprimez-la",
-                        nomFichier, pdf.length);
+                        nomFichier, pdf.length, null);
             }
             TOfficine officine = em.find(TOfficine.class, "1");
             String nomOfficine = officine == null ? ""
@@ -308,8 +308,7 @@ public class FactureEnvoiRessource {
             String erreur = EnvoiFacture.STATUT_ECHEC.equals(statut) ? StringUtils.defaultIfBlank(
                     StringUtils.removeStart(r.optString("message"), "Envoi refusé : "), "L'envoi a échoué") : null;
             Response reponse = journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.WHATSAPP, numero, statut,
-                    erreur, nomFichier, pdf.length);
-            lierMessage(em, facture.getLgFACTUREID(), r.optString("messageId", null));
+                    erreur, nomFichier, pdf.length, r.optString("messageId", null));
             if (util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(r.optString("statut"))) {
                 /* 24/12 : remise a WhatsApp Web, pas encore partie : le dire, avec le depart prevu */
                 return json(new JSONObject(String.valueOf(reponse.getEntity()))
@@ -326,33 +325,14 @@ public class FactureEnvoiRessource {
         }
     }
 
-    /** Lien de la derniere trace d'envoi de cette facture vers son message WhatsApp, pour en suivre l'etat. */
-    private static void lierMessage(EntityManager em, String factureId, String messageId) {
-        if (StringUtils.isBlank(messageId)) {
-            return;
-        }
-        javax.persistence.EntityTransaction tx = em.getTransaction();
-        boolean aNous = !tx.isActive();
-        if (aNous) {
-            tx.begin();
-        }
-        em.createNativeQuery("UPDATE t_facture_envoi SET str_MESSAGE_ID = ?1 WHERE lg_FACTURE_ID = ?2"
-                + " AND str_MODE = ?3 AND str_MESSAGE_ID IS NULL AND str_STATUT <> 'ECHEC'"
-                + " ORDER BY dt_CREATED DESC, id DESC LIMIT 1").setParameter(1, StringUtils.left(messageId, 200))
-                .setParameter(2, factureId).setParameter(3, EnvoiFacture.WHATSAPP).executeUpdate();
-        if (aNous) {
-            tx.commit();
-        }
-    }
-
     private Response journaliserEtRepondre(EntityManager em, TFacture facture, TTiersPayant tp, TUser user,
             String destinataires, String statut, String erreur, String fichier, int taille) {
         return journaliserEtRepondre(em, facture, tp, user, EnvoiFacture.MAIL, destinataires, statut, erreur, fichier,
-                taille);
+                taille, null);
     }
 
     private Response journaliserEtRepondre(EntityManager em, TFacture facture, TTiersPayant tp, TUser user, String mode,
-            String destinataires, String statut, String erreur, String fichier, int taille) {
+            String destinataires, String statut, String erreur, String fichier, int taille, String messageId) {
         Date maintenant = new Date();
         javax.persistence.EntityTransaction tx = em.getTransaction();
         boolean aNous = !tx.isActive();
@@ -360,14 +340,14 @@ public class FactureEnvoiRessource {
             tx.begin();
         }
         em.createNativeQuery("INSERT INTO t_facture_envoi (id, lg_FACTURE_ID, lg_TIERS_PAYANT_ID, str_MODE,"
-                + " str_DESTINATAIRE, str_STATUT, str_ERREUR, str_FICHIER, int_TAILLE, lg_USER_ID, dt_CREATED)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
+                + " str_DESTINATAIRE, str_STATUT, str_ERREUR, str_FICHIER, int_TAILLE, lg_USER_ID, dt_CREATED,"
+                + " str_MESSAGE_ID)" + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)")
                 .setParameter(1, UUID.randomUUID().toString()).setParameter(2, facture.getLgFACTUREID())
                 .setParameter(3, tp.getLgTIERSPAYANTID()).setParameter(4, mode)
                 .setParameter(5, StringUtils.abbreviate(destinataires, 255)).setParameter(6, statut)
                 .setParameter(7, erreur == null ? null : StringUtils.abbreviate(erreur, 500)).setParameter(8, fichier)
                 .setParameter(9, taille).setParameter(10, user.getLgUSERID()).setParameter(11, maintenant)
-                .executeUpdate();
+                .setParameter(12, StringUtils.left(StringUtils.trimToNull(messageId), 200)).executeUpdate();
         if (aNous) {
             tx.commit();
         }

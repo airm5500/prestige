@@ -262,3 +262,40 @@ test('coupure : le journal dit le code et la raison, sans numero ; deliaison par
   assert.match(x.c.etat().erreur, /délié/);
   x.c.fermer();
 });
+
+test('ancienne connexion qui se ferme en retard : ni session effacee, ni connexion en double', async () => {
+  const x = connecteur();
+  const s = await connecte(x);
+  fermer(s, 428, 'Connection Closed');
+  await attendreSocket(x, 2, 500);
+  fs.writeFileSync(path.join(x.dossier, 'creds.json'), '{}');
+  fermer(s, 401, 'Stream Errored (conflict)');
+  await pause(60);
+  assert.ok(fs.existsSync(path.join(x.dossier, 'creds.json')), 'session de la nouvelle connexion gardee');
+  assert.strictEqual(x.lib.sockets.length, 2);
+  x.c.fermer();
+});
+
+test('connexions breves refermees par 515 : la limite de reconnexions immediates tient', async () => {
+  const x = connecteur({ delai: 40 });
+  await pause(20);
+  const t = Date.now();
+  for (let i = 0; i < 6; i++) {
+    const s = x.lib.sockets[x.lib.sockets.length - 1];
+    s.ev.emit('connection.update', { connection: 'open' }); fermer(s, 515, 'restart required');
+    await attendreSocket(x, i + 2, 2000);
+  }
+  assert.ok(Date.now() - t >= 110, (Date.now() - t) + ' ms');
+  x.c.fermer();
+});
+
+test('raison de coupure : liste connue seulement, jamais un numero ecrit avec des espaces ni un texte libre', async () => {
+  const x = connecteur();
+  const s = await connecte(x);
+  s.ev.emit('connection.update', { connection: 'close', lastDisconnect: { error: { message: 'refus pour +225 07 01 02 03 04 Bonjour Awa',
+    data: { tag: 'conflict', attrs: { type: 'device_removed' } }, output: { statusCode: 401 } } } });
+  const tout = x.notes.join('\n');
+  assert.ok(!/07 01 02|Awa/.test(tout), tout);
+  assert.ok(/code 401.*device_removed/.test(tout), tout);
+  x.c.fermer();
+});

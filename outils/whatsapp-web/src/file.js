@@ -172,10 +172,12 @@ class FileEnvoi {
         const donnees = m.media.fichier ? fs.readFileSync(path.join(this.dossierMedias, m.media.fichier)) : null;
         if (!donnees) { return this.fini(m, 'failed', 'Pièce jointe introuvable sur le poste.', false); }
         if (texte.trim()) { await this.connecteur.ecrire(m.to, R.dureeFrappeMs(this.r, texte, this.alea)); }
+        if (m.statut !== 'queued') { return { echec: m.id, erreur: m.erreur }; } /* STOP recu pendant la frappe */
         this.debutEnvoi(m);
         m.waId = await this.connecteur.envoyerMedia(m.to, { type: m.media.type, mimeType: m.media.mimeType, nomFichier: m.media.nomFichier, donnees }, texte);
       } else {
         await this.connecteur.ecrire(m.to, R.dureeFrappeMs(this.r, texte, this.alea));
+        if (m.statut !== 'queued') { return { echec: m.id, erreur: m.erreur }; } /* STOP recu pendant la frappe */
         this.debutEnvoi(m);
         m.waId = await this.connecteur.envoyer(m.to, texte);
       }
@@ -183,6 +185,7 @@ class FileEnvoi {
       await this.attendre(R.delaiSuivantMs(this.r, this.d.envoyesDepuisPause, this.alea));
       return res;
     } catch (e) {
+      if (m.statut === 'failed') { return { echec: m.id, erreur: m.erreur }; }
       return this.fini(m, 'failed', String(e && e.message || e).slice(0, 200), false, true);
     }
   }
