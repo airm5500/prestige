@@ -147,8 +147,7 @@ public class StatistiqueTvaRessource {
         if (an == null) {
             return echec("Année non valide");
         }
-        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
-                sansCoches);
+        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), sansCoches);
         return Response.ok().entity(new JSONObject(recap).put("success", true).toString()).build();
     }
 
@@ -166,8 +165,7 @@ public class StatistiqueTvaRessource {
         if (an == null) {
             return echec("Année non valide");
         }
-        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
-                sansCoches);
+        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), sansCoches);
         Map<String, Object> parametres = reportUtil.officineData(tu);
         String toutCompris = sansCoches ? "" : " (TOUT COMPRIS)";
         String url;
@@ -175,7 +173,8 @@ public class StatistiqueTvaRessource {
             parametres.put("P_H_CLT_INFOS", "RECAPITULATIF ANNUEL DE LA TVA PAR TAUX " + an + toutCompris);
             url = reportUtil.buildReport(parametres, "recap_tva_taux", recap.getParTaux());
         } else {
-            parametres.put("P_H_CLT_INFOS", "ETAT  ANNUEL  DES  TAXES  EXIGIBLES, DEDUCTIBLES, ET PAYEES " + an + toutCompris);
+            parametres.put("P_H_CLT_INFOS",
+                    "ETAT  ANNUEL  DES  TAXES  EXIGIBLES, DEDUCTIBLES, ET PAYEES " + an + toutCompris);
             List<LigneRecapTva> lignes = new ArrayList<>(recap.getLignes());
             lignes.add(recap.getTotal());
             url = reportUtil.buildReport(parametres, "recap_tva_annuel", lignes);
