@@ -1,6 +1,6 @@
 # Prestige : installation du lot 13 (25/12/2026)
 
-**État : en cours de validation (campagne 48). Ne pas installer en pharmacie avant le feu vert.**
+**État : campagne 48 terminée le 25/12 : 118 tests joués, 12 échecs déjà connus, aucun nouveau.**
 
 Fichier : `D:\projet\p3\wars-session-principale\prestige-officine-2026-12-25-lot13.war`
 
