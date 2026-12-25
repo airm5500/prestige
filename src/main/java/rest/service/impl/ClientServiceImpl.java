@@ -1022,22 +1022,70 @@ public class ClientServiceImpl implements ClientService {
         return OTCompteClient;
     }
 
+    /**
+     * Lien du compte vers cet organisme, actif ou retire ; null s'il n'y en a jamais eu. Un lien retire reste en base
+     * et la contrainte un_compte_client_tp n'en admet qu'un par compte et organisme : le recreer faisait echouer tout
+     * l'enregistrement de la fiche (« rien n'a ete enregistre »). Il est repris, avec sa consommation cumulee.
+     */
+    private TCompteClientTiersPayant lienExistant(TCompteClient compte, TTiersPayant organisme) {
+        if (compte == null || organisme == null) {
+            return null;
+        }
+        List<TCompteClientTiersPayant> l = getEmg().createQuery(
+                "SELECT o FROM TCompteClientTiersPayant o WHERE o.lgCOMPTECLIENTID.lgCOMPTECLIENTID = ?1 AND o.lgTIERSPAYANTID.lgTIERSPAYANTID = ?2",
+                TCompteClientTiersPayant.class).setParameter(1, compte.getLgCOMPTECLIENTID())
+                .setParameter(2, organisme.getLgTIERSPAYANTID()).setMaxResults(1).getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Lien a remplir : celui qui existe deja, sinon un nouveau, sans consommation. */
+    private TCompteClientTiersPayant lienARemplir(TCompteClientTiersPayant existant) {
+        if (existant != null) {
+            return existant;
+        }
+        TCompteClientTiersPayant lien = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+        lien.setDtCREATED(new Date());
+        lien.setDblQUOTACONSOMENSUELLE(0);
+        return lien;
+    }
+
+    /**
+     * Meme regle qu'apres une vente : un lien repris garde sa consommation, il reste bloque si le plafond est atteint.
+     */
+    private static boolean sousPlafond(TCompteClientTiersPayant lien) {
+        return lien.getDbPLAFONDENCOURS() == null || lien.getDbPLAFONDENCOURS() <= 0
+                || lien.getDbCONSOMMATIONMENSUELLE() == null
+                || lien.getDbPLAFONDENCOURS().compareTo(lien.getDbCONSOMMATIONMENSUELLE()) > 0;
+    }
+
+    /** Identifiant perime : le lien retire designe un autre organisme que celui de la fiche. */
+    private static boolean autreOrganismeRetire(TCompteClientTiersPayant lien, TiersPayantParams p) {
+        return !actif(lien) && StringUtils.isNotBlank(p.getLgTIERSPAYANTID()) && lien.getLgTIERSPAYANTID() != null
+                && !p.getLgTIERSPAYANTID().equals(lien.getLgTIERSPAYANTID().getLgTIERSPAYANTID());
+    }
+
+    private void enregistrerLien(TCompteClientTiersPayant lien, boolean nouveau) {
+        if (nouveau) {
+            getEmg().persist(lien);
+        } else {
+            getEmg().merge(lien);
+        }
+    }
+
     private void createComptClientTierspayant(ClientDTO cdto, TCompteClient oTCompteClient, TTiersPayant p) {
-        TCompteClientTiersPayant oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+        TCompteClientTiersPayant existant = lienExistant(oTCompteClient, p);
+        TCompteClientTiersPayant oTCompteClientTiersPayant = lienARemplir(existant);
         oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
         oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(cdto.getStrNUMEROSECURITESOCIAL());
         // audit M1 : un carnet n'est jamais le regime obligatoire du client
         oTCompteClientTiersPayant.setBISRO(!estCarnet(p));
-        oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
         oTCompteClientTiersPayant.setBIsAbsolute(cdto.isbIsAbsolute());
-        oTCompteClientTiersPayant.setDtCREATED(new Date());
-        oTCompteClientTiersPayant.setDtUPDATED(oTCompteClientTiersPayant.getDtCREATED());
+        oTCompteClientTiersPayant.setDtUPDATED(new Date());
         oTCompteClientTiersPayant.setLgCOMPTECLIENTID(oTCompteClient);
         oTCompteClientTiersPayant.setLgTIERSPAYANTID(p);
         oTCompteClientTiersPayant.setIntPOURCENTAGE(cdto.getIntPOURCENTAGE());
         oTCompteClientTiersPayant.setIntPRIORITY(cdto.getIntPRIORITY());
         oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
-        oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
         oTCompteClientTiersPayant.setDblQUOTACONSOVENTE(0.0);
         oTCompteClientTiersPayant.setIsCapped(Boolean.FALSE);
         if (cdto.getDbPLAFONDENCOURS() > 0) {
@@ -1052,7 +1100,8 @@ public class ClientServiceImpl implements ClientService {
         if (plafondInitial > 0) {
             oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
         }
-        em.persist(oTCompteClientTiersPayant);
+        oTCompteClientTiersPayant.setBCANBEUSE(sousPlafond(oTCompteClientTiersPayant));
+        enregistrerLien(oTCompteClientTiersPayant, existant == null);
     }
 
     private void createComptClientTierspayant(List<TiersPayantParams> tiersPayants, TCompteClient oTCompteClient) {
@@ -1157,21 +1206,29 @@ public class ClientServiceImpl implements ClientService {
     private void updateComptClientTierspayant(List<TiersPayantParams> tiersPayants, TCompteClient oCompteClient) {
         tiersPayants.forEach(p -> {
             TCompteClientTiersPayant oTCompteClientTiersPayant = findTCompteClientTiersPayantById(p.getCompteTp());
-            if (oTCompteClientTiersPayant == null) {
-                oTCompteClientTiersPayant = new TCompteClientTiersPayant(UUID.randomUUID().toString());
+            if (oTCompteClientTiersPayant != null
+                    && !oCompteClient.equals(oTCompteClientTiersPayant.getLgCOMPTECLIENTID())) {
+                return; // lien d'un autre client : jamais touche
+            }
+            if (oTCompteClientTiersPayant == null || autreOrganismeRetire(oTCompteClientTiersPayant, p)) {
+                oTCompteClientTiersPayant = lienExistant(oCompteClient, findTiersPayantById(p.getLgTIERSPAYANTID()));
+            }
+            if (oTCompteClientTiersPayant == null || !actif(oTCompteClientTiersPayant)) {
+                // assurance ajoutee, ou remise apres un retrait : meme lien, valeurs de la fiche
+                boolean nouveau = oTCompteClientTiersPayant == null;
+                TTiersPayant tiersPayant = nouveau || oTCompteClientTiersPayant.getLgTIERSPAYANTID() == null
+                        ? findTiersPayantById(p.getLgTIERSPAYANTID()) : oTCompteClientTiersPayant.getLgTIERSPAYANTID();
+                oTCompteClientTiersPayant = lienARemplir(oTCompteClientTiersPayant);
+                oTCompteClientTiersPayant.setBISRO(Boolean.FALSE);
                 oTCompteClientTiersPayant.setStrSTATUT(Constant.STATUT_ENABLE);
                 oTCompteClientTiersPayant.setStrNUMEROSECURITESOCIAL(p.getNumSecurity());
-                oTCompteClientTiersPayant.setBCANBEUSE(Boolean.TRUE);
                 oTCompteClientTiersPayant.setBIsAbsolute(p.isbIsAbsolute());
-                oTCompteClientTiersPayant.setDtCREATED(new Date());
-                oTCompteClientTiersPayant.setDtUPDATED(oTCompteClientTiersPayant.getDtCREATED());
-                TTiersPayant tiersPayant = findTiersPayantById(p.getLgTIERSPAYANTID());
+                oTCompteClientTiersPayant.setDtUPDATED(new Date());
                 oTCompteClientTiersPayant.setLgCOMPTECLIENTID(oCompteClient);
                 oTCompteClientTiersPayant.setLgTIERSPAYANTID(tiersPayant);
                 oTCompteClientTiersPayant.setIntPOURCENTAGE(p.getTaux());
                 oTCompteClientTiersPayant.setIntPRIORITY(p.getOrder());
                 oTCompteClientTiersPayant.setDbPLAFONDENCOURS(0);
-                oTCompteClientTiersPayant.setDblQUOTACONSOMENSUELLE(0);
                 oTCompteClientTiersPayant.setIsCapped(Boolean.FALSE);
                 if (p.getDbPLAFONDENCOURS() > 0) {
                     oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
@@ -1184,9 +1241,9 @@ public class ClientServiceImpl implements ClientService {
                 if (plafondInitial > 0) {
                     oTCompteClientTiersPayant.setIsCapped(Boolean.TRUE);
                 }
-                em.persist(oTCompteClientTiersPayant);
-            } else if (actif(oTCompteClientTiersPayant)
-                    && oCompteClient.equals(oTCompteClientTiersPayant.getLgCOMPTECLIENTID())) {
+                oTCompteClientTiersPayant.setBCANBEUSE(sousPlafond(oTCompteClientTiersPayant));
+                enregistrerLien(oTCompteClientTiersPayant, nouveau);
+            } else {
                 /*
                  * Retours de recette du 28/10 : taux, matricule et priorite d'une assurance complementaire deja
                  * rattachee se modifient dans la fiche (ils etaient ignores). La priorite 1 reste a la principale ; les
@@ -1611,7 +1668,7 @@ public class ClientServiceImpl implements ClientService {
                 tc = updateClient(client, tc);
                 TCompteClient oTCompteClient = updateCompteClient(client, tc);
                 Set<String> liensExistants = findTCompteClientTiersPayanCompteClient(
-                        oTCompteClient.getLgCOMPTECLIENTID()).stream()
+                        oTCompteClient.getLgCOMPTECLIENTID()).stream().filter(ClientServiceImpl::actif)
                                 .map(TCompteClientTiersPayant::getLgCOMPTECLIENTTIERSPAYANTID)
                                 .collect(Collectors.toSet());
                 if (!oldltp.equals(p)) {

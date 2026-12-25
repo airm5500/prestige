@@ -123,7 +123,8 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                     dock: 'bottom',
                     itemId: 'recapNote',
                     padding: '4 8',
-                    style: 'color:#666;font-size:11px;',
+                    /* a droite : le coin gauche du bas est occupe par la pastille « gels / lentes » */
+                    style: 'color:#666;font-size:11px;text-align:right;',
                     html: 'TVA déductible : bons de livraison entrés en stock, au mois de leur date de livraison.'
                             + ' Retours fournisseurs non déduits ; TVA des autres charges non comprise.'
                 }],

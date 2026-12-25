@@ -143,6 +143,8 @@ const LOGIN = Number(q(`SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.
   /* toute la largeur est occupee, la presentation affichee se distingue, les cases d'une ligne ont la meme hauteur */
   const soigne = (x, actif, autre) => x.cols >= x.grille[0] - 40 && x[actif] !== x[autre] && /rgb\(31, 59, 90\) rgb\(255, 255, 255\)/.test(x[actif]) && x.hauteurs.every((h) => h === 1);
   try {
+    /* pastille « gels / lentes » affichee comme en officine, quel que soit le reglage de la base ; aucun releve envoye */
+    await p.route(/\/support\/sonde-gels(\/etat)?(\?|$)/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"actif":true,"success":true}' }));
     await connexion(p, LOGIN, 'e2etest');
     await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Statistique sur TVA2');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tvastat #tvaGrid')[0], null, { timeout: 60000 });
@@ -154,6 +156,11 @@ const LOGIN = Number(q(`SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.
     let v = await visibles();
     ok('E. 1280 × 600 : outils, note et toutes les colonnes visibles, barre de période masquée', v.outils.every((x) => x[0] <= 1280 && x[1] <= 600) && v.note[1] <= 600 && v.cols <= 1280 && v.defilement && !v.periode, JSON.stringify(v));
     await ENV_E2E.capture(p, 'recap-etat').catch(() => {});
+    /* la pastille « gels / lentes » (coin gauche du bas) ne cache pas le debut de la note */
+    const cache = await p.evaluate(() => { const n = Ext.ComponentQuery.query('recaptva #recapNote').filter((x) => x.isVisible(true))[0].getEl().dom, s = document.getElementById('sondeGelsPastille');
+      const g = document.createRange(); g.selectNodeContents(n); const t = g.getBoundingClientRect(), z = s && s.getBoundingClientRect();
+      return { pastille: !!z && z.width > 0, texte: [t.left, t.top, t.right, t.bottom], z: z && [z.left, z.top, z.right, z.bottom], libre: !z || !z.width || t.left >= z.right || t.bottom <= z.top }; });
+    ok('E. 1280 × 600 : la note se lit en entier, à côté de la pastille « gels / lentes »', cache.pastille && cache.libre && cache.texte[2] <= 1280, JSON.stringify(cache));
     let e = await verifier(ANNEE);
     await controlerPdf(ANNEE, e, false);
     await cliquer(p, 'recaptva #recapTaux'); await p.waitForTimeout(500);

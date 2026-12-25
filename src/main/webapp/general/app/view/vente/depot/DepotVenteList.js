@@ -225,6 +225,20 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
                                                 + encodeURIComponent(record.get('lgPREENREGISTREMENTID')) + '/controle');
                                     }
                                 }]
+                        }, {
+                            /* liste chiffree des produits (demande du 21/12, retenue le 25/12) : le bon de controle, a
+                             * cote, est sans prix. Traitee par le controleur, d'apres l'itemId de la colonne */
+                            xtype: 'actioncolumn',
+                            itemId: 'colListeProduits',
+                            width: 40,
+                            align: 'center',
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [{
+                                    iconCls: 'act-ico act-facture',
+                                    tooltip: 'Imprimer la liste des produits avec les prix',
+                                    scope: me
+                                }]
                         }
 
                     ],

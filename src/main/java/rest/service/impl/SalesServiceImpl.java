@@ -3545,9 +3545,23 @@ public class SalesServiceImpl implements SalesService {
         oTPreenregistrementCompteClient.setLgPREENREGISTREMENTID(p);
         oTPreenregistrementCompteClient.setLgUSERID(user);
         oTPreenregistrementCompteClient.setIntPRICE(partDueParLeClient(p));
-        oTPreenregistrementCompteClient.setIntPRICERESTE(oTPreenregistrementCompteClient.getIntPRICE() - montantPaye);
+        oTPreenregistrementCompteClient
+                .setIntPRICERESTE(detteDiffere(oTPreenregistrementCompteClient.getIntPRICE(), montantPaye));
         oTPreenregistrementCompteClient.setStrSTATUT(STATUT_IS_CLOSED);
         this.getEm().persist(oTPreenregistrementCompteClient);
+    }
+
+    /**
+     * Dette d'une vente mise en differe a la cloture : part due par le client moins le montant paye, jamais negative.
+     *
+     * <p>
+     * Defaut du 20/12 (confirme par caisse/test-dette-arrondi-differe-2012.js et DetteDiffereArrondiTest) : le net
+     * affiche est la part arrondie a 5 F ; verser tout le net (1 485 pour une part de 1 484) laissait une dette de -1
+     * F, comptee par la gestion des differes et plafonnee a 0 par le releve. Meme plancher que la modification d'une
+     * dette (cloture d'une vente modifiee).
+     */
+    static int detteDiffere(int partClient, Integer montantPaye) {
+        return Math.max(0, partClient - montantPaye);
     }
 
     /*
@@ -5051,7 +5065,11 @@ public class SalesServiceImpl implements SalesService {
                     }
 
                 });
-                if (StringUtils.isBlank(op.getStrREFBON())) {
+                if (json.has("success")) {
+                    // une erreur métier (ex. bon déjà utilisé) a été détectée : on la renvoie telle quelle
+                    return json;
+                }
+                if (StringUtils.isBlank(op.getStrREFBON()) && !cmparray.isEmpty()) {
                     cmparray.sort(Comparator.comparing(TCompteClientTiersPayant::getIntPRIORITY));
                     tierspayantsData.stream()
                             .filter(ob -> ob.getCompteTp().equals(cmparray.get(0).getLgCOMPTECLIENTTIERSPAYANTID()))
@@ -5062,6 +5080,7 @@ public class SalesServiceImpl implements SalesService {
             }
 
         } catch (Exception e) {
+            LOG.log(Level.SEVERE, "createPreenregistrementCompteClientTierspayant", e);
             try {
 
                 json.put("success", false).put("msg", "Erreur:: La validation a échouée");

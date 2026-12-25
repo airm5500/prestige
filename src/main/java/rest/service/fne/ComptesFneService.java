@@ -70,6 +70,35 @@ public class ComptesFneService {
         return mode(false);
     }
 
+    /** Compte des tickets de caisse : jamais d'exception, la vente est deja enregistree. */
+    public static final class CompteTicket {
+        /** null si le mode est illisible */
+        public final ModeFne mode;
+        /** null si rien ne peut partir ; le motif dit pourquoi */
+        public final CompteFne compte;
+        public final String motif;
+
+        CompteTicket(ModeFne mode, CompteFne compte, String motif) {
+            this.mode = mode;
+            this.compte = compte;
+            this.motif = motif;
+        }
+    }
+
+    /**
+     * Compte actif pour un ticket de caisse. L'exception est retenue ici : sortie de cet EJB, elle annulerait la
+     * transaction qui doit noter la vente comme non certifiee.
+     */
+    public CompteTicket pourTicket() {
+        ModeFne mode = null;
+        try {
+            mode = mode(false);
+            return new CompteTicket(mode, actif(mode), null);
+        } catch (FneExeception e) {
+            return new CompteTicket(mode, null, e.getMessage());
+        }
+    }
+
     private ModeFne mode(boolean verrou) {
         List<?> l = em.createNativeQuery("SELECT mode FROM fne_mode WHERE id = 1" + (verrou ? " FOR UPDATE" : ""))
                 .getResultList();

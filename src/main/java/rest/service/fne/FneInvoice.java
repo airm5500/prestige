@@ -11,7 +11,7 @@ import javax.validation.constraints.NotNull;
 public class FneInvoice {
 
     private final String invoiceType = "sale";
-    private final String paymentMethod = "check";
+    private String paymentMethod = "check";
     private String template = "B2B";
     private String clientNcc;
     @NotNull
@@ -121,6 +121,11 @@ public class FneInvoice {
 
     public String getPaymentMethod() {
         return paymentMethod;
+    }
+
+    /** Ticket RNE (B2C) : moyen de paiement reel de la vente ; les factures tiers payant gardent « check ». */
+    public void setPaymentMethod(String paymentMethod) {
+        this.paymentMethod = paymentMethod;
     }
 
     public void setTemplate(String template) {

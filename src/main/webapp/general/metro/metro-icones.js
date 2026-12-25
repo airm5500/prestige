@@ -280,7 +280,8 @@ window.PrestigeMetroIcones = {
     "supportsante": "activity", // Santé application
     "supporthistorique": "history", // Historique
     "supportmaintenance": "wrench", // Maintenance
-    "auditrapprochements": "file-check" // Audit & rapprochements
+    "auditrapprochements": "file-check", // Audit & rapprochements
+    "suivirne": "receipt" // Suivi des tickets RNE (22/12)
   },
   MENUS: {
     "SERVICE CLIENT": "shopping-bag",

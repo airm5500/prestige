@@ -31,6 +31,10 @@ import util.Constant;
 @Consumes("application/json")
 public class MotifVenteRessource {
 
+    /* ticket RNE (22/12) : envoi a la FNE apres cloture, avoir apres annulation ; inactif a KEY_RNE_TICKET = 0 */
+    @javax.ejb.EJB
+    private rest.service.fne.RneVenteService rneVenteService;
+
     @Inject
     private HttpServletRequest servletRequest;
     @Inject
@@ -91,6 +95,8 @@ public class MotifVenteRessource {
                     ? motifVenteService.origine(liee.getString("venteLieeId")) : null;
             JSONObject res = salesService.annulerVenteEtLiee(tu, id);
             if (res.optBoolean("success")) {
+                res.put("rne", rneVenteService.avoirSiCertifiee(id));
+                res.put("rneVenteLiee", rneVenteService.avoirSiCertifiee(res.optString("venteLieeId", null)));
                 if (origine != null) {
                     motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
                 }
@@ -101,6 +107,9 @@ public class MotifVenteRessource {
             return json(res);
         }
         JSONObject res = salesService.annulerVente(tu, id);
+        if (res.optBoolean("success")) {
+            res.put("rne", rneVenteService.avoirSiCertifiee(id));
+        }
         if (res.optBoolean("success") && origine != null) {
             motifVenteService.enregistrerAnnulation(origine, motifId, commentaire, tu);
         }
