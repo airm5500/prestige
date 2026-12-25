@@ -58,7 +58,7 @@ function nettoyer(debut) {
   const modeAvant = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_WHATSAPP_MODE_DEFAUT'");
   const tailleLog = fs.statSync(LOG).size;
   const srv = spawn(process.execPath, [path.join(__dirname, '../../../../outils/whatsapp-web/src/serveur.js')],
-    { env: Object.assign({}, process.env, { WHATSAPP_FAUX: '1', WHATSAPP_FAUX_CONNECTE: '1', WHATSAPP_FAUX_TRACE: TRACE, JETON, PORT: String(PORT), DOSSIER }), stdio: ['ignore', 'pipe', 'pipe'] });
+    { env: Object.assign({}, process.env, { WHATSAPP_FAUX: '1', WHATSAPP_FAUX_CONNECTE: '1', PRESTIGE_WEBHOOK: (process.env.BASE || 'http://localhost:8080/prestige') + '/api/v1/whatsapp/webhook-web', WHATSAPP_FAUX_TRACE: TRACE, JETON, PORT: String(PORT), DOSSIER }), stdio: ['ignore', 'pipe', 'pipe'] });
   let journalService = ''; srv.stdout.on('data', (d) => { journalService += d; }); srv.stderr.on('data', (d) => { journalService += d; });
   const service = (methode, route, corps) => fetch('http://127.0.0.1:' + PORT + route, { method: methode,
     headers: { Authorization: 'Bearer ' + JETON, 'Content-Type': 'application/json' }, body: corps ? JSON.stringify(corps) : undefined }).then((r) => r.json());
@@ -156,7 +156,7 @@ function nettoyer(debut) {
     ok('Service WhatsApp Web : image reçue intacte, message en légende, un seul envoi', trace.length === 1 && trace[0].nature === 'media' && trace[0].type === 'image'
       && trace[0].mimeType === 'image/png' && trace[0].nomFichier === 'visuel-promo.png' && trace[0].sha256 === SHA && trace[0].legende === true, JSON.stringify(trace));
     await p.waitForTimeout(1500);
-    ok('Message WhatsApp du client : envoyé (pas simulé)', q(`SELECT CONCAT(statut, ':', simule + 0) FROM whatsapp_message WHERE client_id = '${A}'`) === 'ENVOYE:0',
+    ok('Message WhatsApp du client : « envoyé » une fois le départ rapporté par le service (pas simulé)', q(`SELECT CONCAT(statut, ':', simule + 0) FROM whatsapp_message WHERE client_id = '${A}'`) === 'ENVOYE:0',
       q(`SELECT CONCAT(statut, ':', simule + 0) FROM whatsapp_message WHERE client_id = '${A}'`));
     ok('La pièce n\'est pas gardée sur le poste du service après l\'envoi', !fs.existsSync(path.join(DOSSIER, 'medias')) || fs.readdirSync(path.join(DOSSIER, 'medias')).length === 0);
 

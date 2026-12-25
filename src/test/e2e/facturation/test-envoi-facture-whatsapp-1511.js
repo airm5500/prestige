@@ -333,6 +333,7 @@ function nettoyer() {
     /* 6. compte en mode test : envoi simule */
     modeDefaut('WEB');
     compteEssai(true);
+    await p.waitForTimeout(1100); /* journal trie a la seconde */
     const e5 = await envoyer(FACTURES[1].code);
     const j5 = journal(), w5 = journalWa();
     ok('Compte en mode test : envoi simulé (« Simulée le … »), journal SIMULEE et WhatsApp SIMULE, rien ne part',
