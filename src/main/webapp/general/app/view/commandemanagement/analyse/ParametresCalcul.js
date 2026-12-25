@@ -56,28 +56,32 @@ Ext.define('testextjs.view.commandemanagement.analyse.ParametresCalcul', {
         var me = this, enc = Ext.String.htmlEncode;
         me.modifiable = modifiable;
         me.definitions = liste;
+        /* 19/12 : une erreur ne doit pas laisser les mises en page suspendues (ecrans suivants non dessines) */
         Ext.suspendLayouts();
-        me.removeAll();
-        Ext.Array.each(liste, function (p) {
-            me.add({
-                xtype: 'numberfield', itemId: 'p-' + p.cle, name: p.cle, cle: p.cle, defaut: p.defaut, initial: p.valeur,
-                fieldLabel: enc(p.libelle) + ' <span class="param-unite">(' + enc(p.unite) + ')</span>', labelWidth: 250,
-                labelSeparator: '', width: 360, margin: '3 18 3 0', value: p.valeur, minValue: p.min, maxValue: p.max,
-                allowDecimals: false, allowBlank: false, readOnly: !modifiable, hideTrigger: !modifiable,
-                minText: 'Valeur minimale : ' + p.min, maxText: 'Valeur maximale : ' + p.max,
-                afterLabelTextTpl: '',
-                listeners: {
-                    render: function (c) {
-                        Ext.tip.QuickTipManager.register({target: c.labelEl, text: enc(p.aide) + '<br><i>Par défaut : ' + p.defaut + ' ' + enc(p.unite)
-                                    + ' · entre ' + p.min + ' et ' + p.max + '</i>'});
-                    },
-                    change: function () {
-                        me.majEtat();
+        try {
+            me.removeAll();
+            Ext.Array.each(liste, function (p) {
+                me.add({
+                    xtype: 'numberfield', itemId: 'p-' + p.cle, name: p.cle, cle: p.cle, defaut: p.defaut, initial: p.valeur,
+                    fieldLabel: enc(p.libelle) + ' <span class="param-unite">(' + enc(p.unite) + ')</span>', labelWidth: 250,
+                    labelSeparator: '', width: 360, margin: '3 18 3 0', value: p.valeur, minValue: p.min, maxValue: p.max,
+                    allowDecimals: false, allowBlank: false, readOnly: !modifiable, hideTrigger: !modifiable,
+                    minText: 'Valeur minimale : ' + p.min, maxText: 'Valeur maximale : ' + p.max,
+                    afterLabelTextTpl: '',
+                    listeners: {
+                        render: function (c) {
+                            Ext.tip.QuickTipManager.register({target: c.labelEl, text: enc(p.aide) + '<br><i>Par défaut : ' + p.defaut + ' ' + enc(p.unite)
+                                        + ' · entre ' + p.min + ' et ' + p.max + '</i>'});
+                        },
+                        change: function () {
+                            me.majEtat();
+                        }
                     }
-                }
+                });
             });
-        });
-        Ext.resumeLayouts(true);
+        } finally {
+            Ext.resumeLayouts(true);
+        }
         var barre = me.down('#barreParam');
         barre.setVisible(true);
         me.down('#btnEnregistrer').setVisible(modifiable);

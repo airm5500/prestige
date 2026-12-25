@@ -12,18 +12,22 @@ import rest.service.exception.FneExeception;
 @Local
 public interface FneService {
 
-    void createInvoice(String idFacture, TypeInvoice typeInvoice) throws FneExeception;
+    /**
+     * @param attendu
+     *            mode FNE vu par l'utilisateur, null si inconnu : s'il a change, rien n'est envoye.
+     */
+    void createInvoice(String idFacture, TypeInvoice typeInvoice, ModeFne attendu) throws FneExeception;
 
-    org.json.JSONObject createGroupeInvoice(String idFactures, TypeInvoice typeInvoice);
+    org.json.JSONObject createGroupeInvoice(String idFactures, TypeInvoice typeInvoice, ModeFne attendu);
 
     /** Avoirs totaux sur toutes les factures certifiees d'une facture de groupe, une par une. */
-    org.json.JSONObject createGroupeAvoir(String idFactures);
+    org.json.JSONObject createGroupeAvoir(String idFactures, ModeFne attendu);
 
     /**
      * Certification d'un avoir total (API FNE #2 /refund) : toutes les lignes de la facture certifiee sont retournees
      * avec leurs quantites completes.
      */
-    JSONObject createAvoirTotal(String idFacture) throws FneExeception;
+    JSONObject createAvoirTotal(String idFacture, ModeFne attendu) throws FneExeception;
 
     /**
      * Certification d'un avoir partiel : seules les lignes fournies sont retournees. Prevu pour la future gestion des

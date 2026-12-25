@@ -4,7 +4,7 @@
  *  - DPCI (18.0 / 0.0 / 9.0, valeur inconnue 5.5) : 8 lignes inconnues, valeurs differentes d'une ligne a l'autre,
  *    quantite > 1, ligne d'unites gratuites (prix nuls), CIP semblable a un produit existant (zeros de tete), nom
  *    semblable a un produit existant, meme code repete dans le BL ;
- *  - Ubipharm/Laborex (18.0, 9.0, « abc ») ; Tedis (18, 0, 9) ; Copharmed (pas de TVA : rien).
+ *  - Ubipharm/Laborex (18.0, 9.0, « abc ») ; Tedis (18, 0, 9) ; Copharmed (colonne M, depuis le plan du 15/12 : « 18% », 18, vide).
  * Rapprochement fichier / reponse de l'import / colonne TVA de l'ecran, ligne par ligne.
  * Ecran DPCI :
  *  - a l'ouverture : point d'exclamation sur les lignes incompletes (TVA inconnue, prix nuls) ;
@@ -177,9 +177,10 @@ function dpci(L, bl) {
     const T = [{ code: codeLibre(), tva: '18', id: TVA[18], inc: true }, { code: codeLibre(), tva: '0', id: TVA[0], inc: true }, { code: codeLibre(), tva: '9', id: TVA[9], inc: true }];
     /* Tedis : [0] ligne ; [1] code ; [2] PA ; [3] qte ; [4] TVA ; [5] PV ; [6] lot ; [7] peremption aaaammjj */
     const csvT = T.map((l, i) => [i + 1, l.code, 400 + i * 7, 1 + i, l.tva, 600 + i * 9, 'LOT' + i, '20281231'].join(';')).join('\r\n') + '\r\n';
-    const K = [{ code: codeLibre(), des: MARQUE + ' COPH UN', inc: true }];
+    const K = [{ code: codeLibre(), des: MARQUE + ' COPH UN', tva: '18', id: TVA[18], inc: false }, { code: codeLibre(), des: MARQUE + ' COPH DEUX', tva: '0%', id: TVA[0], inc: false },
+      { code: codeLibre(), des: MARQUE + ' COPH TROIS', tva: '', id: null, inc: true }];
     const csvK = 'Date;Facture;Ligne;Rubrique;Code;Ref;Designation;Lot;Commandee;Livree;UG;PrixHT;Taxe;PrixPublic\r\n'
-      + K.map((l, i) => ['03/12/2026', 'E2E-K', i + 1, '', l.code, '', l.des, '', 2, 2, 0, '800.0', '18', 1100].join(';')).join('\r\n') + '\r\n';
+      + K.map((l, i) => ['03/12/2026', 'E2E-K', i + 1, '', l.code, '', l.des, '', 2, 2, 0, '800.0', l.tva, 1100].join(';')).join('\r\n') + '\r\n';
     const tvaNom = { [TVA[0]]: 'TVA 0', [TVA[9]]: 'TVA 9', [TVA[18]]: 'TVA 18' };
     for (const [nom, csv, modele, grossiste, lignes] of [['ubi', csvU, 'UBIPHARM', 'LABOREX-CI YOP', U], ['tedis', csvT, 'TEDIS', 'TEDIS PHARMA', T], ['coph', csvK, 'COPHARMED', 'COPHARMED', K]]) {
       const corps = await importer(ecrire(nom, csv), modele, grossiste);

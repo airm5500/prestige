@@ -205,6 +205,8 @@ Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
             return;
         }
         var id = me.source() === 'BL' ? me.down('#impBon').getValue() : me.source() === 'LIGNE' ? me.ligneId : '';
+        /* un resume demande avant celui-ci ne doit plus s'afficher (voir plus bas) */
+        var numero = me.numeroResume = (me.numeroResume || 0) + 1;
         if (me.source() === 'BL' && !id) {
             me.etat = {total: 0, parType: {}, produits: 0};
             me.majApercu();
@@ -212,8 +214,13 @@ Ext.define('testextjs.view.stockmanagement.etiquetagepro.ImpressionPrestige', {
         }
         var demande = {source: me.source(), id: id || '', parProduit: me.down('#impParProduit').getValue(),
             code: me.down('#impCode').getValue().impcode || 'CODE128'};
+        /*
+         * plan du 20/12 (plaque) : a l'ouverture apres une entree en stock, les reglages declenchent un resume du panier
+         * avant que le bon soit choisi ; sur une grosse base il repondait en dernier et effacait celui du bon
+         * (« 0 etiquette », « Generer le PDF » grise). Seul le resume le plus recent, pour la source affichee, compte.
+         */
         me.ecran.appel('impression/resume', demande, function (o) {
-            if (me.isDestroyed) {
+            if (me.isDestroyed || numero !== me.numeroResume || demande.source !== me.source()) {
                 return;
             }
             /* source du resume : un resume plus ancien ne doit pas passer pour celui de la source affichee */

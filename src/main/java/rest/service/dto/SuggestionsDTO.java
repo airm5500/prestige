@@ -263,4 +263,48 @@ public class SuggestionsDTO {
         this.envoiPharmaMlDate = date == null ? "" : date;
         this.envoiPharmaMlDetail = detail == null ? "" : detail;
     }
+
+    /*
+     * Plan du 20/12, point 2 : bulle (i) de provenance (cible d'une fusion, ou source « fusionnée dans R »), verrou
+     * (source fusionnee : lecture seule, sans ligne), reference de la cible d'une source fusionnee, et (decision du
+     * 21/12) texte du garde-fou d'une cible qui contient des lignes deja commandees (vide sinon).
+     */
+    private String fusionInfo = "", fusionneeDans = "", gardeFou = "";
+    private boolean verrouillee;
+
+    @JSONPropertyName("str_FUSION_INFO")
+    public String getFusionInfo() {
+        return fusionInfo;
+    }
+
+    public void setFusionInfo(String fusionInfo) {
+        this.fusionInfo = fusionInfo == null ? "" : fusionInfo;
+    }
+
+    @JSONPropertyName("str_FUSIONNEE_DANS")
+    public String getFusionneeDans() {
+        return fusionneeDans;
+    }
+
+    public void setFusionneeDans(String fusionneeDans) {
+        this.fusionneeDans = fusionneeDans == null ? "" : fusionneeDans;
+    }
+
+    @JSONPropertyName("str_GARDE_FOU")
+    public String getGardeFou() {
+        return gardeFou;
+    }
+
+    public void setGardeFou(String gardeFou) {
+        this.gardeFou = gardeFou == null ? "" : gardeFou;
+    }
+
+    @JSONPropertyName("bool_VERROUILLEE")
+    public boolean isVerrouillee() {
+        return verrouillee;
+    }
+
+    public void setVerrouillee(boolean verrouillee) {
+        this.verrouillee = verrouillee;
+    }
 }

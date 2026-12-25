@@ -99,6 +99,8 @@ public class EvaluationVenteRessource {
         EvaluationVenteFiltre evaluationVenteFiltre = new EvaluationVenteFiltre();
         evaluationVenteFiltre.setEmplacementId(emplacementId);
         evaluationVenteFiltre.setFamilleId(familleId);
+        /* audit du 24/12 : sans la recherche, tous les produits etaient suggeres */
+        evaluationVenteFiltre.setQuery(query);
         evaluationVenteFiltre.setFiltre(filtre);
         evaluationVenteFiltre.setFiltreValue(filtreValue);
         evaluationVenteFiltre.setStart(start);

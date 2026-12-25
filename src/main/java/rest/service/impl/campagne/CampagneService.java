@@ -1182,6 +1182,10 @@ public class CampagneService {
         if ("DELIVRE".equals(w) || (w.isEmpty() && "DELIVERED_TO_TERMINAL".equals(livraison))) {
             return "Distribué";
         }
+        /* remis a WhatsApp Web et pas encore parti, quel que soit l'etat de la notification */
+        if (util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(w)) {
+            return "En attente";
+        }
         if ("ENVOYE".equals(w) || "SIMULE".equals(w) || "SENT".equals(ncstatut)) {
             return "Envoyé";
         }

@@ -548,10 +548,25 @@ public class CommonRessource {
     @GET
     @Path("referentiel/villes")
     public Response villes(@QueryParam(value = "query") String query,
-            @QueryParam(value = "search_value") String searchValue, @QueryParam(value = "start") int start,
+            @QueryParam(value = "search_value") String searchValue, @QueryParam(value = "lg_VILLE_ID") String villeId,
+            @QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit) throws JSONException {
+        return Response.ok().entity(commonService.loadVilles(query, searchValue, villeId, start, limit).toString())
+                .build();
+    }
+
+    /**
+     * Plan du 24/12, point 4 : types de reglement (memes lignes et memes cles que typereglement/ws_data.jsp).
+     */
+    @GET
+    @Path("referentiel/types-reglement")
+    public Response typesReglement(@QueryParam(value = "query") String query,
+            @QueryParam(value = "search_value") String searchValue,
+            @QueryParam(value = "lg_TYPE_REGLEMENT_ID") String typeReglementId,
+            @QueryParam(value = "str_FLAG") String flag, @QueryParam(value = "start") int start,
             @QueryParam(value = "limit") int limit) throws JSONException {
-        String q = StringUtils.isNotEmpty(query) ? query : searchValue;
-        return Response.ok().entity(commonService.loadVilles(q, start, limit).toString()).build();
+        String q = query != null ? query : searchValue;
+        return Response.ok().entity(commonService.loadTypesReglement(q, typeReglementId, flag, start, limit).toString())
+                .build();
     }
 
     /** Types de client actifs, filtrables par str_TYPE (memes cles que typeclient/ws_data.jsp). */

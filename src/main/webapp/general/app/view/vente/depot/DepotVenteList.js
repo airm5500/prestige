@@ -185,6 +185,7 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
 
                         {
                             xtype: 'actioncolumn',
+                            itemId: 'colModifier',
                             width: 30,
                             sortable: false,
                             menuDisabled: true,
@@ -198,6 +199,7 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
                         },
                         {
                             xtype: 'actioncolumn',
+                            itemId: 'colSupprimer',
                             width: 30,
                             sortable: false,
                             menuDisabled: true,
@@ -206,6 +208,22 @@ Ext.define('testextjs.view.vente.depot.DepotVenteList', {
                                     tooltip: 'Supprimer',
                                     scope: me
 
+                                }]
+                        }, {
+                            /* plan du 21/12, point 1 : bon de controle */
+                            xtype: 'actioncolumn',
+                            itemId: 'colControle',
+                            width: 40,
+                            align: 'center',
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [{
+                                    iconCls: 'act-ico act-imprimer',
+                                    tooltip: 'Imprimer le bon de contrôle',
+                                    handler: function (view, rowIndex, colIndex, item, e, record) {
+                                        window.open('../api/v1/ventestats/preventes/'
+                                                + encodeURIComponent(record.get('lgPREENREGISTREMENTID')) + '/controle');
+                                    }
                                 }]
                         }
 

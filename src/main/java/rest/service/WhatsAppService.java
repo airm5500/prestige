@@ -31,6 +31,9 @@ public interface WhatsAppService {
      */
     JSONObject envoyerTexte(String numero, String texte, String origine, String userId);
 
+    /** Demande du 24/12 : depart prevu des messages remis a WhatsApp Web, selon les heures d'envoi enregistrees. */
+    String departPrevu();
+
     /** Plan du 09/11, point 13 : lien wa.me ouvert depuis Campagne client (le clic seul est garde). */
     JSONObject lienOuvert(String clientId, String userId);
 
@@ -51,7 +54,7 @@ public interface WhatsAppService {
     boolean webhookMeta(String corpsBrut, String signature);
 
     /** Notification du service compagnon WhatsApp Web (jeton partage). */
-    boolean webhookWeb(String corpsBrut, String jeton);
+    JSONObject webhookWeb(String corpsBrut, String jeton);
 
     /** Mode d'envoi par defaut : API (Meta) ou WEB (service WhatsApp Web). */
     String modeDefaut();

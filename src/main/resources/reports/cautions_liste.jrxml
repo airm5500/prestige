@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Liste des cautions carnet (API v1/cautions/print, plan du 24/12, point 1) : memes filtres et meme ordre que l'ecran. -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="cautions_liste" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="802"
+              leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20" whenNoDataType="NoDataSection">
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_H_CLT_INFOS" class="java.lang.String"/>
+    <parameter name="P_FILTRE" class="java.lang.String"/>
+    <field name="tiersPayantName" class="java.lang.String"/>
+    <field name="typeLibelle" class="java.lang.String"/>
+    <field name="montant" class="java.lang.Integer"/>
+    <field name="conso" class="java.lang.Integer"/>
+    <field name="mvtDate" class="java.lang.String"/>
+    <field name="user" class="java.lang.String"/>
+    <variable name="V_SOLDE" class="java.lang.Integer" calculation="Sum"><variableExpression><![CDATA[$F{montant}]]></variableExpression></variable>
+    <variable name="V_ACHATS" class="java.lang.Integer" calculation="Sum"><variableExpression><![CDATA[$F{conso}]]></variableExpression></variable>
+    <title>
+        <band height="70">
+            <textField isBlankWhenNull="true"><reportElement x="0" y="0" width="560" height="16"/><textElement><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression></textField>
+            <textField><reportElement x="600" y="0" width="202" height="12"/><textElement textAlignment="Right"><font size="7"/></textElement><textFieldExpression><![CDATA["Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date())]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="600" y="13" width="202" height="12"/><textElement textAlignment="Right"><font size="7"/></textElement><textFieldExpression><![CDATA["Par : " + $P{P_PRINTED_BY}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="0" y="30" width="802" height="16"/><textElement textAlignment="Center"><font size="12" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_H_CLT_INFOS}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="0" y="48" width="802" height="13"/><textElement textAlignment="Center"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_FILTRE}]]></textFieldExpression></textField>
+        </band>
+    </title>
+    <columnHeader>
+        <band height="18">
+            <frame>
+                <reportElement mode="Opaque" x="0" y="0" width="802" height="18" backcolor="#1E3A5F"/>
+                <staticText><reportElement x="4" y="0" width="330" height="18" forecolor="#FFFFFF"/><textElement verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Tiers-payant]]></text></staticText>
+                <staticText><reportElement x="338" y="0" width="80" height="18" forecolor="#FFFFFF"/><textElement verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Type]]></text></staticText>
+                <staticText><reportElement x="420" y="0" width="90" height="18" forecolor="#FFFFFF"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Solde]]></text></staticText>
+                <staticText><reportElement x="512" y="0" width="90" height="18" forecolor="#FFFFFF"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Achats]]></text></staticText>
+                <staticText><reportElement x="612" y="0" width="90" height="18" forecolor="#FFFFFF"/><textElement verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Date]]></text></staticText>
+                <staticText><reportElement x="704" y="0" width="98" height="18" forecolor="#FFFFFF"/><textElement verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[Modifié par]]></text></staticText>
+            </frame>
+        </band>
+    </columnHeader>
+    <detail>
+        <band height="15">
+            <line><reportElement positionType="FixRelativeToBottom" x="0" y="14" width="802" height="1" forecolor="#E0E0E0"/></line>
+            <textField isBlankWhenNull="true"><reportElement x="4" y="0" width="330" height="13"/><textElement verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{tiersPayantName}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="338" y="0" width="80" height="13"/><textElement verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{typeLibelle}]]></textFieldExpression></textField>
+            <textField pattern="#,##0" isBlankWhenNull="true"><reportElement x="420" y="0" width="90" height="13"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{montant}]]></textFieldExpression></textField>
+            <textField pattern="#,##0" isBlankWhenNull="true"><reportElement x="512" y="0" width="90" height="13"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{conso}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="612" y="0" width="90" height="13"/><textElement verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{mvtDate}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="704" y="0" width="98" height="13"/><textElement verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$F{user}]]></textFieldExpression></textField>
+        </band>
+    </detail>
+    <pageFooter>
+        <band height="14"><textField><reportElement x="702" y="2" width="100" height="12"/><textElement textAlignment="Right"><font size="6"/></textElement><textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression></textField></band>
+    </pageFooter>
+    <summary>
+        <band height="18">
+            <staticText><reportElement x="4" y="2" width="330" height="14"/><textElement verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><text><![CDATA[TOTAL]]></text></staticText>
+            <textField pattern="#,##0"><reportElement x="420" y="2" width="90" height="14"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><textFieldExpression><![CDATA[$V{V_SOLDE}]]></textFieldExpression></textField>
+            <textField pattern="#,##0"><reportElement x="512" y="2" width="90" height="14"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement><textFieldExpression><![CDATA[$V{V_ACHATS}]]></textFieldExpression></textField>
+        </band>
+    </summary>
+    <noData>
+        <band height="80">
+            <textField isBlankWhenNull="true"><reportElement x="0" y="0" width="802" height="16"/><textElement textAlignment="Center"><font size="12" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_H_CLT_INFOS}]]></textFieldExpression></textField>
+            <textField isBlankWhenNull="true"><reportElement x="0" y="18" width="802" height="13"/><textElement textAlignment="Center"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_FILTRE}]]></textFieldExpression></textField>
+            <staticText><reportElement x="0" y="44" width="802" height="14"/><textElement textAlignment="Center"><font size="9"/></textElement><text><![CDATA[Aucune caution pour ce choix.]]></text></staticText>
+        </band>
+    </noData>
+</jasperReport>

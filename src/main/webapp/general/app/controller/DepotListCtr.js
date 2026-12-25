@@ -78,11 +78,15 @@ Ext.define('testextjs.controller.DepotListCtr', {
     },
     handleActionColumn: function (view, rowIndex, colIndex, item, e) {
         var me = this;
+        /* plan du 21/12, point 1 : action reconnue par sa colonne, plus par son rang (9 et 10) : une colonne deplacee
+         * faisait passer Modifier au rang de Supprimer. L'impression a son propre traitement. */
+        const colonne = me.getDepotGrid().headerCt.getHeaderAtIndex(parseInt(item));
+        const action = colonne ? colonne.itemId : '';
         var store = me.getDepotGrid().getStore(),
                 rec = store.getAt(colIndex);
-        if (parseInt(item) === 10) {
+        if (action === 'colSupprimer') {
             me.onDelete(rec.get('lgPREENREGISTREMENTID'));
-        } else if (parseInt(item) === 9) {
+        } else if (action === 'colModifier') {
             me.onEdite(rec);
         }
     }, onAddClick: function () {

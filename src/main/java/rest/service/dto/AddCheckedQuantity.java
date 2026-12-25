@@ -12,6 +12,16 @@ public class AddCheckedQuantity {
     private String id;
     private boolean checked;
     private Integer checkedQuantity;
+    /** Demande 88 : appareil qui ecrit, le meme que celui de la reservation du BL ; facultatif. */
+    private String appareil;
+
+    public String getAppareil() {
+        return appareil;
+    }
+
+    public void setAppareil(String appareil) {
+        this.appareil = appareil;
+    }
 
     public String getId() {
         return id;

@@ -1,0 +1,33 @@
+PASS  A. 1er clic : le bouton demande confirmation (aucune fenetre)
+PASS  A. adresse fausse : refus dit dans l'ecran  [Ligne 1 : adresse incorrecte (nom de machine ou IP).]
+PASS  A. adresse fausse : rien d'enregistre
+PASS  A. liste enregistree : 5 caisses  [{"clePrete":true,"caisses":[{"port":13090,"libelle":"Caisse essai","adresse":"127.0.0.1","source":"c:127.0.0.1:13090","nom":"Caisse essai"},{"port":55508,"libelle":"Caisse ancienne","adresse":"127.0.0.1","source":"c:127.0.0.1:55508","nom":"Caisse ancienne"},{"port":55509,"libelle":"Caisse muette","a]
+PASS  A. base = ecran : adresse, port et nom de chaque caisse, dans l'ordre  [[{"adresse":"127.0.0.1","port":13090,"libelle":"Caisse essai"},{"adresse":"127.0.0.1","port":55508,"libelle":"Caisse ancienne"},{"adresse":"127.0.0.1","port":55509,"libelle":"Caisse muette"},{"adresse":"127.0.0.1","port":1,"libelle":"Caisse eteinte"},{"adresse":"localhost","port":15090,"libelle":"Serveur en double"}]]
+PASS  A. cle partagee tiree au hasard (43 caracteres)  [43]
+PASS  A. la cle n'est pas renvoyee a l'ecran
+FAIL  D. sans signature : 403
+FAIL  D. signature fausse : 403
+FAIL  D. heure de plus de 5 min : 403
+FAIL  D. signature d'une autre route : 403
+FAIL  D. bonne signature : 200  [404]
+PASS  C. l'ecran repond malgre la caisse muette : apres le delai de 8 s, avant 12 s  [8119 ms]
+FAIL  C. etats : joignable, trop ancienne, injoignable (delai, port ferme), deja comptee  [{"Caisse essai":"ANCIENNE","Caisse ancienne":"ANCIENNE","Caisse muette":"INJOIGNABLE","Caisse eteinte":"INJOIGNABLE","Serveur en double":"DOUBLON"}]
+PASS  C. etats affiches au-dessus de la grille, un par caisse  [Caisse essai : version trop ancienne (Prestige de cette caisse trop ancien : mettre la caisse à jour pour lire son rapport ici.) | Caisse ancienne : version trop ancienne (Prestige de cette caisse trop ancien : mettre la caisse à jour pour lire son rapport ici.) | Caisse muette : injoignable (Pas de réponse en 8 s.) | Caisse eteinte : injoignable (Caisse éteinte, Payara arrêté ou adresse fausse.) | Serveur en double : déjà comptée]
+FAIL  B. grille (donnees) = fichier de la caisse : ZZE2E-CAISSE-1912  [0 ]
+FAIL  B. grille (donnees) = fichier de la caisse : ZZE2E-CAISSE-1912-B  [0 ]
+FAIL  B. grille : aucune ligne de la caisse en double, aucune du serveur en double
+FAIL  B. grille (texte) : jour, source, poste, gels, pire gel, requetes
+FAIL  B. totaux du jour = serveur + caisse, colonne par colonne  [{"redemarrages":1,"minutesCoupure":0,"gels":0,"requetesLentes":0,"mariadbLentes":0,"pausesNotables":0,"operationsLentes":0} / {"redemarrages":1,"minutesCoupure":0,"gels":0,"requetesLentes":0,"mariadbLentes":0,"pausesNotables":0,"operationsLentes":0}]
+FAIL  deroulement  [locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('#gridview-1065 .x-grid-row').filter({ hasText: 'Payara de la caisse' }).first()[22m
+
+    at D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\src\test\e2e\sondes\test-rapports-caisses-1912.js:257:100]
+attente abandonnee : page.waitForResponse: Target page, context or browser has been closed
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-rapports-caisses-1912\2026-12-19_15h24m46s
+PASS  F. nettoyage sans erreur
+PASS  F. bilan : parametres du serveur et de la caisse remis
+PASS  F. bilan : fichier de la caisse remis
+PASS  F. bilan : rien d'autre en base (evenements, droits, parametres), serveur et caisse  [58|1918|268 / 58|1918|268 ; 470|2236|274 / 470|2236|274]
+
+13/25 verifications

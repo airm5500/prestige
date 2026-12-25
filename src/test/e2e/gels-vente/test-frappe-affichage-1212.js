@@ -16,7 +16,7 @@
  * Touches perdues en debut de ligne (defaut anterieur au 01/12, corrige le 12/12) : bloquant ; PERDUES_BLOQUANT=0 pour un constat.
  * Premiere touche de chaque nouvelle ligne (elle attend la reponse de l'ajout) : au plus PLAFOND_PREMIERE ms, mesuree a part.
  * Mesure de temps : verrou global. Chromium, processeur ralenti RALENTI fois (4 par defaut, comme les caisses lentes).
- * Cas A et B : aucune ecriture en base (caisse deja ouverte exigee, aucune ligne validee).
+ * Cas A et B : aucune ecriture en base hors la caisse d'essai (ouverte s'il n'y en a pas, puis retiree), aucune ligne validee.
  * SANS_SONDE=1 : la sonde des gels integree est retiree de la page (pour mesurer son propre cout).
  * Avec E2E_SOURCES, une sonde absente de la copie servie est aussi retiree (etat fidele a la date de la copie).
  *
@@ -66,7 +66,9 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
 (async () => {
   let sess = null;
   try {
-    ok('Precondition : caisse ouverte pour le compte d\'essai (le test n\'en ouvre pas)',
+    /* le test comptait sur la caisse laissee par un autre (echec de la campagne 39) : il ouvre la sienne, rendue a la fin */
+    A.ouvrirCaisse();
+    ok('Precondition : caisse ouverte pour le compte d\'essai',
       q("SELECT COUNT(*) FROM t_resume_caisse r JOIN t_user u ON u.lg_USER_ID = r.lg_USER_ID WHERE u.str_LOGIN = '"
         + G.ENV_E2E.LOGIN + "' AND r.str_STATUT = 'is_Using'") !== '0');
     /* article lu sans rien modifier (A.produit reecrit le stock) : actif, en stock, CIP a 7 chiffres et unique ;

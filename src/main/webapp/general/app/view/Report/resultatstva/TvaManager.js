@@ -11,7 +11,8 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
         'testextjs.view.Report.resultatstva.tvaGrid',
         'testextjs.view.Report.resultatstva.action.TvaCharts',
         'testextjs.view.Report.resultatstva.action.TvaHT',
-        'testextjs.view.Report.resultatstva.action.TvaTTC'
+        'testextjs.view.Report.resultatstva.action.TvaTTC',
+        'testextjs.view.Report.resultatstva.RecapTva'
 
     ],
     title: 'R&eacute;sultats par TVA',
@@ -23,6 +24,14 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
     cls: 'custompanel',
 //    autoScroll: true,
     layout: 'card',
+    /* 0 tableau, 1 graphes, 2 recap TVA ; le recap a son annee et son impression : les commandes de periode sont
+       cachees tant qu'il est affiche */
+    afficherCarte: function (n) {
+        this.getLayout().setActiveItem(n);
+        Ext.Array.each(this.query('[pourPeriode]'), function (c) {
+            c.setVisible(n !== 2);
+        });
+    },
     items: [{
             xtype: 'tva-grid'
 
@@ -71,9 +80,9 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                 }
 
             ]
+        }, {
+            xtype: 'recaptva'
         }
-
-
 
     ], dockedItems: [{
             xtype: 'toolbar',
@@ -87,6 +96,7 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                     fieldLabel: 'Du',
                     labelWidth: 20,
                     flex: 0.7,
+                    pourPeriode: true,
                     id: 'dt_start_tva',
                     listeners: {
                         change: function() {
@@ -106,6 +116,7 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                     fieldLabel: 'Au',
                     labelWidth: 20,
                     flex: 0.7,
+                    pourPeriode: true,
                     id: 'dt_end_tva',
                     listeners: {
                         change: function() {
@@ -120,7 +131,7 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                     xtype: 'tbseparator'
                 },
                 {
-                    // flex: 0.4,
+                    pourPeriode: true,
                     width: 100,
                     xtype: 'button',
                     iconCls: 'searchicon',
@@ -154,7 +165,7 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                     iconCls: 'tableauicon',
                     width: 110,
                     handler: function() {
-                        Ext.getCmp("BalanceAgeGeneraleID").getLayout().setActiveItem(0);
+                        Ext.getCmp("BalanceAgeGeneraleID").afficherCarte(0);
 
 
 
@@ -178,7 +189,7 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                         Ext.getCmp("tvachartID").bindStore(Ext.getCmp('tvaGrid').getStore());
                         Ext.getCmp("tvattcchartID").bindStore(Ext.getCmp('tvaGrid').getStore());
 
-                        Ext.getCmp("BalanceAgeGeneraleID").getLayout().setActiveItem(1);
+                        Ext.getCmp("BalanceAgeGeneraleID").afficherCarte(1);
 
 
                     }
@@ -189,7 +200,22 @@ Ext.define('testextjs.view.Report.resultatstva.TvaManager', {
                 }
                 ,
                 {
+                    xtype: 'button',
+                    text: 'Récap TVA',
+                    itemId: 'voirRecapTva',
+                    iconCls: 'tableauicon',
+                    width: 110,
+                    handler: function() {
+                        Ext.getCmp("BalanceAgeGeneraleID").afficherCarte(2);
+                    }
+                }, {
+                    xtype: 'tbseparator',
+                    pourPeriode: true
+                }
+                ,
+                {
                     width: 100,
+                    pourPeriode: true,
                     xtype: 'button',
                     text: 'Imprimer',
                     iconCls: 'printable',

@@ -164,7 +164,30 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             enableKeyEvents: true,
                             listeners: {change: function () {
                                     Me.afficherTtc();
+                                    Me.afficherFrais();
                                 }}
+                        },
+                        /* demande du 24/12 : grossiste a la case « Ajout frais d'expédition » cochee : frais obligatoires
+                           (0 admis), compris dans le montant hors taxe ; masque pour les autres grossistes */
+                        {
+                            fieldLabel: 'Frais d\'expédition',
+                            emptyText: 'Obligatoire (0 si aucun)',
+                            name: 'fraisExpedition',
+                            id: 'fraisExpeditionBl',
+                            hidden: true,
+                            maskRe: /[0-9.]/,
+                            maxLength: 12,
+                            enforceMaxLength: true,
+                            enableKeyEvents: true,
+                            listeners: {change: function () {
+                                    Me.afficherFrais();
+                                }}
+                        },
+                        {
+                            xtype: 'component',
+                            id: 'infoFraisBl',
+                            hidden: true,
+                            style: 'color:#5a6b7d;font-size:11px;margin:0 0 5px 120px;'
                         },
                         {
                             fieldLabel: 'Montant TVA',
@@ -240,6 +263,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         });
         if (Omode == "create") {
             Me.chargerBlv(idOrder, win);
+            Me.chargerFrais(idOrder);
         }
         Me.brancherEntree(win);
         /* plan du 03/12, point 9c : le curseur est dans le numero de BL a l'ouverture */
@@ -255,12 +279,117 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         }
     },
 
+    /** Demande du 24/12 : la case du grossiste de la commande, et les frais lus a l'import (repris dans le champ). */
+    chargerFrais: function (idOrder) {
+        Me.fraisLus = false;
+        Me.fraisAttente = null;
+        Ext.Ajax.request({
+            url: '../api/v1/commande/' + encodeURIComponent(idOrder) + '/frais-expedition',
+            method: 'GET',
+            success: function (resp) {
+                var r = Ext.JSON.decode(resp.responseText, true) || {}, champ = Ext.getCmp('fraisExpeditionBl');
+                /* fenetre fermee, ou rouverte pour une autre commande, avant la reponse */
+                if (!champ || !r.success || !r.actif || Ext.getCmp('lg_ORDER_ID').getValue() !== idOrder) {
+                    return;
+                }
+                Me.montrerFrais();
+                if (r.frais !== null && r.frais !== undefined && !champ.getValue()) {
+                    champ.setValue(String(r.frais));
+                }
+            },
+            /* lecture finie, reussie ou non (non : le serveur refait le controle) : un « Enregistrer » en attente repart */
+            callback: function () {
+                var champ = Ext.getCmp('lg_ORDER_ID'), attente = Me.fraisAttente;
+                if (!champ || champ.getValue() !== idOrder) {
+                    return;
+                }
+                Me.fraisLus = true;
+                Me.fraisAttente = null;
+                if (attente) {
+                    attente();
+                }
+            }
+        });
+    },
+
+    montrerFrais: function () {
+        var champ = Ext.getCmp('fraisExpeditionBl'), win = Ext.getCmp('fenetreCreerBl');
+        if (champ && champ.isHidden()) {
+            champ.show();
+            Ext.getCmp('infoFraisBl').show();
+            win.setHeight(win.getHeight() + 50);
+            Me.afficherFrais();
+        }
+    },
+
+    /** Montant de la commande (produits), en nombre ; null s'il n'est pas connu. */
+    montantProduits: function () {
+        var n = montantachat === null || montantachat === undefined || montantachat === '' ? NaN : Number(montantachat);
+        return isNaN(n) ? null : n;
+    },
+
+    /** Sous le champ : commande + frais = HT attendu de la facture, a comparer au montant hors taxe saisi. */
+    afficherFrais: function () {
+        var champ = Ext.getCmp('fraisExpeditionBl'), info = Ext.getCmp('infoFraisBl'), produits = Me.montantProduits();
+        if (!champ || !info || champ.isHidden()) {
+            return;
+        }
+        var M = testextjs.view.commandemanagement.cmde_passees.MontantBl, brut = Ext.String.trim(champ.getValue() || ''),
+                frais = brut === '' ? null : M.francs(brut), ht = M.francs(Ext.getCmp('int_MHT').getValue());
+        if (brut !== '') {
+            champ.clearInvalid();
+        }
+        if (frais === null || produits === null) {
+            info.update('Compris dans le montant hors taxe de la facture.');
+            return;
+        }
+        var ecart = Ext.getCmp('int_MHT').getValue() && ht !== produits + frais;
+        info.update('Commande ' + M.formater(produits) + ' + frais ' + M.formater(frais) + ' = <b' + (ecart ? ' style="color:#b45309"' : '') + '>'
+                + M.formater(produits + frais) + '</b> attendu en montant hors taxe');
+    },
+
+    /**
+     * Frais a envoyer : null si le champ n'est pas demande ; false si la saisie est a reprendre (message a cote du
+     * champ, curseur dessus, aucune fenetre).
+     */
+    fraisSaisis: function (ht) {
+        var champ = Ext.getCmp('fraisExpeditionBl');
+        if (!champ || champ.isHidden()) {
+            return null;
+        }
+        /* la derniere frappe est signalee avec 50 ms de retard : prise maintenant, elle n'effacera pas le message */
+        champ.checkChange();
+        Ext.getCmp('int_MHT').checkChange();
+        var brut = Ext.String.trim(champ.getValue() || ''), msg = null,
+                frais = testextjs.view.commandemanagement.cmde_passees.MontantBl.francs(brut);
+        if (brut === '') {
+            msg = 'Frais d\'expédition obligatoires pour ce grossiste : saisissez le montant (0 s\'il n\'y en a pas)';
+        } else if (frais === null) {
+            msg = 'Frais d\'expédition invalides';
+        } else if (ht !== '' && ht !== null && frais > ht) {
+            msg = 'Les frais d\'expédition dépassent le montant hors taxe, qui les comprend';
+        }
+        if (msg) {
+            Me.refuserFrais(msg);
+            return false;
+        }
+        return frais;
+    },
+
+    refuserFrais: function (msg) {
+        var champ = Ext.getCmp('fraisExpeditionBl'), info = Ext.getCmp('infoFraisBl');
+        Me.montrerFrais();
+        champ.markInvalid(msg);
+        info.update('<span style="color:#b91c1c;font-weight:bold">' + Ext.String.htmlEncode(msg) + '</span>');
+        champ.focus(true);
+    },
+
     /**
      * Plan du 03/12, point 9c : Entree passe au champ suivant (numero, sequence, date, HT, TVA), puis au bouton
      * « Enregistrer » ; Entree sur le bouton l'actionne. Calendrier ouvert : Entree y choisit la date, sans avancer.
      */
     brancherEntree: function (win) {
-        var ordre = ['str_REF_LIVRAISON', 'str_SEQ_CLIENT', 'dt_DATE_LIVRAISON', 'int_MHT', 'int_TVA'];
+        var ordre = ['str_REF_LIVRAISON', 'str_SEQ_CLIENT', 'dt_DATE_LIVRAISON', 'int_MHT', 'fraisExpeditionBl', 'int_TVA'];
         Ext.each(ordre, function (id, i) {
             var champ = Ext.getCmp(id);
             if (!champ) {
@@ -272,7 +401,11 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                 }
                 e.stopEvent();
                 /* focus immediat : une frappe rapide apres Entree va bien dans le champ suivant */
-                var suivant = i + 1 < ordre.length ? Ext.getCmp(ordre[i + 1]) : null;
+                var rang = i + 1;
+                while (rang < ordre.length && Ext.getCmp(ordre[rang]).isHidden()) {
+                    rang++;
+                }
+                var suivant = rang < ordre.length ? Ext.getCmp(ordre[rang]) : null;
                 if (suivant) {
                     suivant.focus(true);
                 } else {
@@ -423,6 +556,24 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
             Ext.MessageBox.alert('VALIDATION', 'Veuillez renseigner les champs vides svp!');
             return;
         }
+        /* demande du 24/12 : la case du grossiste n'est pas encore lue : le clic attend la reponse */
+        if (Omode == "create" && !Me.fraisLus) {
+            if (!button.isDisabled()) {
+                button.disable();
+                Me.fraisAttente = function () {
+                    if (!button.isDestroyed) {
+                        button.enable();
+                        Me.onbtncreerbl(button);
+                    }
+                };
+            }
+            return;
+        }
+        /* frais d'expedition obligatoires si la case du grossiste est cochee */
+        var frais = Me.fraisSaisis(int_MHT);
+        if (frais === false) {
+            return;
+        }
         /* R4 (18/11) : grise des le premier clic, jusqu'a la reponse ; un double clic n'envoie qu'une fois */
         if (button.isDisabled()) {
             return;
@@ -435,22 +586,23 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
 
 
         if (Omode == "create") {
-            if (int_MHT != montantachat) {
+            /* demande du 24/12 : le HT de la facture comprend les frais d'expedition, la commande non */
+            if (int_MHT != (frais ? Number(montantachat) + frais : montantachat)) {
                 Ext.MessageBox.confirm('Attention!',
-                        'Le prix d\'achat du bon de livraision est different du prix d\'achat machine. Voulez-vous continuer',
+                        'Le prix d\'achat du bon de livraision est different du prix d\'achat machine' + (frais ? ' plus les frais d\'expédition' : '') + '. Voulez-vous continuer',
                         function (btn) {
                             if (btn == 'yes') {
-                                Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA);
+                                Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, frais);
                             } else {
                                 button.enable();
                             }
                         });
 
             } else {
-                Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA);
+                Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, frais);
             }
         } else {
-            Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA);
+            Me.doCreateBL(button, url_transaction, Ext.getCmp('lg_ORDER_ID').getValue(), str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, frais);
         }
 
 
@@ -487,7 +639,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
             button.setText('Enregistrer');
         }
     },
-    doCreateBL: function (button, Ovalue_add_url, Ofirstvalue_param, Osecondvalue_param, Othirdvalue_param, Ofourthvalue_param, Ofifthvalue_param) {
+    doCreateBL: function (button, Ovalue_add_url, Ofirstvalue_param, Osecondvalue_param, Othirdvalue_param, Ofourthvalue_param, Ofifthvalue_param, frais) {
 
         testextjs.app.getController('App').ShowWaitingProcess();
         Ext.Ajax.request({
@@ -502,6 +654,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                 dtStart: Othirdvalue_param,
                 value: Ofourthvalue_param,
                 valueTwo: Ofifthvalue_param,
+                /* demande du 24/12 : null si le champ n'est pas demande ; le serveur refait le controle */
+                fraisExpedition: frais,
                 /* demande du 01/12 : second clic sur « Créer quand même ? » pour ce meme numero */
                 confirmerSemblable: !!Me.semblableEnAttente && Me.semblableEnAttente === Ext.String.trim(Osecondvalue_param || '').toUpperCase(),
                 refTwo: Ext.getCmp('cmbBlvPml') ? (Ext.getCmp('cmbBlvPml').getValue() || null) : null,
@@ -520,6 +674,10 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                     }
                     if (result.code === 'NUMERO_BL_SEMBLABLE' && !button.isDestroyed) {
                         Me.demanderSemblable(button, Osecondvalue_param, result.msg);
+                        return;
+                    }
+                    if (/^FRAIS_EXPEDITION_/.test(result.code || '') && !button.isDestroyed) {
+                        Me.refuserFrais(result.msg);
                         return;
                     }
                     Ext.MessageBox.alert('Création du bon de livraison', result.msg || 'Le bon de livraison n\'a pas été créé.');

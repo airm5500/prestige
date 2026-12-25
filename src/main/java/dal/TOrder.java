@@ -12,6 +12,7 @@ import javax.persistence.Basic;
 import javax.persistence.CascadeType;
 import javax.persistence.Column;
 import javax.persistence.Entity;
+import javax.persistence.EntityListeners;
 import javax.persistence.Id;
 import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
@@ -29,6 +30,7 @@ import javax.xml.bind.annotation.XmlTransient;
  * @author MKABOU
  */
 @Entity
+@EntityListeners(rest.service.impl.AuteurCommandeListener.class)
 @Table(name = "t_order")
 @XmlRootElement
 @NamedQueries({ @NamedQuery(name = "TOrder.findAll", query = "SELECT t FROM TOrder t"),

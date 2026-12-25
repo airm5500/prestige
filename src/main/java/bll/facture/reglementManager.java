@@ -2212,6 +2212,9 @@ public class reglementManager extends bll.bllBase {
 
     }
 
+    /** Dossier et facture de chaque reglement du groupe en cours. */
+    private final List<String[]> statistiquesApresCommit = new ArrayList<>();
+
     public JSONObject makeGroupInvoicePayment(String CODEFACTURE, Integer lg_GROUP_ID, String str_BANQUE,
             String str_LIEU, String str_CODE_MONNAIE, String str_COMMENTAIRE, String lg_MODE_REGLEMENT_ID, int int_TAUX,
             double int_AMOUNT, double int_AMOUNT_REMIS, double int_AMOUNT_RECU, JSONArray selectedList,
@@ -2229,6 +2232,7 @@ public class reglementManager extends bll.bllBase {
         TTypeMvtCaisse OTTypeMvtCaisse = this.getOdataManager().getEm().find(TTypeMvtCaisse.class, "3");
         GroupeTierspayantController controller = new GroupeTierspayantController(this.getOdataManager().getEmf());
         TModeReglement modeRe = this.getOdataManager().getEm().find(TModeReglement.class, lg_MODE_REGLEMENT_ID);
+        statistiquesApresCommit.clear();
         try {
             List<TFacture> listFacture;
             if (!this.getOdataManager().getEm().getTransaction().isActive()) {
@@ -2335,6 +2339,7 @@ public class reglementManager extends bll.bllBase {
                     this.getOdataManager().getEm().getTransaction().commit();
                     this.getOdataManager().getEm().clear();
 
+                    statistiquesDesReglements();
                     this.setDetailmessage("1");
                     jsono.put("status", 1).put("message", "Réglemenent effectué");
                 } catch (Exception e) {
@@ -2360,6 +2365,18 @@ public class reglementManager extends bll.bllBase {
             }
         }
         return jsono;
+    }
+
+    /**
+     * Plan du 23/12, point 4 : statistique des encaissements par organisme, APRES la validation du reglement. La
+     * procedure proc_populatestatreglementsociete contient un COMMIT : appelee entre deux factures, elle validait les
+     * premieres, et un echec sur la suivante laissait un groupe regle a moitie.
+     */
+    private void statistiquesDesReglements() {
+        for (String[] s : statistiquesApresCommit) {
+            this.updateSnapshotVenteSociete(s[0], s[1]);
+        }
+        statistiquesApresCommit.clear();
     }
 
     private void makeInvoice(TFacture facture, TTypeMvtCaisse OTTypeMvtCaisse, Double int_AMOUNT, Date dt_reglement,
@@ -2463,9 +2480,14 @@ public class reglementManager extends bll.bllBase {
                     (facture.getTiersPayant() != null ? facture.getTiersPayant().getLgTIERSPAYANTID() : null));
             updateItem(this.getOTUser(), caisse.getLgMVTCAISSEID(), Description, TypeLog.MVT_DE_CAISSE, caisse,
                     this.getOdataManager().getEm());
-            this.updateSnapshotVenteSociete(dossierReglement.getLgDOSSIERREGLEMENTID(), facture.getLgFACTUREID());
+            statistiquesApresCommit
+                    .add(new String[] { dossierReglement.getLgDOSSIERREGLEMENTID(), facture.getLgFACTUREID() });
         } catch (Exception e) {
-            e.printStackTrace();
+            /*
+             * plan du 23/12, point 4 : l'erreur remonte, le reglement du groupe est annule en entier. Avalee, elle
+             * laissait un dossier sans reglement ni mouvement de caisse, et l'ecran annoncait « effectue ».
+             */
+            throw new IllegalStateException("Reglement de la facture " + facture.getStrCODEFACTURE(), e);
         }
 
     }
@@ -2571,8 +2593,14 @@ public class reglementManager extends bll.bllBase {
                     // - detailAmount.intValue());
                     this.getOdataManager().getEm().merge(OTCompteClientTiersPayant);
 
-                    OTPreenregistrementCompteClientTiersPayent.setIntPRICERESTE(
-                            OTPreenregistrementCompteClientTiersPayent.getIntPRICERESTE() - detailAmount.intValue());
+                    /*
+                     * plan du 23/12 : reste jamais renseigne sur certains dossiers (1 a 2 % des bases) ; le reglement
+                     * partiel echouait dessus, a moitie enregistre. Il vaut alors le reste de la ligne de facture,
+                     * comme au reglement d'une facture seule.
+                     */
+                    Integer reste = OTPreenregistrementCompteClientTiersPayent.getIntPRICERESTE();
+                    OTPreenregistrementCompteClientTiersPayent.setIntPRICERESTE(reste == null
+                            ? tFactureDetail.getDblMONTANTRESTANT().intValue() : reste - detailAmount.intValue());
                     OTPreenregistrementCompteClientTiersPayent.setDtUPDATED(new Date());
 
                     this.getOdataManager().getEm().merge(tFactureDetail);
@@ -2622,10 +2650,15 @@ public class reglementManager extends bll.bllBase {
                     (facture.getTiersPayant() != null ? facture.getTiersPayant().getLgTIERSPAYANTID() : null));
             updateItem(this.getOTUser(), caisse.getLgMVTCAISSEID(), Description, TypeLog.MVT_DE_CAISSE, caisse,
                     this.getOdataManager().getEm());
-            this.updateSnapshotVenteSociete(dossierReglement.getLgDOSSIERREGLEMENTID(), facture.getLgFACTUREID());
+            statistiquesApresCommit
+                    .add(new String[] { dossierReglement.getLgDOSSIERREGLEMENTID(), facture.getLgFACTUREID() });
 
         } catch (Exception e) {
-            e.printStackTrace();
+            /*
+             * plan du 23/12, point 4 : l'erreur remonte, le reglement du groupe est annule en entier. Avalee, elle
+             * laissait un dossier sans reglement ni mouvement de caisse, et l'ecran annoncait « effectue ».
+             */
+            throw new IllegalStateException("Reglement de la facture " + facture.getStrCODEFACTURE(), e);
         }
         return int_AMOUNT;
     }

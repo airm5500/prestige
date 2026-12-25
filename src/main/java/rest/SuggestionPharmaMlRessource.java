@@ -83,7 +83,8 @@ public class SuggestionPharmaMlRessource {
     @POST
     @Path("{id}/envoi")
     public Response commanderArrierePlan(@PathParam("id") String id,
-            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef) {
+            @javax.ws.rs.HeaderParam("X-Client-Ref") String clientRef,
+            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
         TUser u = utilisateur();
         if (u == null) {
             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
@@ -94,19 +95,27 @@ public class SuggestionPharmaMlRessource {
             return refusDroit;
         }
         // meme X-Client-Ref : meme jeton, rien de relance
-        return Response
-                .ok(mobileClientRefService
-                        .uneFois(clientRef, rest.service.mobile.MobileClientRefService.TYPE_ENVOI_PHARMAML,
-                                () -> new JSONObject().put("success", true).put("jeton",
-                                        rest.service.impl.EnvoisPharmaMlEnCours.lancer("suggestion:" + id, executeur,
-                                                () -> commanderMaintenant(id, u))),
-                                r -> r.optString("jeton", null)))
-                .build();
+        /*
+         * Garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est lance.
+         * Codex 21/12 (contre-verification 5, point 12.3) : controle DANS l'operation, apres la relecture d'une cle
+         * X-Client-Ref deja connue (la meme demande rend son jeton ; un refus n'est pas garde). Point 11 : la tache
+         * revérifie au moment de creer la commande (fusion survenue entre-temps).
+         */
+        return Response.ok(mobileClientRefService.uneFois(clientRef,
+                rest.service.mobile.MobileClientRefService.TYPE_ENVOI_PHARMAML, () -> {
+                    String garde = suggestionService.refusGardeFou(id, confirme);
+                    if (garde != null) {
+                        return refusGardeFou(garde);
+                    }
+                    return new JSONObject().put("success", true).put("jeton", rest.service.impl.EnvoisPharmaMlEnCours
+                            .lancer("suggestion:" + id, executeur, () -> commanderMaintenant(id, u, confirme)));
+                }, r -> r.optString("jeton", null))).build();
     }
 
     @POST
     @Path("{id}")
-    public Response commander(@PathParam("id") String id) {
+    public Response commander(@PathParam("id") String id,
+            @javax.ws.rs.QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) {
         Response refusDroit = Droits.refus(servletRequest, "Commandes et suggestions", Constant.PRIVILEGES_COMMANDES);
         if (refusDroit != null) {
             return refusDroit;
@@ -115,10 +124,24 @@ public class SuggestionPharmaMlRessource {
         if (u == null) {
             return json(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE));
         }
-        return json(commanderMaintenant(id, u));
+        /* garde-fou cote serveur (21/12), controle dans commanderMaintenant */
+        return json(commanderMaintenant(id, u, confirme));
     }
 
-    private JSONObject commanderMaintenant(String id, TUser u) {
+    private static JSONObject refusGardeFou(String garde) {
+        return new JSONObject().put("success", false).put("code", "GARDE_FOU").put("msg", garde);
+    }
+
+    private JSONObject commanderMaintenant(String id, TUser u, String confirme) {
+        /*
+         * Garde-fou cote serveur (21/12). Codex 21/12 (contre-verification 5, point 11) : verifie au moment meme de
+         * creer la commande (une tache en arriere-plan peut demarrer apres une fusion qui a ajoute des lignes deja
+         * commandees) ; rien n'est cree ni envoye.
+         */
+        String garde = suggestionService.refusGardeFou(id, confirme);
+        if (garde != null) {
+            return refusGardeFou(garde);
+        }
         JSONObject a = suggestionService.apercuCommandePharmaMl(id);
         if (!a.optBoolean("success")) {
             return (a);

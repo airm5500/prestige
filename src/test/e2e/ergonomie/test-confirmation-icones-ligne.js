@@ -63,6 +63,24 @@ const statut = (e) => q('SELECT IFNULL(' + e.statut + ", '') FROM " + e.table + 
         await icone.dblclick();
         await p.waitForTimeout(1500);
         ok(e.nom + ' : double-clic → rien n\'est supprimé', statut(e) === 'enable' && !(await texteMessage(p)), statut(e));
+        /* releve de Codex du 22/12 : le 2e clic donnait le focus a la confirmation, une douchette confirmait */
+        await p.keyboard.type('3400930'); await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
+        ok(e.nom + ' : double-clic puis douchette → rien n\'est supprimé', statut(e) === 'enable', statut(e));
+        await p.waitForTimeout(5600);
+        /* ouverte au clavier : une lecture de douchette ne confirme pas, un clic ailleurs garde la main */
+        await icone.evaluate((i) => i.click()); await p.waitForTimeout(600);
+        const cla = await p.evaluate(() => !!document.querySelector('.prestige-confirmer-icone') && document.activeElement === document.querySelector('.prestige-confirmer-icone'));
+        await p.keyboard.type('3400930'); await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
+        ok(e.nom + ' : confirmation ouverte au clavier puis douchette → rien n\'est supprimé', cla && statut(e) === 'enable', cla + ' ' + statut(e));
+        await p.waitForTimeout(5600);
+        if (e.recherche) {
+          const f = await p.evaluate(async (x) => { const i = [...document.querySelectorAll('.x-grid-row')].filter((r) => r.offsetParent && r.textContent.includes(x.ligne))[0].querySelector('img.x-action-col-icon[data-qtip^="Supprimer"]');
+            const c = Ext.ComponentQuery.query(x.ecran + ' #rechecher')[0].getEl().dom.querySelector('input') || Ext.ComponentQuery.query(x.ecran + ' #rechecher')[0].inputEl.dom;
+            i.click(); await new Promise((r) => setTimeout(r, 15)); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); c.focus();
+            await new Promise((r) => setTimeout(r, 150)); return document.activeElement === c; }, { ligne: e.ligne, ecran: e.ecran });
+          ok(e.nom + ' : clic dans un champ juste après l\'ouverture → le champ garde le focus', f, f);
+          await p.waitForTimeout(5600);
+        }
         await p.waitForTimeout(5600);
         await icone.click();
         await bouton.waitFor({ timeout: 5000 });

@@ -209,6 +209,14 @@ public class SalesRessource {
         return apercuTickets(() -> generateTicketService.apercuTicketVoCloture(clotureVenteParams));
     }
 
+    /** Plan du 23/12, point 5 : idem apres la cloture d'une vente au comptant. Lecture seule. */
+    @POST
+    @Path("ticket/vno/apercu-cloture")
+    public Response apercuTicketVnoCloture(ClotureVenteParams clotureVenteParams) throws JSONException {
+        clotureVenteParams.setUserId((TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER));
+        return apercuTickets(() -> generateTicketService.apercuTicketVnoCloture(clotureVenteParams));
+    }
+
     /** Meme apercu pour une vente au comptant (audit 05 PR-01 : rapprochement des promotions). Lecture seule. */
     /** Plan du 29/11, point 9 : la reedition de « Ventes terminees », construite sans impression. Lecture seule. */
     @GET

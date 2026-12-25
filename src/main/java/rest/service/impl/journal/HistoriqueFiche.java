@@ -8,9 +8,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -112,6 +114,77 @@ public final class HistoriqueFiche {
                 && description.startsWith(TraceLot.PREFIXE) ? "Modification en lot" : action(t);
     }
 
+    /**
+     * Plan du 24/12, point 3 : code du filtre « Modification en lot », seule action qui n'est pas un type a elle seule.
+     */
+    static final String EN_LOT = "MODIFICATION_EN_LOT";
+
+    /**
+     * Actions proposees au filtre : code, puis libelle de la colonne « Action », dans l'ordre alphabetique des
+     * libelles. Tirees de {@link #TYPES} : un type ajoute au journal de la fiche est aussitot filtrable. Deux types de
+     * meme libelle (creation d'un produit, d'un detail) ne font qu'une action.
+     */
+    public static Map<String, String> actions() {
+        Map<String, String> parLibelle = new java.util.TreeMap<>(
+                java.text.Collator.getInstance(java.util.Locale.FRENCH));
+        for (TypeLog t : TYPES) {
+            parLibelle.putIfAbsent(action(t), t.name());
+        }
+        parLibelle.put(action(TypeLog.MODIFICATION_FICHE_PRODUIT, TraceLot.PREFIXE), EN_LOT);
+        Map<String, String> m = new LinkedHashMap<>();
+        parLibelle.forEach((libelle, code) -> m.put(code, libelle));
+        return m;
+    }
+
+    /**
+     * Libelles choisis d'une liste de codes separes par des virgules.
+     *
+     * @return ensemble vide sans filtre (toutes les actions) ; null si un code est inconnu
+     */
+    public static Set<String> filtre(String codes) {
+        Set<String> choix = new TreeSet<>();
+        Map<String, String> connues = actions();
+        for (String c : StringUtils.split(StringUtils.defaultString(codes), ',')) {
+            if (StringUtils.isBlank(c)) {
+                continue;
+            }
+            String libelle = connues.get(c.trim());
+            if (libelle == null) {
+                return null;
+            }
+            choix.add(libelle);
+        }
+        return choix;
+    }
+
+    /** Vrai si la ligne est gardee par le filtre (vide = tout). */
+    static boolean retenue(Set<String> choix, TypeLog t, String description) {
+        return choix == null || choix.isEmpty() || choix.contains(action(t, description));
+    }
+
+    /** Ordinaux des types que le filtre peut garder (vide = tous), pour la requete. */
+    public static List<Integer> ordinaux(Set<String> choix) {
+        List<Integer> o = new ArrayList<>();
+        for (TypeLog t : TYPES) {
+            if (retenue(choix, t, "")
+                    || t == TypeLog.MODIFICATION_FICHE_PRODUIT && retenue(choix, t, TraceLot.PREFIXE)) {
+                o.add(t.ordinal());
+            }
+        }
+        Collections.sort(o);
+        return o;
+    }
+
+    /**
+     * Partage des modifications de la fiche entre « Modification de la fiche » et « Modification en lot » : true = en
+     * lot seulement, false = hors lot seulement, null = pas de condition.
+     */
+    public static Boolean enLotSeulement(Set<String> choix) {
+        boolean simple = retenue(choix, TypeLog.MODIFICATION_FICHE_PRODUIT, "");
+        boolean lot = retenue(choix, TypeLog.MODIFICATION_FICHE_PRODUIT, TraceLot.PREFIXE);
+        return simple == lot ? null : lot;
+    }
+
     /** Description sans le suffixe technique « référence [ ... ] ». */
     static String sansReference(String d) {
         String s = StringUtils.trimToEmpty(d);
@@ -149,6 +222,15 @@ public final class HistoriqueFiche {
      */
     public static JSONArray assembler(String id, Date creeLe, Map<String, Integer> fichesParCip, List<Ligne> lignes,
             String auteurCreation, Date du, Date auExclu, boolean creationJournalisee) {
+        return assembler(id, creeLe, fichesParCip, lignes, auteurCreation, du, auExclu, creationJournalisee, null);
+    }
+
+    /**
+     * Plan du 24/12, point 3 : meme assemblage, limite aux actions choisies ({@link #filtre}, vide ou null = toutes),
+     * avant la limite {@link #MAXI}.
+     */
+    public static JSONArray assembler(String id, Date creeLe, Map<String, Integer> fichesParCip, List<Ligne> lignes,
+            String auteurCreation, Date du, Date auExclu, boolean creationJournalisee, Set<String> choix) {
         List<Ligne> l = new ArrayList<>();
         boolean creation = creationJournalisee;
         for (Ligne g : lignes) {
@@ -156,11 +238,12 @@ public final class HistoriqueFiche {
                 continue;
             }
             creation |= estCreation(id, g);
-            if (dansPeriode(g.le, du, auExclu)) {
+            if (dansPeriode(g.le, du, auExclu) && retenue(choix, g.type, g.description)) {
                 l.add(g);
             }
         }
-        if (!creation && creeLe != null && dansPeriode(creeLe, du, auExclu)) {
+        if (!creation && creeLe != null && dansPeriode(creeLe, du, auExclu)
+                && retenue(choix, TypeLog.AJOUT_DE_NOUVEAU_PRODUIT, "")) {
             l.add(new Ligne(creeLe, TypeLog.AJOUT_DE_NOUVEAU_PRODUIT, "Création de la fiche", null, id,
                     StringUtils.trimToEmpty(auteurCreation)));
         }

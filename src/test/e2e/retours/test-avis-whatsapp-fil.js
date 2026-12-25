@@ -151,10 +151,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     const journalA = q(`SELECT CONCAT_WS('|', mode, statut, simule, message_id) FROM whatsapp_message WHERE telephone = '${N.A}' AND created_at >= '${DEBUT}'`);
     ok('A. WhatsApp Web : le faux service a reçu une seule demande, au bon numéro, avec le texte tel quel', recus.length === 1 && recus[0].autorise && recus[0].to === '225' + N.A && recus[0].text === TEXTES.A, JSON.stringify(recus));
     ok('A. Avis : « Traité », WhatsApp, envoyé, réponse gardée', avisA === 'TRAITE|WHATSAPP|ENVOYE|' + TEXTES.A, avisA);
-    ok('A. Fil du client : la réponse, sortante, « envoyé », son identifiant WhatsApp et son auteur', filA === 'S|ENVOYE|FAUX-1|1|' + TEXTES.A, filA);
-    ok('A. Journal des envois : mode WEB, envoyé, même identifiant', journalA === 'WEB|ENVOYE|0|FAUX-1', journalA);
+    ok('A. Fil du client : la réponse, sortante, « en attente » (en file, 24/12), son identifiant WhatsApp et son auteur', filA === 'S|EN_ATTENTE|FAUX-1|1|' + TEXTES.A, filA);
+    ok('A. Journal des envois : mode WEB, en attente, même identifiant', journalA === 'WEB|EN_ATTENTE|0|FAUX-1', journalA);
     ok('A. Bilan : une trace d\'envoi et un message dans le fil, ni plus ni moins', avant === '0|0' && traces(N.A) === '1|1', avant + ' -> ' + traces(N.A));
-    ok('A. Écran de l\'avis : réponse affichée, ligne « ✓ WhatsApp »', /accepté/i.test(ecranA.etat) && ecranA.detail.includes(TEXTES.A) && /✓ WhatsApp/.test(ecranA.ligne), JSON.stringify(ecranA));
+    ok('A. Écran de l\'avis : réponse affichée, ligne « ✓ WhatsApp »', /en attente d'envoi/i.test(ecranA.etat) && ecranA.detail.includes(TEXTES.A) && /✓ WhatsApp/.test(ecranA.ligne), JSON.stringify(ecranA));
 
     /* ---------------------------------------------------------------- B : API WhatsApp (mode test) */
     modeDefaut('API');
@@ -231,7 +231,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       return p.evaluate(() => Array.from(document.querySelectorAll('.wad .wad-fil .wad-msg.wad-S')).map((m) => ({ texte: m.childNodes[0].textContent, meta: m.querySelector('.wad-meta').textContent })));
     };
     const ecranFilA = await bulle(N.A), ecranFilB = await bulle(N.B), ecranFilE = await bulle(N.E);
-    ok('Fil à l\'écran (A) = avis = base : même texte, « envoyé », auteur', ecranFilA.length === 1 && ecranFilA[0].texte === TEXTES.A && /envoyé/.test(ecranFilA[0].meta), JSON.stringify(ecranFilA));
+    ok('Fil à l\'écran (A) = avis = base : même texte, « en attente », auteur', ecranFilA.length === 1 && ecranFilA[0].texte === TEXTES.A && /en attente/.test(ecranFilA[0].meta), JSON.stringify(ecranFilA));
     ok('Fil à l\'écran (B) : même texte, « simulé »', ecranFilB.length === 1 && ecranFilB[0].texte === TEXTES.B && /simulé/.test(ecranFilB[0].meta), JSON.stringify(ecranFilB));
     ok('Fil à l\'écran (E) : même texte, « échec »', ecranFilE.length === 1 && ecranFilE[0].texte === TEXTES.E && /échec/.test(ecranFilE[0].meta), JSON.stringify(ecranFilE));
     const absents = await p.evaluate((n) => n.filter((x) => document.querySelector('.wad .wad-item[data-numero="' + x + '"]')), [N.D, N.F]);

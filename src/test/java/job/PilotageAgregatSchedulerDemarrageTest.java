@@ -112,4 +112,46 @@ class PilotageAgregatSchedulerDemarrageTest {
             assertEquals(List.of("agregats", "courbes"), trace, "cas " + i + " (executeur " + cas + ")");
         }
     }
+
+    /** Base absente : ni attente, ni courbes ; une reprise est programmee, et elle finit le travail (Tenena, 21/12). */
+    @Test
+    void baseAbsenteLeCalculEstReprisAuRetourDeLaBase() throws Exception {
+        List<String> trace = new CopyOnWriteArrayList<>();
+        boolean[] presente = { false };
+        Field compteur = PilotageAgregats.class.getDeclaredField("PANNES_DE_BASE");
+        compteur.setAccessible(true);
+        java.util.concurrent.atomic.AtomicInteger pannes = (java.util.concurrent.atomic.AtomicInteger) compteur
+                .get(null);
+        PilotageAgregats agregats = new PilotageAgregats() {
+            @Override
+            public int prechauffer() {
+                if (!presente[0]) {
+                    pannes.incrementAndGet();
+                    return 0;
+                }
+                trace.add("agregats");
+                return 1;
+            }
+        };
+        List<Object> delais = new CopyOnWriteArrayList<>();
+        javax.ejb.TimerService minuteur = (javax.ejb.TimerService) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] { javax.ejb.TimerService.class }, (p, m, a) -> {
+                    delais.add(a[0]);
+                    return null;
+                });
+        PilotageAgregatScheduler s = planificateur(trace, new Suivi(trace, 0), Runnable::run);
+        poser(s, "agregats", agregats);
+        poser(s, "timerService", minuteur);
+        s.runOnStartup();
+        assertEquals(List.of(), trace);
+        assertEquals(List.of(PilotageAgregatScheduler.DELAI_REPRISE_MS), delais);
+        s.runOnStartup(); // la tache de nuit echoue pendant la meme coupure (2e passe de Codex)
+        assertEquals(1, delais.size(), "une seule reprise en attente");
+        s.reprendre();
+        assertEquals(2, delais.size(), "base toujours absente : encore une reprise");
+        presente[0] = true;
+        s.reprendre();
+        assertEquals(List.of("agregats", "courbes"), trace);
+        assertEquals(2, delais.size(), "base revenue : plus de reprise");
+    }
 }

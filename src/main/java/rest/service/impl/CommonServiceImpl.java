@@ -900,6 +900,14 @@ public class CommonServiceImpl implements Serializable, CommonService {
 
     @Override
     public JSONObject loadVilles(String query, int start, int limit) {
+        return loadVilles(query, null, null, start, limit);
+    }
+
+    @Override
+    public JSONObject loadVilles(String debutNom, String recherche, String villeId, int start, int limit) {
+        String query = StringUtils.isNotEmpty(debutNom) ? debutNom + "%"
+                : StringUtils.isNotEmpty(recherche) ? "%" + recherche + "%" : null;
+        boolean parId = StringUtils.isNotEmpty(villeId) && !"ALL".equals(villeId);
         JSONObject json = new JSONObject();
         org.json.JSONArray results = new org.json.JSONArray();
         try {
@@ -907,13 +915,20 @@ public class CommonServiceImpl implements Serializable, CommonService {
             if (!StringUtils.isEmpty(query)) {
                 where += " AND t.strName LIKE :query";
             }
+            if (parId) {
+                where += " AND t.lgVILLEID = :ville";
+            }
             javax.persistence.TypedQuery<Long> qc = getEntityManager().createQuery("SELECT COUNT(t)" + where,
                     Long.class);
             javax.persistence.TypedQuery<dal.TVille> q = getEntityManager()
                     .createQuery("SELECT t" + where + " ORDER BY t.strName ASC", dal.TVille.class);
             if (!StringUtils.isEmpty(query)) {
-                qc.setParameter("query", query + "%");
-                q.setParameter("query", query + "%");
+                qc.setParameter("query", query);
+                q.setParameter("query", query);
+            }
+            if (parId) {
+                qc.setParameter("ville", villeId);
+                q.setParameter("ville", villeId);
             }
             long total = qc.getSingleResult();
             if (limit > 0) {
@@ -931,6 +946,35 @@ public class CommonServiceImpl implements Serializable, CommonService {
             return json.put("total", total).put("results", results);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "loadVilles", e);
+            return json.put("total", 0).put("results", results);
+        }
+    }
+
+    @Override
+    public JSONObject loadTypesReglement(String query, String typeReglementId, String flag, int start, int limit) {
+        JSONObject json = new JSONObject();
+        org.json.JSONArray results = new org.json.JSONArray();
+        try {
+            /* memes conditions que la JSP : un type sans indicateur (str_FLAG nul) n'est pas propose */
+            String where = " FROM TTypeReglement t WHERE t.lgTYPEREGLEMENTID LIKE :id AND t.strNAME LIKE :nom AND t.strFLAG LIKE :flag";
+            String id = StringUtils.isEmpty(typeReglementId) ? "%" : typeReglementId;
+            String nom = StringUtils.defaultString(query) + "%";
+            String indicateur = StringUtils.isEmpty(flag) ? "%" : flag;
+            long total = getEntityManager().createQuery("SELECT COUNT(t)" + where, Long.class).setParameter("id", id)
+                    .setParameter("nom", nom).setParameter("flag", indicateur).getSingleResult();
+            javax.persistence.TypedQuery<dal.TTypeReglement> q = getEntityManager()
+                    .createQuery("SELECT t" + where + " ORDER BY t.lgTYPEREGLEMENTID", dal.TTypeReglement.class)
+                    .setParameter("id", id).setParameter("nom", nom).setParameter("flag", indicateur);
+            if (limit > 0) {
+                q.setFirstResult(Math.max(0, start)).setMaxResults(limit);
+            }
+            for (dal.TTypeReglement t : q.getResultList()) {
+                results.put(new JSONObject().put("lg_TYPE_REGLEMENT_ID", t.getLgTYPEREGLEMENTID())
+                        .put("str_NAME", t.getStrNAME()).put("str_DESCRIPTION", t.getStrDESCRIPTION()));
+            }
+            return json.put("total", total).put("results", results);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "loadTypesReglement", e);
             return json.put("total", 0).put("results", results);
         }
     }

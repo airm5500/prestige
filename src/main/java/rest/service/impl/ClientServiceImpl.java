@@ -239,6 +239,39 @@ public class ClientServiceImpl implements ClientService {
         return e;
     }
 
+    /**
+     * Demande mobile 86 (mode « contient ») : chaque mot de la saisie dans l'un des champs, sans ordre ; un numero,
+     * meme tape avec des espaces, est aussi compare aux numeros sans separateurs.
+     */
+    private static Predicate tousLesMots(CriteriaBuilder cb, String saisie,
+            List<javax.persistence.criteria.Expression<String>> champs,
+            List<javax.persistence.criteria.Expression<String>> numeros) {
+        List<Predicate> tous = new ArrayList<>();
+        for (String groupe : util.RechercheClient.groupes(saisie)) {
+            List<Predicate> mots = new ArrayList<>();
+            for (String mot : groupe.split(" ")) {
+                List<Predicate> ou = new ArrayList<>();
+                champs.forEach(c -> ou.add(cb.like(c, "%" + mot + "%")));
+                ou.addAll(dansLesNumeros(cb, mot, numeros));
+                mots.add(cb.or(ou.toArray(Predicate[]::new)));
+            }
+            List<Predicate> entier = dansLesNumeros(cb, groupe, numeros);
+            entier.add(cb.and(mots.toArray(Predicate[]::new)));
+            tous.add(cb.or(entier.toArray(Predicate[]::new)));
+        }
+        return cb.and(tous.toArray(Predicate[]::new));
+    }
+
+    private static List<Predicate> dansLesNumeros(CriteriaBuilder cb, String saisie,
+            List<javax.persistence.criteria.Expression<String>> numeros) {
+        List<Predicate> ou = new ArrayList<>();
+        String motif = util.RechercheClient.motifChiffres(saisie, util.RechercheClient.CONTIENT);
+        if (motif != null) {
+            numeros.forEach(n -> ou.add(cb.like(sansSeparateurs(cb, n), motif)));
+        }
+        return ou;
+    }
+
     @Override
     public List<ClientLambdaDTO> findClientLambda(String query, String mode) {
         try {
@@ -255,7 +288,12 @@ public class ClientServiceImpl implements ClientService {
             predicates.add(cb.and(
                     cb.equal(root.get(TClient_.lgTYPECLIENTID).get("lgTYPECLIENTID"), Constant.STANDART_CLIENT_ID)));
 
-            if (query != null && !query.equals("")) {
+            if (StringUtils.isNotEmpty(query) && util.RechercheClient.contient(mode)) {
+                predicates.add(tousLesMots(cb, query,
+                        java.util.Arrays.asList(root.get(TClient_.strFIRSTNAME), root.get(TClient_.strLASTNAME),
+                                root.get(TClient_.strCODEINTERNE)),
+                        java.util.Arrays.asList(root.get(TClient_.strTELEPHONE), root.get(TClient_.strADRESSE))));
+            } else if (query != null && !query.equals("")) {
                 /* retours du 13/10 (point 11) : « commence par » (defaut) ou « contient », et par numero */
                 String numero = util.RechercheClient.motifChiffres(query, mode);
                 query = util.RechercheClient.motif(query, mode); // espaces parasites ignores, dans la saisie comme en
@@ -321,7 +359,13 @@ public class ClientServiceImpl implements ClientService {
                     cb.equal(lien.get("lgTIERSPAYANTID").get("strSTATUT"), Constant.STATUT_ENABLE));
             predicates.add(cb.or(cb.not(root.get(TClient_.lgTYPECLIENTID).get("lgTYPECLIENTID")
                     .in(Constant.CLIENT_ASSURANCE, Constant.CLIENT_CARNET)), cb.exists(lienActif)));
-            if (!StringUtils.isEmpty(query)) {
+            if (StringUtils.isNotEmpty(query) && util.RechercheClient.contient(mode)) {
+                predicates.add(tousLesMots(cb, query,
+                        java.util.Arrays.asList(root.get(TClient_.strNUMEROSECURITESOCIAL),
+                                root.get(TClient_.strFIRSTNAME), root.get(TClient_.strLASTNAME),
+                                root.get(TClient_.strCODEINTERNE)),
+                        java.util.Arrays.asList(root.get(TClient_.strTELEPHONE))));
+            } else if (!StringUtils.isEmpty(query)) {
                 /*
                  * retours du 13/10 (point 11) : « commence par » (defaut) ou « contient » ; prenoms, code interne et
                  * telephone (avec ou sans separateurs) en plus du matricule et du nom

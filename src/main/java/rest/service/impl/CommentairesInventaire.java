@@ -32,6 +32,15 @@ public final class CommentairesInventaire {
      * regle que les anomalies du support (AnomalieRegles.texte).
      */
     public static String normaliser(String texte) {
+        String t = nettoyer(texte);
+        if (t != null && t.codePointCount(0, t.length()) > LONGUEUR_MAX) {
+            t = t.substring(0, t.offsetByCodePoints(0, LONGUEUR_MAX)).trim();
+        }
+        return t;
+    }
+
+    /** Meme nettoyage, sans limite de longueur (demande 89 : un commentaire trop long y est refuse, pas tronque). */
+    static String nettoyer(String texte) {
         if (texte == null) {
             return null;
         }
@@ -42,13 +51,7 @@ public final class CommentairesInventaire {
          */
         String t = texte.replaceAll("[\\p{Cf}\\uFE00-\\uFE0F\\u20E3]", "").replaceAll("[^\\u0000-\\uFFFF]|\\p{Cs}", " ")
                 .replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").trim();
-        if (t.isEmpty()) {
-            return null;
-        }
-        if (t.codePointCount(0, t.length()) > LONGUEUR_MAX) {
-            t = t.substring(0, t.offsetByCodePoints(0, LONGUEUR_MAX)).trim();
-        }
-        return t;
+        return t.isEmpty() ? null : t;
     }
 
     /**

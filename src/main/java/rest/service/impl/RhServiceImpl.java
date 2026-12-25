@@ -45,7 +45,7 @@ public class RhServiceImpl implements RhService {
     public JSONObject employes(String recherche, boolean inactifs) {
         StringBuilder sql = new StringBuilder(
                 "SELECT e.id, e.matricule, e.badge, e.nom, e.prenoms, e.poste, e.telephone,"
-                        + " e.dt_entree, e.dt_sortie, e.statut, e.lg_USER_ID, u.str_LOGIN"
+                        + " e.dt_entree, e.dt_sortie, e.statut, e.lg_USER_ID, u.str_LOGIN, u.str_STATUT"
                         + " FROM t_employe e LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE 1 = 1");
         if (!inactifs) {
             sql.append(" AND e.statut = 'ACTIF'");
@@ -80,7 +80,9 @@ public class RhServiceImpl implements RhService {
                     .put("horairesDepuis", "2000-01-01".equals(depuis.get(l[0])) ? "" : depuis.getOrDefault(l[0], ""))
                     .put("id", l[0]).put("matricule", l[1]).put("badge", t(l[2])).put("nom", l[3])
                     .put("prenoms", t(l[4])).put("poste", t(l[5])).put("telephone", t(l[6])).put("dtEntree", jour(l[7]))
-                    .put("dtSortie", jour(l[8])).put("statut", l[9]).put("userId", t(l[10])).put("login", t(l[11])));
+                    .put("dtSortie", jour(l[8])).put("statut", l[9]).put("userId", t(l[10])).put("login", t(l[11]))
+                    /* plan du 21/12, point 6 : utilisateur rattache desactive (sans utilisateur : rien a retirer) */
+                    .put("compteDesactive", !t(l[10]).isEmpty() && l[12] != null && !"enable".equals(l[12])));
         }
         return ok().put("data", a).put("total", a.length());
     }

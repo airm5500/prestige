@@ -282,7 +282,11 @@ public class ZoneGeographiqueServiceImpl implements ZoneGeographiqueService {
 
     /* ------------------------------------------------------------ basculement (retours du 12/09, point 3) */
 
-    private static final String PRODUITS_DE_LA_ZONE = " FROM TFamille o WHERE o.lgZONEGEOID.lgZONEGEOID = ?1"
+    /*
+     * Plan du 23/12, point 2 : sans emplacement d'origine, tous les emplacements (regle de l'ancienne
+     * ws_productbyzone.jsp, perdue au passage en REST du 13/09 : la recherche ne donnait plus rien).
+     */
+    private static final String PRODUITS_DE_LA_ZONE = " FROM TFamille o WHERE (?1 = '' OR o.lgZONEGEOID.lgZONEGEOID = ?1)"
             + " AND o.strSTATUT = 'enable' AND (o.intCIP LIKE ?2 OR o.strNAME LIKE ?2)"
             + " AND o.lgZONEGEOID.lgEMPLACEMENTID.lgEMPLACEMENTID = ?3";
 
@@ -342,6 +346,12 @@ public class ZoneGeographiqueServiceImpl implements ZoneGeographiqueService {
             String emplacement = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
             List<String> cibles;
             if ("ALL".equals(mode)) {
+                /* tous les produits de l'officine ne partent jamais d'un coup : meme garde que l'ecran */
+                /* « % » ou « _ » (jokers SQL) sont une recherche vide */
+                if (org.apache.commons.lang3.StringUtils.isBlank(zoneOrigineId)
+                        && (recherche == null || recherche.replaceAll("[%_\\s]", "").isEmpty())) {
+                    return json.put("status", 0).put("message", "Choisissez l'emplacement d'origine.");
+                }
                 cibles = em
                         .createQuery("SELECT o.lgFAMILLEID" + PRODUITS_DE_LA_ZONE + " ORDER BY o.strNAME", String.class)
                         .setParameter(1, zoneOrigineId == null ? "" : zoneOrigineId)

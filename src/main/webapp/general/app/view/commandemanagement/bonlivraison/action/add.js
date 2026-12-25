@@ -135,6 +135,28 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                             columnWidth: 1 / 3,
                             items: [
                                 {html: '<span class="ig-label">Montant HT</span> <span id="ig_mht" class="ig-value"></span><span id="ig_frais" class="ig-frais" style="margin-left:6px;color:#5a6b7d;font-size:11px"></span>'},
+                                /* demande du 24/12 : frais d'expedition saisis ici si la case du grossiste est cochee (0 admis) */
+                                {
+                                    xtype: 'container', id: 'zoneFraisBon', hidden: true, layout: {type: 'hbox', align: 'middle'}, margin: '0 0 2 0',
+                                    items: [
+                                        {
+                                            xtype: 'textfield', id: 'fraisExpeditionBon', fieldLabel: 'Frais d\'expédition', labelCls: 'ig-label', labelWidth: 170, width: 300,
+                                            emptyText: 'Obligatoire', maskRe: /[0-9]/, maxLength: 9, enforceMaxLength: true, readOnly: true, msgTarget: 'none', enableKeyEvents: true,
+                                            listeners: {
+                                                blur: function () {
+                                                    Me_Workflow.enregistrerFrais(null, true);
+                                                },
+                                                specialkey: function (c, e) {
+                                                    if (e.getKey() === e.ENTER) {
+                                                        e.stopEvent();
+                                                        Me_Workflow.enregistrerFrais();
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {xtype: 'component', id: 'infoFraisBon', flex: 1, margin: '0 0 0 8', style: 'font-size:11px;line-height:13px'}
+                                    ]
+                                },
                                 {html: '<span class="ig-label">TVA</span> <span id="ig_tva" class="ig-value"></span>'},
                                 {html: '<span class="ig-label">Montant TTC</span> <span id="ig_ttc" class="ig-value"></span>'}
                             ]
@@ -319,7 +341,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                                     listeners: {select: function (cmp) {
                                             const value = cmp.getValue();
                                             const store = Ext.getCmp('gridpanelID').getStore();
-                                            store.load({params: {checkDatePeremption: value}});
+                                            /* attache a la liste : la page suivante et les autres filtres le gardent */
+                                            store.getProxy().setExtraParam('checkDatePeremption', value);
+                                            store.loadPage(1);
                                         }}
                                 }
                             ],
@@ -368,7 +392,170 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
             set('ig_ttc', Ext.util.Format.number(ds.int_HTTC || 0, '0,000.'));
             this.checkParamGestionLot();
             this.loadEntreeStockPrivilege();
+            this.chargerFrais();
         }, this, {single: true, delay: 50});
+    },
+
+    /**
+     * Demande du 24/12 : frais d'expedition d'un bon deja cree. Le champ n'est montre que si la case du grossiste est
+     * cochee et le bon pas encore entre en stock. frais null = jamais renseignes : le champ reste vide et l'entree en
+     * stock attend.
+     */
+    chargerFrais: function (refus) {
+        var me = this, bon = lg_BON_LIVRAISON_ID_2;
+        me.fraisBon = null;
+        me.fraisLus = false;
+        Ext.Ajax.request({
+            url: '../api/v1/commande/bons/' + encodeURIComponent(bon) + '/frais-expedition',
+            method: 'GET',
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true) || {}, champ = Ext.getCmp('fraisExpeditionBon');
+                if (!champ || me.isDestroyed || lg_BON_LIVRAISON_ID_2 !== bon || !o.success || !o.actif || !o.ouvert) {
+                    return;
+                }
+                me.fraisBon = {id: bon, valeur: o.frais === undefined ? null : o.frais};
+                champ.setValue(me.fraisBon.valeur === null ? '' : String(me.fraisBon.valeur));
+                Ext.getCmp('zoneFraisBon').show();
+                me.infoFrais(me.fraisBon.valeur === null ? 'À saisir avant l\'entrée en stock (0 si aucun)' : 'Compris dans le montant HT', me.fraisBon.valeur === null);
+            },
+            /* lecture finie, reussie ou non (non : le serveur refait le controle) : une entree en attente repart */
+            callback: function () {
+                if (me.isDestroyed || lg_BON_LIVRAISON_ID_2 !== bon) {
+                    return;
+                }
+                var attente = me.fraisLecture;
+                me.fraisLus = true;
+                me.fraisLecture = null;
+                if (attente) {
+                    Ext.getCmp('btn_enterstock').enable();
+                    me.enregistrerFrais(attente);
+                } else if (refus && !me.fraisBon) {
+                    /* entree refusee par le serveur et champ impossible a montrer : le refus est dit quand meme */
+                    Ext.Msg.alert('Message d\'erreur', refus);
+                } else if (refus) {
+                    Ext.getCmp('fraisExpeditionBon').focus(true);
+                }
+            }
+        });
+    },
+
+    infoFrais: function (texte, alerte) {
+        var info = Ext.getCmp('infoFraisBon');
+        if (info) {
+            info.update('<span style="color:' + (alerte ? '#b91c1c;font-weight:bold' : '#5a6b7d') + '">' + Ext.String.htmlEncode(texte) + '</span>');
+        }
+    },
+
+    /**
+     * Enregistre les frais s'ils ont change, puis appelle {@code suite}. Vide ou refuse : message a cote du champ,
+     * curseur dedans, aucune fenetre, {@code suite} n'est pas appelee. {@code discret} : simple sortie du champ (le
+     * curseur n'y est pas ramene).
+     */
+    enregistrerFrais: function (suite, discret) {
+        var me = this, champ = Ext.getCmp('fraisExpeditionBon');
+        /* case du grossiste pas encore lue : le clic sur « ENTREE EN STOCK » attend la reponse */
+        if (suite && !me.fraisLus) {
+            me.fraisLecture = suite;
+            Ext.getCmp('btn_enterstock').disable();
+            return;
+        }
+        if (!me.fraisBon || !champ) {
+            if (suite) {
+                suite();
+            }
+            return;
+        }
+        /* un envoi en cours (sortie du champ par le clic sur le bouton) : la suite l'attend */
+        if (me.fraisEnvoi) {
+            me.fraisSuite = suite || me.fraisSuite;
+            return;
+        }
+        var refuser = function (msg) {
+            champ.markInvalid(msg);
+            me.infoFrais(msg, true);
+            if (!discret || suite) {
+                champ.focus(true);
+            }
+        };
+        var brut = Ext.String.trim(champ.getValue() || ''), bon = me.fraisBon.id;
+        if (brut === '') {
+            refuser('Frais d\'expédition obligatoires pour ce grossiste (0 si aucun)');
+            return;
+        }
+        if (!/^\d{1,9}$/.test(brut)) {
+            refuser('Frais d\'expédition invalides');
+            return;
+        }
+        if (Number(brut) === me.fraisBon.valeur) {
+            champ.clearInvalid();
+            me.infoFrais('Compris dans le montant HT', false);
+            if (suite) {
+                suite();
+            }
+            return;
+        }
+        if (champ.readOnly) {
+            refuser('Droit « Entrée en stock » nécessaire pour saisir les frais');
+            return;
+        }
+        me.fraisEnvoi = true;
+        me.fraisSuite = suite || null;
+        var fin = function (o) {
+            var apres = me.fraisSuite;
+            me.fraisEnvoi = false;
+            me.fraisSuite = null;
+            if (me.isDestroyed || !Ext.getCmp('fraisExpeditionBon') || lg_BON_LIVRAISON_ID_2 !== bon) {
+                return;
+            }
+            /* reponse perdue : les frais ont pu etre ecrits, la valeur du serveur n'est plus connue ; la prochaine
+               saisie part toujours, meme egale a l'ancienne */
+            if (!o.success) {
+                me.fraisBon.valeur = undefined;
+            }
+            /* saisie changee pendant l'envoi : elle part a son tour, que cet envoi soit admis ou non */
+            var changee = Ext.String.trim(champ.getValue() || '') !== brut;
+            if (!o.success && changee) {
+                me.enregistrerFrais(apres, !apres);
+                return;
+            }
+            if (!o.success) {
+                discret = discret && !apres;
+                refuser(o.msg || 'Frais non enregistrés : le serveur ne répond pas');
+                return;
+            }
+            me.fraisBon.valeur = o.frais;
+            var ds = me.getOdatasource() || {}, format = function (v) {
+                return Ext.util.Format.number(v || 0, '0,000.');
+            };
+            ds.int_FRAIS_EXPEDITION = o.frais;
+            ds.int_MHT = o.ht;
+            ds.int_HTTC = o.ttc;
+            Ext.each([['ig_mht', format(o.ht)], ['ig_ttc', format(o.ttc)], ['ig_frais', o.frais ? 'dont frais d\'expédition ' + format(o.frais) : '']], function (m) {
+                var el = Ext.fly(m[0]);
+                if (el) {
+                    el.setHTML(Ext.htmlEncode(m[1]));
+                }
+            });
+            champ.clearInvalid();
+            me.infoFrais('Enregistrés, compris dans le montant HT', false);
+            if (changee) {
+                me.enregistrerFrais(apres, !apres);
+            } else if (apres) {
+                apres();
+            }
+        };
+        Ext.Ajax.request({
+            url: '../api/v1/commande/bons/' + encodeURIComponent(bon) + '/frais-expedition',
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            params: Ext.JSON.encode({frais: Number(brut)}),
+            success: function (response) {
+                fin(Ext.JSON.decode(response.responseText, true) || {});
+            },
+            failure: function () {
+                fin({});
+            }
+        });
     },
 
     // Affiche le bouton 'ENTREE EN STOCK' uniquement si l'utilisateur detient
@@ -382,6 +569,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                 var btn = Ext.getCmp('btn_enterstock');
                 if (btn && o.authorize === true) {
                     btn.setVisible(true);
+                    Ext.getCmp('fraisExpeditionBon').setReadOnly(false);
                 }
             }
         });
@@ -449,7 +637,10 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
     },
 
     onbtnenterstock: function () {
-        doEntreeStock(lg_BON_LIVRAISON_ID_2);
+        /* demande du 24/12 : frais d'expedition d'abord, si la case du grossiste est cochee */
+        this.enregistrerFrais(function () {
+            doEntreeStock(lg_BON_LIVRAISON_ID_2);
+        });
     },
 
     /* La recherche reste attachee a la liste (extraParams) : la pagination et les rechargements (apres la saisie
@@ -678,7 +869,10 @@ function doEntreeStock(lg_BON_LIVRAISON_ID) {
                     success: function (response) {
                         testextjs.app.getController('App').StopWaitingProcess();
                         var object = Ext.JSON.decode(response.responseText, false);
-                        if (!object.success) {
+                        if (object.code === 'FRAIS_EXPEDITION_OBLIGATOIRES') {
+                            /* case cochee depuis l'ouverture de l'ecran : le champ s'affiche, sans fenetre */
+                            Me_Workflow.chargerFrais(object.msg);
+                        } else if (!object.success) {
                             Ext.Msg.show({
                                 title: "Message d'erreur",
                                 msg: object.msg,

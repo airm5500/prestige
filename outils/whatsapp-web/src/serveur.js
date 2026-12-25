@@ -41,9 +41,10 @@ if (!config.JETON || String(config.JETON).length < 16 || /^A_REMPLACER/.test(Str
 const journal = (m) => console.log(new Date().toISOString() + ' ' + m);
 
 async function rapporter(corps) {
-  if (!config.PRESTIGE_WEBHOOK) { return; }
+  if (!config.PRESTIGE_WEBHOOK) { throw new Error('PRESTIGE_WEBHOOK absent'); }
   const r = await fetch(config.PRESTIGE_WEBHOOK, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.JETON }, body: JSON.stringify(corps) });
-  if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); }
+  if (!r.ok) { journal('Prestige a refuse le rapport : HTTP ' + r.status); throw new Error('HTTP ' + r.status); }
+  return r.json(); /* reponse illisible : ce n'est pas Prestige qui a repondu, le rapport est garde */
 }
 
 let file;
@@ -58,10 +59,11 @@ const connecteur = require({ faux: './connecteur-faux', wwebjs: './connecteur-ww
     const i = info || {};
     rapporter({ entrants: [{ numero, texte, type: i.type || 'TEXTE', nom: i.nom || null, id: i.id || null }] }).catch(() => {});
   },
-  surAccuse: (waId, ack) => file && file.accuse(waId, ack),
+  surAccuse: (waId, ack, motif) => file && file.accuse(waId, ack, motif),
   surSante: (s) => rapporter({ sante: s }).catch(() => {})
 });
 journal('moteur WhatsApp : ' + moteur);
+if (!config.PRESTIGE_WEBHOOK) { journal('PRESTIGE_WEBHOOK absent de config.json : Prestige ne saura pas quels messages sont partis'); }
 const fichierRegles = path.join(config.DOSSIER, 'regles.json');
 file = new FileEnvoi({ connecteur, journal, fichier: path.join(config.DOSSIER, 'file.json'), dossierMedias: path.join(config.DOSSIER, 'medias'),
   regles: fs.existsSync(fichierRegles) ? JSON.parse(fs.readFileSync(fichierRegles, 'utf8')) : {},
@@ -71,6 +73,7 @@ file = new FileEnvoi({ connecteur, journal, fichier: path.join(config.DOSSIER, '
 (async function boucle() {
   for (;;) {
     let r;
+    file.rejouerRapports().catch(() => {});
     try { r = await file.etape(); } catch (e) { journal('erreur de la file : ' + e.message); r = { attente: 'ERREUR' }; }
     if (r.attente) {
       const ms = r.reprise ? Math.min(Math.max(1000, new Date(r.reprise) - Date.now()), 60000) : 3000;

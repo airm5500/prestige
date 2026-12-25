@@ -9,7 +9,7 @@ l'**API officielle** de Meta, se règle dans l'onglet *Comptes* avec les identif
 
 ## Ce qu'il faut
 
-- Le **poste serveur** de la pharmacie, celui où tourne Prestige, avec **Node.js 18 ou plus récent**.
+- Le **poste serveur** de la pharmacie, celui où tourne Prestige, avec **Node.js 20 ou plus récent**.
 - Le **téléphone** de la pharmacie, avec WhatsApp sur le numéro qui doit envoyer les messages.
 - Le dossier `outils/whatsapp-web` du dépôt Prestige. C'est le **service compagnon** : un petit programme à part qui
   tient la session WhatsApp. Prestige ne voit jamais cette session.

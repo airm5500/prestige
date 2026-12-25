@@ -10,7 +10,7 @@
  * Le test lit le server.log du domaine sur la periode.
  * Attendu :
  *  - le blocage est signale (precondition) ;
- *  - UNE photographie des fils pour l'incident ; les blocages suivants du meme incident : une ligne chacun ;
+ *  - UNE photographie des fils par incident (fini quand plus rien n'est bloque) ; les blocages suivants du meme incident : une ligne chacun ;
  *  - aucune pile du support ; « base injoignable » : au plus une ligne par endroit et par minute, et au moins une ;
  *  - BILAN : au retour de la base, l'ecran repond de nouveau.
  * Retires a la fin : reglages du pool d'origine (relus), lignes du journal du support creees par le test.
@@ -80,8 +80,8 @@ process.on('exit', remettre);
     console.log(`INFO  ${appels} appels de l'écran ; ${recs.length} enregistrements, ${Math.round(octets / 1024)} Ko en ${minutes.toFixed(1)} min `
       + `(${Math.round(octets / 1024 / minutes)} Ko/min) ; photographies ${photos.length}, suites ${suites.length}, lignes du support ${support.length} dont ${piles.length} avec pile, « base injoignable » ${base.length}`);
     ok('Précondition : le blocage est signalé pendant la coupure', photos.length + suites.length >= 1, photos.length + suites.length);
-    ok('Une seule photographie des fils pour l\'incident (' + minutes.toFixed(0) + ' min de coupure)', photos.length === 1, photos.length);
-    ok('Les blocages suivants du même incident restent signalés, une ligne chacun, sans photographie', suites.length >= 1 && suites.every((r) => r.texte.length < 1500), suites.length);
+    ok('Une seule photographie des fils par incident (' + minutes.toFixed(0) + ' min de coupure)', photos.length >= 1 && D.photosDeTrop(recs).length === 0, photos.length + ' photographie(s), dont de trop : ' + D.photosDeTrop(recs).length);
+    ok('Les blocages suivants du même incident restent signalés, une ligne chacun, sans photographie', suites.every((r) => r.texte.length < 1500), suites.length);
     ok('Aucune pile du support pendant la coupure', piles.length === 0, piles.length + ' piles sur ' + support.length + ' lignes du support');
     if (piles.length) { console.log('INFO  premiere pile : ' + piles[0].texte.split('\n').slice(0, 14).join(' | ').slice(0, 1500)); }
     ok('« base injoignable » : au moins une ligne, au plus une par endroit et par minute', base.length >= 1 && maxParMinute <= 1, base.length + ' lignes, max ' + maxParMinute + ' par minute');

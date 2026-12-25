@@ -41,11 +41,13 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.fne.PiecesFneTest;
 import rest.report.excel.FactureExcelBuilder;
 import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
 import toolkits.utils.jdom;
 import util.DateConverter;
+import util.SelectionFacture;
 
 /**
  * Migration REST des webservices JSP de facturation tiers payant (webservices/sm_user/facturation/ws_data.jsp,
@@ -93,7 +95,7 @@ public class FactureTiersPayantRessource {
             marques.append(i == 1 ? "" : ",").append('?').append(i);
         }
         javax.persistence.Query q = em.createNativeQuery("SELECT e.lg_FACTURE_ID, e.dt_CREATED, e.str_STATUT,"
-                + " e.str_DESTINATAIRE, e.str_ERREUR, e.str_MODE FROM t_facture_envoi e WHERE e.lg_FACTURE_ID IN ("
+                + " e.str_DESTINATAIRE, e.str_ERREUR, e.str_MODE, e.str_MESSAGE_ID FROM t_facture_envoi e WHERE e.lg_FACTURE_ID IN ("
                 + marques + ") ORDER BY e.dt_CREATED, e.id");
         for (int i = 0; i < ids.size(); i++) {
             q.setParameter(i + 1, ids.get(i));
@@ -101,6 +103,22 @@ public class FactureTiersPayantRessource {
         // dans l'ordre chronologique : le dernier ecrase les precedents
         for (Object[] l : (List<Object[]>) q.getResultList()) {
             m.put((String) l[0], l);
+        }
+        /* 24/12 : un envoi WhatsApp suit son message : en attente jusqu'au depart reel, en echec s'il est refuse */
+        List<String> liens = new java.util.ArrayList<>();
+        for (Object[] l : m.values()) {
+            if (l[6] != null) {
+                liens.add((String) l[6]);
+            }
+        }
+        Map<String, String[]> messages = rest.service.facture.EnvoiFacture.messages(em, liens);
+        for (Object[] l : m.values()) {
+            String[] w = l[6] == null ? null : messages.get((String) l[6]);
+            if (w != null) {
+                String actuel = rest.service.facture.EnvoiFacture.statutActuel((String) l[2], w[0]);
+                l[4] = rest.service.facture.EnvoiFacture.STATUT_ECHEC.equals(actuel) && l[4] == null ? w[1] : l[4];
+                l[2] = actuel;
+            }
         }
         return m;
     }
@@ -191,6 +209,7 @@ public class FactureTiersPayantRessource {
                 idsFacture.add(of.getLgFACTUREID());
             }
             Map<String, Date[]> datesFne = ofm.getDatesFne(idsFacture);
+            Map<String, PiecesFneTest.Etat> piecesTest = PiecesFneTest.pourAffichage(odm.getEm(), idsFacture);
             // Plan du 14/11, point 4 : dernier envoi par email de chaque facture de la page, en une requete
             Map<String, Object[]> derniersEnvois = derniersEnvois(odm.getEm(), idsFacture);
 
@@ -207,6 +226,7 @@ public class FactureTiersPayantRessource {
                         ? key.DateToString(datesFneFacture[0], key.backabaseUiFormat1) : "");
                 json.put("fneDateAvoir", datesFneFacture != null && datesFneFacture[1] != null
                         ? key.DateToString(datesFneFacture[1], key.backabaseUiFormat1) : "");
+                PiecesFneTest.completer(json, piecesTest.get(of.getLgFACTUREID()));
                 json.put("AUTORISATION_AVOIR_FNE", autorisationAvoirFne);
                 json.put("lg_FACTURE_ID", of.getLgFACTUREID());
                 json.put("str_CODE_FACTURE", of.getStrCODEFACTURE());
@@ -331,6 +351,10 @@ public class FactureTiersPayantRessource {
             entete.mentionAvoir = "*** FACTURE ANNULÉE PAR AVOIR FNE"
                     + (facture.getFneAvoirReference() != null ? " (" + facture.getFneAvoirReference() + ")" : "")
                     + " ***";
+        }
+        String mentionTest = PiecesFneTest.mention(odm.getEm(), facture.getLgFACTUREID());
+        if (!mentionTest.isEmpty()) {
+            entete.mentionAvoir = (StringUtils.defaultString(entete.mentionAvoir) + " " + mentionTest).trim();
         }
         return entete;
     }
@@ -581,7 +605,7 @@ public class FactureTiersPayantRessource {
         try {
             String dtDebut = StringUtils.isNotEmpty(dtDebutParam) ? dtDebutParam
                     : date.formatterMysqlShort.format(new Date()) + " 23:59";
-            String dtFin = StringUtils.isNotEmpty(dtFinParam) ? dtFinParam + " 23:59"
+            String dtFin = StringUtils.isNotEmpty(dtFinParam) ? dtFinParam + " 23:59:59"
                     : date.formatterMysql.format(new Date());
             String typeTp = StringUtils.isNotEmpty(lgTypeTiersPayantId) ? lgTypeTiersPayantId : "%%";
             String codeRegroupement = StringUtils.isNotEmpty(strCodeRegroupement) ? strCodeRegroupement : "%%";
@@ -595,16 +619,7 @@ public class FactureTiersPayantRessource {
                     tiersPayant);
             // Recherche de la selection massive : filtre sur le nom du tiers payant, applique
             // en memoire AVANT la pagination (parametre optionnel : sans recherche, liste inchangee)
-            if (StringUtils.isNotEmpty(searchValue)) {
-                String cherche = searchValue.toLowerCase();
-                List<EntityData> filtres = new ArrayList<>();
-                for (EntityData ed : listEntityData) {
-                    if (ed.getStr_value1() != null && ed.getStr_value1().toLowerCase().contains(cherche)) {
-                        filtres.add(ed);
-                    }
-                }
-                listEntityData = filtres;
-            }
+            listEntityData = parNom(listEntityData, searchValue);
             double montantTotal = 0;
 
             int pgInt;
@@ -658,6 +673,21 @@ public class FactureTiersPayantRessource {
         }
     }
 
+    /** Organismes dont le nom contient le texte ; sans texte, tous. Meme filtre pour la liste et la generation. */
+    static List<EntityData> parNom(List<EntityData> organismes, String texte) {
+        if (StringUtils.isEmpty(texte)) {
+            return organismes;
+        }
+        String cherche = texte.toLowerCase();
+        List<EntityData> filtres = new ArrayList<>();
+        for (EntityData ed : organismes) {
+            if (ed.getStr_value1() != null && ed.getStr_value1().toLowerCase().contains(cherche)) {
+                filtres.add(ed);
+            }
+        }
+        return filtres;
+    }
+
     /**
      * Creation des factures tiers payant et suppression d'une facture : MEME logique que ws_transaction.jsp (modes
      * "create facture tiers" et "delete"), y compris le stockage en session des factures a imprimer consomme par
@@ -675,7 +705,8 @@ public class FactureTiersPayantRessource {
             @DefaultValue("") @FormParam("lg_TIERS_PAYANT") String lgTiersPayant,
             @DefaultValue("") @FormParam("uncheckedList") String uncheckedListParam,
             @DefaultValue("") @FormParam("recordsToSend") String recordsToSend,
-            @DefaultValue("") @FormParam("lg_FACTURE_ID") String lgFactureId) {
+            @DefaultValue("") @FormParam("lg_FACTURE_ID") String lgFactureId,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -701,7 +732,10 @@ public class FactureTiersPayantRessource {
                 List<EntityData> listEntityData;
                 if ("ALL".equals(modeSelection)) {
                     JSONArray array = new JSONArray(uncheckedList);
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
+                    /* audit du 24/12 : seulement les organismes de la liste affichee (recherche comprise) */
+                    listEntityData = parNom(
+                            ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant),
+                            searchValue);
                     if (array.length() > 0) {
                         for (int i = 0; i < array.length(); i++) {
                             for (int j = 0; j < listEntityData.size(); j++) {
@@ -721,26 +755,16 @@ public class FactureTiersPayantRessource {
                         }
                     }
                 } else if ("SELECTED".equals(modeSelection)) {
-                    JSONArray array = new JSONArray(uncheckedList);
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
-                    if (array.length() > 0) {
-                        for (EntityData oEntityData : listEntityData) {
-                            for (int i = 0; i < array.length(); i++) {
-                                if (!oEntityData.getStr_value2().equals(array.getString(i))) {
-                                    creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint,
-                                            oEntityData.getStr_value2(), dtDebut, dtFin);
-                                }
-                            }
-                        }
-                    } else {
-                        JSONArray arrayselected = new JSONArray(recordsToSend);
-                        for (int i = 0; i < arrayselected.length(); i++) {
-                            creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, arrayselected.getString(i),
-                                    dtDebut, dtFin);
-                        }
+                    /*
+                     * audit du 24/12 : seulement les organismes coches ; un organisme decoche facturait tous les autres
+                     */
+                    for (String id : SelectionFacture.coches(new JSONArray(recordsToSend))) {
+                        creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, id, dtDebut, dtFin);
                     }
                 } else if ("OTHERS".equals(modeSelection)) {
-                    listEntityData = ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant);
+                    listEntityData = parNom(
+                            ofm.getVenteTiersPayant(dtDebut, dtFin, codeRegroupement, typeTp, tiersPayant),
+                            searchValue);
                     for (EntityData oEntityData : listEntityData) {
                         creerFacturesPourTiersPayant(ofm, obllBase, invoicesToPrint, oEntityData.getStr_value2(),
                                 dtDebut, dtFin);

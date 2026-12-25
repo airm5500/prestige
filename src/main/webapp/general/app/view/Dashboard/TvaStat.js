@@ -3,7 +3,8 @@
 Ext.define('testextjs.view.Dashboard.TvaStat', {
     extend: 'Ext.tab.Panel',
     xtype: 'tvastat',
-    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.BasculeUg'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.BasculeUg',
+        'testextjs.view.Report.resultatstva.RecapTva'],
     /* menus par paire du 18/12 (decision du 19/12) : ce menu garde son chiffre, sans les produits cochés hors
        chiffre d'affaires du menu « produits » ; sa copie « tout compris » (fin du fichier) les compte */
     sansCoches: true,
@@ -52,6 +53,7 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
             dockedItems: [
                 {
                     xtype: 'toolbar',
+                    itemId: 'barrePeriode',
                     dock: 'top',
                     items: [
                         {
@@ -338,9 +340,21 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
                             ]
                         }
                     ]
+                },
+                {
+                    xtype: 'recaptva',
+                    itemId: 'recapTva',
+                    sansCoches: me.sansCoches,
+                    title: 'Récap TVA'
                 }
 
-            ]
+            ],
+            listeners: {
+                /* le recap a son annee et son impression : la barre de periode ne le concerne pas */
+                tabchange: function (onglets, actif) {
+                    onglets.down('#barrePeriode').setVisible(actif.itemId !== 'recapTva');
+                }
+            }
 
         });
         me.callParent(arguments);

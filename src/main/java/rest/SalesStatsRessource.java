@@ -215,6 +215,33 @@ public class SalesStatsRessource {
         return body;
     }
 
+    /**
+     * Plan du 21/12, points 1 et 2 : bon de controle d'une vente a un depot ou en attente, avec une case a cocher et la
+     * quantite retenue a remplir pour chaque ligne. Lecture seule : la vente n'est pas modifiee.
+     */
+    @GET
+    @Path("preventes/{id}/controle")
+    @Produces("application/pdf")
+    public Response bonControle(@PathParam("id") String id) {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("text/plain;charset=UTF-8")
+                    .entity("Session expirée : reconnectez-vous.").build();
+        }
+        rest.report.pdf.BonControleVentePdf.Vente v = salesService.bonControle(id);
+        if (v == null || v.lignes.isEmpty()) {
+            return Response.status(Response.Status.NOT_FOUND).type("text/plain;charset=UTF-8")
+                    .entity(v == null ? "Vente introuvable ou déjà validée : actualisez la liste."
+                            : "Cette vente n'a aucun produit à contrôler.")
+                    .build();
+        }
+        java.util.Map<String, Object> officine = reportUtil.officineData(tu);
+        v.officine = String.valueOf(officine.getOrDefault("P_H_INSTITUTION", ""));
+        v.imprimePar = String.valueOf(officine.getOrDefault("P_PRINTED_BY", ""));
+        return Response.ok(rest.report.pdf.BonControleVentePdf.construire(v))
+                .header("Content-Disposition", "inline; filename=\"controle_vente.pdf\"").build();
+    }
+
     private String buildPreventesCriteres(String query, String typeVenteId) {
         StringBuilder criteres = new StringBuilder(
                 "VENTES EN ATTENTE DU " + LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")));

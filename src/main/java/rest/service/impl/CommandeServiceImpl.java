@@ -268,7 +268,8 @@ public class CommandeServiceImpl implements CommandeService {
             TParameters tp = findParameter(Constant.KEY_ACTIVATE_PEREMPTION_DATE);
 
             TUser user = sessionHelperService.getCurrentUser();
-            if (!hasPrivilege(user, P_ENTREE_EN_STOCK)) {
+            /* plan du 23/12, point 4 : base coupee = echec annonce, et non « pas le privilège » */
+            if (!privilegeAccorde(user, P_ENTREE_EN_STOCK)) {
                 return json.put("success", false).put("msg",
                         "Vous n'avez pas le privilège requis pour faire une entrée en stock");
             }
@@ -287,6 +288,17 @@ public class CommandeServiceImpl implements CommandeService {
             if (bonLivraison.getStrSTATUT().equals(Constant.STATUT_IS_CLOSED)) {
                 return json.put("success", false).put("msg",
                         "Impossible de trouver ce bon. Verifier s'il ce bon n'est pas deja cloturé");
+            }
+            /*
+             * demande du 24/12 : case « Ajout frais d'expédition » cochee, un bon sans frais renseignes (0 admis)
+             * n'entre pas en stock ; le controle vaut pour l'ecran, l'entree en lot et le mobile
+             */
+            if (fileupload.FraisExpedition.aSaisir(
+                    fileupload.FraisExpedition.du(getEm(), grossiste.getLgGROSSISTEID()).isActif(),
+                    fileupload.FraisExpedition.deLaCommande(getEm(), order.getLgORDERID()),
+                    fileupload.FraisExpedition.duBon(getEm(), id))) {
+                return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                        fileupload.FraisExpedition.MSG_OBLIGATOIRES);
             }
             List<TBonLivraisonDetail> lstTBonLivraisonDetail = bonLivraisonDetail(id);
             /*
@@ -1204,18 +1216,23 @@ public class CommandeServiceImpl implements CommandeService {
 
     private boolean hasPrivilege(TUser user, String privilegeName) {
         try {
-            Object result = this.getEm().createNativeQuery("SELECT COUNT(t_privilege.str_NAME) FROM t_role_user "
-                    + "INNER JOIN t_user ON t_role_user.lg_USER_ID = t_user.lg_USER_ID "
-                    + "INNER JOIN t_role ON t_role.lg_ROLE_ID = t_role_user.lg_ROLE_ID "
-                    + "INNER JOIN t_role_privelege ON t_role.lg_ROLE_ID = t_role_privelege.lg_ROLE_ID "
-                    + "INNER JOIN t_privilege ON t_role_privelege.lg_PRIVILEGE_ID = t_privilege.lg_PRIVELEGE_ID "
-                    + "WHERE t_privilege.str_NAME = ?1 AND t_user.lg_USER_ID = ?2 AND t_privilege.str_STATUT = 'enable'")
-                    .setParameter(1, privilegeName).setParameter(2, user.getLgUSERID()).getSingleResult();
-            return Integer.parseInt(result + "") > 0;
+            return privilegeAccorde(user, privilegeName);
         } catch (Exception e) {
             LOG.log(Level.WARNING, null, e);
             return false;
         }
+    }
+
+    /** Idem, sans confondre une lecture impossible (base coupee) avec un refus : l'erreur remonte. */
+    private boolean privilegeAccorde(TUser user, String privilegeName) {
+        Object result = this.getEm().createNativeQuery("SELECT COUNT(t_privilege.str_NAME) FROM t_role_user "
+                + "INNER JOIN t_user ON t_role_user.lg_USER_ID = t_user.lg_USER_ID "
+                + "INNER JOIN t_role ON t_role.lg_ROLE_ID = t_role_user.lg_ROLE_ID "
+                + "INNER JOIN t_role_privelege ON t_role.lg_ROLE_ID = t_role_privelege.lg_ROLE_ID "
+                + "INNER JOIN t_privilege ON t_role_privelege.lg_PRIVILEGE_ID = t_privilege.lg_PRIVELEGE_ID "
+                + "WHERE t_privilege.str_NAME = ?1 AND t_user.lg_USER_ID = ?2 AND t_privilege.str_STATUT = 'enable'")
+                .setParameter(1, privilegeName).setParameter(2, user.getLgUSERID()).getSingleResult();
+        return Integer.parseInt(result + "") > 0;
     }
 
     @Override

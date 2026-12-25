@@ -49,7 +49,8 @@ class IndicateurEnvoiCoherenceTest {
                     } else if ("DELIVRE".equals(w) || (w.isEmpty() && "DELIVERED_TO_TERMINAL".equals(liv))) {
                         distribues++;
                         envoyes++;
-                    } else if ("ENVOYE".equals(w) || "SIMULE".equals(w) || "SENT".equals(nc)) {
+                    } else if (!"EN_ATTENTE".equals(w)
+                            && ("ENVOYE".equals(w) || "SIMULE".equals(w) || "SENT".equals(nc))) {
                         envoyes++;
                     }
                 }
@@ -75,6 +76,8 @@ class IndicateurEnvoiCoherenceTest {
         assertEquals("Lu", CampagneService.etatMessage(true, "LU", "", ""));
         assertEquals("Échec", CampagneService.etatMessage(true, "ECHEC", "SENT", "DELIVERED_TO_TERMINAL"));
         assertEquals("Exclu", CampagneService.etatMessage(false, "LU", "SENT", "DELIVERED_TO_TERMINAL"));
+        assertEquals("En attente", CampagneService.etatMessage(true, "EN_ATTENTE", "SENT", ""),
+                "remis a WhatsApp Web, pas encore parti");
         assertEquals("En attente", CampagneService.etatMessage(true, null, null, null), "valeurs absentes");
     }
 }

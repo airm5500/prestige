@@ -259,6 +259,22 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     rec.set('str_ETAT', res.str_ETAT || rec.get('str_ETAT'));
                     rec.set('int_QTE_RETENUE', valeur);
                     rec.commit();
+                    /* plan du 20/12, point 4.b : la derniere ligne restante d'une suggestion traitee en partie vient
+                       d'etre retiree : la suggestion est cloturee, l'en-tete et les boutons sont relus */
+                    if (res.suggestion_terminee) {
+                        charger();
+                        var pvq = me.getParentview();
+                        if (pvq && pvq.reloadGrid) {
+                            pvq.reloadGrid();
+                        }
+                        if (window.PrestigeToast) {
+                            PrestigeToast.afficher(res.message || 'Suggestion clôturée.', {niveau: 'ok'});
+                        }
+                        if (typeof refreshNotificationBadge === 'function') {
+                            refreshNotificationBadge();
+                        }
+                        return;
+                    }
                     focusLigne(rowIndex + 1);
                 },
                 failure: function () {
@@ -473,6 +489,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             if (!me.modifiable) {
                 btnReessayer.hide();
                 me.btnAnnuler.hide();
+                me.btnCloturer.hide();
             }
         };
 
@@ -509,14 +526,32 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
 
         var lancerTraitement = function (url, estReprise) {
             var progress = Ext.MessageBox.wait('Veuillez patienter...', 'Traitement en cours');
+            /* contre-verification du 21/12 : le serveur ne traite que les lignes affichees ici ; un produit ajoute
+               par une vente depuis le chargement est refuse (CONTENU_MODIFIE) et la liste est rechargee */
+            var vues = [];
+            if (!estReprise) {
+                toutAfficher();
+                /* seulement les lignes affichees comme a traiter : une ligne retiree ici puis reproposee par une vente
+                   n'a pas ete vue a traiter (contre-verification n°2) */
+                store.each(function (r) {
+                    var e = r.get('str_ETAT');
+                    if (e !== 'SUPPRIMEE' && e !== 'TRAITEE' && e !== 'ANNULEE') {
+                        vues.push(r.get('lg_SUGGESTION_RESERVE_DETAIL_ID'));
+                    }
+                });
+            }
             Ext.Ajax.request({
                 method: 'PUT',
                 url: url,
+                jsonData: estReprise ? undefined : {lignes_vues: vues},
                 success: function (response) {
                     progress.hide();
                     var res = Ext.JSON.decode(response.responseText, true) || {};
                     if (res.success === false) {
                         Ext.MessageBox.alert('Message', res.message || 'Traitement impossible.');
+                        if (res.code === 'CONTENU_MODIFIE' || res.code === 'SUGGESTION_CLOTUREE') {
+                            charger();
+                        }
                         return;
                     }
                     charger();
@@ -754,6 +789,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                             traitees++;
                         }
                     });
+                    /* plan du 20/12, point 4.b : « Clôturer » sur une suggestion en cours deja traitee en partie
+                       (memes droits que le traitement, revalides par le serveur) */
+                    me.btnCloturer.setVisible(!!(res.entete && res.entete.str_STATUT === 'EN_COURS' && traitees > 0 && me.modifiable));
                     if (traitees > 0 && me.modifiable) {
                         Ext.Ajax.request({
                             method: 'GET',
@@ -889,6 +927,64 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             }
         });
 
+        /* Plan du 20/12, point 4.b (SR-RAY-7VJ3Q et SR-RES-261208-192600 sur plaque) : une suggestion traitee en partie
+           ne pouvait ni etre supprimee ni etre terminee. « Clôturer » garde les mouvements faits et retire les lignes
+           non traitees, avec un motif. Confirmation dans le bouton : premier clic, il passe au rouge ; second clic,
+           la cloture. */
+        me.btnCloturer = Ext.create('Ext.button.Button', {
+            text: 'Clôturer',
+            itemId: 'btnCloturerSuggestion',
+            hidden: true,
+            tooltip: 'Terminer la suggestion : les mouvements déjà faits restent, les lignes non traitées sont retirées.',
+            handler: function (b) {
+                toutAfficher();
+                /* contre-verification du 21/12 : compte fait au clic, sur la liste affichee (un retrait par 0 + Entree
+                   ne recharge pas la fenetre) */
+                var n = 0;
+                store.each(function (r) {
+                    var e = r.get('str_ETAT');
+                    if (e !== 'TRAITEE' && e !== 'SUPPRIMEE' && e !== 'ANNULEE') {
+                        n++;
+                    }
+                });
+                PrestigeConfirmation.bouton(b, n > 0
+                        ? 'Confirmer : clôturer et retirer ' + n + (n > 1 ? ' lignes non traitées ?' : ' ligne non traitée ?')
+                        : 'Confirmer : clôturer ?', function () {
+                    b.setDisabled(true);
+                    Ext.Ajax.request({
+                        method: 'PUT',
+                        url: baseUrl + encodeURIComponent(id) + '/cloturer',
+                        callback: function () {
+                            if (!b.isDestroyed) {
+                                b.setDisabled(false);
+                            }
+                        },
+                        success: function (response) {
+                            var res = Ext.JSON.decode(response.responseText, true) || {};
+                            // contre-verification du 21/12 : succes annonce seulement sur reponse explicite du serveur
+                            if (res.success !== true || res.interdit) {
+                                PrestigeToast.afficher(res.message || res.msg || 'Clôture impossible.', {niveau: 'erreur'});
+                                charger();
+                                return;
+                            }
+                            PrestigeToast.afficher(res.message || 'Suggestion clôturée.', {niveau: 'ok'});
+                            charger();
+                            var pv = me.getParentview();
+                            if (pv && pv.reloadGrid) {
+                                pv.reloadGrid();
+                            }
+                            if (typeof refreshNotificationBadge === 'function') {
+                                refreshNotificationBadge();
+                            }
+                        },
+                        failure: function (response) {
+                            PrestigeToast.afficher(PrestigeErreur.texte(response, 'La clôture a échoué'), {niveau: 'erreur'});
+                        }
+                    });
+                });
+            }
+        });
+
         // Le libelle suit l'etat de la suggestion : tant qu'elle est a traiter on imprime la
         // suggestion, une fois traitee on imprime le compte rendu.
         me.btnImprimer = Ext.create('Ext.button.Button', {
@@ -970,6 +1066,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             items: [entete, bandeauVerrou, grid],
             buttons: [
                 me.btnTraiter,
+                me.btnCloturer,
                 btnReessayer,
                 me.btnAnnuler,
                 me.btnCompteRendu,

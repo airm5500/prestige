@@ -226,7 +226,7 @@ public final class LancementServiceWhatsApp {
     private static final Pattern LOGPATH = Pattern.compile("<logpath>\\s*([^<]+?)\\s*</logpath>");
 
     /** Étapes du mode 1 (service Windows), d'après service-windows\LISEZMOI.txt. */
-    static final String[] ETAPES_SERVICE = { "Installer Node.js 18 ou plus sur le serveur (https://nodejs.org).",
+    static final String[] ETAPES_SERVICE = { "Installer Node.js 20 ou plus sur le serveur (https://nodejs.org).",
             "Copier WinSW 2.12 (WinSW-x64.exe) dans le dossier service-windows du service, renommé "
                     + "prestige-whatsapp.exe.",
             "Créer C:\\prestige\\whatsapp-web\\config.json à partir de config.exemple.json et y renseigner JETON, le "
@@ -237,7 +237,7 @@ public final class LancementServiceWhatsApp {
             "Arrêt propre : service-windows\\arreter-service.bat (jamais par le Gestionnaire des tâches)." };
 
     /** Étapes du mode 2 (lancement direct par demarrer.bat). */
-    static final String[] ETAPES_DIRECT = { "Installer Node.js 18 ou plus sur le serveur (https://nodejs.org).",
+    static final String[] ETAPES_DIRECT = { "Installer Node.js 20 ou plus sur le serveur (https://nodejs.org).",
             "Dans le dossier du service, copier config.exemple.json en config.json et y renseigner JETON, le même "
                     + "que le « Jeton partagé » de Prestige.",
             "Indiquer ce dossier dans « Dossier du service » et enregistrer le compte Web.",

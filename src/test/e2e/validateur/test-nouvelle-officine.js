@@ -286,6 +286,9 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
     await L.ouvrirEcran(p, 'famillemanager');
     await p.waitForTimeout(2000);
     for (const a of [ART[0], ART[Math.floor(ART.length / 2)], ART[ART.length - 1]]) {
+      /* apres Entree, l'ecran reselectionne le champ 100 ms plus tard : un code retape avant perdrait ses premiers
+         chiffres (« article introuvable » une fois sur trois ; jamais des 60 ms d'attente, mesure du 23/12) */
+      await p.waitForTimeout(300);
       await vues.cliquer(p, 'famillemanager #rechecher');
       await p.keyboard.press('Control+A');
       await p.keyboard.type(a.cip, { delay: 30 });

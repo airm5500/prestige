@@ -200,6 +200,31 @@ Ext.define('testextjs.model.Facture', {
             name: 'fneDateAvoir',
             type: 'string'
         },
+        /* pieces du compte FNE de test (22/12), lues seulement en mode Test */
+        {
+            name: 'fneTestReference',
+            type: 'string'
+        },
+        {
+            name: 'fneTestUrl',
+            type: 'string'
+        },
+        {
+            name: 'fneTestDate',
+            type: 'string'
+        },
+        {
+            name: 'fneTestAvoirReference',
+            type: 'string'
+        },
+        {
+            name: 'fneTestAvoirUrl',
+            type: 'string'
+        },
+        {
+            name: 'fneTestAvoirDate',
+            type: 'string'
+        },
         {
             name: 'AUTORISATION_AVOIR_FNE',
             type: 'boolean'

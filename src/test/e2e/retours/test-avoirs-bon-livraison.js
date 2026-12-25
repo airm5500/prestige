@@ -149,8 +149,8 @@ function poser() {
       const row = g.getStore().findExact('lgBONLIVRAISONID', id); const node = g.getView().getNode(row);
       const img = node && node.querySelector('.x-grid-cell-avoirsDuBon .x-action-col-icon');
       if (img) { img.setAttribute('data-e2e', 'avoirs'); }
-      return { entete: c && c.text, icone: !!img }; }, j.bon);
-    ok('État de contrôle : colonne « AVOIRS » avec une icône par bon', col.entete === 'AVOIRS' && col.icone, JSON.stringify(col));
+      return { entete: c ? String(c.text).replace(/&#160;|&nbsp;/g, '').trim() : null, icone: !!img, infobulle: img && img.getAttribute('data-qtip') }; }, j.bon);
+    ok('État de contrôle : colonne des avoirs sans en-tête (24/12), une icône avec infobulle par bon', col.entete === '' && col.icone && !!col.infobulle, JSON.stringify(col));
     await p.click('[data-e2e=avoirs]');
     await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('avoirsbonfenetre')[0]; return w && /vc-tableau|vc-vide/.test(w.getEl().dom.innerHTML); }, null, { timeout: 30000 });
     const f3 = await p.evaluate((v) => { const w = Ext.ComponentQuery.query('avoirsbonfenetre')[0]; return { bon: w.bonId, ligne: w.getEl().dom.innerText.indexOf(v) >= 0 }; }, REF[V1]);

@@ -103,18 +103,22 @@ function retirer() {
     + "DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE '" + M81 + "%';");
   /* fiches et stocks remis a l'identique : les declencheurs de t_famille et t_famille_stock posent dt_UPDATED = NOW() a
      chaque ecriture (et une ligne d'historique) ; chaque ligne est donc reecrite a l'heure de sa derniere mise a jour
-     d'origine (SET TIMESTAMP), puis l'historique ecrit pendant l'essai est retire */
+     d'origine (SET TIMESTAMP), puis l'historique ecrit pendant l'essai est retire. Par UPDATE, jamais par INSERT ... ON
+     DUPLICATE KEY UPDATE : celui-ci passe aussi par le declencheur d'insertion, qui remet le prix moyen pondere a 0 et
+     change dt_LAST_MOUVEMENT et dt_CREATED */
   if (existe('e2e_d81_' + SUF + '_t_famille')) {
     const etapes = [];
     SAUVE.forEach((t) => {
       const bk = 'e2e_d81_' + SUF + '_' + t;
       const pk = q("SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "' AND CONSTRAINT_NAME = 'PRIMARY' LIMIT 1");
-      const cols = q("SELECT GROUP_CONCAT(CONCAT('`', COLUMN_NAME, '` = VALUES(`', COLUMN_NAME, '`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "'");
+      const cols = q("SELECT GROUP_CONCAT(CONCAT('a.`', COLUMN_NAME, '` = b.`', COLUMN_NAME, '`')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "'");
       const date = q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "' AND COLUMN_NAME = 'dt_UPDATED'") === '1';
       etapes.push('DELETE FROM ' + t + ' WHERE lg_FAMILLE_ID IN (' + LISTE + ') AND `' + pk + '` NOT IN (SELECT `' + pk + '` FROM ' + bk + ')');
       q('SELECT `' + pk + '` FROM ' + bk).split(/\r?\n/).map((x) => x.trim()).filter(Boolean).forEach((id) => {
         if (date) { etapes.push('SET TIMESTAMP = IFNULL((SELECT UNIX_TIMESTAMP(dt_UPDATED) FROM ' + bk + ' WHERE `' + pk + "` = '" + id + "'), UNIX_TIMESTAMP())"); }
-        etapes.push('INSERT INTO ' + t + ' SELECT * FROM ' + bk + ' WHERE `' + pk + "` = '" + id + "' ON DUPLICATE KEY UPDATE " + cols);
+        /* ligne disparue pendant l'essai : recreee, puis remise a l'identique comme les autres */
+        etapes.push('INSERT INTO ' + t + ' SELECT * FROM ' + bk + ' WHERE `' + pk + "` = '" + id + "' AND NOT EXISTS (SELECT 1 FROM " + t + ' x WHERE x.`' + pk + "` = '" + id + "')");
+        etapes.push('UPDATE ' + t + ' a JOIN ' + bk + ' b ON b.`' + pk + '` = a.`' + pk + '` SET ' + cols + ' WHERE b.`' + pk + "` = '" + id + "'");
         if (date) { etapes.push('SET TIMESTAMP = DEFAULT'); }
       });
     });

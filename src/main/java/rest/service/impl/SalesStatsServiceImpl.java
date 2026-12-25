@@ -199,6 +199,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     private static final String VENTE_SQL_COUNT = "SELECT COUNT({distinct} p.lg_PREENREGISTREMENT_ID)  from {select_placeholder} INNER JOIN t_user caissier ON caissier.lg_USER_ID=p.lg_USER_CAISSIER_ID LEFT  JOIN  t_client c ON p.lg_CLIENT_ID=c.lg_CLIENT_ID "
             + " LEFT JOIN t_emplacement em ON em.lg_EMPLACEMENT_ID=p.PK_BRAND {produit_join} where p.dt_UPDATED >=:dtStart and p.dt_UPDATED <=:dtEnd and p.str_STATUT=:status";
 
+    static final String VENTE_SQL_MONTANT = VENTE_SQL_COUNT.replace("COUNT({distinct} p.lg_PREENREGISTREMENT_ID)",
+            "SUM(p.int_PRICE)");
+
     /*
      * Compteur des avoirs non clôturés SANS borne de période : destiné au badge de la cloche (rafraîchi toutes les 60
      * s). Le drapeau b_IS_AVOIR suffit — un avoir ouvert reste à signaler quel que soit son âge.
@@ -530,8 +533,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
     }
 
-    private void listePreenregistrement(SalesStatsParams params, CriteriaBuilder cb, Root<TPreenregistrement> root,
-            List<Predicate> predicates) {
+    private void listePreenregistrement(SalesStatsParams params, CriteriaBuilder cb, CriteriaQuery<?> cq,
+            Root<TPreenregistrement> root, List<Predicate> predicates) {
         params.setUserId(this.sessionHelperService.getCurrentUser());
 
         predicates.add(cb.between(cb.function("DATE", Date.class, root.get(TPreenregistrement_.dtUPDATED)),
@@ -551,14 +554,16 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
         if (StringUtils.isNotEmpty(params.getQuery())) {
             var search = params.getQuery() + "%";
-            Join<TPreenregistrement, TPreenregistrementDetail> st = root
-                    .join(TPreenregistrement_.tPreenregistrementDetailCollection, JoinType.INNER);
-            predicates.add(cb.or(
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.intCIP),
-                            params.getQuery() + "%"),
-                    cb.like(root.get(TPreenregistrement_.strREF), search),
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.strNAME), search),
-                    cb.like(st.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.intEAN13), search)));
+            /* audit du 24/12 : sous-requete ; la jointure comptait et montrait une vente par ligne trouvee */
+            Subquery<Integer> produits = cq.subquery(Integer.class);
+            Root<TPreenregistrementDetail> ligne = produits.from(TPreenregistrementDetail.class);
+            Join<TPreenregistrementDetail, TFamille> produit = ligne.join(TPreenregistrementDetail_.lgFAMILLEID);
+            produits.select(cb.literal(1)).where(
+                    cb.equal(ligne.get(TPreenregistrementDetail_.lgPREENREGISTREMENTID), root),
+                    cb.or(cb.like(produit.get(TFamille_.intCIP), search),
+                            cb.like(produit.get(TFamille_.strNAME), search),
+                            cb.like(produit.get(TFamille_.intEAN13), search)));
+            predicates.add(cb.or(cb.like(root.get(TPreenregistrement_.strREF), search), cb.exists(produits)));
 
         }
         if (StringUtils.isNotEmpty(params.getTypeVenteId())) {
@@ -585,7 +590,7 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             CriteriaQuery<Long> cq = cb.createQuery(Long.class);
             Root<TPreenregistrement> root = cq.from(TPreenregistrement.class);
             cq.select(cb.count(root));
-            listePreenregistrement(params, cb, root, predicates);
+            listePreenregistrement(params, cb, cq, root, predicates);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             Query q = getEntityManager().createQuery(cq);
             return (Long) q.getSingleResult();
@@ -611,7 +616,7 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             CriteriaQuery<TPreenregistrement> cq = cb.createQuery(TPreenregistrement.class);
             Root<TPreenregistrement> root = cq.from(TPreenregistrement.class);
             cq.select(root).orderBy(cb.asc(root.get(TPreenregistrement_.dtUPDATED)));
-            listePreenregistrement(params, cb, root, predicates);
+            listePreenregistrement(params, cb, cq, root, predicates);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             Query q = getEntityManager().createQuery(cq);
             if (!params.isAll()) {
@@ -881,6 +886,63 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     }
 
     Comparator<TiersPayantParams> comparator = Comparator.comparingInt(TiersPayantParams::getOrder);
+
+    /**
+     * Memes regles que les deux listes d'ou part l'impression : ses propres ventes sans le droit de voir celles des
+     * autres ; pour les ventes a un depot, celles de son emplacement sans le droit de voir toute l'activite.
+     */
+    private boolean visiblePourControle(TPreenregistrement p) {
+        dal.TUser moi = this.sessionHelperService.getCurrentUser();
+        dal.TUser auteur = p.getLgUSERID();
+        if (moi == null || auteur == null) {
+            return false;
+        }
+        if (!this.sessionHelperService.getData().isShowAllVente() && !moi.getLgUSERID().equals(auteur.getLgUSERID())) {
+            return false;
+        }
+        return StringUtils.isBlank(p.getPkBrand()) || this.sessionHelperService.getData().isShowAllActivity()
+                || (moi.getLgEMPLACEMENTID() != null && moi.getLgEMPLACEMENTID().equals(auteur.getLgEMPLACEMENTID()));
+    }
+
+    @Override
+    public rest.report.pdf.BonControleVentePdf.Vente bonControle(String venteId) {
+        TPreenregistrement p = findById(venteId);
+        if (p == null || !STATUTS_VENTE_ATTENTE.contains(p.getStrSTATUT()) || !visiblePourControle(p)) {
+            return null;
+        }
+        rest.report.pdf.BonControleVentePdf.Vente v = new rest.report.pdf.BonControleVentePdf.Vente();
+        v.reference = StringUtils.defaultString(p.getStrREF());
+        java.util.Date quand = p.getDtUPDATED() != null ? p.getDtUPDATED() : p.getDtCREATED();
+        v.date = quand == null ? "" : new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(quand);
+        dal.TUser vendeur = p.getLgUSERVENDEURID() != null ? p.getLgUSERVENDEURID() : p.getLgUSERID();
+        v.vendeur = vendeur == null ? "" : (StringUtils.defaultString(vendeur.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(vendeur.getStrLASTNAME())).trim();
+        TEmplacement depot = StringUtils.isBlank(p.getPkBrand()) ? null : findEmplacementById(p.getPkBrand());
+        if (depot != null) {
+            v.titre = "BON DE CONTRÔLE - VENTE À UN DÉPÔT";
+            v.destinataireLibelle = "Dépôt";
+            v.destinataire = StringUtils.defaultString(depot.getStrNAME());
+        } else {
+            v.titre = "BON DE CONTRÔLE - VENTE EN ATTENTE";
+            TClient client = p.getClient();
+            v.destinataireLibelle = "Client";
+            v.destinataire = client == null ? "" : (StringUtils.defaultString(client.getStrFIRSTNAME()) + " "
+                    + StringUtils.defaultString(client.getStrLASTNAME())).trim();
+        }
+        v.lignes = getEntityManager().createQuery(
+                "SELECT o FROM TPreenregistrementDetail o WHERE o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1"
+                        + " ORDER BY o.lgFAMILLEID.strNAME, o.lgPREENREGISTREMENTDETAILID",
+                TPreenregistrementDetail.class).setParameter(1, venteId).getResultList().stream().map(d -> {
+                    rest.report.pdf.BonControleVentePdf.Ligne l = new rest.report.pdf.BonControleVentePdf.Ligne();
+                    l.cip = StringUtils.defaultString(d.getLgFAMILLEID().getIntCIP());
+                    l.designation = StringUtils.defaultString(d.getLgFAMILLEID().getStrNAME());
+                    l.quantite = d.getIntQUANTITY() == null ? 0 : d.getIntQUANTITY();
+                    l.prix = d.getIntPRICEUNITAIR() == null ? 0 : d.getIntPRICEUNITAIR();
+                    l.montant = d.getIntPRICE() == null ? 0 : d.getIntPRICE();
+                    return l;
+                }).collect(Collectors.toList());
+        return v;
+    }
 
     @Override
     public JSONObject findVenteById(String venteId) throws JSONException {
@@ -3029,25 +3091,22 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
     }
 
+    /*
+     * Audit du 24/12 : somme des ventes de la liste, avec exactement les memes conditions qu'elle (requete du
+     * compteur). L'ancienne somme portait sur les lignes de vente : une recherche par produit ne comptait que ses
+     * lignes.
+     */
     @Override
     public long montantDepot(SalesStatsParams params) {
         try {
-
-            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<Long> cq = cb.createQuery(Long.class);
-            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
-            Join<TPreenregistrementDetail, TPreenregistrement> st = root.join("lgPREENREGISTREMENTID", JoinType.INNER);
-            cq.select(cb.sumAsLong(root.get(TPreenregistrementDetail_.intPRICE)));
-            List<Predicate> predicates = predicatesVentes(params, cb, root, st);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            Query q = getEntityManager().createQuery(cq);
-            return (Long) q.getSingleResult();
-
+            Query query = getEntityManager().createNativeQuery(buildWhereClose(params, VENTE_SQL_MONTANT).toString());
+            buildParameters(query, params);
+            Number montant = (Number) query.getSingleResult();
+            return montant == null ? 0 : montant.longValue();
         } catch (Exception e) {
-
+            LOG.log(Level.SEVERE, null, e);
             return 0;
         }
-
     }
 
     private SummaryDTO buildFromPreenregistrement(List<TPreenregistrement> preenregistrements) {
@@ -3386,6 +3445,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         if (StringUtils.isNotEmpty(params.getDepotId())) {
             query.setParameter("depotId", params.getDepotId());
         }
+        if (StringUtils.isNotEmpty(params.getTypeDepotId())) {
+            query.setParameter("typeDepotId", params.getTypeDepotId());
+        }
         if (StringUtils.isNotEmpty(params.getCaissierId())) {
             query.setParameter("caissierId", params.getCaissierId());
         }
@@ -3697,6 +3759,10 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
         if (StringUtils.isNotEmpty(params.getDepotId())) {
             finalSql.append(" AND p.pk_BRAND=:depotId ");
+        }
+        /* type de depot des ventes aux depots (audit du 24/12) : porte par le type de vente */
+        if (StringUtils.isNotEmpty(params.getTypeDepotId())) {
+            finalSql.append(" AND p.lg_TYPE_VENTE_ID=:typeDepotId ");
         }
         return finalSql;
 

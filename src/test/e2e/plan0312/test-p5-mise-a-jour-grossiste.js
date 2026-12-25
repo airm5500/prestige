@@ -226,7 +226,7 @@ async function ergonomie(p, l, h) {
     await ouvrirParMenu(p, 'grossistemanager');
     await p.waitForFunction(() => Ext.ComponentQuery.query('grossisteonglets').length > 0 && Ext.ComponentQuery.query('grossisteonglets grossistemanager').length > 0, null, { timeout: 60000 });
     const onglets = await p.evaluate(() => Ext.ComponentQuery.query('grossisteonglets #ongletsGrossiste button').map((x) => x.text));
-    ok('Menu Grossiste : onglets « Liste » et « Mise à jour grossiste », la liste des grossistes inchangée', JSON.stringify(onglets) === JSON.stringify(['Liste', 'Mise à jour grossiste'])
+    ok('Menu Grossiste : onglets « Liste », « Mise à jour grossiste », « Fichiers d\'importation » et « Fichiers d\'exportation », la liste des grossistes inchangée', JSON.stringify(onglets) === JSON.stringify(['Liste', 'Mise à jour grossiste', 'Fichiers d\'importation', 'Fichiers d\'exportation'])
       && await p.evaluate(() => Ext.ComponentQuery.query('grossisteonglets')[0].getLayout().getActiveItem().isXType('grossistemanager')), JSON.stringify(onglets));
     /* reference : l'onglet « Liste » (ecran deja present) a 1280 x 600 deborde-t-il deja a l'horizontale ? */
     await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(800);

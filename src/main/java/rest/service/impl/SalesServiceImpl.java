@@ -280,22 +280,9 @@ public class SalesServiceImpl implements SalesService {
             throws Exception {
         Integer montantClient = partDueParLeClient(tp);
         MvtTransaction transactionNew = new MvtTransaction();
-        Integer montantPaid = 0;
-        int montantRestant = montantClient;
-        if (typeReglement.equals(MODE_ESP) || typeReglement.equals(REGL_DIFF)) {
-            if (montantVerse > 0 && montantClient > 0) {
-                int compare = montantClient.compareTo(montantVerse);
-                if (compare <= 0) {
-                    montantPaid = montantClient;
-                } else {
-                    montantPaid = montantVerse;
-                    montantRestant = montantClient - montantVerse;
-                }
-            }
-        } else {
-            montantPaid = montantPaye;
-
-        }
+        int[] partage = partageCredit(montantClient, montantVerse, montantPaye, typeReglement);
+        Integer montantPaid = partage[0];
+        int montantRestant = partage[1];
         transactionNew.setUuid(UUID.randomUUID().toString());
         transactionNew.setUser(ooTUser);
         transactionNew.setCreatedAt(DateConverter.convertDateToLocalDateTime(tp.getDtUPDATED()));
@@ -332,6 +319,38 @@ public class SalesServiceImpl implements SalesService {
         transactionNew.setMontantAcc(tp.getIntACCOUNT());
         getEm().persist(transactionNew);
         return transactionNew;
+    }
+
+    /**
+     * Part client d'une vente a credit : ce qui est regle et ce qui reste du, dans cet ordre.
+     *
+     * <p>
+     * En especes ou en differe, le regle est le versement plafonne a la part client, le reste est la part client moins
+     * le regle. Dans les autres modes, le regle est le montant paye ; le reste n'y est enregistre qu'en mode differe
+     * (voir l'appelant).
+     */
+    static int[] partageCredit(int montantClient, int montantVerse, Integer montantPaye, String typeReglement) {
+        int regle = 0;
+        int reste = montantClient;
+        if (MODE_ESP.equals(typeReglement) || REGL_DIFF.equals(typeReglement)) {
+            if (montantVerse > 0 && montantClient > 0) {
+                if (montantClient <= montantVerse) {
+                    /*
+                     * Defaut du 20/12 (point 3, soupconne par Codex, confirme par
+                     * caisse/test-credit-differe-solde-2012.js) : part client entierement versee en mode differe, le
+                     * reste gardait toute la part (600 verses sur 600, 600 de differe sans dette client).
+                     */
+                    regle = montantClient;
+                    reste = 0;
+                } else {
+                    regle = montantVerse;
+                    reste = montantClient - montantVerse;
+                }
+            }
+        } else {
+            regle = montantPaye == null ? 0 : montantPaye;
+        }
+        return new int[] { regle, reste };
     }
 
     public void addTransactionDepot(TUser ooTUser, TPreenregistrement tp, TTypeReglement reglement,
@@ -1100,6 +1119,7 @@ public class SalesServiceImpl implements SalesService {
                 }
             }
             String idVente = tp.getLgPREENREGISTREMENTID();
+            verrouillerCautions(tp, ooTUser, null);
             TPreenregistrement newItem = clonePrevente(ooTUser, tp);
             ref = newItem.getLgPREENREGISTREMENTID();
 
@@ -1144,6 +1164,9 @@ public class SalesServiceImpl implements SalesService {
                 cpClient.setStrSTATUT(STATUT_DELETE);
                 cpClient.setDtUPDATED(new Date());
                 emg.merge(cpClient);
+                if (partSurCaution(tp, cpClient.getLgCOMPTECLIENTTIERSPAYANTID())) {
+                    return;
+                }
                 TTiersPayant p = cpClient.getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID();
                 if (p.getToBeExclude() || p.getIsDepot()) {
                     payantExclusService.updateTiersPayantAccount(p, (-1) * cpClient.getIntPRICE());
@@ -1388,6 +1411,35 @@ public class SalesServiceImpl implements SalesService {
 
     private void clonePrixReferenceVente(TPreenregistrementDetail tp, TPreenregistrementDetail newItem) {
 
+    }
+
+    /**
+     * Ordre unique des verrous d'une operation sur une caution, a la cloture comme a l'annulation : la vente, la vente
+     * reprise (annulee, ou remplacee par une modification), les articles et leur stock, les cautions par identifiant,
+     * puis le compteur du jour. A appeler une seule fois par operation, avant toute ecriture sur une caution : le solde
+     * est relu en base. Sans caution, rien n'est lu ni verrouille.
+     *
+     * @param reprise
+     *            vente dont le stock et la part de caution sont rendus, null pour une vente nouvelle
+     * @param nouvelle
+     *            vente qui prend sa part sur sa caution, null pour une annulation
+     */
+    private void verrouillerCautions(TPreenregistrement reprise, TUser operateur, TPreenregistrement nouvelle) {
+        java.util.Map<String, Caution> cautions = new java.util.TreeMap<>();
+        for (TPreenregistrement vente : new TPreenregistrement[] { reprise, nouvelle }) {
+            if (vente != null && vente.getCaution() != null) {
+                cautions.put(vente.getCaution().getId(), vente.getCaution());
+            }
+        }
+        if (cautions.isEmpty()) {
+            return;
+        }
+        if (reprise != null) {
+            getEm().lock(reprise, LockModeType.PESSIMISTIC_WRITE);
+            mvtProduitService.verrouillerArticles(getItems(reprise),
+                    ContexteVenteDepot.emplacementDeVente(reprise, operateur));
+        }
+        cautions.values().forEach(cautionTiersPayantService::verrouiller);
     }
 
     public void copyPreenregistrementCompteTp(TPreenregistrement preenregistrement, String oldPreenregistrement,
@@ -3979,11 +4031,26 @@ public class SalesServiceImpl implements SalesService {
             }
             /* tiers payant exclu ou depot de CETTE vente (audit CA-03 : il etait garde dans un champ de l'EJB) */
             java.util.concurrent.atomic.AtomicReference<TTiersPayant> payantExcluOuDepot = new java.util.concurrent.atomic.AtomicReference<>();
+            /*
+             * deux ventes closes en meme temps sur la meme caution : la seconde lit le solde laisse par la premiere.
+             * Une modification rend aussi la part et le stock de sa vente d'origine.
+             */
+            TPreenregistrement venteModifiee = Boolean.TRUE.equals(tp.getCopy())
+                    ? emg.find(TPreenregistrement.class, tp.getLgPARENTID()) : null;
+            verrouillerCautions(venteModifiee, tp.getLgUSERID(), tp);
             /* audit CR-03 et N4 : tout refus annule les ecritures deja faites (lignes tiers payant, encours) */
             if (Objects.nonNull(tp.getCaution())) {
-                String refusCaution = CautionTiersPayantServiceImpl.refusVente(tp.getCaution().getMontant(),
-                        clotureVenteParams.getTierspayants().get(0).getTpnet());
+                String refusCaution = CautionTiersPayantServiceImpl
+                        .refusCautionInformative(tp.getCaution().isDeductible());
+                if (refusCaution == null) {
+                    refusCaution = CautionTiersPayantServiceImpl.refusVente(
+                            tp.getCaution().getMontant()
+                                    + CautionTiersPayantServiceImpl.partRendue(emg, tp, tp.getCaution()),
+                            clotureVenteParams.getTierspayants().get(0).getTpnet());
+                }
                 if (refusCaution != null) {
+                    /* la marque de rappel, deja effacee plus haut, est gardee avec le reste de la vente */
+                    annulerClotureIncomplete();
                     return json.put("success", false).put("msg", refusCaution);
                 }
                 if (!updateCaution(clotureVenteParams.getTierspayants().get(0), tp, tUser)) {
@@ -4588,6 +4655,7 @@ public class SalesServiceImpl implements SalesService {
                     return json.put("success", false).put("msg", refusCopie).put("codeError", 0);
                 }
                 TPreenregistrement venteAsupprimer = getEm().find(TPreenregistrement.class, tp.getLgPARENTID());
+                verrouillerCautions(venteAsupprimer, tp.getLgUSERID(), null);
                 // l'annulation automatique de la vente originale est attribuée à l'utilisateur
                 // qui a lancé la modification (porté par la copie), pas au caissier qui clôture
                 annulerVenteAnterieur(tp.getLgUSERID(), venteAsupprimer);
@@ -4742,6 +4810,16 @@ public class SalesServiceImpl implements SalesService {
             fideliteService.payerVente(client, tp.getLgPREENREGISTREMENTID(),
                     StringUtils.defaultIfBlank(tp.getStrREFTICKET(), tp.getStrREF()), montant, u.getLgUSERID());
         }
+    }
+
+    /**
+     * Part prise sur la caution de l'organisme de la ligne : elle n'est jamais entree dans l'encours (ni dans le solde
+     * d'un organisme exclu ou depot), elle n'en sort donc pas. Une vente passee a un autre organisme par « Modifier
+     * infos client » garde la caution du premier, mais sa part est entree dans l'encours du nouveau : la, elle en sort.
+     */
+    private static boolean partSurCaution(TPreenregistrement vente, TCompteClientTiersPayant lien) {
+        return vente.getCaution() != null && lien != null && vente.getCaution().getTiersPayant().getLgTIERSPAYANTID()
+                .equals(lien.getLgTIERSPAYANTID().getLgTIERSPAYANTID());
     }
 
     /** Ajoute (montant positif) ou retire (negatif) une part tiers payant : encours, ou solde si exclu / depot. */
@@ -5510,7 +5588,19 @@ public class SalesServiceImpl implements SalesService {
         predicates.add(cb.equal(root.get(TFamille_.strSTATUT), Constant.STATUT_ENABLE));
         predicates.add(cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), params.getEmplacementId()));
 
-        if (StringUtils.isNotEmpty(params.getQuery())) {
+        if (StringUtils.contains(params.getQuery(), '%')) {
+            /*
+             * demande mobile 86 : recherche « contient », chaque mot dans l'un des champs, quel que soit l'ordre. Pas
+             * l'identifiant interne : ses chiffres feraient sortir des produits sans rapport (« doli 1000 »).
+             */
+            for (String mot : util.RechercheClient.mots(params.getQuery())) {
+                String motif = "%" + mot + "%";
+                predicates.add(cb.or(cb.like(root.get(TFamille_.intCIP), motif),
+                        cb.like(st.get("strCODEARTICLE"), motif), cb.like(root.get(TFamille_.strNAME), motif),
+                        cb.like(root.get(TFamille_.codeEanFabriquant), motif),
+                        cb.like(root.get(TFamille_.intEAN13), motif)));
+            }
+        } else if (StringUtils.isNotEmpty(params.getQuery())) {
             String search = params.getQuery() + "%";
 
             predicates.add(cb.or(cb.like(root.get(TFamille_.intCIP), search), cb.like(st.get("strCODEARTICLE"), search),
@@ -5840,6 +5930,16 @@ public class SalesServiceImpl implements SalesService {
         }
         if (p.getMontantRecu() < 0 || p.getMontantPaye() < 0) {
             return "Montant reçu ou montant payé négatif : vérifiez les montants saisis, puis validez à nouveau";
+        }
+        /*
+         * Defaut du 20/12 (point 4, soupconne par Codex, confirme par caisse/test-montants-incoherents-cloture-2012.js)
+         * : le reste du mouvement est calcule sur le montant recu, la recette sur le montant paye. Un recu inferieur au
+         * paye (appel construit : l'ecran envoie toujours paye = recu - monnaie) inventait un differe sans dette client
+         * (6 550 payes, 3 930 recus : 2 620 de differe fictif).
+         */
+        if (p.getMontantRecu() < p.getMontantPaye()) {
+            return "Montant reçu inférieur au montant payé : vérifiez le montant en espèces et le montant du mode "
+                    + "mobile, puis validez à nouveau";
         }
         return null;
     }
@@ -6806,8 +6906,10 @@ public class SalesServiceImpl implements SalesService {
              * dans celui du nouveau. Elle sort de l'ancien et entre dans le nouveau (encours, ou solde du carnet depot
              * ou de l'organisme exclu).
              */
-            partsAvant.forEach(p -> deplacerPart((TCompteClientTiersPayant) p[0], -((Integer) p[1])));
-            getTPreenregistrementCompteClientTiersPayent(tp.getLgPREENREGISTREMENTID())
+            partsAvant.stream().filter(p -> !partSurCaution(tp, (TCompteClientTiersPayant) p[0]))
+                    .forEach(p -> deplacerPart((TCompteClientTiersPayant) p[0], -((Integer) p[1])));
+            getTPreenregistrementCompteClientTiersPayent(tp.getLgPREENREGISTREMENTID()).stream()
+                    .filter(l -> !partSurCaution(tp, l.getLgCOMPTECLIENTTIERSPAYANTID()))
                     .forEach(l -> deplacerPart(l.getLgCOMPTECLIENTTIERSPAYANTID(), valeur(l.getIntPRICE())));
             return new JSONObject().put("success", true).put("msg", "Opération effectuée avec succèss").put("refId",
                     tp.getLgPREENREGISTREMENTID());
@@ -7082,6 +7184,15 @@ public class SalesServiceImpl implements SalesService {
         newVente.setStrINFOSCLT(tp.getStrINFOSCLT());
         newVente.setIntSENDTOSUGGESTION(0);
         newVente.setPkBrand(tp.getPkBrand());
+        /*
+         * Defaut du 20/12 (point 1, soupconne par Codex, confirme par caisse/test-modif-vente-depot-2012.js) : la
+         * contre-ecriture d'une vente jouee dans un depot portait l'officine (emplacement de vente NULL). Modifier une
+         * vente du depot de 2 565 en 1 710 retirait 2 565 a l'officine et en ajoutait 4 275 au depot. Comme
+         * l'annulation simple, la contre-ecriture garde le depot de la vente.
+         */
+        newVente.setEmplacementVente(tp.getEmplacementVente());
+        // comme l'annulation simple : la contre-ecriture figure au releve de la caution, dont la somme = consommation
+        newVente.setCaution(tp.getCaution());
         newVente.setClient(tp.getClient());
         newVente.setAyantDroit(tp.getAyantDroit());
         newVente.setLgREGLEMENTID(tp.getLgREGLEMENTID());
@@ -7119,9 +7230,19 @@ public class SalesServiceImpl implements SalesService {
             newItem.setStrSTATUTFACTURE(a.getStrSTATUTFACTURE());
             newItem.setStrLASTTRANSACTION(a.getStrLASTTRANSACTION());
             getEm().persist(newItem);
-            // audit CR-02 (reproduit le 25/10) : la part de la vente d'origine etait AJOUTEE une seconde fois a
-            // l'encours (1 692 pour une part de 564) ; elle en sort, la copie y apporte la sienne a sa cloture
-            EncoursTiersPayant.retirer(getEm(), compte, valeur(a.getIntPRICE()));
+            Caution caution = preenregistrement.getCaution();
+            if (Objects.nonNull(caution)) {
+                /*
+                 * vente sous caution : sa part revient a la caution, la copie y prend la sienne a sa cloture (avant :
+                 * l'ancienne part restait prise, la vente comptait deux fois)
+                 */
+                this.cautionTiersPayantService.updateCaution(caution, newItem.getIntPRICE());
+            }
+            if (!partSurCaution(preenregistrement, compte)) {
+                // audit CR-02 (reproduit le 25/10) : la part de la vente d'origine etait AJOUTEE une seconde fois a
+                // l'encours (1 692 pour une part de 564) ; elle en sort, la copie y apporte la sienne a sa cloture
+                EncoursTiersPayant.retirer(getEm(), compte, valeur(a.getIntPRICE()));
+            }
 
         }
 

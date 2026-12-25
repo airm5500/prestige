@@ -110,6 +110,7 @@ public final class OrigineEnvoi {
             return 0;
         case "SIMULE":
         case "PREPARE":
+        case util.whatsapp.DepartWhatsApp.EN_ATTENTE:
             return 1;
         case "ENVOYE":
         case OUVERT:
@@ -133,6 +134,8 @@ public final class OrigineEnvoi {
             return "Échec";
         case "SIMULE":
             return "Simulé (mode test)";
+        case util.whatsapp.DepartWhatsApp.EN_ATTENTE:
+            return "En attente";
         case "ENVOYE":
             return "Envoyé";
         case "DELIVRE":

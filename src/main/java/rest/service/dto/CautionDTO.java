@@ -17,6 +17,20 @@ public class CautionDTO {
     private String user;
     private List<CautionHistoriqueDTO> cautionHistoriques;
     private String updatedAt;
+    private boolean deductible;
+
+    public boolean isDeductible() {
+        return deductible;
+    }
+
+    public void setDeductible(boolean deductible) {
+        this.deductible = deductible;
+    }
+
+    /** Type affiche a l'ecran et sur les editions. */
+    public String getTypeLibelle() {
+        return deductible ? "Déductible" : "Informative";
+    }
 
     public String getUpdatedAt() {
         return updatedAt;

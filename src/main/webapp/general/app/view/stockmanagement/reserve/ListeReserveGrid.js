@@ -14,6 +14,9 @@
  *  - demande du 13/12 (ferke, apres l'inventaire et la mise en place de la reserve) : la capacite peut aussi partir du
  *    stock rayon compte (capacite = stock rayon, ou stock reserve si le rayon est a 0 ; seuil ½ par defaut), et
  *    « Appliquer la règle à la recherche » regle aussi les produits deja en reserve (ils restaient a capacite 0).
+ *  - plan du 24/12, point 2 : troisieme base « valeurs fixes », mini et maxi tapes a cote de la regle et proposes a
+ *    chaque produit (ex. 1 et 1 : tout produit recu passe par la reserve). Une seule base a la fois : les champs des
+ *    autres bases sont desactives.
  * VMJ : prevision du mois / 30, la meme que les autres ecrans. Retirer un produit garde sa capacite et son seuil.
  * Plan du 15/12, point 1 : saisie enchainee au clavier. Recherche + Entree -> capacite maxi rayon du premier produit
  * trouve -> Entree -> seuil mini rayon -> Entree -> retour a la recherche. Le texte de chaque champ est preselectionne
@@ -84,6 +87,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         me.jours = 1;
         me.baseCapacite = 'VMJ';
         me.regleSeuil = 'DEUX_TIERS';
+        me.fixeMini = null;
+        me.fixeMaxi = null;
         me.etat = 'TOUS';
         me.nbEnReserveBase = 0;
         me.refus = [];
@@ -155,6 +160,24 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                 })};
         };
 
+        /* mini et maxi de la base « valeurs fixes » ; mini <= maxi, sinon rien n'est propose */
+        var champFixe = function (itemId, vide, min, bulle, cle) {
+            return {xtype: 'numberfield', itemId: itemId, emptyText: vide, minValue: min, maxValue: 99999, allowDecimals: false, allowExponential: false,
+                hideTrigger: true, width: 46, disabled: true, validator: function () {
+                    return me.fixeMini === null || me.fixeMaxi === null || me.fixeMini <= me.fixeMaxi || 'Le mini ne peut pas dépasser le maxi';
+                },
+                listeners: {
+                    render: function (f) {
+                        f.getEl().set({'data-qtip': Ext.String.htmlEncode(bulle)});
+                    },
+                    change: function (f, v) {
+                        me[cle] = Ext.isNumber(v) && v >= min && v % 1 === 0 ? v : null;
+                        me.down('#lrFixeMini').validate();
+                        me.down('#lrFixeMaxi').validate();
+                        me.recalculer();
+                    }}};
+        };
+
         me.dockedItems = [{
                 xtype: 'toolbar', dock: 'top', itemId: 'lrFiltres', items: [
                     {xtype: 'textfield', itemId: 'lrRecherche', emptyText: 'CIP, désignation… (Entrée)', width: 230, enableKeyEvents: true,
@@ -186,9 +209,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                 xtype: 'toolbar', dock: 'top', itemId: 'lrRegle', items: [
                     {xtype: 'tbtext', text: '<b>Règle :</b> capacité ='},
                     boutons('lrBase', [['VMJ', 'VMJ ×', 'Capacité = VMJ × nombre de jours'],
-                        ['STOCK', 'stock rayon', 'Capacité = stock rayon compté (stock réserve si le rayon est à 0), seuil ½ par défaut']], 'VMJ', function (v) {
+                        ['STOCK', 'stock rayon', 'Capacité = stock rayon compté (stock réserve si le rayon est à 0), seuil ½ par défaut'],
+                        ['FIXE', 'valeurs fixes', 'Mêmes mini et maxi pour tous les produits (ex. 1 et 1 : tout produit reçu passe par la réserve)']], 'VMJ', function (v) {
                         me.choisirBase(v);
                     }),
+                    champFixe('lrFixeMini', 'mini', 0, 'Seuil mini rayon proposé à chaque produit', 'fixeMini'),
+                    champFixe('lrFixeMaxi', 'maxi', 1, 'Capacité maxi rayon proposée à chaque produit', 'fixeMaxi'),
                     {xtype: 'numberfield', itemId: 'lrJours', value: 1, minValue: 1, maxValue: 90, allowDecimals: false, width: 55,
                         listeners: {change: function (f, v) {
                                 if (v >= 1) {
@@ -205,6 +231,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                     {xtype: 'button', itemId: 'lrAppliquer', text: 'Appliquer',
                         tooltip: 'Appliquer la règle (capacité maxi rayon, seuil mini rayon) à tous les produits en réserve de la recherche (toutes les pages), sauf les valeurs saisies à la main ; à enregistrer ensuite',
                         handler: function (b) {
+                            if (me.baseCapacite === 'FIXE' && !me.fixesValides()) {
+                                PrestigeToast.afficher('Saisissez le mini et le maxi (mini inférieur ou égal au maxi, 99 999 au plus).', {niveau: 'alerte'});
+                                me.down(me.fixeMini === null ? '#lrFixeMini' : '#lrFixeMaxi').focus(true);
+                                return;
+                            }
                             me.appliquerRecherche(b);
                         }},
                     '->',
@@ -588,13 +619,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
 
     /* proposition de la regle pour un produit nouvellement coche (sauf valeurs saisies a la main) */
     proposer: function (c) {
-        var S = testextjs.view.stockmanagement.reserve.ListeReserveGrid;
         var cap = this.capaciteRegle(c);
         if (!c.manuel.capacite) {
             c.capacite = cap === null ? c.base.capacite : cap;
         }
         if (!c.manuel.seuilMini) {
-            c.seuilMini = cap === null ? c.base.seuilMini : S.seuil(c.capacite, this.regleSeuil);
+            c.seuilMini = cap === null ? c.base.seuilMini : this.seuilRegle(c.capacite);
         }
         c.propose = cap !== null;
     },
@@ -607,14 +637,35 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
     /* capacite proposee selon la base choisie (VMJ x jours, ou stock compte) */
     capaciteRegle: function (c) {
         var S = testextjs.view.stockmanagement.reserve.ListeReserveGrid;
+        if (this.baseCapacite === 'FIXE') {
+            return this.fixesValides() ? this.fixeMaxi : null;
+        }
         return this.baseCapacite === 'STOCK' ? S.capaciteStock(c.stockRayon, c.stockReserve) : S.capacite(c.vmj, this.jours);
+    },
+
+    fixesValides: function () {
+        return this.fixeMini !== null && this.fixeMaxi !== null && this.fixeMini <= this.fixeMaxi && this.fixeMaxi <= 99999;
+    },
+
+    /* seuil mini propose pour une capacite : mini tape (jamais au-dessus de la capacite saisie a la main), ou part choisie */
+    seuilRegle: function (capacite) {
+        if (this.baseCapacite === 'FIXE') {
+            return capacite === null || capacite === undefined ? null : Math.min(this.fixeMini, capacite);
+        }
+        return testextjs.view.stockmanagement.reserve.ListeReserveGrid.seuil(capacite, this.regleSeuil);
     },
 
     choisirBase: function (v) {
         var me = this, jours = me.down('#lrJours');
         me.baseCapacite = v;
         if (jours) {
-            jours.setDisabled(v === 'STOCK');
+            jours.setDisabled(v !== 'VMJ');
+        }
+        me.down('#lrFixeMini').setDisabled(v !== 'FIXE');
+        me.down('#lrFixeMaxi').setDisabled(v !== 'FIXE');
+        me.down('#lrSeuil').setDisabled(v === 'FIXE');
+        if (v === 'FIXE') {
+            me.down('#lrFixeMini').focus(true, 50);
         }
         if (v === 'STOCK' && me.regleSeuil !== 'DEMI') {
             /* demande du 13/12 : seuil mini = la moitie par defaut */
@@ -764,7 +815,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         c[champ] = valeur === null || valeur === '' ? null : valeur;
         /* produit nouvellement coche : le seuil non saisi suit la capacite tapee (meme regle que « recalculer ») */
         if (champ === 'capacite' && !c.base.enReserve && c.propose && !c.manuel.seuilMini) {
-            c.seuilMini = testextjs.view.stockmanagement.reserve.ListeReserveGrid.seuil(c.capacite, me.regleSeuil);
+            c.seuilMini = me.seuilRegle(c.capacite);
         }
         if (c.enReserve === c.base.enReserve && c.capacite === c.base.capacite && c.seuilMini === c.base.seuilMini) {
             delete me.changements[id];

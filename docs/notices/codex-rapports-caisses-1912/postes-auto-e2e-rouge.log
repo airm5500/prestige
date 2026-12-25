@@ -1,0 +1,37 @@
+FAIL  A. une ligne « Caisse 192.0.2.50 (auto) »  [auto-zz19a001, auto-zz19b002, auto-zz19c003, auto-zz19d004, auto-zz19e005, auto-zz19f006, auto-zz19g007, RM, ZZE2E-SAISI-1912]
+FAIL  A. ligne regroupee : adresse et identifiants
+FAIL  A. ligne regroupee : gels = 2 + 3, releve vu deux fois compte une fois (2 releves)
+FAIL  A. identifiants regroupes absents comme lignes seules
+PASS  A. poste saisi a la meme adresse : jamais regroupe
+PASS  A. identifiant seul a son adresse : reste seul
+PASS  A. IPv6 de lien local : jamais regroupe
+PASS  A. adresse changee (DHCP) : pas de regroupement
+FAIL  A. grille (texte) : nom, identifiants regroupes et gels
+PASS  A. totaux du jour = somme des lignes (lignes d'essai : 13 gels)  [13 / 0+13]
+FAIL  A. detail : gels de la caisse sous le nom regroupe
+FAIL  A. detail : identifiant renouvele, jamais « sans releve »
+PASS  A. detail : ancien identifiant d'une autre adresse reste « sans releve »
+FAIL  A. resume affiche : identifiant renouvele et rappel « Ce poste »  [19/12/2026 : 13 gel(s), 11 requête(s) de plus d'une seconde (pire 8 082 ms), 0 requête(s) lente(s) MariaDB, 0 pause(s) notable(s), 0 minute(s) de coupure, 7 redémarrage(s).Machine : processeur au plus 99.8 %, mémoire libre au moins 278 Mo, disque libre au moins 9 079 Mo.MariaDB : journal des requêtes lentes de MariaDB désactivé (réglage « Journal des requêtes lentes »)Ramasse-miettes : aucun journ]
+FAIL  A. ecran : rappel de nommer la caisse dans « Ce poste », limite DHCP dite
+FAIL  A. grille des gels = detail (5 gels de la caisse)  [0]
+FAIL  A. page : caisse regroupee et ses identifiants
+FAIL  A. page : identifiant renouvele
+FAIL  A. page : ligne de la caisse avec 5 gels
+PASS  B. 1280x600 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":200,"aide":30}]
+PASS  B. 1280x600 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1280x600 : detail d'au moins 150 px  [200]
+PASS  B. 1366x768 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":242,"aide":30}]
+PASS  B. 1366x768 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1366x768 : detail d'au moins 150 px  [242]
+PASS  B. 1920x1080 : Afficher et Télécharger visibles et cliquables  [{"boutons":true,"bas":203,"derniere":true,"grille":137,"detail":554,"aide":30}]
+PASS  B. 1920x1080 : molette jusqu'a la derniere ligne de la grille  [137]
+PASS  B. 1920x1080 : detail d'au moins 150 px  [554]
+PASS  B. aucune fenetre ni boite de message
+PASS  B. aucune erreur JavaScript
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-postes-auto-1912\2026-12-19_09h31m28s
+PASS  C. nettoyage sans erreur
+PASS  C. bilan : journaux sans aucune ligne d'essai
+PASS  C. bilan : debut des journaux intact
+PASS  C. bilan : rien en base (droits, parametres)
+
+21/34 verifications

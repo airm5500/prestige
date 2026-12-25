@@ -37,7 +37,6 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
 
     ],
     title: 'Gestion des facturations ',
-    frame: true,
      config: {
         odatasource: '',
         parentview: '',
@@ -62,6 +61,9 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
             proxy: {
                 type: 'ajax',
                 url: '../api/v1/groupe-tierspayant/invoice-details',
+                // envoyes a chaque chargement (ouverture, recherche, page suivante, suppression) : sans eux, le
+                // rechargement qui suit une suppression partait sans groupe et vidait la liste
+                extraParams: {CODEFACTURE: CODEFACTURE, lg_GROUPE_ID: GROUPE_ID_FACTURE},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -70,7 +72,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
             }
 
         });
-        store.load({params: {CODEFACTURE: CODEFACTURE, lg_GROUPE_ID: GROUPE_ID_FACTURE}});
+        store.load();
         var searchstore = Ext.create('testextjs.store.Statistics.TiersPayans');
 
 
@@ -80,11 +82,14 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
 
 
 
-   win = new Ext.window.Window({
+        // cet objet EST la fenetre : en creer une seconde le laissait mal initialise (erreur a chaque ouverture)
+        win = this;
+        Ext.apply(this, {
             autoShow: true, title: this.getTitre(),
             maximizable: true,
             width: '95%',
-            height: 620,
+            // tient sur un petit ecran (1280x600)
+            height: Math.min(620, Ext.Element.getViewportHeight() - 20),
             minWidth: 300,
             minHeight: 200,
             layout: 'fit',
@@ -181,13 +186,13 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                     menuDisabled: true,
                     items: [{
                             getClass: function (v, meta, rec) {
-                                return rec.get('fneUrl') ? 'certifiee-oui' : 'x-hide-display';
+                                return PrestigeModeFne.piece(rec).certifiee ? 'certifiee-oui' : 'x-hide-display';
                             },
                             getTip: function (v, meta, rec) {
                                 // date inconnue = certification anterieure a la trace fne_invoice ;
                                 // on le dit, sinon l'absence de date passe pour un oubli du logiciel
-                                var quand = rec.get('fneDateCertification');
-                                return 'Certifi&eacute;e &agrave; la FNE'
+                                var piece = PrestigeModeFne.piece(rec), quand = piece.date;
+                                return 'Certifi&eacute;e &agrave; la FNE' + (piece.test ? ' en TEST, sans valeur fiscale,' : '')
                                         + (quand ? ' le ' + quand
                                                 : ' (date inconnue : certification ant&eacute;rieure &agrave; la'
                                                 + ' version actuelle)')
@@ -204,11 +209,11 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                     menuDisabled: true,
                     items: [{
                             getClass: function (v, meta, rec) {
-                                return rec.get('fneAvoirReference') ? 'avoir-oui' : 'x-hide-display';
+                                return PrestigeModeFne.piece(rec).avoir ? 'avoir-oui' : 'x-hide-display';
                             },
                             getTip: function (v, meta, rec) {
-                                var quand = rec.get('fneDateAvoir');
-                                return 'Avoir FNE &eacute;mis : ' + rec.get('fneAvoirReference')
+                                var piece = PrestigeModeFne.piece(rec), quand = piece.avoirDate;
+                                return (piece.test ? 'Avoir de TEST &eacute;mis : ' : 'Avoir FNE &eacute;mis : ') + piece.avoir
                                         + (quand ? ', effectu&eacute; le ' + quand : '');
                             },
                             handler: function () {
@@ -309,26 +314,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                         specialKey: function (field, e) {
 
                             if (e.getKey() === e.ENTER) {
-
-                                var val = field.getValue();
-                                var lg_customer_id = "";
-
-                                if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
-                                    lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
-                                }
-
-                                Ext.getCmp('goupInvoiceGRIDID').getStore().load({
-                                    params: {
-                                        search_value: val,
-
-                                        CODEFACTURE: CODEFACTURE,
-                                        lg_GROUPE_ID: GROUPE_ID_FACTURE,
-                                        lgTP: lg_customer_id
-//
-                                    }
-                                });
-
-
+                                Me.onRechClick();
                             }
 
                         }
@@ -392,31 +378,6 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                 store: store,
                 displayInfo: true,
                 plugins: new Ext.ux.ProgressBarPager()
-                ,
-                listeners: {
-                    beforechange: function (page, currentPage) {
-                        var myProxy = this.store.getProxy();
-                        myProxy.params = {
-                            search_value: '',
-                            CODEFACTURE: '',
-                            lgTP: ''
-                        };
-                        var val = Ext.getCmp('rechecherFactureGroupe').getValue();
-                        var lg_customer_id = "";
-
-                        if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
-                            lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
-                        }
-
-                        myProxy.setExtraParam('CODEFACTURE', CODEFACTURE);
-                        myProxy.setExtraParam('lg_GROUPE_ID', GROUPE_ID_FACTURE);
-                        myProxy.setExtraParam('lgTP', lg_customer_id);
-                        myProxy.setExtraParam('search_value', val);
-
-
-                    }
-
-                }
             }
         }
             ]
@@ -435,6 +396,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                 }]
 
         });
+        this.callParent(arguments);
 
 
     },
@@ -492,7 +454,10 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
                                         });
 
                                     }
-                                    grid.getStore().load();
+                                    // seule ligne de la derniere page supprimee : page precedente
+                                    var liste = grid.getStore();
+                                    liste.loadPage(object.success === "1" && liste.getCount() === 1
+                                            ? Math.max(1, liste.currentPage - 1) : liste.currentPage);
                                 },
                                 failure: function (response)
                                 {
@@ -512,22 +477,11 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.action.factur
     },
  
     onRechClick: function () {
-        var val = Ext.getCmp('rechecherFactureGroupe').getValue();
-        var lg_customer_id = "";
-
-        if (Ext.getCmp('lgTIERSPAYANTID').getValue() !== null && Ext.getCmp('lgTIERSPAYANTID').getValue() !== "") {
-            lg_customer_id = Ext.getCmp('lgTIERSPAYANTID').getValue();
-        }
-
-         Ext.getCmp('goupInvoiceGRIDID').getStore().load({
-            params: {
-                search_value: val,
-                CODEFACTURE: CODEFACTURE,
-                lg_GROUPE_ID: GROUPE_ID_FACTURE,
-                lgTP: lg_customer_id
-//
-            }
-        });
+        var store = Ext.getCmp('goupInvoiceGRIDID').getStore(), proxy = store.getProxy();
+        // le serveur lit « query » ; les criteres restent poses pour les pages suivantes
+        proxy.setExtraParam('query', Ext.getCmp('rechecherFactureGroupe').getValue() || '');
+        proxy.setExtraParam('lgTP', Ext.getCmp('lgTIERSPAYANTID').getValue() || '');
+        store.loadPage(1);
     },
     onPdfClick: function (grid, rowIndex) {
         var rec = grid.getStore().getAt(rowIndex);

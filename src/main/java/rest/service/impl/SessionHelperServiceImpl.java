@@ -21,6 +21,11 @@ public class SessionHelperServiceImpl implements SessionHelperService {
     private static final ThreadLocal<TUser> CURRENT_USER = new ThreadLocal<>();
     private static final ThreadLocal<SessionHelperData> CURRENT_DATA = new ThreadLocal<>();
 
+    /** Utilisateur de la requete en cours, pour le code hors EJB (ecouteur d'entite) ; null hors requete. */
+    static TUser utilisateurDeLaRequete() {
+        return CURRENT_USER.get();
+    }
+
     @Override
     public TUser getCurrentUser() {
         return CURRENT_USER.get();

@@ -86,6 +86,7 @@ public class TiersPayantServiceImpl implements TiersPayantService {
             Caution c = tTiersPayant.getCaution();
             if (Objects.nonNull(c)) {
                 json.put("caution", c.getMontant());
+                json.put("cautionDeductible", c.isDeductible());
             }
 
             json.put("lg_TIERS_PAYANT_ID", tTiersPayant.getLgTIERSPAYANTID());
@@ -460,6 +461,7 @@ public class TiersPayantServiceImpl implements TiersPayantService {
             search = search + "%";
             predicates.add(cb.or(cb.like(j.get(TTypeTiersPayant_.strLIBELLETYPETIERSPAYANT), search),
                     cb.like(root.get(TTiersPayant_.strNAME), search),
+                    cb.like(root.get(TTiersPayant_.strFULLNAME), search),
                     cb.like(root.get(TTiersPayant_.strCODEORGANISME), search)));
 
         }

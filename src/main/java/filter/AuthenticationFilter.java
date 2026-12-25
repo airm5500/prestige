@@ -61,6 +61,10 @@ public class AuthenticationFilter implements ContainerRequestFilter, ContainerRe
             // Outil externe Prestige Veille : sans session, authentifie par le jeton partage SUPPORT_VEILLE_JETON
             // (vide = ferme) - voir rest.RumRessource.
             "v1/support/veille",
+            // Demande du 19/12 : le serveur lit le rapport du jour d'une caisse a Payara propre, sans session ; chaque
+            // appel est signe (HMAC de la route et de l'heure, cle partagee SUPPORT_RAPPORT_JETON, vide = ferme) - voir
+            // rest.RapportCaisseRessource.
+            "v1/support/rapport-caisse/periode", "v1/support/rapport-caisse/jour",
             // Espace produit de l'ecran de connexion : consultation libre assumee par l'officine.
             // La ressource ne sert que CIP, designation, emplacement, prix de vente et stocks,
             // 50 lignes au plus - voir rest.EspaceProduitRessource.

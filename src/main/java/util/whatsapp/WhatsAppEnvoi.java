@@ -25,22 +25,41 @@ public final class WhatsAppEnvoi {
     public static final class Resultat {
         public final boolean accepte;
         public final boolean simule;
+        /** Remis au service WhatsApp Web, qui l'enverra plus tard : pas encore parti. */
+        public final boolean enFile;
         public final String messageId;
         public final String erreur;
 
-        private Resultat(boolean accepte, boolean simule, String messageId, String erreur) {
+        private Resultat(boolean accepte, boolean simule, boolean enFile, String messageId, String erreur) {
             this.accepte = accepte;
             this.simule = simule;
+            this.enFile = enFile;
             this.messageId = messageId;
             this.erreur = erreur;
         }
 
         public static Resultat accepte(String id, boolean simule) {
-            return new Resultat(true, simule, id, null);
+            return new Resultat(true, simule, false, id, null);
+        }
+
+        /** Accepte par le service WhatsApp Web, dans sa file d'envoi. */
+        public static Resultat enFile(String id) {
+            return new Resultat(true, false, true, id, null);
         }
 
         public static Resultat refuse(String erreur) {
-            return new Resultat(false, false, null, StringUtils.left(erreur, 250));
+            return new Resultat(false, false, false, null, StringUtils.left(erreur, 250));
+        }
+
+        /** Statut a enregistrer : la seule regle, pour le journal, les discussions et les reponses des ecrans. */
+        public String statut() {
+            if (!accepte) {
+                return "ECHEC";
+            }
+            if (simule) {
+                return "SIMULE";
+            }
+            return enFile ? DepartWhatsApp.EN_ATTENTE : "ENVOYE";
         }
     }
 
@@ -90,7 +109,7 @@ public final class WhatsAppEnvoi {
                     .post(Entity.entity(corps.toString(), MediaType.APPLICATION_JSON));
             JSONObject rep = json(r.readEntity(String.class));
             String id = StringUtils.trimToNull(rep.optString("id"));
-            return r.getStatus() / 100 == 2 && id != null ? Resultat.accepte(id, false) : Resultat.refuse("HTTP "
+            return r.getStatus() / 100 == 2 && id != null ? Resultat.enFile(id) : Resultat.refuse("HTTP "
                     + r.getStatus() + " " + StringUtils.left(rep.optString("error", rep.optString("erreur")), 200));
         } catch (Exception e) {
             /* le message d'une exception reseau ne contient ni jeton ni texte */

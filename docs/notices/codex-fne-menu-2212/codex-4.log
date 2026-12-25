@@ -1,0 +1,1017 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a29fc6-9ab4-7b71-ab92-b096bad8143d
+--------
+user
+# Quatrième contre-vérification : deux dernières corrections FNE (22/12)
+
+Lecture seule. Ne modifie aucun fichier, n'écris dans aucune base, ne lance ni build, ni test, ni déploiement, n'appelle pas la FNE. N'ouvre pas `D:\CONF\LABOREX\CONF`.
+
+Changement à relire : `git diff c0b6a9879 HEAD -- src`. Il répond à ta troisième relecture (`codex-3.log`) :
+1. `ComptesFneService.actif` : contrôle « compte Test distinct et vérifiable » refait avant chaque envoi en Test ;
+2. `ComptesFneService.enregistrer` : une clé saisie garde toujours sa propre adresse en base ; `CompteFne.resoudre` : la clé du fichier ne sert que sur le serveur du fichier ;
+3. tests : cas ajoutés, nettoyage après une préparation ratée, dossier temporaire supprimé, groupe par les boutons.
+
+Dis si ces corrections sont complètes, et si elles introduisent un défaut ou une régression pour une officine déjà configurée par le fichier. N'invente pas de point. Réponse d'une demi-page : fichier et ligne, gravité, scénario concret, test qui échouerait.
+codex
+Je vais lire le diff et suivre les chemins d’envoi et d’enregistrement, en restant strictement en lecture seule.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --stat c0b6a9879 HEAD -- src; git diff c0b6a9879 HEAD -- src/main; git ls-files '*codex-3.log'" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 393ms:
+ src/main/java/rest/service/fne/CompteFne.java      |  4 +-
+ .../java/rest/service/fne/ComptesFneService.java   | 17 +++++++-
+ src/test/e2e/fne/test-comptes-fne-2212.js          | 46 +++++++++++++---------
+ .../rest/service/fne/CompteFneCoherenceTest.java   |  4 +-
+ .../rest/service/fne/ComptesFneIllisibleTest.java  | 43 ++++++++++++++++++++
+ 5 files changed, 91 insertions(+), 23 deletions(-)
+diff --git a/src/main/java/rest/service/fne/CompteFne.java b/src/main/java/rest/service/fne/CompteFne.java
+index 83b870e78..96304522e 100644
+--- a/src/main/java/rest/service/fne/CompteFne.java
++++ b/src/main/java/rest/service/fne/CompteFne.java
+@@ -33,8 +33,10 @@ public final class CompteFne {
+         if (mode == ModeFne.TEST) {
+             return new CompteFne(mode, saisi.url, saisi.cle, saisi.pointDeVente);
+         }
++        // la cle du fichier ne sert que sur le serveur du fichier, meme si celui-ci change apres la saisie
++        boolean cleDuFichier = saisi.url == null || memeServeur(saisi.url, fichier.url);
+         return new CompteFne(mode, StringUtils.defaultString(saisi.url, fichier.url),
+-                StringUtils.defaultString(saisi.cle, fichier.cle),
++                StringUtils.defaultString(saisi.cle, cleDuFichier ? fichier.cle : null),
+                 StringUtils.defaultString(saisi.pointDeVente, fichier.pointDeVente));
+     }
+ 
+diff --git a/src/main/java/rest/service/fne/ComptesFneService.java b/src/main/java/rest/service/fne/ComptesFneService.java
+index 7e69db3b8..f9fc15820 100644
+--- a/src/main/java/rest/service/fne/ComptesFneService.java
++++ b/src/main/java/rest/service/fne/ComptesFneService.java
+@@ -55,6 +55,14 @@ public class ComptesFneService {
+             throw new FneExeception("Rien n'a été envoyé : le compte FNE " + mode.getLibelle() + " est incomplet ("
+                     + String.join(", ", compte.manquants()) + "). Complétez-le dans PARAMETRAGES > Paramètres FNE.");
+         }
++        if (mode == ModeFne.TEST) {
++            // reglages du fichier changes depuis la bascule : le controle est refait avant chaque envoi
++            try {
++                exigerTestUtilisable();
++            } catch (FneExeception e) {
++                throw new FneExeception("Rien n'a été envoyé. " + e.getMessage());
++            }
++        }
+         return compte;
+     }
+ 
+@@ -184,8 +192,9 @@ public class ComptesFneService {
+         Object[] ancien = l.isEmpty() ? new Object[] { null, null, null } : l.get(0);
+         CompteFne fichier = fichier();
+         // Production : adresse videe, ou remise a celle du fichier apres une adresse saisie
+-        boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null && (StringUtils.isBlank(url)
+-                || ancien[0] != null && fichier.getUrl().equals(StringUtils.trimToNull(url)));
++        boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null
++                && (StringUtils.isBlank(url) || ancien[0] != null && !fichier.getUrl().equals(ancien[0])
++                        && fichier.getUrl().equals(StringUtils.trimToNull(url)));
+         CompteFne avant;
+         try {
+             avant = compte(mode);
+@@ -220,6 +229,10 @@ public class ComptesFneService {
+             throw new FneExeception("L'adresse désigne un autre serveur : saisissez aussi la clé de ce compte. "
+                     + "La clé actuelle n'est jamais envoyée à un autre serveur.");
+         }
++        if (k != null || StringUtils.isNotEmpty((String) ancien[2]) && sort != CompteFne.SortCle.RETIRER) {
++            // cle enregistree : son adresse l'est aussi, elle ne suit pas un changement du fichier
++            u = nouvelle;
++        }
+         em.createNativeQuery("INSERT INTO fne_compte (mode, url, point_de_vente) VALUES (?1, ?2, ?3) "
+                 + "ON DUPLICATE KEY UPDATE url = VALUES(url), point_de_vente = VALUES(point_de_vente)")
+                 .setParameter(1, mode.name()).setParameter(2, u).setParameter(3, p).executeUpdate();
+docs/notices/codex-fne-menu-2212/codex-3.log
+docs/notices/codex-fusion-suggestion-2112/codex-3.log
+docs/notices/codex-gels-vente-1212/codex-3.log
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$i=0; git show HEAD:src/main/java/rest/service/fne/ComptesFneService.java | ForEach-Object {"$(++$i) $_"}; git show HEAD:src/main/java/rest/service/fne/CompteFne.java; git show HEAD:docs/notices/codex-fne-menu-2212/codex-3.log | Select-Object -Last 10' in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 756ms:
+ package rest.service.fne;
+ 
+ import dal.TUser;
+ import java.security.GeneralSecurityException;
+ import java.text.SimpleDateFormat;
+ import java.util.Date;
+ import java.util.List;
+ import java.util.Objects;
+ import java.util.logging.Level;
+ import java.util.logging.Logger;
+ import javax.ejb.Stateless;
+ import javax.persistence.EntityManager;
+ import javax.persistence.PersistenceContext;
+ import org.apache.commons.lang3.StringUtils;
+ import org.json.JSONArray;
+ import org.json.JSONObject;
+ import rest.service.exception.FneExeception;
+ import rest.service.extranet.commun.ChiffrementExtranet;
+ import util.AppParameters;
+ 
+ /**
+  * Comptes FNE Production et Test (demande du 22/12), seul point de lecture des reglages FNE. Le mode est relu en base a
+  * chaque operation : la bascule vaut tout de suite pour toute l'officine, sans redemarrage. Elle est toujours manuelle
+  * : aucune minuterie, aucun demarrage ni aucune deconnexion ne la change.
+  */
+ @Stateless
+ public class ComptesFneService {
+ 
+     private static final Logger LOG = Logger.getLogger(ComptesFneService.class.getName());
+ 
+     @PersistenceContext(unitName = "JTA_UNIT")
+     private EntityManager em;
+ 
+     /** Compte actif, complet ; exception claire s'il manque un reglage. */
+     public CompteFne actif() {
+         return actif(null);
+     }
+ 
+     /**
+      * Compte actif.
+      *
+      * @param attendu
+      *            mode affiche a l'ecran au moment du clic, ou null s'il n'est pas connu. S'il a change depuis, rien ne
+      *            part : une piece ne doit jamais aller sur un autre compte que celui que l'utilisateur voit.
+      */
+     public CompteFne actif(ModeFne attendu) {
+         ModeFne mode = mode(false);
+         if (attendu != null && attendu != mode) {
+             throw new FneExeception("Rien n'a été envoyé : la FNE vient de passer en mode " + mode.getLibelle()
+                     + ". Vérifiez le mode affiché, puis recommencez.");
+         }
+         CompteFne compte = compte(mode);
+         // le point de vente restait facultatif pour les reglages du fichier : seules l'adresse et la cle bloquent
+         if (compte.getUrl() == null || !compte.aCle()) {
+             throw new FneExeception("Rien n'a été envoyé : le compte FNE " + mode.getLibelle() + " est incomplet ("
+                     + String.join(", ", compte.manquants()) + "). Complétez-le dans PARAMETRAGES > Paramètres FNE.");
+         }
+         if (mode == ModeFne.TEST) {
+             // reglages du fichier changes depuis la bascule : le controle est refait avant chaque envoi
+             try {
+                 exigerTestUtilisable();
+             } catch (FneExeception e) {
+                 throw new FneExeception("Rien n'a été envoyé. " + e.getMessage());
+             }
+         }
+         return compte;
+     }
+ 
+     public ModeFne mode() {
+         return mode(false);
+     }
+ 
+     private ModeFne mode(boolean verrou) {
+         List<?> l = em.createNativeQuery("SELECT mode FROM fne_mode WHERE id = 1" + (verrou ? " FOR UPDATE" : ""))
+                 .getResultList();
+         if (l.isEmpty()) {
+             return ModeFne.PRODUCTION;
+         }
+         ModeFne m = ModeFne.lire(String.valueOf(l.get(0)));
+         if (m == null) {
+             throw new FneExeception("Rien n'a été envoyé : le mode FNE enregistré est illisible.");
+         }
+         return m;
+     }
+ 
+     private CompteFne compte(ModeFne mode) {
+         return CompteFne.resoudre(mode, saisi(mode), fichier());
+     }
+ 
+     private static CompteFne fichier() {
+         AppParameters p = AppParameters.getInstance();
+         return new CompteFne(ModeFne.PRODUCTION, p.fneUrl, p.fnePkey, p.fnepointOfSale);
+     }
+ 
+     @SuppressWarnings("unchecked")
+     private CompteFne saisi(ModeFne mode) {
+         List<Object[]> l = em
+                 .createNativeQuery("SELECT url, point_de_vente, cle_chiffree FROM fne_compte WHERE mode = ?1")
+                 .setParameter(1, mode.name()).getResultList();
+         if (l.isEmpty()) {
+             return new CompteFne(mode, null, null, null);
+         }
+         Object[] r = l.get(0);
+         String cle = null;
+         if (StringUtils.isNotEmpty((String) r[2])) {
+             try {
+                 cle = ChiffrementExtranet.deLaBase(em).dechiffrer((String) r[2]);
+             } catch (GeneralSecurityException e) {
+                 // ni la cle, ni le texte chiffre dans le journal ; pas de repli sur une autre cle
+                 LOG.log(Level.SEVERE, "Cle FNE {0} illisible", mode);
+                 throw new FneExeception(
+                         "La clé du compte FNE " + mode.getLibelle() + " est illisible : saisissez-la de nouveau.");
+             }
+         }
+         return new CompteFne(mode, (String) r[0], cle, (String) r[1]);
+     }
+ 
+     /** Mode actif, pour le bandeau des ecrans. */
+     @SuppressWarnings("unchecked")
+     public JSONObject etatMode() {
+         List<Object[]> l = em.createNativeQuery("SELECT mode, depuis, par FROM fne_mode WHERE id = 1").getResultList();
+         Object[] r = l.isEmpty() ? new Object[] { ModeFne.PRODUCTION.name(), null, null } : l.get(0);
+         return new JSONObject().put("success", true).put("mode", String.valueOf(r[0]))
+                 .put("depuis", r[1] == null ? "" : date((Date) r[1]))
+                 .put("par", StringUtils.defaultString((String) r[2]));
+     }
+ 
+     /** Contenu de l'ecran « Paramètres FNE » : jamais la cle, seulement son etat. */
+     public JSONObject lire() {
+         JSONArray comptes = new JSONArray();
+         for (ModeFne m : ModeFne.values()) {
+             comptes.put(decrire(m));
+         }
+         return etatMode().put("comptes", comptes).put("historique", historique());
+     }
+ 
+     @SuppressWarnings("unchecked")
+     private JSONObject decrire(ModeFne m) {
+         Object[] r = { null, null, null };
+         List<Object[]> l = em
+                 .createNativeQuery("SELECT url, point_de_vente, cle_chiffree FROM fne_compte WHERE mode = ?1")
+                 .setParameter(1, m.name()).getResultList();
+         if (!l.isEmpty()) {
+             r = l.get(0);
+         }
+         boolean cleSaisie = StringUtils.isNotEmpty((String) r[2]);
+         boolean lisible = true;
+         CompteFne c;
+         try {
+             c = compte(m);
+         } catch (FneExeception e) {
+             lisible = false;
+             c = CompteFne.resoudre(m, new CompteFne(m, (String) r[0], null, (String) r[1]), fichier());
+         }
+         boolean prod = m == ModeFne.PRODUCTION;
+         return new JSONObject().put("mode", m.name()).put("url", StringUtils.defaultString(c.getUrl()))
+                 .put("urlDuFichier", prod && r[0] == null && c.getUrl() != null)
+                 .put("pointDeVente", StringUtils.defaultString(c.getPointDeVente()))
+                 .put("pointDeVenteDuFichier", prod && r[1] == null && c.getPointDeVente() != null)
+                 .put("cle", !lisible ? "illisible" : c.aCle() ? "renseignée" : "absente")
+                 .put("cleDuFichier", prod && !cleSaisie && c.aCle())
+                 .put("manquants", lisible ? new JSONArray(c.manquants()) : new JSONArray().put("clé"));
+     }
+ 
+     @SuppressWarnings("unchecked")
+     private JSONArray historique() {
+         JSONArray a = new JSONArray();
+         for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT dt, auteur, action, compte, champ, ancien, "
+                 + "nouveau FROM fne_journal ORDER BY id DESC LIMIT 200").getResultList()) {
+             a.put(new JSONObject().put("date", date((Date) r[0]))
+                     .put("auteur", StringUtils.defaultString((String) r[1])).put("action", r[2])
+                     .put("compte", StringUtils.defaultString((String) r[3]))
+                     .put("champ", StringUtils.defaultString((String) r[4]))
+                     .put("ancien", StringUtils.defaultString((String) r[5]))
+                     .put("nouveau", StringUtils.defaultString((String) r[6])));
+         }
+         return a;
+     }
+ 
+     /**
+      * Enregistre les reglages d'un compte. Cle vide = cle inchangee. En Production, une valeur vide ou egale a celle du
+      * fichier rend la main au fichier du serveur.
+      */
+     public JSONObject enregistrer(ModeFne mode, String url, String pointDeVente, String cle, TUser user) {
+         ModeFne actif = mode(true);
+         String refus = CompteFne.refusAdresse(url);
+         // l'adresse deja en service n'est pas remise en cause quand on ne change qu'un autre reglage
+         @SuppressWarnings("unchecked")
+         List<Object[]> l = em
+                 .createNativeQuery("SELECT url, point_de_vente, cle_chiffree FROM fne_compte WHERE mode = ?1")
+                 .setParameter(1, mode.name()).getResultList();
+         Object[] ancien = l.isEmpty() ? new Object[] { null, null, null } : l.get(0);
+         CompteFne fichier = fichier();
+         // Production : adresse videe, ou remise a celle du fichier apres une adresse saisie
+         boolean retourFichier = mode == ModeFne.PRODUCTION && fichier.getUrl() != null
+                 && (StringUtils.isBlank(url) || ancien[0] != null && !fichier.getUrl().equals(ancien[0])
+                         && fichier.getUrl().equals(StringUtils.trimToNull(url)));
+         CompteFne avant;
+         try {
+             avant = compte(mode);
+         } catch (FneExeception e) {
+             // cle illisible : en saisir une nouvelle, ou revenir aux reglages du fichier
+             if (StringUtils.isBlank(cle) && !retourFichier) {
+                 throw e;
+             }
+             avant = null;
+         }
+         String u = StringUtils.trimToNull(url);
+         String p = StringUtils.trimToNull(pointDeVente);
+         String k = StringUtils.trimToNull(cle);
+         if (refus != null && (avant == null || !Objects.equals(u, avant.getUrl()))) {
+             throw new FneExeception(refus);
+         }
+         if (p != null && p.length() > 100) {
+             throw new FneExeception("Point de vente trop long (100 caractères au plus).");
+         }
+         if (k != null && (k.length() > 500 || !k.matches("[\\x21-\\x7e]+"))) {
+             throw new FneExeception("Clé refusée : elle contient un espace ou un caractère inattendu.");
+         }
+         if (mode == ModeFne.PRODUCTION) {
+             u = Objects.equals(u, fichier.getUrl()) ? null : u;
+             p = Objects.equals(p, fichier.getPointDeVente()) ? null : p;
+         }
+         String nouvelle = u == null && mode == ModeFne.PRODUCTION ? fichier.getUrl() : u;
+         CompteFne.SortCle sort = k != null ? CompteFne.SortCle.GARDER
+                 : CompteFne.sortCle(avant == null || avant.aCle(), StringUtils.isNotEmpty((String) ancien[2]),
+                         avant == null ? null : avant.getUrl(), nouvelle, retourFichier);
+         if (sort == CompteFne.SortCle.REFUSER) {
+             throw new FneExeception("L'adresse désigne un autre serveur : saisissez aussi la clé de ce compte. "
+                     + "La clé actuelle n'est jamais envoyée à un autre serveur.");
+         }
+         if (k != null || StringUtils.isNotEmpty((String) ancien[2]) && sort != CompteFne.SortCle.RETIRER) {
+             // cle enregistree : son adresse l'est aussi, elle ne suit pas un changement du fichier
+             u = nouvelle;
+         }
+         em.createNativeQuery("INSERT INTO fne_compte (mode, url, point_de_vente) VALUES (?1, ?2, ?3) "
+                 + "ON DUPLICATE KEY UPDATE url = VALUES(url), point_de_vente = VALUES(point_de_vente)")
+                 .setParameter(1, mode.name()).setParameter(2, u).setParameter(3, p).executeUpdate();
+         boolean change = false;
+         if (!Objects.equals(ancien[0], u)) {
+             tracer(user, "REGLAGE", mode, "Adresse", affiche((String) ancien[0], fichier.getUrl(), mode),
+                     affiche(u, fichier.getUrl(), mode));
+             change = true;
+         }
+         if (!Objects.equals(ancien[1], p)) {
+             tracer(user, "REGLAGE", mode, "Point de vente",
+                     affiche((String) ancien[1], fichier.getPointDeVente(), mode),
+                     affiche(p, fichier.getPointDeVente(), mode));
+             change = true;
+         }
+         if (k != null) {
+             try {
+                 em.createNativeQuery("UPDATE fne_compte SET cle_chiffree = ?2 WHERE mode = ?1")
+                         .setParameter(1, mode.name()).setParameter(2, ChiffrementExtranet.deLaBase(em).chiffrer(k))
+                         .executeUpdate();
+             } catch (GeneralSecurityException e) {
+                 LOG.log(Level.SEVERE, "Chiffrement de la cle FNE {0} impossible", mode);
+                 throw new FneExeception("La clé n'a pas pu être enregistrée.");
+             }
+             tracer(user, "REGLAGE", mode, "Clé", null, "clé remplacée");
+             change = true;
+         }
+         if (sort == CompteFne.SortCle.RETIRER) {
+             em.createNativeQuery("UPDATE fne_compte SET cle_chiffree = NULL WHERE mode = ?1")
+                     .setParameter(1, mode.name()).executeUpdate();
+             tracer(user, "REGLAGE", mode, "Clé", "clé saisie",
+                     mode == ModeFne.PRODUCTION && fichier.aCle() ? "clé du fichier du serveur" : "clé retirée");
+             change = true;
+         }
+         if (actif == ModeFne.TEST) {
+             exigerTestUtilisable();
+         }
+         return lire().put("message",
+                 change ? "Compte " + mode.getLibelle() + " enregistré." : "Aucun changement à enregistrer.");
+     }
+ 
+     private static String affiche(String saisi, String fichier, ModeFne mode) {
+         if (saisi != null) {
+             return saisi;
+         }
+         return mode == ModeFne.PRODUCTION && fichier != null ? StringUtils.left(fichier, 270) + " (fichier du serveur)"
+                 : null;
+     }
+ 
+     /** Bascule manuelle ; {@code depuis} = mode que l'utilisateur voyait. */
+     public JSONObject basculer(ModeFne depuis, ModeFne vers, TUser user) {
+         ModeFne actuel = mode(true);
+         if (actuel != depuis) {
+             throw new FneExeception("Le mode a déjà été changé par un autre utilisateur : la FNE est en mode "
+                     + actuel.getLibelle() + ".");
+         }
+         if (actuel == vers) {
+             return lire().put("message", "La FNE est déjà en mode " + vers.getLibelle() + ".");
+         }
+         if (vers == ModeFne.TEST) {
+             exigerTestUtilisable();
+         }
+         em.createNativeQuery("INSERT INTO fne_mode (id, mode, depuis, par) VALUES (1, ?1, ?2, ?3) "
+                 + "ON DUPLICATE KEY UPDATE mode = VALUES(mode), depuis = VALUES(depuis), par = VALUES(par)")
+                 .setParameter(1, vers.name()).setParameter(2, new Date()).setParameter(3, nom(user)).executeUpdate();
+         tracer(user, "BASCULE", null, "Mode", actuel.getLibelle(), vers.getLibelle());
+         return lire().put("message", "La FNE est en mode " + vers.getLibelle() + " pour toute l'officine.");
+     }
+ 
+     private void exigerTestUtilisable() {
+         CompteFne test = compte(ModeFne.TEST);
+         if (!test.manquants().isEmpty()) {
+             throw new FneExeception("Le compte Test doit être complet pour le mode Test. Il manque : "
+                     + String.join(", ", test.manquants()) + ".");
+         }
+         CompteFne production;
+         try {
+             production = compte(ModeFne.PRODUCTION);
+         } catch (FneExeception e) {
+             // sans la cle de Production, rien ne prouve que celle de Test est bien une autre cle
+             throw new FneExeception(e.getMessage()
+                     + " Sans elle, rien ne prouve que le compte Test n'utilise pas la clé de Production.");
+         }
+         if (test.memeCompte(production)) {
+             throw new FneExeception("Le compte Test a la même clé que le compte Production : "
+                     + "les essais partiraient en réel. Saisissez les réglages du compte de test.");
+         }
+     }
+ 
+     private void tracer(TUser user, String action, ModeFne compte, String champ, String ancien, String nouveau) {
+         em.createNativeQuery("INSERT INTO fne_journal (dt, user_id, auteur, action, compte, champ, ancien, nouveau) "
+                 + "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").setParameter(1, new Date())
+                 .setParameter(2, user.getLgUSERID()).setParameter(3, nom(user)).setParameter(4, action)
+                 .setParameter(5, compte == null ? null : compte.name()).setParameter(6, champ).setParameter(7, ancien)
+                 .setParameter(8, nouveau).executeUpdate();
+     }
+ 
+     private static String nom(TUser u) {
+         String n = (StringUtils.defaultString(u.getStrFIRSTNAME()) + " "
+                 + StringUtils.defaultString(u.getStrLASTNAME())).trim();
+         return StringUtils.left(n.isEmpty() ? StringUtils.defaultString(u.getStrLOGIN()) : n, 200);
+     }
+ 
+     private static String date(Date d) {
+         return new SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(d);
+     }
+ }
+package rest.service.fne;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import org.apache.commons.lang3.StringUtils;
+
+/**
+ * Reglages d'un compte FNE et regles de choix, sans base ni etat (testes par CompteFneCoherenceTest). La cle ne sort
+ * d'ici que pour l'en-tete d'autorisation : ni toString, ni message, ni API ne la montrent.
+ */
+public final class CompteFne {
+
+    private static final String FIN_ADRESSE = "/external/invoices/sign";
+
+    private final ModeFne mode;
+    private final String url;
+    private final String cle;
+    private final String pointDeVente;
+
+    public CompteFne(ModeFne mode, String url, String cle, String pointDeVente) {
+        this.mode = mode;
+        this.url = StringUtils.trimToNull(url);
+        this.cle = StringUtils.trimToNull(cle);
+        this.pointDeVente = StringUtils.trimToNull(pointDeVente);
+    }
+
+    /**
+     * Compte Production : chaque reglage saisi a l'ecran, a defaut celui du fichier du serveur. Compte Test : seulement
+     * ce qui est saisi a l'ecran, jamais une valeur de Production ni du fichier.
+     */
+    public static CompteFne resoudre(ModeFne mode, CompteFne saisi, CompteFne fichier) {
+        if (mode == ModeFne.TEST) {
+            return new CompteFne(mode, saisi.url, saisi.cle, saisi.pointDeVente);
+        }
+        // la cle du fichier ne sert que sur le serveur du fichier, meme si celui-ci change apres la saisie
+        boolean cleDuFichier = saisi.url == null || memeServeur(saisi.url, fichier.url);
+        return new CompteFne(mode, StringUtils.defaultString(saisi.url, fichier.url),
+                StringUtils.defaultString(saisi.cle, cleDuFichier ? fichier.cle : null),
+                StringUtils.defaultString(saisi.pointDeVente, fichier.pointDeVente));
+    }
+
+    public ModeFne getMode() {
+        return mode;
+    }
+
+    /**
+     * Cle a garder quand l'adresse change sans nouvelle cle : une cle n'est jamais envoyee a un autre serveur que celui
+     * pour lequel elle a ete saisie. Comparaison du protocole, du serveur et du port.
+     */
+    public static boolean memeServeur(String a, String b) {
+        try {
+            java.net.URI x = java.net.URI.create(StringUtils.trimToEmpty(a));
+            java.net.URI y = java.net.URI.create(StringUtils.trimToEmpty(b));
+            return x.getHost() != null && x.getHost().equalsIgnoreCase(y.getHost()) && port(x) == port(y)
+                    && x.getScheme().equalsIgnoreCase(y.getScheme());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static int port(java.net.URI u) {
+        return u.getPort() != -1 ? u.getPort() : "https".equalsIgnoreCase(u.getScheme()) ? 443 : 80;
+    }
+
+    /** Ce que devient la cle enregistree quand l'utilisateur n'en saisit pas de nouvelle. */
+    public enum SortCle {
+        GARDER, RETIRER, REFUSER
+    }
+
+    /**
+     * @param cleActive
+     *            une cle est en service pour ce compte (saisie ou du fichier)
+     * @param cleSaisie
+     *            elle vient de l'ecran, pas du fichier
+     * @param urlAvant
+     *            adresse en service avant l'enregistrement
+     * @param urlApres
+     *            adresse en service apres
+     * @param retourFichier
+     *            l'adresse revient a celle du fichier du serveur : sa cle revient avec elle
+     */
+    public static SortCle sortCle(boolean cleActive, boolean cleSaisie, String urlAvant, String urlApres,
+            boolean retourFichier) {
+        if (retourFichier) {
+            return cleSaisie ? SortCle.RETIRER : SortCle.GARDER;
+        }
+        if (!cleActive || (urlAvant == null && urlApres == null)) {
+            return SortCle.GARDER;
+        }
+        if (urlApres == null) {
+            // sans adresse, la cle ne serait plus liee a aucun serveur
+            return SortCle.RETIRER;
+        }
+        return urlAvant != null && memeServeur(urlAvant, urlApres) ? SortCle.GARDER : SortCle.REFUSER;
+    }
+
+    /** Texte venu de la plateforme, sans la cle si elle y est repetee. */
+    public String masquer(String texte) {
+        return aCle() ? texte.replace(cle, "***") : texte;
+    }
+
+    public boolean estTest() {
+        return mode == ModeFne.TEST;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public String getPointDeVente() {
+        return pointDeVente;
+    }
+
+    public boolean aCle() {
+        return cle != null;
+    }
+
+    String autorisation() {
+        return "Bearer " + cle;
+    }
+
+    /** Reglages absents, en clair ; vide si le compte est complet. */
+    public List<String> manquants() {
+        List<String> l = new ArrayList<>();
+        if (url == null) {
+            l.add("adresse");
+        }
+        if (cle == null) {
+            l.add("clé");
+        }
+        if (pointDeVente == null) {
+            l.add("point de vente");
+        }
+        return l;
+    }
+
+    /**
+     * Meme cle = meme compte, quelle que soit l'ecriture de l'adresse (port explicite, autre chemin, autre nom) : les
+     * essais partiraient en reel.
+     */
+    public boolean memeCompte(CompteFne autre) {
+        return cle != null && cle.equals(autre.cle);
+    }
+
+    /** Racine des factures : l'adresse de certification sans « /sign ». */
+    String base() {
+        return StringUtils.removeEnd(StringUtils.removeEnd(StringUtils.defaultString(url), "/"), "/sign");
+    }
+
+    String adresseAvoir(String fneId) {
+        return base() + "/" + fneId + "/refund";
+    }
+
+    /** Motif de refus d'une adresse saisie ; null si elle convient (vide = pas d'adresse). */
+    public static String refusAdresse(String adresse) {
+        String a = StringUtils.trimToNull(adresse);
+        if (a == null) {
+            return null;
+        }
+        try {
+            URI u = new URI(a);
+            boolean http = "http".equalsIgnoreCase(u.getScheme()) || "https".equalsIgnoreCase(u.getScheme());
+            if (a.length() <= 300 && http && u.getHost() != null && u.getUserInfo() == null && u.getQuery() == null
+                    && u.getFragment() == null && StringUtils.removeEnd(u.getPath(), "/").endsWith(FIN_ADRESSE)) {
+                return null;
+            }
+        } catch (java.net.URISyntaxException e) {
+            // adresse illisible : meme message
+        }
+        return "Adresse refusée : elle commence par http:// ou https:// et se termine par " + FIN_ADRESSE + ".";
+    }
+
+    @Override
+    public String toString() {
+        return "CompteFne{" + mode + ", cle " + (cle == null ? "absente" : "renseignee") + '}';
+    }
+}
+
+### 4. Tests
+
+- **Introduit — moyen.** `ComptesFneIllisibleTest.java:148-169,174-218`. Le refus d’**enregistrer en Test actif lorsque seule la Production est illisible** n’est pas explicitement vérifié. Le test aléatoire accepte les exceptions sans vérifier que cette opération précise est refusée. **Test manquant** : casser Production en Test, modifier le point de vente Test, exiger le refus et l’absence de modification.
+- **Introduit — moyen.** `test-comptes-fne-2212.js:201,230-241,449-462`. Le droit temporaire est accordé avant le `try/finally`. Si le port est occupé ou Chromium échoue au démarrage, le gestionnaire d’exception retire les factures, mais laisse le droit et les tables de sauvegarde. **Test** : provoquer cet échec et comparer les droits et tables avant/après.
+- **Introduit — faible.** Même fichier, lignes `240,256-258,449-463` : le répertoire temporaire et `f.xlsx` ne sont jamais supprimés.
+
+**Aucune assertion systématiquement vraie identifiée dans `CompteFneCoherenceTest`.**
+
+Relecture statique uniquement, sans modification, exécution de tests, accès à la configuration interdite ni appel FNE.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff c0b6a9879 HEAD -- src/test; git show HEAD:docs/notices/codex-fne-menu-2212/codex-3.log | Select-Object -Last 25 | Select-Object -First 15; git grep -n 'memeCompte\\|exigerTestUtilisable' HEAD -- src/main/java/rest/service/fne" in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 649ms:
+diff --git a/src/test/e2e/fne/test-comptes-fne-2212.js b/src/test/e2e/fne/test-comptes-fne-2212.js
+index 391eb68c1..f0e380abb 100644
+--- a/src/test/e2e/fne/test-comptes-fne-2212.js
++++ b/src/test/e2e/fne/test-comptes-fne-2212.js
+@@ -19,7 +19,7 @@ const V = require('../outils/vues');
+ const E = require('../outils/ergonomie-ecran');
+ const editions = require('../support/editions');
+ const res = [];
+-function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 1600) + ']' : '')); }
++function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 2600) + ']' : '')); }
+ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
+ const lignes = (s) => { const t = q(s); return t ? t.split('\n').map((l) => l.split('\t')) : []; };
+ const PORT = Number(process.env.FAUX_FNE_PORT || 18999);
+@@ -120,7 +120,7 @@ async function preparer(p, id) {
+ }
+ async function certifier(p, id) {
+   await preparer(p, id);
+-  await V.cliquer(p, 'window button[text=Valider]');
++  await V.cliquer(p, 'form button[text=Valider]');
+   return lireMessage(p);
+ }
+ async function avoir(p, id) {
+@@ -143,7 +143,8 @@ async function ouvrirGroupe(p, code) {
+ /* bouton visible de la ligne, retrouve par sa colonne : certifier, avoir ou detail */
+ const boutonGroupe = (p, nom) => p.evaluateHandle((nom) => {
+   const g = Ext.ComponentQuery.query('groupeInvoices')[0], n = g.getView().getNode(0);
+-  const c = g.columns.find((x) => (x.items || []).some && x.items.some && x.items.some((i) => i && (nom === 'detail' ? i.iconCls === 'detailclients' : i.handler === (nom === 'avoir' ? g.onAvoirGroupeClick : g.shwoChoiceModal))));
++  const c = g.columns.filter((x) => x.isXType('actioncolumn'))[['certifier', 'avoir', 'detail'].indexOf(nom)];
++  if (!c) { throw new Error('Colonne du groupe introuvable : ' + nom); }
+   return Array.from(n.querySelectorAll('.x-grid-cell-' + c.id + ' img.x-action-col-0')).find((im) => im.offsetWidth > 0) || null;
+ }, nom);
+ async function cliquerGroupe(p, nom) {
+@@ -163,14 +164,16 @@ async function avoirGroupe(p) {
+   return lireMessage(p);
+ }
+ /* fenetre « Voir les différentes factures » : infobulles des icones certifiee et avoir de chaque facture */
++let details = 0;
+ async function detailGroupe(p, n) {
++  details++;
+   await cliquerGroupe(p, 'detail');
+-  await p.waitForFunction((n) => { const w = Ext.ComponentQuery.query('facturegroupe')[0], g = w && w.down('grid'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === n; }, n, { timeout: 60000 });
++  await p.waitForFunction((n) => { const g = Ext.getCmp('goupInvoiceGRIDID'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === n; }, n, { timeout: 60000 });
+   await p.waitForTimeout(600);
+-  const r = await p.evaluate(() => { const w = Ext.ComponentQuery.query('facturegroupe')[0];
+-    const l = (c) => Array.from(w.el.dom.querySelectorAll('img.' + c)).filter((i) => i.offsetWidth > 0).map((i) => i.getAttribute('data-qtip'));
+-    return { certifiees: l('certifiee-oui'), avoirs: l('avoir-oui') }; });
+-  await p.evaluate(() => Ext.ComponentQuery.query('facturegroupe')[0].close());
++  const r = await p.evaluate(() => { const w = Ext.getCmp('goupInvoiceGRIDID').up('window');
++    const l = (c) => Array.from(w.el.dom.querySelectorAll('img' + c)).filter((i) => i.offsetWidth > 0).map((i) => i.getAttribute('data-qtip'));
++    return { certifiees: l(':is(.certifiee-oui, .act-certifier)'), avoirs: l('.avoir-oui') }; });
++  await p.evaluate(() => Ext.getCmp('goupInvoiceGRIDID').up('window').close());
+   await p.waitForTimeout(400);
+   return r;
+ }
+@@ -193,12 +196,12 @@ async function cleIllisible(compte, f) {
+     ORDER BY d.dt_CREATED DESC LIMIT 2`);
+   ok('Jeu d\'essai : deux dossiers de montants à copier', modeles.length === 2, JSON.stringify(modeles.map((x) => x[2]))); if (modeles.length < 2) { process.exit(1); }
+   const compter = () => ['t_facture', 't_facture_detail', 't_groupe_factures', 't_preenregistrement_compte_client_tiers_payent', 't_preenregistrement_detail', 't_preenregistrement'].map((t) => q('SELECT COUNT(*) FROM ' + t)).join('/');
+-  const retirer = () => q(`DELETE FROM fne_invoice WHERE facture_id LIKE '${M}-%'; DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'; DELETE FROM t_facture_detail WHERE lg_FACTURE_ID LIKE '${M}-%';
++  const retirer = () => q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${M}-DROIT'; DELETE FROM fne_invoice WHERE facture_id LIKE '${M}-%'; DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'; DELETE FROM t_facture_detail WHERE lg_FACTURE_ID LIKE '${M}-%';
+     DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '${M}-%';
+     DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'; DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '${M}-%'`);
+   const droits = () => q('SELECT COUNT(*) FROM t_role_privelege');
+   const comptes0 = compter(), droits0 = droits();
+-  process.on('uncaughtException', (e) => { console.log('FAIL  Préparation du jeu d\'essai  [' + String(e.stack).slice(0, 600) + ']'); retirer(); process.exit(1); });
++  process.on('uncaughtException', (e) => { console.log('FAIL  Préparation du jeu d\'essai  [' + String(e.stack).slice(0, 600) + ']'); retirer(); q(['mode', 'compte', 'cpt', 'droit'].map((t) => `DROP TABLE IF EXISTS zze2e_fne_${process.pid}_${t}`).join(';')); process.exit(1); });
+   process.on('unhandledRejection', (e) => { throw e; });
+   const creer = (n, dossiers) => {
+     const id = M + '-' + n, total = dossiers.reduce((t, x) => t + Number(x[2]), 0);
+@@ -301,7 +304,7 @@ async function cleIllisible(compte, f) {
+     await basculer(p);
+     await p2.evaluate(() => PrestigeModeFne.lire()); // relecture periodique, sans attendre la minute
+     await attendre(async () => !(await p2.evaluate(() => PrestigeModeFne.test())));
+-    await V.cliquer(p2, 'window button[text=Valider]');
++    await V.cliquer(p2, 'form button[text=Valider]');
+     const figee = await lireMessage(p2);
+     ok('Mode changé pendant que le choix était ouvert : rien n\'est envoyé en réel, facture inchangée', appels.length === 0 && etatFacture(ID) === facture0 && /Rien n'a été envoyé/.test(figee), figee);
+     await p2.evaluate(() => Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }));
+@@ -379,13 +382,13 @@ async function cleIllisible(compte, f) {
+     await preparerGroupe(p);
+     q("UPDATE fne_mode SET mode = 'PRODUCTION'"); // un autre poste change le mode pendant le choix
+     await p.evaluate(() => PrestigeModeFne.lire()); await attendre(async () => !(await p.evaluate(() => PrestigeModeFne.test())));
+-    await V.cliquer(p, 'window button[text=Valider]');
++    await V.cliquer(p, 'form button[text=Valider]');
+     m = await lireMessage(p);
+     ok('Groupe : mode changé pendant le choix, rien n\'est envoyé en réel', appels.length === n1 && etatGroupe() === groupe0 && /Rien n'a été envoyé/.test(m), m);
+     q("UPDATE fne_mode SET mode = 'TEST'");
+     await p.evaluate(() => { Ext.ComponentQuery.query('window').forEach((w) => { if (w.isVisible() && !w.isXType('messagebox')) { w.close(); } }); PrestigeModeFne.lire(); });
+     await attendre(() => p.evaluate(() => PrestigeModeFne.test()));
+-    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
++    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
+     m = await lireMessage(p);
+     let ag = appels.slice(n1), pg = pieces(), det = await detailGroupe(p, NG);
+     ok('Groupe en Test : chaque facture certifiée une fois sur le compte Test, factures inchangées', ag.length === NG && ag.every((x) => x.compte === 'test' && x.cle === CLE.test && !x.avoir) && pg.length === NG && pg.every((x) => x[0] === 'SALE') && etatGroupe() === groupe0, m);
+@@ -409,14 +412,15 @@ async function cleIllisible(compte, f) {
+     await ouvrirGroupe(p, ZG);
+     det = await detailGroupe(p, NG);
+     ok('Groupe en Production : aucune trace de test, groupe encore certifiable', await bandeau(p) === '' && det.certifiees.length === 0 && det.avoirs.length === 0, JSON.stringify(det));
+-    await preparerGroupe(p); await V.cliquer(p, 'window button[text=Valider]');
++    await preparerGroupe(p); await V.cliquer(p, 'form button[text=Valider]');
+     m = await lireMessage(p); ag = appels.slice(n2); det = await detailGroupe(p, NG);
+     const reelles = () => lignes(`SELECT type, reference FROM fne_invoice WHERE facture_id IN ('${G1[0]}','${G2[0]}') ORDER BY type DESC`);
+     ok('Groupe en Production : chaque facture certifiée une fois sur le compte Production, base et détail', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.cle === CLE.prod) && reelles().length === NG && det.certifiees.length === NG && det.certifiees.every((t) => !/TEST/.test(t)) && pieces().length === 2 * NG, m);
+     nbCertifiees = NG;
+     await ouvrirGroupe(p, ZG);
+-    m = await avoirGroupe(p); ag = appels.slice(n2 + NG); det = await detailGroupe(p, NG);
+-    ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && det.avoirs.length === NG
++    m = await avoirGroupe(p); ag = appels.slice(n2 + NG);
++    const resteGroupe = await p.evaluate(() => Ext.ComponentQuery.query('groupeInvoices')[0].getStore().getCount()) + '/' + q(`SELECT COUNT(*) FROM t_groupe_factures WHERE lg_FACTURES_ID LIKE '${M}-%'`);
++    ok('Groupe en Production : un avoir par facture sur le compte Production, factures passées en avoir et retirées du groupe', ag.length === NG && ag.every((x) => x.compte === 'prod' && x.avoir) && reelles().length === 2 * NG && resteGroupe === '0/0'
+       && q(`SELECT COUNT(*) FROM t_facture WHERE lg_FACTURE_ID IN ('${G1[0]}','${G2[0]}') AND str_STATUT = 'avoir'`) === String(NG), m);
+     await p.unroute('**/groupe-tierspayant/invoices?**');
+ 
+@@ -445,15 +449,19 @@ async function cleIllisible(compte, f) {
+     });
+     ok('Sans le droit : menu absent, lecture et bascule refusées, mode lisible pour le bandeau', !sans.menu && sans.lire === 403 && sans.basculer === 403 && sans.mode === 200 && mode() === 'PRODUCTION', JSON.stringify(sans));
+     await ctx3.close();
+-    ok('Aucune erreur JavaScript', err.length === 0, err.slice(0, 3).join(' | '));
+-  } catch (e) { ok('Déroulé sans erreur', false, String(e.stack).slice(0, 1500)); } finally {
++    /* « Voir les différentes factures » leve une erreur a chaque ouverture : facturegroupe.js cree sa fenetre sans initialiser la sienne (anterieur) */
++    const connue = (t) => /Cannot read properties of undefined \(reading 'items'\)/.test(t), nb = err.filter(connue).length;
++    if (nb) { console.log(`CONNU « Voir les différentes factures » : ${nb} erreurs JavaScript pour ${details} ouvertures, sans effet visible (antérieur à ce travail).`); }
++    ok('Aucune erreur JavaScript nouvelle', nb <= details && err.every(connue), err.filter((t) => !connue(t)).slice(0, 3).join(' | '));
++  } catch (e) { ok('Déroulé sans erreur', false, String(e.stack).slice(0, 1900) + ' ; page : ' + err.slice(0, 3).join(' | ')); } finally {
+     await b.close().catch(() => {});
+     faux.close();
++    fs.rmSync(dossier, { recursive: true, force: true });
+     const cols = (t) => q(`SELECT GROUP_CONCAT(CONCAT('t.\`', COLUMN_NAME, '\` = s.\`', COLUMN_NAME, '\`')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND EXTRA NOT LIKE '%GENERATED%'`);
+     const remettre = (t, s, cle) => q(`SET SESSION group_concat_max_len = 100000; UPDATE ${t} t JOIN ${S}_${s} s ON s.${cle} = t.${cle} SET ${cols(t)}`);
+     remettre('t_compte_client_tiers_payant', 'cpt', 'lg_COMPTE_CLIENT_TIERS_PAYANT_ID');
+     retirer();
+-    q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${M}-DROIT'; DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
++    q(`DELETE FROM fne_piece_test WHERE num > ${piece0} AND fne_id LIKE 'ZZE2E-%';
+        DELETE FROM fne_journal WHERE id > ${jour0}; REPLACE INTO fne_mode SELECT * FROM ${S}_mode; REPLACE INTO fne_compte SELECT * FROM ${S}_compte;
+        INSERT IGNORE INTO t_role_privelege SELECT * FROM ${S}_droit`);
+     ok('Remise en état : aucune facture ni dossier d\'essai restant, réglages et droits comme au départ', compter() === comptes0 && droits() === droits0
+diff --git a/src/test/java/rest/service/fne/CompteFneCoherenceTest.java b/src/test/java/rest/service/fne/CompteFneCoherenceTest.java
+index b15287537..e099659a1 100644
+--- a/src/test/java/rest/service/fne/CompteFneCoherenceTest.java
++++ b/src/test/java/rest/service/fne/CompteFneCoherenceTest.java
+@@ -44,7 +44,9 @@ public class CompteFneCoherenceTest {
+ 
+             // Production : la saisie, a defaut le fichier
+             assertEquals(net(p[0]) != null ? net(p[0]) : net(f[0]), prod.getUrl());
+-            assertEquals("Bearer " + (net(p[1]) != null ? net(p[1]) : net(f[1])), prod.autorisation());
++            // une adresse saisie sur un autre serveur ne recoit jamais la cle du fichier
++            assertEquals("Bearer " + (net(p[1]) != null ? net(p[1]) : net(p[0]) == null ? net(f[1]) : null),
++                    prod.autorisation());
+             assertEquals(net(p[2]) != null ? net(p[2]) : net(f[2]), prod.getPointDeVente());
+             // Test : seulement sa saisie
+             assertEquals(net(t[0]), test.getUrl());
+diff --git a/src/test/java/rest/service/fne/ComptesFneIllisibleTest.java b/src/test/java/rest/service/fne/ComptesFneIllisibleTest.java
+index be8fc8ff7..0ca344b2c 100644
+--- a/src/test/java/rest/service/fne/ComptesFneIllisibleTest.java
++++ b/src/test/java/rest/service/fne/ComptesFneIllisibleTest.java
+@@ -169,6 +169,49 @@ public class ComptesFneIllisibleTest {
+         assertEquals("Bearer CLE-TEST", service.actif(ModeFne.TEST).autorisation());
+     }
+ 
++    @Test
++    public void enTestActifProductionIllisibleBloqueEnregistrementEtEnvoi() {
++        regler(ModeFne.PRODUCTION, PROD, "CLE-PROD");
++        regler(ModeFne.TEST, TEST, "CLE-TEST");
++        basculer(ModeFne.TEST);
++        casser(ModeFne.PRODUCTION);
++        assertTrue(refus(() -> transaction(() -> service.enregistrer(ModeFne.TEST, TEST, "AUTRE-PDV", "", user)))
++                .contains("Production est illisible"));
++        assertEquals("PDV", base.etat.comptes.get("TEST")[1]);
++        assertTrue(refus(() -> service.actif(ModeFne.TEST)).contains("Rien n'a été envoyé"));
++        regler(ModeFne.PRODUCTION, PROD, "CLE-PROD-2");
++        assertEquals("Bearer CLE-TEST", service.actif(ModeFne.TEST).autorisation());
++    }
++
++    /** Fichier du serveur modifie, puis Prestige redemarre, pendant que l'officine est en Test. */
++    @Test
++    public void fichierDevenuLeCompteDeTestBloqueLEnvoi() {
++        regler(ModeFne.TEST, TEST, "CLE-TEST");
++        basculer(ModeFne.TEST);
++        AppParameters.getInstance().fnePkey = "CLE-TEST";
++        assertTrue(refus(() -> service.actif(ModeFne.TEST)).contains("même clé"));
++    }
++
++    @Test
++    public void uneCleNeSuitPasUnChangementDuFichier() {
++        // cle saisie pour l'adresse du fichier
++        regler(ModeFne.PRODUCTION, FICHIER, "CLE-SAISIE");
++        AppParameters.getInstance().fneUrl = PROD;
++        CompteFne c = service.actif(ModeFne.PRODUCTION);
++        assertTrue(CompteFne.memeServeur(FICHIER, c.getUrl()), c.getUrl());
++        assertEquals("Bearer CLE-SAISIE", c.autorisation());
++        // enregistrer de nouveau sans rien changer garde la cle
++        AppParameters.getInstance().fneUrl = FICHIER;
++        regler(ModeFne.PRODUCTION, FICHIER, "");
++        assertEquals("Bearer CLE-SAISIE", service.actif(ModeFne.PRODUCTION).autorisation());
++        // l'inverse : adresse saisie sur le serveur du fichier avec la cle du fichier, puis fichier change de serveur
++        regler(ModeFne.PRODUCTION, "", "");
++        regler(ModeFne.PRODUCTION, "https://fichier.test/autre/external/invoices/sign", "");
++        assertEquals("Bearer CLE-FICHIER", service.actif(ModeFne.PRODUCTION).autorisation());
++        AppParameters.getInstance().fneUrl = PROD;
++        assertTrue(refus(() -> service.actif(ModeFne.PRODUCTION)).contains("incomplet"));
++    }
++
+     /** Suites d'actions au hasard : la piece part toujours avec une cle saisie pour ce compte et pour ce serveur. */
+     @Test
+     public void jamaisUneCleSurLeMauvaisCompteNiLeMauvaisServeur() {
+
+**Aucun défaut retrouvé sur les scénarios corrigés.** `CompteFne.java:49-61,81-94,140-142` et `ComptesFneService.java:187-219,250-259` couvrent les ports implicites, la même clé sous deux adresses, l’adresse vidée et le retour au fichier avec une clé illisible.
+
+### 2. Clé de Production illisible et sortie par l’écran
+
+- **Aucune impasse si seules les clés FNE sont illisibles.** `ComptesFneService.java:273-309` permet toujours le retour en Production, même lorsque les deux clés sont illisibles, puis leur remplacement.
+- **Préexistant — gravité élevée.** `ChiffrementExtranet.java:45-69` et `ComptesFneService.java:238-246`. Si la ligne `extranet_cle` existe mais contient une clé maître invalide, toute nouvelle saisie échoue également. L’écran ne permet pas de réparer cette situation. **Test qui échouerait** : rendre la clé maître invalide puis vérifier que la ressaisie des deux comptes suffit à rétablir le Test.
+
+### 3. Séparation Production / Test
+
+- **Introduit — critique.** `ComptesFneService.java:46-58,292-309`. La comparaison des comptes intervient à la bascule et à l’enregistrement, jamais à l’envoi. Si l’officine reste en Test et que la configuration Production du fichier devient identique au compte Test après redémarrage, `actif(TEST)` accepte toujours ce compte. Même absence de contrôle si la Production devient illisible. **Test qui échouerait** : basculer en Test, rendre les deux configurations identiques via le fichier simulé, puis exiger le refus de `actif(TEST)`.
+- **Introduit — critique.** `CompteFne.java:32-38` et `ComptesFneService.java:211-218`. Une clé Production saisie pour l’adresse A du fichier est conservée avec une URL SQL nulle. Si le fichier passe ensuite au serveur B, cette clé est envoyée à B. **Test qui échouerait** : enregistrer une clé sur A, modifier `fneUrl` simulée en B, vérifier que l’ancienne clé ne peut pas servir sur B.
+- **Préexistant — élevé, déjà recensé.** `FneServiceImpl.java:913-919`. La récupération automatique transmet encore l’autorisation à l’URL enregistrée sur la facture. **Test** : URL de vérification sur un autre serveur, aucun en-tête d’autorisation attendu.
+
+Aucun nouveau défaut trouvé dans le gel du mode lors des confirmations individuelles ou groupées.
+HEAD:src/main/java/rest/service/fne/CompteFne.java:142:    public boolean memeCompte(CompteFne autre) {
+HEAD:src/main/java/rest/service/fne/ComptesFneService.java:61:                exigerTestUtilisable();
+HEAD:src/main/java/rest/service/fne/ComptesFneService.java:271:            exigerTestUtilisable();
+HEAD:src/main/java/rest/service/fne/ComptesFneService.java:296:            exigerTestUtilisable();
+HEAD:src/main/java/rest/service/fne/ComptesFneService.java:305:    private void exigerTestUtilisable() {
+HEAD:src/main/java/rest/service/fne/ComptesFneService.java:319:        if (test.memeCompte(production)) {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show HEAD:src/test/e2e/fne/test-comptes-fne-2212.js | Select-Object -Skip 228 -First 33; git show HEAD:src/test/java/rest/service/fne/CompteFneCoherenceTest.java | Select-Object -First 40; git show HEAD:src/test/java/rest/service/fne/ComptesFneIllisibleTest.java | Select-Object -Skip 216 -First 55' in D:\projet\p3\prestige\.claude\worktrees\menu-fne-production-test
+ succeeded in 574ms:
+  const etatGroupe = () => q(`SELECT t.* FROM t_facture t JOIN t_groupe_factures g ON g.lg_FACTURES_ID = t.lg_FACTURE_ID WHERE g.id IN (${idsGroupe}) ORDER BY t.lg_FACTURE_ID`);
+  const S = 'zze2e_fne_' + process.pid;
+  const jour0 = Number(q('SELECT COALESCE(MAX(id),0) FROM fne_journal')), piece0 = Number(q('SELECT COALESCE(MAX(num),0) FROM fne_piece_test'));
+  const DOSSIERS = `SELECT str_REF FROM t_facture_detail WHERE lg_FACTURE_ID = '${ID}'`;
+  q(`CREATE TABLE ${S}_mode AS SELECT * FROM fne_mode; CREATE TABLE ${S}_compte AS SELECT * FROM fne_compte;
+     CREATE TABLE ${S}_cpt AS SELECT * FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID IN (SELECT lg_COMPTE_CLIENT_TIERS_PAYANT_ID FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID IN (${DOSSIERS}));
+     CREATE TABLE ${S}_droit AS SELECT rp.* FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_PARAMETRES_FNE'`);
+  /* droit d'ouvrir « Factures Compagnies Ass », prete au compte d'essai s'il ne l'a pas, puis retire */
+  q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED) SELECT '${M}-DROIT', ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW() FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID JOIN t_privilege p ON p.str_NAME = 'P_SM_GROUPINVOICES'
+     WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND NOT EXISTS (SELECT 1 FROM t_role_privelege r WHERE r.lg_ROLE_ID = ru.lg_ROLE_ID AND r.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID) LIMIT 1`);
+  const journal0 = fs.existsSync(ENV_E2E.JOURNAL_SERVEUR) ? fs.statSync(ENV_E2E.JOURNAL_SERVEUR).size : -1;
+  const facture0 = etatFacture(ID), groupe0 = etatGroupe();
+  await new Promise((r) => faux.listen(PORT, '127.0.0.1', r));
+  const b = await ENV_E2E.lancer(chromium), err = [], corpsApi = [];
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'fne-'));
+  try {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => err.push(e.message));
+    p.on('response', async (r) => { if (/\/api\/v1\/(fne|facture-tiers-payant)/.test(r.url())) { corpsApi.push(await r.text().catch(() => '')); } });
+    const edition = async (nom) => {
+      const r = await ctx.request.get(V.BASE + '/webservices/sm_user/facturation/ws_rp_facture_tiers_payant.jsp?lg_FACTURE_ID=' + ID, { maxRedirects: 0, timeout: 120000 });
+      const o = editions.fichierEdition(r.headers().location || '');
+      if (!fs.existsSync(o)) { return 'PDF absent (' + nom + ', ' + r.status() + ')'; }
+      const texte = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', o, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\s+/g, ' ');
+      fs.unlinkSync(o); // edition produite par le test
+      return texte;
+    };
+    const excel = async () => {
+      const r = await ctx.request.get(V.BASE + '/api/v1/facture-tiers-payant/export-excel/' + ID, { timeout: 60000 });
+      const x = path.join(dossier, 'f.xlsx'); fs.writeFileSync(x, await r.body());
+      return execFileSync('python', ['-c', 'import sys,openpyxl\nprint(" ".join(str(c) for l in openpyxl.load_workbook(sys.argv[1]).active.iter_rows(values_only=True) for c in l if c))', x], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    };
+package rest.service.fne;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+
+/** Choix du compte FNE selon le mode (demande du 22/12) : milliers de cas, graine fixe. */
+public class CompteFneCoherenceTest {
+
+    private static final int CAS = 20000;
+
+    private static String valeur(Random r, String prefixe) {
+        int n = r.nextInt(4);
+        return n == 0 ? null : n == 1 ? (r.nextBoolean() ? "" : "  ") : prefixe + r.nextInt(5);
+    }
+
+    private static String net(String v) {
+        return v == null || v.trim().isEmpty() ? null : v.trim();
+    }
+
+    private static CompteFne compte(ModeFne m, String[] v) {
+        return new CompteFne(m, v[0], v[1], v[2]);
+    }
+
+    private static String[] tirer(Random r, String p) {
+        return new String[] { valeur(r, "https://" + p + "/external/invoices/sign"), valeur(r, "CLE" + p),
+                valeur(r, "PDV" + p) };
+    }
+
+    @Test
+    public void leModeChoisitLeCompteEtRienNePasseDeLUnALAutre() {
+        Random r = new Random(22122026L);
+        int complets = 0;
+        for (int i = 0; i < CAS; i++) {
+            String[] f = tirer(r, "fichier"), p = tirer(r, "prod"), t = tirer(r, "test");
+    public void jamaisUneCleSurLeMauvaisCompteNiLeMauvaisServeur() {
+        Random r = new Random(22122026L);
+        String[] prod = { PROD, FICHIER, "https://prod.test:443/b/external/invoices/sign", "" };
+        String[] test = { TEST, "https://essai2.test/external/invoices/sign", "" };
+        Map<String, String> serveurs = new HashMap<>();
+        serveurs.put("CLE-FICHIER", FICHIER);
+        int envois = 0, blocages = 0, casses = 0, bascules = 0;
+        for (int i = 0; i < 8000; i++) {
+            try {
+                int action = r.nextInt(10);
+                if (action < 3) {
+                    String u = prod[r.nextInt(prod.length)], k = r.nextInt(3) == 0 ? "" : "P" + i;
+                    regler(ModeFne.PRODUCTION, u, k);
+                    serveurs.put(k, u.isEmpty() ? FICHIER : u);
+                } else if (action < 6) {
+                    String u = test[r.nextInt(test.length)], k = r.nextInt(3) == 0 ? "" : "T" + i;
+                    regler(ModeFne.TEST, u, k);
+                    serveurs.put(k, u);
+                } else if (action < 9) {
+                    basculer(r.nextBoolean() ? ModeFne.TEST : ModeFne.PRODUCTION);
+                    bascules++;
+                } else {
+                    ModeFne m = r.nextBoolean() ? ModeFne.TEST : ModeFne.PRODUCTION;
+                    if (base.etat.comptes.containsKey(m.name()) && base.etat.comptes.get(m.name())[2] != null) {
+                        casser(m);
+                        casses++;
+                    }
+                }
+            } catch (FneExeception e) {
+                blocages++;
+            }
+            ModeFne mode = service.mode();
+            CompteFne c;
+            try {
+                c = service.actif(mode);
+            } catch (FneExeception e) {
+                continue;
+            }
+            envois++;
+            String cle = c.autorisation().substring("Bearer ".length());
+            assertEquals(mode, c.getMode());
+            assertEquals(mode == ModeFne.TEST, cle.startsWith("T"), mode + " avec " + cle);
+            assertTrue(CompteFne.memeServeur(serveurs.get(cle), c.getUrl()), cle + " vers " + c.getUrl());
+        }
+        assertTrue(envois > 1500 && blocages > 500 && casses > 200 && bascules > 500,
+                envois + "/" + blocages + "/" + casses + "/" + bascules);
+        for (String l : base.etat.journal) {
+            assertFalse(l.matches(".*\\b[PT]\\d+\\b.*") || l.contains("CLE-"), l);
+        }
+    }
+
+    /** Tables fne_* en memoire, lues et ecrites par les requetes du service ; toute autre requete echoue. */
+    private static final class BaseSimulee {
+
+        static final class Etat {
+
+codex
+**Verdict : corrections partielles.** Les deux scénarios critiques de la troisième relecture sont corrigés dans les nouveaux tests. Je relève trois limites.
+
+- **Critique — `CompteFne.java:36-39`, `ComptesFneService.java:305-323`.** Une adresse Production personnalisée reste sur A, tandis que le fichier passe sur B avec la même clé que le compte Test. `resoudre` écarte correctement la clé du fichier pour A, mais `memeCompte` compare alors la clé Test à `null`. L’envoi Test reste autorisé. **Test qui échouerait** : reprendre `fichierDevenuLeCompteDeTestBloqueLEnvoi` avec une adresse Production personnalisée sur le serveur initial, puis changer simultanément le serveur et la clé du fichier.
+
+- **Élevée — `ComptesFneService.java:232-235`, `CompteFne.java:37-39`.** La correction ne protège pas les anciennes lignes contenant une clé chiffrée et une URL SQL nulle. Après changement du fichier, cette clé suit toujours le nouveau serveur, tant que le compte n’est pas réenregistré. **Test qui échouerait** : initialiser directement cet ancien état en base simulée, changer le serveur du fichier et exiger le refus de l’envoi.
+
+- **Moyenne — `test-comptes-fne-2212.js:204,457-466`.** La suppression du dossier temporaire précède la restauration de la base. Si `fs.rmSync` échoue, le gestionnaire d’exception supprime les sauvegardes sans restaurer les réglages. **Test qui échouerait** : simuler une erreur `EPERM` sur cette suppression et vérifier la restitution des comptes et du mode.
+
+**Officine configurée exclusivement par le fichier : aucune régression identifiée** sur le fonctionnement normal en Production, y compris avec un point de vente absent. Le deuxième défaut concerne les configurations mixtes héritées.
+
+Relecture statique uniquement, sans modification, exécution ni accès au dossier interdit.
+tokens used
+20 681
+**Verdict : corrections partielles.** Les deux scénarios critiques de la troisième relecture sont corrigés dans les nouveaux tests. Je relève trois limites.
+
+- **Critique — `CompteFne.java:36-39`, `ComptesFneService.java:305-323`.** Une adresse Production personnalisée reste sur A, tandis que le fichier passe sur B avec la même clé que le compte Test. `resoudre` écarte correctement la clé du fichier pour A, mais `memeCompte` compare alors la clé Test à `null`. L’envoi Test reste autorisé. **Test qui échouerait** : reprendre `fichierDevenuLeCompteDeTestBloqueLEnvoi` avec une adresse Production personnalisée sur le serveur initial, puis changer simultanément le serveur et la clé du fichier.
+
+- **Élevée — `ComptesFneService.java:232-235`, `CompteFne.java:37-39`.** La correction ne protège pas les anciennes lignes contenant une clé chiffrée et une URL SQL nulle. Après changement du fichier, cette clé suit toujours le nouveau serveur, tant que le compte n’est pas réenregistré. **Test qui échouerait** : initialiser directement cet ancien état en base simulée, changer le serveur du fichier et exiger le refus de l’envoi.
+
+- **Moyenne — `test-comptes-fne-2212.js:204,457-466`.** La suppression du dossier temporaire précède la restauration de la base. Si `fs.rmSync` échoue, le gestionnaire d’exception supprime les sauvegardes sans restaurer les réglages. **Test qui échouerait** : simuler une erreur `EPERM` sur cette suppression et vérifier la restitution des comptes et du mode.
+
+**Officine configurée exclusivement par le fichier : aucune régression identifiée** sur le fonctionnement normal en Production, y compris avec un point de vente absent. Le deuxième défaut concerne les configurations mixtes héritées.
+
+Relecture statique uniquement, sans modification, exécution ni accès au dossier interdit.

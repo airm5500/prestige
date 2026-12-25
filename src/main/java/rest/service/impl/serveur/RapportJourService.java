@@ -125,12 +125,21 @@ public class RapportJourService {
         s.requetesLentes = JournalJour.lire(dossier, RequetesLentesJournal.PREFIXE, jour);
         s.plafondRequetes = JournalJour.plafondAtteint(dossier, RequetesLentesJournal.PREFIXE, jour);
         s.garde = JournalJour.lire(dossier, GardeJournal.PREFIXE, jour);
-        for (int i = 1; i <= 7; i++) {
+        /* du plus ancien au plus recent : la derniere adresse lue est la derniere vue (19/12, Codex B.1) */
+        for (int i = 7; i >= 1; i--) {
             for (String l : JournalJour.lire(dossier, "sonde-gels", jour.minusDays(i))) {
                 try {
-                    String p = new JSONObject(l).optString("poste", "");
+                    JSONObject o = new JSONObject(l);
+                    String p = o.optString("poste", "");
                     if (!p.isEmpty()) {
                         s.postesConnus.add(p);
+                        /* source historique : un homonyme d'une autre source ne masque pas l'absence (Codex B.4) */
+                        ("auto".equals(o.optString("posteSource")) ? s.postesConnusAuto : s.postesConnusSaisis).add(p);
+                    }
+                    /* adresse la plus recente d'un « auto- » : identifiant renouvele (19/12) */
+                    String a = RapportJour.adresseRegroupable(o.optString("adresse", ""));
+                    if ("auto".equals(o.optString("posteSource")) && !a.isEmpty()) {
+                        s.adressesConnues.put(p, a);
                     }
                 } catch (RuntimeException e) {
                     /* ligne illisible */
@@ -318,6 +327,7 @@ public class RapportJourService {
             }
         }
         return new JSONObject().put("du", du.toString()).put("au", au.toString()).put("jours", jours)
-                .put("postes", lignes).put("machine", job.PosteLocal.nomMachine());
+                .put("postes", lignes).put("machine", job.PosteLocal.nomMachine())
+                .put("domaine", SondeGelsJournal.domaine());
     }
 }

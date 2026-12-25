@@ -58,6 +58,33 @@ public class ImportBlMasseService {
     @Resource
     private SessionContext contexte;
 
+    /**
+     * Demande du 23/12 : decoupage avec un modele regle dans le menu Grossiste ; modele supprime : fichier refuse. La
+     * creation porte sur le reglage analyse : modifie depuis un autre poste, il faut analyser de nouveau.
+     */
+    public DecoupageBl.Resultat decouperPerso(byte[] contenu, String modele, String grossisteId, String version) {
+        try {
+            String reglage = fileupload.ModelesEnregistres.reglage(em, modele, grossisteId);
+            if (!fileupload.ModelesEnregistres.version(reglage).equals(version)) {
+                return DecoupageBl.refuse(
+                        "Le modèle de fichier a été modifié depuis l'analyse : cliquez « Analyser » de nouveau.");
+            }
+            return fileupload.ModeleFichier.de(reglage).decouper(contenu);
+        } catch (IllegalArgumentException e) {
+            return DecoupageBl.refuse(e.getMessage());
+        }
+    }
+
+    /** Empreinte du reglage actuel ; vide si le modele n'existe plus. */
+    public String versionPerso(String modele, String grossisteId) {
+        try {
+            return fileupload.ModelesEnregistres
+                    .version(fileupload.ModelesEnregistres.reglage(em, modele, grossisteId));
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
+    }
+
     /** Analyse du fichier : n'ecrit rien. */
     public JSONObject analyser(DecoupageBl.Resultat fichier, String modele, String grossisteId) {
         JSONObject json = new JSONObject().put("modele", modele).put("grossisteId", grossisteId);
@@ -206,7 +233,7 @@ public class ImportBlMasseService {
                             fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode())
                     : java.util.Collections.emptyList();
             int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
-                    l.getUg(), null, null, l.getDesignation(), l.getCode(), autres);
+                    l.getUg(), l.getLot(), l.getPeremption(), l.getDesignation(), l.getCode(), autres);
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);

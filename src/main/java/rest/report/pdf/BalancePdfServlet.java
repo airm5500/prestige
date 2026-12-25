@@ -107,6 +107,9 @@ public class BalancePdfServlet extends HttpServlet {
                 params.setRef(userId);
             }
             List<TPrivilege> lstTPrivilege = (List<TPrivilege>) session.getAttribute(Constant.USER_LIST_PRIVILEGE);
+            /* dates telles que saisies : une date vide n'est pas « aujourd'hui », voir PeriodeSaisie */
+            params.setDtStart(dtStart);
+            params.setDtEnd(dtEnd);
             file = balance.gestionCaissepdf(params, lstTPrivilege);
             break;
         case TABLEAU:

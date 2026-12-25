@@ -34,6 +34,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes', 
             fields: ['orderId', 'refCommande', 'numero', 'grossiste', {name: 'lignes', type: 'int'},
                 {name: 'ht', useNull: true}, {name: 'tva', useNull: true}, {name: 'montantCommande', type: 'int'}, {name: 'frais', type: 'int', defaultValue: 0},
                 {name: 'date', type: 'date', dateFormat: 'Y-m-d'}, 'sourceDate', 'etat', 'libelleEtat',
+                {name: 'fraisASaisir', type: 'boolean'},
                 {name: 'creable', type: 'boolean'}, {name: 'coche', type: 'boolean'}, 'resultat', 'raison', 'reference']
         });
         var nombre = function (v) {
@@ -187,10 +188,15 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes', 
         }
         me.store.each(function (r) {
             compte[r.get('etat')] = (compte[r.get('etat')] || 0) + 1;
+            if (r.get('fraisASaisir')) {
+                compte.FRAIS = (compte.FRAIS || 0) + 1;
+            }
         });
         var p = [];
         Ext.each([['PRET', 'prêt(s)'], ['ECART', 'avec écart'], ['A_RECONCILIER', 'à réconcilier'], ['MONTANTS_INCONNUS', 'sans montants'],
-            ['DEJA_SAISI', 'déjà saisi(s)'], ['SANS_LIGNE', 'sans ligne']], function (e) {
+            ['DEJA_SAISI', 'déjà saisi(s)'], ['SANS_LIGNE', 'sans ligne'],
+            /* demande du 24/12 : case des frais cochee sur la fiche du grossiste, aucune ligne de frais dans le fichier */
+            ['FRAIS', 'sans frais d\'expédition (à saisir avant l\'entrée en stock)']], function (e) {
             if (compte[e[0]]) {
                 p.push(compte[e[0]] + ' ' + e[1]);
             }

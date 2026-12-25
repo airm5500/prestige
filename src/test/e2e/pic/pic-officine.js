@@ -78,6 +78,7 @@ const C = require('./commun-pic');
 const q = C.lectureSure(A.q); // jamais A.q directement : voir lectureSure
 const R = require('./rythme');
 const RAPPORT = require('./rapport-pic');
+const remiseIdentique = require('../outils/remise-identique');
 
 const FORME = process.env.FORME || 'pic';
 const VENTES = Number(process.env.VENTES || (FORME === 'journee' ? 1200 : 200));
@@ -323,6 +324,11 @@ if (process.env.NETTOYER_SEUL === '1') {
   nettoyer({ produits, produitsAvoir: [], bons }, null);
   G.leverVerrous();
   A.bilan();
+} else if (SAUVE.some((t) => remiseIdentique.existe(q, 'zzpic_' + t))) {
+  /* un nouvel essai ecraserait la seule copie des valeurs d'origine */
+  console.log('FAIL  Copies zzpic_* d\'un essai interrompu encore en base ' + DB + ' : le reprendre d\'abord (NETTOYER_SEUL=1, DEBUT_ESSAI) ; rien n\'est modifie');
+  G.leverVerrous();
+  process.exit(2);
 } else (async () => {
   let ps = null, minuteur = null;
   const etat = { produits: [], produitsAvoir: [], bons: [], debutPic: null, finPic: null };
@@ -638,10 +644,9 @@ function nettoyer(etat, avant) {
   try {
     const tous = (etat.produits || []).concat(etat.produitsAvoir || []);
     if (tous.length && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zzpic_t_famille'") === '1') {
-      SAUVE.forEach((t) => {
-        const cols = q("SELECT GROUP_CONCAT(CONCAT('`', COLUMN_NAME, '` = VALUES(`', COLUMN_NAME, '`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "'");
-        exec('INSERT INTO ' + t + ' SELECT * FROM zzpic_' + t + ' ON DUPLICATE KEY UPDATE ' + cols + '; DROP TABLE zzpic_' + t);
-      });
+      /* les copies ne partent que si TOUT est remis : sinon elles restent pour reprendre (NETTOYER_SEUL=1) */
+      const reste = remiseIdentique.remettreTout({ q, exec }, SAUVE.map((t) => [t, 'zzpic_' + t]));
+      ok('Fiches, codes grossiste et lots des ' + tous.length + ' produits remis a l\'identique', !reste, reste);
       const liste = tous.map((x) => "'" + x.id + "'").join(',');
       exec("DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN (" + liste + ") AND dt_CREATED >= '" + DEBUT + "'");
       exec("DELETE FROM t_suggestion_reserve_detail WHERE lg_FAMILLE_ID IN (" + liste + ") AND dt_CREATED >= '" + DEBUT + "'");

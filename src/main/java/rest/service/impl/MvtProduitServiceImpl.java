@@ -75,6 +75,10 @@ import util.NumberUtils;
 @Stateless
 public class MvtProduitServiceImpl implements MvtProduitService {
 
+    /** Plan du 23/12, point 4 : une operation annoncee en echec ne laisse rien en base. */
+    @Resource
+    private javax.ejb.SessionContext contexte;
+
     private static final Logger LOG = Logger.getLogger(MvtProduitServiceImpl.class.getName());
     /* validateur du 06/12 (A3) : une quantite nulle ajoutait une ligne sans effet, sans rien dire */
     static final String QUANTITE_AJUSTEMENT_NULLE = "La quantité ajustée doit être différente de 0.";
@@ -721,7 +725,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             json.put("success", true).put("msg", "L'opération effectuée avec success");
             json.put("data", new JSONObject().put("lgAJUSTEMENTID", ajustement.getLgAJUSTEMENTID()));
         } catch (Exception e) {
-
+            LOG.log(Level.SEVERE, null, e);
+            contexte.setRollbackOnly();
             json.put("success", false).put("msg", "L'opération a échoué");
         }
         return json;
@@ -1006,6 +1011,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            /* avant : les premieres lignes restaient appliquees, puis leur mouvement etait double a la reprise */
+            contexte.setRollbackOnly();
             json.put("success", false).put("msg", "L'opération a échoué");
             return json;
         }
@@ -1634,6 +1641,7 @@ public class MvtProduitServiceImpl implements MvtProduitService {
 
             json.put("success", true).put("msg", "Opération effectuée avec success");
         } catch (Exception e) {
+            contexte.setRollbackOnly();
             json.put("success", false).put("msg", "Echec de la validation");
             LOG.log(Level.SEVERE, null, e);
         }
@@ -1969,7 +1977,13 @@ public class MvtProduitServiceImpl implements MvtProduitService {
     @Override
     public JSONObject validerRetourDepot(String retourId, TUser user) throws JSONException {
         try {
-            TRetourdepot OTRetourdepot = this.getEmg().find(TRetourdepot.class, retourId);
+            TRetourdepot OTRetourdepot = this.getEmg().find(TRetourdepot.class, retourId,
+                    LockModeType.PESSIMISTIC_WRITE);
+            /* une seconde confirmation (reponse perdue, double clic, deux postes) rejouait tout le stock */
+            if (!Boolean.TRUE.equals(OTRetourdepot.getBoolPending())) {
+                return new JSONObject().put("success", false).put("code", "ETAT").put("msg",
+                        "Ce retour est déjà confirmé : le stock n'a pas été modifié une seconde fois.");
+            }
             TRetourdepot ORetourdepotOfficine = createRetourdepot(user, OTRetourdepot.getStrNAME(),
                     user.getLgEMPLACEMENTID(), OTRetourdepot.getStrDESCRIPTION(),
                     OTRetourdepot.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
@@ -1977,6 +1991,7 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             return new JSONObject().put("success", true);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            contexte.setRollbackOnly();
             return new JSONObject().put("success", false);
         }
     }

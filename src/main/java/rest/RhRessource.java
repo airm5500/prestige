@@ -135,12 +135,16 @@ public class RhRessource {
     @GET
     @Path("employes")
     public Response employes(@QueryParam("query") String query,
-            @DefaultValue("false") @QueryParam("inactifs") boolean inactifs) {
+            @DefaultValue("false") @QueryParam("inactifs") boolean inactifs,
+            @DefaultValue("false") @QueryParam("comptesActifs") boolean comptesActifs) {
         Response r = controlePointer();
         if (r != null) {
             return r;
         }
         JSONObject o = service.employes(query, inactifs);
+        if (comptesActifs) {
+            sansComptesDesactives(o, inactifs);
+        }
         if (!autorise(PRIVILEGE)) {
             /* demande 52 : le terminal ne lit que l'identite utile au pointage */
             org.json.JSONArray lu = o.optJSONArray("data");
@@ -156,6 +160,25 @@ public class RhRessource {
             o.put("data", reduit);
         }
         return ok(o);
+    }
+
+    /**
+     * Plan du 21/12, point 6 : un employe dont l'utilisateur est desactive ne s'affiche plus dans l'onglet Employes et
+     * son edition, sauf avec « Afficher les inactifs ». Les autres lecteurs (equipes, badges, absences, borne et
+     * terminal de pointage) gardent leur liste : une equipe enregistree sans lui perdrait son appartenance.
+     */
+    static JSONObject sansComptesDesactives(JSONObject o, boolean inactifs) {
+        org.json.JSONArray lus = o.optJSONArray("data");
+        if (inactifs || lus == null) {
+            return o;
+        }
+        org.json.JSONArray gardes = new org.json.JSONArray();
+        for (int i = 0; i < lus.length(); i++) {
+            if (!lus.getJSONObject(i).optBoolean("compteDesactive")) {
+                gardes.put(lus.getJSONObject(i));
+            }
+        }
+        return o.put("data", gardes).put("total", gardes.length());
     }
 
     /** Cree et rattache les employes des utilisateurs actifs (retours du 07/10), appele a l'ouverture de l'ecran. */
@@ -1079,7 +1102,7 @@ public class RhRessource {
             break;
         }
         case "employes": {
-            JSONArray d = service.employes(query, inactifs).getJSONArray("data");
+            JSONArray d = sansComptesDesactives(service.employes(query, inactifs), inactifs).getJSONArray("data");
             titre = "EMPLOYÉS";
             sousTitre = (StringUtils.isBlank(query) ? "Tous" : "Recherche « " + query.trim() + " »")
                     + (inactifs ? ", inactifs compris" : ", actifs");

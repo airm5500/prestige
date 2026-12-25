@@ -371,4 +371,27 @@ class BaseParTiersPayantTest {
         assertFalse(BaseParTiersPayant.valeurActive(null));
         assertFalse(BaseParTiersPayant.valeurActive("true"));
     }
+
+    @Test
+    @DisplayName("Exemple du 22/12/2026 : 6 345 F, 70 % de 5 000 et 30 % de 4 000, client 1 645 (2 345 a 0)")
+    void exempleFeramaltDu2212() {
+        List<TiersPayantInput> tps = Arrays.asList(tiersPayant(A, "MUGEFCI", 70, 1), tiersPayant(B, "CMU", 30, 2));
+        for (int q = 1; q <= 3; q++) {
+            SaleItemInput l = ligne("L", 6345, q, reference(A, PrixReferenceType.PRIX_REFERENCE, 5000, 0),
+                    reference(B, PrixReferenceType.PRIX_REFERENCE, 4000, 0));
+            CalculationResult a1 = calcul(vente(true, tps, l));
+            assertEquals(3500 * q, part(a1, A));
+            assertEquals(1200 * q, part(a1, B));
+            assertEquals(1645 * q, a1.getTotalPatientShare().intValue());
+            CalculationResult a0 = calcul(vente(false, tps, l));
+            assertEquals(2800 * q, part(a0, A));
+            assertEquals(1200 * q, part(a0, B));
+            assertEquals(2345 * q, a0.getTotalPatientShare().intValue());
+        }
+        SaleItemInput sansReference = ligne("S", 6345, 2);
+        assertEquals(part(calcul(vente(false, tps, sansReference)), A),
+                part(calcul(vente(true, tps, sansReference)), A));
+        assertEquals(part(calcul(vente(false, tps, sansReference)), B),
+                part(calcul(vente(true, tps, sansReference)), B));
+    }
 }

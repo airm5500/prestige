@@ -2255,7 +2255,10 @@ public class PharmaMlServiceImpl implements PharmaMlService {
         int montantCommande = 0;
         TOrder order = null;
         if (CollectionUtils.isNotEmpty(lignes)) {
-            order = orderService.createOrder(grossiste, sessionHelperService.getCurrentUser());
+            order = orderService.createOrder(grossiste,
+                    /* reponse relevee hors d'une requete : la commande est deja partie, elle ne doit pas etre perdue */
+                    AuteurCommandeListener.auteur(sessionHelperService.getCurrentUser(),
+                            em.find(TUser.class, SuggestionReserveServiceImpl.ID_UTILISATEUR_SYSTEME)));
             em.persist(order);
         }
         for (LigneNReponse ligneNReponse : lignes) {

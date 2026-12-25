@@ -119,7 +119,10 @@ public class TachesInternesRessource {
         }
     }
 
-    /** « Fait » : {reporterPrix: true|false} (prix modifie seulement ; vrai par defaut). */
+    /**
+     * « Fait » : {reporterPrix: true|false} (prix modifie seulement ; vrai par defaut), prixFicheVu (facultatif) : prix
+     * de la fiche affiche au moment du choix ; s'il a change, rien n'est fait.
+     */
     @POST
     @Path("{id}/faite")
     @Consumes("application/json")
@@ -130,15 +133,19 @@ public class TachesInternesRessource {
             return Response.ok(refus[0].toString()).build();
         }
         boolean reporter = true;
+        Integer prixFicheVu = null;
         try {
             JSONObject c = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
             reporter = c.optBoolean("reporterPrix", true);
+            if (c.has("prixFicheVu") && !c.isNull("prixFicheVu")) {
+                prixFicheVu = c.getInt("prixFicheVu");
+            }
         } catch (Exception e) {
             return Response.ok(new JSONObject().put("success", false).put("message", "Demande illisible.").toString())
                     .build();
         }
         try {
-            return Response.ok(service.faite(id, reporter, u).toString()).build();
+            return Response.ok(service.faite(id, reporter, prixFicheVu, u).toString()).build();
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Tache interne " + id + " non traitee", e);
             return Response

@@ -51,6 +51,15 @@ Ext.define('testextjs.model.groupFactureModel', {
             // nombre de factures du groupe deja certifiees a la FNE (certification ou avoir)
             name: 'NB_CERTIFIEES',
             type: 'int'
+        },
+        {
+            // meme nombre sur le compte de test (mode Test de la FNE)
+            name: 'NB_CERTIFIEES_TEST',
+            type: 'int'
+        },
+        {
+            name: 'AUTORISATION_AVOIR_FNE',
+            type: 'boolean'
         }
     ]
 });

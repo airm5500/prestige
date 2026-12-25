@@ -118,7 +118,7 @@ goto FIN
 
 :PAS_DE_NODE
 echo.
-echo  ERREUR : Node.js est introuvable. Installez Node.js 18 ou plus : https://nodejs.org
+echo  ERREUR : Node.js est introuvable. Installez Node.js 20 ou plus : https://nodejs.org
 goto FIN
 
 :ECHEC_NPM
