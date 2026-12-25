@@ -154,13 +154,13 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                                     // certifier : relancer ne recertifie pas celles qui le sont deja,
                                     // le serveur les ignore une par une.
                                     getClass: function (v, meta, rec) {
-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
+                                        var certifiees = PrestigeModeFne.certifiees(rec);
                                         var total = Number(rec.get('NBFACTURES') || 0);
                                         return (total > 0 && certifiees >= total) ? 'x-hide-display'
                                                 : '';
                                     },
                                     getTip: function (v, meta, rec) {
-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
+                                        var certifiees = PrestigeModeFne.certifiees(rec);
                                         var total = Number(rec.get('NBFACTURES') || 0);
                                         if (certifiees > 0) {
                                             return 'Certifier les ' + (total - certifiees) + ' facture(s) restante(s) '
@@ -175,7 +175,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                                     // Groupe entierement certifie : plus rien a envoyer, on remplace le
                                     // bouton par une information pour eviter un clic par erreur.
                                     getClass: function (v, meta, rec) {
-                                        var certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
+                                        var certifiees = PrestigeModeFne.certifiees(rec);
                                         var total = Number(rec.get('NBFACTURES') || 0);
                                         return (total > 0 && certifiees >= total) ? ''
                                                 : 'x-hide-display';
@@ -210,7 +210,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                                     // certifiee. Les factures qui portent deja un avoir ne sont jamais
                                     // renvoyees, celles non certifiees sont ignorees (controle serveur).
                                     getClass: function (v, meta, rec) {
-                                        return Number(rec.get('NB_CERTIFIEES') || 0) > 0 ? ''
+                                        return PrestigeModeFne.certifiees(rec) > 0 && rec.get('AUTORISATION_AVOIR_FNE') ? ''
                                                 : 'x-hide-display';
                                     },
                                     getTip: function (v, meta, rec) {
@@ -697,6 +697,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
         });
 
         this.callParent();
+        PrestigeModeFne.suivre(this);
 
         this.on('afterlayout', this.loadStore, this, {
             delay: 1,
@@ -805,7 +806,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
         }
     },
     shwoChoiceModal: function (grid, rowIndex) {
-        const me = this;
+        const me = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
         const choice = new Ext.data.Store({
             fields: ['code', 'libelle'],
@@ -884,7 +885,7 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                                                 if (formulaire.isValid()) {
 
                                                     const formValues = formulaire.getValues();
-                                                    me.certify(rec.get('ids'), formValues.typeInvoice, win);
+                                                    me.certify(rec.get('ids'), formValues.typeInvoice, win, modeVu);
                                                 }
                                             }
                                         },
@@ -914,23 +915,18 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
      * Un avoir est un document fiscal definitif : la confirmation est explicite et rappelle ce qui sera
      * fait. Les factures deja avoirees ne sont jamais renvoyees, les non certifiees sont ignorees.
      */
-    onAvoirGroupeClick: function (grid, rowIndex) {
-        const moi = this;
+    onAvoirGroupeClick: function (grid, rowIndex, colIndex, item, e) {
+        const moi = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
-        const certifiees = Number(rec.get('NB_CERTIFIEES') || 0);
-        Ext.MessageBox.confirm('Avoirs FNE',
-                '&Eacute;mettre un avoir FNE total pour les <b>' + certifiees + '</b> facture(s) certifi&eacute;e(s) '
-                + 'du groupe <b>' + (rec.get('str_LIB') || '') + '</b> (n&deg; ' + rec.get('CODEFACTURE') + ') ?'
-                + '<br/><br/>Les factures qui portent d&eacute;j&agrave; un avoir ne seront pas renvoy&eacute;es. '
-                + 'Un avoir est un document d&eacute;finitif : il ne peut pas &ecirc;tre annul&eacute; depuis le '
-                + 'logiciel.',
-                function (btn) {
-                    if (btn !== 'yes') {
-                        return;
-                    }
+        const certifiees = PrestigeModeFne.certifiees(rec);
+        // le bouton de confirmation annonce ce qui sera emis : nombre, groupe, caractere definitif
+        PrestigeConfirmation.icone(e.getTarget('.x-action-col-icon'), 'Confirmer : ' + certifiees
+                + (PrestigeModeFne.test() ? ' avoir(s) de TEST' : ' avoir(s) FNE d\u00e9finitif(s)') + ', groupe '
+                + Ext.String.ellipsis(rec.get('str_LIB') || '', 30) + ' n\u00b0 ' + rec.get('CODEFACTURE') + ' ?',
+                function () {
                     const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoirs FNE en cours!');
                     Ext.Ajax.request({
-                        url: '../api/v1/fne/invoices/avoir-group',
+                        url: '../api/v1/fne/invoices/avoir-group' + modeVu,
                         method: 'POST',
                         params: {ids: rec.get('ids')},
                         success: function (response) {
@@ -976,11 +972,11 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
                     });
                 });
     },
-    certify: function (ids, typeInvoice, win) {
+    certify: function (ids, typeInvoice, win, modeVu) {
         const moi = this;
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
         Ext.Ajax.request({
-            url: '../api/v1/fne/invoices/sign-group',
+            url: '../api/v1/fne/invoices/sign-group' + modeVu,
             method: 'GET',
             params: {
                 ids,
@@ -1006,7 +1002,8 @@ Ext.define('testextjs.view.tierspayantmanagement.groupetierspayant.groupeInvoice
             failure: function (response)
             {
                 progress.hide();
-                Ext.MessageBox.alert('Error Message', response.responseText);
+                const refus = Ext.JSON.decode(response.responseText, true);
+                Ext.MessageBox.alert('Certification', (refus && refus.message) || 'Erreur technique ' + response.status);
             }
         });
 

@@ -4412,6 +4412,9 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                                 || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
                                 || typeReglementARestaurer;
                     }
+                    /* 19/12 (meme correction que VenteCtr le 19/12) : une vente assurance ou carnet rappelee gardait le titre
+                     * « VENTE EN DEPOT - VENTE AU COMPTANT » ; le titre suit le type de la vente relue, quel qu'il soit */
+                    me.resetTitle(lgTYPEVENTEID);
                     me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
                     me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
                     if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
@@ -6425,7 +6428,8 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/cautions',
-            params: {tiersPayantId: record.lgTIERSPAYANTID, start: 0, limit: 20},
+            /* 24/12 : une caution informative ne paie pas les ventes, elle n'est pas rappelee ici */
+            params: {tiersPayantId: record.lgTIERSPAYANTID, type: 'DEDUCTIBLE', start: 0, limit: 20},
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true);
                 const cautions = (result && result.data) || [];

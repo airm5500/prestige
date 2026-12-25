@@ -73,6 +73,13 @@ Ext.define('testextjs.view.ventesratees.VentesRateesManager', {
             }
             return html;
         };
+        /* plan du 20/12, point 3 : le motif s'affiche en entier (retour a la ligne dans sa colonne, info-bulle) ;
+         * coupe par des points de suspension, « Manque dans nos rayons » se lisait « Manque dans n... » */
+        var motifRenderer = function (v, meta) {
+            var texte = Ext.String.htmlEncode(v || '');
+            meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(texte) + '"';
+            return texte;
+        };
         var produitRenderer = function (v, meta, record) {
             var texte = Ext.String.htmlEncode(v || '');
             if (record.get('rattache') && record.get('produitRattache')) {
@@ -141,7 +148,7 @@ Ext.define('testextjs.view.ventesratees.VentesRateesManager', {
                         {header: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
                         {header: 'Client', dataIndex: 'nomClient', flex: 1},
                         {header: 'Téléphone', dataIndex: 'telephone', width: 95},
-                        {header: 'Motif', dataIndex: 'motif', flex: 1},
+                        {header: 'Motif', dataIndex: 'motif', flex: 1, tdCls: 'vr-motif-entier', renderer: motifRenderer},
                         {header: 'Commentaire', dataIndex: 'commentaire', flex: 1},
                         {header: 'Utilisateur', dataIndex: 'utilisateur', width: 110},
                         {header: 'État', dataIndex: 'etat', width: 220, renderer: etatRenderer},

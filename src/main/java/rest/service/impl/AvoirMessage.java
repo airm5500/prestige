@@ -137,7 +137,7 @@ public final class AvoirMessage {
             case "ENVOYE":
             case "SIMULE":
                 return ENVOYE;
-            default:
+            default: /* dont EN_ATTENTE : remis a WhatsApp Web, pas encore parti */
                 return EN_ATTENTE;
             }
         }

@@ -226,9 +226,13 @@ Ext.define('testextjs.view.commun.FiltresMulti', {
     changerPresentation: function (p, sauver) {
         var me = this;
         me.presentation = p;
+        /* 19/12 : une erreur ne doit pas laisser les mises en page suspendues (ecrans suivants non dessines) */
         Ext.suspendLayouts();
-        me.construire();
-        Ext.resumeLayouts(true);
+        try {
+            me.construire();
+        } finally {
+            Ext.resumeLayouts(true);
+        }
         if (sauver) {
             Ext.Ajax.request({url: '../api/v1/preferences/' + me.self.CLE_PREF, method: 'PUT',
                 headers: {'Content-Type': 'application/json'}, jsonData: {presentation: p}});

@@ -7,6 +7,7 @@ import dal.TFacture;
 import dal.TGroupeFactures;
 import dal.TGroupeTierspayant;
 import dal.TPreenregistrementCompteClientTiersPayent;
+import dal.TPrivilege;
 import dal.TTiersPayant;
 import dal.TUser;
 import dal.dataManager;
@@ -35,9 +36,14 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.fne.CertificationsGroupe;
+import rest.service.fne.PiecesFneTest;
 import toolkits.parameters.commonparameter;
 import toolkits.utils.date;
+import util.CommonUtils;
+import util.Constant;
 import util.DateConverter;
+import util.SelectionFacture;
 
 /**
  * Migration REST des webservices JSP des groupes tiers payants (webservices/configmanagement/groupe/ws_data.jsp,
@@ -171,6 +177,49 @@ public class GroupeTierspayantRessource {
     }
 
     /**
+     * Plan du 23/12, point 1 : tiers payants du groupe (associes) ou des autres (non associes), fenetre « Gerer les
+     * details ». MEME logique que ws_groupe_tierspayant.jsp et ws_groupe_notein.jsp ; l'ecriture passe par «
+     * transaction », deja en REST.
+     */
+    @GET
+    @Path("tiers-payants")
+    public Response tiersPayants(@DefaultValue("true") @QueryParam("associes") boolean associes,
+            @DefaultValue("0") @QueryParam("lg_GROUPE_ID") int lgGroupeId,
+            @DefaultValue("") @QueryParam("search_value") String searchValue,
+            @DefaultValue("") @QueryParam("query") String query, @DefaultValue("0") @QueryParam("start") int start,
+            @DefaultValue("15") @QueryParam("limit") int limit) {
+        if (utilisateurSession() == null) {
+            return reponseDeconnecte();
+        }
+        dataManager odm = new dataManager();
+        try {
+            odm.initEntityManager();
+            GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            String search = StringUtils.isNotEmpty(query) ? query : searchValue;
+            List<TTiersPayant> liste = associes
+                    ? groupeCtl.findTGroupeTierspayantTierspayant(false, limit, start, lgGroupeId, search)
+                    : groupeCtl.findTGroupeTierspayantNOTINTierspayant(false, limit, start, lgGroupeId, search);
+            int total = associes ? groupeCtl.findTGroupeTierspayantTierspayantCount(lgGroupeId, search)
+                    : groupeCtl.findTGroupeTierspayantNOTINTierspayantcount(lgGroupeId, search);
+            JSONArray data = new JSONArray();
+            for (TTiersPayant t : liste) {
+                data.put(new JSONObject().put("lg_GROUPE_ID", lgGroupeId)
+                        .put("str_GROUPE_LIB", t.getLgGROUPEID() == null ? "" : t.getLgGROUPEID().getStrLIBELLE())
+                        .put("str_LIB", t.getStrFULLNAME()).put("lgTIERSPAYANTID", t.getLgTIERSPAYANTID())
+                        .put("isChecked", false));
+            }
+            return Response.ok().entity(new JSONObject().put("data", data).put("total", total).toString()).build();
+        } catch (Exception e) {
+            /* une panne ne se presente pas comme un groupe vide */
+            LOG.log(Level.SEVERE, "tiers payants du groupe " + lgGroupeId, e);
+            return Response.serverError().entity(new JSONObject().put("success", false)
+                    .put("msg", "Liste des organismes illisible, réessayez.").toString()).build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
      * Liste des groupes pour l'ecran de facturation (+ ligne "Tous les groupes") : MEME logique que facture_data.jsp.
      */
     @GET
@@ -260,6 +309,15 @@ public class GroupeTierspayantRessource {
                     user.getTRoleUserCollection().stream().findFirst().get().getLgROLEID().getLgROLEID());
             JSONArray arrayObj = groupeCtl.getGroupeInvoice(false, dtStart, dtEnd, search, lgGroupeId, codeGroupe,
                     actionReglerFacture, start, limit);
+            CertificationsGroupe.completer(odm.getEm(), arrayObj);
+            // meme regle que l'avoir d'une facture seule : bouton propose a ceux qui en ont le droit
+            List<TPrivilege> privileges = (List<TPrivilege>) servletRequest.getSession()
+                    .getAttribute(Constant.USER_LIST_PRIVILEGE);
+            boolean avoirFne = privileges != null
+                    && CommonUtils.hasAuthorityByName(privileges, Constant.AUTORISATION_AVOIR_FNE);
+            for (int i = 0; i < arrayObj.length(); i++) {
+                arrayObj.getJSONObject(i).put("AUTORISATION_AVOIR_FNE", avoirFne);
+            }
             int count = groupeCtl.getGroupeInvoiceCount(dtStart, dtEnd, search, lgGroupeId, codeGroupe);
             return Response.ok().entity(new JSONObject().put("data", arrayObj).put("total", count).toString()).build();
         } catch (Exception e) {
@@ -309,6 +367,7 @@ public class GroupeTierspayantRessource {
                 idsFacture.add(f.getLgFACTUREID());
             }
             Map<String, Date[]> datesFne = new factureManagement(odm, sessionUser).getDatesFne(idsFacture);
+            Map<String, PiecesFneTest.Etat> piecesTest = PiecesFneTest.pourAffichage(odm.getEm(), idsFacture);
             JSONArray arrayObj = new JSONArray();
             for (TFacture f : tps) {
                 TTiersPayant otp = tiersPayants.get(f.getStrCUSTOMER());
@@ -338,6 +397,7 @@ public class GroupeTierspayantRessource {
                         ? date.backabaseUiFormat1.format(datesFneFacture[0]) : "");
                 json.put("fneDateAvoir", datesFneFacture != null && datesFneFacture[1] != null
                         ? date.backabaseUiFormat1.format(datesFneFacture[1]) : "");
+                PiecesFneTest.completer(json, piecesTest.get(f.getLgFACTUREID()));
                 json.put("isChecked", false);
                 arrayObj.put(json);
             }
@@ -577,7 +637,8 @@ public class GroupeTierspayantRessource {
             @DefaultValue("") @FormParam("dt_start") String dtStartParam,
             @DefaultValue("") @FormParam("dt_end") String dtEndParam,
             @DefaultValue("") @FormParam("listProductSelected") String listProductSelectedParam,
-            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam) {
+            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -586,7 +647,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)
@@ -595,6 +657,20 @@ public class GroupeTierspayantRessource {
             odm.initEntityManager();
             TUser user = odm.getEm().find(TUser.class, sessionUser.getLgUSERID());
             GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            /* audit du 24/12 : « Tous selectionner » suit la recherche de la liste affichee */
+            if (modeSelection != 2 && StringUtils.isNotEmpty(searchValue)) {
+                List<String> affiches = new ArrayList<>();
+                JSONArray lignes = groupeCtl.getGoupBons(true, dtStart, dtEnd, lgGroupeId, searchValue, 0, 0);
+                for (int i = 0; i < lignes.length(); i++) {
+                    affiches.add(lignes.getJSONObject(i).getString("lgTIERSPAYANTID"));
+                }
+                List<String> membres = new ArrayList<>();
+                for (TTiersPayant tp : groupeCtl.findTGroupeTierspayantTierspayant(lgGroupeId, new JSONArray())) {
+                    membres.add(tp.getLgTIERSPAYANTID());
+                }
+                unselectedrecords = SelectionFacture.aEcarter(membres, affiches, unselectedrecords);
+                modeSelection = 1;
+            }
             Map<String, LinkedHashSet<TFacture>> grfact = groupeCtl.generateGroupeFacture(dtStart, dtEnd, lgGroupeId,
                     listProductSelected, unselectedrecords, modeSelection, user);
             int success = grfact != null ? grfact.size() : 0;
@@ -680,7 +756,8 @@ public class GroupeTierspayantRessource {
             @DefaultValue("") @FormParam("dt_start") String dtStartParam,
             @DefaultValue("") @FormParam("dt_end") String dtEndParam,
             @DefaultValue("") @FormParam("listProductSelected") String listProductSelectedParam,
-            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam) {
+            @DefaultValue("") @FormParam("unselectedrecords") String unselectedrecordsParam,
+            @DefaultValue("") @FormParam("search_value") String searchValue) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
@@ -689,7 +766,8 @@ public class GroupeTierspayantRessource {
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
                     : date.formatterMysqlShort.format(new Date());
-            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam : dtStart;
+            String dtEnd = StringUtils.isNotEmpty(dtEndParam) ? dtEndParam
+                    : date.formatterMysqlShort.format(new Date());
             JSONArray listProductSelected = StringUtils.isNotEmpty(listProductSelectedParam)
                     ? new JSONArray(listProductSelectedParam) : new JSONArray();
             JSONArray unselectedrecords = StringUtils.isNotEmpty(unselectedrecordsParam)
@@ -698,6 +776,16 @@ public class GroupeTierspayantRessource {
             odm.initEntityManager();
             TUser user = odm.getEm().find(TUser.class, sessionUser.getLgUSERID());
             GroupeTierspayantController groupeCtl = new GroupeTierspayantController(odm.getEmf());
+            /* audit du 24/12 : « Tous selectionner » suit la recherche de la liste affichee */
+            if (modeSelection != 2 && StringUtils.isNotEmpty(searchValue)) {
+                List<String> affiches = new ArrayList<>();
+                for (TPreenregistrementCompteClientTiersPayent bon : groupeCtl.findAllBons(true, dtStart, dtEnd, 0, 0,
+                        StringUtils.defaultString(lgTiersPayantId), searchValue)) {
+                    affiches.add(bon.getLgPREENREGISTREMENTCOMPTECLIENTPAYENTID());
+                }
+                listProductSelected = new JSONArray(SelectionFacture.tousSauf(affiches, unselectedrecords));
+                modeSelection = 2;
+            }
             Set<TFacture> grfact = groupeCtl.generateFacture(dtStart, dtEnd, unselectedrecords, listProductSelected,
                     StringUtils.defaultString(lgTiersPayantId), modeSelection, user);
             int success = grfact != null ? grfact.size() : 0;

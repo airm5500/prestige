@@ -790,7 +790,8 @@ public class FicheArticleServiceImpl implements FicheArticleService {
             predicates.add(cb.or(cb.like(stock.get(TFamille_.intCIP), query + "%"),
                     cb.like(stock.get(TFamille_.strNAME), query + "%")));
         }
-        if (!StringUtils.isEmpty(rayon)) {
+        /* « ALL » = tous les emplacements (audit du 24/12), comme la liste des grossistes */
+        if (!StringUtils.isEmpty(rayon) && !"ALL".equals(rayon)) {
             predicates.add(cb.equal(stock.get(TFamille_.lgZONEGEOID).get(TZoneGeographique_.lgZONEGEOID), rayon));
         }
         if (!StringUtils.isEmpty(filtre) && !filtre.equals("A")) {
@@ -1608,9 +1609,13 @@ public class FicheArticleServiceImpl implements FicheArticleService {
         LocalDate dayEnd = toDay;
         predicates.add(cb.equal(root.get(TWarehouse_.strSTATUT), Constant.STATUT_DELETE));
         if (!StringUtils.isEmpty(query)) {
-            predicates.add(cb.or(cb.like(fa.get(TFamille_.intCIP), query + "%"),
-                    cb.like(fa.get(TFamille_.strNAME), query + "%"),
-                    cb.like(root.get(TWarehouse_.intNUMLOT), query + "%")));
+            /*
+             * audit du 24/12 : comme avant, le texte ou qu'il soit, grossiste compris (un article peut ne pas en avoir)
+             */
+            String contient = "%" + query + "%";
+            predicates.add(cb.or(cb.like(fa.get(TFamille_.intCIP), contient),
+                    cb.like(fa.get(TFamille_.strNAME), contient), cb.like(root.get(TWarehouse_.intNUMLOT), contient),
+                    cb.like(fa.join(TFamille_.lgGROSSISTEID, JoinType.LEFT).get(TGrossiste_.strLIBELLE), contient)));
         }
         if (util.FiltreListe.actif(codeFamille)) {
             predicates.add(util.FiltreListe.predicat(

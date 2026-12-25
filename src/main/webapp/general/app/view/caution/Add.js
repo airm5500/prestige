@@ -2,7 +2,7 @@ Ext.define('testextjs.view.caution.Add', {
     extend: 'Ext.window.Window',
     xtype: 'cautionAddForm',
     autoShow: false,
-    height: 200,
+    height: 260,
     width: 500,
     modal: true,
     title: 'Ajouter une caution',
@@ -85,6 +85,19 @@ Ext.define('testextjs.view.caution.Add', {
                             hideTrigger: true,
                             name: 'montant',
                             allowBlank: false
+                        },
+                        /* plan du 24/12, point 1 */
+                        {
+                            xtype: 'combobox',
+                            fieldLabel: 'Type',
+                            name: 'deductible',
+                            itemId: 'deductible',
+                            store: [[true, 'Déductible : les ventes sont prises sur la caution'],
+                                [false, 'Informative : les ventes n\'y touchent pas']],
+                            value: true,
+                            editable: false,
+                            allowBlank: false,
+                            queryMode: 'local'
                         }
                     ]
                 }

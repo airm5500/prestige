@@ -41,12 +41,26 @@ function vider() { asadmin('flush-connection-pool', POOL); }
 function remettreDepuis(initial) {
   const m = {};
   for (const k of CLES) { m[k] = initial[k] === undefined ? '' : initial[k]; }
-  poser(m);
+  /* un reglage par appel (22/12) : une valeur vide refusee annulait toute la remise, le pool gardait les reglages d'essai */
+  for (const k of Object.keys(m)) { try { poser({ [k]: m[k] }); } catch (e) { /* ecart releve ensuite par ecarts() */ } }
   try { vider(); } catch (e) { /* pool deja vide */ }
 }
 function ecarts(initial) {
   const fin = lirePool();
   return CLES.filter((k) => (fin[k] || '') !== (initial[k] || '')).map((k) => k + '=' + fin[k] + ' au lieu de ' + initial[k]);
+}
+/* Photographies des fils (22/12) : une par incident. Un incident finit quand plus aucune requete n'est bloquee : chaque
+ * requete signalee a alors son avis de fin. Rend les photographies de trop : prises alors qu'une requete deja signalee
+ * etait toujours bloquee. Avant le 22/12, horloge/etat bloquee sans arret reliait toute la coupure en un seul incident. */
+function photosDeTrop(recs) {
+  const cle = (r) => { const m = /\b(GET|POST|PUT|DELETE|PATCH) (\S+?)(\]\]|\s|$)/.exec(r.texte); return m ? m[1] + ' ' + m[2] : '?'; };
+  const ouvertes = [], trop = [];
+  for (const r of [...recs].sort((a, b) => a.t - b.t)) {
+    if (/BLOCAGE DETECTE/.test(r.texte)) { if (ouvertes.length) { trop.push(r); } ouvertes.push(cle(r)); }
+    else if (/BLOCAGE \(incident en cours/.test(r.texte)) { ouvertes.push(cle(r)); }
+    else if (/FIN DE BLOCAGE/.test(r.texte)) { const i = ouvertes.indexOf(cle(r)); if (i >= 0) { ouvertes.splice(i, 1); } }
+  }
+  return trop;
 }
 async function repond(base) {
   for (let i = 0; i < 180; i++) {
@@ -131,5 +145,5 @@ function journal(depuisMs, jusquaMs) {
   return recs.sort((a, b) => a.t - b.t);
 }
 
-module.exports = { ADMIN, DOMAINE, POOL, DOSSIER_DOMAINE, CLES, CAPITALE, attendre, asadmin, asadminSansPort, lirePool, poser,
+module.exports = { photosDeTrop, ADMIN, DOMAINE, POOL, DOSSIER_DOMAINE, CLES, CAPITALE, attendre, asadmin, asadminSansPort, lirePool, poser,
   vider, remettreDepuis, ecarts, repond, enMarche, journal, relais, arreterDomaine, demarrerDomaine, pidDomaine };

@@ -300,11 +300,28 @@ public class FicheArticleRessource {
         return tu;
     }
 
+    /**
+     * Plan du 24/12, point 3 : actions proposees au filtre de l'historique (codes et libelles de la colonne « Action
+     * »).
+     */
+    @GET
+    @Path("historique-actions")
+    public Response historiqueActions() throws JSONException {
+        if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        JSONArray a = new JSONArray();
+        rest.service.impl.journal.HistoriqueFiche.actions()
+                .forEach((code, libelle) -> a.put(new JSONObject().put("code", code).put("libelle", libelle)));
+        return Response.ok().entity(new JSONObject().put("success", true).put("data", a).toString()).build();
+    }
+
     /** Retours du 23/11 : onglet « Historique » de la fiche article (lecture seule, utilisateur connecte). */
     @GET
     @Path("historique/{id}")
     public Response historiqueFiche(@PathParam("id") String id, @QueryParam("dtStart") String du,
-            @QueryParam("dtEnd") String au) throws JSONException {
+            @QueryParam("dtEnd") String au, @QueryParam("actions") String actions) throws JSONException {
         if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
                     .put("data", new JSONArray()).toString()).build();
@@ -314,7 +331,12 @@ public class FicheArticleRessource {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", "Période invalide.")
                     .put("data", new JSONArray()).toString()).build();
         }
-        return Response.ok().entity(tracesFicheService.historique(id, p[0], p[1]).toString()).build();
+        java.util.Set<String> choix = rest.service.impl.journal.HistoriqueFiche.filtre(actions);
+        if (choix == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", "Action inconnue.")
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        return Response.ok().entity(tracesFicheService.historique(id, p[0], p[1], choix).toString()).build();
     }
 
     /**
@@ -326,7 +348,8 @@ public class FicheArticleRessource {
     @Produces({ "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv",
             "application/json" })
     public Response historiqueExport(@PathParam("id") String id, @PathParam("format") String format,
-            @QueryParam("dtStart") String du, @QueryParam("dtEnd") String au) throws IOException {
+            @QueryParam("dtStart") String du, @QueryParam("dtEnd") String au, @QueryParam("actions") String actions)
+            throws IOException {
         TUser u = (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
         if (u == null) {
             return Response.ok().type("application/json")
@@ -338,13 +361,20 @@ public class FicheArticleRessource {
             return Response.ok().type("application/json")
                     .entity(new JSONObject().put("success", false).put("msg", "Période invalide.").toString()).build();
         }
-        JSONObject h = tracesFicheService.historique(id, p[0], p[1]);
+        java.util.Set<String> choix = rest.service.impl.journal.HistoriqueFiche.filtre(actions);
+        if (choix == null) {
+            return Response.ok().type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Action inconnue.").toString()).build();
+        }
+        JSONObject h = tracesFicheService.historique(id, p[0], p[1], choix);
         if (!h.optBoolean("success")) {
             return Response.ok().type("application/json").entity(h.toString()).build();
         }
         JSONArray data = h.getJSONArray("data");
         String titre = rest.service.impl.journal.HistoriqueFicheExport.titre(h.optString("cip"), h.optString("nom"));
-        String periode = libellePeriodeHistorique(p);
+        /* les exports disent quelles actions ils portent */
+        String periode = libellePeriodeHistorique(p)
+                + (choix.isEmpty() ? "" : " ; actions : " + String.join(", ", choix));
         String nom = "historique_fiche_" + h.optString("cip", "").replaceAll("[^A-Za-z0-9_-]", "");
         if ("csv".equals(format)) {
             return Response.ok(rest.service.impl.journal.HistoriqueFicheExport.csv(data, titre, periode))

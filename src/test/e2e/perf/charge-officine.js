@@ -112,10 +112,11 @@ function preparerComptes() {
   }
   q(s);
 }
-/* articles vendables : CIP a 7 chiffres unique, prix moyen, stock large ; mots de recherche tires de leurs noms */
+/* articles vendables : CIP a 7 chiffres unique, prix moyen, stock large (plus de 30) d'abord, complete a partir de 9 :
+   une petite base n'en avait plus qu'un ou deux, vides par les ventes de l'essai (campagne 40, « Stock insuffisant ») ; mots de recherche tires de leurs noms */
 const ARTICLES = q("SELECT CONCAT_WS('|', f.int_CIP, f.int_PRICE) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
-  + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PRICE BETWEEN 300 AND 3000 AND s.int_NUMBER_AVAILABLE > 30"
-  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 ORDER BY RAND(7) LIMIT 300").split('\n').filter(Boolean).map((l) => l.split('|'));
+  + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PRICE BETWEEN 300 AND 3000 AND s.int_NUMBER_AVAILABLE > 8"
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 ORDER BY (s.int_NUMBER_AVAILABLE > 30) DESC, RAND(7) LIMIT 300").split('\n').filter(Boolean).map((l) => l.split('|'));
 /* rejeu : ventes de l'heure choisie (decalage en secondes, rang du caissier, lignes « cip:quantite ») ; aucune donnee
    nominative lue, seulement les articles, quantites, instants et le rang du caissier */
 const VENTES_REJOUEES = !REJOUER ? [] : q("SELECT TIMESTAMPDIFF(SECOND, '" + REJOUER + "', p.dt_CREATED), c.rang,"

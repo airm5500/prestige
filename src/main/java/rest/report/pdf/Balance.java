@@ -523,12 +523,9 @@ public class Balance {
 
     public String gestionCaissepdf(Params parasm, List<TPrivilege> LstTPrivilege) throws IOException {
 
-        LocalDate dtSt = LocalDate.now(), dtEn = dtSt;
-        try {
-            dtSt = LocalDate.parse(parasm.getDtStart());
-            dtEn = LocalDate.parse(parasm.getDtEnd());
-        } catch (Exception e) {
-        }
+        /* meme periode que l'ecran, CaisseRessource.resumecaisse */
+        util.PeriodeSaisie periode = util.PeriodeSaisie.lire(parasm.getDtStart(), parasm.getDtEnd());
+        LocalDate dtSt = periode.debut, dtEn = periode.fin;
         TUser tu = parasm.getOperateur();
         boolean allActivitis = DateConverter.hasAuthorityByName(LstTPrivilege, Parameter.P_SHOW_ALL_ACTIVITY);
 

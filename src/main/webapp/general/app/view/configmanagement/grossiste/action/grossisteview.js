@@ -1,10 +1,9 @@
-var url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
 var url_services_data_passation = '../webservices/configmanagement/typepassation/ws_data.jsp';
-var url_services_transaction_grossiste = '../webservices/configmanagement/grossiste/ws_transaction.jsp?mode=';
 var url_services_data_grossiste_order = '../api/v1/commande/grossiste/';
 var url_services_data_bl_list = '../webservices/commandemanagement/bonlivraison/ws_data_bl_grossiste.jsp?lg_GROSSISTE_ID=';
-var url_services_data_ville = '../webservices/configmanagement/ville/ws_data.jsp';
-var url_services_data_typereglement = "../webservices/sm_user/typereglement/ws_data.jsp";
+/* plan du 24/12, point 4 : API REST a la place des JSP (noms propres a cet ecran : d'autres ecrans partagent les anciens) */
+var url_grossiste_villes = '../api/v1/common/referentiel/villes';
+var url_grossiste_types_reglement = '../api/v1/common/referentiel/types-reglement';
 var url_services_data_etats_list = '../webservices/commandemanagement/etats/ws_data.jsp';
 var oGridParent;
 var Oview;
@@ -103,11 +102,12 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.grossisteview', {
         });
         var storeville = new Ext.data.Store({
             model: 'testextjs.model.Ville',
-            pageSize: itemsPerPage,
+            /* listes sans barre de pages : tout est demande d'un coup */
+            pageSize: 999,
             autoLoad: false,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_ville,
+                url: url_grossiste_villes,
                 reader: {
                     type: 'json',
                     root: 'results',
@@ -118,11 +118,11 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.grossisteview', {
         });
         var storetypereglement = new Ext.data.Store({
             model: 'testextjs.model.TypeReglement',
-            pageSize: itemsPerPage,
+            pageSize: 999,
             autoLoad: false,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_typereglement,
+                url: url_grossiste_types_reglement,
                 reader: {
                     type: 'json',
                     root: 'results',
@@ -823,11 +823,13 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.grossisteview', {
                     if (btn === 'yes') {
 
                         //alert("str_LIBELLE " + Ext.getCmp('str_LIBELLE').getValue());
-                        internal_url = url_services_transaction_grossiste + 'update&lg_GROSSISTE_ID=' + ref;
+                        internal_url = '../api/v1/grossistes/update';
 
                         Ext.Ajax.request({
                             url: internal_url,
+                            method: 'POST',
                             params: {
+                                lg_GROSSISTE_ID: ref,
                                 str_LIBELLE: Ext.getCmp('str_LIBELLE').getValue(),
                                 str_DESCRIPTION: Ext.getCmp('str_DESCRIPTION').getValue(),
                                 str_ADRESSE_RUE_1: Ext.getCmp('str_ADRESSE_RUE_1').getValue(),
@@ -844,9 +846,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.grossisteview', {
                             },
                             success: function(response)
                             {
-                                alert("NOUS SOMMES ICI");
                                 var object = Ext.JSON.decode(response.responseText, false);
-                                if (object.success === 0) {
+                                if (String(object.success) === '0') {
                                     Ext.MessageBox.alert('Error Message', object.errors);
                                     return;
                                 }

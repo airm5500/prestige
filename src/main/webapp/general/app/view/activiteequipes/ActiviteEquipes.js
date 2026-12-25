@@ -757,15 +757,19 @@ Ext.define('testextjs.view.activiteequipes.ActiviteEquipes', {
             return;
         }
         var cadres = me.cadresMasquables(), caches = [];
+        /* 19/12 : une erreur ne doit pas laisser les mises en page suspendues (ecrans suivants non dessines) */
         Ext.suspendLayouts();
-        Ext.each(cadres, function (p) {
-            var cache = Ext.Array.indexOf(m, p.itemId) >= 0;
-            p.setVisible(!cache);
-            if (cache) {
-                caches.push(p);
-            }
-        });
-        Ext.resumeLayouts(true);
+        try {
+            Ext.each(cadres, function (p) {
+                var cache = Ext.Array.indexOf(m, p.itemId) >= 0;
+                p.setVisible(!cache);
+                if (cache) {
+                    caches.push(p);
+                }
+            });
+        } finally {
+            Ext.resumeLayouts(true);
+        }
         b.setText('Indicateurs masqués (' + caches.length + ')');
         b.setDisabled(!caches.length);
         var menu = b.menu;

@@ -228,6 +228,32 @@ public final class CreditLigne {
     }
 
     /**
+     * 22/12, base propre a chaque organisme active par defaut : « P[4 000] * T[30%] : 1 200 » doit se verifier a la
+     * lecture. Quand les organismes d'une ligne n'ont pas la meme base, le total de leurs taux n'a plus a rester sous
+     * 100 % ({@link #tauxAffiches}) : chacun imprime le taux APPLIQUE ; si sa part a ete bornee au reste de la ligne,
+     * le taux qu'elle represente vraiment sur sa base (jamais « 0 % » a cote d'une part). Les montants ne changent pas.
+     *
+     * @param taux
+     *            taux applique par chaque organisme sur la ligne
+     * @param bases
+     *            base de chaque organisme sur la ligne, quantite comprise
+     * @param partsBornees
+     *            part de chaque organisme sur la ligne, bornee au reste de la ligne, avant plafonds
+     */
+    public static List<Integer> tauxSurBasesPropres(List<Integer> taux, List<Integer> bases,
+            List<Integer> partsBornees) {
+        List<Integer> res = new ArrayList<>();
+        for (int t = 0; t < taux.size(); t++) {
+            int tx = Math.max(0, taux.get(t) == null ? 0 : taux.get(t));
+            long base = bases.get(t) == null ? 0 : bases.get(t);
+            long part = partsBornees.get(t) == null ? 0 : partsBornees.get(t);
+            boolean bornee = base > 0 && part + 1 < Math.round(base * tx / 100.0);
+            res.add(bornee ? (int) Math.max(part > 0 ? 1 : 0, Math.round(part * 100.0 / base)) : tx);
+        }
+        return res;
+    }
+
+    /**
      * Retour du 05/11 : « P.REF 6 000 » quand la ligne a un prix de reference different du prix de vente ; vide sinon
      * (sans reference, la ligne garde le seul taux du client).
      */

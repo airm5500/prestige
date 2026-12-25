@@ -518,7 +518,12 @@ public class AvisClientService {
         em.createNativeQuery("UPDATE t_avis_client SET reponse = ?1, canal_reponse = ?2, statut_reponse = ?3,"
                 + " dt_REPONSE = NOW(), auteur_reponse = ?4, statut = 'TRAITE', dt_LU = COALESCE(dt_LU, NOW()),"
                 + " dt_UPDATED = NOW() WHERE id = ?5").setParameter(1, t).setParameter(2, canal)
-                .setParameter(3, r.getString("statut")).setParameter(4, auteur).setParameter(5, id).executeUpdate();
+                /*
+                 * la suite (en attente, envoye, distribue) se lit dans le fil de discussion : ici, « reponse donnee »
+                 */
+                .setParameter(3, util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(r.getString("statut")) ? "ENVOYE"
+                        : r.getString("statut"))
+                .setParameter(4, auteur).setParameter(5, id).executeUpdate();
         return r;
     }
 

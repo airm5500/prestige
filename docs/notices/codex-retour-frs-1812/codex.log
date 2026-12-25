@@ -1,0 +1,1849 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\paquet-1812
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a288e0-78a3-7f02-bbcb-87bec3c26072
+--------
+user
+Lis docs/notices/codex-retour-frs-1812/CONSIGNES_CODEX.md et suis-les. Écris ta réponse complète en sortie.
+codex
+Je vais lire les consignes du dépôt, puis vérifier les éléments demandés avant de rédiger la réponse complète ici.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "Get-Content -Raw -Encoding UTF8 -LiteralPath 'docs/notices/codex-retour-frs-1812/CONSIGNES_CODEX.md'" in D:\projet\p3\paquet-1812
+ succeeded in 826ms:
+# Contre-v�rification : nettoyage du test d'�cran retour fournisseur
+
+Lecture seule. Commit a39d35751 (branche PRES-/nettoyage-retour-frs-1812), fichier
+`src/test/e2e/audits/test-ecran-retour-fournisseur.js`, fonction `retirer()`.
+
+Contexte : en campagne 29, les 8 v�rifications du test passaient, puis le nettoyage final a plant�
+(`DELETE ... WHERE lg_RETOUR_FRS_ID IN ()`, ERROR 1064), la liste des retours d'essai �tant revenue vide.
+La correction lit les identifiants ligne par ligne, garde ceux de forme UUID, et n'�crit les DELETE des
+retours que si la liste n'est pas vide.
+
+� v�rifier :
+1. Le nettoyage ne supprime que ce que le test a cr�� (BL E2E-RF-BLX / BLY, leurs lignes -D, commandes E2E-RF-OX / OY
+   et les retours rattach�s � ces BL ou � ces lignes de BL) : rien de plus qu'avant.
+2. Aucun cas o� une liste vide ou un identifiant mal form� produit un SQL invalide ou un retour d'essai oubli�
+   (le contr�le � Donn�es d'essai retir�es � le verrait-il ?).
+3. Le filtre `^[0-9A-Za-z-]+$` ne peut �carter aucun identifiant r�el de t_retour_fournisseur (regarde comment ils sont cr��s).
+4. Toute autre r�gression du test.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content -Raw -Encoding UTF8 -LiteralPath 'docs/notices/codex-retour-frs-1812/CONSIGNES_CODEX.md'; git status --short --branch; git show --format=fuller --stat a39d35751; git show a39d35751 -- src/test/e2e/audits/test-ecran-retour-fournisseur.js; Get-ChildItem -Force -Name; Get-Command rg" in D:\projet\p3\paquet-1812
+ succeeded in 451ms:
+Impossible de d�finir la propri�t�. La d�finition de propri�t� n'est prise en charge que sur les types principaux dans 
+ce mode de langage.
+Au caract�re Ligne:2 : 1
++ [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-Content ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : PropertySetterNotSupportedInConstrainedLanguage
+ 
+# Contre-v�rification : nettoyage du test d'�cran retour fournisseur
+
+Lecture seule. Commit a39d35751 (branche PRES-/nettoyage-retour-frs-1812), fichier
+`src/test/e2e/audits/test-ecran-retour-fournisseur.js`, fonction `retirer()`.
+
+Contexte : en campagne 29, les 8 v�rifications du test passaient, puis le nettoyage final a plant�
+(`DELETE ... WHERE lg_RETOUR_FRS_ID IN ()`, ERROR 1064), la liste des retours d'essai �tant revenue vide.
+La correction lit les identifiants ligne par ligne, garde ceux de forme UUID, et n'�crit les DELETE des
+retours que si la liste n'est pas vide.
+
+� v�rifier :
+1. Le nettoyage ne supprime que ce que le test a cr�� (BL E2E-RF-BLX / BLY, leurs lignes -D, commandes E2E-RF-OX / OY
+   et les retours rattach�s � ces BL ou � ces lignes de BL) : rien de plus qu'avant.
+2. Aucun cas o� une liste vide ou un identifiant mal form� produit un SQL invalide ou un retour d'essai oubli�
+   (le contr�le � Donn�es d'essai retir�es � le verrait-il ?).
+3. Le filtre `^[0-9A-Za-z-]+$` ne peut �carter aucun identifiant r�el de t_retour_fournisseur (regarde comment ils sont cr��s).
+4. Toute autre r�gression du test.
+
+R�ponds par point : confirm� / suspect� / faux positif, avec la ligne cit�e.
+
+## PRES-/nettoyage-retour-frs-1812...origin/PRES-/nettoyage-retour-frs-1812
+?? docs/notices/codex-retour-frs-1812/codex.log
+?? docs/validateur/2026-12-18/
+commit a39d357511506b3cd88ea1e45df064912bcab4df
+Author:     Airman <hermannzi@outlook.fr>
+AuthorDate: Fri Dec 18 11:18:41 2026 +0000
+Commit:     Airman <hermannzi@outlook.fr>
+CommitDate: Fri Dec 18 11:18:41 2026 +0000
+
+    Test retour fournisseur : nettoyage sans liste vide dans IN () (campagne 29 : ERROR 1064 apres 8 verifications reussies)
+
+ src/test/e2e/audits/test-ecran-retour-fournisseur.js | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+commit a39d357511506b3cd88ea1e45df064912bcab4df
+Author: Airman <hermannzi@outlook.fr>
+Date:   Fri Dec 18 11:18:41 2026 +0000
+
+    Test retour fournisseur : nettoyage sans liste vide dans IN () (campagne 29 : ERROR 1064 apres 8 verifications reussies)
+
+diff --git a/src/test/e2e/audits/test-ecran-retour-fournisseur.js b/src/test/e2e/audits/test-ecran-retour-fournisseur.js
+index 08bf9a3d2..274f532d2 100644
+--- a/src/test/e2e/audits/test-ecran-retour-fournisseur.js
++++ b/src/test/e2e/audits/test-ecran-retour-fournisseur.js
+@@ -30,9 +30,13 @@ const BLS = [M + 'BLX', M + 'BLY'];
+ const liste = (a) => a.map((x) => `'${x}'`).join(',');
+ 
+ function retirer() {
+-  const rets = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_RETOUR_FRS_ID, "'")), "''") FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
+-    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`);
+-  exec(`DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});`
++  /* retours d'essai lus un par ligne (identifiants UUID), jamais une liste vide dans IN () : la campagne 29 (18/12, 10:20)
++     a vu la liste revenir vide et le nettoyage final planter en ERROR 1064 apres 8 verifications reussies */
++  const ids = q(`SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
++    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`)
++    .split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
++  const rets = ids.length ? liste(ids) : null;
++  exec((rets ? `DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});` : '')
+     + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)}); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)});`
+     + `DELETE FROM t_order WHERE lg_ORDER_ID IN ('${M}OX', '${M}OY');`);
+ }
+.github
+.idea
+.settings
+captures
+docs
+outils
+src
+target
+.factorypath
+.git
+.gitattributes
+.gitignore
+CLAUDE.md
+PAPIERS_PAQUET.md
+pom.xml
+prestige.iml
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     rg.exe                                             0.0.0.0    C:\Users\AIRMAN\AppData\Roaming\npm\no...
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git rev-parse HEAD; $i=0; git show a39d35751:src/test/e2e/audits/test-ecran-retour-fournisseur.js | ForEach-Object { '"'{0,4} {1}' -f (++"'$i), $_ }; rg -in '"'setLgRetourFrsId\\(|new TRetourFournisseur\\(|insert\\s+(ignore\\s+)?into\\s+["'`"]?t_retour_fournisseur'"\\b' src -g '"'!*.min.js'"' -g '"'!*.map'"' -M 250" in D:\projet\p3\paquet-1812
+ exited 1 in 137ms:
+70544e26456ea004e94e084404ece50fcc79792f
+   1 /* Audit 06, retour fournisseur, par l'ecran « Retours fournisseurs » (clics de l'utilisateur) :
+   2  *  - RF-02 : deux grossistes ont un BL de meme numero ; le retour fait sur le BL choisi (grossiste 1) est rattache a ce
+   3  *    BL et a ce grossiste, pas au BL le plus recent portant ce numero ;
+   4  *  - RF-04 : un retour rouvert par « Ouvrir le retour » montre ses lignes, et « Ajouter » complete ce retour au lieu d'en
+   5  *    creer un second ;
+   6  *  - RF-03 : un nouveau retour sur la meme ligne de BL ne depasse pas la quantite recue, retours deja faits compris.
+   7  * Donnees d'essai (prefixe E2E-RF-) retirees a la fin ; aucun retour n'est valide, le stock ne bouge pas.
+   8  * Lancement seul : node src/test/e2e/audits/test-ecran-retour-fournisseur.js
+   9  */
+  10 const { chromium } = require('playwright-core');
+  11 const ENV_E2E = require('../outils/poste');
+  12 const { execFileSync } = require('child_process');
+  13 const res = [];
+  14 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
+  15 const BASE = ENV_E2E.BASE;
+  16 const URL = process.env.BASE || 'http://localhost:8080/prestige';
+  17 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
+  18 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
+  19 const M = 'E2E-RF-';
+  20 const REF = 'E2ERF' + String(Date.now()).slice(-5);
+  21 const RECU = 6;
+  22 const [P, CIP, G1] = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.lg_GROSSISTE_ID) FROM t_famille f"
+  23   + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
+  24   + " WHERE f.str_STATUT = 'enable' AND f.int_PAF > 0 AND f.int_PRICE > 0 AND s.int_NUMBER_AVAILABLE BETWEEN 10 AND 50"
+  25   + " AND f.lg_GROSSISTE_ID IS NOT NULL AND LENGTH(f.int_CIP) >= 6 ORDER BY f.lg_FAMILLE_ID LIMIT 1 OFFSET 7").split('|');
+  26 const G2 = q(`SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' AND lg_GROSSISTE_ID <> '${G1}' ORDER BY lg_GROSSISTE_ID LIMIT 1`);
+  27 const LIB1 = q(`SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G1}'`);
+  28 const ADMIN = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
+  29 const BLS = [M + 'BLX', M + 'BLY'];
+  30 const liste = (a) => a.map((x) => `'${x}'`).join(',');
+  31 
+  32 function retirer() {
+  33   /* retours d'essai lus un par ligne (identifiants UUID), jamais une liste vide dans IN () : la campagne 29 (18/12, 10:20)
+  34      a vu la liste revenir vide et le nettoyage final planter en ERROR 1064 apres 8 verifications reussies */
+  35   const ids = q(`SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
+  36     + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`)
+  37     .split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
+  38   const rets = ids.length ? liste(ids) : null;
+  39   exec((rets ? `DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});` : '')
+  40     + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)}); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)});`
+  41     + `DELETE FROM t_order WHERE lg_ORDER_ID IN ('${M}OX', '${M}OY');`);
+  42 }
+  43 /* BL entre en stock (is_Closed), une ligne du produit : RECU boites recues */
+  44 function bon(x, g, decalage) {
+  45   const [paf, prix, zone] = q(`SELECT CONCAT_WS('|', int_PAF, int_PRICE, IFNULL(lg_ZONE_GEO_ID, '')) FROM t_famille WHERE lg_FAMILLE_ID = '${P}'`).split('|');
+  46   const o = M + 'O' + x, b = M + 'BL' + x, quand = `NOW() - INTERVAL ${decalage} HOUR`;
+  47   exec(`INSERT INTO t_order (lg_ORDER_ID, str_REF_ORDER, int_LINE, lg_GROSSISTE_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu, direct_import)`
+  48     + ` VALUES ('${o}', '${o}', 1, '${g}', '${ADMIN}', 'is_Closed', ${quand}, ${quand}, 0, 0, 0);`
+  49     + `INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)`
+  50     + ` VALUES ('${b}', '${REF}', ${quand}, ${RECU * paf}, 0, ${RECU * paf}, '${o}', 'is_Closed', ${quand}, ${quand}, '${ADMIN}');`
+  51     + `INSERT INTO t_bon_livraison_detail (lg_BON_LIVRAISON_DETAIL, lg_GROSSISTE_ID, lg_FAMILLE_ID, lg_BON_LIVRAISON_ID, int_QTE_CMDE, int_QTE_UG, int_QTE_RECUE, int_PRIX_REFERENCE, int_PRIX_VENTE, int_PAF, int_PA_REEL, lg_ZONE_GEO_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_QTE_MANQUANT)`
+  52     + ` VALUES ('${b}-D', '${g}', '${P}', '${b}', ${RECU}, 0, ${RECU}, ${prix}, ${prix}, ${paf}, ${paf}, ${zone ? `'${zone}'` : 'NULL'}, 'is_Closed', ${quand}, ${quand}, 0);`);
+  53 }
+  54 const retours = () => q(`SELECT COUNT(*) FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
+  55   + ` OR lg_RETOUR_FRS_ID IN (SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail WHERE bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`);
+  56 
+  57 (async () => {
+  58   retirer();
+  59   ok('Précondition : un produit en stock, deux grossistes', !!P && !!G1 && !!G2, P + ' ' + G1 + ' ' + G2);
+  60   /* meme numero de BL : grossiste 1 (le plus ancien), grossiste 2 (le plus recent) */
+  61   bon('X', G1, 5);
+  62   bon('Y', G2, 1);
+  63 
+  64   const b = await ENV_E2E.lancer(chromium);
+  65   const err = [];
+  66   try {
+  67     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } });
+  68     const p = await ctx.newPage();
+  69     ctx.on('page', (pop) => { if (pop !== p) { pop.close().catch(() => {}); } });
+  70     p.on('pageerror', (e) => err.push(e.message));
+  71     const articles = [];
+  72     p.on('response', async (r) => { if (r.url().includes('RetourFourData')) { articles.push(r.status() + ' ' + r.url().slice(-80) + ' ' + (await r.text().catch(() => '?')).slice(0, 25)); } });
+  73     p.on('requestfailed', (r) => { if (r.url().includes('RetourFourData')) { articles.push('ECHEC ' + r.failure().errorText + ' ' + r.url().slice(-80)); } });
+  74     await p.goto(URL + '/security/index.html', { waitUntil: 'domcontentloaded' });
+  75     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+  76     await p.waitForURL('**/general/**', { timeout: 60000 });
+  77     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+  78     await p.waitForTimeout(1500);
+  79     const m = p.locator('text=Masquer').filter({ visible: true }).first();
+  80     if (await m.count()) { await m.click().catch(() => {}); }
+  81 
+  82     const listeRetours = async () => {
+  83       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('retourfrsmanager', 'Retours fournisseurs', ''));
+  84       await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('retourfrsmanager')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+  85       await p.waitForTimeout(800);
+  86     };
+  87     const fleche = async (id) => {
+  88       const t = await p.evaluate((x) => Ext.getCmp(x).getEl().down('.x-form-trigger').id, id);
+  89       await p.locator('#' + t).click();
+  90     };
+  91     /* produit, motif, quantite, Entree ; rend la reponse du serveur */
+  92     const ajouter = async (qte) => {
+  93       await p.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
+  94       /* l'ecran met le curseur dans « Article » et selectionne son texte 100 ms apres le choix du BL : attendre */
+  95       await p.waitForTimeout(800);
+  96       await p.locator('#str_NAME-inputEl').click();
+  97       await p.keyboard.type(CIP, { delay: 40 });
+  98       await p.locator('.x-boundlist-item').filter({ visible: true, hasText: CIP }).first().click({ timeout: 15000 }).catch(async (e) => {
+  99         const s = await p.evaluate(() => { const st = Ext.getCmp('str_NAME').getStore(); return st.getProxy().url + ' n=' + st.getCount() + ' ' + JSON.stringify(st.getCount() ? st.getAt(0).data : {}).slice(0, 200); });
+ 100         throw new Error('article absent de la liste : ' + s + ' | ' + articles.join(' || '));
+ 101       });
+ 102       await fleche('lg_MOTIF_RETOUR');
+ 103       await p.locator('.x-boundlist-item').filter({ visible: true }).first().click();
+ 104       await p.locator('#int_QUANTITE-inputEl').fill(String(qte));
+ 105       const rep = p.waitForResponse((r) => /retourfournisseur\/(new|add-item)/.test(r.url()), { timeout: 30000 });
+ 106       await p.locator('#int_QUANTITE-inputEl').press('Enter');
+ 107       const r = await (await rep).json().catch(() => ({}));
+ 108       await p.waitForTimeout(800);
+ 109       if (await p.evaluate(() => Ext.Msg.isVisible())) { await p.evaluate(() => { const x = Ext.Msg.down('button[itemId=ok]'); if (x) { x.btnEl.dom.click(); } }); }
+ 110       return r;
+ 111     };
+ 112     /* nouveau retour, BL du grossiste 1 choisi dans la liste */
+ 113     const nouveauRetour = async () => {
+ 114       await listeRetours();
+ 115       await p.getByText('NOUVEAU RETOUR', { exact: true }).first().click();
+ 116       await p.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
+ 117       await p.waitForTimeout(800);
+ 118       await p.locator('#lg_BON_LIVRAISON_ID-inputEl').click();
+ 119       await p.keyboard.type(REF, { delay: 40 });
+ 120       await p.waitForFunction(() => { const s = Ext.getCmp('lg_BON_LIVRAISON_ID').getStore(); return !s.isLoading() && s.getCount() >= 2; }, null, { timeout: 30000 });
+ 121       const i = await p.evaluate((x) => Ext.getCmp('lg_BON_LIVRAISON_ID').getStore().findExact('lg_BON_LIVRAISON_ID', x), M + 'BLX');
+ 122       await p.locator('.x-boundlist-item').filter({ visible: true }).nth(i).click();
+ 123     };
+ 124 
+ 125     /* RF-02 */
+ 126     await nouveauRetour();
+ 127     const vu = await p.evaluate(() => Ext.getCmp('str_GROSSISTE_LIBELLE').getValue());
+ 128     ok('RF-02 : grossiste affiché = celui du BL choisi', vu === LIB1, vu + ' / ' + LIB1);
+ 129     const r1 = await ajouter(4);
+ 130     ok('RF-02 : retour créé', r1 && r1.success, JSON.stringify(r1).slice(0, 200));
+ 131     const ret = q(`SELECT CONCAT_WS('|', r.lg_RETOUR_FRS_ID, r.lg_BON_LIVRAISON_ID, r.lg_GROSSISTE_ID, d.bonLivraisonDetail_id) FROM t_retour_fournisseur r`
+ 132       + ` JOIN t_retour_fournisseur_detail d ON d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((x) => x + '-D'))})`
+ 133       + ` OR r.lg_BON_LIVRAISON_ID IN (${liste(BLS)}) ORDER BY r.dt_CREATED LIMIT 1`).split('|');
+ 134     ok('RF-02 : le retour est rattaché au BL et au grossiste choisis (pas au BL homonyme le plus récent)',
+ 135       ret[1] === M + 'BLX' && ret[2] === G1 && ret[3] === M + 'BLX-D', ret.slice(1).join(' '));
+ 136 
+ 137     /* RF-04 : retour prepare puis mis en attente (« Mettre en attente », mobile ou web sans droit de validation) ; la
+ 138        liste montre les retours en attente */
+ 139     exec(`UPDATE t_retour_fournisseur SET str_STATUT = 'is_Waiting' WHERE lg_RETOUR_FRS_ID = '${ret[0]}'`);
+ 140     await listeRetours();
+ 141     await p.waitForFunction((x) => Ext.ComponentQuery.query('retourfrsmanager')[0].getStore().findExact('lg_RETOUR_FRS_ID', x) >= 0, ret[0], { timeout: 30000 }).catch(async () => {
+ 142       const v = await p.evaluate(() => { const st = Ext.ComponentQuery.query('retourfrsmanager')[0].getStore(); return st.getCount() + ' ' + st.getRange().slice(0, 3).map((r) => r.get('lg_RETOUR_FRS_ID') + ':' + r.get('str_REF_LIVRAISON')).join(','); });
+ 143       throw new Error('retour absent de la liste : ' + v);
+ 144     });
+ 145     const iRet = await p.evaluate((x) => Ext.ComponentQuery.query('retourfrsmanager')[0].getStore().findExact('lg_RETOUR_FRS_ID', x), ret[0]);
+ 146     await p.locator('.x-grid-row').filter({ visible: true }).nth(iRet).locator('img[data-qtip="Ouvrir le retour (le modifier, le valider)"]').click();
+ 147     await p.waitForFunction(() => Ext.getCmp('gridpanelID') && Ext.getCmp('gridpanelID').isVisible(true) && !Ext.getCmp('gridpanelID').getStore().isLoading(), null, { timeout: 30000 });
+ 148     await p.waitForTimeout(1500);
+ 149     const lignes = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getCount());
+ 150     ok('RF-04 : le retour rouvert affiche sa ligne', lignes === 1, lignes + ' ligne(s)');
+ 151     const r2 = await ajouter(1);
+ 152     const qte = q(`SELECT IFNULL(SUM(int_NUMBER_RETURN), 0) FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID = '${ret[0]}'`);
+ 153     ok('RF-04 : « Ajouter » complète ce retour, aucun second retour créé', retours() === '1' && qte === '5', retours() + ' retour(s), ' + qte + ' boîte(s) ; ' + JSON.stringify(r2).slice(0, 150));
+ 154 
+ 155     /* RF-03 : 5 deja retournees sur 6 recues ; un autre retour de 2 doit etre refuse */
+ 156     await nouveauRetour();
+ 157     const r3 = await ajouter(2);
+ 158     ok('RF-03 : un autre retour sur la même ligne de BL ne dépasse pas la quantité reçue (5 déjà retournées sur 6)',
+ 159       r3 && !r3.success && retours() === '1', retours() + ' retour(s) ; ' + JSON.stringify(r3).slice(0, 200));
+ 160     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
+ 161   } catch (x) {
+ 162     ok('Déroulé sans erreur', false, x.stack + ' ' + err.join(' | '));
+ 163   } finally {
+ 164     await b.close();
+ 165     retirer();
+ 166     ok('Données d\'essai retirées', retours() === '0' && q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`) === '0');
+ 167   }
+ 168   const ko = res.filter((x) => !x.c).length;
+ 169   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
+ 170   process.exit(ko ? 1 : 0);
+ 171 })();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --stat a39d35751..HEAD -- src; git grep -inE 'setLgRetourFrsId|new TRetourFournisseur\\(|insert (ignore )?into .?t_retour_fournisseur\\b|setLg_RETOUR_FRS_ID' a39d35751 -- '*.java' '*.jsp' '*.sql' '*.js' | ForEach-Object { "'$_.Substring(0,[math]::Min(240,$_.Length)) } | Select-Object -First 100; git ls-tree -r --name-only a39d35751 | Select-String '"'RetourFournisseur|retour_fournisseur|retourfrs|retourFrs' | Select-Object -First 100" in D:\projet\p3\paquet-1812
+ succeeded in 1114ms:
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+Impossible d'appeler la m�thode. L'appel aux m�thodes n'est pris en charge que sur les types principaux dans ce mode 
+de langage.
+Au caract�re Ligne:2 : 230
++ ... | ForEach-Object { $_.Substring(0,[math]::Min(240,$_.Length)) } | Sel ...
++                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation : (:) [], RuntimeException
+    + FullyQualifiedErrorId : MethodInvocationNotSupportedInConstrainedLanguage
+ 
+
+src/main/java/bll/commandeManagement/retourFournisseurManagement.java
+src/main/java/commonTasks/dto/RetourFournisseurDTO.java
+src/main/java/controller/RetourFournisseur.java
+src/main/java/dal/TRetourFournisseur.java
+src/main/java/dal/TRetourFournisseurDetail.java
+src/main/java/rest/RetourFournisseurRessource.java
+src/main/java/rest/service/RetourFournisseurService.java
+src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java
+src/main/java/rest/service/impl/retour/TableauRetourFournisseur.java
+src/main/java/rest/service/impl/retour/TableauRetourFournisseurExcel.java
+src/main/resources/db/migration/V7.0.4__retour_fournisseur_validation.sql
+src/main/resources/db/migration/V7.2.61__retour_fournisseur_refus_historique.sql
+src/main/webapp/general/app/model/RetourFournisseur.js
+src/main/webapp/general/app/model/RetourFournisseurDetail.js
+src/main/webapp/general/app/view/commandemanagement/retourfournisseur/RetoursFournisseur.js
+src/main/webapp/general/app/view/commandemanagement/retourfournisseur/action/add.js
+src/main/webapp/general/app/view/commandemanagement/retourfournisseur/action/reponseretourfournisseur.js
+src/main/webapp/general/app/view/commandemanagement/retourfournisseur/retourFrsManager.js
+src/main/webapp/webservices/commandemanagement/retourfournisseur/ws_data_bl_retour.jsp
+src/main/webapp/webservices/commandemanagement/retourfournisseur/ws_generate_pdf.jsp
+src/main/webapp/webservices/commandemanagement/retourfournisseur/ws_transaction.jsp
+src/main/webapp/webservices/configmanagement/retourfournisseur/ws_data.jsp
+src/main/webapp/webservices/configmanagement/retourfournisseur/ws_transaction.jsp
+src/main/webapp/webservices/configmanagement/retourfournisseurdetail/ws_data.jsp
+src/main/webapp/webservices/configmanagement/retourfournisseurdetail/ws_transaction.jsp
+src/main/webapp/webservices/sm_user/famille/ws_data_retourfrs.jsp
+src/main/webapp/webservices/sm_user/famille/ws_data_retourfrs_base.jsp
+src/test/java/rest/service/impl/RetourFournisseurAttenteTest.java
+src/test/java/rest/service/impl/retour/TableauRetourFournisseurTest.java
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -inE 'setLgRetourFrsId|new TRetourFournisseur\\(|insert (ignore )?into .?t_retour_fournisseur\\b|setLg_RETOUR_FRS_ID' a39d35751 -- '*.java' '*.jsp' '*.sql' '*.js' | rg -M 320; git grep -inE '(FOREIGN KEY|REFERENCES|CREATE TABLE).*([Rr]etour_fournisseur|bonLivraisonDetail_id|lg_RETOUR_FRS_ID)' a39d35751 -- '*.sql' | rg -M 350 | Select-Object -First 60; git log -3 --oneline; Get-Command node" in D:\projet\p3\paquet-1812
+ succeeded in 916ms:
+rg: ripgrep requires at least one pattern to execute a search
+rg: ripgrep requires at least one pattern to execute a search
+70544e264 Consignes Codex : nettoyage du test retour fournisseur
+a39d35751 Test retour fournisseur : nettoyage sans liste vide dans IN () (campagne 29 : ERROR 1064 apres 8 verifications reussies)
+0422f57cd Fusion de PRES-/inventaire-create-1712
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     node.exe                                           22.23.4.0  C:\Program Files\nodejs\node.exe         
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -inE 'setLgRetourFrsId|new TRetourFournisseur\\(|insert (ignore )?into .?t_retour_fournisseur\\b|setLg_RETOUR_FRS_ID' a39d35751 -- '*.java' '*.jsp' '*.sql' '*.js' | rg -M 320 .; git grep -inE '(FOREIGN KEY|REFERENCES|CREATE TABLE).*([Rr]etour_fournisseur|bonLivraisonDetail_id|lg_RETOUR_FRS_ID)' a39d35751 -- '*.sql' | rg -M 350 . | Select-Object -First 60" in D:\projet\p3\paquet-1812
+ succeeded in 900ms:
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:149:            oTRetourFournisseurDetail.setLgRETOURFRSID(OTRetourFournisseur);
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:285:            OTRetourFournisseur = new TRetourFournisseur();
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:286:            OTRetourFournisseur.setLgRETOURFRSID(this.getKey().getComplexId());
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:338:            oTRetourFournisseurDetail.setLgRETOURFRSID(this.FindTRetourFournisseur(lg_RETOUR_FRS_ID));
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:373:            OTRetourFournisseur = (TRetourFournisseur) this.find(lg_RETOUR_FRS_ID, new TRetourFournisseur());
+a39d35751:src/main/java/bll/commandeManagement/retourFournisseurManagement.java:456:            OTRetourFournisseurDetail.setLgRETOURFRSID(this.FindTRetourFournisseur(lg_RETOUR_FRS_ID));
+a39d35751:src/main/java/commonTasks/dto/RetourDetailsDTO.java:143:    public void setLgRETOURFRSID(String lgRETOURFRSID) {
+a39d35751:src/main/java/commonTasks/dto/RetourFournisseurDTO.java:87:    public void setLgRETOURFRSID(String lgRETOURFRSID) {
+a39d35751:src/main/java/dal/TRetourFournisseur.java:93:    public void setLgRETOURFRSID(String lgRETOURFRSID) {
+a39d35751:src/main/java/dal/TRetourFournisseurDetail.java:171:    public void setLgRETOURFRSID(TRetourFournisseur lgRETOURFRSID) {
+a39d35751:src/main/java/rest/service/impl/ManquantsReceptionService.java:168:        TRetourFournisseur retour = new TRetourFournisseur(UUID.randomUUID().toString());
+a39d35751:src/main/java/rest/service/impl/ManquantsReceptionService.java:195:            d.setLgRETOURFRSID(retour);
+a39d35751:src/main/java/rest/service/impl/MvtProduitServiceImpl.java:2238:        oTRetourFournisseurDetail.setLgRETOURFRSID(retourFournisseur);
+a39d35751:src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java:90:        item.setLgRETOURFRSID(fournisseur);
+a39d35751:src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java:100:            suivante.setLgRETOURFRSID(fournisseur.getLgRETOURFRSID());
+a39d35751:src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java:141:                item.setLgRETOURFRSID(fournisseur);
+a39d35751:src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java:504:        TRetourFournisseur retourFournisseur = new TRetourFournisseur(UUID.randomUUID().toString());
+a39d35751:src/test/e2e/commande/test-retour-vers-commande-0912.js:36:  q(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED)`
+a39d35751:src/test/e2e/retours/test-pointage-bl.js:45:  exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT, lg_USER_ID, lg_GROSSISTE_ID, lg_BON_LIVRAISON_ID)"
+a39d35751:src/test/e2e/retours/test-pointage-formats-grossistes.js:51:  AVOIRS.forEach(([id, ref, d, ht]) => exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT,"
+[Omitted long matching line]
+a39d35751:src/test/e2e/retours/test-retour-fournisseur-tableau.js:30:  q("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_STATUT, dt_UPDATED, dt_CREATED, dl_AMOUNT)"
+a39d35751:src/test/e2e/retours/test-retour-plafond-simultane-1012.js:44:    s += `INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT)`
+a39d35751:src/test/e2e/retours/test-retours-compteur-sans-droit-1311.js:51:    exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dt_ATTENTE, bool_SANS_SORTIE_STOCK)"
+a39d35751:src/test/e2e/retours/test-tableau-bord-onze-mois.js:81:    q(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_STATUT, dt_UPDATED, dt_CREATED, dl_AMOUNT)
+a39d35751:src/main/resources/db/migration/V7.2.61__retour_fournisseur_refus_historique.sql:16:CREATE TABLE IF NOT EXISTS t_retour_fournisseur_historique (
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -i '(String|Object|long)\\s+getComplexId\\s*\\(' src/main/java; rg -n 'newRetour|create|@Path|save|addItem' src/main/java/rest/RetourFournisseurRessource.java; rg -n 'create|newRetour|addItem|persist\\(|BonLivraison|UUID|save\\(' src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java; rg -n 'lgRETOURFRSID|lg_RETOUR_FRS_ID|bonLivraisonDetail|BON_LIVRAISON_ID|@Id|@Size|cascade' src/main/java/dal/TRetourFournisseur*.java; rg -n 'E2E-RF-|test-ecran-retour-fournisseur' src/test -M 200; git grep -in 'bonLivraisonDetail_id' a39d35751 -- '*.sql' | Select-Object -First 35" in D:\projet\p3\paquet-1812
+ succeeded in 11969ms:
+src/main/java\util\DateConverter.java:366:    public static String getComplexId() {
+src/main/java\util\IdGenerator.java:16:    public static String getComplexId() {
+src/main/java\util\KeyUtilGen.java:126:    public String getComplexId() {
+37:@Path("v1/retourfournisseur")
+70:    @Path("droits")
+97:    @Path("refuser/{id}")
+98:    public Response refuser(@PathParam("id") String id, String corps) {
+114:    @Path("remettre-en-attente/{id}")
+115:    public Response remettreEnAttente(@PathParam("id") String id) {
+125:    @Path("abandonner/{id}")
+126:    public Response abandonner(@PathParam("id") String id) {
+139:    @Path("retirer-saisie/{id}")
+140:    public Response retirerSaisie(@PathParam("id") String id) {
+157:    @Path("en-attente/nombre")
+175:    @Path("{id}/historique")
+176:    public Response historique(@PathParam("id") String id) {
+185:    @Path("mettre-en-attente")
+219:    @Path("produits/count")
+231:    @Path("create-inventaire")
+232:    public Response createInventaire(@QueryParam(value = "dtStart") String dtStart,
+243:        int count = inventaireService.create(ids, name, name);
+250:    @Path("export-excel")
+270:        byte[] data = reportExcelExportService.createExcelReport(title, headers, details, (row, dto) -> {
+271:            row.createCell(0).setCellValue(dto.getReferenceBl() == null ? "" : dto.getReferenceBl());
+272:            row.createCell(1).setCellValue(dto.getDtCREATED() == null ? "" : dto.getDtCREATED());
+273:            row.createCell(2).setCellValue(dto.getHEURE() == null ? "" : dto.getHEURE());
+274:            row.createCell(3).setCellValue(dto.getStrLIBELLE() == null ? "" : dto.getStrLIBELLE());
+275:            row.createCell(4).setCellValue(dto.getIntCIP() == null ? "" : dto.getIntCIP());
+276:            row.createCell(5).setCellValue(dto.getStrNAME() == null ? "" : dto.getStrNAME());
+277:            row.createCell(6).setCellValue(dto.getIntNUMBERRETURN() == null ? 0 : dto.getIntNUMBERRETURN());
+278:            row.createCell(7).setCellValue(dto.getOperateur() == null ? "" : dto.getOperateur());
+280:            row.createCell(8).setCellValue(x.optString("etat"));
+281:            row.createCell(9).setCellValue(x.optString("motifRefus"));
+282:            row.createCell(10).setCellValue(x.optString("auteur"));
+283:            row.createCell(11).setCellValue(x.optString("dateEtat"));
+284:            row.createCell(12).setCellValue(dto.getStrREFRETOURFRS() == null ? "" : dto.getStrREFRETOURFRS());
+292:    @Path("tableau-bord")
+319:    @Path("tableau-bord/excel")
+349:    @Path("tableau-bord/pdf")
+392:    @Path("retours-items")
+400:    @Path("new")
+401:    public Response create(RetourFournisseurDTO params, @HeaderParam("X-Client-Ref") String clientRef) {
+422:            data = retourFournisseurService.createRetour(params);
+427:                    () -> retourFournisseurService.createRetour(params),
+447:    @Path("add-item")
+448:    public Response addItem(RetourDetailsDTO params, @HeaderParam("X-Client-Ref") String clientRef) {
+468:            data = mobileClientRefService.executer(cle, "RETOUR_ITEM", () -> retourFournisseurService.addItem(params),
+491:            data = retourFournisseurService.addItem(params);
+504:    @Path("update-item")
+532:    @Path("remove-item/{id}")
+533:    public Response removeItem(@PathParam("id") String id) {
+551:    @Path("full-bl/{id}")
+552:    public Response returnFullBonLivraison(@PathParam("id") String id, RetourDetailsDTO params)
+572:    @Path("update-item-response")
+587:    @Path("finaliser-retour-response")
+606:    @Path("en-preparation")
+14:import dal.TBonLivraison;
+15:import dal.TBonLivraisonDetail;
+27:import java.util.UUID;
+67:        TypedQuery<TRetourFournisseurDetail> q = getEntityManager().createQuery(
+74:    private TRetourFournisseur create(RetourFournisseurDTO params) {
+80:        TBonLivraison bonLivraison = bonVise(params);
+87:        TRetourFournisseur fournisseur = createRetourFournisseur(params.getUser(), params.getStrCOMMENTAIRE(),
+89:        getEntityManager().persist(fournisseur);
+91:        getEntityManager().persist(item);
+101:            if (addItem(suivante) == null) {
+110:    public RetourFournisseurDTO createRetour(RetourFournisseurDTO params) {
+111:        TRetourFournisseur fournisseur = create(params);
+120:    public RetourDetailsDTO addItem(RetourDetailsDTO params) {
+142:                getEntityManager().persist(item);
+162:        TBonLivraisonDetail bonLivraisonDetail = item.getBonLivraisonDetail();
+183:        TBonLivraisonDetail bonLivraisonDetail = item.getBonLivraisonDetail();
+209:    private TBonLivraisonDetail getTBonLivraisonDetailLast(String lgBONLIVRAISONID, String lgFAMILLEID) {
+210:        TypedQuery<TBonLivraisonDetail> qry = getEntityManager().createQuery(
+212:                "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.strREFLIVRAISON = ?1  AND t.lgFAMILLEID.lgFAMILLEID = ?2"
+214:                TBonLivraisonDetail.class).setParameter(1, lgBONLIVRAISONID).setParameter(2, lgFAMILLEID);
+217:        List<TBonLivraisonDetail> l = qry.getResultList();
+227:        TypedQuery<TFamilleStock> q = getEntityManager().createQuery(
+252:    private void controlerPlafond(TBonLivraisonDetail ligne, String retourId, int quantite) {
+273:    private TBonLivraison bonVise(RetourFournisseurDTO params) {
+275:            TBonLivraison b = getEntityManager().find(TBonLivraison.class, params.getBlId().trim());
+282:            List<TBonLivraison> l = getEntityManager().createQuery(
+283:                    "SELECT t FROM TBonLivraison t WHERE t.strREFLIVRAISON = ?1 AND t.lgORDERID.lgGROSSISTEID.lgGROSSISTEID = ?2"
+285:                    TBonLivraison.class).setParameter(1, params.getLgBONLIVRAISONID())
+292:        List<TBonLivraison> l = getEntityManager()
+293:                .createQuery("SELECT t FROM TBonLivraison t WHERE t.strREFLIVRAISON = ?1 ORDER BY t.dtCREATED DESC",
+294:                        TBonLivraison.class)
+304:    private TBonLivraisonDetail ligneDuBl(TBonLivraison bl, String produitId) {
+305:        List<TBonLivraisonDetail> l = getEntityManager().createQuery(
+306:                "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 AND t.lgFAMILLEID.lgFAMILLEID = ?2",
+307:                TBonLivraisonDetail.class).setParameter(1, bl.getLgBONLIVRAISONID()).setParameter(2, produitId)
+321:    private TRetourFournisseurDetail newItem(RetourDetailsDTO item, TBonLivraison bl, String emplacementId,
+324:        TBonLivraisonDetail bonLivraisonDetail = ligneDuBl(bl, item.getProduitId());
+326:            bonLivraisonDetail = getTBonLivraisonDetailLast(bonId, item.getProduitId());
+337:        TRetourFournisseurDetail oTRetourFournisseurDetail = new TRetourFournisseurDetail(UUID.randomUUID().toString());
+341:        oTRetourFournisseurDetail.setBonLivraisonDetail(bonLivraisonDetail);
+357:    private void appliquerLot(TRetourFournisseurDetail d, RetourDetailsDTO item, TBonLivraisonDetail ligne) {
+365:                .createNativeQuery("SELECT lg_LOT_ID, int_NUM_LOT FROM t_lot"
+387:        return getEntityManager().createQuery(
+412:        return getEntityManager().createQuery(
+419:    public void returnFullBonLivraison(String bonId, String motifId) throws CloneNotSupportedException {
+422:        TBonLivraison bonLivraison = StringUtils.isBlank(bonId) ? null
+423:                : this.getEntityManager().find(TBonLivraison.class, bonId);
+427:        TRetourFournisseur retourFournisseur = createRetourFournisseur(this.sessionHelperService.getCurrentUser(), "",
+431:        ArrayList<TBonLivraisonDetail> bonLivraisonDetails = new ArrayList<>(
+432:                bonLivraison.getTBonLivraisonDetailCollection());
+446:    private void lotsHorsService(TBonLivraison bonLivraison, List<TBonLivraisonDetail> bonLivraisonDetails) {
+452:        this.getEntityManager().createQuery(
+456:                .setParameter("hs", LotsBonLivraison.HORS_SERVICE).setParameter("maintenant", new Date())
+462:    private void cloneBl(TBonLivraison bonLivraison, TUser user, ArrayList<TBonLivraisonDetail> bonLivraisonDetails)
+467:        TBonLivraison cloneBl = (TBonLivraison) bonLivraison.clone();
+468:        cloneBl.setTBonLivraisonDetailCollection(new ArrayList<>());
+470:        cloneBl.setLgBONLIVRAISONID(UUID.randomUUID().toString());
+477:        cloneTBonLivraisonDetails(cloneBl, bonLivraisonDetails);
+482:    private final Function<TBonLivraisonDetail, TBonLivraisonDetail> cloneTBonLivraisonDetail = (
+484:        TBonLivraisonDetail copy = (TBonLivraisonDetail) bonLivraisonDetail.clone();
+485:        copy.setLgBONLIVRAISONDETAIL(UUID.randomUUID().toString());
+488:        copy.setLgBONLIVRAISONID(new TBonLivraison());
+492:    private void cloneTBonLivraisonDetails(TBonLivraison cloneBl, ArrayList<TBonLivraisonDetail> bonLivraisonDetails) {
+494:        bonLivraisonDetails.stream().map(this.cloneTBonLivraisonDetail).forEach(bonLivraisonDetail -> {
+496:            cloneBl.getTBonLivraisonDetailCollection().add(bonLivraisonDetail);
+498:        this.getEntityManager().persist(cloneBl);
+499:        cloneBl.getTBonLivraisonDetailCollection().stream().forEach(this.getEntityManager()::persist);
+502:    private TRetourFournisseur createRetourFournisseur(TUser tUser, String comment, String response,
+503:            TBonLivraison bonLivraison) {
+504:        TRetourFournisseur retourFournisseur = new TRetourFournisseur(UUID.randomUUID().toString());
+539:            TBonLivraisonDetail bonLivraisonDetail = retourFournisseurDetail.getBonLivraisonDetail();
+554:        TypedQuery<MvtTransaction> typedQuery = em.createQuery("SELECT o FROM MvtTransaction o WHERE o.pkey=?1",
+573:                .createNativeQuery("SELECT DATE_FORMAT(r.dt_UPDATED, '%Y-%m'), r.lg_RETOUR_FRS_ID,"
+609:                .createNativeQuery("SELECT r.lg_RETOUR_FRS_ID, r.str_REF_RETOUR_FRS, r.str_STATUT,"
+rg: src/main/java/dal/TRetourFournisseur*.java: IO error for operation on src/main/java/dal/TRetourFournisseur*.java: La syntaxe du nom de fichier, de répertoire ou de volume est incorrecte. (os error 123)
+src/test\e2e\achats\test-reglements-fournisseurs-1911.js:51:const MARQUE = 'E2E-RF-1911';
+src/test\e2e\audits\test-ecran-retour-fournisseur.js:7: * Donnees d'essai (prefixe E2E-RF-) retirees a la fin ; aucun retour n'est valide, le stock ne bouge pas.
+src/test\e2e\audits\test-ecran-retour-fournisseur.js:8: * Lancement seul : node src/test/e2e/audits/test-ecran-retour-fournisseur.js
+src/test\e2e\audits\test-ecran-retour-fournisseur.js:19:const M = 'E2E-RF-';
+src/test\e2e\validateur\catalogue.js:154:    [t('audits/test-ecran-retour-fournisseur.js', 'ecran', ['non-regression']),
+a39d35751:src/main/resources/db/migration/V4.7.6__retour_fout_item.sql:1:ALTER TABLE t_retour_fournisseur_detail ADD COLUMN bonLivraisonDetail_id VARCHAR(50);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -A 24 'String getComplexId\\(' src/main/java/util/KeyUtilGen.java src/main/java/util/IdGenerator.java src/main/java/util/DateConverter.java; rg -n 'lgRETOURFRSID|lg_RETOUR_FRS_ID|bonLivraisonDetail|BON_LIVRAISON_ID|@Id|@Size|cascade' src/main/java/dal -g 'TRetourFournisseur*.java'; git grep -nE '(KeyUtilGen|IdGenerator|DateConverter) +getKey\\(' a39d35751 -- '*.java' | Select-Object -First 20; rg -n 'extends|import .*Key' src/main/java/bll/commandeManagement/retourFournisseurManagement.java; rg -n 'MARIADB|--' src/test/e2e/outils/poste.js; git grep -n -i -E 'retour_fournisseur.*(cascade|foreign key)|bonLivraisonDetail_id.*(cascade|foreign key|set null)' a39d35751 -- '*.md' '*.java' '*.js' '*.sql' | rg -M 350 . | Select-Object -First 25" in D:\projet\p3\paquet-1812
+ exited 1 in 924ms:
+src/main/java/util/DateConverter.java:366:    public static String getComplexId() {
+src/main/java/util/DateConverter.java-367-        Calendar now = Calendar.getInstance();
+src/main/java/util/DateConverter.java-368-        int mm = now.get(Calendar.MINUTE);
+src/main/java/util/DateConverter.java-369-        int ss = now.get(Calendar.SECOND);
+src/main/java/util/DateConverter.java-370-        int mls = now.get(Calendar.MILLISECOND);
+src/main/java/util/DateConverter.java-371-        String catime = (String.valueOf(mm) + "" + ss + "" + mls);
+src/main/java/util/DateConverter.java-372-        int intLenght = catime.length();
+src/main/java/util/DateConverter.java-373-        if (intLenght < 20) {
+src/main/java/util/DateConverter.java-374-            catime = catime + getNumberRandom();
+src/main/java/util/DateConverter.java-375-        }
+src/main/java/util/DateConverter.java-376-        if (intLenght == 20) {
+src/main/java/util/DateConverter.java-377-            return catime;
+src/main/java/util/DateConverter.java-378-        }
+src/main/java/util/DateConverter.java-379-        if (intLenght > 20) {
+src/main/java/util/DateConverter.java-380-            return catime.substring(0, 20);
+src/main/java/util/DateConverter.java-381-        }
+src/main/java/util/DateConverter.java-382-        return catime;
+src/main/java/util/DateConverter.java-383-    }
+src/main/java/util/DateConverter.java-384-
+src/main/java/util/DateConverter.java-385-    public static boolean hasAuthorityByName(List<TPrivilege> lstTPrivilege, String authorityName) {
+src/main/java/util/DateConverter.java-386-        java.util.function.Predicate<TPrivilege> p = e -> e.getStrNAME().equalsIgnoreCase(authorityName);
+src/main/java/util/DateConverter.java-387-        return lstTPrivilege.stream().anyMatch(p);
+src/main/java/util/DateConverter.java-388-    }
+src/main/java/util/DateConverter.java-389-
+src/main/java/util/DateConverter.java-390-    public static boolean hasAuthorityById(List<TPrivilege> lstTPrivilege, String id) {
+--
+src/main/java/util/IdGenerator.java:16:    public static String getComplexId() {
+src/main/java/util/IdGenerator.java-17-        LocalDateTime now = LocalDateTime.now();
+src/main/java/util/IdGenerator.java-18-        int mm = now.getMinute();
+src/main/java/util/IdGenerator.java-19-        int ss = now.getSecond();
+src/main/java/util/IdGenerator.java-20-        int mls = now.getNano();
+src/main/java/util/IdGenerator.java-21-        String catime = (String.valueOf(mm) + "" + ss + "" + mls);
+src/main/java/util/IdGenerator.java-22-        int intLenght = catime.length();
+src/main/java/util/IdGenerator.java-23-        if (intLenght < 20) {
+src/main/java/util/IdGenerator.java-24-            catime = catime + getNumberRandom();
+src/main/java/util/IdGenerator.java-25-        }
+src/main/java/util/IdGenerator.java-26-        if (intLenght == 20) {
+src/main/java/util/IdGenerator.java-27-            return catime;
+src/main/java/util/IdGenerator.java-28-        }
+src/main/java/util/IdGenerator.java-29-        if (intLenght > 20) {
+src/main/java/util/IdGenerator.java-30-            return catime.substring(0, 20);
+src/main/java/util/IdGenerator.java-31-        }
+src/main/java/util/IdGenerator.java-32-        return catime;
+src/main/java/util/IdGenerator.java-33-    }
+src/main/java/util/IdGenerator.java-34-}
+--
+src/main/java/util/KeyUtilGen.java:126:    public String getComplexId() {
+src/main/java/util/KeyUtilGen.java-127-
+src/main/java/util/KeyUtilGen.java-128-        Calendar now = Calendar.getInstance();
+src/main/java/util/KeyUtilGen.java-129-        this.mm = now.get(12);
+src/main/java/util/KeyUtilGen.java-130-        this.ss = now.get(13);
+src/main/java/util/KeyUtilGen.java-131-        this.mls = now.get(14);
+src/main/java/util/KeyUtilGen.java-132-        this.hh = now.get(11);
+src/main/java/util/KeyUtilGen.java-133-        this.mois = now.get(2) + 1;
+src/main/java/util/KeyUtilGen.java-134-        this.jour = now.get(5);
+src/main/java/util/KeyUtilGen.java-135-        this.annee = now.get(1);
+src/main/java/util/KeyUtilGen.java-136-        this.catime = this.getKeyYear() + "" + this.mois + "" + this.jour + "" + this.hh + "" + this.mm + "" + this.ss
+src/main/java/util/KeyUtilGen.java-137-                + "" + this.mls;
+src/main/java/util/KeyUtilGen.java-138-        this.catime = this.catime + GetNumberRandom();
+src/main/java/util/KeyUtilGen.java-139-        if (this.catime.length() < 20) {
+src/main/java/util/KeyUtilGen.java-140-            this.catime = this.catime + GetNumberRandom();
+src/main/java/util/KeyUtilGen.java-141-        }
+src/main/java/util/KeyUtilGen.java-142-
+src/main/java/util/KeyUtilGen.java-143-        if (this.catime.length() == 20) {
+src/main/java/util/KeyUtilGen.java-144-            return this.catime;
+src/main/java/util/KeyUtilGen.java-145-        } else {
+src/main/java/util/KeyUtilGen.java-146-            if (this.catime.length() > 20) {
+src/main/java/util/KeyUtilGen.java-147-                this.catime = this.catime.substring(0, 20);
+src/main/java/util/KeyUtilGen.java-148-            }
+src/main/java/util/KeyUtilGen.java-149-
+src/main/java/util/KeyUtilGen.java-150-            return this.catime;
+src/main/java/dal\TRetourFournisseurDetail.java:32:    @Id
+src/main/java/dal\TRetourFournisseurDetail.java:54:    @JoinColumn(name = "lg_RETOUR_FRS_ID", referencedColumnName = "lg_RETOUR_FRS_ID", nullable = false)
+src/main/java/dal\TRetourFournisseurDetail.java:56:    private TRetourFournisseur lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseurDetail.java:64:    @JoinColumn(name = "bonLivraisonDetail_id", referencedColumnName = "lg_BON_LIVRAISON_DETAIL")
+src/main/java/dal\TRetourFournisseurDetail.java:65:    private TBonLivraisonDetail bonLivraisonDetail;
+src/main/java/dal\TRetourFournisseurDetail.java:168:        return lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseurDetail.java:171:    public void setLgRETOURFRSID(TRetourFournisseur lgRETOURFRSID) {
+src/main/java/dal\TRetourFournisseurDetail.java:172:        this.lgRETOURFRSID = lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseurDetail.java:219:        return bonLivraisonDetail;
+src/main/java/dal\TRetourFournisseurDetail.java:222:    public void setBonLivraisonDetail(TBonLivraisonDetail bonLivraisonDetail) {
+src/main/java/dal\TRetourFournisseurDetail.java:223:        this.bonLivraisonDetail = bonLivraisonDetail;
+src/main/java/dal\TRetourFournisseur.java:35:        @NamedQuery(name = "TRetourFournisseur.findByLgRETOURFRSID", query = "SELECT t FROM TRetourFournisseur t WHERE t.lgRETOURFRSID = :lgRETOURFRSID"),
+src/main/java/dal\TRetourFournisseur.java:45:    @Id
+src/main/java/dal\TRetourFournisseur.java:47:    @Column(name = "lg_RETOUR_FRS_ID", nullable = false, length = 40)
+src/main/java/dal\TRetourFournisseur.java:48:    private String lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseur.java:76:    @JoinColumn(name = "lg_BON_LIVRAISON_ID", referencedColumnName = "lg_BON_LIVRAISON_ID")
+src/main/java/dal\TRetourFournisseur.java:79:    @OneToMany(mappedBy = "lgRETOURFRSID")
+src/main/java/dal\TRetourFournisseur.java:85:    public TRetourFournisseur(String lgRETOURFRSID) {
+src/main/java/dal\TRetourFournisseur.java:86:        this.lgRETOURFRSID = lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseur.java:90:        return lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseur.java:93:    public void setLgRETOURFRSID(String lgRETOURFRSID) {
+src/main/java/dal\TRetourFournisseur.java:94:        this.lgRETOURFRSID = lgRETOURFRSID;
+src/main/java/dal\TRetourFournisseur.java:198:        hash += (lgRETOURFRSID != null ? lgRETOURFRSID.hashCode() : 0);
+src/main/java/dal\TRetourFournisseur.java:209:        if ((this.lgRETOURFRSID == null && other.lgRETOURFRSID != null)
+src/main/java/dal\TRetourFournisseur.java:210:                || (this.lgRETOURFRSID != null && !this.lgRETOURFRSID.equals(other.lgRETOURFRSID))) {
+src/main/java/dal\TRetourFournisseur.java:218:        return "dal.TRetourFournisseur[ lgRETOURFRSID=" + lgRETOURFRSID + " ]";
+40:public class retourFournisseurManagement extends bllBase implements Bonlivraisonmanagerinterface {
+13: *   MARIADB_OPTIONS  fichier d'options du client mariadb : utilisateur et mot de passe, hors du depot
+58:        if (!reste.some((a) => /^--default-character-set=/.test(a))) {
+59:          reste.splice(/^--defaults-extra-file=/.test(reste[0] || '') ? 1 : 0, 0, '--default-character-set=utf8mb4');
+99:const OPTIONS = process.env.MARIADB_OPTIONS || (WINDOWS ? path.join(os.homedir(), '.prestige-e2e.cnf') : '');
+207:    const modifies = execFileSync('git', ['diff', '--name-only', base + '...HEAD'], { cwd: process.env.E2E_SOURCES, encoding: 'utf8' })
+256:  get MARIADB() {
+262:    /* --defaults-extra-file doit etre le premier argument du client */
+263:    return ['--defaults-extra-file=' + OPTIONS];
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -A 28 '(String|int|long) (getKeyYear|GetNumberRandom)\\(' src/main/java/util/KeyUtilGen.java; git grep -inE 'getKey\\(\\) *\\{' a39d35751 -- '*bllBase.java' '*Base.java' '*base.java' '*Base*.java' | Select-Object -First 40; rg -n -C 4 'getKey\\(|KeyUtilGen|extends' src/main/java/bll/bllBase.java; Get-Content -Encoding UTF8 src/test/e2e/outils/poste.js | Select-Object -First 99; git diff a39d35751"'^ a39d35751 -U0; git grep -inE '"'(INSERT INTO|REPLACE INTO) .?t_retour_fournisseur\\b' a39d35751 -- ':"'!src'"' | rg -M 240 . | Select-Object -First 25" in D:\projet\p3\paquet-1812
+ exited 1 in 580ms:
+92:    public int getKeyYear() {
+93-        Calendar now = Calendar.getInstance();
+94-        this.annee = now.get(1);
+95-        return this.annee - 2015;
+96-    }
+97-
+98-    public int getYear() {
+99-        Calendar now = Calendar.getInstance();
+100-        this.annee = now.get(1);
+101-        return this.annee;
+102-    }
+103-
+104-    public int getYear(Date date) {
+105-        Calendar cal = Calendar.getInstance();
+106-        cal.setTime(date);
+107-        this.annee = cal.get(1);
+108-        return this.annee;
+109-    }
+110-
+111-    public String gettimeid() {
+112-
+113-        Calendar now = Calendar.getInstance();
+114-        this.mm = now.get(12);
+115-        this.ss = now.get(13);
+116-        this.mls = now.get(14);
+117-        this.hh = now.get(11);
+118-        this.mois = now.get(2) + 1;
+119-        this.jour = now.get(5);
+120-        this.annee = now.get(1);
+--
+378:    public static String GetNumberRandom() {
+379-        return String.valueOf((int) (Math.random() * 10000.0 + 1.0));
+380-    }
+381-
+382:    public static String GetNumberRandom(int patern) {
+383-        String var = String.valueOf((int) (Math.random() * (double) patern + 1.0));
+384-        (new logger()).OCategory.fatal(var);
+385-        return var;
+386-    }
+387-
+388-    public static String getDay(Date Odate) {
+389-        Calendar cal = Calendar.getInstance();
+390-        cal.setTime(Odate);
+391-        String[] DayName = new String[] { "DIMANCHE", "LUNDI", "MARDI", "MERCREDI", "JEUDI", "VENDREDI", "SAMEDI" };
+392-        String Day = DayName[cal.get(7) - 1];
+393-        return Day;
+394-    }
+395-
+396-    public static String getMois(Date Odate) {
+397-        Calendar cal = Calendar.getInstance();
+398-        cal.setTime(Odate);
+399-        String[] monthName = new String[] { "Janvier", "Fevrier", "Mars", "Avril", "Mai", "Juin", "Juillet", "Aout",
+400-                "Aout", "Octobre", "Novembre", "Decembre" };
+401-        String month = monthName[cal.get(2)];
+402-        return month;
+403-    }
+404-
+405-    public static String getAnnee(Date Odate) {
+406-        Calendar cal = Calendar.getInstance();
+407-        cal.setTime(Odate);
+408-        int annee = cal.get(1);
+409-        return (Integer.valueOf(annee)).toString();
+410-    }
+--
+459:    public static String GetNumberRandom(int debut, int fin) {
+460-        int rand;
+461-        for (rand = Integer.parseInt(GetNumberRandom(fin)); rand < debut; rand = Integer
+462-                .parseInt(GetNumberRandom(fin))) {
+463-        }
+464-
+465-        while (rand == debut) {
+466-            rand = Integer.parseInt(GetNumberRandom(fin));
+467-        }
+468-
+469-        (new logger()).OCategory.fatal(rand);
+470-        return rand + "";
+471-    }
+472-
+473-    public Date getFirstDayofPreviousMonth() {
+474-        Calendar cal = Calendar.getInstance();
+475-        cal.add(2, -1);
+476-        cal.set(5, 1);
+477-        Date firstDateOfPreviousMonth = cal.getTime();
+478-        (new logger()).OCategory.info("firstDateOfPreviousMonth " + firstDateOfPreviousMonth);
+479-        return firstDateOfPreviousMonth;
+480-    }
+481-
+482-    public Date getLastDayofPreviousMonth() {
+483-        Calendar cal = Calendar.getInstance();
+484-        cal.add(2, -1);
+485-        cal.set(5, cal.getActualMaximum(5));
+486-        Date lastDateOfPreviousMonth = cal.getTime();
+487-        (new logger()).OCategory.info("lastDateOfPreviousMonth " + lastDateOfPreviousMonth);
+a39d35751:src/main/java/bll/bllBase.java:357:    public date getKey() {
+a39d35751:src/main/java/bll/bllDirectBase.java:72:    public date getKey() {
+353-
+354-    /**
+355-     * @return the key
+356-     */
+357:    public date getKey() {
+358-        return key;
+359-    }
+360-
+361-    /**
+/* REGLAGES DU POSTE : base, navigateur et client MariaDB des tests d'ecran.
+ *
+ * Le banc Linux garde ses reglages d'origine (base capitale, Chromium dans /opt/pw-browsers, client mariadb sans
+ * options). Sous Windows, sur le PC de l'officine, les tests ne travaillent que sur la copie de travail
+ * laborex_v1_db : jamais sur la base ou se font les ventes (voir outils/poste-local/LISEZMOI.md).
+ *
+ * Variables d'environnement :
+ *   DB_TEST          base des tests (defaut : laborex_v1_db sous Windows, capitale sous Linux) ;
+ *   E2E_LOGIN        compte de connexion des tests, mot de passe e2etest (defaut : e2e sous Windows, cree par
+ *                    outils/poste-local/compte-essai.sql avec les droits d'admin ; admin sous Linux) ;
+ *   E2E_BASE_LIBRE   1 pour autoriser, sous Windows, une autre base que laborex_v1_db ;
+ *   CHROMIUM         executable de Chromium (defaut sous Windows : celui de PLAYWRIGHT_BROWSERS_PATH) ;
+ *   MARIADB_OPTIONS  fichier d'options du client mariadb : utilisateur et mot de passe, hors du depot
+ *                    (defaut sous Windows : %USERPROFILE%\.prestige-e2e.cnf) ;
+ *   E2E_VISIBLE      1 pour suivre le test a l'ecran (fenetre de Chromium, actions ralenties de 300 ms) ;
+ *   E2E_CAPTURES     dossier des videos et captures (defaut sous Windows : captures\ a la racine du depot, exclu de
+ *                    Git ; aucun sous Linux) ; 0 pour ne rien enregistrer. Un sous-dossier par test et par lancement.
+ *
+ * Les videos et captures restent sur le poste. Sur laborex_v1_db, elles peuvent montrer des donnees de patients :
+ * ne pas les diffuser.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const WINDOWS = process.platform === 'win32';
+
+/* pdftotext : les tests lisent les PDF mis en page par Poppler. Sous Windows, celui de Git (xpdf) peut passer devant
+   dans le PATH et coupe autrement les lignes longues : les controles de mise en page echouent alors sans raison.
+   Poppler (POPPLER_BIN, ou installe par winget) est donc mis en tete du PATH, pour ce test et ce qu'il lance. */
+if (WINDOWS) {
+  let bin = process.env.POPPLER_BIN || '';
+  if (!bin) {
+    const paquets = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Packages');
+    try {
+      for (const p of fs.readdirSync(paquets).filter((d) => /poppler/i.test(d))) {
+        for (const v of fs.readdirSync(path.join(paquets, p)).filter((d) => /^poppler-/i.test(d)).sort().reverse()) {
+          const b = path.join(paquets, p, v, 'Library', 'bin');
+          if (!bin && fs.existsSync(path.join(b, 'pdftotext.exe'))) { bin = b; }
+        }
+      }
+    } catch (e) { /* pas de winget : PATH inchange */ }
+  }
+  if (bin) { process.env.PATH = bin + path.delimiter + process.env.PATH; }
+}
+
+/* Sous Windows, le client mariadb lit ses arguments dans la page de codes du systeme : une requete � -e � avec des
+   accents arrive fausse (� Incorrect string value: '\xE9' �, melange de collations). La requete passe alors par
+   l'entree standard, en UTF-8. Les requetes en ASCII ne changent pas. */
+if (WINDOWS) {
+  const cp = require('child_process');
+  const execFileSyncOrigine = cp.execFileSync;
+  cp.execFileSync = function (fichier, args, options) {
+    if (/(^|[\\/])mariadb(\.exe)?$/i.test(String(fichier)) && Array.isArray(args)) {
+      const i = args.indexOf('-e');
+      if (i >= 0 && /[^\x00-\x7f]/.test(String(args[i + 1])) && !(options && options.input !== undefined)) {
+        const reste = args.slice(0, i).concat(args.slice(i + 2));
+        if (!reste.some((a) => /^--default-character-set=/.test(a))) {
+          reste.splice(/^--defaults-extra-file=/.test(reste[0] || '') ? 1 : 0, 0, '--default-character-set=utf8mb4');
+        }
+        return execFileSyncOrigine.call(this, fichier, reste, Object.assign({}, options, { input: String(args[i + 1]) }));
+      }
+    }
+    return execFileSyncOrigine.apply(this, arguments);
+  };
+}
+/* Sous Windows, Python ecrit dans la page de codes du systeme quand sa sortie est lue par le test : les accents des
+   classeurs lus par python3 arriveraient faux. Il est lance en mode UTF-8 (� -X utf8 �, que � -I � n'ignore pas,
+   contrairement a PYTHONUTF8 ; la variable sert aux appels par execSync). */
+if (WINDOWS) {
+  if (!process.env.PYTHONUTF8) { process.env.PYTHONUTF8 = '1'; }
+  const cp = require('child_process');
+  const execFileSyncPrecedent = cp.execFileSync;
+  cp.execFileSync = function (fichier, args, options) {
+    if (/(^|[\\/])python3?(\.exe)?$/i.test(String(fichier)) && Array.isArray(args) && args[0] !== '-X') {
+      return execFileSyncPrecedent.call(this, fichier, ['-X', 'utf8'].concat(args), options);
+    }
+    return execFileSyncPrecedent.apply(this, arguments);
+  };
+}
+const COPIE_DE_TRAVAIL = 'laborex_v1_db';
+
+const BASE = process.env.DB_TEST || (WINDOWS ? COPIE_DE_TRAVAIL : 'capitale');
+if (WINDOWS && BASE !== COPIE_DE_TRAVAIL && process.env.E2E_BASE_LIBRE !== '1') {
+  throw new Error('Sur le poste local, les tests ne travaillent que sur ' + COPIE_DE_TRAVAIL + ' (DB_TEST=' + BASE
+    + '). Pour une autre copie de travail, poser E2E_BASE_LIBRE=1.');
+}
+
+/* la copie de travail garde le mot de passe d'origine d'admin : les tests y ont leur propre compte */
+const LOGIN = process.env.E2E_LOGIN || (WINDOWS ? 'e2e' : 'admin');
+/* compte Super Administrateur (retours du 25/10 : Centre de support, sauf � Me contacter �, et audit reserves au super
+   administrateur) : e2e-sa sous Windows (outils/poste-local/compte-essai.sql) ; sur le banc, poser E2E_LOGIN_SUPPORT
+   avec un compte super administrateur (mot de passe e2etest) */
+const LOGIN_SUPPORT = process.env.E2E_LOGIN_SUPPORT || (WINDOWS ? 'e2e-sa' : 'admin');
+
+/* undefined : Playwright prend le Chromium installe par � playwright-core install chromium � */
+const CHROMIUM = process.env.CHROMIUM || (WINDOWS ? undefined : '/opt/pw-browsers/chromium');
+
+const OPTIONS = process.env.MARIADB_OPTIONS || (WINDOWS ? path.join(os.homedir(), '.prestige-e2e.cnf') : '');
+diff --git a/src/test/e2e/audits/test-ecran-retour-fournisseur.js b/src/test/e2e/audits/test-ecran-retour-fournisseur.js
+index 08bf9a3d2..274f532d2 100644
+--- a/src/test/e2e/audits/test-ecran-retour-fournisseur.js
++++ b/src/test/e2e/audits/test-ecran-retour-fournisseur.js
+@@ -33,3 +33,7 @@ function retirer() {
+-  const rets = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_RETOUR_FRS_ID, "'")), "''") FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
+-    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`);
+-  exec(`DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});`
++  /* retours d'essai lus un par ligne (identifiants UUID), jamais une liste vide dans IN () : la campagne 29 (18/12, 10:20)
++     a vu la liste revenir vide et le nettoyage final planter en ERROR 1064 apres 8 verifications reussies */
++  const ids = q(`SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(BLS)})`
++    + ` OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN (${liste(BLS.map((b) => b + '-D'))}))`)
++    .split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
++  const rets = ids.length ? liste(ids) : null;
++  exec((rets ? `DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${rets}); DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${rets});` : '')
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'import .*date;|date key|new date\\(' src/main/java/bll/bllBase.java; git ls-files '*date.java' | Select-Object -First 30; rg -n 'class date |getComplexId\\(' src/main/java/toolkits -g 'date.java'; git show a39d35751:src/test/e2e/audits/test-ecran-retour-fournisseur.js | node --check -; git grep -inE 'getComplexId\\(' a39d35751 -- '*date.java'; git grep -niE 'retour_fournisseur.*(foreign|constraint)|REFERENCES .?t_bon_livraison_detail' a39d35751 -- '*.sql' | Select-Object -First 30" in D:\projet\p3\paquet-1812
+ exited 1 in 573ms:
+21:import toolkits.utils.date;
+39:    private date key = new date();
+365:    public void setKey(date key) {
+rg: src/main/java/toolkits: IO error for operation on src/main/java/toolkits: Le fichier spécifié est introuvable. (os error 2)
+
+codex
+Le diff confirme que les critères de sélection des retours sont inchangés. Je vais maintenant vérifier les générateurs d’identifiants et simuler les sorties MariaDB en mémoire, sans exécuter de suppression en base.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n -i -C 4 'toolkits|toolkit' pom.xml; Get-ChildItem -Path . -Recurse -Filter '*toolkit*' -ErrorAction SilentlyContinue | Select-Object -First 35 -ExpandProperty FullName; Get-Command javap; git ls-files '*.jar' | Select-Object -First 50; git grep -in -e 'toolkits.utils.date' -e 'getComplexId' a39d35751 -- 'docs/*.md' 'docs/**/*.md' | rg -M 300 . | Select-Object -First 30" in D:\projet\p3\paquet-1812
+ succeeded in 731ms:
+74-            <version>1.0.0</version>
+75-        </dependency>
+76-        
+77-        <dependency>
+78:            <groupId>TOOLKITS</groupId>
+79:            <artifactId>TOOLKITS</artifactId>
+80-            <version>0.0.1-SNAPSHOT</version>
+81-            <type>jar</type>
+82-        </dependency>
+83-        <dependency>
+D:\projet\p3\paquet-1812\src\main\webapp\app\toolkits.js
+D:\projet\p3\paquet-1812\target\prestige\app\toolkits.js
+D:\projet\p3\paquet-1812\target\prestige\WEB-INF\lib\TOOLKITS-0.0.1-SNAPSHOT.jar
+
+CommandType     Name                                               Version    Source                                   
+-----------     ----                                               -------    ------                                   
+Application     javap.exe                                          17.0.20.1  C:\Program Files\Eclipse Adoptium\jdk-...
+[Omitted long matching line]
+a39d35751:docs/analyses/journaux-support/2026-11-28_capitale.md:203:   - Dates sur la sortie standard : `toolkits.utils.date.getDate(jour, heure)` (biblioth??que hors du d??p??t) imprimait
+a39d35751:docs/notices/ANALYSE_GESTION_DETAILS_2026-12-02.md:48:   - nouvelle fiche : `IdGenerator.getComplexId()`, `bool_DECONDITIONNE = 1`, `int_NUMBERDETAIL = 1` ;
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "javap -classpath 'target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar' -c -p toolkits.utils.date | Select-String -Pattern 'public .* (getComplexId\\(\\)|getKeyYear\\(\\)|GetNumberRandom\\(\\))' -Context 0,95 | Select-Object -First 3; git grep -n -i 't_retour_fournisseur ' a39d35751 -- 'src/test/e2e/retours/*.js' | rg -i -M 210 'insert into'" in D:\projet\p3\paquet-1812
+ succeeded in 1428ms:
+
+>   public int getKeyYear();
+      Code:
+         0: invokestatic  #8                  // Method java/util/Calendar.getInstance:()Ljava/util/Calendar;
+         3: astore_1
+         4: aload_0
+         5: aload_1
+         6: iconst_1
+         7: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        10: putfield      #17                 // Field annee:I
+        13: aload_0
+        14: getfield      #17                 // Field annee:I
+        17: sipush        2010
+        20: isub
+        21: ireturn
+  
+    public int getYear();
+      Code:
+         0: invokestatic  #8                  // Method java/util/Calendar.getInstance:()Ljava/util/Calendar;
+         3: astore_1
+         4: aload_0
+         5: aload_1
+         6: iconst_1
+         7: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        10: putfield      #17                 // Field annee:I
+        13: aload_0
+        14: getfield      #17                 // Field annee:I
+        17: ireturn
+  
+    public int getYear(java.util.Date);
+      Code:
+         0: invokestatic  #8                  // Method java/util/Calendar.getInstance:()Ljava/util/Calendar;
+         3: astore_2
+         4: aload_2
+         5: aload_1
+         6: invokevirtual #27                 // Method java/util/Calendar.setTime:(Ljava/util/Date;)V
+         9: aload_0
+        10: aload_2
+        11: iconst_1
+        12: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        15: putfield      #17                 // Field annee:I
+        18: aload_0
+        19: getfield      #17                 // Field annee:I
+        22: ireturn
+  
+    public java.lang.String gettimeid();
+      Code:
+         0: aload_0
+         1: new           #2                  // class java/util/Date
+         4: dup
+         5: invokespecial #3                  // Method java/util/Date."<init>":()V
+         8: putfield      #4                  // Field newDate_depart:Ljava/util/Date;
+        11: aload_0
+        12: new           #2                  // class java/util/Date
+        15: dup
+        16: invokespecial #3                  // Method java/util/Date."<init>":()V
+        19: putfield      #5                  // Field newDate_return:Ljava/util/Date;
+        22: aload_0
+        23: new           #2                  // class java/util/Date
+        26: dup
+        27: invokespecial #3                  // Method java/util/Date."<init>":()V
+        30: putfield      #6                  // Field lastDate_depart:Ljava/util/Date;
+        33: aload_0
+        34: new           #2                  // class java/util/Date
+        37: dup
+        38: invokespecial #3                  // Method java/util/Date."<init>":()V
+        41: putfield      #7                  // Field lastDate_return:Ljava/util/Date;
+        44: invokestatic  #8                  // Method java/util/Calendar.getInstance:()Ljava/util/Calendar;
+        47: astore_1
+        48: aload_0
+        49: aload_1
+        50: bipush        12
+        52: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        55: putfield      #11                 // Field mm:I
+        58: aload_0
+        59: aload_1
+        60: bipush        13
+        62: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        65: putfield      #12                 // Field ss:I
+        68: aload_0
+        69: aload_1
+        70: bipush        14
+        72: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        75: putfield      #13                 // Field mls:I
+        78: aload_0
+        79: aload_1
+        80: bipush        11
+        82: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        85: putfield      #14                 // Field hh:I
+        88: aload_0
+        89: aload_1
+        90: iconst_2
+        91: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        94: iconst_1
+        95: iadd
+        96: putfield      #15                 // Field mois:I
+        99: aload_0
+>   public java.lang.String getComplexId();
+      Code:
+         0: aload_0
+         1: new           #2                  // class java/util/Date
+         4: dup
+         5: invokespecial #3                  // Method java/util/Date."<init>":()V
+         8: putfield      #4                  // Field newDate_depart:Ljava/util/Date;
+        11: aload_0
+        12: new           #2                  // class java/util/Date
+        15: dup
+        16: invokespecial #3                  // Method java/util/Date."<init>":()V
+        19: putfield      #5                  // Field newDate_return:Ljava/util/Date;
+        22: aload_0
+        23: new           #2                  // class java/util/Date
+        26: dup
+        27: invokespecial #3                  // Method java/util/Date."<init>":()V
+        30: putfield      #6                  // Field lastDate_depart:Ljava/util/Date;
+        33: aload_0
+        34: new           #2                  // class java/util/Date
+        37: dup
+        38: invokespecial #3                  // Method java/util/Date."<init>":()V
+        41: putfield      #7                  // Field lastDate_return:Ljava/util/Date;
+        44: invokestatic  #8                  // Method java/util/Calendar.getInstance:()Ljava/util/Calendar;
+        47: astore_1
+        48: aload_0
+        49: aload_1
+        50: bipush        12
+        52: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        55: putfield      #11                 // Field mm:I
+        58: aload_0
+        59: aload_1
+        60: bipush        13
+        62: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        65: putfield      #12                 // Field ss:I
+        68: aload_0
+        69: aload_1
+        70: bipush        14
+        72: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        75: putfield      #13                 // Field mls:I
+        78: aload_0
+        79: aload_1
+        80: bipush        11
+        82: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        85: putfield      #14                 // Field hh:I
+        88: aload_0
+        89: aload_1
+        90: iconst_2
+        91: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+        94: iconst_1
+        95: iadd
+        96: putfield      #15                 // Field mois:I
+        99: aload_0
+       100: aload_1
+       101: iconst_5
+       102: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+       105: putfield      #16                 // Field jour:I
+       108: aload_0
+       109: aload_1
+       110: iconst_1
+       111: invokevirtual #10                 // Method java/util/Calendar.get:(I)I
+       114: putfield      #17                 // Field annee:I
+       117: aload_0
+       118: new           #18                 // class java/lang/StringBuilder
+       121: dup
+       122: invokespecial #19                 // Method java/lang/StringBuilder."<init>":()V
+       125: aload_0
+       126: invokevirtual #29                 // Method getKeyYear:()I
+       129: invokevirtual #30                 // Method java/lang/StringBuilder.append:(I)Ljava/lang/StringBuilder;
+       132: ldc           #22                 // String
+       134: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       137: aload_0
+       138: getfield      #15                 // Field mois:I
+       141: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+       144: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       147: ldc           #22                 // String
+       149: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       152: aload_0
+       153: getfield      #16                 // Field jour:I
+       156: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+       159: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       162: ldc           #22                 // String
+       164: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       167: aload_0
+       168: getfield      #14                 // Field hh:I
+       171: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+       174: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       177: ldc           #22                 // String
+       179: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       182: aload_0
+       183: getfield      #11                 // Field mm:I
+       186: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+       189: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       192: ldc           #22                 // String
+       194: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       197: aload_0
+       198: getfield      #12                 // Field ss:I
+>   public static java.lang.String GetNumberRandom();
+      Code:
+         0: invokestatic  #96                 // Method java/lang/Math.random:()D
+         3: ldc2_w        #97                 // double 10000.0d
+         6: dmul
+         7: dconst_1
+         8: dadd
+         9: d2i
+        10: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+        13: areturn
+  
+    public static java.lang.String GetNumberRandom(int);
+      Code:
+         0: invokestatic  #96                 // Method java/lang/Math.random:()D
+         3: iload_0
+         4: i2d
+         5: dmul
+         6: dconst_1
+         7: dadd
+         8: d2i
+         9: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+        12: astore_1
+        13: new           #50                 // class toolkits/utils/logger
+        16: dup
+        17: invokespecial #51                 // Method toolkits/utils/logger."<init>":()V
+        20: getfield      #52                 // Field toolkits/utils/logger.OCategory:Ltoolkits/utils/log/Category;
+        23: aload_1
+        24: invokevirtual #99                 // Method toolkits/utils/log/Category.fatal:(Ljava/lang/Object;)V
+        27: aload_1
+        28: areturn
+  
+    public static java.util.Date GetDebutMois(java.util.Date);
+      Code:
+         0: getstatic     #66                 // Field formatterMysql:Ljava/text/SimpleDateFormat;
+         3: invokestatic  #47                 // Method GetDateNow:(Ljava/text/SimpleDateFormat;)Ljava/lang/String;
+         6: astore_1
+         7: aconst_null
+         8: astore_2
+         9: aconst_null
+        10: astore_3
+        11: aload_1
+        12: ldc           #40                 // String
+        14: invokevirtual #86                 // Method java/lang/String.split:(Ljava/lang/String;)[Ljava/lang/String;
+        17: astore_3
+        18: aload_3
+        19: iconst_0
+        20: aaload
+        21: ldc           #39                 // String -
+        23: invokevirtual #86                 // Method java/lang/String.split:(Ljava/lang/String;)[Ljava/lang/String;
+        26: astore_2
+        27: aload_2
+        28: iconst_1
+        29: aaload
+        30: invokestatic  #61                 // Method java/lang/Integer.parseInt:(Ljava/lang/String;)I
+        33: istore        4
+        35: iload         4
+        37: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+        40: astore        5
+        42: iload         4
+        44: bipush        10
+        46: if_icmpge     71
+        49: new           #18                 // class java/lang/StringBuilder
+        52: dup
+        53: invokespecial #19                 // Method java/lang/StringBuilder."<init>":()V
+        56: ldc           #33                 // String 0
+        58: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+        61: aload         5
+        63: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+        66: invokevirtual #23                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+        69: astore        5
+        71: aload_2
+        72: iconst_2
+        73: ldc           #100                // String 01
+        75: aastore
+        76: new           #18                 // class java/lang/StringBuilder
+        79: dup
+        80: invokespecial #19                 // Method java/lang/StringBuilder."<init>":()V
+        83: aload_2
+        84: iconst_0
+        85: aaload
+        86: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+        89: ldc           #39                 // String -
+        91: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+        94: aload         5
+        96: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+        99: ldc           #39                 // String -
+       101: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       104: aload_2
+       105: iconst_2
+       106: aaload
+       107: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       110: ldc           #40                 // String
+       112: invokevirtual #21                 // Method 
+java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+       115: aload_3
+       116: iconst_1
+       117: aaload
+[Omitted long matching line]
+[Omitted long matching line]
+[Omitted long matching line]
+[Omitted long matching line]
+[Omitted long matching line]
+[Omitted long matching line]
+[Omitted long matching line]
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git diff --exit-code a39d35751 -- src/test/e2e/audits/test-ecran-retour-fournisseur.js; node --check src/test/e2e/audits/test-ecran-retour-fournisseur.js; @'
+const fs=require('node:fs'), assert=require('node:assert/strict');
+const src=fs.readFileSync('src/test/e2e/audits/test-ecran-retour-fournisseur.js','utf8').split(/\\r?\\n/);
+const code=[...src.slice(16,19),...src.slice(28,42)].join('\\n');
+const run=new Function('execFileSync','ENV_E2E','BASE', code+'\\nretirer();');
+const uuid='0eebb74b-d663-40cc-b04f-bcb94b401f93';
+for(const [data,ids] of [['',[]],[' \\r\\n',[]],['x_y\\r\\nbad\\'id',[]],[uuid,[uuid]],[uuid+'\\r\\n1234567890\\r\\n',[uuid,'1234567890']],['bad.id\\n'+uuid+'\\n',[uuid]],[' abc',['abc']],['---',['---']]]) {
+ const calls=[];
+ run((exe,args)=>{calls.push(args.at(-1));return calls.length===1?data:''},{MARIADB:[]},'mock');
+ assert.equal(calls.length,2);
+ const [select,sql]=calls;
+ assert.ok("'!/IN'"\\s*\\(\\s*\\)/i.test(sql));
+ assert.equal(sql.match(/DELETE FROM/g).length,ids.length?5:3);
+ const actual=[...sql.matchAll(/WHERE lg_RETOUR_FRS_ID IN \\((["'^)]+)'"\\)/g)].map(x=>x[1]);
+ assert.deepEqual(actual,ids.length?Array(2).fill(ids.map(x=>\"'\"+x+\"'\").join(',')):[]);
+ console.log(JSON.stringify(data),'->',actual.length,actual[0]||'aucun retour cible');
+ if(data==='') console.log(select,sql);
+}
+'@ | node -
+javap -classpath 'target/prestige/WEB-INF/lib/TOOLKITS-0.0.1-SNAPSHOT.jar' -c -p toolkits.utils.date | Select-String -Pattern 'public .* getComplexId\\(\\)' -Context 0,160 | ForEach-Object { "'$_.Context.PostContext } | Select-Object -Skip 88 -First 64' in D:\projet\p3\paquet-1812
+ exited 1 in 622ms:
+"" -> 0 aucun retour cible
+SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN ('E2E-RF-BLX','E2E-RF-BLY') OR lg_RETOUR_FRS_ID IN (SELECT d.lg_RETOUR_FRS_ID FROM t_retour_fournisseur_detail d WHERE d.bonLivraisonDetail_id IN ('E2E-RF-BLX-D','E2E-RF-BLY-D')) DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN ('E2E-RF-BLX','E2E-RF-BLY'); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN ('E2E-RF-BLX','E2E-RF-BLY');DELETE FROM t_order WHERE lg_ORDER_ID IN ('E2E-RF-OX', 'E2E-RF-OY');
+" \r\n" -> 0 aucun retour cible
+"x_y\r\nbad'id" -> 0 aucun retour cible
+"0eebb74b-d663-40cc-b04f-bcb94b401f93" -> 2 '0eebb74b-d663-40cc-b04f-bcb94b401f93'
+"0eebb74b-d663-40cc-b04f-bcb94b401f93\r\n1234567890\r\n" -> 2 '0eebb74b-d663-40cc-b04f-bcb94b401f93','1234567890'
+"bad.id\n0eebb74b-d663-40cc-b04f-bcb94b401f93\n" -> 2 '0eebb74b-d663-40cc-b04f-bcb94b401f93'
+" abc" -> 2 'abc'
+"---" -> 2 '---'
+     183: getfield      #11                 // Field mm:I
+     186: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+     189: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     192: ldc           #22                 // String
+     194: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     197: aload_0
+     198: getfield      #12                 // Field ss:I
+     201: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+     204: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     207: ldc           #22                 // String
+     209: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     212: aload_0
+     213: getfield      #13                 // Field mls:I
+     216: invokestatic  #20                 // Method java/lang/String.valueOf:(I)Ljava/lang/String;
+     219: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     222: invokevirtual #23                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+     225: putfield      #24                 // Field catime:Ljava/lang/String;
+     228: aload_0
+     229: new           #18                 // class java/lang/StringBuilder
+     232: dup
+     233: invokespecial #19                 // Method java/lang/StringBuilder."<init>":()V
+     236: aload_0
+     237: getfield      #24                 // Field catime:Ljava/lang/String;
+     240: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     243: aload_0
+     244: pop
+     245: invokestatic  #28                 // Method GetNumberRandom:()Ljava/lang/String;
+     248: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     251: invokevirtual #23                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+     254: putfield      #24                 // Field catime:Ljava/lang/String;
+     257: aload_0
+     258: getfield      #24                 // Field catime:Ljava/lang/String;
+     261: invokevirtual #31                 // Method java/lang/String.length:()I
+     264: bipush        20
+     266: if_icmpge     298
+     269: aload_0
+     270: new           #18                 // class java/lang/StringBuilder
+     273: dup
+     274: invokespecial #19                 // Method java/lang/StringBuilder."<init>":()V
+     277: aload_0
+     278: getfield      #24                 // Field catime:Ljava/lang/String;
+     281: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     284: aload_0
+     285: pop
+     286: invokestatic  #28                 // Method GetNumberRandom:()Ljava/lang/String;
+     289: invokevirtual #21                 // Method java/lang/StringBuilder.append:(Ljava/lang/String;)Ljava/lang/StringBuilder;
+     292: invokevirtual #23                 // Method java/lang/StringBuilder.toString:()Ljava/lang/String;
+     295: putfield      #24                 // Field catime:Ljava/lang/String;
+     298: aload_0
+     299: getfield      #24                 // Field catime:Ljava/lang/String;
+     302: invokevirtual #31                 // Method java/lang/String.length:()I
+     305: bipush        20
+     307: if_icmpne     315
+     310: aload_0
+     311: getfield      #24                 // Field catime:Ljava/lang/String;
+     314: areturn
+     315: aload_0
+     316: getfield      #24                 // Field catime:Ljava/lang/String;
+     319: invokevirtual #31                 // Method java/lang/String.length:()I
+     322: bipush        20
+     324: if_icmple     341
+     327: aload_0
+     328: aload_0
+     329: getfield      #24                 // Field catime:Ljava/lang/String;
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -in -A 2 'INSERT INTO t_retour_fournisseur ' a39d35751 -- 'src/test/e2e/*.js' | rg -M 380 .; rg -n 'const (MARQUE|M |ID|RF|PREFIX|RET|AVOIRS|RID|PFX|TAG|PRE|R1|R2)' src/test/e2e/retours -g '*.js' | Select-Object -First 55; rg -n -C 2 'setLgBONLIVRAISONID\\(bonLivraison\\)|createRetourFournisseur\\(params|controlerPlafond\\(bonLivraisonDetail' src/main/java/rest/service/impl/RetourFournisseurServiceImpl.java" in D:\projet\p3\paquet-1812
+ succeeded in 417ms:
+a39d35751:src/test/e2e/commande/test-retour-vers-commande-0912.js:36:  q(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED)`
+a39d35751:src/test/e2e/commande/test-retour-vers-commande-0912.js-37-    + ` VALUES ('${RETOUR}', 'ZZE2E', '${GROSSISTE}', '${ID_SA}', NOW(), 'is_Process', NOW(), NOW())`);
+a39d35751:src/test/e2e/commande/test-retour-vers-commande-0912.js-38-  PRODUITS.forEach((p, i) => q(`INSERT INTO t_retour_fournisseur_detail (lg_RETOUR_FRS_DETAIL, lg_RETOUR_FRS_ID, lg_FAMILLE_ID, int_NUMBER_RETURN, str_STATUT, dt_CREATED, dt_UPDATED)`
+--
+a39d35751:src/test/e2e/retours/test-pointage-bl.js:45:  exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT, lg_USER_ID, lg_GROSSISTE_ID, lg_BON_LIVRAISON_ID)"
+a39d35751:src/test/e2e/retours/test-pointage-bl.js-46-    + " VALUES ('E2E-PBL-R3', 'E2E-RET-3', '2026-09-15', 'is_Closed', NOW(), NOW(), 20323, '" + ADMIN + "', '" + G + "', 'E2E-PBL-3')");
+a39d35751:src/test/e2e/retours/test-pointage-bl.js-47-  const { chromium } = require('playwright-core');
+--
+a39d35751:src/test/e2e/retours/test-pointage-formats-grossistes.js:51:  AVOIRS.forEach(([id, ref, d, ht]) => exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, dt_DATE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT,"
+a39d35751:src/test/e2e/retours/test-pointage-formats-grossistes.js-52-    + " lg_USER_ID, lg_GROSSISTE_ID, lg_BON_LIVRAISON_ID, str_REF_AVOIR, dt_AVOIR, int_AVOIR_HT) VALUES ('" + id + "', '" + id + "', '" + d + "', 'is_Closed', NOW(), NOW(), " + ht
+a39d35751:src/test/e2e/retours/test-pointage-formats-grossistes.js-53-    + ", '" + ADMIN + "', '" + TED + "', 'E2E-PFG-T1', '" + ref + "', '" + d + "', " + ht + ")"));
+--
+a39d35751:src/test/e2e/retours/test-retour-essai-non-valide-1012.js:59:  exec(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT, str_PML_STATUT, bool_SANS_SORTIE_STOCK)`
+a39d35751:src/test/e2e/retours/test-retour-essai-non-valide-1012.js-60-    + ` VALUES ('${id}', '${('RN' + x + REF).slice(0, 20)}', '${BL}', '${G1}', '${ADMIN}', ${quand}, '', '', '${statut}', ${quand}, ${quand}, 0, ${pml ? `'${pml}'` : 'NULL'}, ${manquants ? 1 : 0});`
+a39d35751:src/test/e2e/retours/test-retour-essai-non-valide-1012.js-61-    + `INSERT INTO t_retour_fournisseur_detail (lg_RETOUR_FRS_DETAIL, lg_RETOUR_FRS_ID, lg_FAMILLE_ID, lg_MOTIF_RETOUR, int_NUMBER_RETURN, int_STOCK, str_STATUT, dt_CREATED, dt_UPDATED, int_NUMBER_ANSWER, int_PAF, bonLivraisonDetail_id)`
+--
+a39d35751:src/test/e2e/retours/test-retour-fournisseur-tableau.js:30:  q("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_STATUT, dt_UPDATED, dt_CREATED, dl_AMOUNT)"
+a39d35751:src/test/e2e/retours/test-retour-fournisseur-tableau.js-31-    + ` VALUES ('${ID}', '${REF}', '${L1[1]}', '${L1[2]}', '${ADMIN}', NOW(), 'enable', NOW(), NOW(), 0);`
+a39d35751:src/test/e2e/retours/test-retour-fournisseur-tableau.js-32-    + "INSERT INTO t_retour_fournisseur_detail (lg_RETOUR_FRS_DETAIL, lg_RETOUR_FRS_ID, lg_FAMILLE_ID, lg_MOTIF_RETOUR, int_NUMBER_RETURN, int_STOCK, str_STATUT, dt_CREATED, dt_UPDATED, int_NUMBER_ANSWER, int_PAF, bonLivraisonDetail_id) VALUES"
+--
+a39d35751:src/test/e2e/retours/test-retour-plafond-simultane-1012.js:44:    s += `INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT)`
+a39d35751:src/test/e2e/retours/test-retour-plafond-simultane-1012.js-45-      + ` VALUES ('${id}', '${id.slice(-12)}', '${BL}', '${G1}', '${ADMIN}', NOW(), '', '', 'is_Process', NOW(), NOW(), 0);`
+a39d35751:src/test/e2e/retours/test-retour-plafond-simultane-1012.js-46-      + `INSERT INTO t_retour_fournisseur_detail (lg_RETOUR_FRS_DETAIL, lg_RETOUR_FRS_ID, lg_FAMILLE_ID, lg_MOTIF_RETOUR, int_NUMBER_RETURN, int_STOCK, str_STATUT, dt_CREATED, dt_UPDATED, int_NUMBER_ANSWER, int_PAF, bonLivraisonDetail_id)`
+--
+a39d35751:src/test/e2e/retours/test-retours-compteur-sans-droit-1311.js:51:    exec("INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dt_ATTENTE, bool_SANS_SORTIE_STOCK)"
+a39d35751:src/test/e2e/retours/test-retours-compteur-sans-droit-1311.js-52-      + ` VALUES ('${MARQUE}-${i}', 'RAT1311${i}', '${MARQUE}', 'is_Waiting', NOW(), NOW(), NOW(), 0)`);
+a39d35751:src/test/e2e/retours/test-retours-compteur-sans-droit-1311.js-53-  }
+--
+a39d35751:src/test/e2e/retours/test-tableau-bord-onze-mois.js:81:    q(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_STATUT, dt_UPDATED, dt_CREATED, dl_AMOUNT)
+a39d35751:src/test/e2e/retours/test-tableau-bord-onze-mois.js-82-      VALUES ('${PREFIXE}${i}', '${PREFIXE}${i}', '${g[lib]}', '${idUser}', '${jour} 10:00:00', '${rep ? 'E2E avoir' : ''}', '${actif ? 'enable' : 'disable'}', '${jour} 1${i % 10}:15:00', NOW(), ${mt})`);
+a39d35751:src/test/e2e/retours/test-tableau-bord-onze-mois.js-83-  });
+src/test/e2e/retours\test-analyse-article.js:21:const MARQUE = 'E2E-AA';
+src/test/e2e/retours\test-articles-crees-auteur-2311.js:31:const M = 'E2EAUT';
+src/test/e2e/retours\test-articles-mouvementes.js:18:const MARQUE = 'E2E-ARTMVT';           // prefixe de pkey : tout ce que le test pose est retrouvable
+src/test/e2e/retours\test-articles-vendus-recap-filtre-2511.js:25:const MARQUE = 'e2e-avr-' + process.pid;
+src/test/e2e/retours\test-avoir-message-canal-2211.js:32:const PFX = 'E2E-AVM';
+src/test/e2e/retours\test-avis-whatsapp-fil.js:32:const MARQUE = 'ZZAVFIL';
+src/test/e2e/retours\test-bl-quantite-sans-lot.js:21:const M = 'E2E-QSL-';
+src/test/e2e/retours\test-bulle-tableau-bord-1112.js:31:const IDS = COMPTES.map((c) => `'${c.id}'`).join(',');
+src/test/e2e/retours\test-ca-depot.js:49:const MARQUE = 'E2E-CAD-STOCK';
+src/test/e2e/retours\test-caution-signe-moins-1312.js:20:const ID = 'ZZE2E-CAUTION-MOINS';
+src/test/e2e/retours\test-caution-signe-moins-1312.js:21:const ID2 = 'ZZE2E-CAUTION-SUPPR';
+src/test/e2e/retours\test-cloche-postes-1112.js:25:const ID_AVOIR = 'ZZE2E-CLOCHE-AV-' + Date.now();
+src/test/e2e/retours\test-cloche-postes-1112.js:116:    const M = await poste(b, { compteursMuets: true });
+src/test/e2e/retours\test-caution-sous-zero.js:17:const ID = 'E2E-CAUTION-SOUS-ZERO';
+src/test/e2e/retours\test-decision-12-reception-bl.js:18:const M = 'E2E-D12-', REF = 'E2E-D12-BL1';
+src/test/e2e/retours\test-decisions-2-38.js:18:const ID = 'E2E-D2-SANS', LOGIN = 'e2e-d2-sans', MDP = 'E2e-D2-Sans-4', RAPPEL = 'E2E-D38-R1';
+src/test/e2e/retours\test-decision-39-cache-garde.js:18:const ID = 'E2E-GARDE-D39';
+src/test/e2e/retours\test-demande-17-d6-d8.js:18:const M = 'E2E-D68-', REF = 'E2E-D8-HOMONYME', NOTE = 'E2E-D8-RETOUR';
+src/test/e2e/retours\test-decision-17-d7-retour-motif.js:22:const M = 'E2E-D7-', REF = 'E2E-D7-BL1', NOTE = 'E2E-D7-RETOUR';
+src/test/e2e/retours\test-demande59-bl-recu.js:36:const M = 'E2E-D59-';
+src/test/e2e/retours\test-detail-article-une-ligne-2511.js:29:const IDS = ['int_CIP', 'str_DESCRIPTION', 'peremption_proche_detail', 'int_EAN13', 'eanFabricantDetail', 'classe_abc_detail'];
+src/test/e2e/retours\test-depot-onglets.js:50:const MARQUE = 'E2E-ONG-STOCK';
+src/test/e2e/retours\test-depot-extension-stock.js:31:const MARQUE = 'E2E-DSTOCK';
+src/test/e2e/retours\test-eclater-suggestion.js:35:const MARQUE = 'E2E-ECL-L';
+src/test/e2e/retours\test-differes-solde-client-1111.js:259:    const R2p = p.waitForResponse((r) => /\/api\/v1\/reglement\/releve\?.*clientId=/.test(r.url()) && !/clientId=&|clientId=$/.test(r.url()), { timeout: 60000 });
+src/test/e2e/retours\test-differes-solde-client-1111.js:264:    const R2 = await (await R2p).json();
+src/test/e2e/retours\test-etiquette-fermeture-rapide-0412.js:26:const MARQUE = 'ZZE2E-ETQ-0412';
+src/test/e2e/retours\test-envoi-avoirs-bon-2211.js:31:const PFX = 'E2E-AVE';
+src/test/e2e/retours\test-etiquettes-retour-page-1511.js:24:const M = 'E2E-RET15';
+src/test/e2e/retours\test-gardes-2109.js:28:const MARQUE = 'E2E-G21';
+src/test/e2e/retours\test-fidelite-droits-onglets.js:19:const ID = 'E2E-FIDO', LOGIN = 'e2e-fid-onglets', MDP = 'E2e-Fido-7', ROLE = 'E2E-FIDO-ROLE';
+src/test/e2e/retours\test-historique-ordonnancier.js:20:const MARQUE = 'E2EHISTO';
+src/test/e2e/retours\test-import-bl-produit-repete-1111.js:48:const IDS = PRODUITS.map((p) => "'" + p.id + "'").join(',');
+src/test/e2e/retours\test-import-dpci-ug-1911.js:51:const IDS = PRODUITS.map((p) => "'" + p.id + "'").join(',');
+src/test/e2e/retours\test-inventaire-cloture-animation.js:14:const ID = 'E2E-INV-ANIM';
+src/test/e2e/retours\test-inventaire-analyse.js:18:const ID = 'E2E-INV-ANALYSE';
+src/test/e2e/retours\test-inventaire-cloture-procedure.js:14:const IDS = ['E2E-INV-PROC-A', 'E2E-INV-PROC-B', 'E2E-INV-PROC-C'];
+src/test/e2e/retours\test-inventaire-cloture-liste.js:12:const ID = 'E2E-INV-LISTE';
+src/test/e2e/retours\test-lot-c-surveillance.js:22:const MARQUE = 'E2E-LOTC-' + Date.now();
+src/test/e2e/retours\test-lot-d.js:44:const MARQUE = 'E2E-LOT-D';
+src/test/e2e/retours\test-lot-b.js:17:const PRENOMS = 'AAPRENOMS';
+src/test/e2e/retours\test-lot-e.js:24:const MARQUE = 'E2E-LOT-E';
+src/test/e2e/retours\test-lot-g.js:20:const MARQUE = 'E2E-LOT-G';
+src/test/e2e/retours\test-lot-j.js:22:const MARQUE = 'E2E-LJ';
+src/test/e2e/retours\test-lot-k.js:16:const MARQUE = 'E2ELK';
+src/test/e2e/retours\test-lot-m.js:25:const MARQUE = 'E2E-LM';
+src/test/e2e/retours\test-lot-rs.js:18:const MARQUE = 'E2E-RS';
+src/test/e2e/retours\test-lot-pq.js:19:const MARQUE = 'E2E-PQ';
+src/test/e2e/retours\test-lot3-avis-mobilemoney.js:16:const ID = 'E2E-AVIS-LU';
+src/test/e2e/retours\test-menu-themes.js:22:const PREF = () => q(`SELECT IFNULL((SELECT txt_VALEUR FROM t_preference_utilisateur WHERE lg_USER_ID = '${U}' AND str_CLE = 'menu-navigation'), '')`);
+src/test/e2e/retours\test-metro-groupes.js:27:const ID = 'E2E-METRO', LOGIN = 'e2e-metro', MDP = 'E2e-Metro-7';
+src/test/e2e/retours\test-mobile-54-55.js:23:const ID = 'E2E-M55', LOGIN = 'e2e-m55', MDP = 'E2e-M55-7';
+src/test/e2e/retours\test-monographie.js:43:  const M = '../api/v1/monographie/';
+src/test/e2e/retours\test-ordonnances-2209.js:22:const MARQUE = 'E2E-2209';
+src/test/e2e/retours\test-ordonnances-boutons.js:17:const MARQUE = 'E2E-BOUTONS';
+85-            return null;
+86-        }
+87:        TRetourFournisseur fournisseur = createRetourFournisseur(params.getUser(), params.getStrCOMMENTAIRE(),
+88-                params.getStrREPONSEFRS(), bonLivraison);
+89-        getEntityManager().persist(fournisseur);
+--
+168-            return false;
+169-        }
+170:        controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID().getLgRETOURFRSID(), total);
+171-        controlerStock(item.getLgFAMILLEID().getLgFAMILLEID(),
+172-                item.getLgRETOURFRSID().getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID(), total);
+--
+185-            return null;
+186-        }
+187:        controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID().getLgRETOURFRSID(), params.getIntNUMBERRETURN());
+188-        controlerStock(item.getLgFAMILLEID().getLgFAMILLEID(),
+189-                item.getLgRETOURFRSID().getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
+--
+333-                    + ") supérieure à la quantité reçue sur ce BL (" + bonLivraisonDetail.getIntQTERECUE() + ").");
+334-        }
+335:        controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID(), dejaRetourne + item.getIntNUMBERRETURN());
+336-        controlerStock(item.getProduitId(), emplacementId, dejaRetourne + item.getIntNUMBERRETURN());
+337-        TRetourFournisseurDetail oTRetourFournisseurDetail = new TRetourFournisseurDetail(UUID.randomUUID().toString());
+--
+432-                bonLivraison.getTBonLivraisonDetailCollection());
+433-        cloneBl(bonLivraison, this.sessionHelperService.getCurrentUser(), bonLivraisonDetails);
+434:        retourFournisseur.setLgBONLIVRAISONID(bonLivraison);
+435-        mvtProduitService.validerFullBlRetourFournisseur(retourFournisseur, motifRetour, bonLivraisonDetails);
+436-        deleteMvtTransactionByPkey(bonId);
+--
+517-
+518-        TGrossiste grossite = bonLivraison.getLgORDERID().getLgGROSSISTEID();
+519:        retourFournisseur.setLgBONLIVRAISONID(bonLivraison);
+520-        retourFournisseur.setLgGROSSISTEID(grossite);
+521-        retourFournisseur.setStrSTATUT(DateConverter.STATUT_PROCESS);
+
+codex
+## Contre-vérification du commit `a39d35751`
+
+**Verdict global — Correctif valide pour le scénario testé.** Aucun défaut bloquant identifié. Deux réserves concernent les données atypiques et l’exhaustivité du contrôle final.
+
+Fichier examiné : `src/test/e2e/audits/test-ecran-retour-fournisseur.js`.
+
+### 1. Périmètre du nettoyage — CONFIRMÉ
+
+Les critères de sélection et de suppression sont identiques à ceux du commit parent `0422f57cd`.
+
+| Données supprimées | Critère | Lignes |
+|---|---|---|
+| Retours fournisseurs | Rattachement aux BL `E2E-RF-BLX` ou `E2E-RF-BLY`, ou à leurs lignes `-D` | 35–36 |
+| Détails des retours | Identifiants des retours sélectionnés | 39 |
+| Retours | Mêmes identifiants | 39 |
+| Lignes de BL | Appartenance aux deux BL d’essai | 40 |
+| BL | Les deux identifiants d’essai | 40 |
+| Commandes | `E2E-RF-OX` et `E2E-RF-OY` | 41 |
+
+Les créations correspondantes figurent aux lignes 46–52 et 61–62.
+
+**Réserve préexistante :** la ligne 40 supprime toutes les lignes appartenant aux deux BL, y compris une éventuelle ligne supplémentaire. Ce comportement existait déjà avant le correctif.
+
+### 2. Liste vide, identifiant mal formé et retour oublié
+
+**SQL invalide avec une liste vide — FAUX POSITIF.**
+
+Lignes 37–39 :
+
+```javascript
+.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
+const rets = ids.length ? liste(ids) : null;
+```
+
+Lorsque la sortie est vide ou entièrement rejetée, `rets` vaut `null`. Les deux `DELETE` concernant les retours sont omis. Les trois autres suppressions restent valides.
+
+J’ai vérifié en mémoire huit cas avec la fonction du commit et un client MariaDB simulé, notamment :
+
+| Entrée | Résultat |
+|---|---|
+| Chaîne vide | 3 `DELETE`, aucun `IN ()` |
+| Espaces et lignes vides | 3 `DELETE` |
+| Identifiants contenant `_` ou `'` | Identifiants rejetés |
+| UUID valide | 5 `DELETE` |
+| Plusieurs identifiants séparés par CRLF | 5 `DELETE`, liste correcte |
+| Identifiants valides et invalides mélangés | Seuls les valides sont conservés |
+
+**Retour oublié après filtrage — SUSPECTÉ, cas atypique.**
+
+La ligne 37 écarte silencieusement les identifiants contenant certains caractères. Un retour portant par exemple `RF_123` serait ignoré.
+
+Le contrôle final le détecterait normalement :
+
+- **Lignes 54–55** — `retours()` recompte les retours avec les critères de rattachement initiaux, sans appliquer le filtre.
+- **Ligne 166** — le contrôle exige `retours() === '0'`.
+
+Si une contrainte référentielle empêche la suppression des BL, `execFileSync` lèvera une erreur avant ce contrôle et le test échouera également.
+
+La détection reste conditionnée à la conservation du rattachement au BL ou à sa ligne.
+
+**Autre réserve théorique — lignes 17 et 37.** Le `trim()` transforme un identifiant comportant un espace initial, par exemple ` abc`, en `abc`. Il pourrait alors cibler un autre enregistrement. Ce comportement est reproductible en simulation, mais aucun générateur applicatif examiné ne produit ce format.
+
+### 3. Compatibilité du filtre avec les identifiants réels — CONFIRMÉ
+
+J’ai retrouvé trois voies de création des retours fournisseurs.
+
+| Fichier Java | Ligne | Génération | Compatible |
+|---|---:|---|---|
+| `rest/service/impl/RetourFournisseurServiceImpl.java` | 504 | `UUID.randomUUID().toString()` | Oui |
+| `rest/service/impl/ManquantsReceptionService.java` | 168 | `UUID.randomUUID().toString()` | Oui |
+| `bll/commandeManagement/retourFournisseurManagement.java` | 286 | `this.getKey().getComplexId()` | Oui |
+
+Pour cette dernière voie, `bll/bllBase.java`, lignes 39 et 357–358, renvoie une instance de `toolkits.utils.date`. L’inspection du bytecode de la bibliothèque TOOLKITS locale confirme que `getComplexId()` assemble des composantes numériques de date et d’heure avec des nombres pseudo-aléatoires.
+
+Le parcours effectivement utilisé par le test passe par `RetourFournisseurRessource.java`, lignes 400–427, puis `RetourFournisseurServiceImpl.java`, lignes 87–91 et 504.
+
+**Conclusion :** le filtre accepte tous les formats produits par les générateurs applicatifs identifiés.
+
+Deux précisions :
+
+- L’expression régulière est plus permissive qu’une validation UUID stricte. Elle accepte également les identifiants numériques historiques.
+- `dal/TRetourFournisseur.java`, lignes 45–48, déclare une chaîne de 40 caractères sans contrainte de format explicite. On ne peut donc pas garantir cette propriété pour toutes les données historiques ou importées sans examiner la base.
+
+### 4. Autres régressions — FAUX POSITIF
+
+Le diff est limité à `retirer()`, lignes 33–39. Aucun changement dans les scénarios RF-02, RF-04 et RF-03, dans les assertions métier ou dans l’ordre des suppressions.
+
+Le remplacement de `GROUP_CONCAT` élimine également le risque de troncature associé à cette agrégation.
+
+Deux limites préexistantes subsistent :
+
+- **Ligne 166** — le contrôle final ne vérifie pas directement les commandes, les lignes de BL et les éventuels détails de retour orphelins.
+- **Lignes 58–66 et 163–165** — une erreur pendant la préparation des données, le lancement du navigateur ou sa fermeture peut empêcher le nettoyage final.
+
+Ces limites ne sont pas introduites par le commit.
+
+## Conclusion
+
+**Avis favorable au commit `a39d35751`.** La réapparition de `IN ()` dans `retirer()` est empêchée et le périmètre normal du nettoyage est conservé.
+
+En amélioration facultative, je recommande de signaler explicitement tout identifiant rejeté et de compléter le contrôle final sur les autres tables nettoyées.
+
+Vérification réalisée en lecture seule, avec comparaison du commit parent, inspection des générateurs, contrôle syntaxique Node.js réussi et huit simulations du nettoyage réussies. Le test E2E complet et les suppressions réelles en base n’ont pas été exécutés. Aucun fichier modifié.
+tokens used
+41 320
+## Contre-vérification du commit `a39d35751`
+
+**Verdict global — Correctif valide pour le scénario testé.** Aucun défaut bloquant identifié. Deux réserves concernent les données atypiques et l’exhaustivité du contrôle final.
+
+Fichier examiné : `src/test/e2e/audits/test-ecran-retour-fournisseur.js`.
+
+### 1. Périmètre du nettoyage — CONFIRMÉ
+
+Les critères de sélection et de suppression sont identiques à ceux du commit parent `0422f57cd`.
+
+| Données supprimées | Critère | Lignes |
+|---|---|---|
+| Retours fournisseurs | Rattachement aux BL `E2E-RF-BLX` ou `E2E-RF-BLY`, ou à leurs lignes `-D` | 35–36 |
+| Détails des retours | Identifiants des retours sélectionnés | 39 |
+| Retours | Mêmes identifiants | 39 |
+| Lignes de BL | Appartenance aux deux BL d’essai | 40 |
+| BL | Les deux identifiants d’essai | 40 |
+| Commandes | `E2E-RF-OX` et `E2E-RF-OY` | 41 |
+
+Les créations correspondantes figurent aux lignes 46–52 et 61–62.
+
+**Réserve préexistante :** la ligne 40 supprime toutes les lignes appartenant aux deux BL, y compris une éventuelle ligne supplémentaire. Ce comportement existait déjà avant le correctif.
+
+### 2. Liste vide, identifiant mal formé et retour oublié
+
+**SQL invalide avec une liste vide — FAUX POSITIF.**
+
+Lignes 37–39 :
+
+```javascript
+.split(/\r?\n/).map((x) => x.trim()).filter((x) => /^[0-9A-Za-z-]+$/.test(x));
+const rets = ids.length ? liste(ids) : null;
+```
+
+Lorsque la sortie est vide ou entièrement rejetée, `rets` vaut `null`. Les deux `DELETE` concernant les retours sont omis. Les trois autres suppressions restent valides.
+
+J’ai vérifié en mémoire huit cas avec la fonction du commit et un client MariaDB simulé, notamment :
+
+| Entrée | Résultat |
+|---|---|
+| Chaîne vide | 3 `DELETE`, aucun `IN ()` |
+| Espaces et lignes vides | 3 `DELETE` |
+| Identifiants contenant `_` ou `'` | Identifiants rejetés |
+| UUID valide | 5 `DELETE` |
+| Plusieurs identifiants séparés par CRLF | 5 `DELETE`, liste correcte |
+| Identifiants valides et invalides mélangés | Seuls les valides sont conservés |
+
+**Retour oublié après filtrage — SUSPECTÉ, cas atypique.**
+
+La ligne 37 écarte silencieusement les identifiants contenant certains caractères. Un retour portant par exemple `RF_123` serait ignoré.
+
+Le contrôle final le détecterait normalement :
+
+- **Lignes 54–55** — `retours()` recompte les retours avec les critères de rattachement initiaux, sans appliquer le filtre.
+- **Ligne 166** — le contrôle exige `retours() === '0'`.
+
+Si une contrainte référentielle empêche la suppression des BL, `execFileSync` lèvera une erreur avant ce contrôle et le test échouera également.
+
+La détection reste conditionnée à la conservation du rattachement au BL ou à sa ligne.
+
+**Autre réserve théorique — lignes 17 et 37.** Le `trim()` transforme un identifiant comportant un espace initial, par exemple ` abc`, en `abc`. Il pourrait alors cibler un autre enregistrement. Ce comportement est reproductible en simulation, mais aucun générateur applicatif examiné ne produit ce format.
+
+### 3. Compatibilité du filtre avec les identifiants réels — CONFIRMÉ
+
+J’ai retrouvé trois voies de création des retours fournisseurs.
+
+| Fichier Java | Ligne | Génération | Compatible |
+|---|---:|---|---|
+| `rest/service/impl/RetourFournisseurServiceImpl.java` | 504 | `UUID.randomUUID().toString()` | Oui |
+| `rest/service/impl/ManquantsReceptionService.java` | 168 | `UUID.randomUUID().toString()` | Oui |
+| `bll/commandeManagement/retourFournisseurManagement.java` | 286 | `this.getKey().getComplexId()` | Oui |
+
+Pour cette dernière voie, `bll/bllBase.java`, lignes 39 et 357–358, renvoie une instance de `toolkits.utils.date`. L’inspection du bytecode de la bibliothèque TOOLKITS locale confirme que `getComplexId()` assemble des composantes numériques de date et d’heure avec des nombres pseudo-aléatoires.
+
+Le parcours effectivement utilisé par le test passe par `RetourFournisseurRessource.java`, lignes 400–427, puis `RetourFournisseurServiceImpl.java`, lignes 87–91 et 504.
+
+**Conclusion :** le filtre accepte tous les formats produits par les générateurs applicatifs identifiés.
+
+Deux précisions :
+
+- L’expression régulière est plus permissive qu’une validation UUID stricte. Elle accepte également les identifiants numériques historiques.
+- `dal/TRetourFournisseur.java`, lignes 45–48, déclare une chaîne de 40 caractères sans contrainte de format explicite. On ne peut donc pas garantir cette propriété pour toutes les données historiques ou importées sans examiner la base.
+
+### 4. Autres régressions — FAUX POSITIF
+
+Le diff est limité à `retirer()`, lignes 33–39. Aucun changement dans les scénarios RF-02, RF-04 et RF-03, dans les assertions métier ou dans l’ordre des suppressions.
+
+Le remplacement de `GROUP_CONCAT` élimine également le risque de troncature associé à cette agrégation.
+
+Deux limites préexistantes subsistent :
+
+- **Ligne 166** — le contrôle final ne vérifie pas directement les commandes, les lignes de BL et les éventuels détails de retour orphelins.
+- **Lignes 58–66 et 163–165** — une erreur pendant la préparation des données, le lancement du navigateur ou sa fermeture peut empêcher le nettoyage final.
+
+Ces limites ne sont pas introduites par le commit.
+
+## Conclusion
+
+**Avis favorable au commit `a39d35751`.** La réapparition de `IN ()` dans `retirer()` est empêchée et le périmètre normal du nettoyage est conservé.
+
+En amélioration facultative, je recommande de signaler explicitement tout identifiant rejeté et de compléter le contrôle final sur les autres tables nettoyées.
+
+Vérification réalisée en lecture seule, avec comparaison du commit parent, inspection des générateurs, contrôle syntaxique Node.js réussi et huit simulations du nettoyage réussies. Le test E2E complet et les suppressions réelles en base n’ont pas été exécutés. Aucun fichier modifié.

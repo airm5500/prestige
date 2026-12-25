@@ -62,6 +62,8 @@ public class CommandeRessource {
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
     @EJB
+    private rest.service.impl.grossiste.ExportCommandeService exportCommande;
+    @EJB
     CommandeService commandeService;
     @EJB
     OrderService orderService;
@@ -216,12 +218,14 @@ public class CommandeRessource {
             upload.setSizeMax(41943040L);
             upload.setFileSizeMax(20971520L);
             byte[] contenu = null;
+            String nomFichier = null;
             Map<String, String> champs = new java.util.HashMap<>();
             for (org.apache.commons.fileupload.FileItem item : upload.parseRequest(servletRequest)) {
                 if (item.isFormField()) {
                     champs.put(item.getFieldName(), item.getString("UTF-8"));
                 } else if (contenu == null) {
                     contenu = item.get();
+                    nomFichier = item.getName();
                 }
             }
             if (contenu == null || contenu.length == 0) {
@@ -232,8 +236,17 @@ public class CommandeRessource {
             String modele = champs.get("modele");
             String grossiste = champs.get("grossiste");
             // meme lecture que l'import d'une commande (jeu de caracteres du serveur)
-            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl
-                    .decouper(new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele);
+            fileupload.DecoupageBl.Resultat fichier;
+            String versionModele = null;
+            if (fileupload.ModelesEnregistres.estPerso(modele)) {
+                /* demande du 23/12 : modele regle dans le menu Grossiste, rendu dans la disposition UBIPHARM */
+                versionModele = creation ? champs.get("versionModele") : importBlMasse.versionPerso(modele, grossiste);
+                fichier = importBlMasse.decouperPerso(contenu, modele, grossiste, versionModele);
+                modele = fileupload.NumeroBlImport.UBIPHARM;
+            } else {
+                fichier = fileupload.DecoupageBl.decouper(
+                        new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele, nomFichier);
+            }
             JSONObject json;
             if (creation) {
                 List<String> numeros = new java.util.ArrayList<>();
@@ -249,7 +262,7 @@ public class CommandeRessource {
                 }
                 json = importBlMasse.creer(fichier, modele, grossiste, numeros, Droits.utilisateur(servletRequest));
             } else {
-                json = importBlMasse.analyser(fichier, modele, grossiste);
+                json = importBlMasse.analyser(fichier, modele, grossiste).put("versionModele", versionModele);
             }
             return Response.ok().entity(json.toString()).build();
         } catch (Exception e) {
@@ -313,6 +326,46 @@ public class CommandeRessource {
         }
         JSONObject json = orderService.creerBonLivraison(params);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /** Demande du 24/12 : « Créer BL » affiche « Frais d'expédition » si la case du grossiste est cochee. */
+    @GET
+    @Path("{orderId}/frais-expedition")
+    public Response fraisExpeditionCommande(@PathParam("orderId") String orderId) throws JSONException {
+        return Response.ok().entity(orderService.fraisExpeditionCommande(orderId).toString()).build();
+    }
+
+    /** Demande du 24/12 : frais d'expedition d'un bon, a l'entree en stock. */
+    @GET
+    @Path("bons/{id}/frais-expedition")
+    public Response fraisExpeditionBon(@PathParam("id") String id) throws JSONException {
+        return Response.ok().entity(orderService.fraisExpeditionBon(id).toString()).build();
+    }
+
+    /** Corps {"frais": 17760} ; droit de l'entree en stock. */
+    @PUT
+    @Path("bons/{id}/frais-expedition")
+    public Response enregistrerFraisExpedition(@PathParam("id") String id, String corps) throws JSONException {
+        if (!commandeService.hasEntreeStockPrivilege()) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", "Vous n'avez pas le privilège requis pour faire une entrée en stock").toString())
+                    .build();
+        }
+        Integer frais = null;
+        try {
+            JSONObject j = new JSONObject(corps == null || corps.isBlank() ? "{}" : corps);
+            frais = j.isNull("frais") ? null
+                    : new java.math.BigDecimal(j.get("frais").toString().trim()).intValueExact();
+        } catch (JSONException | ArithmeticException | NumberFormatException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false)
+                            .put("code", fileupload.FraisExpedition.CODE_INVALIDES)
+                            .put("msg", "Frais d'expédition invalides : un montant entier est attendu.").toString())
+                    .build();
+        }
+        return Response.ok().entity(
+                orderService.enregistrerFraisExpedition(id, frais, Droits.utilisateur(servletRequest)).toString())
+                .build();
     }
 
     @POST
@@ -502,9 +555,14 @@ public class CommandeRessource {
 
     @PUT
     @Path("clone-suggestion-order/{id}")
-    public Response cloneSuggestionOrder(@PathParam("id") String id) throws JSONException {
+    public Response cloneSuggestionOrder(@PathParam("id") String id,
+            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id, confirme);
+        if (verrou != null) {
+            return verrou;
+        }
 
         return Response.ok().entity(this.orderService.cloneSuggestionOrder(id, tu).toString()).build();
     }
@@ -521,7 +579,17 @@ public class CommandeRessource {
     @GET
     @Path("export-csv")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
-    public Response exportToCsv(@QueryParam("id") String commandId) {
+    public Response exportToCsv(@QueryParam("id") String commandId) throws IOException {
+        /*
+         * demande du 23/12 : reglage du grossiste (menu Grossiste, « Fichiers d'exportation ») ; sinon rien ne change
+         */
+        rest.service.impl.grossiste.ExportCommandeService.Fichier regle = exportCommande.fichier(commandId);
+        if (regle != null) {
+            String nom = String.format(regle.getNom(),
+                    LocalDateTime.now().format(DateTimeFormatter.ofPattern("H_mm_ss")));
+            return Response.ok(regle.getContenu(), MediaType.APPLICATION_OCTET_STREAM)
+                    .header("content-disposition", "attachment; filename = " + nom).build();
+        }
         Map<String, List<CommandeCsvDTO>> map = orderService.commandeEncoursCsv(commandId);
         StreamingOutput output = (OutputStream out) -> {
             try {
@@ -578,11 +646,32 @@ public class CommandeRessource {
         return Response.ok().build();
     }
 
+    /**
+     * Plan du 20/12, point 2 : une source fusionnee (lecture seule, sans ligne) ne devient pas une commande. 409 avec
+     * le motif. Decision du 21/12 : la cible d'une fusion reste commandable (garde-fou en deux clics a l'ecran).
+     */
+    private Response refusSuggestionVerrouillee(String suggestionId, String confirme) {
+        String motif = rest.service.impl.SuggestionImpl.refusVerrou(em, suggestionId);
+        if (motif == null) {
+            /*
+             * garde-fou cote serveur (21/12) : lignes deja commandees, second clic de l'ecran exige ; rien n'est ecrit
+             */
+            motif = rest.service.impl.SuggestionImpl.refusGardeFou(em, suggestionId, confirme);
+        }
+        return motif == null ? null : Response.status(Response.Status.CONFLICT)
+                .entity(new JSONObject().put("success", false).put("msg", motif).toString()).build();
+    }
+
     @GET
     @Path("transform-order/{id}")
-    public Response transformSuggestionToOrder(@PathParam("id") String id) throws JSONException {
+    public Response transformSuggestionToOrder(@PathParam("id") String id,
+            @QueryParam(rest.service.impl.SuggestionImpl.PARAM_CONFIRME) String confirme) throws JSONException {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        Response verrou = refusSuggestionVerrouillee(id, confirme);
+        if (verrou != null) {
+            return verrou;
+        }
 
         this.orderService.transformSuggestionToOrder(id, tu);
         return Response.ok().build();
@@ -805,8 +894,10 @@ public class CommandeRessource {
             return refus;
         }
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
-        this.orderService.addBonItemCheckedQuantity(addCheckedQuantity, tu == null ? null : tu.getLgUSERID());
-        return Response.accepted().build();
+        /* demande 88 : 409 BL_OCCUPE, sans rien ecrire, si un autre terminal tient la reservation du BL */
+        JSONObject occupe = receptionMobile.ecrireQuantitePointee(addCheckedQuantity,
+                tu == null ? null : tu.getLgUSERID(), servletRequest.getHeader("X-Appareil"));
+        return occupe == null ? Response.accepted().build() : ReceptionMobileRessource.repondre(occupe);
     }
 
     @GET

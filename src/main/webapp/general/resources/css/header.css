@@ -879,6 +879,12 @@
 }
 
 /* ---- Ventes ratées : lignes des grilles (modale du jour) plus lisibles ---- */
+/* plan du 20/12, point 3 : motif de vente ratee lu en entier (registre et liste du jour), retour a la ligne */
+.vr-motif-entier .x-grid-cell-inner {
+    white-space: normal;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+}
 .vr-ligne-lisible .x-grid-cell {
     font-size: 12.5px;
     line-height: 22px;

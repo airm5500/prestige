@@ -4,6 +4,8 @@
  * articles, dans une fenetre modale (lecture seule). Remplace l'onglet « Historique » de la fenetre de modification.
  *  - periode : selecteur unique Du / Au (ChampPeriode) ; par defaut, debut vide (tout l'historique) jusqu'a aujourd'hui ;
  *  - « Imprimer » : PDF de la periode ; « Excel » et « CSV » : export de la periode ;
+ *  - plan du 24/12, point 3 : bouton « Actions » (choix multiple : inventaires, modifications...) ; le serveur filtre
+ *    avant de limiter le nombre de lignes, pour l'ecran comme pour les exports ; aucune action cochee = toutes ;
  *  - ecran, PDF, Excel et CSV lisent la meme API (../api/v1/fichearticle/historique/{id}) et les memes colonnes.
  */
 Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
@@ -33,7 +35,7 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
                 itemId: 'historiqueFiche',
                 cls: 'historique-fiche',
                 store: store,
-                emptyText: 'Aucune trace pour cette fiche sur la période.',
+                emptyText: 'Aucune trace pour cette fiche avec ces choix.',
                 viewConfig: {deferEmptyText: true, enableTextSelection: true},
                 columns: [
                     {text: 'Date', dataIndex: 'le', width: 120, tdCls: 'histo-le', renderer: function (v, m) {
@@ -100,6 +102,19 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
                         handler: function () {
                             me.charger();
                         }
+                    }, {
+                        xtype: 'button',
+                        itemId: 'btnActionsHistorique',
+                        text: 'Actions : toutes',
+                        iconCls: 'icon-check',
+                        tooltip: 'Choisir une ou plusieurs actions à afficher, imprimer et exporter',
+                        menu: {
+                            itemId: 'menuActionsHistorique',
+                            plain: true,
+                            items: [{text: 'Toutes les actions', itemId: 'toutesActionsHistorique', hideOnClick: false, handler: function () {
+                                        me.cocherAucune();
+                                    }}, '-']
+                        }
                     }, '->', {
                         xtype: 'tbtext',
                         itemId: 'compteHistorique',
@@ -136,7 +151,55 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
         me.callParent(arguments);
         me.on('afterrender', function () {
             me.charger();
+            me.lireActions();
         }, me, {single: true, delay: 50});
+    },
+
+    /** Liste des actions, lue sur le serveur (la meme que celle de la colonne « Action »). */
+    lireActions: function () {
+        var me = this;
+        Ext.Ajax.request({
+            url: '../api/v1/fichearticle/historique-actions',
+            method: 'GET',
+            success: function (r) {
+                var res = Ext.JSON.decode(r.responseText, true) || {};
+                if (me.isDestroyed || !res.success) {
+                    return;
+                }
+                me.down('#menuActionsHistorique').add(Ext.Array.map(res.data, function (a) {
+                    return {xtype: 'menucheckitem', text: Ext.String.htmlEncode(a.libelle), libelle: a.libelle, code: a.code, hideOnClick: false,
+                        checkHandler: function () {
+                            me.actionsChangees();
+                        }};
+                }));
+            }
+        });
+    },
+
+    actionsCochees: function () {
+        var m = this.down('#menuActionsHistorique');
+        return m ? Ext.Array.filter(m.query('menucheckitem'), function (i) {
+            return i.checked;
+        }) : [];
+    },
+
+    cocherAucune: function () {
+        Ext.Array.each(this.actionsCochees(), function (i) {
+            i.setChecked(false, true);
+        });
+        this.actionsChangees();
+    },
+
+    actionsChangees: function () {
+        var me = this, c = me.actionsCochees();
+        me.down('#btnActionsHistorique').setText('Actions : ' + (!c.length ? 'toutes' : c.length === 1 ? Ext.String.htmlEncode(c[0].libelle) : c.length + ' choisies'));
+        /* plusieurs coches a la suite : une seule lecture */
+        clearTimeout(me.minuteurActions);
+        me.minuteurActions = setTimeout(function () {
+            if (!me.isDestroyed) {
+                me.charger();
+            }
+        }, 300);
     },
 
     /**
@@ -161,10 +224,10 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
         this.callParent(arguments);
     },
 
-    /** Parametres de periode, communs a la liste et aux exports. */
+    /** Parametres de periode et d'actions, communs a la liste et aux exports. */
     parametres: function () {
         var d = this.down('#dtStart').getValue(), a = this.down('#dtEnd').getValue(), f = Ext.Date.format;
-        return {dtStart: d ? f(d, 'Y-m-d') : '', dtEnd: a ? f(a, 'Y-m-d') : ''};
+        return {dtStart: d ? f(d, 'Y-m-d') : '', dtEnd: a ? f(a, 'Y-m-d') : '', actions: Ext.Array.pluck(this.actionsCochees(), 'code').join(',')};
     },
 
     url: function (format) {
@@ -182,13 +245,14 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
     },
 
     charger: function () {
-        var me = this, grille = me.down('#historiqueFiche');
+        var me = this, grille = me.down('#historiqueFiche'), numero = me.lecture = (me.lecture || 0) + 1;
         grille.setLoading('Lecture du journal...');
         Ext.Ajax.request({
             url: me.url(null),
             method: 'GET',
             callback: function (o, ok, r) {
-                if (me.isDestroyed) {
+                /* reponse d'un choix deja remplace : ignoree */
+                if (me.isDestroyed || numero !== me.lecture) {
                     return;
                 }
                 grille.setLoading(false);

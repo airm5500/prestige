@@ -806,7 +806,13 @@ Ext.define('testextjs.controller.VentesRateesCtr', {
                     }},
                 {header: 'Qté', dataIndex: 'quantite', width: 46, align: 'right'},
                 {header: 'Client', dataIndex: 'nomClient', flex: 1},
-                {header: 'Motif', dataIndex: 'motif', flex: 1},
+                /* plan du 20/12, point 3 : motif en entier (retour a la ligne dans sa colonne, info-bulle) */
+                {header: 'Motif', dataIndex: 'motif', flex: 1, tdCls: 'vr-motif-entier',
+                    renderer: function (v, meta) {
+                        var texte = Ext.String.htmlEncode(v || '');
+                        meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(texte) + '"';
+                        return texte;
+                    }},
                 {header: 'État', dataIndex: 'etat', width: 135, renderer: etatRenderer},
                 me.colonneSupprimer(recharger)
             ],

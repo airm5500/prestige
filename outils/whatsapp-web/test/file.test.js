@@ -81,3 +81,85 @@ test('accuses de reception rapportes (distribue, lu)', async () => {
   f.accuse('wa-1', 2); f.accuse('wa-1', 3);
   assert.deepStrictEqual(rapports.map((x) => x.statut), ['sent', 'delivered', 'read']);
 });
+
+test('refus tardif de WhatsApp : un message parti puis refuse passe en echec avec son motif, jamais un message distribue', async () => {
+  const { f, rapports } = file();
+  f.ajouter({ id: 'r', to: '2250708091011', text: 'x' });
+  await f.etape();
+  f.accuse('wa-1', -1, 'WhatsApp a refusé le message (code 463).');
+  assert.deepStrictEqual(rapports.map((x) => x.statut), ['sent', 'failed']);
+  assert.match(rapports[1].erreur, /463/);
+  assert.ok(f.ajouter({ to: '2250708091011', text: 'x' }).id, 'refuse : le meme texte peut etre renvoye le jour meme');
+  await f.etape();
+  f.accuse('wa-2', 2); f.accuse('wa-2', -1, 'tard');
+  assert.strictEqual(rapports[rapports.length - 1].statut, 'delivered', 'un message distribue ne redevient pas un echec');
+});
+
+test('Prestige injoignable au moment du depart : le rapport est garde et rejoue, une seule fois', async () => {
+  let joignable = false; const recus = [];
+  const { f, avancer } = file();
+  f.rapporter = async (s) => { if (!joignable) { throw new Error('injoignable'); } recus.push(...s); };
+  f.ajouter({ id: 'g', to: '2250708091011', text: 'x' });
+  await f.etape();
+  await new Promise((ok) => setImmediate(ok));
+  assert.strictEqual(f.d.aRapporter.length, 1, 'garde (et sauve avec la file)');
+  await f.rejouerRapports();
+  assert.strictEqual(f.d.aRapporter.length, 1, 'pas de martelage avant une minute');
+  avancer(61000); joignable = true;
+  await f.rejouerRapports();
+  assert.deepStrictEqual(recus.map((x) => [x.id, x.statut]), [['g', 'sent']]);
+  avancer(61000); await f.rejouerRapports();
+  assert.strictEqual(recus.length, 1);
+});
+
+/* releve par Codex le 24/12 : aucun depart ni refus ne doit rester inconnu de Prestige */
+const tick = () => new Promise((ok) => setImmediate(ok));
+
+test('client desinscrit (STOP) : ses messages en file sont rapportes en echec', async () => {
+  const { f, rapports } = file();
+  f.ajouter({ id: 's1', to: '2250708091011', text: 'x' }); f.ajouter({ id: 's2', to: '2250102030405', text: 'y' });
+  f.arreter('2250708091011'); await tick();
+  assert.deepStrictEqual(rapports.map((x) => [x.id, x.statut]), [['s1', 'failed']]);
+});
+
+test('message pas encore enregistre par Prestige (rapport arrive trop tot) : rejoue, puis abandonne au bout d\'une heure', async () => {
+  let inconnus = ['e'], appels = 0;
+  const { f, avancer } = file();
+  f.rapporter = async () => { appels++; return { inconnus }; };
+  f.ajouter({ id: 'e', to: '2250708091011', text: 'x' });
+  await f.etape(); await tick();
+  assert.strictEqual(f.d.aRapporter.length, 1, 'inconnu de Prestige : garde');
+  inconnus = []; avancer(61000); await f.rejouerRapports();
+  assert.strictEqual(f.d.aRapporter.length, 0); assert.strictEqual(appels, 2);
+  inconnus = ['e2']; f.ajouter({ id: 'e2', to: '2250102030405', text: 'x' }); await f.etape(); await tick();
+  for (let i = 0; i < 70; i++) { avancer(61000); await f.rejouerRapports(); }
+  assert.strictEqual(f.d.aRapporter.length, 0, 'jamais connu : pas de rejeu sans fin');
+});
+
+test('arret du service : le rapport est sur disque avant l\'appel ; un envoi interrompu n\'est jamais refait', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const fichier = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wa-f-')), 'file.json');
+  const lire = () => JSON.parse(fs.readFileSync(fichier, 'utf8'));
+  let pendant = null; const c = faux({ envoyer: async () => { pendant = lire(); return 'wa-1'; } });
+  const f = new FileEnvoi({ connecteur: c, fichier, horloge: () => new Date(2026, 9, 7, 10, 0), alea: () => 0.5, attendre: async () => {}, rapporter: () => new Promise(() => {}) });
+  f.ajouter({ id: 'k', to: '2250708091011', text: 'x' });
+  await f.etape();
+  assert.strictEqual(lire().aRapporter.length, 1, 'rapport garde tant que Prestige n\'a pas repondu');
+  assert.strictEqual(pendant.messages[0].statut, 'sending');
+  /* coupure au milieu de l'envoi : au redemarrage, rien ne repart et Prestige apprend l'incertitude */
+  fs.writeFileSync(fichier, JSON.stringify(pendant));
+  const c2 = faux();
+  const g = new FileEnvoi({ connecteur: c2, fichier, horloge: () => new Date(2026, 9, 7, 10, 5), attendre: async () => {} });
+  assert.deepStrictEqual(await g.etape(), { attente: 'VIDE' });
+  assert.strictEqual(c2.envois.length, 0);
+  assert.strictEqual(g.d.aRapporter[0].statut, 'failed');
+  assert.match(g.d.aRapporter[0].erreur, /interrompu/);
+});
+
+test('STOP recu pendant la frappe : le message ne part pas', async () => {
+  let f; const c = faux(); c.ecrire = async () => { f.arreter('2250708091011'); }; const x = file({ c }); f = x.f;
+  f.ajouter({ id: 'p', to: '2250708091011', text: 'x' });
+  await f.etape(); await tick();
+  assert.strictEqual(c.envois.length, 0);
+  assert.deepStrictEqual(x.rapports.map((r) => [r.id, r.statut]), [['p', 'failed']]);
+});

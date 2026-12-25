@@ -17,8 +17,8 @@
  *  especes. Seule cause d'ecart mesuree (09/10, et capitale) : les produits « hors chiffre d'affaires »
  *  (bool_ACCOUNT = 0). Regle commune : le chiffre d'affaires les exclut (Z comme balance) ; le total especes les compte,
  *  car leur argent est dans le tiroir (balance comme Z). Controles : CA du Z = CA de la balance ; ligne « VENTES HORS
- *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; ligne « dont especes hors
- *  chiffre d'affaires » de la balance = base (ecran, reponse, PDF) ;
+ *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; retour du 18/12 : PAS de
+ *  ligne « dont especes hors chiffre d'affaires » a la balance (ecran, PDF), le total especes garde ces especes ;
  *  monnaies dues 750 / remboursees 200 = base.
  *  Libelles : « Espèce(COMPT/CRED) », « Crédit(ASS/CARN) », plus de « (vno/vo) » sur ces lignes.
  *  Ergonomie : cartes du Z sans debordement a 1 280 x 600 ; balance et Z affiches sous 15 s.
@@ -104,7 +104,9 @@ async function lireBalance(p, ctx, avecPdf) {
     const kpi = Array.from(v.querySelectorAll('.vb-kpi')).find((k) => /^Total esp/i.test(k.querySelector('.vb-kpi-lib').textContent));
     const h = v.querySelector('[data-vb="espHorsCa"]');
     return { ligne: c ? c.textContent : null, libelle: c ? c.parentNode.querySelector('.vb-lib').textContent : null, kpi: kpi ? kpi.querySelector('.vb-kpi-val').textContent : null,
-      horsCa: h ? h.textContent : null }; });
+      horsCa: h ? h.textContent : null,
+      /* retour du 18/12 : texte visible du bloc, espaces normalises (une ligne hors CA revenue sous un autre balisage) */
+      texteHorsCa: /hors\s+chiffre\s+d.affaires/i.test(v.textContent.replace(/\s+/g, ' ')) }; });
   let pdf = null;
   if (avecPdf) {
     const popup = ctx.waitForEvent('page', { timeout: 60000 });
@@ -195,7 +197,9 @@ async function lireBalance(p, ctx, avecPdf) {
     ok('Balance écran : ligne « TOTAL ESPÈCES (ventes + mouvements) » et tuile « Total espèces » = réponse', n(bC.ecran.ligne) === te.montant && n(bC.ecran.kpi) === te.montant
       && /TOTAL ESP/.test(bC.ecran.libelle) && Number(bC.j.metaData.totalEspeces) === te.montant, JSON.stringify(bC.ecran));
     ok('Rapprochement : TOTAL ESP du Z = TOTAL ESPÈCES de la balance (même jour)', val(totC, 'TOTAL ESP') === te.montant, val(totC, 'TOTAL ESP') + ' / ' + te.montant);
-    ok('Balance écran : ligne « dont espèces hors chiffre d\'affaires » = réponse = base', n(bC.ecran.horsCa) === ehca && te.horsCa === ehca, JSON.stringify(bC.ecran));
+    /* retour du 18/12 : la ligne « dont espèces hors chiffre d'affaires » n'avait pas été demandée ; retirée de l'écran et du PDF,
+       le total espèces garde ces espèces (inchangé) */
+    ok('Balance écran : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12), alors que la période en a', bC.ecran.horsCa === null && bC.ecran.texteHorsCa === false && ehca > 0, JSON.stringify(bC.ecran) + ' ; hors CA en base ' + ehca);
     ok('Rapprochement : variation du total espèces identique au Z et à la balance (+2 750 des deux côtés)',
       te.montant - teA.montant === val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP'), (te.montant - teA.montant) + ' / ' + (val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP')));
     const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -203,8 +207,9 @@ async function lireBalance(p, ctx, avecPdf) {
     const kPdf = (bC.pdf || '').split('\n').find((l) => /Total esp.ces/.test(l)) || '';
     ok('PDF de la balance : ligne « TOTAL ESPÈCES (ventes + mouvements) » et « Total espèces » du résumé = écran', lPdf.indexOf(fmt(te.montant)) >= 0 && kPdf.indexOf(fmt(te.montant)) >= 0,
       JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
-    const hPdf = (bC.pdf || '').split('\n').find((l) => /dont esp.ces hors chiffre d.affaires/.test(l)) || '';
-    ok('PDF de la balance : ligne « dont espèces hors chiffre d\'affaires » = base', ehca > 0 && hPdf.indexOf(fmt(ehca)) >= 0, hPdf.trim() + ' / ' + fmt(ehca));
+    const textePdf = (bC.pdf || '').replace(/\s+/g, ' ').trim();
+    const hPdf = /hors chiffre d.affaires/i.test(textePdf);
+    ok('PDF de la balance : pas de ligne « dont espèces hors chiffre d\'affaires » (retour du 18/12, espaces et sauts de ligne normalisés)', ehca > 0 && !hPdf && textePdf.length > 0, hPdf ? 'présente' : 'absente');
     /* ergonomie */
     ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
     ok('Délais : Z et balance affichés sous 15 s', zC.ms < 15000 && bC.ms < 15000, zC.ms + ' / ' + bC.ms + ' ms');

@@ -107,6 +107,11 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public JSONObject creerBonLivraison(Params params) throws JSONException {
+        return creerBonLivraison(params, false);
+    }
+
+    @Override
+    public JSONObject creerBonLivraison(Params params, boolean fraisPlusTard) throws JSONException {
         JSONObject json = new JSONObject();
         params.setOperateur(this.sessionHelperService.getCurrentUser());
         List<String> erro = new ArrayList<>();
@@ -154,6 +159,28 @@ public class OrderServiceImpl implements OrderService {
             return json.put("success", false).put("msg", "Date du BL illisible (attendu AAAA-MM-JJ).");
         }
         /*
+         * demande du 24/12 : case « Ajout frais d'expédition » du grossiste cochee, les frais sont obligatoires (0
+         * admis) : saisis, sinon ceux lus a l'import. Case non cochee : rien ne change.
+         */
+        boolean fraisDemandes = fileupload.FraisExpedition.du(getEmg(), grossiste.getLgGROSSISTEID()).isActif();
+        Long frais = fileupload.FraisExpedition.deLaCommande(getEmg(), order.getLgORDERID());
+        if (fraisDemandes && params.getFraisExpedition() != null) {
+            frais = params.getFraisExpedition().longValue();
+        }
+        /* meme regle pour les frais repris de la commande ; HT absent de la demande (D6) : pas de comparaison */
+        if (fraisDemandes && frais != null && (params.getFraisExpedition() != null || params.getValue() != null)) {
+            String refusFrais = fileupload.FraisExpedition.refusSaisie(frais,
+                    Objects.requireNonNullElse(params.getValue(), 0));
+            if (refusFrais != null) {
+                return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_INVALIDES).put("msg",
+                        refusFrais);
+            }
+        }
+        if (fraisDemandes && frais == null && !fraisPlusTard) {
+            return json.put("success", false).put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                    fileupload.FraisExpedition.MSG_OBLIGATOIRES);
+        }
+        /*
          * demande du 01/12 : l'unicite du numero de BL se controle ici (« Créer BL » et creation en lot), plus a
          * l'import. Le grossiste est verrouille le temps de la creation : de deux commandes au meme numero creees en
          * meme temps, la seconde voit le BL de la premiere et est refusee. Meme numero (fileupload.RegleNumeroBl) :
@@ -189,7 +216,7 @@ public class OrderServiceImpl implements OrderService {
         /* D6 : montant HT ou TVA absent -> 0 (avant : erreur) */
         TBonLivraison oBonLivraison = createBL(order, params.getOperateur(), params.getRef(),
                 DateCommonUtils.convertLocalDateToDate(dateBl), Objects.requireNonNullElse(params.getValue(), 0),
-                Objects.requireNonNullElse(params.getValueTwo(), 0));
+                Objects.requireNonNullElse(params.getValueTwo(), 0), frais);
 
         int montant = 0;
         int count = 0;
@@ -458,7 +485,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private TBonLivraison createBL(TOrder order, TUser user, String strREFLIVRAISON, Date dtDATELIVRAISON, int intMHT,
-            int intTVA) {
+            int intTVA, Long frais) {
         TBonLivraison bonLivraison = new TBonLivraison(UUID.randomUUID().toString());
         bonLivraison.setStrREFLIVRAISON(strREFLIVRAISON);
         bonLivraison.setDtDATELIVRAISON(dtDATELIVRAISON);
@@ -473,16 +500,116 @@ public class OrderServiceImpl implements OrderService {
         bonLivraison.setDirectImport(order.getDirectImport());
         getEmg().persist(bonLivraison);
         /*
-         * plan du 17/12, point 7 : frais d'expedition lus a l'import de la commande (ligne de frais du grossiste),
-         * gardes sur le bon ; ils sont compris dans son montant HT (celui de la facture du grossiste)
+         * plan du 17/12, point 7 : frais d'expedition lus a l'import de la commande (ligne de frais du grossiste) ou
+         * saisis (demande du 24/12), gardes sur le bon ; ils sont compris dans son montant HT (celui de la facture)
          */
         getEmg().flush();
-        getEmg().createNativeQuery("UPDATE t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
-                + " SET b.int_FRAIS_EXPEDITION = o.int_FRAIS_EXPEDITION_IMPORT"
-                + " WHERE b.lg_BON_LIVRAISON_ID = ?1 AND o.int_FRAIS_EXPEDITION_IMPORT IS NOT NULL")
-                .setParameter(1, bonLivraison.getLgBONLIVRAISONID()).executeUpdate();
+        if (frais != null) {
+            fileupload.FraisExpedition.enregistrerSurBon(getEmg(), bonLivraison.getLgBONLIVRAISONID(),
+                    order.getLgORDERID(), frais);
+        }
         return bonLivraison;
 
+    }
+
+    @Override
+    public JSONObject fraisExpeditionCommande(String orderId) throws JSONException {
+        TOrder order = orderId == null ? null : getEmg().find(TOrder.class, orderId);
+        if (order == null) {
+            return new JSONObject().put("success", false).put("msg", "Commande introuvable.");
+        }
+        Long frais = fileupload.FraisExpedition.deLaCommande(getEmg(), orderId);
+        return new JSONObject().put("success", true)
+                .put("actif",
+                        fileupload.FraisExpedition.du(getEmg(), order.getLgGROSSISTEID().getLgGROSSISTEID()).isActif())
+                .put("frais", frais == null ? JSONObject.NULL : frais);
+    }
+
+    @Override
+    public JSONObject fraisExpeditionBon(String bonId) throws JSONException {
+        TBonLivraison bon = bonId == null ? null : getEmg().find(TBonLivraison.class, bonId);
+        if (bon == null) {
+            return new JSONObject().put("success", false).put("msg", "Bon de livraison introuvable.");
+        }
+        return etatFrais(bon);
+    }
+
+    private JSONObject etatFrais(TBonLivraison bon) {
+        TOrder order = bon.getLgORDERID();
+        boolean actif = fileupload.FraisExpedition.du(getEmg(), order.getLgGROSSISTEID().getLgGROSSISTEID()).isActif();
+        Long commande = fileupload.FraisExpedition.deLaCommande(getEmg(), order.getLgORDERID());
+        long frais = fileupload.FraisExpedition.duBon(getEmg(), bon.getLgBONLIVRAISONID());
+        return new JSONObject().put("success", true).put("actif", actif)
+                .put("ouvert", Constant.STATUT_ENABLE.equals(bon.getStrSTATUT()))
+                .put("frais", commande == null && frais == 0 ? JSONObject.NULL : frais)
+                .put("ht", Objects.requireNonNullElse(bon.getIntMHT(), 0))
+                .put("ttc", Objects.requireNonNullElse(bon.getIntHTTC(), 0));
+    }
+
+    /**
+     * Demande du 24/12 : frais d'expedition saisis a l'entree en stock d'un bon deja cree (sans frais, ou a corriger).
+     * Le HT suit la regle {@link fileupload.FraisExpedition#htApres} ; le changement est trace comme une modification
+     * du BL.
+     */
+    @Override
+    public JSONObject enregistrerFraisExpedition(String bonId, Integer frais, TUser user) throws JSONException {
+        JSONObject json = new JSONObject().put("success", false);
+        TBonLivraison bon = bonId == null ? null
+                : getEmg().find(TBonLivraison.class, bonId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (bon == null) {
+            return json.put("msg", "Bon de livraison introuvable.");
+        }
+        getEmg().refresh(bon);
+        JSONObject etat = etatFrais(bon);
+        if (!etat.getBoolean("ouvert")) {
+            return json.put("msg", "Ce bon est déjà entré en stock : ses frais ne changent plus.");
+        }
+        if (!etat.getBoolean("actif")) {
+            return json.put("msg", "Les frais d'expédition ne sont pas activés sur la fiche de ce grossiste.");
+        }
+        if (frais == null) {
+            return json.put("code", fileupload.FraisExpedition.CODE_OBLIGATOIRES).put("msg",
+                    fileupload.FraisExpedition.MSG_OBLIGATOIRES);
+        }
+        Long avant = etat.isNull("frais") ? null : etat.getLong("frais");
+        ResumeBon resume = resumerLignesDesBons(List.of(bonId)).getOrDefault(bonId, ResumeBon.VIDE);
+        int htAvant = Objects.requireNonNullElse(bon.getIntMHT(), 0);
+        long ht = fileupload.FraisExpedition.htApres(htAvant, resume.prixAchat, avant, frais);
+        int ttcAvant = Objects.requireNonNullElse(bon.getIntHTTC(), 0);
+        long ttc = ttcAvant + ht - htAvant;
+        String refus = Math.max(ht, ttc) > Integer.MAX_VALUE ? "Frais d'expédition invalides : montant trop grand."
+                : fileupload.FraisExpedition.refusSaisie(frais, ht);
+        if (refus != null) {
+            return json.put("code", fileupload.FraisExpedition.CODE_INVALIDES).put("msg", refus);
+        }
+        if (avant == null || avant.longValue() != frais) {
+            bon.setIntMHT((int) ht);
+            bon.setIntHTTC((int) ttc);
+            /*
+             * bon encore ouvert mais deja regle (aucun ecran ne le propose, le service l'accepte) : le montant regle
+             * est garde, le reste a payer suit le nouveau TTC, comme a la modification du BL ; jamais regle : inchange
+             */
+            Integer resteAvant = bon.getIntMONTANTRESTANT();
+            Object[] reglement = rest.service.impl.achats.ModificationBl.reglement((int) ttc, bon.getIntMONTANTREGLE(),
+                    bon.getSTATUS(), resteAvant);
+            bon.setIntMONTANTRESTANT((Integer) reglement[0]);
+            bon.setSTATUS((String) reglement[1]);
+            getEmg().flush();
+            fileupload.FraisExpedition.enregistrerSurBon(getEmg(), bonId, bon.getLgORDERID().getLgORDERID(), frais);
+            List<rest.service.impl.achats.ModificationBl.Champ> champs = new ArrayList<>();
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.FRAIS,
+                    rest.service.impl.achats.ModificationBl.montant(avant == null ? null : avant.intValue()),
+                    rest.service.impl.achats.ModificationBl.montant(frais));
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.HT,
+                    rest.service.impl.achats.ModificationBl.montant(htAvant),
+                    rest.service.impl.achats.ModificationBl.montant(bon.getIntMHT()));
+            rest.service.impl.achats.ModificationBl.ajouter(champs, rest.service.impl.achats.ModificationBl.RESTANT,
+                    rest.service.impl.achats.ModificationBl.montant(resteAvant),
+                    rest.service.impl.achats.ModificationBl.montant(bon.getIntMONTANTRESTANT()));
+            EtatControlBonServiceImpl.tracer(getEmg(), user, bon, TypeLog.MODIFICATION_BL, "Frais d'expédition du BL",
+                    champs);
+        }
+        return json.put("success", true).put("frais", frais).put("ht", bon.getIntMHT()).put("ttc", bon.getIntHTTC());
     }
 
     @Override
@@ -1156,7 +1283,9 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public String modifierProduitPrixVenteCommandeEnCours(ArticleDTO dto, TUser user) {
+    public String modifierProduitPrixVenteCommandeEnCours(ArticleDTO dto, TUser utilisateurSession) {
+        /* demande du 24/12 : connexion par en-tetes, sans session : la modification echouait faute d'utilisateur */
+        TUser user = AuteurCommandeListener.auteur(utilisateurSession, sessionHelperService.getCurrentUser());
 
         TOrderDetail detail = this.getEmg().find(TOrderDetail.class, dto.getId());
         TFamille f = detail.getLgFAMILLEID();
@@ -1176,7 +1305,7 @@ public class OrderServiceImpl implements OrderService {
         detail.setPrixUnitaire(dto.getPrixVente());
         this.getEmg().merge(detail);
         order.setDtUPDATED(detail.getDtUPDATED());
-        order.setLgUSERID(user);
+        order.setLgUSERID(AuteurCommandeListener.auteur(user, order.getLgUSERID()));
         this.getEmg().merge(order);
         Map<String, Object> donnee = new HashMap<>();
         donnee.put(NotificationUtils.PRIX_INIT.getId(), NumberUtils.formatIntToString(prixInitial));
@@ -1607,19 +1736,28 @@ public class OrderServiceImpl implements OrderService {
                 .setParameter("id", id).executeUpdate();
     }
 
-    private String buildQuery(String search, String sql) {
-        if (StringUtils.isNotEmpty(search)) {
-            search = search + "%";
-            return sql.replace("{searchPlaceHolder}",
-                    " AND (o.`str_REF_ORDER` LIKE '{search}' OR p.`int_CIP` LIKE '{search}'  OR p.`str_NAME` LIKE '{search}') "
-                            .replace("{search}", search));
-        }
-        return sql.replace("{searchPlaceHolder}", " ");
+    /**
+     * Audit du 24/12 : reference, grossiste, ou un produit de la commande (CIP, nom, EAN). Le produit est cherche dans
+     * une sous-requete : filtrer les lignes jointes ne laissait que les lignes trouvees dans le nombre de lignes, la
+     * quantite et les montants de la commande.
+     */
+    static final String RECHERCHE_COMMANDE = " AND (o.`str_REF_ORDER` LIKE ?2 OR g.`str_LIBELLE` LIKE ?2"
+            + " OR EXISTS (SELECT 1 FROM t_order_detail dr JOIN t_famille pr ON pr.`lg_FAMILLE_ID`=dr.`lg_FAMILLE_ID`"
+            + " WHERE dr.`lg_ORDER_ID`=o.`lg_ORDER_ID` AND (pr.`int_CIP` LIKE ?2 OR pr.`str_NAME` LIKE ?2"
+            + " OR pr.`int_EAN13` LIKE ?2))) ";
+
+    /** Demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete. */
+    private Query requeteCommandes(String search, Set<String> status, String sql, Class<?> type) {
+        boolean cherche = StringUtils.isNotEmpty(search);
+        String texte = sql.replace("{searchPlaceHolder}", cherche ? RECHERCHE_COMMANDE : " ");
+        Query q = (type == null ? em.createNativeQuery(texte) : em.createNativeQuery(texte, type)).setParameter(1,
+                status);
+        return cherche ? q.setParameter(2, search + "%") : q;
     }
 
     private List<Tuple> getListOrder(String search, Set<String> status, int start, int limit) {
         try {
-            Query q = em.createNativeQuery(buildQuery(search, QUERY), Tuple.class).setParameter(1, status);
+            Query q = requeteCommandes(search, status, QUERY, Tuple.class);
             q.setFirstResult(start);
             q.setMaxResults(limit);
             return q.getResultList();
@@ -1632,7 +1770,7 @@ public class OrderServiceImpl implements OrderService {
 
     private int getOrderCount(String query, Set<String> status) {
         try {
-            Query q = em.createNativeQuery(buildQuery(query, QUERY_COUNT)).setParameter(1, status);
+            Query q = requeteCommandes(query, status, QUERY_COUNT, null);
 
             return ((Number) q.getSingleResult()).intValue();
 
@@ -2000,12 +2138,21 @@ public class OrderServiceImpl implements OrderService {
 
     }
 
-    private List<Predicate> getListBonsPredicats(CriteriaBuilder cb, Root<TBonLivraison> root, String statut,
-            String search, String dtStart, String dtEnd) {
+    private List<Predicate> getListBonsPredicats(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TBonLivraison> root,
+            String statut, String search, String dtStart, String dtEnd) {
         List<Predicate> predicates = new ArrayList<>();
         predicates.add(cb.equal(root.get(TBonLivraison_.strSTATUT), statut));
         if (StringUtils.isNotEmpty(search)) {
-            predicates.add(cb.or(cb.like(root.get(TBonLivraison_.strREFLIVRAISON), search + "%")));
+            /* audit du 24/12 : le bon, ou un produit du bon (CIP, nom, EAN) ; sous-requete : chaque bon une fois */
+            String debut = search + "%";
+            Subquery<Integer> produits = cq.subquery(Integer.class);
+            Root<TBonLivraisonDetail> ligne = produits.from(TBonLivraisonDetail.class);
+            Join<TBonLivraisonDetail, TFamille> produit = ligne.join(TBonLivraisonDetail_.lgFAMILLEID);
+            produits.select(cb.literal(1)).where(cb.equal(ligne.get(TBonLivraisonDetail_.lgBONLIVRAISONID), root),
+                    cb.or(cb.like(produit.get(TFamille_.intCIP), debut), cb.like(produit.get(TFamille_.strNAME), debut),
+                            cb.like(produit.get(TFamille_.strDESCRIPTION), debut),
+                            cb.like(produit.get(TFamille_.intEAN13), debut)));
+            predicates.add(cb.or(cb.like(root.get(TBonLivraison_.strREFLIVRAISON), debut), cb.exists(produits)));
         }
         if (StringUtils.isNotEmpty(dtStart) && StringUtils.isNotEmpty(dtEnd)) {
             // Comparaison sur la colonne elle-meme, entre le debut du premier jour et la fin du dernier. Enveloppee
@@ -2024,7 +2171,7 @@ public class OrderServiceImpl implements OrderService {
             CriteriaQuery<Long> cq = cb.createQuery(Long.class);
             Root<TBonLivraison> root = cq.from(TBonLivraison.class);
             cq.select(cb.count(root));
-            List<Predicate> predicates = getListBonsPredicats(cb, root, statut, search, dtStart, dtEnd);
+            List<Predicate> predicates = getListBonsPredicats(cb, cq, root, statut, search, dtStart, dtEnd);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             TypedQuery<Long> q = getEmg().createQuery(cq);
 
@@ -2049,7 +2196,7 @@ public class OrderServiceImpl implements OrderService {
             root.fetch(TBonLivraison_.lgORDERID, JoinType.LEFT).fetch(TOrder_.lgGROSSISTEID, JoinType.LEFT);
 
             cq.select(root).orderBy(cb.desc(root.get(TBonLivraison_.dtUPDATED)));
-            List<Predicate> predicates = getListBonsPredicats(cb, root, statut, search, dtStart, dtEnd);
+            List<Predicate> predicates = getListBonsPredicats(cb, cq, root, statut, search, dtStart, dtEnd);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             TypedQuery<TBonLivraison> q = getEmg().createQuery(cq);
             if (limit != 0) {
@@ -2224,6 +2371,9 @@ public class OrderServiceImpl implements OrderService {
     public void deleteBonLivraison(String id) {
         TBonLivraison bonLivraison = getEmg().find(TBonLivraison.class, id);
         bonLivraison.getTBonLivraisonDetailCollection().forEach(getEmg()::remove);
+        /* demande 89 : les explications d'ecarts partent avec les lignes du BL */
+        getEmg().createNativeQuery("DELETE FROM t_reception_explication WHERE lg_BON_LIVRAISON_ID = ?1")
+                .setParameter(1, id).executeUpdate();
         deleteLots(bonLivraison.getStrREFLIVRAISON(),
                 bonLivraison.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
         TOrder order = bonLivraison.getLgORDERID();
@@ -2276,24 +2426,42 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
+    private static final String RECHERCHE_LIGNE_BL = " AND (t.lgFAMILLEID.intCIP LIKE ?2"
+            + " OR t.lgFAMILLEID.intEAN13 LIKE ?2 OR t.lgFAMILLEID.strDESCRIPTION LIKE ?2) ";
+
+    /**
+     * Audit du 24/12 : condition commune au nombre et a la liste des lignes d'un bon. « Quantite recue a zero » et le
+     * controle de la date de peremption n'etaient appliques qu'avec le filtre des prix.
+     */
+    static String conditionFiltreLignes(EntreeStockDetailFiltre filtre, boolean checkDate) {
+        StringBuilder condition = new StringBuilder();
+        if (filtre == EntreeStockDetailFiltre.QTEZERO || filtre == EntreeStockDetailFiltre.PRIX) {
+            condition.append(" AND t.intQTERECUE = 0");
+        }
+        if (filtre == EntreeStockDetailFiltre.PRIX) {
+            condition.append(" AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE");
+        }
+        if (checkDate) {
+            condition.append(" AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE");
+        }
+        return condition.append(' ').toString();
+    }
+
     private int getListBonsDetailsCount(String bonId, String search, EntreeStockDetailFiltre filtre,
             Boolean checkDatePeremption, String sort, String dir) {
         boolean checkDate = Objects.requireNonNullElse(checkDatePeremption, false);
-        String searchQuery = " AND (t.lgFAMILLEID.intCIP LIKE '%s' OR t.lgFAMILLEID.intEAN13 LIKE '%s' OR t.lgFAMILLEID.strDESCRIPTION LIKE '%s') ";
-        String searchQueryFinal = StringUtils.isNotEmpty(search)
-                ? String.format(searchQuery, search + "%", search + "%", search + "%") : "";
+        /* demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete */
+        String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
         try {
-            String query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s ";
-            if (filtre == EntreeStockDetailFiltre.PRIX) {
-                String prix = checkDate ? "  AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE  " : "";
-                query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE  t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s AND t.intQTERECUE = 0 AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE "
-                        + prix;
+            String query = "SELECT COUNT(t) FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s "
+                    + conditionFiltreLignes(filtre, checkDate);
 
+            Query q = getEmg().createQuery(String.format(query, searchQueryFinal)).setParameter(1, bonId);
+            if (!searchQueryFinal.isEmpty()) {
+                q.setParameter(2, search + "%");
             }
-
-            return ((Number) getEmg().createQuery(String.format(query, searchQueryFinal)).setParameter(1, bonId)
-                    .getSingleResult()).intValue();
+            return ((Number) q.getSingleResult()).intValue();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -2306,19 +2474,12 @@ public class OrderServiceImpl implements OrderService {
         try {
             boolean checkDate = Objects.requireNonNullElse(checkDatePeremption, false);
 
-            String searchQuery = " AND (t.lgFAMILLEID.intCIP LIKE '%s' OR t.lgFAMILLEID.intEAN13 LIKE '%s' OR t.lgFAMILLEID.strDESCRIPTION LIKE '%s') ";
-            String searchQueryFinal = StringUtils.isNotEmpty(search)
-                    ? String.format(searchQuery, search + "%", search + "%", search + "%") : "";
+            /* demande mobile 86.3 : la saisie est un parametre (?2), jamais collee dans la requete */
+            String searchQueryFinal = StringUtils.isNotEmpty(search) ? RECHERCHE_LIGNE_BL : "";
 
             // Base SANS ORDER BY en dur
-            String base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s";
-
-            // Filtre PRIX (toujours sans ORDER BY en dur)
-            if (filtre == EntreeStockDetailFiltre.PRIX) {
-                String prix = checkDate ? " AND t.lgFAMILLEID.boolCHECKEXPIRATIONDATE=TRUE " : " ";
-                base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s"
-                        + " AND t.intQTERECUE = 0 AND t.intPRIXVENTE <> t.lgFAMILLEID.intPRICE" + prix;
-            }
+            String base = "SELECT t FROM TBonLivraisonDetail t WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 %s"
+                    + conditionFiltreLignes(filtre, checkDate);
 
             // champs triables
             String sortField;
@@ -2343,8 +2504,12 @@ public class OrderServiceImpl implements OrderService {
 
             String jpql = String.format(base, searchQueryFinal) + orderBy;
 
-            return getEmg().createQuery(jpql, TBonLivraisonDetail.class).setParameter(1, bonId).setFirstResult(start)
-                    .setMaxResults(limit).getResultList();
+            TypedQuery<TBonLivraisonDetail> q = getEmg().createQuery(jpql, TBonLivraisonDetail.class).setParameter(1,
+                    bonId);
+            if (!searchQueryFinal.isEmpty()) {
+                q.setParameter(2, search + "%");
+            }
+            return q.setFirstResult(start).setMaxResults(limit).getResultList();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -3326,6 +3491,14 @@ public class OrderServiceImpl implements OrderService {
                 quantiteTotale += qte;
                 nombreLignes++;
             }
+
+            /*
+             * Codex 21/12 (contre-verification 2, point 3.8) : la copie d'une suggestion qui contient des lignes deja
+             * commandees garde le meme garde-fou (commande en deux clics)
+             */
+            this.em.flush();
+            SuggestionImpl.heriterDejaCommandee(this.em, suggestionId,
+                    java.util.Collections.singletonList(newSuggestion.getLgSUGGESTIONORDERID()));
 
             JSONObject data = new JSONObject();
             data.put("lg_SUGGESTION_ORDER_ID", newSuggestion.getLgSUGGESTIONORDERID());

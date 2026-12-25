@@ -4,8 +4,8 @@
  * Plan du 14/12, point 9 (décisions du 15/12) : menu « Tâches en attente » (GESTION DES COMMANDES), aussi ouvert par
  * l'icône de l'en-tête. Le système crée les tâches à la validation d'une vente, sans rien demander à la caissière :
  *  - boîte ouverte (déconditionnement) : apporter une boîte de la réserve au rayon si besoin ;
- *  - prix modifié à la vente : « Garder le prix » (report sur la fiche article en option, cochée par défaut) ou
- *    « Laisser le prix de la fiche » ;
+ *  - prix modifié à la vente : deux boutons côte à côte, « Vente 1 503 » (garde le prix de la vente ; report sur la fiche
+ *    article en option, cochée par défaut) et « Fiche 1 003 » (garde le prix de la fiche article) ;
  *  - vente à stock nul (vente forcée) : vérifier le stock et la commande.
  * Confirmation dans l'icône, aucune fenêtre ; messages dans la page. Onglet « Rapport » : tâches par caissière.
  * 15/12 : onglet « Messages » (messages entre collègues, MessagesInternes.js), ouvert à tout utilisateur connecté ; sans
@@ -22,6 +22,37 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         ETATS: {EN_ATTENTE: 'En attente', FAITE: 'Faite', ANNULEE: 'Annulée (vente annulée)'},
         enAttente: function (r, type) {
             return r.get('statut') === 'EN_ATTENTE' && (!type || type === r.get('type'));
+        },
+        /* demande du 22/12 : texte complet de la cellule au survol (les colonnes etroites le coupent). Encode deux fois :
+           une pour l'attribut, une pour l'info-bulle, qui affiche du HTML. `lignes` : une ou plusieurs lignes de texte. */
+        survol: function (m, lignes, style) {
+            var texte = Ext.Array.map(Ext.Array.clean(Ext.Array.from(lignes)), function (l) {
+                return Ext.String.htmlEncode(String(l));
+            }).join('<br>');
+            m.tdAttr = (style ? 'style="' + style + '" ' : '') + (texte ? 'data-qtip="' + Ext.String.htmlEncode(texte) + '"' : '');
+        },
+        /* demande du 22/12 : le choix du prix etait une coche et une corbeille, prise pour une suppression. Deux boutons
+           nommes, avec le prix que chacun garde. */
+        boutonsPrix: function (r) {
+            var T = testextjs.view.commandemanagement.TachesInternes;
+            if (!T.enAttente(r, 'PRIX_MODIFIE')) {
+                return '';
+            }
+            var montant = function (v) {
+                return v === null || v === undefined || v === '' ? '' : Ext.util.Format.number(Number(v), '0,000').replace(/[.,]/g, ' ');
+            }, fiche = r.get('prixFiche');
+            var bouton = function (choix, nom, prix, infobulle) {
+                return '<button type="button" class="tache-prix tache-prix-' + choix + '" data-choix="' + choix + '" data-qtip="'
+                        + Ext.String.htmlEncode(infobulle) + '">' + nom + ' <b>' + montant(prix) + '</b></button>';
+            };
+            return bouton('vente', 'Vente', r.get('nouveauPrix'), 'Garder le prix de la vente : ' + montant(r.get('nouveauPrix'))
+                    + '. Il devient le prix de la fiche article si la case « le reporter » est cochée.')
+                    + bouton('fiche', 'Fiche', fiche, 'Garder le prix de la fiche article' + (montant(fiche) ? ' : ' + montant(fiche) : '') + '. La fiche ne change pas.');
+        },
+        /* colonne de texte simple : valeur encodee, complete au survol */
+        texte: function (v, m) {
+            testextjs.view.commandemanagement.TachesInternes.survol(m, v);
+            return Ext.String.htmlEncode(v || '');
         }
     },
 
@@ -53,6 +84,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
             autoLoad: false,
             listeners: {
+                beforeload: function () {
+                    me.retirerConfirmation();
+                },
                 load: function (s, recs, ok) {
                     var brut = s.getProxy().getReader().rawData || {};
                     if (brut.success === false) {
@@ -112,7 +146,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                 }},
                             {xtype: 'tbspacer', width: 16},
                             {xtype: 'checkbox', itemId: 'reporterPrix', checked: true,
-                                boxLabel: 'Prix gardé : le reporter sur la fiche article'},
+                                boxLabel: 'Prix de la vente gardé : le reporter sur la fiche article'},
                             {xtype: 'tbspacer', width: 16},
                             {xtype: 'component', itemId: 'message', html: ''}
                         ]}],
@@ -121,21 +155,48 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         emptyText: 'Aucune tâche.',
                         viewConfig: {getRowClass: function (r) {
                                 return r.get('enRetard') ? 'tache-retard' : '';
+                            }, listeners: {
+                                refresh: function () {
+                                    me.retirerConfirmation();
+                                }
                             }},
+                        listeners: {
+                            afterrender: function (g) {
+                                /* demande du 22/12 : apres un clic dans la liste, la navigation clavier de la grille (ExtJS)
+                                   prend Entree et Espace ; sur un bouton de prix, la touche doit rester au bouton */
+                                g.getEl().dom.addEventListener('keydown', function (ev) {
+                                    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.closest && ev.target.closest('.tache-prix')) {
+                                        ev.stopPropagation();
+                                    }
+                                }, true);
+                            },
+                            cellclick: function (vue, td, col, r, tr, ligne, e) {
+                                var b = e.getTarget('.tache-prix');
+                                if (!b || !T.enAttente(r, 'PRIX_MODIFIE')) {
+                                    return;
+                                }
+                                var fiche = b.getAttribute('data-choix') === 'fiche';
+                                me.retirerConfirmation();
+                                me.confirmation = PrestigeConfirmation.icone(b, fiche ? 'Garder la fiche ?' : 'Garder la vente ?', function () {
+                                    me.faite(r, !fiche && me.down('#reporterPrix').getValue() === true, fiche);
+                                });
+                            }
+                        },
                         columns: [
                             {text: 'Créée le', dataIndex: 'creeLe', width: 120, renderer: function (v, m, r) {
-                                    return r.get('enRetard') ? '<b style="color:#b91c1c" title="Délai dépassé">'
-                                            + v + '</b>' : v;
+                                    T.survol(m, [v, r.get('enRetard') ? 'Délai dépassé' : '']);
+                                    return r.get('enRetard') ? '<b style="color:#b91c1c">' + v + '</b>' : v;
                                 }},
-                            {text: 'Type', dataIndex: 'type', width: 120, renderer: function (v) {
+                            {text: 'Type', dataIndex: 'type', width: 112, renderer: function (v, m) {
+                                    T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
-                            {text: 'Article', dataIndex: 'libelle', width: 200, renderer: function (v, m, r) {
-                                    return Ext.String.htmlEncode((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''));
+                            {text: 'Article', dataIndex: 'libelle', width: 170, renderer: function (v, m, r) {
+                                    return T.texte((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''), m);
                                 }},
                             {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
                             {text: 'Tâche', dataIndex: 'message', flex: 1, minWidth: 220, renderer: function (v, m) {
-                                    m.tdAttr = 'style="white-space:normal"';
+                                    T.survol(m, v, 'white-space:normal');
                                     return Ext.String.htmlEncode(v || '');
                                 }},
                             {text: 'Stock rayon', dataIndex: 'stockRayon', width: 80, align: 'right'},
@@ -148,10 +209,15 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                             + (r.get('nomsDetail') || ''))) + '"';
                                     return v;
                                 }},
-                            {text: 'Caissière', dataIndex: 'auteur', width: 130, renderer: Ext.String.htmlEncode},
+                            {text: 'Caissière', dataIndex: 'auteur', width: 105, renderer: T.texte},
                             {text: 'État', dataIndex: 'statut', width: 110, renderer: function (v, m, r) {
-                                    var t = T.ETATS[v] || v;
-                                    if (v === 'FAITE' && r.get('traiteePar')) {
+                                    var t = T.ETATS[v] || v, faite = v === 'FAITE' && r.get('traiteePar');
+                                    /* qui a decide, quand, et ce que la fiche article est devenue */
+                                    T.survol(m, [t, faite ? 'Par ' + r.get('traiteePar') + ' le ' + r.get('traiteeLe') : '',
+                                        v !== 'FAITE' || r.get('type') !== 'PRIX_MODIFIE' ? '' : r.get('reportPrix') === 1
+                                                ? 'Prix de la vente reporté sur la fiche article' : r.get('reportPrix') === 0
+                                                ? 'Prix de la fiche article non modifié' : '']);
+                                    if (faite) {
                                         t += '<br><span style="color:#64748b">' + Ext.String.htmlEncode(r.get('traiteePar'))
                                                 + ' le ' + r.get('traiteeLe') + '</span>';
                                     }
@@ -160,20 +226,13 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     }
                                     return t;
                                 }},
-                            {xtype: 'actioncolumn', width: 74, align: 'center', sortable: false, menuDisabled: true,
+                            {xtype: 'actioncolumn', itemId: 'colonneActions', width: 188, align: 'center', sortable: false, menuDisabled: true,
+                                renderer: function (v, m, r) {
+                                    return T.boutonsPrix(r);
+                                },
                                 items: [
                                     icone('Fait', 'act-ico act-valider', function (r) {
                                         return T.enAttente(r) && r.get('type') !== 'PRIX_MODIFIE';
-                                    }, function () {
-                                        return false;
-                                    }),
-                                    icone('Garder le prix', 'act-ico act-valider', function (r) {
-                                        return T.enAttente(r, 'PRIX_MODIFIE');
-                                    }, function () {
-                                        return me.down('#reporterPrix').getValue() === true;
-                                    }),
-                                    icone('Laisser le prix de la fiche', 'act-ico act-supprimer', function (r) {
-                                        return T.enAttente(r, 'PRIX_MODIFIE');
                                     }, function () {
                                         return false;
                                     })
@@ -195,8 +254,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 items: [{
                         xtype: 'grid', itemId: 'grilleRapport', store: rapport, emptyText: 'Aucune tâche.',
                         columns: [
-                            {text: 'Caissière', dataIndex: 'auteur', flex: 1, renderer: Ext.String.htmlEncode},
-                            {text: 'Type', dataIndex: 'type', width: 150, renderer: function (v) {
+                            {text: 'Caissière', dataIndex: 'auteur', flex: 1, renderer: T.texte},
+                            {text: 'Type', dataIndex: 'type', width: 150, renderer: function (v, m) {
+                                    T.survol(m, T.TYPES[v] || v);
                                     return T.TYPES[v] || v;
                                 }},
                             {text: 'Tâches', dataIndex: 'nombre', width: 90, align: 'right'},
@@ -361,15 +421,28 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         });
     },
 
-    faite: function (r, reporterPrix) {
-        var me = this;
+    /* la liste change ou un autre prix est choisi : la confirmation posee sur l'ancienne ligne ne doit pas rester */
+    retirerConfirmation: function () {
+        if (this.confirmation) {
+            this.confirmation();
+            this.confirmation = null;
+        }
+    },
+
+    faite: function (r, reporterPrix, prixFiche) {
+        var me = this, envoi = {reporterPrix: reporterPrix}, vu = r.get('prixFiche');
+        /* le prix de la fiche lu sur le bouton : s'il a change entre-temps, le serveur ne fait rien et le dit */
+        if ((prixFiche || reporterPrix) && vu !== null && vu !== undefined && vu !== '') {
+            envoi.prixFicheVu = vu;
+        }
         Ext.Ajax.request({
             url: '../api/v1/taches-internes/' + encodeURIComponent(r.get('id')) + '/faite', method: 'POST',
-            jsonData: {reporterPrix: reporterPrix},
+            jsonData: envoi,
             callback: function (o, succes, response) {
                 var x = succes ? Ext.JSON.decode(response.responseText, true) || {} : {};
                 if (x.success === true) {
-                    me.dire('Tâche faite : ' + (r.get('libelle') || '') + (x.prixReporte ? ' (prix reporté sur la fiche)' : ''));
+                    me.dire('Tâche faite : ' + (r.get('libelle') || '') + (x.prixReporte ? ' (prix reporté sur la fiche)'
+                            : prixFiche ? ' (prix de la fiche article gardé)' : ''));
                 } else {
                     me.dire(x.message || 'La tâche n\'a pas pu être traitée.', true);
                 }

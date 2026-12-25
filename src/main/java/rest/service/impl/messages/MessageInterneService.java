@@ -47,14 +47,17 @@ public class MessageInterneService {
     public JSONObject destinataires(String moi, String recherche) {
         String filtre = "%" + (recherche == null ? "" : recherche.trim()) + "%";
         JSONArray data = new JSONArray();
-        List<?> groupes = em.createNativeQuery("SELECT g.id, g.nom, (SELECT COUNT(*) FROM t_groupe_utilisateur_membre m"
-                + " JOIN t_user u ON u.lg_USER_ID = m.user_id AND u.str_STATUT = 'enable' WHERE m.groupe_id = g.id)"
-                + " FROM t_groupe_utilisateur g WHERE g.nom LIKE ?1 ORDER BY g.nom LIMIT 50").setParameter(1, filtre)
-                .getResultList();
+        /* demande mobile 87 : « destinataires » = membres sans soi, le nombre que rendra envoyer */
+        List<?> groupes = em
+                .createNativeQuery("SELECT g.id, g.nom, COUNT(u.lg_USER_ID), COUNT(IF(u.lg_USER_ID <> ?2, 1, NULL))"
+                        + " FROM t_groupe_utilisateur g LEFT JOIN t_groupe_utilisateur_membre m ON m.groupe_id = g.id"
+                        + " LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id AND u.str_STATUT = 'enable'"
+                        + " WHERE g.nom LIKE ?1 GROUP BY g.id, g.nom ORDER BY g.nom LIMIT 50")
+                .setParameter(1, filtre).setParameter(2, moi).getResultList();
         for (Object o : groupes) {
             Object[] r = (Object[]) o;
             data.put(new JSONObject().put("cle", "g:" + str(r[0])).put("nom", "Groupe " + str(r[1]))
-                    .put("type", "groupe").put("membres", num(r[2])));
+                    .put("type", "groupe").put("membres", num(r[2])).put("destinataires", num(r[3])));
         }
         List<?> gens = em
                 .createNativeQuery("SELECT u.lg_USER_ID, " + nom("u") + " AS n FROM t_user u"
@@ -147,20 +150,35 @@ public class MessageInterneService {
 
     /* ------------------------------------------------------------ lecture */
 
-    /** Collegues avec qui « de » a echange : dernier message, nombre d'echanges, non lus (recus par « de »). */
+    /**
+     * Collegues avec qui « de » a echange : dernier message, nombre d'echanges, non lus (recus par « de »). Plan du
+     * 21/12, point 6 : un collegue desactive n'est plus liste, sauf tant qu'un de ses messages reste non lu (sinon la
+     * pastille des non lus ne pourrait plus etre videe). Les messages sont gardes : reactive, il revient avec eux.
+     * <p>
+     * Demande mobile 87 : « extrait », debut du dernier message echange. Le dernier message est celui que montre le fil
+     * (date puis identifiant) ; seuls ses 81 premiers caracteres sont lus en base.
+     */
     public JSONObject conversations(String de) {
-        List<?> l = em.createNativeQuery("SELECT x.autre, " + nom("u") + ", MAX(x.cree_le), COUNT(*), SUM(x.non_lu)"
-                + " FROM (SELECT d.destinataire_id AS autre, m.cree_le, 0 AS non_lu FROM t_message_interne m"
+        List<?> l = em.createNativeQuery("SELECT c.autre, c.nom, c.dernier, c.total, c.non_lus, LEFT(t.texte, "
+                + (MessagesInternes.EXTRAIT_CONVERSATION + 1) + ") FROM (SELECT x.autre, " + nom("u") + " AS nom,"
+                + " MAX(x.cree_le) AS dernier, COUNT(*) AS total, SUM(x.non_lu) AS non_lus,"
+                /* date sur 20 caracteres puis identifiant : le plus grand est le dernier message */
+                + " MAX(CONCAT(DATE_FORMAT(x.cree_le, '%Y%m%d%H%i%s%f'), x.id)) AS clef"
+                + " FROM (SELECT d.destinataire_id AS autre, m.id, m.cree_le, 0 AS non_lu FROM t_message_interne m"
                 + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE m.expediteur_id = ?1"
-                + " UNION ALL SELECT m.expediteur_id, m.cree_le, d.lu_le IS NULL FROM t_message_interne m"
+                + " UNION ALL SELECT m.expediteur_id, m.id, m.cree_le, d.lu_le IS NULL FROM t_message_interne m"
                 + " JOIN t_message_interne_dest d ON d.message_id = m.id WHERE d.destinataire_id = ?1) x"
-                + " LEFT JOIN t_user u ON u.lg_USER_ID = x.autre GROUP BY x.autre, " + nom("u")
-                + " ORDER BY MAX(x.cree_le) DESC LIMIT 500").setParameter(1, de).getResultList();
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = x.autre GROUP BY x.autre, " + nom("u") + ", u.str_STATUT"
+                + " HAVING IFNULL(u.str_STATUT, 'enable') = 'enable' OR SUM(x.non_lu) > 0"
+                + " ORDER BY MAX(x.cree_le) DESC LIMIT 500) c"
+                + " LEFT JOIN t_message_interne t ON t.id = SUBSTRING(c.clef, 21) ORDER BY c.dernier DESC")
+                .setParameter(1, de).getResultList();
         JSONArray data = new JSONArray();
         for (Object o : l) {
             Object[] r = (Object[]) o;
             data.put(new JSONObject().put("avec", str(r[0])).put("nom", str(r[1])).put("dernier", date(r[2]))
-                    .put("total", num(r[3])).put("nonLus", num(r[4])));
+                    .put("total", num(r[3])).put("nonLus", num(r[4]))
+                    .put("extrait", MessagesInternes.extraitConversation(str(r[5]))));
         }
         return ok().put("data", data).put("total", data.length());
     }
@@ -301,9 +319,10 @@ public class MessageInterneService {
     public JSONObject groupes() {
         List<?> l = em.createNativeQuery("SELECT g.id, g.nom, g.cree_par, " + nom("c") + ", g.cree_le,"
                 + " (SELECT GROUP_CONCAT(m.user_id ORDER BY m.user_id SEPARATOR ',') FROM t_groupe_utilisateur_membre m"
+                + " JOIN t_user a ON a.lg_USER_ID = m.user_id AND a.str_STATUT = 'enable'"
                 + " WHERE m.groupe_id = g.id), (SELECT GROUP_CONCAT(" + nom("u") + " ORDER BY " + nom("u")
                 + " SEPARATOR ', ') FROM t_groupe_utilisateur_membre m JOIN t_user u ON u.lg_USER_ID = m.user_id"
-                + " WHERE m.groupe_id = g.id) FROM t_groupe_utilisateur g LEFT JOIN t_user c ON c.lg_USER_ID = g.cree_par"
+                + " AND u.str_STATUT = 'enable' WHERE m.groupe_id = g.id) FROM t_groupe_utilisateur g LEFT JOIN t_user c ON c.lg_USER_ID = g.cree_par"
                 + " ORDER BY g.nom").getResultList();
         JSONArray data = new JSONArray();
         for (Object o : l) {
@@ -353,8 +372,12 @@ public class MessageInterneService {
             }
             em.createNativeQuery("UPDATE t_groupe_utilisateur SET nom = ?1 WHERE id = ?2").setParameter(1, nomGroupe)
                     .setParameter(2, id).executeUpdate();
-            em.createNativeQuery("DELETE FROM t_groupe_utilisateur_membre WHERE groupe_id = ?1").setParameter(1, id)
-                    .executeUpdate();
+            /*
+             * plan du 21/12, point 6 : les membres desactives ne sont plus affiches ; ils restent dans le groupe, sinon
+             * le renommer les en retirerait sans que personne le voie, et leur reactivation ne les y ramenerait pas
+             */
+            em.createNativeQuery("DELETE m FROM t_groupe_utilisateur_membre m JOIN t_user u ON u.lg_USER_ID = m.user_id"
+                    + " WHERE m.groupe_id = ?1 AND u.str_STATUT = 'enable'").setParameter(1, id).executeUpdate();
         }
         for (String u : retenus) {
             em.createNativeQuery("INSERT INTO t_groupe_utilisateur_membre (groupe_id, user_id) VALUES (?1, ?2)")

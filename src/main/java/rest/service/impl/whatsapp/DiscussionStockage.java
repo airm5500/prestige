@@ -101,9 +101,8 @@ public final class DiscussionStockage {
                         + " statut, lg_USER_ID, lu, created_at) VALUES (?1, ?2, 'S', ?3, ?4, ?5, ?6, ?7, ?8, 1, NOW())")
                 .setParameter(1, r.numero).setParameter(2, r.clientId).setParameter(3, DiscussionRegles.type(type))
                 .setParameter(4, DiscussionRegles.nettoyer(texte)).setParameter(5, StringUtils.left(pieceNom, 150))
-                .setParameter(6, resultat.messageId)
-                .setParameter(7, resultat.accepte ? (resultat.simule ? "SIMULE" : "ENVOYE") : "ECHEC")
-                .setParameter(8, userId).executeUpdate();
+                .setParameter(6, resultat.messageId).setParameter(7, resultat.statut()).setParameter(8, userId)
+                .executeUpdate();
     }
 
     /** Une fois par jour au plus : retire les messages plus anciens que la duree de conservation. */

@@ -949,6 +949,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket » (PARAMETRAGES, demande du 02/11)
     'modelesticket',
+    // menu « Paramètres FNE » (PARAMETRAGES, demande du 22/12 ; V9.0.2, droit P_SM_PARAMETRES_FNE)
+    'parametresfne',
     // menu « Correspondance grossistes » (GESTION DES COMMANDES, étude du 08/11, lot 3)
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL » (GESTION DES COMMANDES, plan avoir du 08/11, point 6)
@@ -1041,7 +1043,7 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'diffmanager','valorisationstock',
     // centre de support
     'supportcontact', 'supporttickets', 'supportdiagnostic',
-    'supportsante', 'supportserveur', 'supporthistorique', 'supportmaintenance',
+    'supportsante', 'supportserveur', 'rapportscaisses', 'supporthistorique', 'supportmaintenance',
     // depots et carnets
     'tierpayantasdepot', 'reglementdepot',
     // ventes et caisse
@@ -1149,6 +1151,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket »
     'modelesticket',
+    // menu « Paramètres FNE » (PARAMETRAGES, demande du 22/12 ; V9.0.2, droit P_SM_PARAMETRES_FNE)
+    'parametresfne',
     // menu « Correspondance grossistes »
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL »
@@ -2989,11 +2993,32 @@ window.PrestigeConfirmation = (function () {
                 + 'padding:0 8px;border-radius:4px;background:#c0392b;color:#fff;font-weight:bold;font-size:11px;'
                 + 'white-space:nowrap;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)';
         img.prestigeConfirmation = bouton;
+        /* demande du 22/12 : au clavier, la confirmation prend le focus du bouton qui l'a ouverte (elle est posee en fin
+           de page, hors d'atteinte de la touche Tab en 5 s) et le lui rend. Ouverte a la souris : rien ne change, l'Entree
+           d'une douchette ne doit pas confirmer. */
+        var clavier = dernierClic.clavier && !!dernierClic.cible && img.contains(dernierClic.cible)
+                && Date.now() - dernierClic.t < 1000;
         document.body.appendChild(bouton);
+        if (clavier) {
+            bouton.focus({preventScroll: true});
+            /* la grille (ExtJS) donne ensuite le focus a la ligne cliquee : la confirmation le reprend */
+            var parti = false, partir = function () { parti = true; };
+            document.addEventListener('mousedown', partir, true);
+            setTimeout(function () {
+                document.removeEventListener('mousedown', partir, true);
+                /* un clic ailleurs entre-temps est voulu : le focus n'est pas repris */
+                if (!fini && !parti && document.activeElement !== bouton) {
+                    bouton.focus({preventScroll: true});
+                }
+            }, 50);
+        }
         function rendre() {
             if (!fini) {
                 fini = true;
                 img.prestigeConfirmation = null;
+                if (clavier && document.activeElement === bouton && document.body.contains(img)) {
+                    img.focus({preventScroll: true});
+                }
                 if (bouton.parentNode) {
                     bouton.parentNode.removeChild(bouton);
                 }
@@ -3015,24 +3040,41 @@ window.PrestigeConfirmation = (function () {
             action();
         }
         bouton.addEventListener('click', valider);
-        bouton.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
+        bouton.addEventListener('mousedown', function (ev) {
+            ev.stopPropagation();
+            /* la souris ne donne pas le focus : apres un double-clic, l'Entree d'une douchette confirmait */
+            ev.preventDefault();
+        });
         bouton.addEventListener('keydown', function (ev) {
+            if (ev.repeat) {
+                /* touche restee enfoncee depuis le premier choix : ce n'est pas une confirmation */
+                ev.stopPropagation();
+                ev.preventDefault();
+                return;
+            }
             if (ev.key === 'Enter' || ev.key === ' ') {
                 valider(ev);
             } else if (ev.key === 'Escape') {
                 clearTimeout(minuterie);
                 rendre();
+            } else if (ev.key && ev.key.length === 1) {
+                /* chiffres ou lettres (lecture de douchette, frappe) : la confirmation est abandonnee */
+                clearTimeout(minuterie);
+                rendre();
             }
         });
+        /* pour l'ecran qui recharge sa liste : retire la confirmation sans rien faire */
+        return rendre;
     }
     /*
      * Icone de ligne qui vient d'etre cliquee (phase de capture : avant le traitement de la grille). Sert a
      * PrestigeConfirmation.ligne : la confirmation se fait dans cette icone si l'appel suit directement le clic.
      */
-    var dernierClic = {el: null, t: 0};
+    var dernierClic = {el: null, t: 0, clavier: false, cible: null};
     document.addEventListener('click', function (ev) {
         var el = ev.target && ev.target.closest ? ev.target.closest('.x-action-col-icon') : null;
-        dernierClic = {el: el, t: Date.now()};
+        /* detail 0 : clic produit par une touche (Entree, Espace), pas par la souris */
+        dernierClic = {el: el, t: Date.now(), clavier: ev.detail === 0, cible: ev.target};
     }, true);
     /*
      * Remplace Ext.MessageBox.confirm(titre, message, function (btn) { if (btn === 'yes') { ... } }) sur les icones
@@ -3042,7 +3084,7 @@ window.PrestigeConfirmation = (function () {
     function ligne(titre, message, action) {
         var el = dernierClic.el;
         if (el && document.body.contains(el) && Date.now() - dernierClic.t < 1000 && el.offsetWidth > 0) {
-            dernierClic = {el: null, t: 0};
+            dernierClic = {el: null, t: dernierClic.t, clavier: dernierClic.clavier, cible: dernierClic.cible};
             icone(el, 'Confirmer ?', action);
             return;
         }

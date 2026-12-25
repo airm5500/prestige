@@ -9,10 +9,10 @@
     "test": "node --test test/regles.test.js test/file.test.js test/baileys-outils.test.js test/connecteur-baileys.test.js test/media.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "6.7.24",
+    "@whiskeysockets/baileys": "7.2.4",
     "qrcode": "1.5.4"
   },
   "optionalDependencies": {

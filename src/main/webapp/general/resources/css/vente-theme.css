@@ -530,6 +530,39 @@ body.x-body,
     border-color: #0F6B56 !important;
 }
 
+/* Retour du 20/12 : les logos des modes (images/modes, 128 x 128 px) sont reduits a la case de l'icone ; sans cela
+ * seul leur coin haut gauche, vide, se voyait (logo du second mode absent). */
+.vp-btn-extra .x-btn-icon-el {
+    background-size: contain !important;
+    background-position: center center !important;
+    background-repeat: no-repeat !important;
+}
+
+/* Plan du 21/12, point 7 : une fois le second mode choisi, le bouton ne porte plus que son logo ; il occupe tout le
+ * cadre (carre de 36 px, largeur posee par VenteCtr) au lieu de la case d'icone de 16 px. */
+.vp-btn-extra.vp-btn-extra-logo {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+/* le cadre de reference du logo est le bouton lui-meme, pas ses enveloppes internes (26 px de haut) */
+.vp-btn-extra.vp-btn-extra-logo .x-btn-wrap,
+.vp-btn-extra.vp-btn-extra-logo .x-btn-button {
+    position: static !important;
+}
+
+.vp-btn-extra.vp-btn-extra-logo .x-btn-icon-el {
+    position: absolute !important;
+    top: 1px !important;
+    left: 1px !important;
+    right: 1px !important;
+    bottom: 1px !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 !important;
+    border-radius: 5px;
+}
+
 .vp-vente .vp-btn-extra .x-btn-inner {
     color: #1e3a5f;
     font-weight: 700;
@@ -2545,6 +2578,10 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .seg-bouton.seg-actif { background: #1e3a5f; color: #fff; box-shadow: 0 1px 3px rgba(30, 58, 95, .35); }
 /* demande du 14/11 : choix a confirmer, la question est dans le bouton ; second clic = confirmation */
 .seg-bouton.seg-confirmer, .seg-bouton.seg-confirmer:hover:not([disabled]) { background: #b45309; color: #fff; font-weight: bold; }
+.seg-question { box-sizing: border-box; }
+.seg-question .seg-bouton { padding-left: 8px; padding-right: 8px; }
+.seg-question .seg-confirmer { flex: 1 1 auto; }
+.seg-question .seg-non { flex: 0 0 auto; min-width: 48px; background: #fff; color: #1e3a5f; box-shadow: inset 0 0 0 1px #c3cfdc; }
 /* gels du 11/12 : le point du type de vente actif clignotait sans fin sur box-shadow (page redessinee en continu) ; il
    clignote trois fois au choix du type, l'anneau est un double du point dont seules l'opacite et la taille changent */
 .seg-point { display: inline-block; position: relative; width: 8px; height: 8px; border-radius: 50%; background: #2ee6a8; margin-right: 7px;
@@ -3619,6 +3656,8 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .vp-vente .vp-ref-message-ko { background: #FDECEA; color: #7a1f14; border-radius: 6px; }
 .vp-vente .vp-ref-message-ok { background: #E8F5E9; color: #1b5e20; border-radius: 6px; }
 /* retour du 10/11 : question « passe en premier et paiera 100 % » (Entree confirme, Echap annule) et cellule marquee */
+/* demande du 22/12 : saisie gardee, mais la part de l'assurance est limitee a ce qui reste de la ligne */
+.vp-vente .vp-ref-message-attention { background: #FFE8CC; color: #7a3e00; border-radius: 6px; }
 .vp-vente .vp-ref-message-question { background: #FFF4D6; color: #6b4a00; border-radius: 6px; box-shadow: inset 0 0 0 1px #e0b84a; }
 .vp-vente .x-grid-cell.vp-ref-premier .x-grid-cell-inner { color: #b45309; font-weight: 800; }
 .vp-vente .vp-ref-rappel { font-size: 11px; color: #5a6b7c; padding: 0 4px; }
@@ -4111,3 +4150,14 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
     left: auto;
     right: 4px;
 }
+
+/* Taches en attente (22/12) : choix du prix, deux boutons nommes cote a cote (vente / fiche article). */
+.tache-prix { height: 26px; margin: 0 2px; padding: 0 7px; border: 1px solid #c3cfdc; border-radius: 6px; background: #edf2f7;
+    color: #1e3a5f; font: 11px "Segoe UI", Arial, sans-serif; line-height: 24px; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.tache-prix b { font-size: 12px; }
+.tache-prix-vente { color: #0f6e5a; }
+.tache-prix:hover { background: #dde9f6; border-color: #2E75B6; }
+.tache-prix:focus-visible { outline: 2px solid #2E75B6; outline-offset: 1px; }
+/* Récap TVA (plan du 24/12, point 8) : la présentation affichée se voit au premier coup d'œil. */
+.x-btn.recap-bascule.x-btn-pressed { background: #1f3b5a !important; border-color: #1f3b5a !important; }
+.x-btn.recap-bascule.x-btn-pressed .x-btn-inner { color: #fff !important; }

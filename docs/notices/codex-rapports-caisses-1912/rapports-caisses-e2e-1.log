@@ -1,0 +1,10 @@
+FAIL  deroulement  [page.waitForFunction: Timeout 240000ms exceeded.
+    at connexion (D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\src\test\e2e\outils\vues.js:14:11)
+    at async D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\src\test\e2e\sondes\test-rapports-caisses-1912.js:138:5]
+Videos et captures : D:\projet\p3\prestige\.claude\worktrees\rapports-caisses-serveur-7bd7da\captures\test-rapports-caisses-1912\2026-12-19_08h44m18s
+PASS  F. nettoyage sans erreur
+PASS  F. bilan : parametres du serveur et de la caisse remis
+PASS  F. bilan : fichier de la caisse remis
+FAIL  F. bilan : rien d'autre en base (evenements, droits, parametres), serveur et caisse  [56|1918|269 / 57|1918|269 ; 470|2236|275 / 470|2236|275]
+
+3/5 verifications

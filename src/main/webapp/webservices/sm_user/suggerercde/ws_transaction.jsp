@@ -139,7 +139,15 @@
     grossisteManagement OgrossisteManagement = new grossisteManagement(OdataManager);
     boolean answer_fusion = false;
 
-    if (request.getParameter("mode") != null) {
+    /* plan du 20/12, point 2 : aucune saisie dans une suggestion fusionnee (en lecture seule, sans ligne). Decision du
+       21/12 : la cible d'une fusion reste modifiable (garde-fou a la commande seulement). */
+    String verrouSuggestion = rest.service.impl.SuggestionImpl.refusVerrou(OdataManager.getEm(), lg_SUGGESTION_ORDER_ID);
+    if (verrouSuggestion != null) {
+        ObllBase.setMessage(commonparameter.PROCESS_FAILED);
+        ObllBase.setDetailmessage(verrouSuggestion);
+    }
+
+    if (request.getParameter("mode") != null && verrouSuggestion == null) {
 
         if (request.getParameter("mode").equals("onEdit")) {
             OTFamille = new familleManagement(OdataManager).getTFamille(lg_FAMILLE_ID);
@@ -218,6 +226,15 @@
             ObllBase.setMessage(OsuggestionManagement.getMessage());
             ObllBase.setDetailmessage(OsuggestionManagement.getDetailmessage());
 
+        }
+        /* decision du 21/12 : une saisie dans une cible cloturee issue de suggestions commandees la repasse manuelle
+           (provenance et garde-fou gardes) */
+        String modeSaisie = request.getParameter("mode");
+        if (("onEdit".equals(modeSaisie) || "create".equals(modeSaisie) || "update".equals(modeSaisie))
+                && str_ref != null && !str_ref.isEmpty()) {
+            OdataManager.BeginTransaction();
+            rest.service.impl.SuggestionImpl.marquerModifiee(OdataManager.getEm(), str_ref);
+            OdataManager.CloseTransaction();
         }  
     }
 

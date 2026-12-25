@@ -93,6 +93,10 @@ public interface GenerateTicketService {
     List<rest.service.ticket.TicketDocument> apercuTicketVoCloture(ClotureVenteParams clotureVenteParams)
             throws JSONException;
 
+    /** Plan du 23/12, point 5 : idem pour une vente au comptant (nombre d'exemplaires de la premiere impression). */
+    List<rest.service.ticket.TicketDocument> apercuTicketVnoCloture(ClotureVenteParams clotureVenteParams)
+            throws JSONException;
+
     /** Idem pour une vente au comptant (tests de rapprochement des promotions, audit 05 PR-01). */
     List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException;
 

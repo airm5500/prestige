@@ -69,11 +69,21 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
         TTiersPayant tTiersPayant = this.em.find(TTiersPayant.class, addCaution.getTiersPayantId());
 
         Caution caution = tTiersPayant.getCaution();
+        if (caution != null) {
+            verrouiller(caution);
+        }
         int amount = addCaution.getMontant();
         /* contre-verification Codex (13/12) : un versement est positif ; une baisse passe par « Modifier » (update) */
         if (amount <= 0) {
             return new JSONObject().put("success", false).put("msg",
                     "Le versement doit être supérieur à 0 : pour baisser une caution, utilisez « Ajouter » sur sa ligne avec un montant négatif.");
+        }
+        /*
+         * plan du 24/12, point 1 : un second versement ne change jamais le type ; refuse avant le mouvement de caisse
+         */
+        String refus = refusVersement(caution == null ? null : caution.isDeductible(), addCaution.getDeductible());
+        if (refus != null) {
+            return new JSONObject().put("success", false).put("msg", refus);
         }
         /* demande du 13/12 : le mouvement de caisse d'abord ; refuse (caisse fermee...), la caution ne change pas */
         JSONObject mvt = caisseService.createMvt(buildCaisseDTO(amount), sessionHelperService.getCurrentUser());
@@ -81,7 +91,7 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
             return mvt;
         }
         if (Objects.isNull(caution)) {
-            createNewCaution(tTiersPayant, amount);
+            createNewCaution(tTiersPayant, amount, !Boolean.FALSE.equals(addCaution.getDeductible()));
         } else {
             addCautionHistorique(caution, amount);
             caution.setMontant(caution.getMontant() + amount);
@@ -99,6 +109,7 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
             return json.put("success", false).put("msg", "Le montant 0 n'est pas permis");
         }
         Caution caution = this.em.find(Caution.class, addCaution.getIdCaution());
+        verrouiller(caution);
         int montant = caution.getMontant() + amount;
         String refus = refusAjustement(caution.getMontant(), amount);
         if (refus != null) {
@@ -151,6 +162,96 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
                 + " F. Recalculez le net de la vente.";
     }
 
+    /**
+     * Part que la vente d'origine rend a la caution quand sa modification est cloturee : elle compte comme disponible
+     * pour la nouvelle vente, sinon le client paie une seconde fois ce que la caution avait deja paye. Zero hors de ce
+     * cas : vente ordinaire, origine deja annulee (part deja rendue), autre caution ou caution informative.
+     */
+    static int partRendue(EntityManager em, TPreenregistrement vente, Caution caution) {
+        if (caution == null || !Boolean.TRUE.equals(vente.getCopy()) || vente.getLgPARENTID() == null) {
+            return 0;
+        }
+        TPreenregistrement origine = em.find(TPreenregistrement.class, vente.getLgPARENTID());
+        if (origine == null || origine.getCaution() == null) {
+            return 0;
+        }
+        Number part = (Number) em.createQuery(
+                "SELECT SUM(o.intPRICE) FROM TPreenregistrementCompteClientTiersPayent o WHERE o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1")
+                .setParameter(1, origine.getLgPREENREGISTREMENTID()).getSingleResult();
+        return partRendue(caution.isDeductible(), caution.getId(), origine.getCaution().getId(),
+                Boolean.TRUE.equals(origine.getBISCANCEL()), part == null ? 0 : part.intValue());
+    }
+
+    static int partRendue(boolean deductible, String caution, String cautionOrigine, boolean origineAnnulee, int part) {
+        return deductible && !origineAnnulee && Objects.equals(caution, cautionOrigine) ? Math.max(0, part) : 0;
+    }
+
+    static final String TYPE_DEDUCTIBLE = "DEDUCTIBLE";
+    static final String TYPE_INFORMATIVE = "INFORMATIVE";
+
+    static String libelleType(boolean deductible) {
+        return deductible ? "déductible" : "informative";
+    }
+
+    /** Filtre par type : vrai deductibles, faux informatives, null toutes (vide ou valeur inconnue). */
+    static Boolean filtreType(String type) {
+        if (TYPE_DEDUCTIBLE.equalsIgnoreCase(StringUtils.trim(type))) {
+            return Boolean.TRUE;
+        }
+        return TYPE_INFORMATIVE.equalsIgnoreCase(StringUtils.trim(type)) ? Boolean.FALSE : null;
+    }
+
+    /**
+     * Refus d'un versement dont le type demande n'est pas celui de la caution existante ; type absent (anciens postes,
+     * mobile) : accepte, la caution garde son type.
+     */
+    static String refusVersement(Boolean typeActuel, Boolean typeDemande) {
+        if (typeActuel == null || typeDemande == null || typeActuel.equals(typeDemande)) {
+            return null;
+        }
+        return "Ce tiers-payant a déjà une caution " + libelleType(typeActuel) + " : versez avec le type « "
+                + libelleType(typeActuel) + " », ou changez d'abord le type de la caution dans la liste.";
+    }
+
+    /** Refus de changer le type d'une caution deja consommee par des ventes. */
+    static String refusChangementType(int conso) {
+        if (conso == 0) {
+            return null;
+        }
+        return "Le type ne peut plus changer : des ventes ont déjà été prises sur cette caution ("
+                + NumberUtils.formatLongToString(conso) + " F).";
+    }
+
+    /** Refus de cloturer une vente calculee sur une caution devenue informative depuis. */
+    static String refusCautionInformative(boolean deductible) {
+        return deductible ? null : "La caution de ce compte est maintenant informative. Recalculez le net de la vente.";
+    }
+
+    @Override
+    public JSONObject changerType(String idCaution, Boolean deductible) {
+        JSONObject json = new JSONObject();
+        if (deductible == null) {
+            return json.put("success", false).put("msg", "Type de caution non précisé");
+        }
+        /* verrou : une vente en cours de cloture et le changement de type passent l'un apres l'autre */
+        Caution caution = em.find(Caution.class, idCaution);
+        if (caution == null) {
+            return json.put("success", false).put("msg", "Caution introuvable : rechargez la liste");
+        }
+        verrouiller(caution);
+        if (caution.isDeductible() == deductible) {
+            return json.put("success", true).put("msg", "La caution est déjà " + libelleType(deductible));
+        }
+        String refus = refusChangementType(caution.getConso());
+        if (refus != null) {
+            return json.put("success", false).put("msg", refus);
+        }
+        caution.setDeductible(deductible);
+        caution.setUpdatedAt(LocalDateTime.now());
+        em.merge(caution);
+        return json.put("success", true).put("msg", "Caution " + libelleType(deductible));
+    }
+
     private void addCautionHistorique(Caution caution, int amount) {
         CautionHistorique cautionHistorique = new CautionHistorique();
         cautionHistorique.setCaution(caution);
@@ -159,13 +260,14 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
         em.persist(cautionHistorique);
     }
 
-    private void createNewCaution(TTiersPayant tTiersPayant, int amount) {
+    private void createNewCaution(TTiersPayant tTiersPayant, int amount, boolean deductible) {
         if (amount > 0) {
             Caution caution = new Caution();
             caution.setId(tTiersPayant.getLgTIERSPAYANTID());
             caution.setTiersPayant(tTiersPayant);
             caution.setMontant(amount);
             caution.setConso(0);
+            caution.setDeductible(deductible);
             caution.setUser(sessionHelperService.getCurrentUser());
 
             CautionHistorique cautionHistorique = new CautionHistorique();
@@ -182,6 +284,7 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
     public JSONObject supprimerCaution(String idCaution) throws Exception {
         JSONObject json = new JSONObject();
         Caution caution = this.em.find(Caution.class, idCaution);
+        verrouiller(caution);
         if (caution.getConso() > 0) {
             return json.put("success", false).put("msg", "Impossible de supprimer il y a des ventes liées");
         }
@@ -202,6 +305,11 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
     }
 
     @Override
+    public void verrouiller(Caution caution) {
+        em.refresh(caution, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    @Override
     public void updateCaution(Caution caution, int saleAmount) {
         caution.setMontant(caution.getMontant() - saleAmount);
         caution.setConso(caution.getConso() + saleAmount);
@@ -210,12 +318,12 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
     }
 
     @Override
-    public List<CautionDTO> fetch(String tiersPayantId, int start, int limit, boolean all) {
+    public List<CautionDTO> fetch(String tiersPayantId, String type, int start, int limit, boolean all) {
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Caution> cq = cb.createQuery(Caution.class);
         Root<Caution> root = cq.from(Caution.class);
         cq.select(root).orderBy(cb.desc(root.get(Caution_.updatedAt)));
-        List<Predicate> predicates = buidPredicates(cb, root, tiersPayantId);
+        List<Predicate> predicates = buidPredicates(cb, root, tiersPayantId, type);
         cq.where(cb.and(predicates.toArray(Predicate[]::new)));
 
         TypedQuery<Caution> q = em.createQuery(cq);
@@ -227,24 +335,29 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
     }
 
     @Override
-    public JSONObject fetch(String tiersPayantId, int start, int limit) {
-        return FunctionUtils.returnData(fetch(tiersPayantId, start, limit, true), fetchCount(tiersPayantId));
+    public JSONObject fetch(String tiersPayantId, String type, int start, int limit) {
+        return FunctionUtils.returnData(fetch(tiersPayantId, type, start, limit, true),
+                fetchCount(tiersPayantId, type));
     }
 
-    private List<Predicate> buidPredicates(CriteriaBuilder cb, Root<Caution> root, String tiersPayantId) {
+    private List<Predicate> buidPredicates(CriteriaBuilder cb, Root<Caution> root, String tiersPayantId, String type) {
         List<Predicate> predicates = new ArrayList<>();
         if (!StringUtils.isEmpty(tiersPayantId)) {
             predicates.add(cb.equal(root.get(Caution_.tiersPayant).get(TTiersPayant_.lgTIERSPAYANTID), tiersPayantId));
         }
+        Boolean deductible = filtreType(type);
+        if (deductible != null) {
+            predicates.add(cb.equal(root.get("deductible"), deductible));
+        }
         return predicates;
     }
 
-    private long fetchCount(String tiersPayantId) {
+    private long fetchCount(String tiersPayantId, String type) {
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Long> cq = cb.createQuery(Long.class);
         Root<Caution> root = cq.from(Caution.class);
         cq.select(cb.count(root));
-        List<Predicate> predicates = buidPredicates(cb, root, tiersPayantId);
+        List<Predicate> predicates = buidPredicates(cb, root, tiersPayantId, type);
         cq.where(cb.and(predicates.toArray(Predicate[]::new)));
 
         TypedQuery<Long> q = em.createQuery(cq);
@@ -259,6 +372,7 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
         caution.setId(c.getId());
         caution.setConso(c.getConso());
         caution.setMontant(c.getMontant());
+        caution.setDeductible(c.isDeductible());
         caution.setTiersPayantName(payant.getStrNAME());
         caution.setMvtDate(c.getMvtDate().format(DateTimeFormatter.ofPattern("dd/MM/YYYY HH:mm")));
         caution.setUpdatedAt(c.getUpdatedAt().format(DateTimeFormatter.ofPattern("dd/MM/YYYY HH:mm")));

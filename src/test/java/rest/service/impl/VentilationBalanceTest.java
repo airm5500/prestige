@@ -5,7 +5,9 @@ import commonTasks.dto.SummaryDTO;
 import java.math.BigDecimal;
 import java.util.List;
 import org.json.JSONObject;
+import rest.service.dto.BalanceEditionLigneDTO;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import rest.service.dto.BalanceVenteItemDTO;
@@ -90,7 +92,11 @@ public class VentilationBalanceTest {
         vo.setMontantTp(20000);
         // part client 5 000 : 3 500 payes au comptoir, 1 500 laisses en differe
         vo.setMontantDiff(1500);
-        List<BalanceDTO> balances = List.of(ligne(Constant.VENTE_COMPTANT, 30, 75000), vo);
+        // retour du 20/12 : une vente au comptant laissee en differe (reste du 1 210) compte aussi dans le differe
+        // clients
+        BalanceDTO vno = ligne(Constant.VENTE_COMPTANT, 30, 75000);
+        vno.setMontantDiff(1210);
+        List<BalanceDTO> balances = List.of(vno, vo);
         List<ModeReglementMontantDTO> modes = List.of(new ModeReglementMontantDTO("1", "Espèces", false, 60000),
                 new ModeReglementMontantDTO("7", "ORANGE", true, 12000),
                 new ModeReglementMontantDTO("10", "WAVE", true, 8000),
@@ -117,13 +123,27 @@ public class VentilationBalanceTest {
     }
 
     @Test
-    public void differeClientDesVentesACredit() {
-        JSONObject v = exemple();
-        assertEquals(1500, v.getJSONObject("differeClientCredit").getLong("montant"));
-        assertTrue(v.getJSONObject("differeClientCredit").getLong("montant") <= v.getJSONObject("partClientCredit")
-                .getLong("montant"), "le differe est une partie de la part client");
-        assertEquals(0, VentilationBalance.construire(List.of(), null, null, null).getJSONObject("differeClientCredit")
-                .getLong("montant"));
+    public void differeClientsLuDansLeTotalDeLaColonneDiffere() {
+        // retour du 20/12 : un seul calcul, celui de la colonne « Differe » de la balance (metaData.montantDiff)
+        assertFalse(exemple().has("differeClients"), "aucun second calcul du differe dans la ventilation");
+        assertFalse(exemple().has("differeClientCredit"), "aucun second calcul du differe dans la ventilation");
+        // reste du des ventes au comptant (1 210, cas du 20/12) + reste du des ventes a credit (1 500)
+        BalanceEditionLigneDTO total = totalCaisse(new JSONObject().put("ventilation", exemple()).put("metaData",
+                new JSONObject().put("montantDiff", 2710)));
+        assertEquals("Différé clients", total.getC3());
+        assertEquals(EditionBalance.n(2710), total.getC4());
+        // une vente au comptant seule laissee entierement en differe
+        assertEquals(EditionBalance.n(1210), totalCaisse(new JSONObject().put("ventilation", exemple()).put("metaData",
+                new JSONObject().put("montantDiff", 1210))).getC4());
+        // aucun differe : 0 affiche
+        assertEquals(EditionBalance.n(0), totalCaisse(
+                new JSONObject().put("ventilation", exemple()).put("metaData", new JSONObject().put("montantDiff", 0)))
+                        .getC4());
+    }
+
+    private static BalanceEditionLigneDTO totalCaisse(JSONObject vue) {
+        return EditionBalance.lignes(vue).stream()
+                .filter(l -> EditionBalance.LIBELLE_TOTAL_CAISSE.equals(l.getLibelle())).findFirst().orElseThrow();
     }
 
     @Test

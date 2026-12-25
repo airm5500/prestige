@@ -119,7 +119,9 @@ Ext.define('testextjs.view.Header', {
                         text: mkOptionItem('fa-question-circle', 'Aide'),
                         cls: 'pft-item',
                         handler: function () {
-                            alert("Veuillez Appeler le service D.I.C.I au 0708080068");
+                            /* plan du 24/12, point 6 : alert() arretait toute la page tant qu'il restait ouvert (la sonde y
+                             * comptait un gel) ; message dans la page, l'ecran reste utilisable */
+                            PrestigeToast.afficher('Veuillez appeler le service D.I.C.I au 07 08 08 00 68', {niveau: 'info', titre: 'Aide', duree: 20000});
                         }
                     }
                     , {

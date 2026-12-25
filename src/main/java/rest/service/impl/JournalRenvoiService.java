@@ -81,6 +81,16 @@ public class JournalRenvoiService {
         return r.get(0);
     }
 
+    /** Demande du 24/12 : « envoye » seulement s'il est vraiment parti ; WhatsApp Web le garde d'abord en file. */
+    private String texteRenvoi(String notificationId) {
+        boolean attente = !em
+                .createNativeQuery("SELECT 1 FROM whatsapp_message WHERE notification_id = ?1 AND statut = ?2")
+                .setParameter(1, notificationId).setParameter(2, util.whatsapp.DepartWhatsApp.EN_ATTENTE)
+                .setMaxResults(1).getResultList().isEmpty();
+        return attente ? "Message en attente d'envoi. " + whatsAppService.departPrevu() + "."
+                : "Message WhatsApp envoyé.";
+    }
+
     /**
      * Renvoie le message de la ligne par le canal choisi (SMS ou WHATSAPP), au nom de l'utilisateur. Reponse : success,
      * canal, notificationId du nouveau message, msg (sans le texte du message).
@@ -124,7 +134,7 @@ public class JournalRenvoiService {
         }
         JSONObject e = whatsAppService.envoyerNotification(copie.getId(), false);
         boolean ok = e.optBoolean("success") && e.optInt("envoyes") > 0;
-        return r.put("success", ok).put("msg", ok ? "Message WhatsApp envoyé." : StringUtils
+        return r.put("success", ok).put("msg", ok ? texteRenvoi(copie.getId()) : StringUtils
                 .defaultIfBlank(e.optString("msg", null), "WhatsApp a refusé le message (voir le journal)."));
     }
 }

@@ -313,6 +313,10 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
                 html += '<div class="wa-note" style="color:#c0392b"><b>Réception dégradée :</b> ' + me.esc(e.raisonSante || 'les réponses des clients ne sont plus lisibles.')
                         + ' Déconnectez puis scannez de nouveau le QR code.</div>';
             }
+            /* 24/12 : dire pourquoi la liaison est tombee */
+            if (et !== 'CONNECTE' && e.erreur) {
+                html += '<div class="wa-note" style="color:#c0392b">' + me.esc(e.erreur) + '</div>';
+            }
             if (e.success === false) {
                 html += '<div class="wa-note" style="color:#c0392b">' + me.esc(e.message) + '</div>';
             } else if (e.file) {
@@ -326,7 +330,8 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
                     me.down('#qrWeb').update(q.image ? '<img class="wa-qr" alt="QR code WhatsApp" src="' + me.esc(q.image) + '">' : '<div class="wa-note">QR code en préparation…</div>');
                 });
             } else {
-                me.down('#qrWeb').update(et === 'CONNECTE' ? '<div class="wa-connecte">✓ Le téléphone est connecté : les messages partent selon les règles.</div>' : '');
+                me.down('#qrWeb').update(et === 'CONNECTE' ? '<div class="wa-connecte">✓ Le téléphone est connecté : les messages partent selon les règles.</div>'
+                        : (/DECONNECTE|INITIALISATION/.test(et) ? '<div class="wa-note">QR code en préparation…</div>' : ''));
             }
             /* tant que l'onglet est affiche, l'ecran suit le service seul (le QR change toutes les 20 s environ).
                Retour du 31/10 : apres le scan, WhatsApp coupe une fois la connexion (DECONNECTE quelques secondes)

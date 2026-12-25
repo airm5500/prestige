@@ -98,16 +98,21 @@ async function ouvrirMenu(p) {
   await p.waitForTimeout(1000);
 }
 const lignesGrille = (p) => p.evaluate(() => Ext.ComponentQuery.query('tachesinternes #grille')[0].getStore().getRange().map((r) => r.data));
+/* « Fait » = icone ; « Garder le prix » et « Prix de la fiche » = boutons nommes (22/12), ou les anciennes icones */
 async function cliquerIcone(p, tacheId, infobulle) {
-  const sel = await p.evaluate(([id, t]) => { const gr = Ext.ComponentQuery.query('tachesinternes #grille')[0]; const r = gr.getStore().findRecord('id', id, 0, false, true, true);
-    if (!r) { return null; } const n = gr.getView().getNode(r); n.scrollIntoView({ block: 'nearest' }); const i = n.querySelector('img[data-qtip="' + t + '"]');
-    return i && i.offsetParent !== null ? '#' + n.id + ' img[data-qtip="' + t + '"]' : null; }, [tacheId, infobulle]);
+  const CHOIX = { 'Garder le prix': 'vente', 'Prix de la fiche': 'fiche' };
+  const sel = await p.evaluate(([id, t, choix]) => { const gr = Ext.ComponentQuery.query('tachesinternes #grille')[0]; const r = gr.getStore().findRecord('id', id, 0, false, true, true);
+    if (!r) { return null; } const n = gr.getView().getNode(r); n.scrollIntoView({ block: 'nearest' });
+    const s = choix ? '[data-choix="' + choix + '"]' : 'img[data-qtip="' + t + '"]'; const i = n.querySelector(s);
+    return i && i.offsetParent !== null ? '#' + n.id + ' ' + s : null; }, [tacheId, infobulle, CHOIX[infobulle] || null]);
   if (!sel) { return { trouve: false }; }
   await p.click(sel);
   await p.waitForTimeout(600);
-  const arme = await p.locator('text=Confirmer ?').filter({ visible: true }).count() > 0;
+  const CONFIRMER = /^(Confirmer|Garder la vente|Garder la fiche) \?$/;
+  const bulle = p.locator('.prestige-confirmer-icone').filter({ hasText: CONFIRMER, visible: true });
+  const arme = await bulle.count() > 0;
   const rep = p.waitForResponse((x) => /\/taches-internes\/.+\/faite/.test(x.url()), { timeout: 20000 }).catch(() => null);
-  if (arme) { await p.locator('text=Confirmer ?').filter({ visible: true }).first().click(); }
+  if (arme) { await bulle.first().click(); }
   const r = await rep;
   const corps = r ? await r.json().catch(() => ({})) : {};
   await p.waitForFunction(() => !Ext.ComponentQuery.query('tachesinternes #grille')[0].getStore().isLoading(), null, { timeout: 20000 }).catch(() => {});

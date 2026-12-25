@@ -1896,27 +1896,62 @@ public class BalanceServiceImpl implements BalanceService {
             return FunctionUtils.returnData(new ArrayList<>(), 0, new SummaryDTO());
         }
 
+        completerRatios(finalSummary);
         List<BalanceDTO> finalBalances = new ArrayList<>(aggregatedBalancesMap.values());
         updatePourcent(finalBalances);
 
         return FunctionUtils.returnData(finalBalances, finalBalances.size(), finalSummary);
     }
 
+    /*
+     * Retour du 20/12 (Balance Depot, « Tous les depots ») : chaque case du resume est le cumul des depots. Avant,
+     * treize cases visibles du « Resume global detaille » restaient a 0 (differe, differe regle, HT, TVA, remise,
+     * panier moyen, ratios, reglements TP, virement, fonds de caisse, entrees, sorties).
+     */
     private void aggregateSummary(SummaryDTO total, SummaryDTO current) {
         total.setMontantTTC(total.getMontantTTC() + current.getMontantTTC());
         total.setMontantNet(total.getMontantNet() + current.getMontantNet());
+        total.setMontantRemise(total.getMontantRemise() + current.getMontantRemise());
+        total.setMontantHT(total.getMontantHT() + current.getMontantHT());
+        total.setMontantTva(total.getMontantTva() + current.getMontantTva());
         total.setMarge(total.getMarge() + current.getMarge());
         total.setNbreVente(total.getNbreVente() + current.getNbreVente());
         total.setMontantAchat(total.getMontantAchat() + current.getMontantAchat());
         total.setMontantEsp(total.getMontantEsp() + current.getMontantEsp());
         total.setMontantCheque(total.getMontantCheque() + current.getMontantCheque());
         total.setMontantCB(total.getMontantCB() + current.getMontantCB());
+        total.setMontantVirement(total.getMontantVirement() + current.getMontantVirement());
         total.setMontantMobilePayment(total.getMontantMobilePayment() + current.getMontantMobilePayment());
         total.setMontantPointsFidelite(total.getMontantPointsFidelite() + current.getMontantPointsFidelite());
         total.setMontantTicketMonnaieUtilise(
                 total.getMontantTicketMonnaieUtilise() + current.getMontantTicketMonnaieUtilise());
+        total.setMontantTicketMonnaieConserve(
+                total.getMontantTicketMonnaieConserve() + current.getMontantTicketMonnaieConserve());
+        total.setMontantTicketMonnaieRembourse(
+                total.getMontantTicketMonnaieRembourse() + current.getMontantTicketMonnaieRembourse());
         total.setMontantTp(total.getMontantTp() + current.getMontantTp());
-        // ... ajoutez d'autres champs du résumé si nécessaire
+        total.setMontantRegleTp(total.getMontantRegleTp() + current.getMontantRegleTp());
+        total.setMontantDiff(total.getMontantDiff() + current.getMontantDiff());
+        total.setMontantRegDiff(total.getMontantRegDiff() + current.getMontantRegDiff());
+        total.setFondCaisse(total.getFondCaisse() + current.getFondCaisse());
+        total.setMontantEntre(total.getMontantEntre() + current.getMontantEntre());
+        total.setMontantSortie(total.getMontantSortie() + current.getMontantSortie());
+        total.setMontantEspMouvements(total.getMontantEspMouvements() + current.getMontantEspMouvements());
+        total.setMontantEspHorsCa(total.getMontantEspHorsCa() + current.getMontantEspHorsCa());
+        total.setTotalEspeces(total.getTotalEspeces() + current.getTotalEspeces());
+    }
+
+    /** Panier moyen et ratios du cumul : memes regles que la balance d'un depot, sur les montants cumules. */
+    private static void completerRatios(SummaryDTO total) {
+        long ttc = total.getMontantTTC();
+        long achat = total.getMontantAchat();
+        total.setPanierMoyen(total.getNbreVente() > 0 ? ttc / total.getNbreVente() : 0);
+        total.setRatioVA(achat > 0
+                ? BigDecimal.valueOf(Double.valueOf(ttc) / achat).setScale(2, RoundingMode.HALF_UP).doubleValue()
+                : 0.0);
+        total.setRationAV(ttc > 0
+                ? BigDecimal.valueOf(Double.valueOf(achat) / ttc).setScale(2, RoundingMode.HALF_UP).doubleValue()
+                : 0.0);
     }
 
     private void aggregateBalance(BalanceDTO total, BalanceDTO current) {

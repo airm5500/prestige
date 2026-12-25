@@ -65,6 +65,12 @@ public interface SalesStatsService {
      */
     java.util.List<rest.service.dto.PreventeProduitDTO> preventesProduits(SalesStatsParams params, boolean parVente);
 
+    /**
+     * Plan du 21/12, points 1 et 2 : vente non validee a controler sur papier ; null si inconnue, deja validee ou hors
+     * de la vue du compte.
+     */
+    rest.report.pdf.BonControleVentePdf.Vente bonControle(String venteId);
+
     /** Ids produits distincts des ventes en attente correspondant aux filtres. */
     java.util.Set<String> preventesProduitIds(SalesStatsParams params);
 

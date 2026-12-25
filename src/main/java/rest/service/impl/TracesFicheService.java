@@ -48,7 +48,7 @@ public class TracesFicheService {
     }
 
     public JSONObject historique(String id) {
-        return historique(id, null, null);
+        return historique(id, null, null, null);
     }
 
     /**
@@ -58,9 +58,12 @@ public class TracesFicheService {
      *            premier jour inclus (null : sans borne)
      * @param au
      *            dernier jour inclus (null : sans borne)
+     * @param choix
+     *            libelles des actions a garder (plan du 24/12, point 3) ; null ou vide : toutes
      */
     @SuppressWarnings("unchecked")
-    public JSONObject historique(String id, java.time.LocalDate du, java.time.LocalDate au) {
+    public JSONObject historique(String id, java.time.LocalDate du, java.time.LocalDate au,
+            java.util.Set<String> choix) {
         Date debut = du == null ? null : Date.from(du.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
         Date finExclue = au == null ? null
                 : Date.from(au.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
@@ -106,8 +109,8 @@ public class TracesFicheService {
                         + " LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE e.str_TYPE_LOG IN ?1 AND e.typeLog IN ?2"
                         + (debut == null ? "" : " AND e.dt_CREATED >= ?3")
                         + (finExclue == null ? "" : " AND e.dt_CREATED < ?" + (debut == null ? 3 : 4))
-                        + " ORDER BY e.dt_CREATED DESC"),
-                refs, debut, finExclue).setMaxResults(HistoriqueFiche.MAXI + 1).getResultList()) {
+                        + conditionLot(choix) + " ORDER BY e.dt_CREATED DESC"),
+                refs, debut, finExclue, choix).setMaxResults(HistoriqueFiche.MAXI + 1).getResultList()) {
             int o = r[1] == null ? -1 : ((Number) r[1]).intValue();
             TypeLog t = o >= 0 && o < TypeLog.values().length ? TypeLog.values()[o] : null;
             lignes.add(new HistoriqueFiche.Ligne((Date) r[0], t, (String) r[2], (String) r[3], (String) r[4],
@@ -117,8 +120,11 @@ public class TracesFicheService {
         for (HistoriqueFiche.Ligne l : lignes) {
             creationParId |= HistoriqueFiche.estCreation(id, l);
         }
-        if (!creationParId && (debut != null || finExclue != null)) {
-            /* creation au journal hors de la periode : ne pas la remplacer par la date de la fiche */
+        if (!creationParId && (debut != null || finExclue != null || choix != null && !choix.isEmpty())) {
+            /*
+             * creation au journal hors de la periode ou des actions choisies : ne pas la remplacer par la date de la
+             * fiche
+             */
             creationParId = ((Number) em
                     .createNativeQuery(
                             "SELECT COUNT(*) FROM t_event_log e WHERE e.str_TYPE_LOG = ?1" + " AND e.typeLog IN ?2")
@@ -131,15 +137,27 @@ public class TracesFicheService {
                     .auteurs(em, Collections.singletonList(new CreateurArticle.Fiche(id, cip, nom, creeLe))).get(id));
         }
         JSONArray data = HistoriqueFiche.assembler(id, creeLe, fichesParCip, lignes, auteur, debut, finExclue,
-                creationParId);
+                creationParId, choix);
         return new JSONObject().put("success", true).put("total", data.length()).put("data", data)
                 .put("complet", lignes.size() <= HistoriqueFiche.MAXI).put("cip", StringUtils.trimToEmpty(cip))
                 .put("nom", StringUtils.trimToEmpty(nom));
     }
 
+    /**
+     * Plan du 24/12, point 3 : une modification en lot a le type d'une modification de fiche et se reconnait a sa
+     * description. Condition posee dans la requete, avant la limite du nombre de lignes. Texte constant, rien de saisi.
+     */
+    private static String conditionLot(java.util.Set<String> choix) {
+        Boolean lot = HistoriqueFiche.enLotSeulement(choix);
+        return lot == null ? ""
+                : " AND (e.typeLog <> " + dal.enumeration.TypeLog.MODIFICATION_FICHE_PRODUIT.ordinal()
+                        + " OR COALESCE(e.str_DESCRIPTION, '') " + (lot ? "" : "NOT ") + "LIKE '"
+                        + rest.service.impl.journal.TraceLot.PREFIXE + "%')";
+    }
+
     private static javax.persistence.Query journal(javax.persistence.Query q, List<String> refs, Date debut,
-            Date finExclue) {
-        q.setParameter(1, refs).setParameter(2, HistoriqueFiche.ordinaux());
+            Date finExclue, java.util.Set<String> choix) {
+        q.setParameter(1, refs).setParameter(2, HistoriqueFiche.ordinaux(choix));
         if (debut != null) {
             q.setParameter(3, debut);
         }

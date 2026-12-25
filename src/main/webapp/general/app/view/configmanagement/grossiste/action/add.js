@@ -1,7 +1,6 @@
-var url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
-var url_services_data_ville = '../webservices/configmanagement/ville/ws_data.jsp';
-var url_services_data_typereglement = "../webservices/sm_user/typereglement/ws_data.jsp";
-var url_services_transaction_grossiste = '../webservices/configmanagement/grossiste/ws_transaction.jsp?mode=';
+/* plan du 24/12, point 4 : API REST a la place des JSP (noms propres a cet ecran : d'autres ecrans partagent les anciens) */
+var url_grossiste_villes = '../api/v1/common/referentiel/villes';
+var url_grossiste_types_reglement = '../api/v1/common/referentiel/types-reglement';
 var url_services_rest_grossiste = '../api/v1/grossistes/'; // create / update en REST (memes regles metier)
 var Oview;
 var Omode;
@@ -65,11 +64,12 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
 
         var storeville = new Ext.data.Store({
             model: 'testextjs.model.Ville',
-            pageSize: itemsPerPage,
+            /* listes sans barre de pages : tout est demande d'un coup */
+            pageSize: 999,
             autoLoad: false,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_ville,
+                url: url_grossiste_villes,
                 reader: {
                     type: 'json',
                     root: 'results',
@@ -81,11 +81,11 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
 
         var storetypereglement = new Ext.data.Store({
             model: 'testextjs.model.TypeReglement',
-            pageSize: itemsPerPage,
+            pageSize: 999,
             autoLoad: true,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_typereglement,
+                url: url_grossiste_types_reglement,
                 reader: {
                     type: 'json',
                     root: 'results',

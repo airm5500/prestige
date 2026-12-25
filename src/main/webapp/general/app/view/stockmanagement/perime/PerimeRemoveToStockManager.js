@@ -63,23 +63,6 @@ Ext.define('testextjs.view.stockmanagement.perime.PerimeRemoveToStockManager', {
 
         });
 
-        var store_grossiste = new Ext.data.Store({
-            model: 'testextjs.model.Grossiste',
-            pageSize: itemsPerPage,
-            autoLoad: false,
-            proxy: {
-                type: 'ajax',
-                url: url_services_data_grossiste,
-                reader: {
-                    type: 'json',
-                    root: 'results',
-                    totalProperty: 'total'
-                }
-            }
-
-        });
-
-
         this.cellEditing = new Ext.grid.plugin.CellEditing({
             clicksToEdit: 1
         });

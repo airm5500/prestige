@@ -13,7 +13,7 @@
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
-const { connexion, ouvrirMenu, saisir, cliquer } = require('../outils/vues');
+const { connexion, ouvrirMenu, menuParent, saisir, cliquer } = require('../outils/vues');
 
 const res = [];
 function ok(n, c, d) {
@@ -133,8 +133,10 @@ async function verifierIcones(p, nom, requeteGrille, filtre, barre) {
       await verifierIcones(p, R + ' Retour fournisseur : toutes les icones', 'retourfrsmanager', '', mode.barre);
 
       /* --- 1 bis. Emplacement (zones geographiques) --- */
-      console.log('-- ' + R + ' : menu GESTION DES FICHIERS > Emplacement');
-      await ouvrirMenu(p, 'GESTION DES FICHIERS', 'Emplacement');
+      const parentEmplacement = await menuParent(p, 'zonegeographiquemanager');
+      console.log('-- ' + R + ' : menu ' + parentEmplacement + ' > Emplacement');
+      ok(R + ' Emplacement : precondition, entree presente dans le menu', !!parentEmplacement);
+      await ouvrirMenu(p, parentEmplacement, 'Emplacement');
       await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('zonegeographiquemanager').filter((x) => x.isVisible(true))[0];
         return g && !g.getStore().isLoading(); }, null, { timeout: 90000 });
       await p.waitForTimeout(1200);

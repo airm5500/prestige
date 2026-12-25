@@ -148,10 +148,15 @@ const montant = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
     ok('1. BL clôturé par l\'entrée en stock', q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BL}'`) === 'is_Closed');
     const sugg = q(`SELECT CONCAT_WS('|', s.lg_SUGGESTION_RESERVE_ID, s.str_REF, s.str_CATEGORIE, s.str_ORIGINE, DATE_FORMAT(s.dt_CREATED, '%d/%m/%Y %H:%i'),`
       + ` (SELECT COUNT(*) FROM t_suggestion_reserve_detail d WHERE d.lg_SUGGESTION_RESERVE_ID = s.lg_SUGGESTION_RESERVE_ID),`
-      + ` TRIM(CONCAT(IFNULL(u.str_FIRST_NAME, ''), ' ', IFNULL(u.str_LAST_NAME, '')))) FROM t_suggestion_reserve s LEFT JOIN t_user u ON u.lg_USER_ID = s.lg_USER_CREATEUR_ID`
+      /* plan du 20/12, point 1 : la suggestion est creee par le compte systeme ; l'operateur de la bulle est celui que
+         l'entree en stock pose sur le BL */
+      + ` (SELECT TRIM(CONCAT(IFNULL(u.str_FIRST_NAME, ''), ' ', IFNULL(u.str_LAST_NAME, ''))) FROM t_bon_livraison bl JOIN t_user u ON u.lg_USER_ID = bl.lg_USER_ID WHERE bl.lg_BON_LIVRAISON_ID = '${BL}'),`
+      + ` IFNULL(s.lg_USER_CREATEUR_ID, '-'), s.lg_EMPLACEMENT_ID) FROM t_suggestion_reserve s`
       + ` WHERE s.dt_CREATED >= '${debut}' AND s.str_COMMENTAIRE LIKE '%du BL ${REF}'`).split('\n').filter(Boolean);
     const S = (sugg[0] || '').split('|');
     ok('1. Une seule suggestion automatique « Rayon → réserve » créée par l\'entrée, avec les 2 produits', sugg.length === 1 && S[2] === 'RESERVE' && S[3] === 'AUTOMATIQUE' && S[5] === '2', sugg.join(' / '));
+    ok('1. Plan du 20/12, point 1 : la suggestion du BL est créée par le compte système (00), emplacement de l\'entrée (1) ; opérateur du BL = utilisateur de l\'entrée',
+      S[7] === '00' && S[8] === '1' && S[6] === q(`SELECT TRIM(CONCAT(IFNULL(str_FIRST_NAME, ''), ' ', IFNULL(str_LAST_NAME, ''))) FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`), S.slice(6).join('|'));
     ok('1. En base : la suggestion est rattachée à ce BL (pas au leurre de même numéro)', colonneBl()
       && q(`SELECT IFNULL(lg_BON_LIVRAISON_ID, '') FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${S[0]}'`) === BL, colonneBl() ? 'colonne présente' : 'colonne absente');
 

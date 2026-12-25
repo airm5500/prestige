@@ -27,7 +27,7 @@ public final class EditionBalance {
     // libelles courts : la colonne du PDF coupe au-dela d'une quarantaine de caracteres
     public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit";
     public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE";
-    public static final String LIBELLE_DIFFERE_CLIENT = "Différé clients (ventes à crédit)";
+    public static final String LIBELLE_DIFFERE_CLIENT = "Différé clients";
 
     private EditionBalance() {
     }
@@ -120,11 +120,12 @@ public final class EditionBalance {
         }
 
         // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques.
-        // Precision du 10/12 : differe laisse par les clients sur les ventes a credit. Demande du 11/12 : le differe
+        // Precision du 10/12 : differe laisse par les clients (retour du 20/12 : total de la colonne « Differe »,
+        // libelle « Differe clients »). Demande du 11/12 : le differe
         // en face du total caisse, sur la meme ligne (une seule ligne au lieu de deux).
         JSONObject totalCaisse = v.optJSONObject("totalCaisse");
-        JSONObject differeClient = v.optJSONObject("differeClientCredit");
-        String differe = differeClient == null ? null : n(differeClient.optLong("montant"));
+        // Retour du 20/12 : meme chiffre que le total de la colonne « Differe » de la balance (pas de second calcul).
+        String differe = resume.has("montantDiff") ? n(resume.optLong("montantDiff")) : null;
         if (totalCaisse != null) {
             l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_TOTAL_CAISSE, true, false,
                     n(totalCaisse.optLong("montant")), "", differe == null ? "" : LIBELLE_DIFFERE_CLIENT,
@@ -193,11 +194,8 @@ public final class EditionBalance {
             if (te != null) {
                 l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
                         n(te.optLong("montant"))));
-                // Retour du 05/12 : la part des produits hors chiffre d'affaires, comme au ticket Z
-                if (te.optLong("horsCa") != 0) {
-                    l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "    dont espèces hors chiffre d'affaires", false,
-                            true, "", n(te.optLong("horsCa"))));
-                }
+                // retour du 18/12 : pas de ligne « dont especes hors chiffre d'affaires » (non demandee) ; ces especes
+                // restent dans le total
             }
         }
 

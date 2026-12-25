@@ -658,10 +658,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<tpl if="values.v.caisse.totalEspeces">',
                 '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
                 '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
-                /* Retour du 05/12 : l'argent des produits hors chiffre d'affaires est dans le tiroir (comme au ticket Z) */
-                '<tpl if="values.v.caisse.totalEspeces.horsCa">',
-                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;dont esp&egrave;ces hors chiffre d\'affaires</td><td class="vb-n"></td><td class="vb-n" data-vb="espHorsCa">{[this.n(values.v.caisse.totalEspeces.horsCa)]}</td></tr>',
-                '</tpl>',
+                /* retour du 18/12 : pas de ligne « dont espèces hors chiffre d'affaires » (non demandée) ; ces espèces restent dans le total */
                 '</tpl>',
                 '</table>',
                 '</div>',
@@ -729,10 +726,9 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '{[this.kpi("Panier moyen", values.resume.panierMoyen)]}{[this.kpi("Nb ventes", values.resume.nbreVente)]}',
                 '{[this.kpi("Fonds de caisse", values.resume.fondCaisse)]}{[this.kpi("Entr&eacute;es", values.resume.montantEntre)]}',
                 '{[this.kpi("Sorties", values.resume.montantSortie, false, "rouge")]}{[this.kpi("R&egrave;gl. diff&eacute;r&eacute;s", values.resume.montantRegDiff)]}',
-                /* Precision du 10/12 : differe laisse par les clients sur les ventes a credit */
-                '<tpl if="values.v.differeClientCredit">',
-                '<div class="vb-kpi" data-vb="differeClientCredit"><span class="vb-kpi-lib">Diff&eacute;r&eacute; clients (ventes &agrave; cr&eacute;dit)</span><span class="vb-kpi-val">{[this.n(values.v.differeClientCredit.montant)]}</span></div>',
-                '</tpl>',
+                /* Precision du 10/12 : differe laisse par les clients ; retour du 20/12 : meme chiffre que le total de
+                 * la colonne « Differe » de la balance (resume.montantDiff), libelle sans « (ventes a credit) » */
+                '<div class="vb-kpi" data-vb="differeClients"><span class="vb-kpi-lib">Diff&eacute;r&eacute; clients</span><span class="vb-kpi-val">{[this.n(values.resume.montantDiff)]}</span></div>',
                 '{[this.kpi("R&egrave;gl. tiers payant", values.resume.montantRegleTp)]}{[this.kpi("Esp&egrave;ces", values.resume.montantEsp)]}',
                 '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
                 /* Demande du 10/12 : total caisse en gras = especes + mobile money + carte bancaire + cheques */

@@ -56,13 +56,15 @@ var DATE_CERTIFICATION_INCONNUE = ' (date inconnue : certification ant&eacute;ri
  */
 function lignesEtatFne(rec) {
     var lignes = [];
-    if (rec.get('fneUrl')) {
-        lignes.push('Facture certifi&eacute;e'
-                + complementDateFne(' le ', rec.get('fneDateCertification'), DATE_CERTIFICATION_INCONNUE));
+    var piece = PrestigeModeFne.piece(rec);
+    if (piece.certifiee) {
+        lignes.push((piece.test ? 'TEST, sans valeur fiscale : facture certifi&eacute;e (' + Ext.String.htmlEncode(piece.reference) + ')'
+                : 'Facture certifi&eacute;e')
+                + complementDateFne(' le ', piece.date, DATE_CERTIFICATION_INCONNUE));
     }
-    if (rec.get('fneAvoirReference')) {
-        lignes.push('Avoir FNE ' + rec.get('fneAvoirReference')
-                + complementDateFne(', effectu&eacute; le ', rec.get('fneDateAvoir')));
+    if (piece.avoir) {
+        lignes.push((piece.test ? 'Avoir de TEST ' : 'Avoir FNE ') + piece.avoir
+                + complementDateFne(', effectu&eacute; le ', piece.avoirDate));
     }
     return lignes;
 }
@@ -200,6 +202,12 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 cls = 'fm-envoyee';
                 bulle = 'Envoyée ' + canal + ' le ' + rec.get('envoiDate') + ' à ' + rec.get('envoiDestinataire')
                         + '. Cliquez pour la renvoyer.';
+            } else if (statut === 'EN_ATTENTE') {
+                /* 24/12 : remise a WhatsApp Web, pas encore partie */
+                texte = '◷ En attente';
+                cls = 'fm-simulee';
+                bulle = 'Demandée le ' + rec.get('envoiDate') + ' pour ' + rec.get('envoiDestinataire')
+                        + ' : WhatsApp Web l\'enverra selon ses heures d\'envoi. Rien d\'autre à faire.';
             } else if (statut === 'SIMULEE') {
                 texte = '◌ Simulée le ' + String(rec.get('envoiDate')).substring(0, 16);
                 cls = 'fm-simulee';
@@ -292,7 +300,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 rafraichir();
                 if (window.PrestigeToast) {
                     PrestigeToast.afficher((o && o.message) || rec.refusEnvoi,
-                            {niveau: o && o.statut === 'SIMULEE' ? 'info' : (o && o.success ? 'ok' : 'erreur'),
+                            {niveau: o && (o.statut === 'SIMULEE' || o.statut === 'EN_ATTENTE') ? 'info' : (o && o.success ? 'ok' : 'erreur'),
                                 titre: 'Facture ' + rec.get('str_CODE_FACTURE')});
                 }
             }
@@ -415,6 +423,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
             }
         });
         this.callParent();
+        PrestigeModeFne.suivre(this);
 
     },
     buildDocked: function () {
@@ -861,8 +870,10 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                         // masque des que la facture porte une certification ou un avoir FNE valide :
                         // une seconde certification cree un doublon officiel non rattrapable
                         getClass: function (v, meta, rec) {
-                            if (rec.get('str_STATUT') === 'avoir' || rec.get('fneUrl')
-                                    || rec.get('fneAvoirReference')) {
+                            /* en Test, une facture dont la piece de test a son avoir peut etre certifiee de nouveau */
+                            var piece = PrestigeModeFne.piece(rec);
+                            if (rec.get('str_STATUT') === 'avoir' || (piece.test ? piece.certifiee && !piece.avoir
+                                    : piece.certifiee || piece.avoir)) {
                                 return 'x-hide-display';
                             }
                             return '';
@@ -874,7 +885,8 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                     }, {
                         // a la place : une information, pour eviter un clic par erreur
                         getClass: function (v, meta, rec) {
-                            return (rec.get('fneUrl') || rec.get('fneAvoirReference')) ? ''
+                            var piece = PrestigeModeFne.piece(rec);
+                            return (piece.certifiee || piece.avoir) ? ''
                                     : 'x-hide-display';
                         },
                         getTip: function (v, meta, rec) {
@@ -885,7 +897,17 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                         scope: this,
                         handler: function (grid, rowIndex) {
                             var rec = grid.getStore().getAt(rowIndex);
-                            var avoir = rec.get('fneAvoirReference');
+                            var piece = PrestigeModeFne.piece(rec), avoir = piece.avoir;
+                            if (piece.test) {
+                                Ext.MessageBox.show({
+                                    title: 'Certification de test',
+                                    msg: 'Facture n&deg; ' + rec.get('str_CODE_FACTURE') + '<br/><br/>'
+                                            + lignesEtatFne(rec).join('<br/>') + '<br/><br/>Cette pi&egrave;ce de test '
+                                            + 'n\'emp&ecirc;che pas de certifier la facture en Production.',
+                                    minWidth: 420, maxWidth: 560, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.INFO
+                                });
+                                return;
+                            }
                             Ext.MessageBox.show({
                                 title: avoir ? 'Avoir d&eacute;j&agrave; certifi&eacute;'
                                         : 'Facture d&eacute;j&agrave; certifi&eacute;e',
@@ -914,7 +936,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
 
                         getClass: function (v, meta, rec) {
 
-                            if (rec.get('fneUrl')) {
+                            if (PrestigeModeFne.piece(rec).url) {
                                 return '';
                             } else {
                                 return 'x-hide-display';
@@ -924,8 +946,9 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                         // format SVG : net en 16 px comme sur les ecrans a forte densite
                         icon: 'resources/images/icons/telecharger-facture-fne.svg',
                         getTip: function (v, meta, rec) {
-                            return 'T&eacute;l&eacute;charger la facture certifi&eacute;e'
-                                    + complementDateFne(' le ', rec.get('fneDateCertification'), DATE_CERTIFICATION_INCONNUE);
+                            var piece = PrestigeModeFne.piece(rec);
+                            return 'T&eacute;l&eacute;charger la facture certifi&eacute;e' + (piece.test ? ' en TEST' : '')
+                                    + complementDateFne(' le ', piece.date, DATE_CERTIFICATION_INCONNUE);
                         },
                         scope: this,
                         handler: this.onOpenFneLink
@@ -938,7 +961,8 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 menuDisabled: true,
                 items: [{
                         getClass: function (v, meta, rec) {
-                            if (rec.get('fneUrl') && !rec.get('fneAvoirReference') && rec.get('AUTORISATION_AVOIR_FNE')
+                            var piece = PrestigeModeFne.piece(rec);
+                            if (piece.certifiee && !piece.avoir && rec.get('AUTORISATION_AVOIR_FNE')
                                     && rec.get('str_STATUT') !== 'paid' && rec.get('str_STATUT') !== 'avoir') {
                                 return '';
                             } else {
@@ -947,22 +971,25 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                         },
                         icon: 'resources/images/icons/fam/retour.png',
                         getTip: function (v, meta, rec) {
-                            return '&Eacute;mettre un avoir FNE (total) : facture certifi&eacute;e'
-                                    + complementDateFne(' le ', rec.get('fneDateCertification'), DATE_CERTIFICATION_INCONNUE);
+                            var piece = PrestigeModeFne.piece(rec);
+                            return (piece.test ? '&Eacute;mettre un avoir de TEST : facture certifi&eacute;e en test'
+                                    : '&Eacute;mettre un avoir FNE (total) : facture certifi&eacute;e')
+                                    + complementDateFne(' le ', piece.date, DATE_CERTIFICATION_INCONNUE);
                         },
                         scope: this,
                         handler: this.onAvoirFneClick
                     }, {
                         getClass: function (v, meta, rec) {
-                            if (rec.get('fneAvoirReference')) {
+                            if (PrestigeModeFne.piece(rec).avoir) {
                                 return '';
                             } else {
                                 return 'x-hide-display';
                             }
                         },
                         getTip: function (v, meta, rec) {
-                            return 'Avoir FNE : ' + rec.get('fneAvoirReference')
-                                    + complementDateFne(', effectu&eacute; le ', rec.get('fneDateAvoir'));
+                            var piece = PrestigeModeFne.piece(rec);
+                            return (piece.test ? 'Avoir de TEST : ' : 'Avoir FNE : ') + piece.avoir
+                                    + complementDateFne(', effectu&eacute; le ', piece.avoirDate);
                         },
                         icon: 'resources/images/icons/fam/recu.png',
                         scope: this,
@@ -1076,7 +1103,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
     },
     onOpenFneLink: function (grid, rowIndex) {
         const rec = grid.getStore().getAt(rowIndex);
-        const fneUrl = rec.get('fneUrl');
+        const fneUrl = PrestigeModeFne.piece(rec).url;
         if (fneUrl) {
             window.open(fneUrl);
         }
@@ -1084,11 +1111,11 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
     },
     onOpenFneAvoirLink: function (grid, rowIndex) {
         const rec = grid.getStore().getAt(rowIndex);
-        const fneAvoirUrl = rec.get('fneAvoirUrl');
+        const piece = PrestigeModeFne.piece(rec), fneAvoirUrl = piece.avoirUrl;
         if (fneAvoirUrl) {
             window.open(fneAvoirUrl);
-        } else if (rec.get('fneAvoirReference')) {
-            Ext.MessageBox.alert('Info', 'Avoir FNE : ' + rec.get('fneAvoirReference'));
+        } else if (piece.avoir) {
+            Ext.MessageBox.alert('Info', (piece.test ? 'Avoir de TEST : ' : 'Avoir FNE : ') + piece.avoir);
         }
 
     },
@@ -1106,18 +1133,26 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
     onAvoirFneClick: function (grid, rowIndex) {
         const me = this;
         const rec = grid.getStore().getAt(rowIndex);
-        if (!rec.get('fneUrl') || rec.get('fneAvoirReference') || !rec.get('AUTORISATION_AVOIR_FNE')) {
+        const piece = PrestigeModeFne.piece(rec), modeVu = PrestigeModeFne.parametre();
+        if (!piece.certifiee || piece.avoir || !rec.get('AUTORISATION_AVOIR_FNE')) {
+            return;
+        }
+        if (piece.test) {
+            PrestigeConfirmation.ligne('Avoir de test', 'Émettre un avoir de TEST pour la facture ' + rec.get('str_CODE_FACTURE')
+                    + ' ?<br/>La facture et ses ventes ne changent pas dans Prestige.', function () {
+                        me.doAvoirFne(rec.get('lg_FACTURE_ID'), grid, modeVu);
+                    });
             return;
         }
         PrestigeConfirmation.ligne('Avoir FNE', 'Émettre un avoir total à la FNE pour la facture ' + rec.get('str_CODE_FACTURE')
                 + ' ?<br/>Toutes les lignes certifiées seront retournées, la facture sera annulée sur Prestige et les ventes redeviendront facturables.<br/>Cette opération consomme un sticker et est irréversible.', function () {
-                        me.doAvoirFne(rec.get('lg_FACTURE_ID'), grid);
+                        me.doAvoirFne(rec.get('lg_FACTURE_ID'), grid, modeVu);
                     });
     },
-    doAvoirFne: function (idFacture, grid) {
+    doAvoirFne: function (idFacture, grid, modeVu) {
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'Avoir FNE en cours!');
         Ext.Ajax.request({
-            url: '../api/v1/fne/invoices/avoir/' + idFacture,
+            url: '../api/v1/fne/invoices/avoir/' + idFacture + modeVu,
             method: 'POST',
             success: function (response) {
                 progress.hide();
@@ -1125,7 +1160,8 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 try {
                     const json = Ext.decode(response.responseText);
                     if (json.reference) {
-                        message = 'Avoir FNE émis. Référence : ' + json.reference;
+                        message = (json.test ? 'Avoir de TEST émis, sans valeur fiscale ; la facture ne change pas dans Prestige. Référence : '
+                                : 'Avoir FNE émis. Référence : ') + json.reference;
                     }
                     if (json.annulation) {
                         message += '<br/>La facture a été annulée : les ventes sont à nouveau facturables.';
@@ -1168,7 +1204,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
 
     },
     shwoChoiceModal: function (grid, rowIndex) {
-        const me = this;
+        const me = this, modeVu = PrestigeModeFne.parametre();
         const rec = grid.getStore().getAt(rowIndex);
         const choice = new Ext.data.Store({
             fields: ['code', 'libelle'],
@@ -1247,7 +1283,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                                                 if (formulaire.isValid()) {
 
                                                     const formValues = formulaire.getValues();
-                                                    me.certify(rec.get('lg_FACTURE_ID'), formValues.typeInvoice, win, grid);
+                                                    me.certify(rec.get('lg_FACTURE_ID'), formValues.typeInvoice, win, grid, modeVu);
                                                 }
                                             }
                                         },
@@ -1276,10 +1312,11 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
 
     },
 
-    certify: function (idFacture, typeInvoice, win, grid) {
+    certify: function (idFacture, typeInvoice, win, grid, modeVu) {
+        const enTest = modeVu === '?mode=TEST';
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
         Ext.Ajax.request({
-            url: '../api/v1/fne/invoices/sign/' + idFacture + '/' + typeInvoice,
+            url: '../api/v1/fne/invoices/sign/' + idFacture + '/' + typeInvoice + modeVu,
             method: 'GET',
             success: function (response)
             {
@@ -1288,7 +1325,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 grid.getStore().reload();
                 Ext.MessageBox.show({
                     title: 'Certification',
-                    msg: 'Facture certifi&eacute;e.',
+                    msg: enTest ? 'Facture certifi&eacute;e en TEST, sans valeur fiscale.' : 'Facture certifi&eacute;e.',
                     minWidth: 420,
                     maxWidth: 560,
                     buttons: Ext.MessageBox.OK,

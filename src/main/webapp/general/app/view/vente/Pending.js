@@ -225,7 +225,7 @@ Ext.define('testextjs.view.vente.Pending', {
                             /* Actions de ligne au dessin commun : un trait, une couleur, un cadre. */
                             xtype: 'actioncolumn',
                             header: 'Actions',
-                            width: 90,
+                            width: 120,
                             align: 'center',
                             sortable: false,
                             menuDisabled: true,
@@ -240,6 +240,14 @@ Ext.define('testextjs.view.vente.Pending', {
                                     tooltip: 'Voir le détail',
                                     handler: function (view, rowIndex, colIndex, item, e, record, row) {
                                         this.fireEvent('goto', view, rowIndex, colIndex, item, e, record, row);
+                                    }
+                                }, {
+                                    /* plan du 21/12, point 2 : bon de controle (case a cocher, quantite retenue) */
+                                    iconCls: 'act-ico act-imprimer',
+                                    tooltip: 'Imprimer le bon de contrôle',
+                                    handler: function (view, rowIndex, colIndex, item, e, record) {
+                                        window.open('../api/v1/ventestats/preventes/'
+                                                + encodeURIComponent(record.get('lgPREENREGISTREMENTID')) + '/controle');
                                     }
                                 }]
                         }, {

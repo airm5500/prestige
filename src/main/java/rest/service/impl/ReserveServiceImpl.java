@@ -44,6 +44,11 @@ public class ReserveServiceImpl implements ReserveService {
 
     private static final String TYPE_STOCK_RAYON = "1";
     private static final String TYPE_STOCK_RESERVE = "2";
+
+    /** Recherche des listes de la reserve : nom, CIP, EAN ou code chez un grossiste (audit du 24/12). */
+    static final String RECHERCHE_ARTICLE = "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2"
+            + " OR f.int_EAN13 LIKE ?2 OR EXISTS (SELECT 1 FROM t_famille_grossiste gr WHERE gr.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+            + " AND gr.str_STATUT = 'enable' AND gr.str_CODE_ARTICLE LIKE ?2)) ";
     private static final int DEFAULT_DELAI_REAPPRO = 3;
     private static final int DEFAULT_COEF_SECURITY = 1;
 
@@ -113,7 +118,7 @@ public class ReserveServiceImpl implements ReserveService {
                     + "  AND fs.lg_EMPLACEMENT_ID = tsf.lg_EMPLACEMENT_ID AND fs.str_STATUT = 'enable' "
                     + "WHERE tsf.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' "
                     + "AND tsf.lg_EMPLACEMENT_ID = ?1 AND tsf.str_STATUT = 'enable' " + "AND f.bool_RESERVE = 1 "
-                    + "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2) " + extra;
+                    + RECHERCHE_ARTICLE + extra;
 
             Query countQ = em.createNativeQuery("SELECT COUNT(DISTINCT tsf.lg_FAMILLE_ID) " + base);
             countQ.setParameter(1, empl);
@@ -278,8 +283,7 @@ public class ReserveServiceImpl implements ReserveService {
                 + "  AND fs.lg_EMPLACEMENT_ID = tsf.lg_EMPLACEMENT_ID AND fs.str_STATUT = 'enable' "
                 + "WHERE tsf.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' "
                 + "AND tsf.lg_EMPLACEMENT_ID = ?1 AND tsf.str_STATUT = 'enable' " + "AND f.bool_RESERVE = 1 "
-                + "AND f.int_SEUIL_MINI_RAYON IS NOT NULL "
-                + "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2) "
+                + "AND f.int_SEUIL_MINI_RAYON IS NOT NULL " + RECHERCHE_ARTICLE
                 + "GROUP BY f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, f.str_DESCRIPTION, z.str_LIBELLEE, "
                 + "f.int_SEUIL_RESERVE, f.int_SEUIL_MINI_RAYON, f.int_PAF, f.int_PRICE, f.str_CODE_GEO_ARTICLE_RESERVE "
                 + "HAVING stock_rayon <= seuil_mini AND stock_reserve > 0 "
@@ -327,8 +331,7 @@ public class ReserveServiceImpl implements ReserveService {
                 + "WHERE tsf.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' "
                 + "AND tsf.lg_EMPLACEMENT_ID = ?1 AND tsf.str_STATUT = 'enable' " + "AND f.bool_RESERVE = 1 "
                 + "AND f.int_SEUIL_RESERVE IS NOT NULL AND f.int_SEUIL_RESERVE > 0 "
-                + "AND fs.int_NUMBER_AVAILABLE > f.int_SEUIL_RESERVE "
-                + "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2) ";
+                + "AND fs.int_NUMBER_AVAILABLE > f.int_SEUIL_RESERVE " + RECHERCHE_ARTICLE;
 
         Query q = em.createNativeQuery("SELECT DISTINCT tsf.lg_FAMILLE_ID " + base + " ORDER BY f.str_DESCRIPTION ASC");
         q.setParameter(1, empl);

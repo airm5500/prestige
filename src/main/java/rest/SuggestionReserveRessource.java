@@ -484,10 +484,13 @@ public class SuggestionReserveRessource {
         return Response.ok().entity(suggestionReserveService.supprimerSuggestion(user, id, motif).toString()).build();
     }
 
-    /** Execute les mouvements des lignes retenues et renvoie le compte rendu detaille. */
+    /**
+     * Plan du 20/12, point 4.b : cloture d'une suggestion traitee en partie (mouvements gardes, lignes non traitees
+     * retirees avec un motif). Memes droits que le traitement.
+     */
     @PUT
-    @Path("{id}/traiter")
-    public Response traiter(@PathParam("id") String id) {
+    @Path("{id}/cloturer")
+    public Response cloturer(@PathParam("id") String id) {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
@@ -500,7 +503,51 @@ public class SuggestionReserveRessource {
         if (user == null) {
             return deconnecte();
         }
-        return Response.ok().entity(suggestionReserveService.traiter(user, id).toString()).build();
+        return Response.ok().entity(suggestionReserveService.cloturer(user, id).toString()).build();
+    }
+
+    /** Execute les mouvements des lignes retenues et renvoie le compte rendu detaille. */
+    @PUT
+    @Path("{id}/traiter")
+    public Response traiter(@PathParam("id") String id, String payload) {
+        Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
+        if (refusDroit != null) {
+            return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        // contre-verification du 21/12 : la fenetre envoie les lignes qu'elle affiche ; sans elles (ancien client),
+        // pas de controle du contenu vu
+        return Response.ok().entity(suggestionReserveService.traiter(user, id, lignesVues(payload)).toString()).build();
+    }
+
+    /** {"lignes_vues": ["id1", ...]} vers l'ensemble des identifiants ; absent ou illisible : {@code null}. */
+    static java.util.Set<String> lignesVues(String payload) {
+        if (payload == null || payload.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            org.json.JSONArray a = new org.json.JSONObject(payload).optJSONArray("lignes_vues");
+            if (a == null) {
+                return null;
+            }
+            java.util.Set<String> ids = new java.util.HashSet<>();
+            for (int i = 0; i < a.length(); i++) {
+                String v = a.optString(i, "");
+                if (!v.isEmpty()) {
+                    ids.add(v);
+                }
+            }
+            return ids;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     /** Rejoue uniquement les lignes en echec, sans retoucher aux lignes deja reussies. */

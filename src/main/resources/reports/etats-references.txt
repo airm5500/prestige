@@ -19,6 +19,7 @@ article_inventaire
 balance_all_depots
 balance_single_depot
 ca_zone_geo
+cautions_liste
 controle_achats
 depot_stock
 detail_ca_ligne
@@ -32,6 +33,8 @@ ordonnancier
 ordonnancier_registre
 point_caisse_report
 rayon
+recap_tva_annuel
+recap_tva_taux
 recapitulatif_organisme
 reserve
 rp_ListLots
