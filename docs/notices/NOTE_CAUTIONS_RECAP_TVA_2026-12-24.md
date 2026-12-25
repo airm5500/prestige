@@ -46,10 +46,31 @@ passe par l'API de l'écran ; on observe ce que l'opération en attente tient d�
 Une vente sans caution ne prend aucun verrou de plus : elle se clôt et s'annule pendant que toutes les cautions sont
 tenues.
 
+## Vente modifiée et annulation simple (25/12)
+
+Test : `retours/test-caution-modification-net-2512.js` (52 contrôles) ; règle de calcul :
+`CautionVenteModifieeCoherenceTest` (20 000 ventes tirées au hasard, modifiées trois fois).
+
+| Sujet | Avant | Maintenant |
+|---|---|---|
+| Net d'une vente modifiée, caution presque épuisée | Vente de 2 ramenée à 1, caution épuisée : le client payait 3 710 F | 0 F : la part de la vente remplacée compte comme disponible. Modifier donne le même résultat que vendre directement la nouvelle quantité |
+| Annulation simple sous caution | L'encours perdait une part qui n'y était pas (7 000 devenait 0 ou 3 190) ; le compte d'un organisme dépôt aussi | Seule la caution est rendue |
+| « Modifier infos client » sous caution | L'encours du premier organisme (ou du premier client) perdait la part | La part n'entre dans l'encours que si l'organisme n'est plus celui de la caution, et elle en sort à l'annulation ou à la modification |
+
+Le premier sujet ne concerne que la modification d'une vente prise sur la même caution déductible. Hors caution et sous
+caution informative, rien ne change (N9, A4, A5, A7).
+
+Relectures Codex 5 et 6 : le défaut de « Modifier infos client » (relecture 5, point 1) est prouvé par I1 à I4 puis
+corrigé. Relecture 6, point 1 (encours d'un nouvel organisme recalculé par une facturation) : antérieur à la branche.
+Relecture 6, point 2 (lecture en échec pendant une restitution) : théorique, non reproduit, aucun code changé.
+
 Restent, sans correction :
-- à la modification, le net est calculé sur le solde sans l'ancienne part : si la caution est presque épuisée, le client
-  paie davantage, alors que la part est rendue à la clôture ;
-- l'annulation simple d'une vente sous caution retire sa part de l'encours, où elle n'était pas (7 000 devient 3 290) ;
+- organisme géré comme dépôt, sous caution : la modification d'une vente débite son compte, qui n'avait pas pris la part
+  (lu dans le code, `annulerVenteAnterieur`) ;
+- vente sous caution passée à un autre organisme par « Modifier infos client » : la part reste prise sur la première
+  caution et entre aussi dans l'encours du nouvel organisme ; la ligne reste « payée », donc jamais facturée (la règle
+  attendue est à décider) ;
+- pendant une modification, l'écran de vente rappelle le solde réel de la caution, sans l'ancienne part ;
 - hors caution, annulation et clôture croisées sur le même organisme s'interbloquent (compteur du jour contre encours) ;
 - deux modifications croisées échangeant les mêmes produits peuvent s'interbloquer, avec ou sans caution (lu dans le
   code, non reproduit).

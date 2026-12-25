@@ -203,7 +203,7 @@ function verrouillee(sql) {
     const vide = caution(BAS);
     const c3 = await modifier(e1.v, 1), r3 = await VO.cloturer(cL.cl, c3, cL.tps(), { typeVente: '3' });
     const part = Number(q("SELECT IFNULL(SUM(t.int_PRICE), 0) FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.lg_PREENREGISTREMENT_ID WHERE p.lg_PREENREGISTREMENT_ID = '" + c3 + "' AND p.caution_id IS NOT NULL"));
-    ok('M3. caution épuisée par la vente modifiée : solde + part de la nouvelle vente = caution versée', vide === '0/' + 2 * P.pu && r3.success && caution(BAS) === (2 * P.pu - part) + '/' + part, JSON.stringify({ vide, caution: caution(BAS), part, net: [r3.net.montantNet, r3.net.montantTp], msg: r3.msg }));
+    ok('M3. caution épuisée par la vente modifiée : sa part revient et paie la nouvelle vente, le client ne paie rien', vide === '0/' + 2 * P.pu && r3.success && part === P.pu && r3.net.montantNet === 0 && caution(BAS) === P.pu + '/' + P.pu, JSON.stringify({ vide, caution: caution(BAS), part, net: [r3.net.montantNet, r3.net.montantTp], msg: r3.msg }));
 
     /* M4 : solde pris par un autre poste entre le net et la clôture : refus, puis modification abandonnée ; rien ne bouge */
     const o4 = await VO.vendre(cM.cl, cM.tps(), P, 2, { typeVente: '3' }), ref4 = etat(st), solde4 = caution(MOD).split('/')[0];

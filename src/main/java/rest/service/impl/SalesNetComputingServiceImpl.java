@@ -266,7 +266,7 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
 
     private NetComputingDTO computeCaution(TiersPayantParams tierspayant, TTiersPayant payant, TPreenregistrement op) {
         Caution c = payant.getCaution();
-        int caution = c.getMontant();
+        int caution = c.getMontant() + CautionTiersPayantServiceImpl.partRendue(em, op, c);
         int montantPaye = op.getIntPRICE() - op.getIntPRICEREMISE();
         int montantTp = CautionTiersPayantServiceImpl.partCaution(caution, montantPaye);
         NetComputingDTO netComputing = new NetComputingDTO();

@@ -1164,6 +1164,9 @@ public class SalesServiceImpl implements SalesService {
                 cpClient.setStrSTATUT(STATUT_DELETE);
                 cpClient.setDtUPDATED(new Date());
                 emg.merge(cpClient);
+                if (partSurCaution(tp, cpClient.getLgCOMPTECLIENTTIERSPAYANTID())) {
+                    return;
+                }
                 TTiersPayant p = cpClient.getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID();
                 if (p.getToBeExclude() || p.getIsDepot()) {
                     payantExclusService.updateTiersPayantAccount(p, (-1) * cpClient.getIntPRICE());
@@ -4040,7 +4043,9 @@ public class SalesServiceImpl implements SalesService {
                 String refusCaution = CautionTiersPayantServiceImpl
                         .refusCautionInformative(tp.getCaution().isDeductible());
                 if (refusCaution == null) {
-                    refusCaution = CautionTiersPayantServiceImpl.refusVente(tp.getCaution().getMontant(),
+                    refusCaution = CautionTiersPayantServiceImpl.refusVente(
+                            tp.getCaution().getMontant()
+                                    + CautionTiersPayantServiceImpl.partRendue(emg, tp, tp.getCaution()),
                             clotureVenteParams.getTierspayants().get(0).getTpnet());
                 }
                 if (refusCaution != null) {
@@ -4805,6 +4810,16 @@ public class SalesServiceImpl implements SalesService {
             fideliteService.payerVente(client, tp.getLgPREENREGISTREMENTID(),
                     StringUtils.defaultIfBlank(tp.getStrREFTICKET(), tp.getStrREF()), montant, u.getLgUSERID());
         }
+    }
+
+    /**
+     * Part prise sur la caution de l'organisme de la ligne : elle n'est jamais entree dans l'encours (ni dans le solde
+     * d'un organisme exclu ou depot), elle n'en sort donc pas. Une vente passee a un autre organisme par « Modifier
+     * infos client » garde la caution du premier, mais sa part est entree dans l'encours du nouveau : la, elle en sort.
+     */
+    private static boolean partSurCaution(TPreenregistrement vente, TCompteClientTiersPayant lien) {
+        return vente.getCaution() != null && lien != null && vente.getCaution().getTiersPayant().getLgTIERSPAYANTID()
+                .equals(lien.getLgTIERSPAYANTID().getLgTIERSPAYANTID());
     }
 
     /** Ajoute (montant positif) ou retire (negatif) une part tiers payant : encours, ou solde si exclu / depot. */
@@ -6891,8 +6906,10 @@ public class SalesServiceImpl implements SalesService {
              * dans celui du nouveau. Elle sort de l'ancien et entre dans le nouveau (encours, ou solde du carnet depot
              * ou de l'organisme exclu).
              */
-            partsAvant.forEach(p -> deplacerPart((TCompteClientTiersPayant) p[0], -((Integer) p[1])));
-            getTPreenregistrementCompteClientTiersPayent(tp.getLgPREENREGISTREMENTID())
+            partsAvant.stream().filter(p -> !partSurCaution(tp, (TCompteClientTiersPayant) p[0]))
+                    .forEach(p -> deplacerPart((TCompteClientTiersPayant) p[0], -((Integer) p[1])));
+            getTPreenregistrementCompteClientTiersPayent(tp.getLgPREENREGISTREMENTID()).stream()
+                    .filter(l -> !partSurCaution(tp, l.getLgCOMPTECLIENTTIERSPAYANTID()))
                     .forEach(l -> deplacerPart(l.getLgCOMPTECLIENTTIERSPAYANTID(), valeur(l.getIntPRICE())));
             return new JSONObject().put("success", true).put("msg", "Opération effectuée avec succèss").put("refId",
                     tp.getLgPREENREGISTREMENTID());
@@ -7216,12 +7233,12 @@ public class SalesServiceImpl implements SalesService {
             Caution caution = preenregistrement.getCaution();
             if (Objects.nonNull(caution)) {
                 /*
-                 * vente sous caution : sa part est sur la caution, jamais dans l'encours. Elle revient a la caution, la
-                 * copie y prend la sienne a sa cloture (avant : l'ancienne part restait prise, la vente comptait deux
-                 * fois)
+                 * vente sous caution : sa part revient a la caution, la copie y prend la sienne a sa cloture (avant :
+                 * l'ancienne part restait prise, la vente comptait deux fois)
                  */
                 this.cautionTiersPayantService.updateCaution(caution, newItem.getIntPRICE());
-            } else {
+            }
+            if (!partSurCaution(preenregistrement, compte)) {
                 // audit CR-02 (reproduit le 25/10) : la part de la vente d'origine etait AJOUTEE une seconde fois a
                 // l'encours (1 692 pour une part de 564) ; elle en sort, la copie y apporte la sienne a sa cloture
                 EncoursTiersPayant.retirer(getEm(), compte, valeur(a.getIntPRICE()));

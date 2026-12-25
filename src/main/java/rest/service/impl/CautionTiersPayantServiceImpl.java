@@ -162,6 +162,30 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
                 + " F. Recalculez le net de la vente.";
     }
 
+    /**
+     * Part que la vente d'origine rend a la caution quand sa modification est cloturee : elle compte comme disponible
+     * pour la nouvelle vente, sinon le client paie une seconde fois ce que la caution avait deja paye. Zero hors de ce
+     * cas : vente ordinaire, origine deja annulee (part deja rendue), autre caution ou caution informative.
+     */
+    static int partRendue(EntityManager em, TPreenregistrement vente, Caution caution) {
+        if (caution == null || !Boolean.TRUE.equals(vente.getCopy()) || vente.getLgPARENTID() == null) {
+            return 0;
+        }
+        TPreenregistrement origine = em.find(TPreenregistrement.class, vente.getLgPARENTID());
+        if (origine == null || origine.getCaution() == null) {
+            return 0;
+        }
+        Number part = (Number) em.createQuery(
+                "SELECT SUM(o.intPRICE) FROM TPreenregistrementCompteClientTiersPayent o WHERE o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1")
+                .setParameter(1, origine.getLgPREENREGISTREMENTID()).getSingleResult();
+        return partRendue(caution.isDeductible(), caution.getId(), origine.getCaution().getId(),
+                Boolean.TRUE.equals(origine.getBISCANCEL()), part == null ? 0 : part.intValue());
+    }
+
+    static int partRendue(boolean deductible, String caution, String cautionOrigine, boolean origineAnnulee, int part) {
+        return deductible && !origineAnnulee && Objects.equals(caution, cautionOrigine) ? Math.max(0, part) : 0;
+    }
+
     static final String TYPE_DEDUCTIBLE = "DEDUCTIBLE";
     static final String TYPE_INFORMATIVE = "INFORMATIVE";
 
