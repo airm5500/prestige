@@ -4158,3 +4158,6 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .tache-prix-vente { color: #0f6e5a; }
 .tache-prix:hover { background: #dde9f6; border-color: #2E75B6; }
 .tache-prix:focus-visible { outline: 2px solid #2E75B6; outline-offset: 1px; }
+/* Récap TVA (plan du 24/12, point 8) : la présentation affichée se voit au premier coup d'œil. */
+.x-btn.recap-bascule.x-btn-pressed { background: #1f3b5a !important; border-color: #1f3b5a !important; }
+.x-btn.recap-bascule.x-btn-pressed .x-btn-inner { color: #fff !important; }

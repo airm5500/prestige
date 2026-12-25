@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.Dashboard.TvaStat', {
     extend: 'Ext.tab.Panel',
     xtype: 'tvastat',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Report.resultatstva.RecapTva'],
     frame: true,
     width: '95%',
     height: 500,
@@ -48,6 +48,7 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
             dockedItems: [
                 {
                     xtype: 'toolbar',
+                    itemId: 'barrePeriode',
                     dock: 'top',
                     items: [
                         {
@@ -330,9 +331,20 @@ Ext.define('testextjs.view.Dashboard.TvaStat', {
                             ]
                         }
                     ]
+                },
+                {
+                    xtype: 'recaptva',
+                    itemId: 'recapTva',
+                    title: 'Récap TVA'
                 }
 
-            ]
+            ],
+            listeners: {
+                /* le recap a son annee et son impression : la barre de periode ne le concerne pas */
+                tabchange: function (onglets, actif) {
+                    onglets.down('#barrePeriode').setVisible(actif.itemId !== 'recapTva');
+                }
+            }
 
         });
         me.callParent(arguments);
