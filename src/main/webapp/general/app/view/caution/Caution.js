@@ -81,6 +81,14 @@ Ext.define('testextjs.view.caution.Caution', {
                         {
                             name: 'cautionHistoriques',
                             type: 'auto'
+                        },
+                        {
+                            name: 'deductible',
+                            type: 'boolean'
+                        },
+                        {
+                            name: 'typeLibelle',
+                            type: 'string'
                         }
                     ],
             autoLoad: false,
@@ -127,6 +135,18 @@ Ext.define('testextjs.view.caution.Caution', {
                             emptyText: 'Selectionner tiers payant...'
                                  
                         }, '-',
+                        /* plan du 24/12, point 1 : filtre applique a la liste, au total et au PDF */
+                        {
+                            xtype: 'combobox',
+                            itemId: 'typeCaution',
+                            fieldLabel: 'Type',
+                            labelWidth: 35,
+                            width: 175,
+                            store: [['', 'Toutes'], ['DEDUCTIBLE', 'Déductibles'], ['INFORMATIVE', 'Informatives']],
+                            value: '',
+                            editable: false,
+                            queryMode: 'local'
+                        }, '-',
 
                         {
                             text: 'rechercher',
@@ -134,6 +154,13 @@ Ext.define('testextjs.view.caution.Caution', {
                             itemId: 'rechercher',
                             scope: this,
                             iconCls: 'searchicon'
+                        }, '-',
+                        {
+                            text: 'Imprimer',
+                            tooltip: 'Imprimer la liste avec les filtres choisis',
+                            itemId: 'imprimerListe',
+                            scope: this,
+                            iconCls: 'printable'
                         }
                     ]
                 }
@@ -154,6 +181,11 @@ Ext.define('testextjs.view.caution.Caution', {
                             dataIndex: 'tiersPayantName',
                             flex: 1
                            
+                        },
+                        {
+                            header: 'Type',
+                            dataIndex: 'typeLibelle',
+                            width: 100
                         },
                         {
                             header: 'Solde',
@@ -183,6 +215,30 @@ Ext.define('testextjs.view.caution.Caution', {
                             dataIndex: 'user',
                             flex: 1
                             
+                        },
+                        /* type modifiable tant qu'aucune vente n'est prise sur la caution (regle verifiee aussi par le
+                           serveur) ; la confirmation se fait dans l'icone */
+                        {
+                            xtype: 'actioncolumn',
+                            width: 30,
+                            itemId: 'colonneType',
+                            items: [{
+                                    /* cadenas quand le type est fige : l'infobulle reste lisible, ce que ne permet pas isDisabled */
+                                    getClass: function (v, meta, rec) {
+                                        return 'act-ico ' + (rec.get('conso') > 0 ? 'act-verrou' : 'act-modifier');
+                                    },
+                                    getTip: function (v, meta, rec) {
+                                        if (rec.get('conso') > 0) {
+                                            return 'Type figé : des ventes ont été prises sur cette caution';
+                                        }
+                                        return rec.get('deductible') ? 'Rendre informative' : 'Rendre déductible';
+                                    },
+                                    handler: function (view, rowIndex, colIndex, item, e, record, row) {
+                                        if (!(record.get('conso') > 0)) {
+                                            this.fireEvent('changerType', view, rowIndex, colIndex, item, e, record, row);
+                                        }
+                                    }
+                                }]
                         },
                          {
                             xtype: 'actioncolumn',

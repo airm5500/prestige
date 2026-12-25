@@ -1413,6 +1413,10 @@ public class SalesServiceImpl implements SalesService {
             TUser o) {
         List<TPreenregistrementCompteClientTiersPayent> clientTiersPayents = getClientTiersPayents(
                 oldPreenregistrement);
+        /* une vente close ailleurs au meme moment sur la meme caution attend la fin de cette annulation */
+        if (Objects.nonNull(preenregistrement.getCaution())) {
+            cautionTiersPayantService.verrouiller(preenregistrement.getCaution());
+        }
         for (TPreenregistrementCompteClientTiersPayent a : clientTiersPayents) {
             TCompteClientTiersPayant cltP = a.getLgCOMPTECLIENTTIERSPAYANTID();
             TPreenregistrementCompteClientTiersPayent newCtp = new TPreenregistrementCompteClientTiersPayent();
@@ -4000,9 +4004,19 @@ public class SalesServiceImpl implements SalesService {
             java.util.concurrent.atomic.AtomicReference<TTiersPayant> payantExcluOuDepot = new java.util.concurrent.atomic.AtomicReference<>();
             /* audit CR-03 et N4 : tout refus annule les ecritures deja faites (lignes tiers payant, encours) */
             if (Objects.nonNull(tp.getCaution())) {
-                String refusCaution = CautionTiersPayantServiceImpl.refusVente(tp.getCaution().getMontant(),
-                        clotureVenteParams.getTierspayants().get(0).getTpnet());
+                /*
+                 * deux ventes closes en meme temps sur la meme caution : la seconde lit le solde laisse par la premiere
+                 */
+                cautionTiersPayantService.verrouiller(tp.getCaution());
+                String refusCaution = CautionTiersPayantServiceImpl
+                        .refusCautionInformative(tp.getCaution().isDeductible());
+                if (refusCaution == null) {
+                    refusCaution = CautionTiersPayantServiceImpl.refusVente(tp.getCaution().getMontant(),
+                            clotureVenteParams.getTierspayants().get(0).getTpnet());
+                }
                 if (refusCaution != null) {
+                    /* la marque de rappel, deja effacee plus haut, est gardee avec le reste de la vente */
+                    annulerClotureIncomplete();
                     return json.put("success", false).put("msg", refusCaution);
                 }
                 if (!updateCaution(clotureVenteParams.getTierspayants().get(0), tp, tUser)) {

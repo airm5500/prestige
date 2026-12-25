@@ -19,6 +19,7 @@ article_inventaire
 balance_all_depots
 balance_single_depot
 ca_zone_geo
+cautions_liste
 controle_achats
 depot_stock
 detail_ca_ligne

@@ -117,7 +117,8 @@ public class CautionServlet extends HttpServlet {
         }
         parameters.put("P_SOLDE", caution.getMontant());
         parameters.put("P_ACHAT", caution.getConso());
-        parameters.put("P_H_CLT_INFOS", title + payant.getStrFULLNAME() + " DU " + periode);
+        parameters.put("P_H_CLT_INFOS", title + payant.getStrFULLNAME()
+                + (caution.isDeductible() ? " (CAUTION DÉDUCTIBLE)" : " (CAUTION INFORMATIVE)") + " DU " + periode);
         return parameters;
     }
 }

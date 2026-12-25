@@ -827,7 +827,8 @@ public class TTiersPayant implements Serializable {
         return caution;
     }
 
+    /** Caution sur laquelle les ventes sont prises ; une caution informative ne change rien au calcul (24/12). */
     public boolean hasCaution() {
-        return Objects.nonNull(getCaution());
+        return Objects.nonNull(getCaution()) && getCaution().isDeductible();
     }
 }
