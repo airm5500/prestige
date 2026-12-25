@@ -56,9 +56,12 @@ public final class RneRecu implements Printable {
         public String ticketCaisse;
         public String moyenPaiement;
         public boolean duplicata;
+        /** ticket envoye au compte de Test : sans valeur fiscale */
+        public boolean test;
     }
 
     public static final String TITRE = "REÇU NORMALISÉ ÉLECTRONIQUE";
+    public static final String MENTION_TEST = "*** TEST FNE - SANS VALEUR FISCALE ***";
     public static final String TITRE_PROVISOIRE = "TICKET NON CERTIFIÉ";
     public static final String MENTION_PROVISOIRE = "En attente de certification RNE (FNE)";
 
@@ -100,6 +103,9 @@ public final class RneRecu implements Printable {
 
     public static List<Ligne> lignes(Donnees d) {
         List<Ligne> l = new ArrayList<>();
+        if (d.test) {
+            l.add(new Ligne(MENTION_TEST, true, true));
+        }
         if (d.certifie) {
             l.add(new Ligne(TITRE, true, true));
             if (d.duplicata) {
@@ -131,6 +137,9 @@ public final class RneRecu implements Printable {
         if (!d.certifie) {
             l.add(new Ligne("Ce ticket n'est pas un reçu normalisé.", false, true));
             l.add(new Ligne("Le reçu certifié sera réimprimé.", false, true));
+        }
+        if (d.test) {
+            l.add(new Ligne(MENTION_TEST, true, true));
         }
         return l;
     }

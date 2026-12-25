@@ -82,7 +82,7 @@ function lignesPdf(texte) {
       }
     }
     const rangs = await p.evaluate(() => { const g = Ext.ComponentQuery.query('ventedepot gridpanel')[0], n = g.getView().getNode(0), c = n.querySelectorAll('.x-grid-cell'); return { colonnes: c.length, m: (c[9].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1], s: (c[10].innerHTML.match(/data-qtip="([^"]*)"/) || [])[1] }; });
-    ok('Dépôt : Modifier et Supprimer gardent leur place', /upprimer/.test(rangs.s || '') && /odifi|dit/.test(rangs.m || '') && rangs.colonnes === 12, JSON.stringify(rangs));
+    ok('Dépôt : Modifier et Supprimer gardent leur place', /upprimer/.test(rangs.s || '') && /odifi|dit/.test(rangs.m || '') && rangs.colonnes === 13, JSON.stringify(rangs));
     exec(`UPDATE t_preenregistrement SET str_STATUT = 'is_Closed' WHERE lg_PREENREGISTREMENT_ID = '${depot}'`);
     const url = '../api/v1/ventestats/preventes/';
     const close = await lirePdf(p, url + depot + '/controle'), inconnue = await lirePdf(p, url + 'ZZINCONNUE/controle');

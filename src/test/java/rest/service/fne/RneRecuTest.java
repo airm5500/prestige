@@ -71,12 +71,12 @@ class RneRecuTest {
         String payload = new JSONObject().put("items",
                 new JSONArray().put(new JSONObject().put("quantity", 3)).put(new JSONObject().put("quantity", 1)))
                 .toString();
-        RneVenteService.Reponse ok = RneVenteService.simuler("ok", payload, "x");
+        RneVenteService.Reponse ok = RneVenteService.simuler("ok", payload);
         assertTrue(ok.ok);
         JSONObject j = new JSONObject(ok.corps);
         assertEquals(2, j.getJSONObject("invoice").getJSONArray("items").length());
         assertEquals(3, j.getJSONObject("invoice").getJSONArray("items").getJSONObject(0).getInt("quantity"));
-        assertFalse(RneVenteService.simuler("horsligne", payload, "x").ok);
+        assertFalse(RneVenteService.simuler("horsligne", payload).ok);
     }
 
     @Test

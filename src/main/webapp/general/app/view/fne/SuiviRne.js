@@ -1,4 +1,4 @@
-/* global Ext */
+/* global Ext, PrestigeModeFne */
 
 /*
  * Suivi des tickets RNE (demande du 22/12) : ventes envoyees a la FNE (modele B2C) qui ne sont pas certifiees, ou
@@ -23,7 +23,7 @@ Ext.define('testextjs.view.fne.SuiviRne', {
         var me = this, aujourdhui = new Date(), debut = Ext.Date.add(aujourdhui, Ext.Date.DAY, -30);
         me.store = Ext.create('Ext.data.Store', {
             fields: ['venteId', 'statut', {name: 'montant', type: 'int'}, 'moyenPaiement', 'reference', 'message',
-                {name: 'essais', type: 'int'}, 'creeLe', 'majLe', 'ticket', 'avoirReference', 'avoirMessage'],
+                {name: 'essais', type: 'int'}, 'creeLe', 'majLe', 'ticket', 'avoirReference', 'avoirMessage', 'mode'],
             pageSize: 20,
             proxy: {type: 'ajax', url: '../api/v1/rne/ventes', timeout: 60000, enablePaging: false,
                 reader: {type: 'json', root: 'data', totalProperty: 'total'}},
@@ -33,6 +33,7 @@ Ext.define('testextjs.view.fne.SuiviRne', {
                 },
                 load: function (st, recs, ok) {
                     var o = st.getProxy().getReader().rawData || {};
+                    me.modeFne = o.modeFne;
                     me.down('#rneResume').update(!ok || o.success === false
                             ? '<span style="color:#b91c1c">' + me.e(o.msg || 'Liste indisponible (droit ou connexion).') + '</span>'
                             : (o.actif ? '' : '<b>Ticket RNE désactivé</b> (paramètre KEY_RNE_TICKET à 0) — ')
@@ -85,6 +86,13 @@ Ext.define('testextjs.view.fne.SuiviRne', {
                         {text: 'État', dataIndex: 'statut', width: 120, renderer: function (v) {
                                 return me.STATUTS[v] || v;
                             }},
+                        {text: 'Compte FNE', dataIndex: 'mode', width: 95, renderer: function (v, m) {
+                                if (v === 'TEST') {
+                                    m.tdAttr = 'data-qtip="Ticket de test, sans valeur fiscale"';
+                                    return '<b style="color:#b45309">TEST</b>';
+                                }
+                                return 'Production';
+                            }},
                         {text: 'Référence RNE', dataIndex: 'reference', width: 170},
                         {text: 'Essais', dataIndex: 'essais', width: 60, align: 'right'},
                         {text: 'Motif', dataIndex: 'message', flex: 1, minWidth: 180, renderer: function (v, m, r) {
@@ -99,6 +107,7 @@ Ext.define('testextjs.view.fne.SuiviRne', {
         });
         me.callParent(arguments);
         me.on('afterrender', function () {
+            PrestigeModeFne.suivre(me);
             me.store.load();
             me.getEl().on('keydown', function (e) {
                 if (e.getKey() === e.ESC) {
@@ -131,7 +140,9 @@ Ext.define('testextjs.view.fne.SuiviRne', {
 
     majBoutons: function () {
         var r = this.selection(), st = r ? r.get('statut') : null;
-        this.down('#rneRelancer').setDisabled(st !== 'NON_CERTIFIE');
+        /* un ticket certifie en Test reste a certifier une fois l'officine revenue en Production */
+        this.down('#rneRelancer').setDisabled(st !== 'NON_CERTIFIE'
+                && !(st === 'CERTIFIE' && r.get('mode') === 'TEST' && this.modeFne === 'PRODUCTION'));
         this.down('#rneReimprimer').setDisabled(!r || st === 'SANS_OBJET');
         this.down('#rneAvoir').setDisabled(st !== 'AVOIR_ECHEC');
     },

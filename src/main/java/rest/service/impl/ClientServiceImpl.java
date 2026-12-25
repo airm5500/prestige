@@ -1023,8 +1023,8 @@ public class ClientServiceImpl implements ClientService {
     }
 
     /**
-     * Lien du compte vers cet organisme, actif ou retire ; null s'il n'y en a jamais eu. Un lien retire reste en base et
-     * la contrainte un_compte_client_tp n'en admet qu'un par compte et organisme : le recreer faisait echouer tout
+     * Lien du compte vers cet organisme, actif ou retire ; null s'il n'y en a jamais eu. Un lien retire reste en base
+     * et la contrainte un_compte_client_tp n'en admet qu'un par compte et organisme : le recreer faisait echouer tout
      * l'enregistrement de la fiche (« rien n'a ete enregistre »). Il est repris, avec sa consommation cumulee.
      */
     private TCompteClientTiersPayant lienExistant(TCompteClient compte, TTiersPayant organisme) {

@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.ejb.EJB;
 import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
@@ -25,7 +26,6 @@ import javax.ws.rs.core.Response;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import util.AppParameters;
 import util.Constant;
 
 /**
@@ -40,8 +40,12 @@ import util.Constant;
  * aucune source officielle).
  *
  * Simulation pour les tests (jamais d'envoi a la FNE de production depuis un test) : propriete systeme
- * prestige.rne.simulation = ok (certification simulee) ou horsligne (FNE injoignable). Le jeton d'acces (fnePkey) reste
- * cote serveur et n'est jamais journalise ni stocke.
+ * prestige.rne.simulation = ok (certification simulee) ou horsligne (FNE injoignable).
+ *
+ * Compte (25/12) : celui du menu « Parametres FNE », Production ou Test, comme pour les factures ; la cle reste dans
+ * CompteFne. Chaque ticket garde le mode de son envoi (t_rne_vente.mode). Un ticket de Test n'a aucune valeur fiscale :
+ * il le dit, et ne tient pas lieu de certification en Production. Un avoir part sur le compte qui a certifie la vente,
+ * jamais sur l'autre.
  */
 @Stateless
 public class RneVenteService {
@@ -61,6 +65,8 @@ public class RneVenteService {
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
+    @EJB
+    private ComptesFneService comptesFne;
 
     public boolean actif() {
         try {
@@ -114,8 +120,10 @@ public class RneVenteService {
             return new JSONObject().put("actif", true).put("statut", l == null ? SANS_OBJET : l[0]).put("msg",
                     "Vente annulée : elle n'est pas certifiée.");
         }
+        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        String mode = choix.mode == null ? null : choix.mode.name();
         Object[] deja = verrouiller(venteId);
-        if (deja != null && (CERTIFIE.equals(deja[0]) || String.valueOf(deja[0]).startsWith("AVOIR"))) {
+        if (deja != null && dejaCertifiee((String) deja[0], (String) deja[3], mode)) {
             return new JSONObject().put("actif", true).put("statut", deja[0]).put("msg",
                     "Vente déjà certifiée : elle n'est pas renvoyée.");
         }
@@ -125,7 +133,7 @@ public class RneVenteService {
         String moyen = RneCalcul.moyenPaiement(
                 mvt == null || mvt.getReglement() == null ? null : mvt.getReglement().getLgTYPEREGLEMENTID(), differe);
         if (paye <= 0 || vente.getIntPRICE() == null || vente.getIntPRICE() <= 0) {
-            enregistrer(venteId, SANS_OBJET, paye, moyen, null, null, null, null,
+            enregistrer(venteId, SANS_OBJET, mode, paye, moyen, null, null, null, null,
                     "Rien à certifier : le client ne paie rien sur cette vente.");
             return new JSONObject().put("actif", true).put("statut", SANS_OBJET);
         }
@@ -134,8 +142,8 @@ public class RneVenteService {
         em.createNativeQuery("UPDATE t_rne_vente SET montant = ?2, moyen_paiement = ?3 WHERE vente_id = ?1")
                 .setParameter(1, venteId).setParameter(2, paye).setParameter(3, moyen).executeUpdate();
         List<RneCalcul.LigneRne> lignes = RneCalcul.repartir(lignes(venteId), paye);
-        FneInvoice invoice = construire(lignes, moyen, vente);
-        Reponse rep = envoyer(payloadB2c(invoice).toString(), AppParameters.getInstance().fneUrl);
+        FneInvoice invoice = construire(lignes, moyen, vente, choix.compte);
+        Reponse rep = envoyer(payloadB2c(invoice).toString(), choix, null);
         if (rep.ok) {
             JSONObject json = new JSONObject(rep.corps);
             String reference = json.optString("reference", null);
@@ -143,15 +151,27 @@ public class RneVenteService {
             JSONObject inv = json.optJSONObject("invoice");
             String id = inv == null ? null : inv.optString("id", null);
             if (StringUtils.isNotEmpty(reference) && StringUtils.isNotEmpty(qr)) {
-                enregistrer(venteId, CERTIFIE, paye, moyen, reference, qr, id, rep.corps, null);
+                enregistrer(venteId, CERTIFIE, mode, paye, moyen, reference, qr, id,
+                        FneServiceImpl.sansSecret(rep.corps), null);
                 return new JSONObject().put("actif", true).put("statut", CERTIFIE).put("reference", reference)
                         .put("qr", qr).put("montant", paye);
             }
             rep = Reponse.echec("Réponse FNE incomplète (référence ou QR code absent)");
         }
-        enregistrer(venteId, NON_CERTIFIE, paye, moyen, null, null, null, null, rep.message);
+        enregistrer(venteId, NON_CERTIFIE, mode, paye, moyen, null, null, null, null, rep.message);
         return new JSONObject().put("actif", true).put("statut", NON_CERTIFIE).put("msg", rep.message).put("montant",
                 paye);
+    }
+
+    /**
+     * Vente a ne pas renvoyer. Certifiee (ou avec avoir) en Production : jamais renvoyee, quel que soit le mode.
+     * Certifiee en Test : seulement si l'officine est toujours en Test ; revenue en Production, elle reste a certifier.
+     */
+    static boolean dejaCertifiee(String statut, String modeLigne, String modeActif) {
+        if (!CERTIFIE.equals(statut) && !StringUtils.startsWith(statut, "AVOIR")) {
+            return false;
+        }
+        return !ModeFne.TEST.name().equals(modeLigne) || !ModeFne.PRODUCTION.name().equals(modeActif);
     }
 
     /**
@@ -185,13 +205,14 @@ public class RneVenteService {
         return j;
     }
 
-    private FneInvoice construire(List<RneCalcul.LigneRne> lignes, String moyen, TPreenregistrement vente) {
+    private FneInvoice construire(List<RneCalcul.LigneRne> lignes, String moyen, TPreenregistrement vente,
+            CompteFne compte) {
         TOfficine officine = em.find(TOfficine.class, Constant.OFFICINE);
         FneInvoice f = new FneInvoice();
         f.setTemplate("B2C");
         f.setPaymentMethod(moyen);
         f.setEstablishment(officine == null ? "" : officine.getStrNOMCOMPLET());
-        f.setPointOfSale(AppParameters.getInstance().fnepointOfSale);
+        f.setPointOfSale(compte == null ? null : compte.getPointDeVente());
         // client de passage, sans compte contribuable
         f.setClientNcc(null);
         f.setClientCompanyName("CLIENT COMPTANT");
@@ -220,6 +241,20 @@ public class RneVenteService {
         if (l == null || !(CERTIFIE.equals(l[0]) || AVOIR_ECHEC.equals(l[0]))) {
             return new JSONObject().put("avoir", false);
         }
+        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        // sans mode : ticket d'avant le reglage Production / Test, donc de Production
+        ModeFne modeVente = ModeFne.TEST.name().equals(l[3]) ? ModeFne.TEST : ModeFne.PRODUCTION;
+        if (choix.mode != null && choix.mode != modeVente) {
+            if (modeVente == ModeFne.TEST) {
+                // piece d'essai, sans valeur fiscale : rien a annuler en Production
+                majAvoir(venteId, SANS_OBJET, null, null,
+                        "Ticket de TEST sans valeur fiscale : aucun avoir à émettre.");
+                return new JSONObject().put("avoir", false).put("statut", SANS_OBJET);
+            }
+            String motif = "Vente certifiée en Production, FNE en mode Test : repassez en Production, puis « Émettre l'avoir ».";
+            majAvoir(venteId, AVOIR_ECHEC, null, null, motif);
+            return new JSONObject().put("avoir", false).put("statut", AVOIR_ECHEC).put("msg", motif);
+        }
         try {
             String fneId = (String) l[1];
             String brut = (String) l[2];
@@ -234,9 +269,7 @@ public class RneVenteService {
                 majAvoir(venteId, AVOIR_ECHEC, null, null, "Identifiants FNE de la vente absents : avoir impossible");
                 return new JSONObject().put("avoir", false).put("statut", AVOIR_ECHEC);
             }
-            String base = StringUtils.removeEnd(
-                    StringUtils.removeEnd(StringUtils.trimToEmpty(AppParameters.getInstance().fneUrl), "/"), "/sign");
-            Reponse rep = envoyer(new JSONObject().put("items", items).toString(), base + "/" + fneId + "/refund");
+            Reponse rep = envoyer(new JSONObject().put("items", items).toString(), choix, fneId);
             if (rep.ok) {
                 JSONObject json = new JSONObject(rep.corps);
                 String ref = json.optString("reference", null);
@@ -273,19 +306,24 @@ public class RneVenteService {
         }
     }
 
-    private Reponse envoyer(String payload, String url) {
+    /**
+     * @param origine
+     *            identifiant FNE de la vente pour un avoir, null pour une certification
+     */
+    private Reponse envoyer(String payload, ComptesFneService.CompteTicket choix, String origine) {
         String simulation = System.getProperty(PROP_SIMULATION);
         if (StringUtils.isNotEmpty(simulation)) {
-            return simuler(simulation, payload, url);
+            return simuler(simulation, payload);
         }
-        if (StringUtils.isBlank(url)) {
-            return Reponse.echec("Adresse FNE non renseignée (fneUrl)");
+        CompteFne compte = choix.compte;
+        if (compte == null) {
+            return Reponse.echec(choix.motif);
         }
+        String url = origine == null ? compte.getUrl() : compte.adresseAvoir(origine);
         Client client = ClientBuilder.newBuilder().connectTimeout(DELAI_CONNEXION_S, TimeUnit.SECONDS)
                 .readTimeout(DELAI_LECTURE_S, TimeUnit.SECONDS).build();
         try {
-            Response r = client.target(url).request()
-                    .header("Authorization", "Bearer " + AppParameters.getInstance().fnePkey)
+            Response r = client.target(url).request().header("Authorization", compte.autorisation())
                     .accept(MediaType.APPLICATION_JSON).post(Entity.entity(payload, MediaType.APPLICATION_JSON_TYPE));
             int status = r.getStatus();
             String corps = r.readEntity(String.class);
@@ -299,7 +337,7 @@ public class RneVenteService {
                 // reponse non JSON
             }
             LOG.log(Level.WARNING, "RNE : refus FNE ({0})", status);
-            return Reponse.echec("FNE (" + status + ") : " + StringUtils.defaultString(msg, "erreur"));
+            return Reponse.echec("FNE (" + status + ") : " + compte.masquer(StringUtils.defaultString(msg, "erreur")));
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "RNE : FNE injoignable ({0})", e.getClass().getSimpleName());
             return Reponse.echec("FNE injoignable (pas d'internet ou plateforme indisponible)");
@@ -309,7 +347,7 @@ public class RneVenteService {
     }
 
     /** Reponse simulee, au format de l'API FNE (reference, token = URL du QR, invoice.id, invoice.items[].id). */
-    static Reponse simuler(String mode, String payload, String url) {
+    static Reponse simuler(String mode, String payload) {
         if ("horsligne".equalsIgnoreCase(mode)) {
             return Reponse.echec("FNE injoignable (pas d'internet ou plateforme indisponible)");
         }
@@ -369,7 +407,7 @@ public class RneVenteService {
         // de transaction, d'avant la certification faite par l'appel concurrent)
         List<Object[]> l = em
                 .createNativeQuery(
-                        "SELECT statut, fne_invoice_id, reponse FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE")
+                        "SELECT statut, fne_invoice_id, reponse, mode FROM t_rne_vente WHERE vente_id = ?1 FOR UPDATE")
                 .setParameter(1, venteId).getResultList();
         return l.isEmpty() ? null : l.get(0);
     }
@@ -394,17 +432,18 @@ public class RneVenteService {
         return l.isEmpty() ? null : l.get(0);
     }
 
-    private void enregistrer(String venteId, String statut, int montant, String moyen, String reference, String qr,
-            String fneId, String reponse, String message) {
+    private void enregistrer(String venteId, String statut, String mode, int montant, String moyen, String reference,
+            String qr, String fneId, String reponse, String message) {
         Date now = new Date();
         em.createNativeQuery("INSERT INTO t_rne_vente (vente_id, statut, montant, moyen_paiement, reference, qr_url, "
-                + "fne_invoice_id, reponse, message, essais, created_at, updated_at) "
-                + "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10) ON DUPLICATE KEY UPDATE statut = ?2, "
+                + "fne_invoice_id, reponse, message, essais, created_at, updated_at, mode) "
+                + "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10, ?11) ON DUPLICATE KEY UPDATE mode = ?11, statut = ?2, "
                 + "montant = ?3, moyen_paiement = ?4, reference = ?5, qr_url = ?6, fne_invoice_id = ?7, reponse = ?8, "
                 + "message = ?9, essais = essais + 1, updated_at = ?10").setParameter(1, venteId)
                 .setParameter(2, statut).setParameter(3, montant).setParameter(4, moyen).setParameter(5, reference)
                 .setParameter(6, qr).setParameter(7, fneId).setParameter(8, reponse)
-                .setParameter(9, StringUtils.left(message, 500)).setParameter(10, now).executeUpdate();
+                .setParameter(9, StringUtils.left(message, 500)).setParameter(10, now).setParameter(11, mode)
+                .executeUpdate();
     }
 
     private void majAvoir(String venteId, String statut, String ref, String qr, String message) {
@@ -421,7 +460,7 @@ public class RneVenteService {
     public RneRecu.Donnees donneesRecu(String venteId) {
         List<Object[]> l = em
                 .createNativeQuery("SELECT r.statut, r.reference, r.qr_url, r.fne_invoice_id, r.montant, "
-                        + "r.moyen_paiement, p.str_REF_TICKET, p.dt_UPDATED FROM t_rne_vente r "
+                        + "r.moyen_paiement, p.str_REF_TICKET, p.dt_UPDATED, r.mode FROM t_rne_vente r "
                         + "JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = r.vente_id WHERE r.vente_id = ?1")
                 .setParameter(1, venteId).getResultList();
         if (l.isEmpty() || SANS_OBJET.equals(l.get(0)[0])) {
@@ -445,7 +484,11 @@ public class RneVenteService {
             d.telephone = o.getStrPHONE();
             d.ncc = o.getStrCOMPTECONTRIBUABLE();
         }
-        d.pointDeVente = AppParameters.getInstance().fnepointOfSale;
+        d.test = ModeFne.TEST.name().equals(r[8]);
+        ComptesFneService.CompteTicket choix = comptesFne.pourTicket();
+        // point de vente du compte de cet envoi ; l'autre compte n'est pas affiche a sa place
+        d.pointDeVente = choix.compte == null || choix.compte.estTest() != d.test ? null
+                : choix.compte.getPointDeVente();
         return d;
     }
 
@@ -454,7 +497,7 @@ public class RneVenteService {
     public JSONObject lister(String statut, Date du, Date au) {
         StringBuilder sql = new StringBuilder("SELECT r.vente_id, r.statut, r.montant, r.moyen_paiement, r.reference, "
                 + "r.message, r.essais, r.created_at, r.updated_at, p.str_REF_TICKET, r.avoir_reference, "
-                + "r.avoir_message FROM t_rne_vente r LEFT JOIN t_preenregistrement p "
+                + "r.avoir_message, r.mode FROM t_rne_vente r LEFT JOIN t_preenregistrement p "
                 + "ON p.lg_PREENREGISTREMENT_ID = r.vente_id WHERE r.created_at >= ?1 AND r.created_at < ?2 ");
         if (StringUtils.isEmpty(statut) || "A_TRAITER".equals(statut)) {
             sql.append("AND r.statut IN ('" + NON_CERTIFIE + "','" + AVOIR_ECHEC + "') ");
@@ -477,9 +520,12 @@ public class RneVenteService {
                     .put("majLe", r[8] == null ? "" : f.format((Date) r[8]))
                     .put("ticket", StringUtils.defaultString((String) r[9]))
                     .put("avoirReference", StringUtils.defaultString((String) r[10]))
-                    .put("avoirMessage", StringUtils.defaultString((String) r[11])));
+                    .put("avoirMessage", StringUtils.defaultString((String) r[11]))
+                    .put("mode", StringUtils.defaultString((String) r[12])));
         }
-        return new JSONObject().put("actif", actif()).put("data", data).put("total", data.length());
+        ModeFne actif = comptesFne.pourTicket().mode;
+        return new JSONObject().put("actif", actif()).put("modeFne", actif == null ? "" : actif.name())
+                .put("data", data).put("total", data.length());
     }
 
     /** Statut RNE d'une vente (lecture seule), pour les tests et l'ecran. */
