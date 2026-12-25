@@ -107,8 +107,8 @@ public final class LivreNonFacture {
         String id;
         long instant;
         long ligneEntree;
-        int deja;
-        int dejaAnciennes;
+        /** Mouvements de stock du produit, par date : instant, stock avant, stock apres. */
+        java.util.List<long[]> mouvements = java.util.List.of();
         int valorisees;
         double avant;
         double apres;
@@ -146,22 +146,56 @@ public final class LivreNonFacture {
             return e;
         }
 
-        /**
-         * Prix moyen apres cette etape. {@code deja} : boites corrigees depuis l'entree de la ligne, a retirer du stock
-         * ; {@code dejaAnciennes} : celles de BL entres au plus tard avec elle, a retirer des boites presentes. Une
-         * boite d'un BL plus recent n'occupe donc pas la place d'une boite de cette ligne.
-         */
-        double appliquer(double prixMoyen) {
+        /** Factures passees avant celle-ci : une seule boite ne sert pas a deux factures. */
+        double appliquer(double prixMoyen, java.util.List<Etape> precedentes) {
             avant = prixMoyen;
             if (entree) {
                 Double p = rest.service.impl.PmpReception.calculer(stock, prixMoyen, quantite, ug, prix);
                 apres = p == null ? prixMoyen : p;
             } else {
-                valorisees = Math.min(aValoriser(stock, quantite, deja),
-                        aValoriser(presentes, quantite, dejaAnciennes));
+                valorisees = Math.max(0, Math.min(quantite, disponibles(precedentes)));
                 apres = prixMoyenApres(stock, prixMoyen, valorisees, prixPrevu, prix);
             }
             return apres;
+        }
+
+        /**
+         * Boites de la ligne encore a corriger. Pour chaque date d'entree depuis celle de la ligne : les boites entrees
+         * jusque-la ne peuvent pas depasser le plus bas stock atteint depuis, et celles deja corrigees y prennent leur
+         * place. Un BL suivant n'apporte donc jamais de boite a une ligne plus ancienne.
+         */
+        private int disponibles(java.util.List<Etape> precedentes) {
+            java.util.List<Etape> depuis = new java.util.ArrayList<>();
+            java.util.Set<Long> dates = new java.util.TreeSet<>();
+            dates.add(ligneEntree);
+            int corrigees = 0;
+            for (Etape p : precedentes) {
+                if (!p.entree && p.instant >= ligneEntree) {
+                    depuis.add(p);
+                    corrigees += p.valorisees;
+                    if (p.ligneEntree > ligneEntree) {
+                        dates.add(p.ligneEntree);
+                    }
+                }
+            }
+            int place = stock - corrigees;
+            for (long date : dates) {
+                int prises = depuis.stream().filter(p -> p.ligneEntree <= date).mapToInt(p -> p.valorisees).sum();
+                int niveau = date == ligneEntree ? Math.min(presentes, plusBas(date)) : plusBas(date);
+                place = Math.min(place, niveau - prises);
+            }
+            return place;
+        }
+
+        /** Plus bas stock entre cette date et la facture ; a sa seconde, un mouvement parti de son stock la suit. */
+        int plusBas(long date) {
+            long bas = stock;
+            for (long[] m : mouvements) {
+                if (m[0] >= date && (m[0] < instant || m[0] == instant && m[1] != stock)) {
+                    bas = Math.min(bas, m[2]);
+                }
+            }
+            return (int) bas;
         }
     }
 
@@ -169,16 +203,7 @@ public final class LivreNonFacture {
     static double rejouer(double depart, java.util.List<Etape> etapes) {
         double prixMoyen = depart;
         for (int i = 0; i < etapes.size(); i++) {
-            Etape e = etapes.get(i);
-            e.deja = 0;
-            e.dejaAnciennes = 0;
-            for (Etape p : etapes.subList(0, i)) {
-                if (!p.entree && p.instant >= e.ligneEntree) {
-                    e.deja += p.valorisees;
-                    e.dejaAnciennes += p.ligneEntree <= e.ligneEntree ? p.valorisees : 0;
-                }
-            }
-            prixMoyen = e.appliquer(prixMoyen);
+            prixMoyen = etapes.get(i).appliquer(prixMoyen, etapes.subList(0, i));
         }
         return prixMoyen;
     }

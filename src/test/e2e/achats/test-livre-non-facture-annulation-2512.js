@@ -13,6 +13,7 @@
  *  S2. nouveau BL au prix de la facture, puis annulations : la fiche garde le prix du dernier BL ;
  *  S3. facture et BL suivant à la même seconde : l'entrée n'est pas oubliée ;
  *  S4. prix tarif et marque changés à la main après la facture : l'annulation ne les écrase pas.
+ *  S5. une boîte restante de deux BL, déjà corrigée, puis un 3e BL : elle ne l'est pas une 2e fois.
  *
  *   node achats/test-livre-non-facture-annulation-2512.js */
 const { chromium } = require('playwright-core');
@@ -30,13 +31,13 @@ const CAND = " FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1";
 const G = q('SELECT f.lg_GROSSISTE_ID' + CAND + ' GROUP BY 1 HAVING COUNT(*) > 30 ORDER BY COUNT(*) DESC LIMIT 1');
 const REGLAGE0 = q(`SELECT bool_FRAIS_EXPEDITION FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G}'`);
-const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 11 OFFSET 24`).split('\n').filter(Boolean).map((l) => l.split('\t'));
+const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 12 OFFSET 24`).split('\n').filter(Boolean).map((l) => l.split('\t'));
 const LISTE = PR.map((x) => `'${x[0]}'`).join(',') || "''", P = PR.map((x) => Number(x[1]));
 const [DBL, DFA] = q("SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 DAY, '%Y-%m-%d'), CURDATE()").split('\t');
 /* [cle, produit, boites, ecart de prix du BL, UG] */
 const BL = [['A', 0, 1, 0], ['B', 0, 1, 0], ['C', 0, 1, 0], ['D', 1, 1, 0], ['E', 1, 2, 0], ['F', 2, 1, 0], ['G', 2, 1, 0], ['H', 3, 1, 0], ['I', 3, 1, 100],
   ['J', 4, 1, 0], ['K', 4, 1, 0], ['L', 5, 1, 0], ['M', 5, 1, 0], ['N', 6, 4, 0], ['O', 6, 6, 40],
-  ['P', 7, 2, 0], ['Q', 7, 1, 0], ['R', 8, 1, 0], ['S', 8, 1, 20], ['T', 9, 1, 0], ['U', 9, 1, 100], ['V', 10, 1, 0]];
+  ['P', 7, 2, 0], ['Q', 7, 1, 0], ['R', 8, 1, 0], ['S', 8, 1, 20], ['T', 9, 1, 0], ['U', 9, 1, 100], ['V', 10, 1, 0], ['W', 11, 1, 0], ['X', 11, 1, 0], ['Y', 11, 1, 0]];
 const CMDS = BL.map((x) => MARQUE + '-' + x[0]), LC = CMDS.map((c) => `'${c}'`).join(',');
 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
 const STOCK = () => q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY FIELD(lg_FAMILLE_ID, ${LISTE})) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE}) AND lg_EMPLACEMENT_ID = '1'`);
@@ -88,8 +89,8 @@ function retirer() {
 }
 
 (async () => {
-  ok('Précondition : 11 produits d\'un grossiste', PR.length === 11, G);
-  if (PR.length !== 11) { process.exit(1); }
+  ok('Précondition : 12 produits d\'un grossiste', PR.length === 12, G);
+  if (PR.length !== 12) { process.exit(1); }
   const STOCK0 = STOCK();
   let b;
   try {
@@ -195,6 +196,13 @@ function retirer() {
       q(`UPDATE t_famille SET int_PAT = ${x + 15}, int_TAUX_MARQUE = 77 WHERE lg_FAMILLE_ID = '${PR[10][0]}'`);
       await annuler(a); const f = FICHE(10).split('|');
       ok('S4. Prix tarif et marque changés à la main après la facture : gardés ; prix d\'achat rendu', f[0] === String(x) && f[1] === String(x + 15) && f[2] === '77', JSON.stringify([x, f]));
+    });
+    await cas('S5', async () => {
+      const x = P[11]; await entrer('W'); await entrer('X'); await vendu(11, 1);
+      const b1 = await facturer('X', 1, x + 40), v1 = pmp(11); await entrer('Y'); const v2 = pmp(11), a = await facturer('W', 1, x + 20), v3 = pmp(11);
+      ok('S5. Boîte restante déjà corrigée, puis un 3e BL : pas corrigée une 2e fois', v1 === x + 40 && v2 === x + 20 && v3 === x + 20, [x, v1, v2, v3].join());
+      await annuler(b1); const v4 = pmp(11); await annuler(a);
+      ok('S5. Annulations : la boîte revient à la facture restante, puis prix d\'entrée', v4 === x + 10 && pmp(11) === x, [v4, pmp(11)].join());
     });
     ok('Aucune opération active ne corrige plus de boîtes qu\'elle n\'en facture', q(`SELECT COUNT(*) FROM t_bl_non_facture_operation o JOIN t_bl_non_facture n ON n.id = o.ligne_id JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = n.bl_id WHERE b.lg_ORDER_ID IN (${LC}) AND o.annule_le IS NULL AND (o.valorisees > o.quantite OR o.valorisees < 0)`) === '0');
   } catch (e) {

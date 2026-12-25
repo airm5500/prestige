@@ -50,7 +50,7 @@ Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la f
 - Cohérence : `LivreNonFactureCoherenceTest`, 20 000 cas par règle.
 - Écran, rapprochement et bilan : `achats/test-livre-non-facture-2512.js` (45 contrôles).
 - Valeur du stock, retours, verrous, pilotage : `achats/test-livre-non-facture-valeur-2512.js` (24 contrôles).
-- Annulation d'une facture : `achats/test-livre-non-facture-annulation-2512.js` (20 contrôles, 12 en échec avant correction).
+- Annulation d'une facture : `achats/test-livre-non-facture-annulation-2512.js` (22 contrôles, 13 en échec avant correction).
 
 ## Défauts d'avant, non touchés
 - L'annulation d'un BL complet peut rendre le stock négatif si des boîtes ont été vendues.

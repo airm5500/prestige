@@ -535,20 +535,27 @@ public class LivreNonFactureService {
         TFamille f = fiche(l.detail);
         if (f.getDblPRIXMOYENPONDERE() != null) {
             l.stock = stock(f.getLgFAMILLEID(), emplacement(l.bon));
-            l.presentes = presentes(l);
-            LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(l.stock, l.presentes, l.quantite, l.prixPrevu,
-                    l.prix);
-            Object[] deja = (Object[]) em.createNativeQuery("SELECT IFNULL(SUM(p.valorisees), 0),"
-                    + " IFNULL(SUM(IF(n.updated_at <= x.updated_at, p.valorisees, 0)), 0)"
-                    + " FROM t_bl_non_facture x JOIN t_bl_non_facture_operation p ON p.created_at >= x.updated_at"
-                    + " JOIN t_bl_non_facture n ON n.id = p.ligne_id"
-                    + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
-                    + " WHERE d.lg_FAMILLE_ID = ?1 AND p.annule_le IS NULL AND x.id = ?2")
-                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, l.id).getSingleResult();
-            e.deja = entier(deja[0]);
-            e.dejaAnciennes = entier(deja[1]);
+            List<LivreNonFacture.Etape> precedentes = new ArrayList<>();
+            Date depuis = (Date) em.createNativeQuery("SELECT updated_at FROM t_bl_non_facture WHERE id = ?1")
+                    .setParameter(1, l.id).getSingleResult();
+            for (Object o : em
+                    .createNativeQuery("SELECT p.created_at, n.updated_at, p.valorisees" + OPERATIONS_DU_PRODUIT
+                            + " AND p.valorisees > 0 AND p.created_at >= ?2 ORDER BY p.ordre")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, depuis).getResultList()) {
+                Object[] p = (Object[]) o;
+                LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(0, 0, 0, 0, 0);
+                e.instant = ((Date) p[0]).getTime();
+                e.ligneEntree = ((Date) p[1]).getTime();
+                e.valorisees = entier(p[2]);
+                precedentes.add(e);
+            }
+            LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(l.stock, l.stock, l.quantite, l.prixPrevu, l.prix);
+            e.instant = Long.MAX_VALUE;
+            e.ligneEntree = depuis.getTime();
+            e.mouvements = mouvements(f.getLgFAMILLEID(), emplacement(l.bon), depuis);
+            l.presentes = Math.max(0, e.plusBas(e.ligneEntree));
             l.pmpAvant = f.getDblPRIXMOYENPONDERE();
-            l.pmpApres = e.appliquer(l.pmpAvant);
+            l.pmpApres = e.appliquer(l.pmpAvant, precedentes);
             l.valorisees = e.valorisees;
             f.setDblPRIXMOYENPONDERE(l.pmpApres);
         }
@@ -574,18 +581,17 @@ public class LivreNonFactureService {
         return !prixDuGrossiste.isEmpty();
     }
 
-    /**
-     * Boites de cette ligne qui peuvent encore etre en stock : jamais plus que le plus bas niveau atteint depuis son
-     * entree. Apres une rupture, le stock vient d'un autre BL : cette facture ne le concerne pas.
-     */
-    private int presentes(Ligne l) {
-        Object plusBas = em
-                .createNativeQuery("SELECT MIN(h.qteFinale) FROM HMvtProduit h WHERE h.lg_FAMILLE_ID = ?1"
-                        + " AND h.lg_EMPLACEMENT_ID = ?2 AND h.createdAt >= (SELECT n.updated_at"
-                        + " FROM t_bl_non_facture n WHERE n.id = ?3)")
-                .setParameter(1, l.detail.getLgFAMILLEID().getLgFAMILLEID()).setParameter(2, emplacement(l.bon))
-                .setParameter(3, l.id).getSingleResult();
-        return Math.max(0, plusBas == null ? l.stock : Math.min(l.stock, entier(plusBas)));
+    /** Mouvements de stock du produit depuis cette date : instant, stock avant, stock apres. */
+    private List<long[]> mouvements(String familleId, String emplacementId, Date depuis) {
+        List<long[]> out = new ArrayList<>();
+        for (Object o : em
+                .createNativeQuery("SELECT h.createdAt, h.qteDebut, h.qteFinale FROM HMvtProduit h"
+                        + " WHERE h.lg_FAMILLE_ID = ?1 AND h.lg_EMPLACEMENT_ID = ?2 AND h.createdAt >= ?3")
+                .setParameter(1, familleId).setParameter(2, emplacementId).setParameter(3, depuis).getResultList()) {
+            Object[] m = (Object[]) o;
+            out.add(new long[] { ((Date) m[0]).getTime(), entier(m[1]), entier(m[2]) });
+        }
+        return out;
     }
 
     /**
@@ -612,7 +618,7 @@ public class LivreNonFactureService {
      * elle, puis sans elle. La difference corrige le prix moyen actuel, qui devient celui des seules factures encore
      * actives, quel que soit l'ordre des annulations ; un prix moyen change autrement entre-temps garde son changement.
      */
-    private void recalculerPrixMoyen(TFamille f, String factureId) {
+    private void recalculerPrixMoyen(TFamille f, String emplacementId, String factureId) {
         List<Object[]> ops = new ArrayList<>();
         for (Object o : em.createNativeQuery("SELECT p.id, p.stock, p.presentes, p.quantite, p.prix_prevu, p.prix,"
                 + " p.pmp_avant, p.created_at, n.updated_at, p.bl_facture_id FROM t_bl_non_facture_operation p"
@@ -634,8 +640,10 @@ public class LivreNonFactureService {
                 .setParameter(1, f.getLgFAMILLEID()).setParameter(2, Constant.ENTREE_EN_STOCK)
                 .setParameter(3, ops.get(0)[7]).getResultList();
         double depart = ((Number) ops.get(0)[6]).doubleValue();
-        double avec = LivreNonFacture.rejouer(depart, etapes(ops, entrees, null));
-        List<LivreNonFacture.Etape> sansElle = etapes(ops, entrees, factureId);
+        Date premiere = ops.stream().map(o -> (Date) o[8]).min(java.util.Comparator.naturalOrder()).get();
+        List<long[]> mouvements = mouvements(f.getLgFAMILLEID(), emplacementId, premiere);
+        double avec = LivreNonFacture.rejouer(depart, etapes(ops, entrees, mouvements, null));
+        List<LivreNonFacture.Etape> sansElle = etapes(ops, entrees, mouvements, factureId);
         double sans = LivreNonFacture.rejouer(depart, sansElle);
         f.setDblPRIXMOYENPONDERE(Math.max(0, f.getDblPRIXMOYENPONDERE() - avec + sans));
         for (LivreNonFacture.Etape e : sansElle) {
@@ -652,7 +660,8 @@ public class LivreNonFactureService {
      * facture la suit. Ce qui precede la premiere facture est deja dans son prix moyen d'avant. {@code sauf} : facture
      * laissee de cote.
      */
-    private static List<LivreNonFacture.Etape> etapes(List<Object[]> ops, List<?> entrees, String sauf) {
+    private static List<LivreNonFacture.Etape> etapes(List<Object[]> ops, List<?> entrees, List<long[]> mouvements,
+            String sauf) {
         List<LivreNonFacture.Etape> out = new ArrayList<>();
         int i = 0;
         for (Object[] o : ops) {
@@ -673,6 +682,7 @@ public class LivreNonFactureService {
                 e.id = (String) o[0];
                 e.instant = instant;
                 e.ligneEntree = ((Date) o[8]).getTime();
+                e.mouvements = mouvements;
                 out.add(e);
             }
         }
@@ -828,7 +838,7 @@ public class LivreNonFactureService {
             TFamille f = fiche(detail);
             rendreFiche(f, grossisteId, entier(r[9]), r);
             if (familles.remove(f.getLgFAMILLEID())) {
-                recalculerPrixMoyen(f, factureId);
+                recalculerPrixMoyen(f, emplacement(detail.getLgBONLIVRAISONID()), factureId);
             }
             f.setDtUPDATED(new Date());
             corrigerLigne((String) r[10], detail);
