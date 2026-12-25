@@ -1,6 +1,6 @@
 # Réponse au mobile : routes du prix de référence (25/12/2026)
 
-**Statut : projet, en attente de l'accord du pharmacien. Rien n'est encore modifié côté serveur.**
+**Rien n'est encore modifié côté serveur : les corrections ci-dessous sont proposées, pas encore décidées.**
 
 Bonjour,
 
