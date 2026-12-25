@@ -22,11 +22,18 @@ public interface CautionTiersPayantService {
 
     JSONObject supprimerCaution(String idCaution) throws Exception;
 
+    /** Rend la caution deductible ou informative ; refuse des qu'une vente l'a consommee. */
+    JSONObject changerType(String idCaution, Boolean deductible);
+
+    /** Relit la caution et la reserve jusqu'a la fin de l'operation : versements, ventes et type passent un par un. */
+    void verrouiller(Caution caution);
+
     void updateCaution(Caution caution, int saleAmount);
 
-    List<CautionDTO> fetch(String tiersPayantId, int start, int limit, boolean all);
+    /** type : DEDUCTIBLE, INFORMATIVE ; vide ou autre valeur, toutes les cautions. */
+    List<CautionDTO> fetch(String tiersPayantId, String type, int start, int limit, boolean all);
 
-    JSONObject fetch(String tiersPayantId, int start, int limit);
+    JSONObject fetch(String tiersPayantId, String type, int start, int limit);
 
     List<VenteDTO> getVentes(String idCaution, String dtStart, String dtEnd);
 

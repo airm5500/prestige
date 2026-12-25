@@ -266,7 +266,7 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
 
     private NetComputingDTO computeCaution(TiersPayantParams tierspayant, TTiersPayant payant, TPreenregistrement op) {
         Caution c = payant.getCaution();
-        int caution = c.getMontant();
+        int caution = c.getMontant() + CautionTiersPayantServiceImpl.partRendue(em, op, c);
         int montantPaye = op.getIntPRICE() - op.getIntPRICEREMISE();
         int montantTp = CautionTiersPayantServiceImpl.partCaution(caution, montantPaye);
         NetComputingDTO netComputing = new NetComputingDTO();
@@ -347,6 +347,11 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
             if (tTiersPayant.hasCaution()) {
                 return calculNetAvecCaution(montantAPaye, op, params, tTiersPayant);
             }
+            /*
+             * plan du 24/12, point 1 : vente calculee avant que la caution ne devienne informative (ou ne soit retiree)
+             * : elle ne garde pas la caution, sinon la cloture la lui prendrait
+             */
+            op.setCaution(null);
             CalculationInput input = buildCalculationInput(op, items, compteClientTiersPayents, tpsBons);
             input.setDiscountAmount(
                     BigDecimal.valueOf(Objects.requireNonNullElse(montantAPaye.getMontantAccount(), 0)));

@@ -10,7 +10,7 @@
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
-const { connexion, ouvrirMenu } = require('../outils/vues');
+const { connexion, ouvrirEcran } = require('../outils/vues');
 const { execFileSync } = require('child_process');
 
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
@@ -37,7 +37,7 @@ function retirer() {
   const dialogues = []; p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
   try {
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Cautions');
+    await ouvrirEcran(p, 'GESTION DES TIERS-PAYANTS', 'Cautions', 'cautiontierspayant');
     await p.waitForFunction((id) => { const g = Ext.ComponentQuery.query('cautiontierspayant grid')[0];
       return !!(g && g.getStore().findRecord('id', id)); }, ID, { timeout: 60000 });
     const icone = await p.evaluate((id) => { const g = Ext.ComponentQuery.query('cautiontierspayant grid')[0];

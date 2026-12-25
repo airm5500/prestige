@@ -86,6 +86,7 @@ public class TiersPayantServiceImpl implements TiersPayantService {
             Caution c = tTiersPayant.getCaution();
             if (Objects.nonNull(c)) {
                 json.put("caution", c.getMontant());
+                json.put("cautionDeductible", c.isDeductible());
             }
 
             json.put("lg_TIERS_PAYANT_ID", tTiersPayant.getLgTIERSPAYANTID());

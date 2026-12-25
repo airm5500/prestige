@@ -57,6 +57,21 @@ public class Caution implements Serializable {
     @NotNull
     @Column(name = "mvt_update", nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
+    /*
+     * plan du 24/12, point 1 : vrai, les ventes du compte sont prises sur la caution (fonctionnement d'origine) ; faux,
+     * la caution est gardee pour information et les ventes n'y touchent pas
+     */
+    @NotNull
+    @Column(name = "deductible", nullable = false)
+    private boolean deductible = true;
+
+    public boolean isDeductible() {
+        return deductible;
+    }
+
+    public void setDeductible(boolean deductible) {
+        this.deductible = deductible;
+    }
 
     public LocalDateTime getUpdatedAt() {
         return updatedAt;

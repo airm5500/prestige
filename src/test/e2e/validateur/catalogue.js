@@ -48,8 +48,18 @@ const MODULES = [
     'Solde du carnet faux, retour carnet qui ne rend pas le stock, facturation du carnet differente des ventes.',
     [t('audits/repro-carnet.js', 'api', ['non-regression', 'bilan']),
       t('ligne-comptant/test-promotion-et-carnet.js', 'ecran', ['non-regression']),
-      t('carnet-depot/test-facturation-carnet-depot.js', 'ecran', ['rapprochement'])],
-    ['ReglementCarnetDepotControleTest']),
+      t('carnet-depot/test-facturation-carnet-depot.js', 'ecran', ['rapprochement']),
+      /* plan du 24/12, point 1 : caution deductible ou informative */
+      t('retours/test-caution-type-2412.js', 'ecran', ['rapprochement', 'bilan', 'rude', 'ergonomie']),
+      /* 25/12 : ordre des verrous et modification d'une vente sous caution */
+      t('retours/test-caution-verrous-modification-2512.js', 'api', ['bilan', 'rude']),
+      /* 25/12 : net d'une vente modifiee sous caution, encours apres une annulation simple */
+      t('retours/test-caution-modification-net-2512.js', 'api', ['rapprochement', 'bilan', 'rude'])],
+    ['ReglementCarnetDepotControleTest', 'CautionSousZeroTest', 'CautionTypeCoherenceTest', 'CautionVenteModifieeCoherenceTest']),
+  M('recap-tva', 'Transverse', 'Recap TVA annuel (statistiques de TVA)',
+    'TVA exigible ou deductible fausse, recap different de l\'onglet TVA, du PDF ou de la base.',
+    [Object.assign(t('tva/test-recap-tva-2412.js', 'ecran', ['rapprochement', 'coherence', 'delai', 'ergonomie']), { mesure: true })],
+    ['RecapTvaCoherenceTest', 'RecapTvaMoisTest', 'RecapTvaAnneeTest']),
   M('caisse', 'Ventes', 'Caisse, billettage, ticket Z',
     'Ecart de caisse faux, billettage mal corrige, ticket Z different de la base, paiement mixte compte en especes.',
     [t('caisse/test-caisse-ouverture-cloture-1511.js', 'ecran', ['ergonomie', 'bilan']),

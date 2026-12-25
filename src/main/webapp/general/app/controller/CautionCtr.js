@@ -25,6 +25,10 @@ Ext.define('testextjs.controller.CautionCtr', {
             selector: 'cautiontierspayant #tiersPayantId'
 
         },
+        {ref: 'typeCaution',
+            selector: 'cautiontierspayant #typeCaution'
+
+        },
         {ref: 'cautionAddForm',
             selector: 'cautionAddForm'
 
@@ -76,6 +80,13 @@ Ext.define('testextjs.controller.CautionCtr', {
                 select: this.doSearch
             },
 
+            'cautiontierspayant #typeCaution': {
+                select: this.doSearch
+            },
+            'cautiontierspayant #imprimerListe': {
+                click: this.imprimerListe
+            },
+
             'cautiontierspayant gridpanel': {
                 viewready: this.doInitStore
             },
@@ -86,6 +97,7 @@ Ext.define('testextjs.controller.CautionCtr', {
             "cautiontierspayant gridpanel actioncolumn": {
                 remove: this.remove,
                 editer: this.editer,
+                changerType: this.changerType,
                 fetchVentes: this.fetchVentes,
                 fetchDepots: this.fetchDepots
             },
@@ -240,6 +252,54 @@ Ext.define('testextjs.controller.CautionCtr', {
 
     },
 
+    /* plan du 24/12, point 1 : deductible <-> informative, confirme dans l'icone ; refus du serveur affiche */
+    changerType: function (view, rowIndex, colIndex, item, e, record, row) {
+        const me = this;
+        const deductible = !record.get('deductible');
+        PrestigeConfirmation.icone(e.getTarget(), deductible ? 'Rendre déductible ?' : 'Rendre informative ?', function () {
+            Ext.Ajax.request({
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/cautions/' + encodeURIComponent(record.get('id')) + '/type',
+                params: Ext.JSON.encode({deductible: deductible}),
+                success: function (response) {
+                    const result = Ext.JSON.decode(response.responseText, true) || {};
+                    if (!result.success) {
+                        Ext.Msg.alert('Message', result.msg || 'Le type n\'a pas été changé');
+                    }
+                    me.doSearch();
+                },
+                failure: function () {
+                    Ext.Msg.alert('Message', 'Un problème avec le serveur : le type n\'a pas été changé');
+                }
+            });
+        });
+    },
+
+    /* l'onglet est ouvert dans le clic (Firefox) ; il recoit le PDF, ou se ferme si l'edition echoue */
+    imprimerListe: function () {
+        const onglet = window.PrestigeEditions.ouvrirOnglet();
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/cautions/print',
+            params: this.filtres(),
+            timeout: 600000,
+            callback: function (opts, success, response) {
+                const result = (response && Ext.JSON.decode(response.responseText, true)) || {};
+                if (success && result.success && result.msg) {
+                    window.PrestigeEditions.afficher(onglet, '..' + result.msg);
+                } else {
+                    window.PrestigeEditions.fermer(onglet);
+                    Ext.Msg.alert('Message', result.msg || 'Impossible de générer le PDF');
+                }
+            }
+        });
+    },
+
+    filtres: function () {
+        return {tiersPayantId: this.getTiersPayantId().getValue(), type: this.getTypeCaution().getValue()};
+    },
+
     remove: function (view, rowIndex, colIndex, item, e, record, row) {
         const me = this;
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
@@ -273,6 +333,7 @@ Ext.define('testextjs.controller.CautionCtr', {
         };
         const query = me.getTiersPayantId().getValue();
         myProxy.setExtraParam('tiersPayantId', query);
+        myProxy.setExtraParam('type', me.getTypeCaution().getValue());
 
     },
     doInitStore: function () {
@@ -283,12 +344,8 @@ Ext.define('testextjs.controller.CautionCtr', {
 
     doSearch: function () {
         const me = this;
-        const query = me.getTiersPayantId().getValue();
         me.getCautiontierspayantGrid().getStore().load({
-            params: {
-                tiersPayantId: query
-
-            }
+            params: me.filtres()
         });
     },
 

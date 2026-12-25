@@ -8751,7 +8751,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/cautions',
-            params: {tiersPayantId: record.lgTIERSPAYANTID, start: 0, limit: 20},
+            /* 24/12 : une caution informative ne paie pas les ventes, elle n'est pas rappelee ici */
+            params: {tiersPayantId: record.lgTIERSPAYANTID, type: 'DEDUCTIBLE', start: 0, limit: 20},
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true);
                 const cautions = (result && result.data) || [];
