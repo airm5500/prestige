@@ -1,8 +1,7 @@
 # Prestige : installation du lot 15 (25/12/2026)
 
-**État : campagne 50 terminée le 25/12 : 129 tests joués, 12 échecs déjà connus, aucun nouveau. Fusionné sur integration.**
-
-Fichier : `D:\projet\p3\wars-session-principale\prestige-officine-2026-12-25-lot15.war`
+**État : NE PAS INSTALLER. La relecture a trouvé des défauts dans l'annulation et l'ordre d'arrivée des factures. Ils sont
+corrigés sur la branche `PRES-/livre-non-facture-2512` (V9.0.9), à fusionner sur accord puis à passer en campagne.**
 
 ## Ce qui change : livré non facturé
 1. Sur un BL ouvert, la colonne « NON FACT. » indique les boîtes livrées mais absentes de la facture. Le montant du BL
