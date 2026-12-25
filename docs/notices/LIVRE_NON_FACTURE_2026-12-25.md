@@ -26,9 +26,23 @@ Branche `PRES-/livre-non-facture-2512`, partie de integration `52fca0b26`. État
 | Annulation complète d'un BL | contre-passe le BL : ses lignes à régulariser doivent être closes |
 | Prix moyen | la boîte entre au prix prévu (pas à zéro comme une UG), corrigé à la facture |
 
-## À décider
-Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la facture, ou ajoutés au BL d'origine.
+## Décidé le 25/12
+Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la facture ; le BL d'origine ne bouge pas.
 
 ## Fait
-`LivreNonFacture` (quantité, montant, reste, reprise, prix moyen) et `LivreNonFactureCoherenceTest` : 20 000 cas par
-règle, vert ; rouge 3 sur 3 avec trois défauts introduits exprès.
+- Saisie : colonne « NON FACT. » sur le BL ouvert ; HT, TVA et TTC du BL diminuent aussitôt.
+- Menu « Livré non facturé » : liste à régulariser, facture reçue (pièce de régularisation à sa date), reprise par le
+  grossiste, onglet des factures et reprises, annulation d'une facture.
+- Règle 3 : une boîte n'est revalorisée qu'une fois ; l'annulation rend la fiche et le prix moyen d'avant. La ligne du
+  BL prend le prix facturé si elle est entièrement non facturée, entièrement facturée et à un seul prix.
+- Un retour ordinaire (avec avoir) refuse les boîtes pas encore facturées ; l'annulation du BL complet ne les réclame
+  pas ; une demande renvoyée deux fois ne passe qu'une fois.
+
+## Tests
+- Cohérence : `LivreNonFactureCoherenceTest`, 20 000 cas par règle.
+- Écran, rapprochement et bilan : `achats/test-livre-non-facture-2512.js` (43 contrôles).
+- Valeur du stock, retours, verrous, pilotage : `achats/test-livre-non-facture-valeur-2512.js` (16 contrôles).
+
+## Défauts d'avant, non touchés
+- L'annulation d'un BL complet peut rendre le stock négatif si des boîtes ont été vendues.
+- Les marges du pilotage utilisent le prix d'achat actuel de la fiche.
