@@ -49,6 +49,10 @@ import util.Constant;
 @Consumes("application/json")
 public class SalesRessource {
 
+    /* ticket RNE (22/12) : envoi a la FNE apres cloture, avoir apres annulation ; inactif a KEY_RNE_TICKET = 0 */
+    @javax.ejb.EJB
+    private rest.service.fne.RneVenteService rneVenteService;
+
     private static final java.util.logging.Logger LOG_TRACE = java.util.logging.Logger
             .getLogger(SalesRessource.class.getName());
 
@@ -538,6 +542,9 @@ public class SalesRessource {
         }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/vno",
                 () -> salesService.updateVenteClotureComptant(clotureVenteParams));
+        if (json.optBoolean("success", false) && clotureVenteParams != null) {
+            json.put("rne", rneVenteService.certifierSiActif(clotureVenteParams.getVenteId()));
+        }
         if (json.optBoolean("success", false)) {
             paiementsMobile.marquerClotureComptoir(clotureVenteParams.getVenteId());
         }
@@ -638,6 +645,12 @@ public class SalesRessource {
         }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/assurance",
                 () -> salesService.updateVenteClotureAssurance(clotureVenteParams));
+        if (json.optBoolean("success", false) && clotureVenteParams != null) {
+            json.put("rne", rneVenteService.certifierSiActif(clotureVenteParams.getVenteId()));
+            if (json.has("venteLiee")) {
+                json.put("rneVenteLiee", rneVenteService.certifierSiActif(json.optString("venteLiee")));
+            }
+        }
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -725,6 +738,9 @@ public class SalesRessource {
         java.util.function.Supplier<String> annulation = () -> {
             JSONObject r = salesService.annulerVente(tu, id);
             if (r.optBoolean("success")) {
+                r.put("rne", rneVenteService.avoirSiCertifiee(id));
+            }
+            if (r.optBoolean("success")) {
                 r.put("annulee", true).put("venteId", id).put("dtAnnulation",
                         new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()));
             }
@@ -755,6 +771,9 @@ public class SalesRessource {
         }
 
         JSONObject jsono = salesService.annulerVente(tu, id);
+        if (jsono.optBoolean("success")) {
+            jsono.put("rne", rneVenteService.avoirSiCertifiee(id));
+        }
         return Response.ok().entity(jsono.toString()).build();
     }
 

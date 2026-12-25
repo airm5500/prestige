@@ -243,7 +243,69 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      */
     private void imprimerTicketMonnaieDeLaVente(TPreenregistrement vente, PrintService printService,
             TImprimante imprimante, TOfficine officine, TEmplacement te, boolean reimpression) throws PrinterException {
+        // ticket RNE : apres chaque ticket de vente (pas a la reimpression seule du ticket monnaie)
+        imprimerRecuRne(vente, printService, reimpression);
         imprimerTicketMonnaieDeLaVente(vente, printService, imprimante, officine, te, reimpression, false);
+    }
+
+    /**
+     * Ticket RNE (demande du 22/12) : recu normalise electronique imprime a part, juste apres le ticket de la vente, si
+     * la vente a ete envoyee a la FNE (KEY_RNE_TICKET a 1). Certifie : numero et QR code ; non certifie : « TICKET NON
+     * CERTIFIE », sans QR. Une erreur ici n'empeche jamais le ticket de caisse. Jamais a l'apercu.
+     */
+    private void imprimerRecuRne(TPreenregistrement vente, PrintService printService, boolean reimpression) {
+        if (vente == null || APERCU.get() != null || printService == null) {
+            return;
+        }
+        try {
+            rest.service.fne.RneRecu.Donnees d = rneVenteService.donneesRecu(vente.getLgPREENREGISTREMENTID());
+            if (d == null) {
+                return;
+            }
+            d.duplicata = reimpression;
+            imprimerRne(new rest.service.fne.RneRecu(d), printService);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Recu RNE non imprime", e);
+        }
+    }
+
+    /** Envoi du recu RNE a l'imprimante, avec le meme delai maximal que les tickets. */
+    static void imprimerRne(rest.service.fne.RneRecu recu, PrintService printService) throws Exception {
+        java.awt.print.PrinterJob job = java.awt.print.PrinterJob.getPrinterJob();
+        job.setPrintService(printService);
+        java.awt.print.PageFormat pf = job.defaultPage();
+        java.awt.print.Paper paper = new java.awt.print.Paper();
+        paper.setImageableArea(9, 0, paper.getWidth(), paper.getHeight());
+        pf.setPaper(paper);
+        job.setPrintable(recu, pf);
+        EnvoiSpouleur.instance().envoyer(printService.getName(), () -> {
+            job.print();
+            return null;
+        }, EnvoiSpouleur.DELAI_MS);
+    }
+
+    @EJB
+    private rest.service.fne.RneVenteService rneVenteService;
+
+    /** Reimpression du recu RNE seul, depuis l'ecran de suivi (DUPLICATA s'il est certifie). */
+    @Override
+    public JSONObject reimprimerRecuRne(String venteId) {
+        rest.service.fne.RneRecu.Donnees d = rneVenteService.donneesRecu(venteId);
+        if (d == null) {
+            return new JSONObject().put("success", false).put("msg", "Aucun reçu RNE pour cette vente.");
+        }
+        PrintService printService = findPrintService();
+        if (sansImprimante(printService)) {
+            return imprimanteAbsente();
+        }
+        try {
+            d.duplicata = true;
+            imprimerRne(new rest.service.fne.RneRecu(d), printService);
+            return new JSONObject().put("success", true).put("certifie", d.certifie);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Recu RNE non reimprime", e);
+            return new JSONObject().put("success", false).put("msg", "Impression impossible.");
+        }
     }
 
     /** Plan du 04/12, point 2 : libelle de la ligne du code de controle sur le ticket monnaie. */
