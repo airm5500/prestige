@@ -139,4 +139,166 @@ public class LivreNonFactureCoherenceTest {
             assertTrue(recues - e <= commandee - nf || e == nf);
         }
     }
+
+    /**
+     * Historique au hasard : BL, ventes, factures, puis annulations dans un ordre quelconque. A chaque annulation, le
+     * prix moyen rejoue est celui d'un stock ou seules les factures restantes ont existe ; tout annuler rend celui des
+     * entrees seules.
+     */
+    @Test
+    void annulationCommeSiLaFactureNavaitPasExiste() {
+        java.util.Random r = new java.util.Random(2518);
+        for (int i = 0; i < CAS; i++) {
+            java.util.List<int[]> histoire = new java.util.ArrayList<>();
+            java.util.List<Integer> factures = new java.util.ArrayList<>();
+            java.util.List<int[]> lignes = new java.util.ArrayList<>();
+            int stock = 0;
+            java.util.List<long[]> mvts = new java.util.ArrayList<>();
+            for (int t = 1; t <= 4 + r.nextInt(12); t++) {
+                int genre = lignes.isEmpty() ? 0 : r.nextInt(3);
+                if (genre == 0) {
+                    int q = 1 + r.nextInt(12), ug = r.nextInt(3) == 0 ? r.nextInt(q) : 0, prix = 50 + r.nextInt(400);
+                    histoire.add(new int[] { 0, t, stock, q, ug, prix });
+                    lignes.add(new int[] { t, prix, q - ug, stock + q });
+                    mvts.add(new long[] { t, stock, stock + q });
+                    stock += q;
+                } else if (genre == 1) {
+                    int avantVente = stock;
+                    stock -= r.nextInt(stock + 1);
+                    mvts.add(new long[] { t, avantVente, stock });
+                    for (int[] l : lignes) {
+                        l[3] = Math.min(l[3], stock);
+                    }
+                } else {
+                    int[] l = lignes.get(r.nextInt(lignes.size()));
+                    if (l[2] > 0) {
+                        int q = 1 + r.nextInt(l[2]);
+                        l[2] -= q;
+                        factures.add(histoire.size());
+                        histoire.add(
+                                new int[] { 1, t, stock, l[3], q, l[1], Math.max(1, l[1] + r.nextInt(81) - 40), l[0] });
+                    }
+                }
+            }
+            java.util.Set<Integer> annulees = new java.util.HashSet<>();
+            double base = 100, actuel = LivreNonFacture.rejouer(base, etapes(histoire, mvts, annulees));
+            java.util.Collections.shuffle(factures, r);
+            for (int f : factures) {
+                double avec = LivreNonFacture.rejouer(base, etapes(histoire, mvts, annulees));
+                annulees.add(f);
+                java.util.List<LivreNonFacture.Etape> reste = etapes(histoire, mvts, annulees);
+                actuel += LivreNonFacture.rejouer(base, reste) - avec;
+                assertEquals(pasAPas(base, histoire, mvts, annulees), actuel, 0.0001);
+                for (LivreNonFacture.Etape e : reste) {
+                    assertTrue(e.valorisees >= 0 && e.apres >= 0);
+                }
+            }
+            double seules = base;
+            for (int[] h : histoire) {
+                if (h[0] == 0) {
+                    seules = rest.service.impl.PmpReception.calculer(h[2], seules, h[3], h[4], h[5]);
+                }
+            }
+            assertEquals(seules, actuel, 0.0001);
+        }
+    }
+
+    private static java.util.List<LivreNonFacture.Etape> etapes(java.util.List<int[]> histoire,
+            java.util.List<long[]> mvts, java.util.Set<Integer> annulees) {
+        java.util.List<LivreNonFacture.Etape> out = new java.util.ArrayList<>();
+        for (int k = 0; k < histoire.size(); k++) {
+            int[] h = histoire.get(k);
+            if (h[0] == 0) {
+                out.add(LivreNonFacture.Etape.entree(h[2], h[3], h[4], h[5]));
+            } else if (!annulees.contains(k)) {
+                LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(h[2], h[3], h[4], h[5], h[6]);
+                e.instant = h[1];
+                e.ligneEntree = h[7];
+                e.mouvements = mvts;
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** Calcul de controle, ecrit autrement : valeur du stock, boites corrigees comptees depuis l'entree de la ligne. */
+    private static double pasAPas(double base, java.util.List<int[]> histoire, java.util.List<long[]> mvts,
+            java.util.Set<Integer> annulees) {
+        double pmp = base;
+        java.util.List<int[]> corrigees = new java.util.ArrayList<>();
+        for (int k = 0; k < histoire.size(); k++) {
+            int[] h = histoire.get(k);
+            if (h[0] == 0) {
+                double valeur = Math.max(0, h[2]) * pmp + (double) (h[3] - h[4]) * h[5];
+                pmp = Math.round(valeur / (h[2] + h[3]));
+            } else if (!annulees.contains(k)) {
+                int ligne = h[7];
+                int boites = h[4];
+                /* a chaque date depuis l'entree de la ligne : ce qui etait la a cette date et l'est encore */
+                for (int date = ligne; date <= h[1]; date++) {
+                    int bas = h[2], prises = 0;
+                    for (long[] m : mvts) {
+                        bas = m[0] >= date && m[0] < h[1] ? Math.min(bas, (int) m[2]) : bas;
+                    }
+                    for (int[] c : corrigees) {
+                        prises += c[0] >= ligne && c[1] <= date ? c[2] : 0;
+                    }
+                    boites = Math.min(boites, bas - prises);
+                }
+                boites = Math.max(0, boites);
+                corrigees.add(new int[] { h[1], ligne, boites });
+                pmp = h[2] <= 0 ? pmp : Math.max(0, Math.round(pmp + (double) boites * (h[6] - h[5]) / h[2]));
+            }
+        }
+        return pmp;
+    }
+
+    /**
+     * Livraisons et ventes au hasard, puis toutes les factures, dans deux ordres : meme nombre de boites corrigees,
+     * jamais plus que le stock, ni que le plus bas stock depuis chaque entree ; sans vente, toutes le sont.
+     */
+    @Test
+    void facturesRecuesDansNImporteQuelOrdre() {
+        java.util.Random r = new java.util.Random(2519);
+        for (int i = 0; i < CAS; i++) {
+            boolean ventes = r.nextBoolean();
+            int stock = 0, entrees = 0;
+            java.util.List<long[]> mvts = new java.util.ArrayList<>();
+            java.util.List<int[]> lignes = new java.util.ArrayList<>();
+            for (int t = 1; t <= 2 + r.nextInt(8); t++) {
+                boolean vente = ventes && r.nextInt(3) == 0;
+                int q = vente ? -r.nextInt(stock + 1) : 1 + r.nextInt(20);
+                mvts.add(new long[] { t, stock, stock + q });
+                stock += q;
+                if (!vente) {
+                    lignes.add(new int[] { t, q });
+                    entrees += q;
+                }
+            }
+            int[] totaux = new int[2];
+            for (int essai = 0; essai < 2; essai++) {
+                java.util.Collections.shuffle(lignes, r);
+                java.util.List<LivreNonFacture.Etape> etapes = new java.util.ArrayList<>();
+                for (int[] l : lignes) {
+                    LivreNonFacture.Etape e = LivreNonFacture.Etape.facture(stock, stock, l[1], 1000, 1200);
+                    e.instant = 100 + etapes.size();
+                    e.ligneEntree = l[0];
+                    e.mouvements = mvts;
+                    etapes.add(e);
+                }
+                LivreNonFacture.rejouer(1000, etapes);
+                totaux[essai] = etapes.stream().mapToInt(e -> e.valorisees).sum();
+                for (int[] l : lignes) {
+                    int bas = mvts.stream().filter(m -> m[0] >= l[0]).mapToInt(m -> (int) m[2]).min().getAsInt();
+                    assertTrue(etapes.stream().filter(e -> e.ligneEntree <= l[0]).mapToInt(e -> e.valorisees)
+                            .sum() <= bas);
+                }
+            }
+            assertEquals(totaux[0], totaux[1]);
+            assertTrue(totaux[0] <= stock);
+            if (!ventes) {
+                assertEquals(entrees, totaux[0]);
+            }
+        }
+    }
 }

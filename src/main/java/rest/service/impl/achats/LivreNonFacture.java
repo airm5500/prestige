@@ -101,4 +101,110 @@ public final class LivreNonFacture {
         double ecart = (double) Math.min(stock, facturee) * ((long) prixFacture - prixPrevu);
         return Math.max(0, Math.round((stock * prixMoyen + ecart) / stock));
     }
+
+    /** Une entree en stock ou une facture d'un produit, dans l'historique rejoue a l'annulation d'une facture. */
+    static final class Etape {
+        String id;
+        long instant;
+        long ligneEntree;
+        /** Mouvements de stock du produit, par date : instant, stock avant, stock apres. */
+        java.util.List<long[]> mouvements = java.util.List.of();
+        int valorisees;
+        double avant;
+        double apres;
+        private boolean entree;
+        private int stock;
+        private int presentes;
+        private int quantite;
+        private int ug;
+        private int prixPrevu;
+        private int prix;
+
+        static Etape entree(int stockAvant, int quantite, int ug, int prixAchat) {
+            Etape e = new Etape();
+            e.entree = true;
+            e.stock = stockAvant;
+            e.quantite = quantite;
+            e.ug = ug;
+            e.prix = prixAchat;
+            return e;
+        }
+
+        /**
+         * @param stock
+         *            stock du produit a la facture
+         * @param presentes
+         *            boites de la ligne qui peuvent encore y etre
+         */
+        static Etape facture(int stock, int presentes, int quantite, int prixPrevu, int prix) {
+            Etape e = new Etape();
+            e.stock = stock;
+            e.presentes = presentes;
+            e.quantite = quantite;
+            e.prixPrevu = prixPrevu;
+            e.prix = prix;
+            return e;
+        }
+
+        /** Factures passees avant celle-ci : une seule boite ne sert pas a deux factures. */
+        double appliquer(double prixMoyen, java.util.List<Etape> precedentes) {
+            avant = prixMoyen;
+            if (entree) {
+                Double p = rest.service.impl.PmpReception.calculer(stock, prixMoyen, quantite, ug, prix);
+                apres = p == null ? prixMoyen : p;
+            } else {
+                valorisees = Math.max(0, Math.min(quantite, disponibles(precedentes)));
+                apres = prixMoyenApres(stock, prixMoyen, valorisees, prixPrevu, prix);
+            }
+            return apres;
+        }
+
+        /**
+         * Boites de la ligne encore a corriger. Pour chaque date d'entree depuis celle de la ligne : les boites entrees
+         * jusque-la ne peuvent pas depasser le plus bas stock atteint depuis, et celles deja corrigees y prennent leur
+         * place. Un BL suivant n'apporte donc jamais de boite a une ligne plus ancienne.
+         */
+        private int disponibles(java.util.List<Etape> precedentes) {
+            java.util.List<Etape> depuis = new java.util.ArrayList<>();
+            java.util.Set<Long> dates = new java.util.TreeSet<>();
+            dates.add(ligneEntree);
+            int corrigees = 0;
+            for (Etape p : precedentes) {
+                if (!p.entree && p.instant >= ligneEntree) {
+                    depuis.add(p);
+                    corrigees += p.valorisees;
+                    if (p.ligneEntree > ligneEntree) {
+                        dates.add(p.ligneEntree);
+                    }
+                }
+            }
+            int place = stock - corrigees;
+            for (long date : dates) {
+                int prises = depuis.stream().filter(p -> p.ligneEntree <= date).mapToInt(p -> p.valorisees).sum();
+                int niveau = date == ligneEntree ? Math.min(presentes, plusBas(date)) : plusBas(date);
+                place = Math.min(place, niveau - prises);
+            }
+            return place;
+        }
+
+        /** Plus bas stock entre cette date et la facture ; a sa seconde, un mouvement parti de son stock la suit. */
+        int plusBas(long date) {
+            long bas = stock;
+            for (long[] m : mouvements) {
+                if (m[0] >= date && (m[0] < instant || m[0] == instant && m[1] != stock)) {
+                    bas = Math.min(bas, m[2]);
+                }
+            }
+            return (int) bas;
+        }
+    }
+
+    /** Prix moyen apres toutes les etapes ; chaque facture recoit ses boites corrigees et ses prix d'avant et apres. */
+    static double rejouer(double depart, java.util.List<Etape> etapes) {
+        double prixMoyen = depart;
+        for (int i = 0; i < etapes.size(); i++) {
+            prixMoyen = etapes.get(i).appliquer(prixMoyen, etapes.subList(0, i));
+        }
+        return prixMoyen;
+    }
 }

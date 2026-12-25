@@ -39,6 +39,10 @@ Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la f
   pas ; une demande renvoyée deux fois ne passe qu'une fois.
 - Annuler des factures dans n'importe quel ordre rend le prix moyen de départ ; deux BL du même produit ne corrigent pas
   deux fois la même boîte.
+- Annuler une facture recalcule le prix moyen comme si elle n'avait pas existé : les entrées et les autres factures du
+  produit sont rejouées sans elle (V9.0.9 garde le stock lu à la facture). La fiche suit la facture encore active.
+- Une facture arrivée après une rupture de stock ne corrige pas les boîtes d'un autre BL.
+- Deux factures du même produit s'annulent en même temps sans erreur.
 - Refusés : annuler une facture dont les boîtes sont sur un retour, supprimer un BL entré ou sa facture, un avoir sur
   des boîtes jamais facturées, l'entrée en stock après une réponse perdue.
 
@@ -46,6 +50,7 @@ Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la f
 - Cohérence : `LivreNonFactureCoherenceTest`, 20 000 cas par règle.
 - Écran, rapprochement et bilan : `achats/test-livre-non-facture-2512.js` (45 contrôles).
 - Valeur du stock, retours, verrous, pilotage : `achats/test-livre-non-facture-valeur-2512.js` (24 contrôles).
+- Annulation d'une facture : `achats/test-livre-non-facture-annulation-2512.js` (23 contrôles, 14 en échec avant correction).
 
 ## Défauts d'avant, non touchés
 - L'annulation d'un BL complet peut rendre le stock négatif si des boîtes ont été vendues.
