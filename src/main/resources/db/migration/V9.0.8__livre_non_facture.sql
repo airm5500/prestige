@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS t_bl_non_facture (
 -- REPRISE : retour_id = le retour fournisseur, valide a valeur nulle (rien n'a ete facture, donc pas d'avoir).
 CREATE TABLE IF NOT EXISTS t_bl_non_facture_operation (
     id             VARCHAR(40) NOT NULL,
+    ordre          BIGINT      NOT NULL AUTO_INCREMENT COMMENT 'ordre exact des corrections du prix moyen',
     ligne_id       VARCHAR(40) NOT NULL,
     type           VARCHAR(10) NOT NULL COMMENT 'FACTURE ou REPRISE',
     quantite       INT         NOT NULL,
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS t_bl_non_facture_operation (
     annule_le      DATETIME    NULL,
     annule_par     VARCHAR(40) NULL,
     PRIMARY KEY (id),
+    UNIQUE KEY uk_bl_non_facture_op_ordre (ordre),
     KEY idx_bl_non_facture_op_ligne (ligne_id),
     KEY idx_bl_non_facture_op_facture (bl_facture_id),
     KEY idx_bl_non_facture_op_retour (retour_id)

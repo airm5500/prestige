@@ -29,7 +29,7 @@ const REGLAGE0 = q(`SELECT bool_FRAIS_EXPEDITION FROM t_grossiste WHERE lg_GROSS
 const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 3 OFFSET 21`).split('\n').filter(Boolean).map((l) => l.split('\t'));
 const LISTE = PR.map((x) => `'${x[0]}'`).join(',') || "''", P = PR.map((x) => Number(x[1])), QTE = [10, 5, 4];
 const [DBL, DFA, MBL, MFA] = q("SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 DAY, '%Y-%m-%d'), CURDATE(), DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m'), DATE_FORMAT(CURDATE(), '%Y-%m')").split('\t');
-const CMDS = ['A', 'S', 'R'].map((k) => MARQUE + '-' + k), LC = CMDS.map((c) => `'${c}'`).join(',');
+const CMDS = ['A', 'S', 'R', 'Q'].map((k) => MARQUE + '-' + k), LC = CMDS.map((c) => `'${c}'`).join(',');
 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
 const STOCK = () => q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY FIELD(lg_FAMILLE_ID, ${LISTE})) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE}) AND lg_EMPLACEMENT_ID = '1'`);
 const FICHE = (i) => q(`SELECT CONCAT_WS('|', f.int_PAF, f.int_PAT, f.int_TAUX_MARQUE, f.dbl_PRIX_MOYEN_PONDERE, (SELECT GROUP_CONCAT(g.int_PAF ORDER BY g.lg_FAMILLE_GROSSISTE_ID) FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID)) FROM t_famille f WHERE f.lg_FAMILLE_ID = '${PR[i][0]}'`);
@@ -88,7 +88,7 @@ function retirer() {
     const ht = QTE.reduce((s, n, i) => s + n * P[i], 0);
     const creerBl = (k) => api('POST', 'commande/creerbl', { refParent: MARQUE + '-' + k, ref: MARQUE + k, dtStart: DBL, value: ht, valueTwo: 0 });
     const declarer = (k, i, n) => api('PUT', 'livre-non-facture/lignes-bl/' + det(k, i), { quantite: n });
-    const facturer = (ref, i, n, prix, r) => api('POST', 'livre-non-facture/factures', { reference: MARQUE + ref, date: DFA, tva: 0, lignes: [{ id: ligne('A', i)[0], reste: r === undefined ? Number(ligne('A', i)[2]) : r, quantite: n, prix }] });
+    const facturer = (ref, i, n, prix, r, k = 'A', date = DFA) => api('POST', 'livre-non-facture/factures', { reference: MARQUE + ref, date, tva: 0, lignes: [{ id: ligne(k, i)[0], reste: r === undefined ? Number(ligne(k, i)[2]) : r, quantite: n, prix }] });
     const annuler = (id) => api('POST', `livre-non-facture/factures/${id}/annuler`, {});
 
     const c = await creerBl('A');
@@ -113,12 +113,36 @@ function retirer() {
     const a5 = await facturer('F5', 0, 1, P[0] + 1), p5 = pmp(0); await annuler(a5.factureId);
     ok('A. Écart de 1 F sur une boîte de deux (arrondi) : rendu exactement', FICHE(0) === f0, JSON.stringify([p5, f0, FICHE(0)]));
 
+    /* deux boites, deux factures d'une boite a +1, annulees la premiere d'abord : l'arrondi ne s'accumule pas */
+    const a6 = await facturer('F7', 0, 1, P[0] + 1), a7 = await facturer('F8', 0, 1, P[0] + 1), p7 = pmp(0);
+    await annuler(a6.factureId); const f7 = FICHE(0); await annuler(a7.factureId);
+    ok('A. Deux factures à +1 F, première annulée d\'abord : fiche gardée au prix encore facturé, puis état d\'avant', p7 === P[0] + 2 && f7.startsWith((P[0] + 1) + '|') && FICHE(0) === f0, JSON.stringify([p7, f7, f0, FICHE(0)]));
+    /* second BL du meme produit : la seule boite en stock n'est corrigee qu'une fois */
+    await creerBl('Q'); await declarer('Q', 0, 10); await api('PUT', 'commande/validerbl/' + blId('Q')); mettre(0, 1);
+    q(`UPDATE t_famille SET dbl_PRIX_MOYEN_PONDERE = ${P[0]}, int_PAT = int_PAF - 7, int_TAUX_MARQUE = 11 WHERE lg_FAMILLE_ID = '${PR[0][0]}'`);
+    const f1 = FICHE(0), a8 = await facturer('F9', 0, 5, N), a9 = await facturer('FA', 0, 5, N, undefined, 'Q'), p9 = pmp(0);
+    await annuler(a8.factureId); await annuler(a9.factureId);
+    ok('A. Deux BL du même produit, une boîte en stock : corrigée une seule fois ; PAT et marque d\'origine rendus', a8.success && a9.success && p9 === N && FICHE(0) === f1, JSON.stringify([p9, N, f1, FICHE(0), a9.msg]));
+    /* suppression par la route des BL ouverts */
+    const aX = await facturer('FX', 0, 1, P[0]); const dx = await api('DELETE', 'commande/bon/' + aX.factureId), dy = await api('DELETE', 'commande/bon/' + blId('Q'));
+    ok('A. Facture ou BL entré : la suppression est refusée', dx.success === false && dy.success === false && q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN ('${aX.factureId}', '${blId('Q')}')`) === '2', JSON.stringify([dx, dy]));
+    await annuler(aX.factureId);
+    /* facture datee du mois du BL, saisie ce mois-ci : comptee a sa date */
+    const DV = q(`SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 MONTH, '%Y-%m-%d')`); q(`UPDATE t_bon_livraison SET dt_DATE_LIVRAISON = '${DV}' WHERE lg_BON_LIVRAISON_ID = '${blId('Q')}'`);
+    const aV = await facturer('FV', 0, 1, P[0], undefined, 'Q', DV);
+    ok('A. Facture du mois dernier saisie aujourd\'hui : comptée au mois de la facture', aV.success && q(`SELECT DATE_FORMAT(dt_UPDATED, '%Y-%m') FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${aV.factureId}'`) === MBL, JSON.stringify(aV));
+    await annuler(aV.factureId);
+
     /* ---------- B ---------- */
     const retour = (n) => api('POST', 'retourfournisseur/new', { blId: blId('A'), lgBONLIVRAISONID: MARQUE + 'A', strCOMMENTAIRE: MARQUE, items: [{ produitId: PR[2][0], intNUMBERRETURN: n, lgMOTIFRETOUR: '01' }] });
     const b1 = await retour(1);
     ok('B. Retour ordinaire d\'une boîte pas encore facturée : refusé, menu indiqué', b1.success === false && /pas encore facturées/.test(b1.msg || ''), JSON.stringify(b1));
     const b2 = await facturer('F6', 2, 3, P[2]), b3 = await retour(4), b4 = await retour(3);
     ok('B. 3 boîtes sur 4 facturées : 4 refusées, 3 admises', b2.success && b3.success === false && b4.success === true, JSON.stringify([b2.msg, b3.msg, b4]).slice(0, 600));
+
+    const rid = b4.data && b4.data.lgRETOURFRSID, attenteRetour = await api('POST', 'retourfournisseur/mettre-en-attente', { ref: rid, description: MARQUE, refTwo: '' });
+    const b5 = await annuler(b2.factureId);
+    ok('B. Facture dont les boîtes sont sur un retour en attente : annulation refusée', b5.success === false && /retour fournisseur/.test(b5.msg || '') && ligne('A', 2)[2] === '1', JSON.stringify([attenteRetour, b5]));
 
     /* ---------- C ---------- */
     const r1 = Number(ligne('A', 1)[2]);
@@ -156,6 +180,9 @@ function retirer() {
     const rf = await api('PUT', 'retourfournisseur/full-bl/' + blId('R'), { lgMOTIFRETOUR: '01' });
     const mr = q(`SELECT GROUP_CONCAT(r.dl_AMOUNT) FROM t_retour_fournisseur r JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = r.lg_BON_LIVRAISON_ID WHERE b.str_REF_LIVRAISON = '${MARQUE}R'`);
     ok('E. Annulation de tout le BL : stock rendu, avoir demandé sur les seules boîtes facturées', rf.success === true && STOCK() === sr0 && Number(mr) === 6 * P[0] + 2 * P[1], JSON.stringify([rf.msg, mr, 6 * P[0] + 2 * P[1], sr0, STOCK()]));
+    const lr = q(`SELECT rd.lg_RETOUR_FRS_DETAIL FROM t_retour_fournisseur_detail rd JOIN t_bl_non_facture n ON n.detail_id = rd.bonLivraisonDetail_id JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = n.bl_id WHERE b.str_REF_LIVRAISON = '${MARQUE}R' AND rd.lg_FAMILLE_ID = '${PR[1][0]}'`);
+    const rep = (n) => api('POST', 'retourfournisseur/update-item-response', { retourtItemId: lr, quantity: n }), t4 = await rep(4), t2 = await rep(2);
+    ok('E. Réponse du grossiste sur ce retour : 4 boîtes refusées, 2 admises', !!lr && t4.success === false && /jamais été facturées/.test(t4.msg || '') && t2.success === true, JSON.stringify([lr, t4, t2]));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
   } finally {

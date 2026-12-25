@@ -52,6 +52,10 @@ import util.DateConverter;
 @Stateless
 public class LivreNonFactureService {
 
+    private static final String OPERATIONS_DU_PRODUIT = " FROM t_bl_non_facture_operation p"
+            + " JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+            + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+            + " WHERE d.lg_FAMILLE_ID = ?1 AND p.annule_le IS NULL";
     static final String FACTURE = "FACTURE";
     static final String REPRISE = "REPRISE";
     private static final String MOTIF_LIVRE_NON_FACTURE = "05";
@@ -229,18 +233,44 @@ public class LivreNonFactureService {
         return m;
     }
 
+    /** Boites d'une ligne de BL pas encore facturees ni reprises. */
+    public static int attente(EntityManager em, String detailId) {
+        List<?> l = em
+                .createNativeQuery("SELECT n.quantite_entree - IFNULL((SELECT SUM(p.quantite)"
+                        + " FROM t_bl_non_facture_operation p WHERE p.ligne_id = n.id AND p.annule_le IS NULL), 0)"
+                        + " FROM t_bl_non_facture n WHERE n.detail_id = ?1 AND n.quantite_entree IS NOT NULL")
+                .setParameter(1, detailId).getResultList();
+        return l.isEmpty() ? 0 : Math.max(0, entier(l.get(0)));
+    }
+
+    /**
+     * Avoir d'un BL annule en entier : ses boites jamais facturees sont dans le retour, mais le grossiste ne les doit
+     * pas.
+     *
+     * @return le message du refus, ou null
+     */
+    public static String refusReponse(EntityManager em, String detailId, int recue, int acceptees) {
+        int attente = attente(em, detailId);
+        return attente == 0 || acceptees <= recue - attente ? null
+                : attente + " boîte(s) de cette ligne n'ont jamais été facturées : l'avoir porte sur "
+                        + Math.max(0, recue - attente) + " boîte(s) au plus.";
+    }
+
+    /**
+     * Un BL entre avec des produits non factures, ou la facture qui les regularise, ne se supprime pas : il s'annule.
+     */
+    public static String refusSuppression(EntityManager em, String blId) {
+        return !estRegularisation(em, blId) && entrees(em, blId).isEmpty() ? null
+                : "Ce BL porte des produits livrés non facturés déjà entrés en stock : annulez-le, il ne se supprime pas.";
+    }
+
     /**
      * Retour fournisseur ordinaire (avec avoir) : les boites pas encore facturees n'y passent pas.
      *
      * @return le message du refus, ou null
      */
     public static String refusRetour(EntityManager em, String detailId, int recue, int quantite, int ailleurs) {
-        List<?> l = em
-                .createNativeQuery("SELECT n.quantite_entree - IFNULL((SELECT SUM(p.quantite)"
-                        + " FROM t_bl_non_facture_operation p WHERE p.ligne_id = n.id AND p.annule_le IS NULL), 0)"
-                        + " FROM t_bl_non_facture n WHERE n.detail_id = ?1 AND n.quantite_entree IS NOT NULL")
-                .setParameter(1, detailId).getResultList();
-        int attente = l.isEmpty() ? 0 : entier(l.get(0));
+        int attente = attente(em, detailId);
         if (attente <= 0 || quantite + ailleurs <= recue - attente) {
             return null;
         }
@@ -446,7 +476,8 @@ public class LivreNonFactureService {
         piece.setLgUSERID(em.find(TUser.class, user.getLgUSERID()));
         piece.setStrSTATUT(Constant.STATUT_IS_CLOSED);
         piece.setDtCREATED(new Date());
-        piece.setDtUPDATED(piece.getDtCREATED());
+        /* le pilotage compte un achat au mois de dt_UPDATED : c'est celui de la facture, meme saisie le mois suivant */
+        piece.setDtUPDATED(date.isBefore(LocalDate.now()) ? piece.getDtDATELIVRAISON() : piece.getDtCREATED());
         em.persist(piece);
         transactionService.addTransactionBL(user, piece);
         em.flush();
@@ -498,8 +529,14 @@ public class LivreNonFactureService {
             return;
         }
         TFamille f = fiche(l.detail);
-        int deja = ((Number) em.createNativeQuery("SELECT IFNULL(SUM(valorisees), 0) FROM t_bl_non_facture_operation"
-                + " WHERE ligne_id = ?1 AND annule_le IS NULL").setParameter(1, l.id).getSingleResult()).intValue();
+        /* boites deja corrigees par une autre facture du meme produit (tous BL) depuis l'entree de cette ligne */
+        int deja = ((Number) em
+                .createNativeQuery("SELECT IFNULL(SUM(p.valorisees), 0) FROM t_bl_non_facture_operation p"
+                        + " JOIN t_bl_non_facture a ON a.id = p.ligne_id"
+                        + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = a.detail_id"
+                        + " JOIN t_bl_non_facture n ON n.id = ?1"
+                        + " WHERE d.lg_FAMILLE_ID = ?2 AND p.annule_le IS NULL AND p.created_at >= n.updated_at")
+                .setParameter(1, l.id).setParameter(2, f.getLgFAMILLEID()).getSingleResult()).intValue();
         int stock = stock(f.getLgFAMILLEID(), emplacement(l.bon));
         int boites = LivreNonFacture.aValoriser(stock, l.quantite, deja);
         if (f.getDblPRIXMOYENPONDERE() != null && boites > 0) {
@@ -546,7 +583,9 @@ public class LivreNonFactureService {
     }
 
     /**
-     * Retour en arriere de {@link #corrigerValeur} : l'etat exact s'il n'a pas bouge, sinon le seul effet de l'ecart.
+     * Retour en arriere de {@link #corrigerValeur}. Prix moyen : si seules d'autres factures l'ont change depuis,
+     * l'effet exact de celle-ci est retire et les suivantes sont decalees d'autant (tout annuler, dans n'importe quel
+     * ordre, rend le prix de depart) ; sinon (autre entree entre-temps), le seul effet de l'ecart de prix.
      */
     private void rendreValeur(TBonLivraisonDetail detail, String grossisteId, int prixPrevu, int prix, Object[] op) {
         int valorisees = entier(op[0]);
@@ -554,15 +593,34 @@ public class LivreNonFactureService {
             return;
         }
         TFamille f = fiche(detail);
+        long ordre = ((Number) op[11]).longValue();
         if (valorisees > 0 && f.getDblPRIXMOYENPONDERE() != null) {
             double actuel = f.getDblPRIXMOYENPONDERE();
-            f.setDblPRIXMOYENPONDERE(
-                    Math.abs(actuel - ((Number) op[2]).doubleValue()) < 0.001 ? ((Number) op[1]).doubleValue()
-                            : LivreNonFacture.prixMoyenApres(
-                                    stock(f.getLgFAMILLEID(), emplacement(detail.getLgBONLIVRAISONID())), actuel,
-                                    valorisees, prix, prixPrevu));
+            double fin = ((Number) op[2]).doubleValue();
+            boolean suite = true;
+            List<?> suivantes = em
+                    .createNativeQuery("SELECT p.id, p.pmp_avant, p.pmp_apres" + OPERATIONS_DU_PRODUIT
+                            + " AND p.valorisees > 0 AND p.ordre > ?2 ORDER BY p.ordre")
+                    .setParameter(1, f.getLgFAMILLEID()).setParameter(2, ordre).getResultList();
+            for (Object o : suivantes) {
+                suite &= Math.abs(((Number) ((Object[]) o)[1]).doubleValue() - fin) < 0.001;
+                fin = ((Number) ((Object[]) o)[2]).doubleValue();
+            }
+            if (suite && Math.abs(actuel - fin) < 0.001) {
+                double ecart = ((Number) op[2]).doubleValue() - ((Number) op[1]).doubleValue();
+                f.setDblPRIXMOYENPONDERE(actuel - ecart);
+                for (Object o : suivantes) {
+                    em.createNativeQuery("UPDATE t_bl_non_facture_operation SET pmp_avant = pmp_avant - ?1,"
+                            + " pmp_apres = pmp_apres - ?1 WHERE id = ?2").setParameter(1, ecart)
+                            .setParameter(2, ((Object[]) o)[0]).executeUpdate();
+                }
+            } else {
+                f.setDblPRIXMOYENPONDERE(LivreNonFacture.prixMoyenApres(
+                        stock(f.getLgFAMILLEID(), emplacement(detail.getLgBONLIVRAISONID())), actuel, valorisees, prix,
+                        prixPrevu));
+            }
         }
-        if (op[3] != null && zero(f.getIntPAF()) == prix) {
+        if (op[3] != null && zero(f.getIntPAF()) == prix && !passerLaFiche(f, grossisteId, prixPrevu, prix, op)) {
             f.setIntPAF(entier(op[3]));
             f.setIntPAT(op[4] == null ? null : entier(op[4]));
             f.setIntTAUXMARQUE(op[5] == null ? null : entier(op[5]));
@@ -573,8 +631,47 @@ public class LivreNonFactureService {
         f.setDtUPDATED(new Date());
     }
 
+    /**
+     * Une autre facture active du meme grossiste confirme ce prix : la fiche le garde, et c'est cette facture qui
+     * portera desormais l'etat d'avant.
+     */
+    private boolean passerLaFiche(TFamille f, String grossisteId, int prixPrevu, int prix, Object[] op) {
+        List<?> autres = em
+                .createNativeQuery("SELECT p.id" + OPERATIONS_DU_PRODUIT
+                        + " AND p.type = 'FACTURE' AND p.fiche_paf IS NULL AND p.prix_prevu = ?2 AND p.prix = ?3"
+                        + " AND d.lg_GROSSISTE_ID = ?4 ORDER BY p.ordre LIMIT 1")
+                .setParameter(1, f.getLgFAMILLEID()).setParameter(2, prixPrevu).setParameter(3, prix)
+                .setParameter(4, grossisteId).getResultList();
+        if (autres.isEmpty()) {
+            return false;
+        }
+        em.createNativeQuery("UPDATE t_bl_non_facture_operation SET fiche_paf = ?1, fiche_pat = ?2, fiche_marque = ?3,"
+                + " grossiste_corrige = ?4 WHERE id = ?5").setParameter(1, op[3]).setParameter(2, op[4])
+                .setParameter(3, op[5]).setParameter(4, entier(op[6])).setParameter(5, autres.get(0)).executeUpdate();
+        return true;
+    }
+
+    /** Fiches verrouillees dans un ordre commun : deux factures ne s'attendent pas l'une l'autre. */
+    private void verrouillerFiches(java.util.Collection<String> familles) {
+        for (String id : new java.util.TreeSet<>(familles)) {
+            em.createNativeQuery("SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID = ?1 FOR UPDATE")
+                    .setParameter(1, id).getResultList();
+        }
+    }
+
     /** Facture saisie par erreur : la piece sort des achats, ses boites redeviennent a regulariser. */
     public JSONObject annulerFacture(String factureId, TUser user) {
+        /* verrous d'abord, avant toute lecture ordinaire (voir lire) */
+        List<String> familles = new ArrayList<>();
+        for (Object o : em
+                .createNativeQuery("SELECT n.id, d.lg_FAMILLE_ID FROM t_bl_non_facture_operation p"
+                        + " JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                        + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+                        + " WHERE p.bl_facture_id = ?1 ORDER BY n.id FOR UPDATE")
+                .setParameter(1, factureId).getResultList()) {
+            familles.add((String) ((Object[]) o)[1]);
+        }
+        verrouillerFiches(familles);
         TBonLivraison piece = StringUtils.isBlank(factureId) ? null
                 : em.find(TBonLivraison.class, factureId, LockModeType.PESSIMISTIC_WRITE);
         if (piece == null || !estRegularisation(em, factureId)) {
@@ -587,12 +684,21 @@ public class LivreNonFactureService {
         if (zero(piece.getIntMONTANTREGLE()) > 0) {
             return refus("Cette facture est déjà réglée, en tout ou partie : annulez d'abord son règlement.");
         }
-        List<?> ops = em
-                .createNativeQuery("SELECT p.valorisees, p.pmp_avant, p.pmp_apres, p.fiche_paf, p.fiche_pat,"
-                        + " p.fiche_marque, p.grossiste_corrige, n.detail_id, p.prix_prevu, p.prix, n.id"
-                        + " FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
-                        + " WHERE p.bl_facture_id = ?1 AND p.annule_le IS NULL ORDER BY n.id DESC FOR UPDATE")
+        List<?> ops = em.createNativeQuery("SELECT p.valorisees, p.pmp_avant, p.pmp_apres, p.fiche_paf, p.fiche_pat,"
+                + " p.fiche_marque, p.grossiste_corrige, n.detail_id, p.prix_prevu, p.prix, n.id,"
+                + " p.ordre, p.quantite FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                + " WHERE p.bl_facture_id = ?1 AND p.annule_le IS NULL ORDER BY p.ordre DESC FOR UPDATE")
                 .setParameter(1, factureId).getResultList();
+        for (Object o : ops) {
+            Object[] r = (Object[]) o;
+            TBonLivraisonDetail d = em.find(TBonLivraisonDetail.class, (String) r[7]);
+            int parties = rest.service.impl.RetourEtats.ailleurs(em, (String) r[7], "");
+            if (parties > 0 && parties > zero(d.getIntQTERECUE()) - attente(em, (String) r[7]) - entier(r[12])) {
+                return refus(d.getLgFAMILLEID().getIntCIP() + " " + d.getLgFAMILLEID().getStrNAME()
+                        + " : des boîtes de cette facture sont déjà sur un retour fournisseur. Annulez d'abord ce"
+                        + " retour.");
+            }
+        }
         em.createNativeQuery("UPDATE t_bl_non_facture_operation SET annule_le = NOW(), annule_par = ?1"
                 + " WHERE bl_facture_id = ?2 AND annule_le IS NULL").setParameter(1, user.getLgUSERID())
                 .setParameter(2, factureId).executeUpdate();
@@ -715,7 +821,7 @@ public class LivreNonFactureService {
         }
         Map<String, Object[]> verrouillees = new HashMap<>();
         for (Object o : em.createNativeQuery("SELECT n.id, n.detail_id, n.quantite_entree, n.prix_prevu, b.str_STATUT,"
-                + " o.lg_GROSSISTE_ID, n.quantite, d.int_QTE_CMDE FROM t_bl_non_facture n"
+                + " o.lg_GROSSISTE_ID, d.lg_FAMILLE_ID FROM t_bl_non_facture n"
                 + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = n.bl_id"
                 + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
                 + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE n.id IN (?1) ORDER BY n.id FOR UPDATE")
@@ -728,6 +834,8 @@ public class LivreNonFactureService {
             em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
                     .setParameter(1, g).getResultList();
         }
+        verrouillerFiches(
+                verrouillees.values().stream().map(v -> (String) v[6]).collect(java.util.stream.Collectors.toList()));
         for (Map.Entry<String, JSONObject> e : parId.entrySet()) {
             Object[] n = verrouillees.get(e.getKey());
             if (n == null || n[2] == null || !Constant.STATUT_IS_CLOSED.equals(n[4])) {

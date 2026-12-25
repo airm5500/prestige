@@ -37,12 +37,18 @@ Facture reçue un autre mois que le BL : montant et TVA comptés au mois de la f
   BL prend le prix facturé si elle est entièrement non facturée, entièrement facturée et à un seul prix.
 - Un retour ordinaire (avec avoir) refuse les boîtes pas encore facturées ; l'annulation du BL complet ne les réclame
   pas ; une demande renvoyée deux fois ne passe qu'une fois.
+- Annuler des factures dans n'importe quel ordre rend le prix moyen de départ ; deux BL du même produit ne corrigent pas
+  deux fois la même boîte.
+- Refusés : annuler une facture dont les boîtes sont sur un retour, supprimer un BL entré ou sa facture, un avoir sur
+  des boîtes jamais facturées, l'entrée en stock après une réponse perdue.
 
 ## Tests
 - Cohérence : `LivreNonFactureCoherenceTest`, 20 000 cas par règle.
-- Écran, rapprochement et bilan : `achats/test-livre-non-facture-2512.js` (43 contrôles).
-- Valeur du stock, retours, verrous, pilotage : `achats/test-livre-non-facture-valeur-2512.js` (16 contrôles).
+- Écran, rapprochement et bilan : `achats/test-livre-non-facture-2512.js` (45 contrôles).
+- Valeur du stock, retours, verrous, pilotage : `achats/test-livre-non-facture-valeur-2512.js` (22 contrôles).
 
 ## Défauts d'avant, non touchés
 - L'annulation d'un BL complet peut rendre le stock négatif si des boîtes ont été vendues.
 - Les marges du pilotage utilisent le prix d'achat actuel de la fiche.
+- Annuler un retour fournisseur rend plus de boîtes aux lots qu'il n'en avait pris (même échec sur le lot 14).
+- Le pilotage par famille compte les unités gratuites dans les achats.

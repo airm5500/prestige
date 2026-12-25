@@ -494,6 +494,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                 /* reponse perdue : la quantite a pu etre ecrite ; pas d'entree en stock sur un montant inconnu */
                 rec.commit();
                 me.saisieNonFactureAdmise = false;
+                me.nonFactureInconnue = bon;
                 me.infoNonFacture('Le serveur ne répond pas : revenez à la liste et rouvrez ce bon pour vérifier la quantité non facturée.', true);
                 return;
             }
@@ -732,6 +733,11 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
     onbtnenterstock: function () {
         /* quantite non facturee encore en cours d'enregistrement : le bouton est rendu a la reponse */
         if (this.nonFactureEnvois) {
+            return;
+        }
+        /* reponse perdue : l'ajout d'un lot rend le bouton, mais le montant du bon n'est toujours pas verifie */
+        if (this.nonFactureInconnue === lg_BON_LIVRAISON_ID_2) {
+            this.infoNonFacture('Rouvrez ce bon avant l\'entrée en stock : la dernière quantité non facturée n\'est pas vérifiée.', true);
             return;
         }
         /* demande du 24/12 : frais d'expedition d'abord, si la case du grossiste est cochee */

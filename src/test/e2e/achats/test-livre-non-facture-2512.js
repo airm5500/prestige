@@ -164,6 +164,17 @@ function retirer() {
     await saisirNF(1, 6);
     const x1 = bl(REF);
     ok('1. BL : boîtes non facturées exclues du montant', x1.ht === HT1 && x1.tva === TVA1 && x1.ttc === HT1 + TVA1, JSON.stringify([x1, HT1, TVA1]));
+    /* reponse perdue : le serveur ecrit 3, l'ecran ne le sait pas ; l'ajout d'un lot rend le bouton, l'entree reste refusee */
+    await p.route('**/livre-non-facture/lignes-bl/**', async (r) => { await r.fetch(); await r.abort(); });
+    await saisir('#gridpanelID', 'lg_FAMILLE_ID', PR[0][0], 'nonFacturee', 3); await p.waitForTimeout(1500);
+    const perdu = await p.evaluate(() => [Ext.getCmp('btn_enterstock').isDisabled(), Ext.getCmp('infoNonFacture').getEl().dom.innerText]);
+    await p.unroute('**/livre-non-facture/lignes-bl/**');
+    await p.evaluate(() => Ext.getCmp('btn_enterstock').enable()); await p.locator('#btn_enterstock').click(); await p.waitForTimeout(1500);
+    const bloque = [await boite(), await p.evaluate(() => Ext.getCmp('infoNonFacture').getEl().dom.innerText)];
+    ok('1. Réponse perdue : bouton grisé, puis entrée refusée même si le bouton revient', perdu[0] === true && /ne répond pas/.test(perdu[1]) && !bloque[0] && /Rouvrez ce bon/.test(bloque[1]), JSON.stringify([perdu, bloque]));
+    await ouvrirDetail();
+    const r3 = (await cellule('#gridpanelID', 'lg_FAMILLE_ID', PR[0][0], 'nonFacturee')).texte; await saisirNF(0, 4);
+    ok('1. Bon rouvert : la quantité écrite par le serveur est relue et se corrige', r3 === '3' && bl(REF).ht === HT1, r3);
     const li = await ouvrirDetail();
     const relu = [await cellule('#gridpanelID', 'lg_FAMILLE_ID', PR[0][0], 'nonFacturee'), await cellule('#gridpanelID', 'lg_FAMILLE_ID', PR[1][0], 'nonFacturee'), await cellule('#gridpanelID', 'lg_FAMILLE_ID', PR[2][0], 'nonFacturee')].map((c) => c.texte);
     ok('1. Rouvert : quantités relues ; liste des BL : HT = somme des lignes facturées', relu.join() === '4,6,' && li.join() === [HT1, HT1].join(), JSON.stringify([relu, li]));

@@ -751,7 +751,12 @@ public class CommandeRessource {
     @Path("bon/{id}")
     public Response deleteBon(@PathParam("id") String id) throws JSONException {
 
-        this.orderService.deleteBonLivraison(id);
+        try {
+            this.orderService.deleteBonLivraison(id);
+        } catch (rest.service.RefusMetier e) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", e.getMessage()).toString())
+                    .build();
+        }
         return Response.ok().build();
     }
 

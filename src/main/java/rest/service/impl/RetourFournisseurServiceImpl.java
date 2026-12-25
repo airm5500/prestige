@@ -538,6 +538,7 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         TRetourFournisseurDetail retourFournisseurDetail = this.getEntityManager().find(TRetourFournisseurDetail.class,
                 retourItem.getRetourtItemId());
         refuserAvoirReprise(retourFournisseurDetail.getLgRETOURFRSID().getLgRETOURFRSID());
+        refuserAvoirNonFacture(retourFournisseurDetail, retourItem.getQuantity());
         retourFournisseurDetail.setIntNUMBERANSWER(retourItem.getQuantity());
         this.getEntityManager().merge(retourFournisseurDetail);
     }
@@ -550,6 +551,7 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         retourFournisseur.setDlAMOUNT(0.0);
         retourFournisseur.getTRetourFournisseurDetailCollection().forEach(retourFournisseurDetail -> {
             TBonLivraisonDetail bonLivraisonDetail = retourFournisseurDetail.getBonLivraisonDetail();
+            refuserAvoirNonFacture(retourFournisseurDetail, retourFournisseurDetail.getIntNUMBERANSWER());
             bonLivraisonDetail.setIntQTERETURN(Objects.requireNonNullElse(bonLivraisonDetail.getIntQTERETURN(), 0)
                     + retourFournisseurDetail.getIntNUMBERANSWER());
             this.getEntityManager().merge(bonLivraisonDetail);
@@ -561,6 +563,18 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         retourFournisseur.setStrREPONSEFRS(updateRetour.getComment());
         retourFournisseur.setLgUSERID(this.sessionHelperService.getCurrentUser());
         this.getEntityManager().merge(retourFournisseur);
+    }
+
+    /** BL annule en entier : pas d'avoir sur ses boites jamais facturees. */
+    private void refuserAvoirNonFacture(TRetourFournisseurDetail ligne, Integer acceptees) {
+        TBonLivraisonDetail bl = ligne.getBonLivraisonDetail();
+        String refus = bl == null ? null
+                : rest.service.impl.achats.LivreNonFactureService.refusReponse(this.getEntityManager(),
+                        bl.getLgBONLIVRAISONDETAIL(), Objects.requireNonNullElse(bl.getIntQTERECUE(), 0),
+                        Objects.requireNonNullElse(acceptees, 0));
+        if (refus != null) {
+            throw new RefusMetier(refus);
+        }
     }
 
     /** Reprise de boites jamais facturees : le grossiste ne doit aucun avoir. */
