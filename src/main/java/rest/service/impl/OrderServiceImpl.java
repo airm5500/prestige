@@ -1025,7 +1025,10 @@ public class OrderServiceImpl implements OrderService {
         if (refus != null) {
             return json.put("success", false).put("msg", refus);
         }
-        int quantite = Objects.requireNonNullElse(detail.getIntQTECMDE(), 0);
+        /* livre non facture (25/12) : le montant du BL ne compte que les boites facturees de la ligne */
+        int quantite = Objects.requireNonNullElse(detail.getIntQTECMDE(), 0)
+                - rest.service.impl.achats.LivreNonFactureService.quantites(getEmg(), bon.getLgBONLIVRAISONID())
+                        .getOrDefault(detailId, 0);
         int ancienPaf = Objects.requireNonNullElse(detail.getIntPAF(), 0);
         bon.setIntMHT(PrixLigneBl.montantApres(Objects.requireNonNullElse(bon.getIntMHT(), 0), ancienPaf,
                 dto.getPrixAchatFacture(), quantite));
@@ -1043,6 +1046,7 @@ public class OrderServiceImpl implements OrderService {
             }
         }
         detail.setDtUPDATED(bon.getDtUPDATED());
+        rest.service.impl.achats.LivreNonFactureService.prixChange(getEmg(), detailId, dto.getPrixAchatFacture());
 
         TFamille f = detail.getLgFAMILLEID();
         int ancienPrix = Objects.requireNonNullElse(f.getIntPRICE(), 0);
@@ -2271,12 +2275,14 @@ public class OrderServiceImpl implements OrderService {
             return resumes;
         }
         try {
-            Query q = getEmg().createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID," + " COUNT(*) AS lignes,"
-                    + " SUM(d.int_QTE_CMDE) AS quantite," + " SUM(d.int_PAF * d.int_QTE_CMDE) AS prixAchat,"
-                    + " SUM(CASE WHEN d.checked THEN 1 ELSE 0 END) AS pointees,"
-                    + " SUM(CASE WHEN d.checked IS FALSE THEN 1 ELSE 0 END) AS nonPointees"
-                    + " FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_ID IN (?1)"
-                    + " GROUP BY d.lg_BON_LIVRAISON_ID");
+            Query q = getEmg().createNativeQuery(
+                    "SELECT d.lg_BON_LIVRAISON_ID," + " COUNT(*) AS lignes," + " SUM(d.int_QTE_CMDE) AS quantite,"
+                            + " SUM(d.int_PAF * (d.int_QTE_CMDE - IFNULL(n.quantite, 0))) AS prixAchat,"
+                            + " SUM(CASE WHEN d.checked THEN 1 ELSE 0 END) AS pointees,"
+                            + " SUM(CASE WHEN d.checked IS FALSE THEN 1 ELSE 0 END) AS nonPointees"
+                            + " FROM t_bon_livraison_detail d LEFT JOIN t_bl_non_facture n"
+                            + " ON n.detail_id = d.lg_BON_LIVRAISON_DETAIL WHERE d.lg_BON_LIVRAISON_ID IN (?1)"
+                            + " GROUP BY d.lg_BON_LIVRAISON_ID");
             q.setParameter(1, bonIds);
             for (Object ligne : q.getResultList()) {
                 Object[] colonnes = (Object[]) ligne;
@@ -2370,7 +2376,12 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public void deleteBonLivraison(String id) {
         TBonLivraison bonLivraison = getEmg().find(TBonLivraison.class, id);
+        String refus = rest.service.impl.achats.LivreNonFactureService.refusSuppression(getEmg(), id);
+        if (refus != null) {
+            throw new rest.service.RefusMetier(refus);
+        }
         bonLivraison.getTBonLivraisonDetailCollection().forEach(getEmg()::remove);
+        rest.service.impl.achats.LivreNonFactureService.supprimerDeclarations(getEmg(), id);
         /* demande 89 : les explications d'ecarts partent avec les lignes du BL */
         getEmg().createNativeQuery("DELETE FROM t_reception_explication WHERE lg_BON_LIVRAISON_ID = ?1")
                 .setParameter(1, id).executeUpdate();
@@ -2553,6 +2564,8 @@ public class OrderServiceImpl implements OrderService {
             TBonLivraison bonLivraison = bonLivraisonDetails.get(0).getLgBONLIVRAISONID();
             String grossiste = bonLivraison.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID();
             boolean checkDatePeremption = checkDatePeremption();
+            Map<String, Integer> nonFacturees = rest.service.impl.achats.LivreNonFactureService.quantites(getEmg(),
+                    bonLivraison.getLgBONLIVRAISONID());
             for (TBonLivraisonDetail bonLivraisonDetail : bonLivraisonDetails) {
                 TFamille famille = bonLivraisonDetail.getLgFAMILLEID();
                 List<TLot> lots = getLot(famille.getLgFAMILLEID(), bonLivraison.getStrREFLIVRAISON(), grossiste);
@@ -2562,6 +2575,7 @@ public class OrderServiceImpl implements OrderService {
                 String datePeremption = getPeremption(lots);
                 json.put("lg_BON_LIVRAISON_DETAIL", bonLivraisonDetail.getLgBONLIVRAISONDETAIL());
                 json.put("int_QTE_CMDE", bonLivraisonDetail.getIntQTECMDE());
+                json.put("nonFacturee", nonFacturees.getOrDefault(bonLivraisonDetail.getLgBONLIVRAISONDETAIL(), 0));
                 json.put("datePeremption", datePeremption);
                 json.put("lots", getLot(lots));
                 json.put("quantiteSaisie", getLotQty(lots));

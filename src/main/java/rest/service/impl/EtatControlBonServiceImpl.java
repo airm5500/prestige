@@ -72,10 +72,13 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     // La table derivee "item" est filtree sur la meme periode/statut afin de ne plus agreger
     // tout l'historique de t_bon_livraison_detail (cause principale de la lenteur).
     // LEFT JOIN groupefournisseur : un grossiste sans groupe reste inclus dans l'etat.
-    private static final String BON_ANNUEL_SQL = " SELECT {groupByLibelle} AS groupByLibelle, SUM(b.`int_MHT`) AS montantHtaxe,SUM(b.`int_TVA`) montantTaxe, SUM(b.`int_HTTC`) montantTtc,COUNT(b.`lg_BON_LIVRAISON_ID`) AS nbreBon, SUM(item.itemPrixVente) AS montantVenteTtc, SUM(item.itemAvoir) AS montantAvoir "
+    private static final String BON_ANNUEL_SQL = " SELECT {groupByLibelle} AS groupByLibelle, SUM(b.`int_MHT`) AS montantHtaxe,SUM(b.`int_TVA`) montantTaxe, SUM(b.`int_HTTC`) montantTtc,COUNT(b.`lg_BON_LIVRAISON_ID`) AS nbreBon, IFNULL(SUM(item.itemPrixVente),0) AS montantVenteTtc, IFNULL(SUM(item.itemAvoir),0) AS montantAvoir "
             + " FROM t_bon_livraison b JOIN t_order o ON b.`lg_ORDER_ID`=o.`lg_ORDER_ID` JOIN t_grossiste g ON o.`lg_GROSSISTE_ID`=g.`lg_GROSSISTE_ID` LEFT JOIN groupefournisseur gp ON g.`groupeId`=gp.id "
-            + " JOIN (SELECT d.`lg_BON_LIVRAISON_ID` AS bonId, SUM(d.`int_PRIX_VENTE`* d.`int_QTE_RECUE`) AS itemPrixVente, SUM(IFNULL(d.`int_QTE_RETURN`,0)* d.`int_PAF`) AS itemAvoir FROM t_bon_livraison_detail d JOIN t_bon_livraison b2 ON d.`lg_BON_LIVRAISON_ID`=b2.`lg_BON_LIVRAISON_ID` WHERE b2.`dt_DATE_LIVRAISON` >= ?1 AND b2.`dt_DATE_LIVRAISON` < ?2 AND b2.`str_STATUT`='is_Closed' GROUP BY bonId) AS item ON item.bonId=b.`lg_BON_LIVRAISON_ID` "
-            + " WHERE b.`dt_DATE_LIVRAISON` >= ?3 AND b.`dt_DATE_LIVRAISON` < ?4 AND b.`str_STATUT`='is_Closed' {grossisteIdClose} {groupeIdClose} GROUP BY groupByLibelle ";
+            + " LEFT JOIN (SELECT d.`lg_BON_LIVRAISON_ID` AS bonId, SUM(d.`int_PRIX_VENTE`* d.`int_QTE_RECUE`) AS itemPrixVente, SUM(IFNULL(d.`int_QTE_RETURN`,0)* d.`int_PAF`) AS itemAvoir FROM t_bon_livraison_detail d JOIN t_bon_livraison b2 ON d.`lg_BON_LIVRAISON_ID`=b2.`lg_BON_LIVRAISON_ID` WHERE b2.`dt_DATE_LIVRAISON` >= ?1 AND b2.`dt_DATE_LIVRAISON` < ?2 AND b2.`str_STATUT`='is_Closed' GROUP BY bonId) AS item ON item.bonId=b.`lg_BON_LIVRAISON_ID` "
+            + " WHERE b.`dt_DATE_LIVRAISON` >= ?3 AND b.`dt_DATE_LIVRAISON` < ?4 AND b.`str_STATUT`='is_Closed'"
+            /* livre non facture : une facture recue est un BL sans ligne ; les autres BL gardent la regle d'avant */
+            + " AND (item.bonId IS NOT NULL OR EXISTS (SELECT 1 FROM t_bl_non_facture_operation nf WHERE nf.bl_facture_id = b.`lg_BON_LIVRAISON_ID`))"
+            + " {grossisteIdClose} {groupeIdClose} GROUP BY groupByLibelle ";
 
     private static final String ACHAT_MENSUEL_SQL = " SELECT g.`lg_GROSSISTE_ID` AS grossisteId, g.`str_LIBELLE` AS libelle, "
             + " SUM(CASE WHEN MONTH(b.`dt_DATE_LIVRAISON`)=1 THEN b.{amountColumn} ELSE 0 END) AS janvier, "
@@ -993,6 +996,10 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         }
 
         TBonLivraison bonLivraison = getById(bonEdit.getBonId());
+        if (rest.service.impl.achats.LivreNonFactureService.estRegularisation(em, bonLivraison.getLgBONLIVRAISONID())) {
+            return json.put("status", 0).put("message", "Cette facture régularise des produits livrés non facturés :"
+                    + " annulez-la depuis le menu « Livré non facturé », puis ressaisissez-la.");
+        }
         TGrossiste grossiste = getByNameOrId(bonEdit.getGrossisteId());
         MvtTransaction mt = getByPkey(bonLivraison.getLgBONLIVRAISONID());
         TOrder order = bonLivraison.getLgORDERID();
@@ -1013,7 +1020,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                 return json.put("status", 0).put("message", refus);
             }
         }
-        long amount = getDetailsAmount(new ArrayList<>(bonLivraison.getTBonLivraisonDetailCollection()));
+        long amount = getDetailsAmount(new ArrayList<>(bonLivraison.getTBonLivraisonDetailCollection()),
+                rest.service.impl.achats.LivreNonFactureService.quantites(em, bonLivraison.getLgBONLIVRAISONID()));
         /*
          * demande du 24/12 : le HT du bon comprend ses frais d'expedition, les lignes non ; sans eux, un BL avec frais
          * ne pouvait plus etre modifie (ou perdait ses frais)
@@ -1163,9 +1171,12 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         return q.getSingleResult();
     }
 
-    private long getDetailsAmount(List<TBonLivraisonDetail> bonLivraisonDetails) {
+    /** Somme des lignes, boites livrees non facturees exclues (25/12). */
+    private long getDetailsAmount(List<TBonLivraisonDetail> bonLivraisonDetails,
+            java.util.Map<String, Integer> nonFacturees) {
         return bonLivraisonDetails.stream().mapToLong((value) -> {
-            return (value.getIntPAF() * value.getIntQTECMDE());
+            return rest.service.impl.achats.LivreNonFacture.montantFacture(value.getIntQTECMDE(),
+                    nonFacturees.getOrDefault(value.getLgBONLIVRAISONDETAIL(), 0), value.getIntPAF());
         }).sum();
     }
 

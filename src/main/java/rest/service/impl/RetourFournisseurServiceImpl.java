@@ -255,6 +255,11 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (RetourEtats.depasse(quantite, deja, recue)) {
             throw new RefusMetier(RetourEtats.messagePlafond(quantite, recue, deja));
         }
+        String nonFacturees = rest.service.impl.achats.LivreNonFactureService.refusRetour(getEntityManager(),
+                ligne.getLgBONLIVRAISONDETAIL(), recue, quantite, deja);
+        if (nonFacturees != null) {
+            throw new RefusMetier(nonFacturees);
+        }
     }
 
     /* demandes des applications mobiles (3, D4) : une ligne de retour ne depasse jamais le stock disponible */
@@ -424,6 +429,12 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (bonLivraison == null) {
             throw new RefusMetier("BL introuvable : il a peut-être été supprimé. Actualisez la liste.");
         }
+        /* livre non facture (25/12) : boites deja facturees ou reprises, ou facture de regularisation */
+        String refusNonFacture = rest.service.impl.achats.LivreNonFactureService
+                .refusAnnulationBl(this.getEntityManager(), bonId);
+        if (refusNonFacture != null) {
+            throw new RefusMetier(refusNonFacture);
+        }
         TRetourFournisseur retourFournisseur = createRetourFournisseur(this.sessionHelperService.getCurrentUser(), "",
                 null, bonLivraison);
         retourFournisseur.setStrSTATUT(Constant.STATUT_ENABLE);
@@ -526,6 +537,8 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
     public void updateQuantiteReponse(UpdateRetourItemDTO retourItem) {
         TRetourFournisseurDetail retourFournisseurDetail = this.getEntityManager().find(TRetourFournisseurDetail.class,
                 retourItem.getRetourtItemId());
+        refuserAvoirReprise(retourFournisseurDetail.getLgRETOURFRSID().getLgRETOURFRSID());
+        refuserAvoirNonFacture(retourFournisseurDetail, retourItem.getQuantity());
         retourFournisseurDetail.setIntNUMBERANSWER(retourItem.getQuantity());
         this.getEntityManager().merge(retourFournisseurDetail);
     }
@@ -534,9 +547,11 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
     public void finaliserRetourFournisseur(UpdateRetourDTO updateRetour) {
         TRetourFournisseur retourFournisseur = this.getEntityManager().find(TRetourFournisseur.class,
                 updateRetour.getRetourId());
+        refuserAvoirReprise(retourFournisseur.getLgRETOURFRSID());
         retourFournisseur.setDlAMOUNT(0.0);
         retourFournisseur.getTRetourFournisseurDetailCollection().forEach(retourFournisseurDetail -> {
             TBonLivraisonDetail bonLivraisonDetail = retourFournisseurDetail.getBonLivraisonDetail();
+            refuserAvoirNonFacture(retourFournisseurDetail, retourFournisseurDetail.getIntNUMBERANSWER());
             bonLivraisonDetail.setIntQTERETURN(Objects.requireNonNullElse(bonLivraisonDetail.getIntQTERETURN(), 0)
                     + retourFournisseurDetail.getIntNUMBERANSWER());
             this.getEntityManager().merge(bonLivraisonDetail);
@@ -548,6 +563,25 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         retourFournisseur.setStrREPONSEFRS(updateRetour.getComment());
         retourFournisseur.setLgUSERID(this.sessionHelperService.getCurrentUser());
         this.getEntityManager().merge(retourFournisseur);
+    }
+
+    /** BL annule en entier : pas d'avoir sur ses boites jamais facturees. */
+    private void refuserAvoirNonFacture(TRetourFournisseurDetail ligne, Integer acceptees) {
+        TBonLivraisonDetail bl = ligne.getBonLivraisonDetail();
+        String refus = bl == null ? null
+                : rest.service.impl.achats.LivreNonFactureService.refusReponse(this.getEntityManager(),
+                        bl.getLgBONLIVRAISONDETAIL(), Objects.requireNonNullElse(bl.getIntQTERECUE(), 0),
+                        Objects.requireNonNullElse(acceptees, 0));
+        if (refus != null) {
+            throw new RefusMetier(refus);
+        }
+    }
+
+    /** Reprise de boites jamais facturees : le grossiste ne doit aucun avoir. */
+    private void refuserAvoirReprise(String retourId) {
+        if (rest.service.impl.achats.LivreNonFactureService.estReprise(this.getEntityManager(), retourId)) {
+            throw new RefusMetier("Reprise de produits livrés non facturés : aucun avoir à attendre.");
+        }
     }
 
     private void deleteMvtTransactionByPkey(String bonId) {

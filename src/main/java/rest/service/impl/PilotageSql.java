@@ -209,21 +209,33 @@ public final class PilotageSql {
      * La quantite retenue est la quantite RECUE : une ligne commandee mais non livree n'est pas un achat.
      */
     public static String achatsLignesParMois(String grossisteId, String familleId, String emplacementId) {
-        return "SELECT DATE_FORMAT(b.dt_UPDATED, '%Y-%m') AS mois," + " COALESCE(CASE WHEN" + FOURRE_TOUT
+        String filtres = (StringUtils.isBlank(grossisteId) ? ""
+                : " AND (d.lg_GROSSISTE_ID = :grossiste OR CONCAT('GRP', gf.id) = :grossiste) ")
+                + (StringUtils.isBlank(familleId) ? "" : " AND f.lg_FAMILLEARTICLE_ID = :famille ")
+                + (StringUtils.isBlank(emplacementId) ? "" : " AND f.lg_ZONE_GEO_ID = :emplacement ");
+        String tiers = " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = d.lg_GROSSISTE_ID"
+                + " LEFT JOIN groupefournisseur gf ON gf.id = g.groupeId" + " WHERE" + ACHATS_OU + filtres;
+        String cles = "SELECT DATE_FORMAT(b.dt_UPDATED, '%Y-%m') AS mois," + " COALESCE(CASE WHEN" + FOURRE_TOUT
                 + "THEN d.lg_GROSSISTE_ID ELSE CONCAT('GRP', gf.id) END," + "     'SANS') AS grossisteId,"
                 + " COALESCE(CASE WHEN" + FOURRE_TOUT + "THEN g.str_LIBELLE ELSE gf.libelle END,"
-                + "     'Sans grossiste') AS grossiste,"
-                + " GROUP_CONCAT(DISTINCT g.str_LIBELLE ORDER BY g.str_LIBELLE SEPARATOR ', ') AS membres,"
-                + " SUM(d.int_PAF * d.int_QTE_RECUE) AS montant, COUNT(DISTINCT b.lg_BON_LIVRAISON_ID) AS nbBons"
+                + "     'Sans grossiste') AS grossiste, g.str_LIBELLE AS membre, b.lg_BON_LIVRAISON_ID AS bon,";
+        /*
+         * Livre non facture (25/12) : les boites non facturees ne sont pas un achat du mois du BL ; elles le deviennent
+         * au mois de la facture (BL de regularisation), au prix facture.
+         */
+        return "SELECT mois, grossisteId, grossiste,"
+                + " GROUP_CONCAT(DISTINCT membre ORDER BY membre SEPARATOR ', ') AS membres,"
+                + " SUM(montant) AS montant, COUNT(DISTINCT bon) AS nbBons FROM (" + cles
+                + " d.int_PAF * (d.int_QTE_RECUE - IFNULL(n.quantite_entree, 0)) AS montant"
                 + " FROM t_bon_livraison_detail d"
                 + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = d.lg_BON_LIVRAISON_ID"
-                + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
-                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = d.lg_GROSSISTE_ID"
-                + " LEFT JOIN groupefournisseur gf ON gf.id = g.groupeId" + " WHERE" + ACHATS_OU
-                + (StringUtils.isBlank(grossisteId) ? ""
-                        : " AND (d.lg_GROSSISTE_ID = :grossiste OR CONCAT('GRP', gf.id) = :grossiste) ")
-                + (StringUtils.isBlank(familleId) ? "" : " AND f.lg_FAMILLEARTICLE_ID = :famille ")
-                + (StringUtils.isBlank(emplacementId) ? "" : " AND f.lg_ZONE_GEO_ID = :emplacement ")
+                + " LEFT JOIN t_bl_non_facture n ON n.detail_id = d.lg_BON_LIVRAISON_DETAIL" + tiers + " UNION ALL "
+                + cles + " p.prix * p.quantite AS montant FROM t_bl_non_facture_operation p"
+                + " JOIN t_bl_non_facture n ON n.id = p.ligne_id"
+                + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id"
+                + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = p.bl_facture_id" + tiers
+                + " AND p.annule_le IS NULL) achats"
                 + " GROUP BY mois, grossisteId, grossiste ORDER BY mois ASC, montant DESC";
     }
 

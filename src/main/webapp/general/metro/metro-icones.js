@@ -281,6 +281,7 @@ window.PrestigeMetroIcones = {
     "supporthistorique": "history", // Historique
     "supportmaintenance": "wrench", // Maintenance
     "auditrapprochements": "file-check", // Audit & rapprochements
+    "livrenonfacture": "package-open", // Livré non facturé (25/12)
     "suivirne": "receipt" // Suivi des tickets RNE (22/12)
   },
   MENUS: {

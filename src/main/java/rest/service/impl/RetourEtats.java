@@ -166,6 +166,11 @@ public final class RetourEtats {
             if (depasse(ici, deja, recue)) {
                 return e.getValue()[2] + " : " + messagePlafond(ici, recue, deja);
             }
+            String nonFacturees = rest.service.impl.achats.LivreNonFactureService.refusRetour(em, e.getKey(), recue,
+                    ici, deja);
+            if (nonFacturees != null) {
+                return e.getValue()[2] + " : " + nonFacturees;
+            }
         }
         return null;
     }

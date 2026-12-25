@@ -223,6 +223,29 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                             id: 'gridpanelID',
                             cls: 'my-grid-header',
                             store: store_details_livraison,
+                            /* livre non facture (25/12) : la quantite se saisit dans la colonne « NON FACT. » */
+                            plugins: [Ext.create('Ext.grid.plugin.CellEditing', {pluginId: 'saisieNonFacture', clicksToEdit: 1,
+                                    listeners: {
+                                        beforeedit: function () {
+                                            /* une saisie a la fois : le montant affiche est toujours celui de la derniere */
+                                            return Me_Workflow.saisieNonFactureAdmise === true && !Me_Workflow.nonFactureEnvois;
+                                        },
+                                        validateedit: function (ed, c) {
+                                            var v = String(c.value === null ? '' : c.value) || '0';
+                                            if (!/^\d+$/.test(v) || Number(v) > c.record.get('int_QTE_CMDE')) {
+                                                Me_Workflow.infoNonFacture('Quantité non facturée : entre 0 et ' + c.record.get('int_QTE_CMDE') + '.', true);
+                                                return false;
+                                            }
+                                            c.value = Number(v);
+                                        },
+                                        edit: function (ed, c) {
+                                            if (Number(c.originalValue) === c.value) {
+                                                c.record.commit();
+                                            } else {
+                                                Me_Workflow.enregistrerNonFacture(c.record, Number(c.originalValue) || 0, c.value);
+                                            }
+                                        }
+                                    }})],
                             columns: [
                                 {text: 'Details Suggestion Id', flex: 1, sortable: true, hidden: true, dataIndex: 'lg_BON_LIVRAISON_DETAIL', id: 'lg_BON_LIVRAISON_DETAIL'},
                                 {text: 'Famille', flex: 1, sortable: true, hidden: true, dataIndex: 'lg_FAMILLE_ID'},
@@ -242,6 +265,14 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                                     }
                                 },
                                 {header: 'UG', dataIndex: 'lg_FAMILLE_PRIX_ACHAT', align: 'right', flex: 1},
+                                {header: 'NON FACT.', dataIndex: 'nonFacturee', align: 'center', flex: 1, id: 'colNonFacturee', sortable: false,
+                                    tooltip: 'Boîtes livrées que le grossiste n\'a pas facturées : cliquer pour saisir',
+                                    editor: {xtype: 'textfield', maskRe: /[0-9]/, maxLength: 6, enforceMaxLength: true, selectOnFocus: true},
+                                    renderer: function (v, m) {
+                                        m.style = Me_Workflow.saisieNonFactureAdmise ? 'background:#fffbe6;cursor:text' : '';
+                                        return v > 0 ? '<b style="color:#b45309">' + v + '</b>' : '';
+                                    }
+                                },
                                 {header: 'RELICAT', dataIndex: 'int_QTE_MANQUANT', flex: 1,
                                     renderer: function (val) {
                                         if (val < 0) {
@@ -362,7 +393,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                     ui: 'footer',
                     dock: 'bottom',
                     border: '0',
-                    items: ['->',
+                    items: [{xtype: 'component', id: 'infoNonFacture', html: ''}, '->',
                         /* retours du 25/10 (point 10) : boutons au style de « Suivi dossier client » */
                         {text: 'Retour', id: 'btn_cancel', cls: 'ordo-btn', scale: 'medium', iconCls: 'icon-clear-group', margin: '0 8 0 0', scope: this, handler: this.onbtncancel},
                         {text: 'ENTREE EN STOCK', id: 'btn_enterstock', cls: 'ordo-btn-primaire', scale: 'medium', iconCls: 'icon-clear-group', hidden: true, scope: this, handler: this.onbtnenterstock}
@@ -435,6 +466,67 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                 } else if (refus) {
                     Ext.getCmp('fraisExpeditionBon').focus(true);
                 }
+            }
+        });
+    },
+
+    infoNonFacture: function (texte, alerte) {
+        var info = Ext.getCmp('infoNonFacture');
+        if (info) {
+            info.update('<span style="color:' + (alerte ? '#b91c1c;font-weight:bold' : '#15803d') + '">' + Ext.String.htmlEncode(texte) + '</span>');
+        }
+    },
+
+    /**
+     * Livre non facture (25/12) : enregistre la quantite de la ligne ; le montant du bon affiche en haut suit. Refus ou
+     * serveur muet : la valeur d'avant revient et la raison est ecrite en bas de l'ecran, aucune fenetre.
+     */
+    enregistrerNonFacture: function (rec, avant, quantite) {
+        var me = this, bon = lg_BON_LIVRAISON_ID_2, bouton = Ext.getCmp('btn_enterstock');
+        me.nonFactureEnvois = (me.nonFactureEnvois || 0) + 1;
+        bouton.disable();
+        var fin = function (o) {
+            me.nonFactureEnvois--;
+            if (me.isDestroyed || !Ext.getCmp('gridpanelID') || lg_BON_LIVRAISON_ID_2 !== bon) {
+                return;
+            }
+            if (!o.success && !o.msg) {
+                /* reponse perdue : la quantite a pu etre ecrite ; pas d'entree en stock sur un montant inconnu */
+                rec.commit();
+                me.saisieNonFactureAdmise = false;
+                me.nonFactureInconnue = bon;
+                me.infoNonFacture('Le serveur ne répond pas : revenez à la liste et rouvrez ce bon pour vérifier la quantité non facturée.', true);
+                return;
+            }
+            bouton.enable();
+            if (!o.success) {
+                rec.set('nonFacturee', avant);
+                rec.commit();
+                me.infoNonFacture(o.msg, true);
+                return;
+            }
+            rec.commit();
+            var ds = me.getOdatasource() || {};
+            ds.int_MHT = o.ht;
+            ds.int_TVA = o.tva;
+            ds.int_HTTC = o.ttc;
+            Ext.each([['ig_mht', o.ht], ['ig_tva', o.tva], ['ig_ttc', o.ttc]], function (m) {
+                var el = Ext.fly(m[0]);
+                if (el) {
+                    el.setHTML(Ext.util.Format.number(m[1] || 0, '0,000.'));
+                }
+            });
+            me.infoNonFacture(rec.get('lg_FAMILLE_NAME') + ' : ' + (quantite ? quantite + ' boîte(s) non facturée(s), ' + (o.dejaExclu
+                    ? 'déjà hors du montant du BL.' : 'retirée(s) du montant du BL.') : 'tout est facturé.'), false);
+        };
+        Ext.Ajax.request({
+            url: '../api/v1/livre-non-facture/lignes-bl/' + encodeURIComponent(rec.get('lg_BON_LIVRAISON_DETAIL')),
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, params: Ext.JSON.encode({quantite: quantite}),
+            success: function (r) {
+                fin(Ext.JSON.decode(r.responseText, true) || {});
+            },
+            failure: function () {
+                fin({});
             }
         });
     },
@@ -570,6 +662,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
                 if (btn && o.authorize === true) {
                     btn.setVisible(true);
                     Ext.getCmp('fraisExpeditionBon').setReadOnly(false);
+                    Me_Workflow.saisieNonFactureAdmise = true;
+                    Ext.getCmp('gridpanelID').getView().refresh();
                 }
             }
         });
@@ -637,6 +731,15 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.action.add', {
     },
 
     onbtnenterstock: function () {
+        /* quantite non facturee encore en cours d'enregistrement : le bouton est rendu a la reponse */
+        if (this.nonFactureEnvois) {
+            return;
+        }
+        /* reponse perdue : l'ajout d'un lot rend le bouton, mais le montant du bon n'est toujours pas verifie */
+        if (this.nonFactureInconnue === lg_BON_LIVRAISON_ID_2) {
+            this.infoNonFacture('Rouvrez ce bon avant l\'entrée en stock : la dernière quantité non facturée n\'est pas vérifiée.', true);
+            return;
+        }
         /* demande du 24/12 : frais d'expedition d'abord, si la case du grossiste est cochee */
         this.enregistrerFrais(function () {
             doEntreeStock(lg_BON_LIVRAISON_ID_2);
