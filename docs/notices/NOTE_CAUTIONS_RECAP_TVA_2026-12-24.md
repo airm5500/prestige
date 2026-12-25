@@ -28,3 +28,28 @@
 - Migration `V9.0.5__caution_deductible.sql` (cautions existantes : déductibles).
 - Modèles à copier dans `REPORTS` : `cautions_liste.jrxml`, `recap_tva_annuel.jrxml`, `recap_tva_taux.jrxml` (ils sont
   aussi dans l'application, l'impression fonctionne sans la copie).
+
+## Suites de la seconde relecture (25/12)
+
+Test : `retours/test-caution-verrous-modification-2512.js`. Une transaction SQL garde une ligne pendant que l'opération
+passe par l'API de l'écran ; on observe ce que l'opération en attente tient déjà.
+
+| Point | Constat | Suite |
+|---|---|---|
+| 1. Clôture et annulation croisées sur la même caution | Prouvé : « Échec de validation de la vente » (interblocage) | Un seul ordre : vente, vente reprise, articles, cautions, compteur du jour (`verrouillerCautions`) |
+| 3. Clôture d'une modification et vente d'origine | Ordre inversé prouvé ; interblocage complet non provoqué | Même ordre |
+| 2. Modification d'une vente sous caution | Prouvé : passer de 2 à 5 boîtes prenait 7 parts au lieu de 5, et l'encours du compte tombait à 0 | L'ancienne part revient à la caution, l'encours n'est plus touché, la contre-écriture figure au relevé |
+| 10. Mois en échec affiché à zéro | Écarté : requête en erreur ou coupée par un délai, l'écran affiche une erreur et aucun PDF ne sort | Aucun code changé |
+| 11. TVA déductible d'un mois à venir | Prouvé par `RecapTvaMoisTest` | Bornée à la fin du mois en cours |
+| 7. TTC négatif | Aucun sur capitale, de 2024-01 à 2026-12 (108 couples mois et taux, plus petit : 24 075 F) | Constat seul |
+
+Une vente sans caution ne prend aucun verrou de plus : elle se clôt et s'annule pendant que toutes les cautions sont
+tenues.
+
+Restent, sans correction :
+- à la modification, le net est calculé sur le solde sans l'ancienne part : si la caution est presque épuisée, le client
+  paie davantage, alors que la part est rendue à la clôture ;
+- l'annulation simple d'une vente sous caution retire sa part de l'encours, où elle n'était pas (7 000 devient 3 290) ;
+- hors caution, annulation et clôture croisées sur le même organisme s'interbloquent (compteur du jour contre encours) ;
+- deux modifications croisées échangeant les mêmes produits peuvent s'interbloquer, avec ou sans caution (lu dans le
+  code, non reproduit).

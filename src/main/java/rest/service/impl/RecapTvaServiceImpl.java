@@ -33,7 +33,10 @@ public class RecapTvaServiceImpl implements RecapTvaService {
 
     @Override
     public RecapTva recap(int annee, String emplacementId) {
-        LocalDate aujourdhui = LocalDate.now();
+        return recap(annee, emplacementId, LocalDate.now());
+    }
+
+    RecapTva recap(int annee, String emplacementId, LocalDate aujourdhui) {
         List<List<TvaDTO>> ventes = new ArrayList<>();
         for (int m = 1; m <= 12; m++) {
             LocalDate debut = LocalDate.of(annee, m, 1);
@@ -45,15 +48,18 @@ public class RecapTvaServiceImpl implements RecapTvaService {
             ventes.add(balanceService.statistiqueTva(BalanceParamsDTO.builder().dtStart(debut.toString())
                     .dtEnd(fin.toString()).emplacementId(emplacementId).build()));
         }
-        return new RecapTva(annee, ventes, deductibles(annee, emplacementId));
+        return new RecapTva(annee, ventes, deductibles(annee, emplacementId, aujourdhui));
     }
 
-    private long[] deductibles(int annee, String emplacementId) {
+    /** Comme les ventes : les mois ecoules et le mois en cours, jamais un mois a venir (bon date dans le futur). */
+    private long[] deductibles(int annee, String emplacementId, LocalDate aujourdhui) {
+        LocalDate finAnnee = LocalDate.of(annee + 1, 1, 1);
+        LocalDate moisSuivant = aujourdhui.withDayOfMonth(1).plusMonths(1);
         long[] mois = new long[12];
         List<?> lignes = em.createNativeQuery(DEDUCTIBLE_SQL)
                 .setParameter(1, java.sql.Date.valueOf(LocalDate.of(annee, 1, 1)))
-                .setParameter(2, java.sql.Date.valueOf(LocalDate.of(annee + 1, 1, 1))).setParameter(3, emplacementId)
-                .getResultList();
+                .setParameter(2, java.sql.Date.valueOf(moisSuivant.isBefore(finAnnee) ? moisSuivant : finAnnee))
+                .setParameter(3, emplacementId).getResultList();
         for (Object o : lignes) {
             Object[] l = (Object[]) o;
             mois[((Number) l[0]).intValue() - 1] = ((Number) l[1]).longValue();
