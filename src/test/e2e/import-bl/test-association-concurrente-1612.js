@@ -75,6 +75,7 @@ const fiche = (id) => q(`SELECT CONCAT_WS('|', f.int_CIP, IFNULL(f.int_EAN13, ''
 
 const { spawn } = require('child_process');
 const ENV = require('../outils/poste');
+require('../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const { ouvrirMenu, cliquer, attendreMessage, repondre } = require('../outils/vues');
 const blCrees = [];
 function retirerBl() {

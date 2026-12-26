@@ -11,7 +11,9 @@ import java.util.TreeMap;
  * Par taux ») viennent des memes montants mensuels par taux, ceux de l'onglet TVA ; les totaux de l'annee sont la somme
  * des mois, pour que chaque tableau s'additionne.
  */
-public final class RecapTva {
+public final class RecapTva implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private static final String[] MOIS = { "JANVIER", "FEVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOUT",
             "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DECEMBRE" };

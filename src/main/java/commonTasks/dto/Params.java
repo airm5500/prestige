@@ -136,6 +136,28 @@ public class Params implements Serializable {
     /** Creation d'un BL (demande du 24/12) : frais d'expedition saisis, compris dans le HT ; null = non saisis. */
     private Integer fraisExpedition;
 
+    /** Creation d'un BL (demande du 26/12) : l'ecran sait repondre au controle de la TVA ; faux = jamais controle. */
+    private boolean controleTva;
+
+    /** Creation d'un BL (demande du 26/12) : pourquoi une TVA differente de celle des produits est gardee. */
+    private String motifTva;
+
+    public boolean isControleTva() {
+        return controleTva;
+    }
+
+    public void setControleTva(boolean controleTva) {
+        this.controleTva = controleTva;
+    }
+
+    public String getMotifTva() {
+        return motifTva;
+    }
+
+    public void setMotifTva(String motifTva) {
+        this.motifTva = motifTva;
+    }
+
     public Integer getFraisExpedition() {
         return fraisExpedition;
     }

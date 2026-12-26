@@ -63,6 +63,8 @@ public class OrderServiceImpl implements OrderService {
     private SessionHelperService sessionHelperService;
     @EJB
     private HorlogeVeille horlogeVeille;
+    @EJB
+    private ControleTvaBlService controleTvaBl;
 
     private static final String QUERY = "SELECT g.`str_TELEPHONE` AS telephone,g.`str_MOBILE` AS mobile,g.str_URL_PHARMAML AS urlPharma,g.str_URL_EXTRANET AS urlExtranet, o.`lg_ORDER_ID` AS orderId, u.`str_FIRST_NAME` AS userName,u.`str_LAST_NAME` AS userLastName, SUM(d.`int_PRICE_DETAIL` * d.`int_NUMBER`) AS montantVente, SUM(d.`int_PRICE`) AS montantAchat, o.`str_REF_ORDER` AS refernceOrder, o.`str_REF_BL_IMPORT` AS numeroBl, o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateCreation,\n"
             + " DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureCreation, o.`lg_ORDER_ID`, o.`str_STATUT` AS status,COUNT(d.`lg_ORDERDETAIL_ID`) AS itemCount,SUM(d.`int_NUMBER`)AS productCount  FROM  t_order o JOIN t_grossiste g ON g.`lg_GROSSISTE_ID`=o.`lg_GROSSISTE_ID` JOIN t_user u ON u.`lg_USER_ID`=o.`lg_USER_ID`  JOIN t_order_detail d ON o.`lg_ORDER_ID`=d.`lg_ORDER_ID`\n"
@@ -210,6 +212,16 @@ public class OrderServiceImpl implements OrderService {
             return json.put("success", false).put("code", "NUMERO_BL_SEMBLABLE").put("semblable", semblable[0]).put(
                     "msg", fileupload.RegleNumeroBl.questionSemblable(params.getRef(), semblable[0], semblable[1]));
         }
+        /*
+         * demande du 26/12 : TVA saisie comparee a celle des produits ; hors tolerance, elle se corrige ou se garde
+         * avec une raison. Un appel qui n'annonce pas ce controle (mobile, creation en lot) passe comme avant.
+         */
+        ControleTvaBlService.Verification tva = controleTvaBl.verifierCommande(params.isControleTva(),
+                order.getLgORDERID(), params.getRefTwo(), params.getValue(), frais,
+                Objects.requireNonNullElse(params.getValueTwo(), 0), params.getMotifTva(), params.getOperateur());
+        if (tva != null && tva.refusee()) {
+            return tva.refus(json.put("success", false).put("msg", tva.message()));
+        }
         TEmplacement emplacement = params.getOperateur().getLgEMPLACEMENTID();
         String emp = emplacement.getLgEMPLACEMENTID();
         List<TOrderDetail> listTOrderDetail = new ArrayList<>(order.getTOrderDetailCollection());
@@ -270,6 +282,7 @@ public class OrderServiceImpl implements OrderService {
                 remarque = " (N° de séquence ignoré : 20 caractères au plus, chiffres et lettres)";
             }
         }
+        controleTvaBl.enregistrer(oBonLivraison.getLgBONLIVRAISONID(), tva, params.getOperateur());
         /* plan avoir du 08/11 (6) : la pre-saisie de ce BL (meme grossiste, meme numero) passe a « Traite » */
         rest.service.presaisie.PresaisieBlService.marquerTraite(getEmg(), grossiste.getLgGROSSISTEID(), params.getRef(),
                 oBonLivraison.getLgBONLIVRAISONID(), params.getOperateur().getLgUSERID());

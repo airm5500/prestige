@@ -12,6 +12,25 @@ public class EtatControlBonEditDto {
     private String referenceBon;
     private int tva;
     private int montantHt;
+    /** Demande du 26/12 : l'ecran sait repondre au controle de la TVA ; faux = jamais controle. */
+    private boolean controleTva;
+    private String motifTva;
+
+    public boolean isControleTva() {
+        return controleTva;
+    }
+
+    public void setControleTva(boolean controleTva) {
+        this.controleTva = controleTva;
+    }
+
+    public String getMotifTva() {
+        return motifTva;
+    }
+
+    public void setMotifTva(String motifTva) {
+        this.motifTva = motifTva;
+    }
 
     public String getBonId() {
         return bonId;

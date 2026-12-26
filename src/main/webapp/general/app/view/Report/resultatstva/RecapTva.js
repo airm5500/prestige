@@ -3,7 +3,8 @@
 /*
  * Recap TVA d'une annee (plan du 24/12, point 8), place dans les deux ecrans de statistique de TVA. Deux presentations
  * des memes chiffres : « Etat annuel » (modele de l'officine) et « Par taux » (colonnes de l'onglet TVA). « Imprimer »
- * sort celle qui est affichee.
+ * sort celle qui est affichee, avec les chiffres de l'ecran. « Bons à vérifier » (demande du 26/12) : bons de l'annee
+ * dont la TVA ne correspond pas a leurs produits, charges a part pour ne pas retarder le recap.
  */
 Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
     extend: 'Ext.panel.Panel',
@@ -56,14 +57,35 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
             fields: [{name: 'mois', type: 'int'}, 'type', 'libelle', 'montantHt', 'montantTva', 'montantTtc'],
             proxy: 'memory'
         });
+        me.storeBons = Ext.create('Ext.data.Store', {
+            fields: ['id', 'grossiste', 'numero', 'date', 'commande', {name: 'ht', type: 'int'}, {name: 'tva', type: 'int'},
+                {name: 'tvaAttendue', type: 'int'}, {name: 'ecart', type: 'int'}, 'anomalie', 'motif', 'motifPar', 'motifDate'],
+            proxy: 'memory'
+        });
+        var texte = function (v) {
+            return Ext.String.htmlEncode(v || '');
+        };
+        var colonneBon = function (titre, champ, largeur) {
+            return {text: titre, dataIndex: champ, width: largeur, align: 'right', renderer: function (v) {
+                    /* le format d'Ext oublie le separateur de certains nombres negatifs */
+                    return (v < 0 ? '-' : '') + montant(Math.abs(v));
+                }};
+        };
         var basculer = function (carte) {
             return function (b, enfonce) {
                 if (enfonce) {
                     me.getLayout().setActiveItem(carte);
+                    me.down('#recapImprimer').setVisible(carte !== 2);
+                    me.down('#recapExporter').setVisible(carte === 2);
+                    me.down('#recapNote').update(carte === 2 ? me.noteBons : me.noteRecap);
                 }
             };
         };
         var groupe = me.id + '-presentation';
+        me.noteRecap = 'TVA déductible : bons de livraison entrés en stock, au mois de leur date de livraison.'
+                + ' Retours fournisseurs non déduits ; TVA des autres charges non comprise.';
+        me.noteBons = 'TVA du bon éloignée de plus de 100 F + 10 % de celle de ses produits, au taux actuel de leur fiche : à comparer'
+                + ' à la facture. Aucun montant n\'est corrigé ici.';
         Ext.apply(me, {
             dockedItems: [{
                     xtype: 'toolbar',
@@ -98,6 +120,15 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                             toggleGroup: groupe,
                             allowDepress: false,
                             toggleHandler: basculer(1)
+                        }, {
+                            text: 'Bons à vérifier',
+                            itemId: 'recapBons',
+                            cls: 'recap-bascule',
+                            hidden: true,
+                            enableToggle: true,
+                            toggleGroup: groupe,
+                            allowDepress: false,
+                            toggleHandler: basculer(2)
                         }, '-', {
                             text: 'Actualiser',
                             itemId: 'recapActualiser',
@@ -113,6 +144,15 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                             handler: me.imprimer,
                             scope: me
                         }, {
+                            text: 'Exporter Excel',
+                            itemId: 'recapExporter',
+                            iconCls: 'export_excel_icon',
+                            hidden: true,
+                            tooltip: 'Exporter les bons à vérifier de l\'année',
+                            handler: function () {
+                                window.location = '../api/v3/tvas/recap-annuel/bons-a-verifier/excel?annee=' + me.annee();
+                            }
+                        }, {
                             xtype: 'tbtext',
                             itemId: 'recapVide',
                             hidden: true,
@@ -125,8 +165,7 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                     padding: '4 8',
                     /* a droite : le coin gauche du bas est occupe par la pastille « gels / lentes » */
                     style: 'color:#666;font-size:11px;text-align:right;',
-                    html: 'TVA déductible : bons de livraison entrés en stock, au mois de leur date de livraison.'
-                            + ' Retours fournisseurs non déduits ; TVA des autres charges non comprise.'
+                    html: me.noteRecap
                 }],
             items: [{
                     xtype: 'gridpanel',
@@ -169,6 +208,31 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                     store: me.storeTaux,
                     columns: [colonneTaux('Taux', 'libelle'), colonneTaux('Total HT', 'montantHt'),
                         colonneTaux('Total TVA', 'montantTva'), colonneTaux('Total TTC', 'montantTtc')]
+                }, {
+                    xtype: 'gridpanel',
+                    itemId: 'recapGrilleBons',
+                    border: false,
+                    columnLines: true,
+                    store: me.storeBons,
+                    /* plusieurs centaines de bons : seules les lignes visibles sont dessinees */
+                    plugins: [{ptype: 'bufferedrenderer'}],
+                    viewConfig: {emptyText: '<div style="padding:12px">Aucun bon à vérifier sur cette année</div>', deferEmptyText: false},
+                    columns: [
+                        {text: 'Grossiste', dataIndex: 'grossiste', width: 120, renderer: texte},
+                        {text: 'N° du bon', dataIndex: 'numero', width: 115, renderer: texte},
+                        {text: 'Date', dataIndex: 'date', width: 105, renderer: function (v) {
+                                return v ? texte(String(v).split('-').reverse().join('/')) : '';
+                            }},
+                        colonneBon('Montant HT', 'ht', 95), colonneBon('TVA du bon', 'tva', 90),
+                        colonneBon('TVA des produits', 'tvaAttendue', 150), colonneBon('Écart', 'ecart', 90),
+                        {text: 'À vérifier', dataIndex: 'anomalie', width: 185, renderer: texte},
+                        {text: 'Raison donnée', dataIndex: 'motif', flex: 1, minWidth: 140, renderer: function (v, meta, rec) {
+                                if (v) {
+                                    meta.tdAttr = 'data-qtip="' + texte(texte(v + ' (' + rec.get('motifPar') + ', ' + rec.get('motifDate') + ')')) + '"';
+                                }
+                                return texte(v);
+                            }}
+                    ]
                 }],
             listeners: {
                 /* charge a la premiere ouverture de l'onglet seulement : douze mois a calculer */
@@ -199,6 +263,9 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
     charger: function () {
         var me = this, demande = me.demande = (me.demande || 0) + 1;
         me.charge = true;
+        /* jamais les bons d'une autre annee sous celle qui est choisie, meme si le calcul echoue */
+        me.storeBons.removeAll();
+        me.down('#recapBons').setText('Bons à vérifier...');
         me.setLoading('Calcul de l\'année...');
         Ext.Ajax.request({
             method: 'GET',
@@ -220,6 +287,32 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                     return;
                 }
                 me.montrer(r);
+                me.chargerBons(demande);
+            }
+        });
+    },
+
+    /** Apres le recap, sans masque : l'ecran est deja utilisable. Parametre a 0 : le bouton reste cache. */
+    chargerBons: function (demande) {
+        var me = this, bouton = me.down('#recapBons');
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v3/tvas/recap-annuel/bons-a-verifier',
+            params: {annee: me.annee()},
+            timeout: 600000,
+            callback: function (opts, succes, response) {
+                if (me.isDestroyed || demande !== me.demande) {
+                    return;
+                }
+                var r = (succes && response && Ext.JSON.decode(response.responseText, true)) || {};
+                bouton.setVisible(r.actif === true);
+                bouton.setText('Bons à vérifier (' + (r.success ? r.total : '?') + ')');
+                if (r.success && r.data) {
+                    me.storeBons.loadData(r.data);
+                }
+                if (r.actif !== true && bouton.pressed) {
+                    me.down('#recapEtat').toggle(true);
+                }
             }
         });
     },
@@ -236,7 +329,7 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                 var r = (response && Ext.JSON.decode(response.responseText, true)) || {};
                 if (succes && r.success && r.msg) {
                     window.PrestigeEditions.afficher(onglet, '..' + r.msg);
-                    /* le PDF est recalcule : l'ecran montre les memes chiffres, si l'annee n'a pas change entre-temps */
+                    /* PDF aux chiffres de l'ecran, ou recalcule s'ils datent (10 min) : l'ecran montre les memes chiffres, si l'annee n'a pas change entre-temps */
                     if (!me.isDestroyed && r.recap && me.annee() === annee) {
                         me.montrer(r.recap);
                     }

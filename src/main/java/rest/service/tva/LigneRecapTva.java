@@ -1,7 +1,9 @@
 package rest.service.tva;
 
 /** Ligne de l'etat annuel des taxes : un mois, ou le total de l'annee (mois = 0). */
-public class LigneRecapTva {
+public class LigneRecapTva implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     private final int mois;
     private final String libelle;

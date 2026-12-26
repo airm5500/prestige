@@ -18,7 +18,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         'Ext.form.*',
         'Ext.window.Window',
         'testextjs.view.commandemanagement.order.EnvoiPharmaMl',
-        'testextjs.view.commandemanagement.cmde_passees.MontantBl'
+        'testextjs.view.commandemanagement.cmde_passees.MontantBl',
+        'testextjs.view.commandemanagement.cmde_passees.ControleTva'
     ],
     config: {
         odatasource: '',
@@ -165,6 +166,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             listeners: {change: function () {
                                     Me.afficherTtc();
                                     Me.afficherFrais();
+                                    Me.relireTva();
                                 }}
                         },
                         /* demande du 24/12 : grossiste a la case « Ajout frais d'expédition » cochee : frais obligatoires
@@ -181,6 +183,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             enableKeyEvents: true,
                             listeners: {change: function () {
                                     Me.afficherFrais();
+                                    Me.relireTva();
                                 }}
                         },
                         {
@@ -200,8 +203,37 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             enableKeyEvents: true,
                             listeners: {change: function () {
                                     Me.afficherTtc();
+                                    if (Ext.getCmp('controleTvaBl')) {
+                                        Ext.getCmp('controleTvaBl').tvaChangee();
+                                    }
                                 }}
                         },
+                        /* demande du 26/12 : TVA des produits de la commande, comparee a la saisie */
+                        Ext.create('testextjs.view.commandemanagement.cmde_passees.ControleTva', {
+                            id: 'controleTvaBl',
+                            champTva: function () {
+                                return Ext.getCmp('int_TVA');
+                            },
+                            champHt: function () {
+                                return Ext.getCmp('int_MHT');
+                            },
+                            bouton: function () {
+                                return Ext.getCmp('fenetreCreerBl').down('#btnEnregistrerBl');
+                            },
+                            adresse: function () {
+                                return Omode == "create" ? '../api/v1/commande/' + encodeURIComponent(idOrder) + '/tva-attendue' : null;
+                            },
+                            parametres: function () {
+                                var frais = Ext.getCmp('fraisExpeditionBl');
+                                return {
+                                    frais: frais.isHidden() ? null : testextjs.view.commandemanagement.cmde_passees.MontantBl.francs(frais.getValue()),
+                                    blv: Ext.getCmp('cmbBlvPml').getValue()
+                                };
+                            },
+                            texteBouton: function () {
+                                return Me.semblableEnAttente ? 'Créer quand même ?' : 'Enregistrer';
+                            }
+                        }),
                         /* plan du 03/12, point 9c : montant TTC (HT + TVA saisis), comme le serveur l'enregistre */
                         {
                             xtype: 'displayfield',
@@ -264,6 +296,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (Omode == "create") {
             Me.chargerBlv(idOrder, win);
             Me.chargerFrais(idOrder);
+            Ext.getCmp('controleTvaBl').lire();
         }
         Me.brancherEntree(win);
         /* plan du 03/12, point 9c : le curseur est dans le numero de BL a l'ouverture */
@@ -276,6 +309,13 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         var champ = Ext.getCmp('int_TTC_BL'), ht = Ext.getCmp('int_MHT'), tva = Ext.getCmp('int_TVA');
         if (champ && ht && tva) {
             champ.setValue(testextjs.view.commandemanagement.cmde_passees.MontantBl.libelle(ht.getValue(), tva.getValue()));
+        }
+    },
+
+    relireTva: function () {
+        var c = Ext.getCmp('controleTvaBl');
+        if (c && Ext.getCmp('fenetreCreerBl')) {
+            c.lireBientot();
         }
     },
 
@@ -456,6 +496,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (!info) {
             return;
         }
+        /* les quantites livrees du BLV changent la TVA des produits */
+        Me.relireTva();
         if (!rec || !rec.get('id')) {
             info.update('<span class="blv-muet">Saisie manuelle : les quantités reçues viennent de la réponse du grossiste.</span>');
             return;
@@ -574,6 +616,10 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (frais === false) {
             return;
         }
+        /* demande du 26/12 : TVA gardee : la raison est obligatoire */
+        if (Ext.getCmp('controleTvaBl').motif(int_TVA) === false) {
+            return;
+        }
         /* R4 (18/11) : grise des le premier clic, jusqu'a la reponse ; un double clic n'envoie qu'une fois */
         if (button.isDisabled()) {
             return;
@@ -634,7 +680,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
             info.hide();
             win.setHeight(win.getHeight() - 60);
         }
-        if (button) {
+        /* la TVA attend encore sa reponse : le bouton garde sa question */
+        if (button && !Ext.getCmp('controleTvaBl').refus) {
             PrestigeConfirmation.desarmer(button);
             button.setText('Enregistrer');
         }
@@ -658,6 +705,9 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                 fraisExpedition: frais,
                 /* demande du 01/12 : second clic sur « Créer quand même ? » pour ce meme numero */
                 confirmerSemblable: !!Me.semblableEnAttente && Me.semblableEnAttente === Ext.String.trim(Osecondvalue_param || '').toUpperCase(),
+                /* demande du 26/12 : cet ecran sait repondre au controle de la TVA */
+                controleTva: true,
+                motifTva: Ext.getCmp('controleTvaBl').motif(Ofifthvalue_param) || null,
                 refTwo: Ext.getCmp('cmbBlvPml') ? (Ext.getCmp('cmbBlvPml').getValue() || null) : null,
                 sequence: Ext.getCmp('str_SEQ_CLIENT') ? (Ext.String.trim(Ext.getCmp('str_SEQ_CLIENT').getValue() || '') || null) : null
 
@@ -674,6 +724,9 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                     }
                     if (result.code === 'NUMERO_BL_SEMBLABLE' && !button.isDestroyed) {
                         Me.demanderSemblable(button, Osecondvalue_param, result.msg);
+                        return;
+                    }
+                    if (!button.isDestroyed && Ext.getCmp('controleTvaBl').refuser(result, result.msg, Ofifthvalue_param)) {
                         return;
                     }
                     if (/^FRAIS_EXPEDITION_/.test(result.code || '') && !button.isDestroyed) {

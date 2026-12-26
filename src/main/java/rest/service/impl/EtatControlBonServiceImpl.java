@@ -113,6 +113,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     private rest.service.ReglementFournisseurService reglementFournisseurService;
     @EJB
     private HorlogeVeille horlogeVeille;
+    @EJB
+    private ControleTvaBlService controleTvaBl;
 
     /**
      * Journal du support du 03/11 : une date videe a l'ecran (ou absente) donnait une erreur. Elle vaut la date du
@@ -1034,6 +1036,14 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                                     : ", plus les frais d'expédition " + frais + ", soit " + (amount + frais)));
             return json;
         }
+        /* demande du 26/12 : TVA changee hors de celle des produits : a corriger, ou a garder avec une raison */
+        ControleTvaBlService.Verification tva = controleTvaBl.verifierBon(bonEdit.isControleTva(),
+                bonLivraison.getLgBONLIVRAISONID(), bonEdit.getMontantHt(), bonEdit.getTva(), bonEdit.getMotifTva(),
+                user);
+        if (tva != null && tva.refusee()) {
+            return tva.refus(json.put("status", 0).put("message", tva.message()));
+        }
+        String ancienneRaison = controleTvaBl.enregistrer(bonLivraison.getLgBONLIVRAISONID(), tva, user);
         order.setLgGROSSISTEID(grossiste);
         bonLivraison.setDtDATELIVRAISON(java.sql.Date.valueOf(bonEdit.getDateLivraison()));
         bonLivraison.setIntMHT(bonEdit.getMontantHt());
@@ -1068,6 +1078,10 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<ModificationBl.Champ> champs = ModificationBl.differences(avant, apres);
         ModificationBl.ajouter(champs, ModificationBl.RESTANT, ModificationBl.montant(resteAvant),
                 ModificationBl.montant(bonLivraison.getIntMONTANTRESTANT()));
+        if (tva != null) {
+            ModificationBl.ajouter(champs, ModificationBl.RAISON_TVA, ModificationBl.texte(ancienneRaison),
+                    ModificationBl.texte(tva.raison()));
+        }
         tracer(em, user, bonLivraison, TypeLog.MODIFICATION_BL, "Modification du BL", champs);
 
         return json.put("status", 1).put("message", "Le BL mis à jour avec succès");
