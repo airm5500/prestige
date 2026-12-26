@@ -224,10 +224,10 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                                 return v ? texte(String(v).split('-').reverse().join('/')) : '';
                             }},
                         colonneBon('Montant HT', 'ht', 95), colonneBon('TVA du bon', 'tva', 90),
-                        colonneBon('TVA des produits', 'tvaAttendue', 150), colonneBon('Écart', 'ecart', 90),
-                        {text: 'À vérifier', dataIndex: 'anomalie', width: 185, renderer: texte},
+                        colonneBon('TVA des<br>produits', 'tvaAttendue', 95), colonneBon('Écart', 'ecart', 90),
+                        {text: 'À vérifier', dataIndex: 'anomalie', width: 220, renderer: texte},
                         /* taux de la fiche change depuis : la raison se lit avec la TVA attendue a ce moment-la */
-                        {text: 'TVA des produits<br>à la saisie', dataIndex: 'tvaAttendueSaisie', width: 150, align: 'right', renderer: montant},
+                        {text: 'TVA des produits<br>à la saisie', dataIndex: 'tvaAttendueSaisie', width: 125, align: 'right', renderer: montant},
                         {text: 'Raison donnée', dataIndex: 'motif', flex: 1, minWidth: 140, renderer: function (v, meta, rec) {
                                 if (v) {
                                     meta.tdAttr = 'data-qtip="' + texte(texte(v + ' (' + rec.get('motifPar') + ', ' + rec.get('motifDate') + ')')) + '"';
