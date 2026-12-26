@@ -188,11 +188,16 @@ const LOGIN = Number(q(`SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.
     ok('D. bons sans vente : mai déductible 12 345 (bon non entré ignoré), à payer −12 345, pas de message « aucune »',
       e.etat[4].deductible === 12345 && e.etat[4].tvaAPayer === -12345 && e.etat[12].tvaAPayer === -12345 && !e.vide && /-12/.test(e.texte), JSON.stringify([e.etat[4], e.vide]));
     await controlerPdf(2019, e, false);
-    /* bon modifié pendant que l'écran est affiché : le PDF le compte, l'écran doit le suivre (relecture Codex) */
+    /* bon modifié pendant que l'écran est affiché (demande du 26/12) : le PDF reprend les chiffres de l'écran, sans
+       recalcul ; « Actualiser » compte la nouvelle valeur, à l'écran puis sur le PDF */
     q("UPDATE t_bon_livraison SET int_TVA = 12400 WHERE int_TVA = 12345 AND YEAR(dt_DATE_LIVRAISON) = 2019 AND lg_BON_LIVRAISON_ID LIKE 'ZZE2E%'");
     const neuf = await pdf();
+    const garde = (await lire()).etat[4].deductible;
+    await cliquer(p, 'recaptva #recapActualiser');
     const suivi = await p.waitForFunction(() => Ext.ComponentQuery.query('recaptva')[0].storeEtat.getAt(4).get('deductible') === 12400, null, { timeout: 15000 }).then(() => true).catch(() => false);
-    ok('C. donnée changée entre l\'affichage et l\'impression : PDF et écran donnent le même montant', neuf.lignes.some((l) => /^MAI 0 0 0 0 12400 -12400$/.test(l)) && suivi, neuf.lignes.filter((l) => /^MAI/.test(l)).join());
+    const apres = await pdf();
+    ok('C. donnée changée entre l\'affichage et l\'impression : le PDF garde le montant de l\'écran', neuf.lignes.some((l) => /^MAI 0 0 0 0 12345 -12345$/.test(l)) && garde === 12345, neuf.lignes.filter((l) => /^MAI/.test(l)).join());
+    ok('C. « Actualiser » : écran puis PDF à la nouvelle valeur', suivi && apres.lignes.some((l) => /^MAI 0 0 0 0 12400 -12400$/.test(l)), apres.lignes.filter((l) => /^MAI/.test(l)).join());
     const futurs = await lire();
     ok('E. années non valides : refus lisible', (await Promise.all(['abc', '1990', ANNEE + 1].map((a) => api('../api/v3/tvas/recap-annuel?annee=' + a)))).every((r) => r.http === 200 && r.success === false), futurs.actif);
     /* l'onglet existant, comme l'utilisateur : un mois saisi, comparé au récap */

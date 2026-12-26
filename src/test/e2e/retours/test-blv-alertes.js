@@ -12,6 +12,7 @@
  */
 const { execFileSync } = require('child_process');
 const ENV_E2E = require('../outils/poste');
+require('../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const http = require('http');
 const path = require('path');
 const fs = require('fs');

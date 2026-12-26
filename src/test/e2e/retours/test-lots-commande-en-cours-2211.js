@@ -20,6 +20,7 @@
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
+require('../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const { execFileSync } = require('child_process');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 500) + ']' : '')); }

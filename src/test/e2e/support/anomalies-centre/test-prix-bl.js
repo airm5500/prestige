@@ -19,6 +19,7 @@
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../../outils/poste');
+require('../../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const { connexion, ouvrirMenu, cliquer, texteMessage, repondre, attendreMessage } = require('../../outils/vues');
 
 const res = [];

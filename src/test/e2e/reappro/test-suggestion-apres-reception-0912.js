@@ -16,6 +16,7 @@
  * Lancement : BASE=http://localhost:12080/prestige DB_TEST=clementine_sugg E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suggestion-apres-reception-0912.js
  */
 const C = require('./commun-sous-seuil-0912');
+require('../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const { ok, q, exec, liste } = C;
 
 const M = 'E2E-SSR-';

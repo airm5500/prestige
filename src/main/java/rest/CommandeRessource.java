@@ -76,6 +76,8 @@ public class CommandeRessource {
     @EJB
     rest.service.impl.EntreeStockBlLotService entreeStockBlLot;
     @EJB
+    rest.service.impl.ControleTvaBlService controleTvaBl;
+    @EJB
     rest.service.impl.mouvements.MouvementsPeriodeService mouvementsPeriode;
 
     /**
@@ -333,6 +335,29 @@ public class CommandeRessource {
     @Path("{orderId}/frais-expedition")
     public Response fraisExpeditionCommande(@PathParam("orderId") String orderId) throws JSONException {
         return Response.ok().entity(orderService.fraisExpeditionCommande(orderId).toString()).build();
+    }
+
+    /** Demande du 26/12 : TVA des produits de la commande, affichee par « Créer BL ». */
+    @GET
+    @Path("{orderId}/tva-attendue")
+    public Response tvaAttendueCommande(@PathParam("orderId") String orderId, @QueryParam("ht") Long ht,
+            @QueryParam("frais") Long frais, @QueryParam("blv") String blv) throws JSONException {
+        dal.TUser user = Droits.utilisateur(servletRequest);
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(controleTvaBl.attendueCommande(orderId, blv, ht, frais, user).toString()).build();
+    }
+
+    /** Demande du 26/12 : TVA des produits d'un bon, affichee a sa modification. */
+    @GET
+    @Path("bons/{id}/tva-attendue")
+    public Response tvaAttendueBon(@PathParam("id") String id, @QueryParam("ht") Long ht) throws JSONException {
+        dal.TUser user = Droits.utilisateur(servletRequest);
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(controleTvaBl.attendueBon(id, ht, user).toString()).build();
     }
 
     /** Demande du 24/12 : frais d'expedition d'un bon, a l'entree en stock. */

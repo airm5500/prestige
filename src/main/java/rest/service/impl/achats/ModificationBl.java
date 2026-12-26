@@ -29,6 +29,7 @@ public final class ModificationBl {
     public static final String TTC = "Montant TTC";
     public static final String GROSSISTE = "Grossiste";
     public static final String RESTANT = "Reste à payer";
+    public static final String RAISON_TVA = "TVA gardée, raison";
     public static final String STATUT = "Règlement";
     public static final String REGLE_LE = "Réglé le";
     public static final String MONTANT_REGLE = "Montant réglé";

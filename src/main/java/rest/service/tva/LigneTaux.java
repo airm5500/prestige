@@ -3,7 +3,9 @@ package rest.service.tva;
 /**
  * Ligne de la presentation « Par taux » du recap TVA annuel : la meme liste alimente l'ecran et le PDF.
  */
-public class LigneTaux {
+public class LigneTaux implements java.io.Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     public static final String MOIS = "MOIS";
     public static final String TAUX = "TAUX";

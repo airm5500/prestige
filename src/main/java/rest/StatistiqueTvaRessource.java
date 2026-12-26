@@ -25,6 +25,7 @@ import toolkits.parameters.commonparameter;
 import rest.service.TvaDataService;
 import rest.service.dto.BalanceParamsDTO;
 import rest.service.tva.LigneRecapTva;
+import rest.service.tva.MemoireRecapTva;
 import rest.service.tva.RecapTva;
 import util.Constant;
 
@@ -47,6 +48,10 @@ public class StatistiqueTvaRessource {
     private RecapTvaService recapTvaService;
     @EJB
     private ReportUtil reportUtil;
+    @EJB
+    private rest.service.impl.ControleTvaBlService controleTvaBl;
+    @EJB
+    private rest.service.ExcelGeneratorService excelGenerator;
 
     @GET
     @Path("tvas/criterion")
@@ -146,7 +151,7 @@ public class StatistiqueTvaRessource {
         if (an == null) {
             return echec("Année non valide");
         }
-        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        RecapTva recap = calculer(an, tu);
         return Response.ok().entity(new JSONObject(recap).put("success", true).toString()).build();
     }
 
@@ -163,7 +168,12 @@ public class StatistiqueTvaRessource {
         if (an == null) {
             return echec("Année non valide");
         }
-        RecapTva recap = recapTvaService.recap(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        /* demande du 26/12 : l'ecran vient de calculer cette annee, l'edition reprend son resultat */
+        RecapTva recap = MemoireRecapTva.relire(servletRequest.getSession().getAttribute(MemoireRecapTva.CLE), an,
+                tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), tu.getLgUSERID(), System.currentTimeMillis());
+        if (recap == null) {
+            recap = calculer(an, tu);
+        }
         Map<String, Object> parametres = reportUtil.officineData(tu);
         String url;
         if ("TAUX".equalsIgnoreCase(presentation)) {
@@ -182,6 +192,45 @@ public class StatistiqueTvaRessource {
         return Response.ok().entity(
                 new JSONObject().put("success", true).put("msg", url).put("recap", new JSONObject(recap)).toString())
                 .build();
+    }
+
+    private RecapTva calculer(int annee, TUser tu) {
+        String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        RecapTva recap = recapTvaService.recap(annee, emplacement);
+        servletRequest.getSession().setAttribute(MemoireRecapTva.CLE,
+                new MemoireRecapTva(recap, emplacement, tu.getLgUSERID(), System.currentTimeMillis()));
+        return recap;
+    }
+
+    /** Demande du 26/12 : bons de l'annee dont la TVA ne correspond pas a leurs produits, charges a part. */
+    @GET
+    @Path("tvas/recap-annuel/bons-a-verifier")
+    public Response bonsAVerifier(@QueryParam(value = "annee") String annee) {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        Integer an = anneeValide(annee);
+        if (an == null) {
+            return echec("Année non valide");
+        }
+        return Response.ok().entity(controleTvaBl.vue(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).toString())
+                .build();
+    }
+
+    @GET
+    @Path("tvas/recap-annuel/bons-a-verifier/excel")
+    @Produces("application/vnd.ms-excel")
+    public Response bonsAVerifierExcel(@QueryParam(value = "annee") String annee) throws java.io.IOException {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
+        Integer an = anneeValide(annee);
+        if (tu == null || an == null) {
+            return Response.status(tu == null ? Response.Status.UNAUTHORIZED : Response.Status.BAD_REQUEST).build();
+        }
+        return Response
+                .ok(excelGenerator.generate(controleTvaBl.classeur(an, tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()),
+                        "Bons à vérifier"))
+                .header("Content-Disposition", "attachment; filename=bons_tva_a_verifier_" + an + ".xls").build();
     }
 
     private static Response echec(String message) {

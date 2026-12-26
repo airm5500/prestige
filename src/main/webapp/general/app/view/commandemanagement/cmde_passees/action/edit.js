@@ -13,7 +13,7 @@
  */
 Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
     extend: 'Ext.window.Window',
-    requires: ['Ext.form.*', 'testextjs.model.Grossiste'],
+    requires: ['Ext.form.*', 'testextjs.model.Grossiste', 'testextjs.view.commandemanagement.cmde_passees.ControleTva'],
     cls: 'bl-edition',
     config: {
         odatasource: '',
@@ -61,8 +61,34 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
                                 {fieldLabel: 'NUMERO BL:', emptyText: 'NUMERO BL', name: 'str_REF_LIVRAISON', itemId: 'str_REF_LIVRAISON', allowBlank: false, value: d.strREFLIVRAISON},
                                 {xtype: 'datefield', fieldLabel: 'Date du BL', name: 'dt_DATE_LIVRAISON', itemId: 'dt_DATE_LIVRAISON', format: 'd/m/Y', submitFormat: 'Y-m-d',
                                     allowBlank: false, maxValue: new Date(), value: d.dateLivraison},
-                                {fieldLabel: 'Montant Hors Taxe', emptyText: 'Montant Hors Taxe', name: 'int_MHT', itemId: 'int_MHT', allowBlank: false, maskRe: /[0-9.]/, value: d.intMHT},
-                                {fieldLabel: 'Montant TVA', emptyText: 'Montant TVA', name: 'int_TVA', itemId: 'int_TVA', allowBlank: false, maskRe: /[0-9.]/, value: d.intTVA}
+                                {fieldLabel: 'Montant Hors Taxe', emptyText: 'Montant Hors Taxe', name: 'int_MHT', itemId: 'int_MHT', allowBlank: false, maskRe: /[0-9.]/, value: d.intMHT,
+                                    listeners: Ext.apply({change: function () {
+                                            me.down('#blControleTva').lireBientot();
+                                        }}, sansSuggestion)},
+                                {fieldLabel: 'Montant TVA', emptyText: 'Montant TVA', name: 'int_TVA', itemId: 'int_TVA', allowBlank: false, maskRe: /[0-9.]/, value: d.intTVA,
+                                    listeners: Ext.apply({change: function () {
+                                            me.down('#blControleTva').tvaChangee();
+                                        }}, sansSuggestion)},
+                                /* demande du 26/12 : TVA des produits du bon, comparee a la saisie */
+                                Ext.create('testextjs.view.commandemanagement.cmde_passees.ControleTva', {
+                                    itemId: 'blControleTva',
+                                    champTva: function () {
+                                        return me.champ('int_TVA');
+                                    },
+                                    champHt: function () {
+                                        return me.champ('int_MHT');
+                                    },
+                                    bouton: function () {
+                                        return me.down('#blEnregistrer');
+                                    },
+                                    adresse: function () {
+                                        return me.bonId ? '../api/v1/commande/bons/' + encodeURIComponent(me.bonId) + '/tva-attendue' : null;
+                                    },
+                                    parametres: Ext.emptyFn,
+                                    texteBouton: function () {
+                                        return 'Enregistrer';
+                                    }
+                                })
                             ]
                         }]
                 }],
@@ -74,6 +100,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
                     }}]
         });
         me.callParent(arguments);
+        me.down('#blControleTva').lire();
     },
 
     champ: function (nom) {
@@ -97,6 +124,11 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
             Ext.MessageBox.alert('Erreur au niveau date', 'La date de livraison doit &ecirc;tre inf&eacute;rieur &agrave; ou &eacute;gale la date du jour');
             return;
         }
+        /* demande du 26/12 : TVA gardee malgre l'ecart : la raison est obligatoire */
+        var controle = me.down('#blControleTva'), tvaFrancs = controle.francs(tva), motif = controle.motif(tvaFrancs);
+        if (motif === false) {
+            return;
+        }
         button.disable();
         testextjs.app.getController('App').ShowWaitingProcess();
         Ext.Ajax.request({
@@ -108,6 +140,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
                 dateLivraison: date,
                 montantHt: ht,
                 tva: tva,
+                controleTva: true,
+                motifTva: motif,
                 referenceBon: reference,
                 grossisteId: me.champ('lgGROSSISTEIDEDIT').getValue()
             }),
@@ -118,6 +152,9 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.edit', {
                 if (object.status !== 1) {
                     if (!me.isDestroyed) {
                         button.enable();
+                        if (controle.refuser(object, object.message, tvaFrancs)) {
+                            return;
+                        }
                     }
                     Ext.MessageBox.alert('Error Message', object.message || response.responseText);
                     return;

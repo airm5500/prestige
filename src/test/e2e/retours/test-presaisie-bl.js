@@ -16,6 +16,7 @@
  */
 const { execFileSync } = require('child_process');
 const ENV_E2E = require('../outils/poste');
+require('../outils/controle-tva-coupe'); /* TVA quelconque : hors sujet ici */
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 500) + ']' : '')); }
 const BASE = ENV_E2E.BASE;

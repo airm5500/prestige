@@ -51,15 +51,20 @@ public class RecapTvaServiceImpl implements RecapTvaService {
         return new RecapTva(annee, ventes, deductibles(annee, emplacementId, aujourdhui));
     }
 
-    /** Comme les ventes : les mois ecoules et le mois en cours, jamais un mois a venir (bon date dans le futur). */
-    private long[] deductibles(int annee, String emplacementId, LocalDate aujourdhui) {
+    /** Fin (exclue) des bons du recap : le mois en cours compris, jamais un mois a venir. */
+    static LocalDate finDesBons(int annee, LocalDate aujourdhui) {
         LocalDate finAnnee = LocalDate.of(annee + 1, 1, 1);
         LocalDate moisSuivant = aujourdhui.withDayOfMonth(1).plusMonths(1);
+        return moisSuivant.isBefore(finAnnee) ? moisSuivant : finAnnee;
+    }
+
+    /** Comme les ventes : les mois ecoules et le mois en cours, jamais un mois a venir (bon date dans le futur). */
+    private long[] deductibles(int annee, String emplacementId, LocalDate aujourdhui) {
         long[] mois = new long[12];
         List<?> lignes = em.createNativeQuery(DEDUCTIBLE_SQL)
                 .setParameter(1, java.sql.Date.valueOf(LocalDate.of(annee, 1, 1)))
-                .setParameter(2, java.sql.Date.valueOf(moisSuivant.isBefore(finAnnee) ? moisSuivant : finAnnee))
-                .setParameter(3, emplacementId).getResultList();
+                .setParameter(2, java.sql.Date.valueOf(finDesBons(annee, aujourdhui))).setParameter(3, emplacementId)
+                .getResultList();
         for (Object o : lignes) {
             Object[] l = (Object[]) o;
             mois[((Number) l[0]).intValue() - 1] = ((Number) l[1]).longValue();
