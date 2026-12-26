@@ -170,8 +170,12 @@ public class HorlogeVeille {
         }
         e.maintenantMs = murale + essaiMurale;
         ReferenceTemps.Mesure m = sansInternet ? null : ReferenceTemps.mesurer();
-        /* l'écart est mesuré sur l'horloge réelle du serveur : une horloge simulée en avance a un écart négatif */
-        e.ecartInternetMs = m == null ? null : m.ecartMs - essaiMurale - essaiEcart;
+        /*
+         * La mesure est « serveur moins Internet », la décision attend « Internet moins serveur » : signe changé (26/12
+         * ; sans cela l'erreur de l'horloge était doublée au lieu d'être corrigée). L'écart est mesuré sur l'horloge
+         * réelle du serveur : une horloge simulée en avance a un écart négatif.
+         */
+        e.ecartInternetMs = m == null ? null : -m.ecartMs - essaiMurale - essaiEcart;
         e.plafondMs = PLAFOND_MS;
         e.seuilEcartMin = SuiviHorloge.bornerSeuil(entier(CLE_SEUIL_ECART, 30));
         e.seuilReculMin = SuiviHorloge.bornerSeuil(entier(CLE_SEUIL_RECUL, 30));
