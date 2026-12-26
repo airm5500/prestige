@@ -262,34 +262,58 @@ public class PrixReferenceServiceImpl implements PrixReferenceService {
 
     @Override
     public String marquerPremier(String venteId, String detailId, String tiersPayantId) {
+        DemandePremier demande = demandePremier(venteId, detailId, tiersPayantId);
+        if (demande.motif != null) {
+            return demande.motif;
+        }
+        demande.ligne.setTpPremierId(demande.voulu.getLgCOMPTECLIENTTIERSPAYANTID().getLgCOMPTECLIENTTIERSPAYANTID());
+        em.merge(demande.ligne);
+        return null;
+    }
+
+    @Override
+    public String refusAutrePremier(String venteId, String detailId, String tiersPayantId) {
+        DemandePremier demande = demandePremier(venteId, detailId, tiersPayantId);
+        return demande.dejaMarque == null ? null : demande.motif;
+    }
+
+    /**
+     * Ligne et assurance demandees, assurance deja marquee s'il y en a une AUTRE, et motif du refus (null : permis).
+     */
+    private static final class DemandePremier {
+        private TPreenregistrementDetail ligne;
+        private TPreenregistrementCompteClientTiersPayent voulu;
+        private String dejaMarque;
+        private String motif;
+    }
+
+    /** Lecture seule : les memes controles pour la marque et pour son apercu. */
+    private DemandePremier demandePremier(String venteId, String detailId, String tiersPayantId) {
+        DemandePremier demande = new DemandePremier();
         TPreenregistrementDetail ligne = detailId == null ? null : em.find(TPreenregistrementDetail.class, detailId);
         if (ligne == null || ligne.getLgPREENREGISTREMENTID() == null || venteId == null
                 || !venteId.equals(ligne.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID())) {
-            return "Ligne de vente introuvable.";
+            demande.motif = "Ligne de vente introuvable.";
+            return demande;
         }
+        demande.ligne = ligne;
         TPreenregistrement vente = ligne.getLgPREENREGISTREMENTID();
         List<TPreenregistrementCompteClientTiersPayent> tps = tiersPayantsDeLaVente(vente);
-        TPreenregistrementCompteClientTiersPayent voulu = null;
-        String dejaMarque = null;
         for (TPreenregistrementCompteClientTiersPayent v : tps) {
             TCompteClientTiersPayant c = v.getLgCOMPTECLIENTTIERSPAYANTID();
             if (tiersPayantId != null && tiersPayantId.equals(c.getLgTIERSPAYANTID().getLgTIERSPAYANTID())) {
-                voulu = v;
+                demande.voulu = v;
             } else if (c.getLgCOMPTECLIENTTIERSPAYANTID().equals(ligne.getTpPremierId())) {
-                dejaMarque = StringUtils.defaultIfBlank(c.getLgTIERSPAYANTID().getStrNAME(),
-                        c.getLgTIERSPAYANTID().getStrFULLNAME());
+                /* sans nom ni nom complet (facultatifs), la marque d'une autre assurance tient aussi */
+                demande.dejaMarque = StringUtils.defaultIfBlank(c.getLgTIERSPAYANTID().getStrNAME(),
+                        StringUtils.defaultIfBlank(c.getLgTIERSPAYANTID().getStrFULLNAME(), "Une autre assurance"));
             }
         }
-        String motif = rest.service.vente.PriseEnChargeTotale.refus(priseEnChargeTotaleActive(),
+        demande.motif = rest.service.vente.PriseEnChargeTotale.refus(priseEnChargeTotaleActive(),
                 vente.getLgTYPEVENTEID() != null
                         && Constant.VENTE_ASSURANCE_ID.equals(vente.getLgTYPEVENTEID().getLgTYPEVENTEID()),
-                Constant.STATUT_IS_CLOSED.equals(vente.getStrSTATUT()), voulu != null, dejaMarque);
-        if (motif != null) {
-            return motif;
-        }
-        ligne.setTpPremierId(voulu.getLgCOMPTECLIENTTIERSPAYANTID().getLgCOMPTECLIENTTIERSPAYANTID());
-        em.merge(ligne);
-        return null;
+                Constant.STATUT_IS_CLOSED.equals(vente.getStrSTATUT()), demande.voulu != null, demande.dejaMarque);
+        return demande;
     }
 
     @Override

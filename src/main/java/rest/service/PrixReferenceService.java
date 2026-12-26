@@ -76,6 +76,14 @@ public interface PrixReferenceService {
     String marquerPremier(String venteId, String detailId, String tiersPayantId);
 
     /**
+     * Retour du mobile du 25/12/2026 : l'apercu « passe en premier » est refuse comme la marque quand une AUTRE
+     * assurance passe deja en premier sur la ligne. Lecture seule.
+     *
+     * @return le motif que rendrait {@link #marquerPremier}, ou null si aucune autre assurance n'est marquee
+     */
+    String refusAutrePremier(String venteId, String detailId, String tiersPayantId);
+
+    /**
      * Plan du 06/11, point 5.1 : references actives d'une ligne de vente pour ces tiers-payants, la saisie faite a la
      * caisse sur CETTE vente (pas encore validee) remplacant celle de la fiche article.
      */
