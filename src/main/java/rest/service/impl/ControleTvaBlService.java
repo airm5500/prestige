@@ -4,9 +4,11 @@ import dal.TUser;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -35,10 +37,11 @@ public class ControleTvaBlService {
     private static final String BONS_SQL = "SELECT b.lg_BON_LIVRAISON_ID, g.str_LIBELLE, b.str_REF_LIVRAISON,"
             + " DATE_FORMAT(b.dt_DATE_LIVRAISON, '%Y-%m-%d'), o.str_REF_ORDER, COALESCE(b.int_MHT, 0),"
             + " COALESCE(b.int_TVA, 0), COALESCE(b.int_HTTC, 0), COALESCE(b.int_FRAIS_EXPEDITION, 0),"
-            + " SUM(l.cmd), SUM(IF(l.taux > 0, l.cmd, 0)), SUM(l.cmd * l.taux),"
+            + " SUM(l.cmd) AS produits, SUM(IF(l.taux > 0, l.cmd, 0)), SUM(l.cmd * l.taux),"
             + " SUM(l.recu), SUM(IF(l.taux > 0, l.recu, 0)), SUM(l.recu * l.taux),"
             + " MAX(c.motif), MAX(DATE_FORMAT(c.created_at, '%d/%m/%Y %H:%i')),"
-            + " MAX(CONCAT_WS(' ', cu.str_FIRST_NAME, cu.str_LAST_NAME))" + " FROM (SELECT b.lg_BON_LIVRAISON_ID AS bl,"
+            + " MAX(CONCAT_WS(' ', cu.str_FIRST_NAME, cu.str_LAST_NAME)), MAX(c.tva_attendue)"
+            + " FROM (SELECT b.lg_BON_LIVRAISON_ID AS bl,"
             + " (COALESCE(d.int_QTE_CMDE, 0) - COALESCE(n.quantite, 0)) * COALESCE(d.int_PAF, 0) AS cmd,"
             + " (COALESCE(d.int_QTE_RECUE, 0) - COALESCE(d.int_QTE_UG, 0) - COALESCE(n.quantite_entree, 0))"
             + " * COALESCE(d.int_PAF, 0) AS recu, COALESCE(t.int_VALUE, 0) AS taux"
@@ -52,6 +55,28 @@ public class ControleTvaBlService {
             + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
             + " LEFT JOIN t_bl_tva_controle c ON c.bl_id = b.lg_BON_LIVRAISON_ID AND c.tva_saisie = b.int_TVA"
             + " LEFT JOIN t_user cu ON cu.lg_USER_ID = c.user_id GROUP BY b.lg_BON_LIVRAISON_ID";
+
+    /*
+     * Bons nes d'un bon valorise PharmaML : ses quantites facturees sont la troisieme facon de compter, comme a la
+     * creation. Lues a part (rares) : la requete des bons n'est ni ralentie, ni multipliee par les jointures.
+     */
+    private static final String FACTUREES_SQL = "SELECT v.lg_BON_LIVRAISON_ID AS bon_facture, v.lg_ID, q.lg_FAMILLE_ID,"
+            + " SUM(q.int_QTE_FACTUREE) FROM t_pharmaml_blv v"
+            + " JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = v.lg_BON_LIVRAISON_ID"
+            + " JOIN t_user u ON u.lg_USER_ID = b.lg_USER_ID JOIN t_pharmaml_blv_ligne q ON q.lg_BLV_ID = v.lg_ID"
+            + " WHERE q.lg_FAMILLE_ID IS NOT NULL AND {filtre}"
+            + " GROUP BY v.lg_BON_LIVRAISON_ID, v.lg_ID, q.lg_FAMILLE_ID"
+            + " ORDER BY v.lg_BON_LIVRAISON_ID, MAX(v.dt_UTILISE) DESC, v.lg_ID";
+    private static final String LIGNES_SQL = "SELECT b.lg_BON_LIVRAISON_ID AS bon_ligne, d.lg_FAMILLE_ID,"
+            + " COALESCE(d.int_QTE_RECUE, 0) - COALESCE(d.int_QTE_UG, 0), COALESCE(d.int_PAF, 0),"
+            + " COALESCE(t.int_VALUE, 0), COALESCE(n.quantite, 0)"
+            + " FROM t_bon_livraison b JOIN t_user u ON u.lg_USER_ID = b.lg_USER_ID"
+            + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID"
+            + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " LEFT JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID"
+            + " LEFT JOIN t_bl_non_facture n ON n.detail_id = d.lg_BON_LIVRAISON_DETAIL WHERE {filtre}"
+            + " AND b.lg_BON_LIVRAISON_ID IN (SELECT v.lg_BON_LIVRAISON_ID FROM t_pharmaml_blv v"
+            + " WHERE v.lg_BON_LIVRAISON_ID IS NOT NULL) ORDER BY 1, 2, 4 DESC";
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -72,7 +97,7 @@ public class ControleTvaBlService {
     /** TVA attendue d'une commande pas encore livree ; ht : HT saisi, frais compris (null : pas encore saisi). */
     public JSONObject attendueCommande(String orderId, String blvId, Long ht, Long frais, TUser user)
             throws JSONException {
-        return actif() ? reponse(baseCommande(orderId, blvId, sansFrais(ht, frais)), user) : inactif();
+        return actif() ? reponse(baseCommande(orderId, blvId, sansFrais(ht, frais), user), user) : inactif();
     }
 
     /** TVA attendue d'un bon existant. */
@@ -101,8 +126,8 @@ public class ControleTvaBlService {
     public Verification verifierCommande(boolean annonce, String orderId, String blvId, Integer ht, Long frais, int tva,
             String motif, TUser user) {
         return annonce && actif()
-                ? verifier(baseCommande(orderId, blvId, sansFrais(ht == null ? null : ht.longValue(), frais)), tva,
-                        motif, user)
+                ? verifier(baseCommande(orderId, blvId, sansFrais(ht == null ? null : ht.longValue(), frais), user),
+                        tva, motif, user)
                 : null;
     }
 
@@ -164,14 +189,10 @@ public class ControleTvaBlService {
         if (v == null) {
             return null;
         }
-        List<?> l = em.createNativeQuery("SELECT motif FROM t_bl_tva_controle WHERE bl_id = ?1").setParameter(1, bonId)
-                .getResultList();
-        String ancienne = l.isEmpty() ? null : (String) l.get(0);
         if (v.conforme) {
-            em.createNativeQuery("DELETE FROM t_bl_tva_controle WHERE bl_id = ?1").setParameter(1, bonId)
-                    .executeUpdate();
-            return ancienne;
+            return effacer(bonId);
         }
+        String ancienne = raison(bonId);
         em.createNativeQuery("INSERT INTO t_bl_tva_controle (bl_id, tva_saisie, tva_attendue, motif, user_id,"
                 + " created_at) VALUES (?1, ?2, ?3, ?4, ?5, NOW()) ON DUPLICATE KEY UPDATE"
                 + " tva_saisie = VALUES(tva_saisie), tva_attendue = VALUES(tva_attendue), motif = VALUES(motif),"
@@ -181,51 +202,147 @@ public class ControleTvaBlService {
         return ancienne;
     }
 
-    /** Quantites facturees du BLV (les livrees comprennent les unites gratuites), par produit. */
+    /** Trace d'une modification du bon ; rend l'ancienne raison, pour le journal (null : aucune). */
+    public String modifier(String bonId, Verification v, int tvaAvant, int tvaApres, TUser user) {
+        if (v != null) {
+            return enregistrer(bonId, v, user);
+        }
+        /* TVA changee sans controle : l'ancienne raison ne l'explique pas, et ne doit jamais reapparaitre */
+        return tvaAvant == tvaApres ? null : effacer(bonId);
+    }
+
+    /** Raison gardee pour ce bon, effacee ; null si aucune. */
+    private String effacer(String bonId) {
+        String ancienne = raison(bonId);
+        em.createNativeQuery("DELETE FROM t_bl_tva_controle WHERE bl_id = ?1").setParameter(1, bonId).executeUpdate();
+        return ancienne;
+    }
+
+    private String raison(String bonId) {
+        List<?> l = em.createNativeQuery("SELECT motif FROM t_bl_tva_controle WHERE bl_id = ?1").setParameter(1, bonId)
+                .getResultList();
+        return l.isEmpty() ? null : (String) l.get(0);
+    }
+
+    /** Ligne d'une commande ou d'un bon ; quantite : recue, hors unites gratuites. */
+    private static final class Ligne {
+        private final String produit;
+        private final int quantite;
+        private final int prix;
+        private final int taux;
+        private final int nonFacturee;
+
+        Ligne(Object produit, Object quantite, Object prix, Object taux, Object nonFacturee) {
+            this.produit = (String) produit;
+            this.quantite = (int) entier(quantite);
+            this.prix = (int) entier(prix);
+            this.taux = (int) entier(taux);
+            this.nonFacturee = (int) entier(nonFacturee);
+        }
+    }
+
+    /**
+     * Base des quantites facturees du BLV, la meme a la creation et au recap ; null sans BLV. Un produit absent du BLV
+     * garde sa quantite recue ; un produit sur deux lignes ne compte qu'une fois.
+     */
+    private static ControleTvaBl.Base baseFacturee(List<Ligne> lignes, Map<String, Integer> facturees) {
+        if (facturees == null || facturees.isEmpty()) {
+            return null;
+        }
+        Set<String> comptes = new HashSet<>();
+        ControleTvaBl.Base base = new ControleTvaBl.Base();
+        for (Ligne l : lignes) {
+            Integer facturee = facturees.get(l.produit);
+            int quantite = facturee == null ? l.quantite : comptes.add(l.produit) ? facturee : 0;
+            base.ajouter(Math.max(0, quantite - l.nonFacturee), l.prix, l.taux);
+        }
+        return base;
+    }
+
+    /** Memes produits que le bon a creer : produit actif, stock actif dans l'emplacement de l'operateur. */
     @SuppressWarnings("unchecked")
-    private Map<String, Integer> facturees(String blvId) {
-        Map<String, Integer> m = new HashMap<>();
+    private ControleTvaBl.Base baseCommande(String orderId, String blvId, Long htProduits, TUser user) {
+        Map<String, Integer> facturees = new HashMap<>();
+        Map<String, Integer> livrees = new HashMap<>();
         if (StringUtils.isNotBlank(blvId)) {
             for (Object[] x : (List<Object[]>) em
-                    .createNativeQuery("SELECT lg_FAMILLE_ID, SUM(COALESCE(int_QTE_FACTUREE, int_QTE_LIVREE, 0))"
+                    .createNativeQuery("SELECT lg_FAMILLE_ID, SUM(int_QTE_FACTUREE), SUM(int_QTE_LIVREE)"
                             + " FROM t_pharmaml_blv_ligne WHERE lg_BLV_ID = ?1 AND lg_FAMILLE_ID IS NOT NULL"
                             + " GROUP BY lg_FAMILLE_ID")
                     .setParameter(1, blvId).getResultList()) {
-                m.put((String) x[0], (int) entier(x[1]));
+                facturees.put((String) x[0], (int) entier(x[1]));
+                livrees.put((String) x[0], (int) entier(x[2]));
             }
         }
-        return m;
-    }
-
-    @SuppressWarnings("unchecked")
-    private ControleTvaBl.Base baseCommande(String orderId, String blvId, Long htProduits) {
-        Map<String, Integer> facturees = facturees(blvId);
         ControleTvaBl.Base commandee = new ControleTvaBl.Base();
         ControleTvaBl.Base recue = new ControleTvaBl.Base();
+        List<Ligne> lignes = new ArrayList<>();
         for (Object[] l : (List<Object[]>) em.createNativeQuery("SELECT d.lg_FAMILLE_ID, COALESCE(d.int_NUMBER, 0),"
                 + " COALESCE(d.int_QTE_REP_GROSSISTE, 0), COALESCE(d.int_PAF_DETAIL, 0), COALESCE(t.int_VALUE, 0)"
                 + " FROM t_order_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
-                + " LEFT JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID WHERE d.lg_ORDER_ID = ?1")
-                .setParameter(1, orderId).getResultList()) {
-            int prix = (int) entier(l[3]);
-            int taux = (int) entier(l[4]);
-            Integer facturee = facturees.get((String) l[0]);
-            commandee.ajouter((int) entier(l[1]), prix, taux);
-            recue.ajouter(facturee == null ? (int) entier(l[2]) : facturee, prix, taux);
+                + " LEFT JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID WHERE d.lg_ORDER_ID = ?1"
+                + " AND f.str_STATUT = 'enable' AND EXISTS (SELECT 1 FROM t_famille_stock s"
+                + " WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = ?2 AND s.str_STATUT = 'enable')"
+                + " ORDER BY 1, 4 DESC").setParameter(1, orderId)
+                .setParameter(2, user == null || user.getLgEMPLACEMENTID() == null ? null
+                        : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .getResultList()) {
+            Integer livree = livrees.get((String) l[0]);
+            Ligne ligne = new Ligne(l[0], livree == null ? l[2] : livree, l[3], l[4], 0);
+            lignes.add(ligne);
+            commandee.ajouter((int) entier(l[1]), ligne.prix, ligne.taux);
+            recue.ajouter(ligne.quantite, ligne.prix, ligne.taux);
         }
-        return ControleTvaBl.retenue(htProduits, commandee, recue);
+        return ControleTvaBl.retenue(htProduits, commandee, baseFacturee(lignes, facturees), recue);
     }
 
-    private static ControleTvaBl.Base baseBon(Object[] bon, Long ht) {
+    private static ControleTvaBl.Base baseBon(Object[] bon, Long ht, ControleTvaBl.Base facturee) {
         return ControleTvaBl.retenue(sansFrais(ht == null ? Long.valueOf(entier(bon[5])) : ht, entier(bon[8])),
-                new ControleTvaBl.Base(entier(bon[9]), entier(bon[10]), entier(bon[11])),
+                new ControleTvaBl.Base(entier(bon[9]), entier(bon[10]), entier(bon[11])), facturee,
                 new ControleTvaBl.Base(entier(bon[12]), entier(bon[13]), entier(bon[14])));
     }
 
+    /** Bases facturees des bons nes d'un BLV, par bon ; un seul BLV par bon, le dernier utilise. */
+    @SuppressWarnings("unchecked")
+    private Map<String, ControleTvaBl.Base> basesFacturees(String filtre, Object... valeurs) {
+        Map<String, String> blvs = new HashMap<>();
+        Map<String, Map<String, Integer>> facturees = new HashMap<>();
+        for (Object[] x : (List<Object[]>) requete(FACTUREES_SQL, filtre, valeurs).getResultList()) {
+            String bon = (String) x[0];
+            if (blvs.computeIfAbsent(bon, k -> (String) x[1]).equals(x[1])) {
+                facturees.computeIfAbsent(bon, k -> new HashMap<>()).put((String) x[2], (int) entier(x[3]));
+            }
+        }
+        Map<String, ControleTvaBl.Base> bases = new HashMap<>();
+        if (facturees.isEmpty()) {
+            return bases;
+        }
+        Map<String, List<Ligne>> lignes = new HashMap<>();
+        for (Object[] x : (List<Object[]>) requete(LIGNES_SQL, filtre, valeurs).getResultList()) {
+            lignes.computeIfAbsent((String) x[0], k -> new ArrayList<>()).add(new Ligne(x[1], x[2], x[3], x[4], x[5]));
+        }
+        lignes.forEach((bon, l) -> bases.put(bon, baseFacturee(l, facturees.get(bon))));
+        return bases;
+    }
+
+    private Query requete(String sql, String filtre, Object... valeurs) {
+        Query q = em.createNativeQuery(sql.replace("{filtre}", filtre));
+        for (int i = 0; i < valeurs.length; i++) {
+            q.setParameter(i + 1, valeurs[i]);
+        }
+        return q;
+    }
+
+    private static final String CE_BON = "b.lg_BON_LIVRAISON_ID = ?1";
+
     private Object[] bon(String bonId) {
-        List<?> l = em.createNativeQuery(BONS_SQL.replace("{filtre}", "b.lg_BON_LIVRAISON_ID = ?1"))
-                .setParameter(1, bonId).getResultList();
+        List<?> l = requete(BONS_SQL, CE_BON, bonId).getResultList();
         return l.isEmpty() ? null : (Object[]) l.get(0);
+    }
+
+    private ControleTvaBl.Base baseBon(Object[] bon, Long ht) {
+        String id = (String) bon[0];
+        return baseBon(bon, ht, basesFacturees(CE_BON, id).get(id));
     }
 
     /* ---------------------------------------------------------------- recap */
@@ -234,15 +351,13 @@ public class ControleTvaBlService {
     @SuppressWarnings("unchecked")
     public List<JSONObject> bonsAVerifier(int annee, String emplacementId) throws JSONException {
         List<JSONObject> bons = new ArrayList<>();
-        Query q = em
-                .createNativeQuery(BONS_SQL.replace("{filtre}",
-                        "b.str_STATUT = 'is_Closed' AND b.dt_DATE_LIVRAISON >= ?1 AND b.dt_DATE_LIVRAISON < ?2"
-                                + " AND u.lg_EMPLACEMENT_ID = ?3"))
-                .setParameter(1, java.sql.Date.valueOf(LocalDate.of(annee, 1, 1)))
-                .setParameter(2, java.sql.Date.valueOf(RecapTvaServiceImpl.finDesBons(annee, LocalDate.now())))
-                .setParameter(3, emplacementId);
-        for (Object[] b : (List<Object[]>) q.getResultList()) {
-            ControleTvaBl.Base base = baseBon(b, null);
+        String filtre = "b.str_STATUT = 'is_Closed' AND b.dt_DATE_LIVRAISON >= ?1 AND b.dt_DATE_LIVRAISON < ?2"
+                + " AND u.lg_EMPLACEMENT_ID = ?3";
+        Object[] valeurs = { java.sql.Date.valueOf(LocalDate.of(annee, 1, 1)),
+                java.sql.Date.valueOf(RecapTvaServiceImpl.finDesBons(annee, LocalDate.now())), emplacementId };
+        Map<String, ControleTvaBl.Base> facturees = basesFacturees(filtre, valeurs);
+        for (Object[] b : (List<Object[]>) requete(BONS_SQL, filtre, valeurs).getResultList()) {
+            ControleTvaBl.Base base = baseBon(b, null, facturees.get((String) b[0]));
             long tva = entier(b[6]);
             String anomalie = ControleTvaBl.anomalie(tva, entier(b[5]), base);
             if (anomalie != null) {
@@ -250,7 +365,8 @@ public class ControleTvaBlService {
                         .put("date", texte(b[3])).put("commande", texte(b[4])).put("ht", entier(b[5])).put("tva", tva)
                         .put("tvaAttendue", base.tva()).put("ecart", tva - base.tva()).put("ttc", entier(b[7]))
                         .put("taxable", base.getTaxable()).put("anomalie", anomalie).put("motif", texte(b[15]))
-                        .put("motifDate", texte(b[16])).put("motifPar", texte(b[17])));
+                        .put("tvaAttendueSaisie", b[18] == null ? "" : entier(b[18])).put("motifDate", texte(b[16]))
+                        .put("motifPar", texte(b[17])));
             }
         }
         bons.sort((x, y) -> {
@@ -272,13 +388,15 @@ public class ControleTvaBlService {
     public GenericExcelDTO classeur(int annee, String emplacementId) throws JSONException {
         GenericExcelDTO x = new GenericExcelDTO();
         x.addColumn("Grossiste", "N° du bon", "Date", "Commande", "Montant HT", "HT taxable", "TVA enregistrée",
-                "TVA des produits", "Écart", "Montant TTC", "À vérifier", "Raison donnée", "Par", "Le");
-        x.addWidths(7000, 5500, 3200, 5500, 3800, 3800, 4200, 4200, 3800, 3800, 8500, 12000, 6500, 4500);
+                "TVA des produits", "Écart", "Montant TTC", "À vérifier", "TVA des produits à la saisie",
+                "Raison donnée", "Par", "Le");
+        x.addWidths(7000, 5500, 3200, 5500, 3800, 3800, 4200, 4200, 3800, 3800, 8500, 6500, 12000, 6500, 4500);
         for (JSONObject b : bonsAVerifier(annee, emplacementId)) {
             x.addRow(new Object[] { b.optString("grossiste"), b.optString("numero"), b.optString("date"),
                     b.optString("commande"), b.optLong("ht"), b.optLong("taxable"), b.optLong("tva"),
                     b.optLong("tvaAttendue"), b.optLong("ecart"), b.optLong("ttc"), b.optString("anomalie"),
-                    b.optString("motif"), b.optString("motifPar"), b.optString("motifDate") });
+                    b.opt("tvaAttendueSaisie"), b.optString("motif"), b.optString("motifPar"),
+                    b.optString("motifDate") });
         }
         return x;
     }
