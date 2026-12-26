@@ -61,7 +61,10 @@ const MODULES = [
     ['ReglementCarnetDepotControleTest', 'CautionSousZeroTest', 'CautionTypeCoherenceTest', 'CautionVenteModifieeCoherenceTest']),
   M('recap-tva', 'Transverse', 'Recap TVA annuel (statistiques de TVA)',
     'TVA exigible ou deductible fausse, recap different de l\'onglet TVA, du PDF ou de la base.',
-    [Object.assign(t('tva/test-recap-tva-2412.js', 'ecran', ['rapprochement', 'coherence', 'delai', 'ergonomie']), { mesure: true })],
+    [Object.assign(t('tva/test-recap-tva-2412.js', 'ecran', ['rapprochement', 'coherence', 'delai', 'ergonomie']), { mesure: true }),
+      /* 26/12 : TVA du bon controlee sur ses produits, prix de reference depuis le mobile */
+      t('achats/test-tva-bl-2612.js', 'ecran', ['rapprochement', 'bilan', 'rude', 'ergonomie']),
+      t('prix-reference/test-mobile-parts-premier-2612.js', 'api', ['rapprochement', 'bilan', 'rude'])],
     ['RecapTvaCoherenceTest', 'RecapTvaMoisTest', 'RecapTvaAnneeTest']),
   M('caisse', 'Ventes', 'Caisse, billettage, ticket Z',
     'Ecart de caisse faux, billettage mal corrige, ticket Z different de la base, paiement mixte compte en especes.',
