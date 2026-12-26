@@ -132,6 +132,7 @@ class ControleTvaBlServiceTest {
             long recuTva = 0;
             long recuTaxe = 0;
             long fact = 0;
+            long factTva = 0;
             for (int i = 0; i <= h.nextInt(6); i++) {
                 int q = 1 + h.nextInt(20);
                 int livree = h.nextInt(q + 1);
@@ -141,7 +142,8 @@ class ControleTvaBlServiceTest {
                 lignes.add(new Object[] { "p" + i, q, 0, prix, taux });
                 blv.add(new Object[] { "p" + i, facturee, livree });
                 facturees.add(new Object[] { "b", "v", "p" + i, facturee });
-                lignesBon.add(new Object[] { "b", "p" + i, livree, prix, taux, 0 });
+                lignesBon.add(new Object[] { "b", "p" + i, livree, prix, taux, 0, q });
+                factTva += (long) facturee * prix * taux;
                 cmd += (long) q * prix;
                 cmdTva += (long) q * prix * taux;
                 cmdTaxe += taux > 0 ? (long) q * prix : 0;
@@ -152,6 +154,9 @@ class ControleTvaBlServiceTest {
             }
             long ht = cas % 4 == 0 ? cmd : cas % 4 == 1 ? recu : cas % 4 == 2 ? fact : fact + h.nextInt(5000);
             long tva = service().attendueCommande("c", "v", ht, 0L, operateur()).getLong("tvaAttendue");
+            if (cas % 4 == 2 && fact != cmd) {
+                assertEquals(Math.round(factTva / 100.0), tva, 1, "TVA facturee, cas " + cas);
+            }
             Object[] b = bon("b", ht, tva, 0, 0, 0, null, null);
             b[9] = cmd;
             b[10] = cmdTaxe;
@@ -171,8 +176,8 @@ class ControleTvaBlServiceTest {
         bons.add(bon("b", 100_000, 18_000, 200_000, 80_000, 18, null, null));
         facturees.add(new Object[] { "b", "v2", "p", 10 });
         facturees.add(new Object[] { "b", "v1", "p", 10 });
-        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0 });
-        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0 });
+        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0, 5 });
+        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0, 5 });
         assertEquals(18_000, service().attendueBon("b", 100_000L, operateur()).getLong("tvaAttendue"));
     }
 
@@ -208,5 +213,47 @@ class ControleTvaBlServiceTest {
         rest.service.dto.GenericExcelDTO x = service().classeur(2017, "9");
         assertTrue(x.getColumns().toString().contains("TVA des produits à la saisie") || java.util.Arrays
                 .deepToString(new Object[] { x.getColumns() }).contains("TVA des produits à la saisie"));
+    }
+
+    /** Avec un BLV, les boites livrees (gratuites comprises) ne remplacent jamais les boites facturees. */
+    @Test
+    void lesBoitesLivreesNeRemplacentPasLesFacturees() throws Exception {
+        lignes.add(new Object[] { "p", 20, 0, 10_000, 18 });
+        blv.add(new Object[] { "p", 10, 12 });
+        bons.add(bon("b", 115_000, 18_000, 200_000, 120_000, 18, null, null));
+        facturees.add(new Object[] { "b", "v", "p", 10 });
+        lignesBon.add(new Object[] { "b", "p", 12, 10_000, 18, 0, 20 });
+        assertEquals(18_000, service().attendueCommande("c", "v", 115_000L, 0L, operateur()).getLong("tvaAttendue"));
+        assertEquals(18_000, service().attendueBon("b", 115_000L, operateur()).getLong("tvaAttendue"));
+        assertEquals(0, service().bonsAVerifier(2017, "9").size());
+    }
+
+    /** Livre non facture : deduit une seule fois, que le BLV l'ait deja exclu (10) ou non (12). */
+    @Test
+    void leLivreNonFactureNEstDeduitQuUneFois() throws Exception {
+        for (int facturee : new int[] { 10, 12 }) {
+            bons.clear();
+            facturees.clear();
+            lignesBon.clear();
+            bons.add(bon("b", 100_000, 18_000, 180_000, 120_000, 18, null, null));
+            facturees.add(new Object[] { "b", "v", "p", facturee });
+            lignesBon.add(new Object[] { "b", "p", 12, 10_000, 18, 2, 20 });
+            assertEquals(18_000, service().attendueBon("b", 100_000L, operateur()).getLong("tvaAttendue"),
+                    "facturees " + facturee);
+        }
+    }
+
+    /** Un produit sur deux lignes a deux prix : les boites facturees suivent les quantites de chaque ligne. */
+    @Test
+    void deuxLignesADeuxPrixGardentChacuneLeurPrix() throws Exception {
+        lignes.add(new Object[] { "p", 5, 0, 12_000, 18 });
+        lignes.add(new Object[] { "p", 10, 0, 8_000, 18 });
+        blv.add(new Object[] { "p", 10, 10 });
+        bons.add(bon("b", 100_000, 18_000, 140_000, 140_000, 18, null, null));
+        facturees.add(new Object[] { "b", "v", "p", 10 });
+        lignesBon.add(new Object[] { "b", "p", 5, 12_000, 18, 0, 5 });
+        lignesBon.add(new Object[] { "b", "p", 5, 8_000, 18, 0, 10 });
+        assertEquals(18_000, service().attendueCommande("c", "v", 100_000L, 0L, operateur()).getLong("tvaAttendue"));
+        assertEquals(18_000, service().attendueBon("b", 100_000L, operateur()).getLong("tvaAttendue"));
     }
 }

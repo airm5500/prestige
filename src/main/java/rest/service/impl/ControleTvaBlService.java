@@ -4,11 +4,9 @@ import dal.TUser;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -69,7 +67,7 @@ public class ControleTvaBlService {
             + " ORDER BY v.lg_BON_LIVRAISON_ID, MAX(v.dt_UTILISE) DESC, v.lg_ID";
     private static final String LIGNES_SQL = "SELECT b.lg_BON_LIVRAISON_ID AS bon_ligne, d.lg_FAMILLE_ID,"
             + " COALESCE(d.int_QTE_RECUE, 0) - COALESCE(d.int_QTE_UG, 0), COALESCE(d.int_PAF, 0),"
-            + " COALESCE(t.int_VALUE, 0), COALESCE(n.quantite, 0)"
+            + " COALESCE(t.int_VALUE, 0), COALESCE(n.quantite, 0), COALESCE(d.int_QTE_CMDE, 0)"
             + " FROM t_bon_livraison b JOIN t_user u ON u.lg_USER_ID = b.lg_USER_ID"
             + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID"
             + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
@@ -231,30 +229,45 @@ public class ControleTvaBlService {
         private final int prix;
         private final int taux;
         private final int nonFacturee;
+        private final int commandee;
 
-        Ligne(Object produit, Object quantite, Object prix, Object taux, Object nonFacturee) {
+        Ligne(Object produit, Object quantite, Object prix, Object taux, Object nonFacturee, Object commandee) {
             this.produit = (String) produit;
             this.quantite = (int) entier(quantite);
             this.prix = (int) entier(prix);
             this.taux = (int) entier(taux);
             this.nonFacturee = (int) entier(nonFacturee);
+            this.commandee = (int) entier(commandee);
         }
     }
 
     /**
      * Base des quantites facturees du BLV, la meme a la creation et au recap ; null sans BLV. Un produit absent du BLV
-     * garde sa quantite recue ; un produit sur deux lignes ne compte qu'une fois.
+     * garde sa quantite recue. Un produit sur plusieurs lignes : ses boites facturees suivent les quantites commandees
+     * de chaque ligne, le reste va a la derniere.
      */
     private static ControleTvaBl.Base baseFacturee(List<Ligne> lignes, Map<String, Integer> facturees) {
         if (facturees == null || facturees.isEmpty()) {
             return null;
         }
-        Set<String> comptes = new HashSet<>();
+        Map<String, Integer> restent = new HashMap<>(facturees);
+        Map<String, Integer> aVenir = new HashMap<>();
+        for (Ligne l : lignes) {
+            aVenir.merge(l.produit, 1, Integer::sum);
+        }
         ControleTvaBl.Base base = new ControleTvaBl.Base();
         for (Ligne l : lignes) {
-            Integer facturee = facturees.get(l.produit);
-            int quantite = facturee == null ? l.quantite : comptes.add(l.produit) ? facturee : 0;
-            base.ajouter(Math.max(0, quantite - l.nonFacturee), l.prix, l.taux);
+            Integer reste = restent.get(l.produit);
+            int quantite = l.quantite;
+            if (reste != null) {
+                quantite = aVenir.merge(l.produit, -1, Integer::sum) == 0 ? reste : Math.min(reste, l.commandee);
+                restent.put(l.produit, reste - quantite);
+            }
+            if (l.nonFacturee > 0) {
+                /* le BLV a pu deja exclure ces boites : on ne les retire qu'une fois */
+                quantite = Math.min(quantite, l.quantite - l.nonFacturee);
+            }
+            base.ajouter(Math.max(0, quantite), l.prix, l.taux);
         }
         return base;
     }
@@ -288,18 +301,20 @@ public class ControleTvaBlService {
                         : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
                 .getResultList()) {
             Integer livree = livrees.get((String) l[0]);
-            Ligne ligne = new Ligne(l[0], livree == null ? l[2] : livree, l[3], l[4], 0);
+            Ligne ligne = new Ligne(l[0], livree == null ? l[2] : livree, l[3], l[4], 0, l[1]);
             lignes.add(ligne);
             commandee.ajouter((int) entier(l[1]), ligne.prix, ligne.taux);
             recue.ajouter(ligne.quantite, ligne.prix, ligne.taux);
         }
-        return ControleTvaBl.retenue(htProduits, commandee, baseFacturee(lignes, facturees), recue);
+        /* facture connue : les boites livrees, gratuites comprises, ne la remplacent jamais */
+        ControleTvaBl.Base facturee = baseFacturee(lignes, facturees);
+        return ControleTvaBl.retenue(htProduits, commandee, facturee == null ? recue : facturee);
     }
 
     private static ControleTvaBl.Base baseBon(Object[] bon, Long ht, ControleTvaBl.Base facturee) {
         return ControleTvaBl.retenue(sansFrais(ht == null ? Long.valueOf(entier(bon[5])) : ht, entier(bon[8])),
-                new ControleTvaBl.Base(entier(bon[9]), entier(bon[10]), entier(bon[11])), facturee,
-                new ControleTvaBl.Base(entier(bon[12]), entier(bon[13]), entier(bon[14])));
+                new ControleTvaBl.Base(entier(bon[9]), entier(bon[10]), entier(bon[11])), facturee == null
+                        ? new ControleTvaBl.Base(entier(bon[12]), entier(bon[13]), entier(bon[14])) : facturee);
     }
 
     /** Bases facturees des bons nes d'un BLV, par bon ; un seul BLV par bon, le dernier utilise. */
@@ -319,7 +334,8 @@ public class ControleTvaBlService {
         }
         Map<String, List<Ligne>> lignes = new HashMap<>();
         for (Object[] x : (List<Object[]>) requete(LIGNES_SQL, filtre, valeurs).getResultList()) {
-            lignes.computeIfAbsent((String) x[0], k -> new ArrayList<>()).add(new Ligne(x[1], x[2], x[3], x[4], x[5]));
+            lignes.computeIfAbsent((String) x[0], k -> new ArrayList<>())
+                    .add(new Ligne(x[1], x[2], x[3], x[4], x[5], x[6]));
         }
         lignes.forEach((bon, l) -> bases.put(bon, baseFacturee(l, facturees.get(bon))));
         return bases;
