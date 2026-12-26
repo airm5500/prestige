@@ -204,7 +204,11 @@ async function cas(b, p, nom, reglages, attendu) {
       { cause: 'PLAFOND', message: /n'est pas plausible/ });
     const net = await etat(p);
     if (net.reference) {
-      await cas(b, p, 'Écart d\'une heure avec Internet', [['KEY_HORLOGE_ESSAI_DECALAGE', '3600']], { cause: 'ECART', message: /en avance de 1 h( [0-9] min)? sur l'heure d'Internet/ });
+      /* 26/12 : l'horloge du poste d'essai a son propre ecart ; duree attendue = ecart affiche par l'API + 1 h (a 1 min
+         pres, l'ecart changeant entre deux lectures). « 1 h » d'office cachait l'erreur de signe de HorlogeVeille */
+      const enMin = (m) => (m >= 60 ? '1 h' + (m > 60 ? ' ' + (m - 60) + ' min' : '') : m + ' min'), attendues = Math.round((3600 + net.ecartSecondes) / 60);
+      const duree = '(' + [attendues - 1, attendues, attendues + 1].map(enMin).join('|') + ')';
+      await cas(b, p, 'Écart d\'une heure avec Internet', [['KEY_HORLOGE_ESSAI_DECALAGE', '3600']], { cause: 'ECART', message: new RegExp('en avance de ' + duree + " sur l'heure d'Internet") });
     } else {
       ok('Écart avec Internet : non joué, Internet injoignable depuis le serveur', true);
     }
