@@ -227,11 +227,18 @@ function retirer() {
       await modifier(); await tva(tvaDe('K') + 100); await enregistrer('edit');
       ok('C. K : retour dans la tolérance (+100 F) : accepté, raison effacée mais gardée au journal', !!(await vues.attendreMessage(p, 'succ', 10000)) && bl('K').tva === tvaDe('K') + 100 && trace('K') === '' && /raison : avant Contrôlé sur la facture papier/.test(journal()), trace('K') + ' ' + journal());
       await vues.repondre(p, 'ok'); await p.waitForTimeout(800);
+      /* appels sans controle annonce (mobile) : l'ancienne raison part au journal et ne revient pas a la meme TVA */
+      const editer = (t, plus) => p.evaluate(async (c) => (await fetch('../api/v1/etat-control-bon/edit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) })).json(),
+        Object.assign({ bonId: K.id, dateLivraison: ANNEE + '-06-15', montantHt: K.ht, tva: t, referenceBon: REF('K'), grossisteId: G }, plus));
+      const t4 = tvaDe('K') * 4, r1 = await editer(t4, { controleTva: true, motifTva: 'Raison à oublier' }), t1 = trace('K');
+      const r2 = await editer(t4 + 900, {}), t2 = trace('K'), r3 = await editer(t4, {}), t3 = trace('K');
+      ok('C. K : TVA changée sans contrôle : ancienne raison effacée, au journal, jamais réapparue', [r1, r2, r3].every((x) => x.status === 1) && t1.includes('Raison à oublier') && t2 === '' && t3 === '' && /raison : avant Raison à oublier/.test(journal()), JSON.stringify([r1, r2, r3, t1, t2, t3]));
+      await editer(tvaDe('K') + 100, {});
     });
 
     await partie('D. récap', async () => {
       const recap = () => p.evaluate(() => { const r = Ext.ComponentQuery.query('recaptva').filter((x) => x.isVisible(true))[0], g = r.down('#recapGrilleBons'), bt = r.down('#recapBons'); return { juin: r.storeEtat.getAt(5) && r.storeEtat.getAt(5).get('deductible'), bouton: bt && bt.isVisible(true) ? bt.getText() : '',
-        lignes: r.storeBons ? r.storeBons.getRange().map((x) => [x.get('numero'), x.get('ht'), x.get('tva'), x.get('tvaAttendue'), x.get('ecart'), x.get('anomalie'), x.get('motif')]) : [], texte: g && g.isVisible(true) ? g.getView().getEl().dom.innerText : '',
+        lignes: r.storeBons ? r.storeBons.getRange().map((x) => [x.get('numero'), x.get('ht'), x.get('tva'), x.get('tvaAttendue'), x.get('ecart'), x.get('anomalie'), x.get('motif'), x.get('tvaAttendueSaisie')]) : [], texte: g && g.isVisible(true) ? g.getView().getEl().dom.innerText : '',
         droite: g && g.isVisible(true) ? Math.max(...g.query('gridcolumn').map((c) => c.getEl().dom.getBoundingClientRect().right)) : 0, note: r.down('#recapNote').getEl().dom.innerText, noteBas: r.down('#recapNote').getEl().dom.getBoundingClientRect().bottom, imprimer: r.down('#recapImprimer').isVisible(true), exporter: !!r.down('#recapExporter') && r.down('#recapExporter').isVisible(true) }; });
       await vues.ouvrirMenu(p, 'ANALYSE DE GESTION', 'Statistique sur TVA2');
       await p.waitForFunction(() => Ext.ComponentQuery.query('tvastat #tvaGrid')[0], null, { timeout: 60000 });
@@ -247,9 +254,9 @@ function retirer() {
       const base = CLES.map((k) => [k, bl(k)]).filter(([k, x]) => x && k !== 'S'), juin = base.reduce((s, [, x]) => s + x.tva, 0);
       const loin = (t, a) => 10 * Math.abs(t - a) > 1000 + a;
       const raisons = { B: 'Taux réduit sur la facture', Z: 'Facture exonérée' };
-      const attendus = base.filter(([k, x]) => loin(x.tva, tvaDe(k))).map(([k, x]) => [REF(k), x.ht, x.tva, tvaDe(k), x.tva - tvaDe(k), raisons[k] || '']).sort((x, y) => Math.abs(y[4]) - Math.abs(x[4]) || 0);
+      const attendus = base.filter(([k, x]) => loin(x.tva, tvaDe(k))).map(([k, x]) => [REF(k), x.ht, x.tva, tvaDe(k), x.tva - tvaDe(k), raisons[k] || '', raisons[k] ? tvaDe(k) : '']).sort((x, y) => Math.abs(y[4]) - Math.abs(x[4]) || 0);
       let r = await recap();
-      const sansAnomalie = (l) => JSON.stringify(l.map((x) => [x[0], x[1], x[2], x[3], x[4], x[6]]));
+      const sansAnomalie = (l) => JSON.stringify(l.map((x) => [x[0], x[1], x[2], x[3], x[4], x[6], x[7]]));
       ok('D. déductible de juin = base (bons douteux compris, aucun corrigé)', r.juin === juin, r.juin + ' / ' + juin);
       ok('D. « Bons à vérifier » = base : trop faible, zéro, appel sans contrôle, paramètre à 0 ; ni juste, ni corrigé, ni non entré en stock', attendus.length === 4 && r.bouton === 'Bons à vérifier (4)' && sansAnomalie(r.lignes) === JSON.stringify(attendus), JSON.stringify(r.lignes) + ' attendu ' + JSON.stringify(attendus));
       const anomalie = (k) => (r.lignes.find((x) => x[0] === REF(k)) || [])[5];
@@ -262,8 +269,8 @@ function retirer() {
         const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), vues.cliquer(p, 'recaptva #recapExporter')]);
         const f = path.join(ENV_E2E.TMP, 'zze2e-tva-' + process.pid + '.xls'); await d.saveAs(f);
         const x = JSON.parse(execFileSync('python', ['-X', 'utf8', path.join(__dirname, '..', 'outils', 'lire_xls.py'), f], { encoding: 'utf8' }))[0].lignes; fs.unlinkSync(f);
-        const t = x[0], c = (n) => t.indexOf(n), lus = x.slice(1).map((l) => [l[c('N° du bon')], l[c('Montant HT')], l[c('TVA enregistrée')], l[c('TVA des produits')], l[c('Écart')], l[c('À vérifier')], l[c('Raison donnée')]]);
-        ok('D. Excel = écran, ligne par ligne', JSON.stringify(lus) === JSON.stringify(r.lignes) && x[0].length === 14, JSON.stringify(x.slice(0, 2)));
+        const t = x[0], c = (n) => t.indexOf(n), lus = x.slice(1).map((l) => [l[c('N° du bon')], l[c('Montant HT')], l[c('TVA enregistrée')], l[c('TVA des produits')], l[c('Écart')], l[c('À vérifier')], l[c('Raison donnée')], l[c('TVA des produits à la saisie')]]);
+        ok('D. Excel = écran, ligne par ligne', JSON.stringify(lus) === JSON.stringify(r.lignes) && x[0].length === 15, JSON.stringify(x.slice(0, 2)));
         await vues.cliquer(p, 'recaptva #recapEtat'); await p.waitForTimeout(300);
       }
       /* un bon change en base apres l'affichage : le PDF reprend l'ecran, preuve qu'il ne recalcule pas */

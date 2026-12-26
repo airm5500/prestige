@@ -1043,7 +1043,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         if (tva != null && tva.refusee()) {
             return tva.refus(json.put("status", 0).put("message", tva.message()));
         }
-        String ancienneRaison = controleTvaBl.enregistrer(bonLivraison.getLgBONLIVRAISONID(), tva, user);
+        String ancienneRaison = controleTvaBl.modifier(bonLivraison.getLgBONLIVRAISONID(), tva,
+                Objects.requireNonNullElse(bonLivraison.getIntTVA(), 0), bonEdit.getTva(), user);
         order.setLgGROSSISTEID(grossiste);
         bonLivraison.setDtDATELIVRAISON(java.sql.Date.valueOf(bonEdit.getDateLivraison()));
         bonLivraison.setIntMHT(bonEdit.getMontantHt());
@@ -1078,9 +1079,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<ModificationBl.Champ> champs = ModificationBl.differences(avant, apres);
         ModificationBl.ajouter(champs, ModificationBl.RESTANT, ModificationBl.montant(resteAvant),
                 ModificationBl.montant(bonLivraison.getIntMONTANTRESTANT()));
-        if (tva != null) {
+        if (tva != null || ancienneRaison != null) {
             ModificationBl.ajouter(champs, ModificationBl.RAISON_TVA, ModificationBl.texte(ancienneRaison),
-                    ModificationBl.texte(tva.raison()));
+                    ModificationBl.texte(tva == null ? null : tva.raison()));
         }
         tracer(em, user, bonLivraison, TypeLog.MODIFICATION_BL, "Modification du BL", champs);
 

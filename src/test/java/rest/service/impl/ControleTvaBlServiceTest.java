@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dal.TEmplacement;
 import dal.TUser;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -11,7 +12,10 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import javax.persistence.EntityManager;
 import javax.persistence.Query;
 import org.json.JSONObject;
@@ -23,10 +27,20 @@ class ControleTvaBlServiceTest {
     private String parametre = "1";
     private final List<Object[]> lignes = new ArrayList<>();
     private final List<Object[]> blv = new ArrayList<>();
+    private final List<Object[]> bons = new ArrayList<>();
+    private final List<Object[]> facturees = new ArrayList<>();
+    private final List<Object[]> lignesBon = new ArrayList<>();
+    private final List<String> motifs = new ArrayList<>();
+    private final List<String> ecrites = new ArrayList<>();
+    private final List<String> lues = new ArrayList<>();
+    private final Map<Integer, Object> parametres = new HashMap<>();
 
     private ControleTvaBlService service() throws Exception {
         EntityManager em = (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[] { EntityManager.class }, (p, m, a) -> requete((String) a[0]));
+                new Class<?>[] { EntityManager.class }, (p, m, a) -> {
+                    lues.add((String) a[0]);
+                    return requete((String) a[0]);
+                });
         ControleTvaBlService s = new ControleTvaBlService();
         Field f = ControleTvaBlService.class.getDeclaredField("em");
         f.setAccessible(true);
@@ -36,16 +50,26 @@ class ControleTvaBlServiceTest {
 
     private Query requete(String sql) {
         List<?> r = sql.contains("t_parameters") ? Collections.singletonList(parametre)
-                : sql.contains("t_pharmaml_blv_ligne") ? blv(sql) : lignes;
+                : sql.contains("SELECT motif FROM t_bl_tva_controle") ? motifs
+                        : sql.contains("AS produits") ? bons
+                                : sql.contains("AS bon_facture") ? facturees : sql.contains("AS bon_ligne") ? lignesBon
+                                        : sql.contains("t_pharmaml_blv_ligne") ? blv : lignes;
         return (Query) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { Query.class },
-                (p, m, a) -> "getResultList".equals(m.getName()) ? r : p);
+                (p, m, a) -> {
+                    if ("setParameter".equals(m.getName())) {
+                        parametres.put((Integer) a[0], a[1]);
+                    } else if ("executeUpdate".equals(m.getName())) {
+                        ecrites.add(sql);
+                        return 1;
+                    }
+                    return "getResultList".equals(m.getName()) ? r : p;
+                });
     }
 
-    /** {produit, livree, facturee} : la requete dit laquelle elle lit. */
-    private List<Object[]> blv(String sql) {
-        List<Object[]> l = new ArrayList<>();
-        blv.forEach(x -> l.add(new Object[] { x[0], sql.contains("int_QTE_FACTUREE") ? x[2] : x[1] }));
-        return l;
+    private static TUser operateur() {
+        TUser u = new TUser("u");
+        u.setLgEMPLACEMENTID(new TEmplacement("9"));
+        return u;
     }
 
     /** Un service EJB sans interface n'expose que ses methodes publiques : les autres levent EJBException. */
@@ -64,16 +88,17 @@ class ControleTvaBlServiceTest {
     @Test
     void leBonValorisePharmaMlCompteLesQuantitesFacturees() throws Exception {
         lignes.add(new Object[] { "p", 12, 0, 10_000, 18 });
-        blv.add(new Object[] { "p", 10, 8 });
-        JSONObject r = service().attendueCommande("c", "b", 80_000L, 0L, new TUser());
+        /* {produit, facturee, livree} */
+        blv.add(new Object[] { "p", 8, 10 });
+        JSONObject r = service().attendueCommande("c", "b", 80_000L, 0L, operateur());
         assertEquals(14_400, r.getLong("tvaAttendue"));
-        assertFalse(service().verifierCommande(true, "c", "b", 80_000, 0L, 14_400, null, new TUser()).refusee());
+        assertFalse(service().verifierCommande(true, "c", "b", 80_000, 0L, 14_400, null, operateur()).refusee());
     }
 
     @Test
     void refusSeulementSiAnnonceEtActif() throws Exception {
         lignes.add(new Object[] { "p", 10, 0, 1_000, 18 });
-        TUser u = new TUser();
+        TUser u = operateur();
         assertTrue(service().verifierCommande(true, "c", null, 10_000, 0L, 9_000, null, u).refusee());
         assertTrue(service().verifierCommande(true, "c", null, 10_000, 0L, 9_000, " x ", u).refusee());
         assertFalse(service().verifierCommande(true, "c", null, 10_000, 0L, 9_000, "sur la facture", u).refusee());
@@ -82,5 +107,106 @@ class ControleTvaBlServiceTest {
         parametre = "0";
         assertEquals(null, service().verifierCommande(true, "c", null, 10_000, 0L, 9_000, null, u));
         assertFalse(service().attendueCommande("c", null, null, null, u).getBoolean("actif"));
+    }
+
+    private Object[] bon(String id, long ht, long tva, long cmd, long recu, int taux, Object motif, Object attendue) {
+        return new Object[] { id, "G", "N", "2017-06-15", "C", ht, tva, ht + tva, 0, cmd, taux > 0 ? cmd : 0,
+                cmd * taux, recu, taux > 0 ? recu : 0, recu * taux, motif, motif == null ? null : "26/12/2026 10:00",
+                motif == null ? null : "P", attendue };
+    }
+
+    /** Point A : une TVA conforme a la creation avec un BLV l'est aussi au recap et a la modification. */
+    @Test
+    void laTvaAccepteeALaCreationEstConformeAuRecap() throws Exception {
+        Random h = new Random(2612L);
+        for (int cas = 0; cas < 2000; cas++) {
+            lignes.clear();
+            blv.clear();
+            bons.clear();
+            facturees.clear();
+            lignesBon.clear();
+            long cmd = 0;
+            long cmdTva = 0;
+            long cmdTaxe = 0;
+            long recu = 0;
+            long recuTva = 0;
+            long recuTaxe = 0;
+            long fact = 0;
+            for (int i = 0; i <= h.nextInt(6); i++) {
+                int q = 1 + h.nextInt(20);
+                int livree = h.nextInt(q + 1);
+                int facturee = 1 + h.nextInt(q);
+                int prix = 100 + h.nextInt(20_000);
+                int taux = h.nextInt(3) * 9;
+                lignes.add(new Object[] { "p" + i, q, 0, prix, taux });
+                blv.add(new Object[] { "p" + i, facturee, livree });
+                facturees.add(new Object[] { "b", "v", "p" + i, facturee });
+                lignesBon.add(new Object[] { "b", "p" + i, livree, prix, taux, 0 });
+                cmd += (long) q * prix;
+                cmdTva += (long) q * prix * taux;
+                cmdTaxe += taux > 0 ? (long) q * prix : 0;
+                recu += (long) livree * prix;
+                recuTva += (long) livree * prix * taux;
+                recuTaxe += taux > 0 ? (long) livree * prix : 0;
+                fact += (long) facturee * prix;
+            }
+            long ht = cas % 4 == 0 ? cmd : cas % 4 == 1 ? recu : cas % 4 == 2 ? fact : fact + h.nextInt(5000);
+            long tva = service().attendueCommande("c", "v", ht, 0L, operateur()).getLong("tvaAttendue");
+            Object[] b = bon("b", ht, tva, 0, 0, 0, null, null);
+            b[9] = cmd;
+            b[10] = cmdTaxe;
+            b[11] = cmdTva;
+            b[12] = recu;
+            b[13] = recuTaxe;
+            b[14] = recuTva;
+            bons.add(b);
+            assertEquals(tva, service().attendueBon("b", ht, operateur()).getLong("tvaAttendue"), "cas " + cas);
+            assertEquals(0, service().bonsAVerifier(2017, "9").size(), "cas " + cas);
+        }
+    }
+
+    /** Point A : deux BLV rattaches au meme bon, ou un produit sur deux lignes, ne comptent pas deux fois. */
+    @Test
+    void niDeuxBlvNiDeuxLignesNeDoublentLesQuantites() throws Exception {
+        bons.add(bon("b", 100_000, 18_000, 200_000, 80_000, 18, null, null));
+        facturees.add(new Object[] { "b", "v2", "p", 10 });
+        facturees.add(new Object[] { "b", "v1", "p", 10 });
+        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0 });
+        lignesBon.add(new Object[] { "b", "p", 4, 10_000, 18, 0 });
+        assertEquals(18_000, service().attendueBon("b", 100_000L, operateur()).getLong("tvaAttendue"));
+    }
+
+    /** Point B : seuls comptent les produits que la creation garde (produit actif, stock actif de l'operateur). */
+    @Test
+    void laCommandeNeCompteQueLesProduitsGardesParLeBon() throws Exception {
+        service().attendueCommande("c", null, 1000L, 0L, operateur());
+        String sql = lues.stream().filter(x -> x.contains("t_order_detail")).findFirst().get();
+        assertTrue(sql.contains("f.str_STATUT = 'enable'"), sql);
+        assertTrue(sql.contains("EXISTS (SELECT 1 FROM t_famille_stock"), sql);
+        assertEquals("9", parametres.get(2));
+    }
+
+    /** Point C : TVA changee sans controle : l'ancienne raison est effacee et rendue pour le journal. */
+    @Test
+    void uneModificationSansControleEffaceLAncienneRaison() throws Exception {
+        motifs.add("sur la facture");
+        assertEquals("sur la facture", service().modifier("b", null, 5_000, 7_000, operateur()));
+        assertEquals(1, ecrites.stream().filter(x -> x.startsWith("DELETE FROM t_bl_tva_controle")).count());
+        ecrites.clear();
+        assertEquals(null, service().modifier("b", null, 7_000, 7_000, operateur()));
+        assertTrue(ecrites.isEmpty());
+    }
+
+    /** Point D : la TVA des produits a la saisie est relue par la liste et par l'Excel. */
+    @Test
+    void laTvaAttendueALaSaisieEstRelue() throws Exception {
+        bons.add(bon("a", 100_000, 9_000, 100_000, 0, 18, "sur la facture", 15_000));
+        bons.add(bon("b", 100_000, 1_000, 100_000, 0, 18, null, null));
+        List<JSONObject> l = service().bonsAVerifier(2017, "9");
+        assertEquals("", l.get(0).optString("tvaAttendueSaisie"));
+        assertEquals(15_000, l.get(1).optLong("tvaAttendueSaisie"));
+        rest.service.dto.GenericExcelDTO x = service().classeur(2017, "9");
+        assertTrue(x.getColumns().toString().contains("TVA des produits à la saisie") || java.util.Arrays
+                .deepToString(new Object[] { x.getColumns() }).contains("TVA des produits à la saisie"));
     }
 }

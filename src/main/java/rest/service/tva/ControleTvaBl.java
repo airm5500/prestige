@@ -61,16 +61,21 @@ public final class ControleTvaBl {
 
     /**
      * Quantites facturees : celles de la commande, ou celles recues (bon valorise PharmaML, livraison partielle). Le HT
-     * du bon dit lesquelles : on retient la base dont le HT en est le plus proche ; a egalite, la commande.
+     * du bon dit lesquelles : on retient la base dont le HT en est le plus proche ; a egalite, la premiere citee.
      *
      * @param htProduits
      *            HT du bon sans ses frais d'expedition ; null s'il n'est pas encore saisi
      */
-    public static Base retenue(Long htProduits, Base commandee, Base recue) {
-        if (htProduits == null || recue == null || recue.ht == 0) {
-            return commandee;
+    public static Base retenue(Long htProduits, Base commandee, Base... autres) {
+        Base retenue = commandee;
+        if (htProduits != null) {
+            for (Base b : autres) {
+                if (b != null && b.ht != 0 && Math.abs(htProduits - b.ht) < Math.abs(htProduits - retenue.ht)) {
+                    retenue = b;
+                }
+            }
         }
-        return Math.abs(htProduits - recue.ht) < Math.abs(htProduits - commandee.ht) ? recue : commandee;
+        return retenue;
     }
 
     public static boolean conforme(long tva, long attendue) {

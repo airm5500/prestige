@@ -59,7 +59,7 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
         });
         me.storeBons = Ext.create('Ext.data.Store', {
             fields: ['id', 'grossiste', 'numero', 'date', 'commande', {name: 'ht', type: 'int'}, {name: 'tva', type: 'int'},
-                {name: 'tvaAttendue', type: 'int'}, {name: 'ecart', type: 'int'}, 'anomalie', 'motif', 'motifPar', 'motifDate'],
+                {name: 'tvaAttendue', type: 'int'}, {name: 'ecart', type: 'int'}, 'anomalie', 'tvaAttendueSaisie', 'motif', 'motifPar', 'motifDate'],
             proxy: 'memory'
         });
         var texte = function (v) {
@@ -226,6 +226,8 @@ Ext.define('testextjs.view.Report.resultatstva.RecapTva', {
                         colonneBon('Montant HT', 'ht', 95), colonneBon('TVA du bon', 'tva', 90),
                         colonneBon('TVA des produits', 'tvaAttendue', 150), colonneBon('Écart', 'ecart', 90),
                         {text: 'À vérifier', dataIndex: 'anomalie', width: 185, renderer: texte},
+                        /* taux de la fiche change depuis : la raison se lit avec la TVA attendue a ce moment-la */
+                        {text: 'TVA des produits<br>à la saisie', dataIndex: 'tvaAttendueSaisie', width: 150, align: 'right', renderer: montant},
                         {text: 'Raison donnée', dataIndex: 'motif', flex: 1, minWidth: 140, renderer: function (v, meta, rec) {
                                 if (v) {
                                     meta.tdAttr = 'data-qtip="' + texte(texte(v + ' (' + rec.get('motifPar') + ', ' + rec.get('motifDate') + ')')) + '"';
