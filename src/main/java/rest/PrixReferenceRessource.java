@@ -48,6 +48,9 @@ public class PrixReferenceRessource {
     @Inject
     private HttpServletRequest servletRequest;
 
+    /** Net demande mais non calcule : l'appelant le redemande, il n'encaisse pas sur l'ancien. */
+    static final String MSG_NET_ECHEC = "Le net à payer n'a pas pu être calculé : relancez son calcul.";
+
     @POST
     public Response add(PrixReferenceDTO prixReference) {
         prixReferenceService.add(prixReference);
@@ -150,7 +153,8 @@ public class PrixReferenceRessource {
     /**
      * Demande du 22/12/2026 : lecture seule. Parts de chaque tiers-payant sur la ligne aujourd'hui ({@code avant}) et
      * si le tiers-payant donne passait en premier a 100 % ({@code parts}) : la question posee a la caisse annonce les
-     * montants.
+     * montants. 400 avec le motif de « premier » si une autre assurance passe deja en premier (retour du mobile,
+     * 25/12).
      */
     @POST
     @Path("vente/{venteId}/ligne/{detailId}/parts")
@@ -165,6 +169,10 @@ public class PrixReferenceRessource {
         }
         if (params == null || params.getTiersPayantId() == null) {
             return refus("Aucune donn\u00e9e re\u00e7ue.");
+        }
+        String motif = prixReferenceService.refusAutrePremier(venteId, detailId, params.getTiersPayantId());
+        if (motif != null) {
+            return refus(motif);
         }
         return Response.ok(new JSONObject().put("success", true)
                 .put("avant", new JSONArray(parts(venteId, detailId, params, null)))
@@ -193,7 +201,8 @@ public class PrixReferenceRessource {
     /**
      * Retour du 10/11/2026 : « prise en charge totale » d'une ligne. Le tiers-payant passe en premier sur la ligne et
      * prend 100 % de sa propre base, pour cette vente seulement ; 403 si KEY_PRISE_EN_CHARGE_TOTALE vaut 0, 400 si la
-     * marque est refusee (vente close, tiers-payant absent, autre tiers-payant deja marque). Puis net recalcule.
+     * marque est refusee (vente close, tiers-payant absent, autre tiers-payant deja marque). Puis net recalcule et
+     * parts de la ligne, de la meme forme que la saisie (retour du mobile, 25/12).
      */
     @PUT
     @Path("vente/{venteId}/ligne/{detailId}/premier")
@@ -215,6 +224,7 @@ public class PrixReferenceRessource {
         }
         JSONObject json = new JSONObject().put("success", true);
         ajouterNet(json, venteId, params);
+        json.put("parts", new JSONArray(parts(venteId, detailId, params, null)));
         return Response.ok(json.toString()).build();
     }
 
@@ -235,6 +245,7 @@ public class PrixReferenceRessource {
                 }
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "net apres saisie de reference", e);
+                json.put("msgNet", MSG_NET_ECHEC);
             }
         }
     }
