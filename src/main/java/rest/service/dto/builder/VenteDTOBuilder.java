@@ -156,6 +156,8 @@ public final class VenteDTOBuilder extends CommonBuilder {
         venteReglement.setMontant(reglement.getMontant());
         venteReglement.setMontantAttentu(reglement.getMontantAttentu());
         venteReglement.setFlagedAmount(reglement.getFlagedAmount());
+        /* suite du plan du 27/12, point 3 : lu par le detail de la vente */
+        venteReglement.setCodeTransaction(reglement.getCodeTransaction());
         return venteReglement;
     }
 }

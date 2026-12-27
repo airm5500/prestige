@@ -1310,8 +1310,19 @@ public class VenteDTO implements Serializable {
         this.mvdate = DateConverter.convertDateToYYYY_MM_DD(tp.getDtUPDATED());
         TClient cl = tp.getClient();
 
+        /* liste des avoirs : le client a prevenir ; a defaut de fiche, le nom et le numero notes sur la vente */
         if (cl != null) {
             this.clientFullName = cl.getStrFIRSTNAME() + " " + cl.getStrLASTNAME();
+            this.clientNumero = numeroClient(
+                    cl.getLgTYPECLIENTID() == null ? null : cl.getLgTYPECLIENTID().getLgTYPECLIENTID(),
+                    cl.getStrTELEPHONE(), cl.getStrADRESSE());
+        } else {
+            this.clientFullName = org.apache.commons.lang3.StringUtils
+                    .normalizeSpace(org.apache.commons.lang3.StringUtils.defaultString(tp.getStrFIRSTNAMECUSTOMER())
+                            + " " + org.apache.commons.lang3.StringUtils.defaultString(tp.getStrLASTNAMECUSTOMER()));
+        }
+        if (org.apache.commons.lang3.StringUtils.isBlank(this.clientNumero)) {
+            this.clientNumero = org.apache.commons.lang3.StringUtils.trimToNull(tp.getStrPHONECUSTOME());
         }
 
         try {

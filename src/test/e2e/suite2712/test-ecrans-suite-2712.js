@@ -18,6 +18,7 @@ const { ok, q, exec, MARQUE, ADMIN } = A;
 const SEUL = (process.env.PARTIES || 'ABCDEF');
 const ROLE = q(`SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = '${ADMIN}' LIMIT 1`);
 const pdfTexte = (buf) => { const f = path.join(os.tmpdir(), 'suite2712-' + process.pid + '.pdf'); fs.writeFileSync(f, buf); try { return execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 27 }); } finally { fs.unlinkSync(f); } };
+const { fichierEdition } = require('../support/editions');
 const chiffres = (s) => String(s).replace(/[^\d-]/g, '');
 const retires = [];
 const retirerDroit = (d) => { const r = q(`SELECT IFNULL(GROUP_CONCAT(rp.lg_ROLE_PRIVILEGE), '') FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = '${d}' AND rp.lg_ROLE_ID = '${ROLE}'`).split(',').filter(Boolean);
@@ -32,9 +33,11 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
   const titulaire0 = q("SELECT IFNULL(str_PHONES_TITULAIRE, '') FROM t_officine WHERE lg_OFFICINE_ID = '1'");
   let sess = await A.connecter(); const erreurs = sess.erreurs; let constatId = null;
   const vue = (p, r) => p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), r, { timeout: 60000 });
-  const pdf = async (p, clic) => { const t0 = Date.now(); const [f] = await Promise.all([p.context().waitForEvent('page', { timeout: 30000 }), clic()]);
-    await f.waitForURL(/reports\/pdf/, { timeout: 30000 }).catch(() => {}); const u = f.url(), ms = Date.now() - t0; await f.close().catch(() => {});
-    const r = await p.context().request.get(u); return { u, ms, ok: r.ok(), texte: r.ok() ? pdfTexte(await r.body()) : '' }; };
+  const pdf = async (p, clic) => { const t0 = Date.now(); let vu = null; const note = (r) => { if (/pdf/i.test(r.headers()['content-type'] || '')) { vu = vu || r.url(); } }; p.context().on('response', note);
+    const [f] = await Promise.all([p.context().waitForEvent('page', { timeout: 30000 }), clic()]);
+    for (let i = 0; i < 300 && !vu && !/reports\/pdf/.test(f.url()); i++) { await p.waitForTimeout(100); } p.context().off('response', note); const u = vu || f.url(), ms = Date.now() - t0; await f.close().catch(() => {});
+    const r = await p.context().request.get(u); /* poste local : PDF ecrit dans le dossier de domain1 */ const loc = fichierEdition(u.split('?')[0]), corps = r.ok() ? await r.body() : (fs.existsSync(loc) ? fs.readFileSync(loc) : null);
+    return { u, ms, ok: !!corps, texte: corps ? pdfTexte(corps) : '' }; };
   const reconnecter = async () => { await sess.b.close(); sess = await A.connecter(); return sess; };
   try {
     /* ------------------------------------------------ A ------------------------------------------------ */
@@ -132,11 +135,11 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.ouvrir(x); o.nouveau(); }, constatId); await p.waitForTimeout(2600);
       ok('C. Ouverture tardive : la nouvelle saisie n\'est pas remplacée', await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; return o.constat.id !== x && Ext.ComponentQuery.query('#lnfcLignes')[0].getStore().getCount() === 0; }, constatId)); await p.unroute('**/livre-non-facture/constats/' + constatId);
       /* ouverture lente d'un ancien constat, puis enregistrement de la saisie en cours : la reponse tardive ne remplace pas le constat enregistre */
-      await p.evaluate(([gr, bl, pr]) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.nouveau(); o.down('#lnfcGrossiste').setValue(gr); o.down('#lnfcBl').setValue(bl); o.lignes.add({ produitId: pr, quantite: 1, motif: 'ABIME' }); }, [g[0], MARQUE + 'BL2', P[0].id]);
+      await p.evaluate(([gr, bl, pr]) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.nouveau(); o.grossistes.clearFilter(); o.down('#lnfcGrossiste').setValue(gr); o.down('#lnfcBl').setValue(bl); o.lignes.add({ produitId: pr, quantite: 1, motif: 'ABIME' }); }, [g[0], MARQUE + 'BL2', P[0].id]);
       await p.route('**/livre-non-facture/constats/' + constatId, async (r) => { await new Promise((s) => setTimeout(s, 3000)); await r.continue(); });
-      await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.ouvrir(x); o.enregistrer(); }, constatId); await p.waitForTimeout(4500); await p.unroute('**/livre-non-facture/constats/' + constatId);
+      await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.ouvrir(x); o.enregistrer(); }, constatId); const dit = await p.evaluate(() => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; return [o.down('#lnfcRetour').getEl().dom.innerText, o.down('#lnfcGrossiste').getValue(), o.lignes.getCount(), o.envoi].join('/'); }); await p.waitForTimeout(4500); await p.unroute('**/livre-non-facture/constats/' + constatId);
       const id2 = q(`SELECT id FROM t_constat_livraison WHERE bl_ref = '${MARQUE}BL2'`);
-      ok('C. Ouverture lente puis enregistrement réussi : l\'écran garde le constat enregistré', !!id2 && id2 !== constatId && await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; return String(o.constat.id) === x && /BL2$/.test(o.down('#lnfcBl').getValue()); }, id2), id2);
+      ok('C. Ouverture lente puis enregistrement réussi : l\'écran garde le constat enregistré', !!id2 && id2 !== constatId && await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; return String(o.constat.id) === x && /BL2$/.test(o.down('#lnfcBl').getValue()); }, id2), id2 + ' ' + dit + ' ' + await p.evaluate(() => Ext.ComponentQuery.query('#lnfcRetour')[0].getEl().dom.innerText));
       await p.evaluate(() => Ext.ComponentQuery.query('#lnfConstats')[0].nouveau());
       const prep = await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0], id = o.constat.id; o.envoi = true; o.preparer(null, 'B', []); const r = Ext.ComponentQuery.query('#lnfcBl')[0].getValue() !== 'B' && o.constat.id === id; o.envoi = false; o.majBoutons(); return r; }); ok('C. « À régulariser » pendant un envoi : la saisie n\'est pas remplacée', prep);
       await p.route('**/constats/produits**', async (r) => { await new Promise((s) => setTimeout(s, 1200)); await r.continue(); });
@@ -150,10 +153,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     }
     /* ------------------------------------------------ D ------------------------------------------------ */
     if (SEUL.includes('D')) {
-      const { p, api } = sess; await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('ticketzrecap', 'Ticket Z', '')); await vue(p, 'ticketzrecap #afficher');
-      const jour = q("SELECT DATE_FORMAT(MAX(dt_UPDATED), '%Y-%m-%d') FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND dt_UPDATED < CURDATE()"); await p.evaluate((j) => { const c = Ext.ComponentQuery.query('ticketzrecap')[0]; ['dtStart', 'dtEnd'].forEach((x) => c.down('#' + x).setValue(Ext.Date.parse(j, 'Y-m-d'))); }, jour);
-      const r = p.waitForResponse((x) => /fetch-tickez/.test(x.url()), { timeout: 60000 }); await V.cliquer(p, 'ticketzrecap #afficher'); await r; await p.waitForTimeout(1000); const ecran = await p.evaluate(() => Ext.ComponentQuery.query('ticketzrecap #recap')[0].getEl().dom.innerText);
-      const d = await pdf(p, () => V.cliquer(p, 'ticketzrecap #apercu')); const mont = (ecran.match(/\d[\d\s  ]*\d(?=\D|$)/g) || []).map(chiffres).filter((x) => x.length >= 4 && !/^\d{8}$/.test(x)); const dansPdf = new Set((d.texte.match(/\d[\d  ]*\d/g) || []).map(chiffres)); const manque = mont.filter((x) => !dansPdf.has(x));
+      const { p, api } = sess; await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('ticketzmanager', 'Ticket Z', '')); await vue(p, 'ticketzmanager #afficher');
+      const jour = q("SELECT DATE_FORMAT(MAX(dt_UPDATED), '%Y-%m-%d') FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND dt_UPDATED < CURDATE()"); await p.evaluate((j) => { const c = Ext.ComponentQuery.query('ticketzmanager')[0]; ['dtStart', 'dtEnd'].forEach((x) => c.down('#' + x).setValue(Ext.Date.parse(j, 'Y-m-d'))); }, jour);
+      const r = p.waitForResponse((x) => /fetch-tickez/.test(x.url()), { timeout: 60000 }); await V.cliquer(p, 'ticketzmanager #afficher'); await r; await p.waitForTimeout(1000); const ecran = await p.evaluate(() => Ext.ComponentQuery.query('ticketzmanager #recap')[0].getEl().dom.innerText);
+      const d = await pdf(p, () => V.cliquer(p, 'ticketzmanager #apercu')); const mont = (ecran.match(/\d[\d\s  ]*\d(?=\D|$)/g) || []).map(chiffres).filter((x) => x.length >= 4 && !/^\d{8}$/.test(x)); const dansPdf = new Set((d.texte.match(/\d[\d  ]*\d/g) || []).map(chiffres)); const manque = mont.filter((x) => !dansPdf.has(x));
       ok('D. Aperçu en PDF, moins de 15 s ; chaque montant affiché est dans le PDF', d.ok && d.ms < 15000 && mont.length > 0 && manque.length === 0, `${jour} ${d.ms} ms, ${mont.length} montants, manquants : ${manque.slice(0, 8).join()}`);
       const o = (await api('GET', '../api/v1/officine/infos')); const o1 = o.data && !Array.isArray(o.data) ? o.data : (o.data || o.liste || [o])[0]; ok('D. Fiche de l\'officine : champ des numéros du titulaire rendu', !!o1 && 'str_PHONES_TITULAIRE' in o1, Object.keys(o1 || {}).filter((k) => /PHONE/.test(k)).join());
     }
@@ -165,10 +168,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       for (const [v, l] of choix) { await p.evaluate((x) => Ext.ComponentQuery.query('familledisablemanager #stock')[0].setValue(x), v); const a = p.waitForResponse((x) => /desactives/.test(x.url()), { timeout: 20000 }).catch(() => null); await V.cliquer(p, 'familledisablemanager #rechercher'); await a; await p.waitForTimeout(700);
         res[l] = await p.evaluate(() => Ext.ComponentQuery.query('familledisablemanager gridpanel')[0].getStore().getTotalCount()); }
       const n = (c) => Number(q(`SELECT COUNT(DISTINCT f.lg_FAMILLE_ID) FROM t_famille f JOIN t_famille_grossiste fg ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'disable' ${c}`)); const vals = Object.values(res);
-      ok('E. Filtre de stock : tout = avec + sans ; avec stock = base', vals.length >= 3 && Object.entries(res).some(([k, x]) => /avec|>/i.test(k) && x === n('AND s.int_NUMBER_AVAILABLE > 0')) && Math.max(...vals) >= n(''), JSON.stringify([res, n(''), n('AND s.int_NUMBER_AVAILABLE > 0')]));
-      const avec = choix.find(([, l]) => /avec|>/i.test(l)); await p.evaluate((x) => Ext.ComponentQuery.query('familledisablemanager #stock')[0].setValue(x), avec[0]); await V.cliquer(p, 'familledisablemanager #rechercher'); await p.waitForTimeout(1200);
+      ok('E. Filtre de stock : tout = avec + sans ; avec stock = base', vals.length >= 3 && Object.entries(res).some(([k, x]) => /avec|en stock|>/i.test(k) && x === n('AND s.int_NUMBER_AVAILABLE > 0')) && Math.max(...vals) >= n(''), JSON.stringify([res, n(''), n('AND s.int_NUMBER_AVAILABLE > 0')]));
+      const avec = choix.find(([, l]) => /avec|en stock|>/i.test(l)); await p.evaluate((x) => Ext.ComponentQuery.query('familledisablemanager #stock')[0].setValue(x), avec[0]); await V.cliquer(p, 'familledisablemanager #rechercher'); await p.waitForTimeout(1200);
       const d = await pdf(p, () => V.cliquer(p, 'familledisablemanager #imprimer')); ok('E. PDF filtré : le produit en stock y est, l\'autre non, moins de 15 s', d.ok && d.ms < 15000 && d.texte.includes(P[0].cip) && !d.texte.includes(P[1].cip), d.ms + ' ms ' + d.texte.slice(0, 200));
-      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), V.cliquer(p, 'familledisablemanager #exporter')]); const f = await dl.path(); const x = execFileSync('python', ['-X', 'utf8', path.join(__dirname, '../outils/lire_xls.py'), f], { encoding: 'utf8', maxBuffer: 1 << 27 }); ok('E. Excel filtré : mêmes produits que le PDF', x.includes(P[0].cip) && !x.includes(P[1].cip), x.slice(0, 200));
+      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), V.cliquer(p, 'familledisablemanager #exporter')]); const f = await dl.path(); const x = execFileSync('python', ['-X', 'utf8', '-c', 'import sys,io,openpyxl;w=openpyxl.load_workbook(io.BytesIO(open(sys.argv[1],"rb").read()));print([[c for c in r] for s in w for r in s.iter_rows(values_only=True)])', f], { encoding: 'utf8', maxBuffer: 1 << 27 }); ok('E. Excel filtré : mêmes produits que le PDF', x.includes(P[0].cip) && !x.includes(P[1].cip), x.slice(0, 200));
     }
     ok('Aucune erreur JavaScript', erreurs.length === 0 && sess.erreurs.length === 0, erreurs.concat(sess.erreurs).join(' | '));
   } catch (e) { await sess.p.screenshot({ path: (process.env.TEMP || '.') + '/suite-2712-echec.png' }).catch(() => {}); ok('Parcours sans exception', false, e.stack); } finally {

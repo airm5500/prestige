@@ -75,6 +75,7 @@ async function ajouter(p, produit, qte) {
     }
     if (g) {
       /* deux clics rapproches, premiere reponse en retard : un seul menu, celui du dernier produit */
+      await p.evaluate(() => Ext.menu.Manager.hideAll()); await p.locator('.x-column-header:visible').filter({ hasText: /^TVA$/ }).first().hover(); await p.waitForTimeout(700);
       let nTvas = 0; await p.route('**/common/tvas*', async (r) => { if (nTvas++ === 0) { await new Promise((s) => setTimeout(s, 1500)); } await r.continue(); });
       const cA = await celluleTva(P[0].id), cB = await celluleTva(P[1].id); await p.mouse.click(cA[0], cA[1]); await p.waitForTimeout(150); await p.mouse.click(cB[0], cB[1]); await p.waitForTimeout(2600); await p.unroute('**/common/tvas*');
       const menus = (await p.locator('.x-menu:visible .x-menu-item-text').allInnerTexts()).map((x) => x.trim()).join();

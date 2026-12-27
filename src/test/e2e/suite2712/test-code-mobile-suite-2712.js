@@ -87,7 +87,7 @@ const toastTexte = (p) => p.evaluate(() => Array.from(document.querySelectorAll(
     const tx = await terminer(true); const cx = codes(x.id).split(' ; ');
     ok('« ab-9z » puis Terminer aussitôt : « AB9Z » en base, vente terminée ; code sur la seule part mobile', tx.c && tx.c.success === true && cx.length === 2 && cx.some((l) => l === `1/${x.net - 5}/null`) && cx.some((l) => /^(?!1\/)\d+\/5\/AB9Z$/.test(l)), [lu, cx.join(' ; ')].join(' '));
     const d = await L.detailVente(p, x.id);
-    ok('Rapprochement : le détail de la vente rend le même code', JSON.stringify(d).includes('AB9Z'), JSON.stringify(d).slice(0, 200));
+    ok('Rapprochement : le détail de la vente rend le même code', JSON.stringify(d).includes('AB9Z'), JSON.stringify((d.data || {}).reglements));
 
     /* ---- serveur ---- */
     const corps = JSON.parse(tx.envoi); const vno = A.venteComptant(api);

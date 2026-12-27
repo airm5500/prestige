@@ -112,7 +112,8 @@ class EtatsSuite2712JrxmlTest {
             for (int k = 0; k <= v % 4; k++) {
                 l.add(new LigneListeAvoirDTO("v" + v, "261227_" + (1000 + v), 1000005 + v, "27/12/2026",
                         "10:" + (10 + v), v % 2 == 0 ? "Au comptant" : "Assurance", "Caissier" + v, "Vendeur" + v,
-                        "C" + v + "-" + k, k == 0 ? LONG + v : "PRODUIT " + v + "-" + k, 2500 + v, 3 + k, 1 + k));
+                        v % 5 == 0 ? "" : "Client" + v + " Exemple - Tél. 07000000" + (10 + v), "C" + v + "-" + k,
+                        k == 0 ? LONG + v : "PRODUIT " + v + "-" + k, 2500 + v, 3 + k, 1 + k));
             }
         }
         List<String> t = textes("rp_liste_avoirs_2",
@@ -126,7 +127,7 @@ class EtatsSuite2712JrxmlTest {
             assertEquals(1, nb(t, x.getProduit()));
             present(t, "Vente " + x.getReference(), f(x.getMontant()) + " F", "à " + x.getHeure(),
                     "Caissier : " + x.getCaissier(), "Vendeur : " + x.getVendeur(), x.getTypeVente(),
-                    f(x.getPrixUnitaire()));
+                    "Client : " + (x.getClient().isEmpty() ? "non renseigné" : x.getClient()), f(x.getPrixUnitaire()));
         }
     }
 

@@ -27,25 +27,27 @@
     <field name="typeVente" class="java.lang.String"/>
     <field name="caissier" class="java.lang.String"/>
     <field name="vendeur" class="java.lang.String"/>
+    <field name="client" class="java.lang.String"/>
     <field name="cip" class="java.lang.String"/>
     <field name="produit" class="java.lang.String"/>
     <field name="prixUnitaire" class="java.lang.Integer"/>
     <field name="servie" class="java.lang.Integer"/>
     <field name="avoir" class="java.lang.Integer"/>
-    <group name="VENTE" minHeightToStartNewPage="74" isReprintHeaderOnEachPage="true"><groupExpression><![CDATA[$F{venteId}]]></groupExpression>
-        <groupHeader><band height="50"><printWhenExpression><![CDATA[$F{venteId} != null]]></printWhenExpression>
-<rectangle radius="4"><reportElement mode="Opaque" x="0" y="6" width="535" height="30" forecolor="#FFFFFF" backcolor="#F3F6FA"/></rectangle>
+    <group name="VENTE" minHeightToStartNewPage="88" isReprintHeaderOnEachPage="true"><groupExpression><![CDATA[$F{venteId}]]></groupExpression>
+        <groupHeader><band height="64"><printWhenExpression><![CDATA[$F{venteId} != null]]></printWhenExpression>
+<rectangle radius="4"><reportElement mode="Opaque" x="0" y="6" width="535" height="44" forecolor="#FFFFFF" backcolor="#F3F6FA"/></rectangle>
 <textField isBlankWhenNull="true"><reportElement style="titre" x="8" y="8" width="120" height="14"/><textElement textAlignment="Left"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA["Vente " + $F{reference}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="128" y="8" width="130" height="14"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$F{date} + " à " + $F{heure}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="258" y="8" width="130" height="14"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$F{typeVente}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="388" y="8" width="139" height="14"/><textElement textAlignment="Right"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA[new java.text.DecimalFormat("#,##0").format($F{montant}).replace(',', ' ').replace('\u00a0', ' ').replace('\u202f', ' ') + " F"]]></textFieldExpression></textField>
-<textField isBlankWhenNull="true"><reportElement  x="8" y="22" width="250" height="12"/><textElement textAlignment="Left"><font size="8"/></textElement><textFieldExpression><![CDATA["Caissier : " + $F{caissier}]]></textFieldExpression></textField>
-<textField isBlankWhenNull="true"><reportElement  x="258" y="22" width="269" height="12"/><textElement textAlignment="Left"><font size="8"/></textElement><textFieldExpression><![CDATA["Vendeur : " + $F{vendeur}]]></textFieldExpression></textField>
-<staticText><reportElement style="petit" x="14" y="38" width="70" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Code CIP]]></text></staticText>
-<staticText><reportElement style="petit" x="84" y="38" width="251" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Produit]]></text></staticText>
-<staticText><reportElement style="petit" x="335" y="38" width="60" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Prix unitaire]]></text></staticText>
-<staticText><reportElement style="petit" x="395" y="38" width="60" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Qté servie]]></text></staticText>
-<staticText><reportElement style="petit" x="455" y="38" width="80" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Reste à servir]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement  x="8" y="22" width="519" height="14"/><textElement textAlignment="Left"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA["Client : " + ($F{client} == null || $F{client}.trim().isEmpty() ? "non renseigné" : $F{client})]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="8" y="36" width="250" height="12"/><textElement textAlignment="Left"><font size="8"/></textElement><textFieldExpression><![CDATA["Caissier : " + $F{caissier}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="258" y="36" width="269" height="12"/><textElement textAlignment="Left"><font size="8"/></textElement><textFieldExpression><![CDATA["Vendeur : " + $F{vendeur}]]></textFieldExpression></textField>
+<staticText><reportElement style="petit" x="14" y="52" width="70" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Code CIP]]></text></staticText>
+<staticText><reportElement style="petit" x="84" y="52" width="251" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Produit]]></text></staticText>
+<staticText><reportElement style="petit" x="335" y="52" width="60" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Prix unitaire]]></text></staticText>
+<staticText><reportElement style="petit" x="395" y="52" width="60" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Qté servie]]></text></staticText>
+<staticText><reportElement style="petit" x="455" y="52" width="80" height="11"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Reste à servir]]></text></staticText>
         </band></groupHeader>
         <groupFooter><band height="4"/></groupFooter>
     </group>

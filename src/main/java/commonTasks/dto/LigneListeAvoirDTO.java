@@ -11,6 +11,7 @@ public class LigneListeAvoirDTO {
     private final String typeVente;
     private final String caissier;
     private final String vendeur;
+    private final String client;
     private final String cip;
     private final String produit;
     private final Integer prixUnitaire;
@@ -18,8 +19,8 @@ public class LigneListeAvoirDTO {
     private final Integer avoir;
 
     public LigneListeAvoirDTO(String venteId, String reference, Integer montant, String date, String heure,
-            String typeVente, String caissier, String vendeur, String cip, String produit, Integer prixUnitaire,
-            Integer servie, Integer avoir) {
+            String typeVente, String caissier, String vendeur, String client, String cip, String produit,
+            Integer prixUnitaire, Integer servie, Integer avoir) {
         this.venteId = venteId;
         this.reference = reference;
         this.montant = montant;
@@ -28,6 +29,7 @@ public class LigneListeAvoirDTO {
         this.typeVente = typeVente;
         this.caissier = caissier;
         this.vendeur = vendeur;
+        this.client = client;
         this.cip = cip;
         this.produit = produit;
         this.prixUnitaire = prixUnitaire;
@@ -65,6 +67,11 @@ public class LigneListeAvoirDTO {
 
     public String getVendeur() {
         return vendeur;
+    }
+
+    /** Nom et numero du client a prevenir ; vide si la vente n'a pas de client. */
+    public String getClient() {
+        return client;
     }
 
     public String getCip() {

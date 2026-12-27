@@ -414,12 +414,16 @@ public class EditionsService {
             if (ventes.add(v.getLgPREENREGISTREMENTID())) {
                 total += nul(v.getIntPRICE());
             }
+            String client = StringUtils.normalizeSpace(StringUtils.defaultString(v.getClientFullName()));
+            if (StringUtils.isNotBlank(v.getClientNumero())) {
+                client = (client + " - Tél. " + v.getClientNumero()).trim();
+            }
             for (VenteDetailsDTO d : v.getItems()) {
                 int avoir = d.getIntAVOIR();
                 boites += avoir;
                 l.add(new LigneListeAvoirDTO(v.getLgPREENREGISTREMENTID(), v.getStrREF(), v.getIntPRICE(),
                         v.getDtUPDATED(), v.getHeure(), v.getStrTYPEVENTE(), v.getUserFullName(),
-                        v.getUserVendeurName(), d.getIntCIP(), d.getStrNAME(), d.getIntPRICEUNITAIR(),
+                        v.getUserVendeurName(), client, d.getIntCIP(), d.getStrNAME(), d.getIntPRICEUNITAIR(),
                         nul(d.getIntQUANTITYSERVED()) - avoir, avoir));
             }
         }
