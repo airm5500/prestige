@@ -277,6 +277,14 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             }
                         }, '->',
                         {
+                            /* suite du plan du 27/12, point 9 : montre seulement a qui a le droit P_CONTROLE_DUPLICATAS */
+                            text: 'Réimpressions',
+                            tooltip: 'Qui réimprime les tickets, combien de fois et pour quelles ventes',
+                            itemId: 'controleReimpressions',
+                            hidden: true,
+                            icon: 'resources/images/icons/fam/printer.png'
+                        },
+                        {
                             text: 'Exporter en Excel',
                             tooltip: 'Exporter la liste filtrée dans un fichier Excel',
                             itemId: 'exporterExcel',

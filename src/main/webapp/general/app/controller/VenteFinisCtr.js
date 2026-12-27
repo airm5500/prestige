@@ -99,6 +99,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             'ventemanager #exporterExcel': {
                 click: this.onExporterExcel
             },
+            'ventemanager #controleReimpressions': {
+                click: this.ouvrirReimpressions
+            },
             'ventemanager #imprimerPdf': {
                 click: this.onImprimerPdf
             },
@@ -667,6 +670,28 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         });
         me.getVentemanagerGrid().getStore().currentPage = etat.page;
     },
+    /* suite du plan du 27/12, point 9 : controle des reimpressions, sur la periode affichee */
+    montrerReimpressions: function (vue) {
+        const bouton = vue && vue.down('#controleReimpressions');
+        if (!bouton) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/duplicatas/droit',
+            success: function (r) {
+                const o = Ext.JSON.decode(r.responseText, true) || {};
+                if (o.autorise && !bouton.isDestroyed) {
+                    bouton.show();
+                }
+            }
+        });
+    },
+    ouvrirReimpressions: function (bouton) {
+        const vue = bouton.up('ventemanager');
+        Ext.create('testextjs.view.vente.ControleReimpressions', {
+            du: vue.down('#dtStart').getValue(), au: vue.down('#dtEnd').getValue()
+        }).show();
+    },
     /* demande du 16/12 : droit et recul de l'annulation datee, lus une fois a l'ouverture de l'ecran */
     annulationDatee: null,
     chargerDroitAnnulationDatee: function (fin) {
@@ -755,6 +780,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             });
         }
         const vue = me.getVentemanager();
+        me.montrerReimpressions(vue);
         /* retour d'une modification refusee (aucun changement) : memes criteres, meme page */
         if (me.filtresRetour && vue && vue.data && vue.data.retourModification) {
             me.restaurerFiltres(me.filtresRetour);
