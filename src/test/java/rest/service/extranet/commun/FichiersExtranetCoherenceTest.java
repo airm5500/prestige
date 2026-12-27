@@ -50,8 +50,7 @@ class FichiersExtranetCoherenceTest {
         /* ce que l'extranet propose, ni plus ni moins (releve du 09/11) */
         List<String> attendu = Arrays.asList("UBIPHARM FACTURES CSV /BLVCSV csv",
                 "UBIPHARM FACTURES EXCEL /BLVExcel xlsx", "UBIPHARM FACTURES TXT /BLVTxt txt",
-                "TEDIS TEDIS_BL_QUINZAINE TXT /exportationsBlTxt txt",
-                "TEDIS TEDIS_BL_QUINZAINE CSV /exportationsBlQuizainecsv csv",
+                "TEDIS TEDIS_BL_QUINZAINE TXT /bl txt", "TEDIS TEDIS_BL_QUINZAINE CSV /bl csv",
                 "DPCI DPCI_FACTURES CSV_9 /ExportDonnee.action csv",
                 "DPCI DPCI_FACTURES CSV_2 /ExportDonnee.action csv",
                 "COPHARMED COPHARMED_FACTURES CSV ViewPharmacy-DownloadInvoiceCSVXLS csv",

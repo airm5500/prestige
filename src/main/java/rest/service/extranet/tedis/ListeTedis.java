@@ -7,156 +7,167 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Listes de l'onglet TEDIS (demande du 08/11), relevees le 08/11 sur l'extranet connecte, en lecture seule (GET
- * uniquement). Rubriques comme sur l'extranet : Produits, Reclamations, Vos documents, Commandes.
- *
- * <p>
- * Formats releves : le catalogue, les sorties de rupture, les promotions et les documents arrivent en JSON
- * ({@code succes}, {@code data} : objets nommes) servi en « text/html » ; l'historique des commandes et des
- * reclamations arrive dans la page HTML ; les commandes en attente : liste HTML puis detail JSON de chacune.
- * </p>
- * <p>
- * « Nos mises en place » : la page de l'extranet charge le catalogue entier sans filtre ; la liste de Prestige garde
- * les produits du catalogue au statut « MISE EN PLACE ».
- * </p>
+ * Listes de l'onglet TEDIS, sur le site reconstruit (releve du 27/12). Memes listes, memes colonnes et meme ordre que
+ * l'ancien site : les lignes deja gardees restent lisibles. Exceptions : « Public TTC » remplace « Public HT » dans les
+ * promotions (seul prix public rendu), et « Référence » et « Statut » restent vides si TEDIS ne les rend plus.
  */
 public enum ListeTedis {
 
-    TEDIS_CATALOGUE("Produits", "Notre catalogue produits", Mode.CATALOGUE, "/catalogueProduitTableData",
-            "/catalogueProduit", null, Colonnes.CATALOGUE),
-    TEDIS_MISES_EN_PLACE("Produits", "Nos mises en place", Mode.CATALOGUE, "/catalogueProduitTableData",
-            "/catalogueProduit", "MISE EN PLACE", Colonnes.CATALOGUE),
-    TEDIS_SORTIES_RUPTURE("Produits", "Nos sorties de rupture", Mode.CATALOGUE, "/NosReaprovisionnements",
-            "/reapprovisionnement", null,
-            Arrays.asList(Colonne.json("DateReceptionBonLivraison", "Date d'entrée", Genre.TEXTE),
-                    Colonne.json("DesignationProduit", "Désignation", Genre.TEXTE),
-                    Colonne.json("CodeCipProduit1", "CIP", Genre.CIP),
-                    Colonne.json("CodeEanProduit", "EAN", Genre.TEXTE),
-                    Colonne.json("LibelleFamilleProduit", "Famille", Genre.TEXTE),
-                    Colonne.json("Nature", "Nature", Genre.TEXTE),
-                    Colonne.json("NomLaboratoire", "Laboratoire", Genre.TEXTE),
-                    Colonne.json("StockTheorique", "Dispo", Genre.DISPO),
-                    Colonne.json("PrixCessionHT", "Cession HT", Genre.MONTANT),
-                    Colonne.json("PrixVentePublicTTC", "Public TTC", Genre.MONTANT),
-                    Colonne.json("ColisageProduit", "Colisage", Genre.MONTANT))),
-    TEDIS_RECLAMATIONS("Réclamations", "Historique de vos réclamations", Mode.HTML, "/historiqueReclamation", null,
-            "#reclamationListeTable",
-            Arrays.asList(Colonne.html(1, "Date"), Colonne.html(2, "N° Réclamation"), Colonne.html(3, "Etape"),
-                    Colonne.html(4, "Total HT"), Colonne.html(5, "Remise"), Colonne.html(6, "TVA"),
-                    Colonne.html(7, "Total TTC"))),
-    TEDIS_BL_QUINZAINE("Vos documents", "B.L.V par quinzaine", Mode.BL_QUINZAINE, "/donneequinzaine", "/blparquizaine",
+    TEDIS_CATALOGUE("Produits", "Notre catalogue produits", Mode.CATALOGUE, "en_ligne_catalogue", null,
+            Colonnes.catalogue(null)),
+    TEDIS_MISES_EN_PLACE("Produits", "Nos mises en place", Mode.RUBRIQUE, "en_ligne_liste_produits_rubrique",
+            "nouveaux", Colonnes.catalogue("MISE EN PLACE")),
+    TEDIS_SORTIES_RUPTURE("Produits", "Nos sorties de rupture", Mode.RUBRIQUE, "en_ligne_liste_produits_rubrique",
+            "reappro",
+            Arrays.asList(Colonne.de("Date d'entrée", Genre.JOUR, "date"),
+                    Colonne.de("Désignation", Genre.TEXTE, "designation"), Colonne.de("CIP", Genre.TEXTE, "cip1"),
+                    Colonne.libre("EAN", Genre.TEXTE, "ean"), Colonne.libre("Famille", Genre.TEXTE, "famille"),
+                    Colonne.libre("Nature", Genre.TEXTE, "nature"),
+                    Colonne.libre("Laboratoire", Genre.TEXTE, "laboratoire"),
+                    Colonne.de("Dispo", Genre.DISPO, "disponible"),
+                    Colonne.de("Cession HT", Genre.MONTANT, "prix_cession_ht"),
+                    Colonne.de("Public TTC", Genre.MONTANT, "prix_public_ttc"),
+                    Colonne.libre("Colisage", Genre.MONTANT, "colisage"))),
+    TEDIS_RECLAMATIONS("Réclamations", "Historique de vos réclamations", Mode.RECLAMATIONS, "en_ligne_reclamations",
             null,
-            Arrays.asList(Colonne.json("DateFactureClient", "Date", Genre.TEXTE),
-                    Colonne.json("LibelleTypeFactureClient", "Type", Genre.TEXTE),
-                    Colonne.json("NumeroFactureClient", "N° Document", Genre.TEXTE),
-                    Colonne.json("TotalHT", "Total HT", Genre.MONTANT),
-                    Colonne.json("TotalRemise", "Remise", Genre.MONTANT),
-                    Colonne.json("TotalTaxe", "TVA", Genre.MONTANT),
-                    Colonne.json("TotalTTC", "Total TTC", Genre.MONTANT))),
-    TEDIS_FACTURES_QUINZAINE("Vos documents", "Facture de quinzaine", Mode.FACTURES_ANNEES, "/releveFacture",
-            "/factureDequinzaine", null,
-            Arrays.asList(Colonne.json("Date", "Date", Genre.TEXTE),
-                    Colonne.json("Quinzaine", "N° Facture", Genre.TEXTE), Colonne.json("P", "P", Genre.TEXTE),
-                    Colonne.json("TotalHT", "Total HT", Genre.TEXTE), Colonne.json("Remise", "Remise", Genre.TEXTE),
-                    Colonne.json("Tva", "TVA", Genre.TEXTE), Colonne.json("TotalTTC", "Total TTC", Genre.TEXTE))),
-    TEDIS_COMMANDES_ATTENTE("Commandes", "Commandes en attente", Mode.COMMANDES_ATTENTE, "/DetailCommandeAttente",
-            "/CommandeAttente", null,
-            Arrays.asList(Colonne.json("Designation", "Désignation", Genre.TEXTE),
-                    Colonne.json("QuantiteCommmande", "Qté", Genre.MONTANT),
-                    Colonne.json("PrixCession", "Cession HT", Genre.TEXTE),
-                    Colonne.json("PrixPublic", "Public TTC", Genre.TEXTE))),
-    TEDIS_HISTORIQUE_COMMANDES("Commandes", "Historique de vos commandes", Mode.HTML, "/commandeHistorique", null,
-            "#historiqueTable",
-            Arrays.asList(Colonne.html(1, "Date"), Colonne.html(2, "N° Commande"), Colonne.html(3, "Type"),
-                    Colonne.html(4, "Mode"), Colonne.html(5, "Etape"), Colonne.html(6, "Total HT"),
-                    Colonne.html(7, "Remise"), Colonne.html(8, "TVA"), Colonne.html(9, "Total TTC"),
-                    Colonne.html(10, "Nbre Ligne"), Colonne.html(11, "Nbre Boite"))),
-    TEDIS_PROMOS_LABO("Commandes", "Promotions laboratoire", Mode.JSON, "/produitpromo", "/promolabo", null,
-            Colonnes.PROMOTIONS),
-    TEDIS_PROMOS_EXCLUSIVES("Commandes", "Promotions exclusives", Mode.JSON, "/produitpromoExclusive",
-            "/promoExclusive", null, Colonnes.PROMOTIONS);
+            Arrays.asList(Colonne.de("Date", Genre.JOUR_FRANCAIS, "date"),
+                    Colonne.de("N° Réclamation", Genre.TEXTE, "numero"), Colonne.de("Etape", Genre.TEXTE, "statut"),
+                    Colonne.de("Total HT", Genre.MONTANT, "total_ht"),
+                    Colonne.de("Remise", Genre.MONTANT, "total_remise"), Colonne.de("TVA", Genre.MONTANT, "total_tva"),
+                    Colonne.de("Total TTC", Genre.MONTANT, "total_ttc"))),
+    TEDIS_BL_QUINZAINE("Vos documents", "B.L.V par quinzaine", Mode.BL_QUINZAINE, "en_ligne_bl_quinzaine", "bons",
+            Arrays.asList(Colonne.de("Date", Genre.JOUR, "date"), Colonne.de("Type", Genre.TEXTE, "type"),
+                    Colonne.de("N° Document", Genre.TEXTE, "numero"), Colonne.de("Total HT", Genre.MONTANT, "total_ht"),
+                    Colonne.de("Remise", Genre.MONTANT, "total_remise"), Colonne.de("TVA", Genre.MONTANT, "total_tva"),
+                    Colonne.de("Total TTC", Genre.MONTANT, "total_ttc"))),
+    TEDIS_FACTURES_QUINZAINE("Vos documents", "Facture de quinzaine", Mode.FACTURES_ANNEES, "en_ligne_releves", null,
+            Arrays.asList(Colonne.de("Date", Genre.JOUR, "date"),
+                    Colonne.de("N° Facture", Genre.TEXTE, "periode", "numero"),
+                    Colonne.libre("P", Genre.OUI, "protocole"), Colonne.de("Total HT", Genre.MONTANT, "total_ht"),
+                    Colonne.de("Remise", Genre.MONTANT, "total_remise"), Colonne.de("TVA", Genre.MONTANT, "total_tva"),
+                    Colonne.de("Total TTC", Genre.MONTANT, "total_ttc"))),
+    TEDIS_COMMANDES_ATTENTE("Commandes", "Commandes en attente", Mode.COMMANDES_ATTENTE,
+            "en_ligne_commande_attente_detail", null,
+            Arrays.asList(Colonne.de("Désignation", Genre.TEXTE, "designation"),
+                    Colonne.de("Qté", Genre.MONTANT, "qte_commandee"),
+                    Colonne.de("Cession HT", Genre.MONTANT, "prix_cession_ht"),
+                    Colonne.de("Public TTC", Genre.MONTANT, "prix_public_ttc"))),
+    TEDIS_HISTORIQUE_COMMANDES("Commandes", "Historique de vos commandes", Mode.COMMANDES,
+            "en_ligne_historique_commandes", "commandes",
+            Arrays.asList(Colonne.de("Date", Genre.JOUR_FRANCAIS, "date"),
+                    Colonne.de("N° Commande", Genre.TEXTE, "numero"),
+                    Colonne.libre("Type", Genre.TYPE_COMMANDE, "type"), Colonne.libre("Mode", Genre.CANAL, "canal"),
+                    Colonne.libre("Etape", Genre.TEXTE, "etape"), Colonne.de("Total HT", Genre.MONTANT, "total_ht"),
+                    Colonne.de("Remise", Genre.MONTANT, "total_remise"), Colonne.de("TVA", Genre.MONTANT, "total_tva"),
+                    Colonne.de("Total TTC", Genre.MONTANT, "total_ttc"),
+                    Colonne.de("Nbre Ligne", Genre.MONTANT, "nb_lignes"),
+                    Colonne.de("Nbre Boite", Genre.MONTANT, "nb_boites"))),
+    TEDIS_PROMOS_LABO("Commandes", "Promotions laboratoire", Mode.PROMOTIONS, "en_ligne_promotions", "1",
+            Colonnes.promotions()),
+    TEDIS_PROMOS_EXCLUSIVES("Commandes", "Promotions exclusives", Mode.PROMOTIONS, "en_ligne_promotions", "2",
+            Colonnes.promotions());
 
     /** Facon de lire la liste. */
     public enum Mode {
-        /** JSON {succes, data} d'objets, agence principale (AgenceId) lue sur la page du catalogue. */
+        /** {total, lignes}, page par page, pour l'agence proposee par defaut au client. */
         CATALOGUE,
-        /** JSON {succes, data} d'objets, sans parametre. */
-        JSON,
-        /** Tableau de la page HTML. */
-        HTML,
-        /** Une reponse par quinzaine proposee sur la page (select SearchBlv), lignes dans DatabonLivraison. */
+        /** {lignes} d'une rubrique de produits, pour la meme agence. */
+        RUBRIQUE,
+        /** {lignes} d'un type de promotion. */
+        PROMOTIONS,
+        /** Une reponse {bons} par quinzaine proposee. */
         BL_QUINZAINE,
-        /** Une reponse par annee proposee sur la page (select envoiAnnee). */
+        /** Un tableau par annee. */
         FACTURES_ANNEES,
-        /** Liste HTML des commandes en attente, puis detail JSON de chacune. */
-        COMMANDES_ATTENTE
+        /** Tableau des commandes en attente, puis le detail de chacune. */
+        COMMANDES_ATTENTE,
+        /** {commandes} des derniers jours. */
+        COMMANDES,
+        /** Tableau des reclamations de l'annee ecoulee. */
+        RECLAMATIONS
     }
 
     public enum Genre {
-        TEXTE, MONTANT, CIP, DISPO, REFERENCE
+        TEXTE, MONTANT, DISPO, REFERENCE,
+        /** AAAA-MM-JJ */
+        JOUR,
+        /** JJ/MM/AAAA */
+        JOUR_FRANCAIS,
+        /** « Oui » si une valeur est presente. */
+        OUI,
+        /** 2 : speciale, sinon normale. */
+        TYPE_COMMANDE, CANAL
     }
 
-    /** Colonne gardee : cle JSON, ou index de cellule (HTML) avec le titre attendu sur la page. */
+    /** Colonne gardee : titre affiche et champ de la reponse (le premier non vide parmi {@code cles}). */
     public static final class Colonne {
-        public final String cle;
-        public final int index;
+        public final String[] cles;
         public final String titre;
         public final Genre genre;
+        /** Champ absent de la reponse : lecture refusee. Sinon la cellule reste vide, comme sur le site. */
+        public final boolean obligatoire;
+        /** Valeur identique sur toutes les lignes ; null : lue dans la reponse. */
+        public final String fixe;
 
-        private Colonne(String cle, int index, String titre, Genre genre) {
-            this.cle = cle;
-            this.index = index;
+        private Colonne(String titre, Genre genre, boolean obligatoire, String fixe, String... cles) {
+            this.cles = cles;
             this.titre = titre;
             this.genre = genre;
+            this.obligatoire = obligatoire;
+            this.fixe = fixe;
         }
 
-        static Colonne json(String cle, String titre, Genre genre) {
-            return new Colonne(cle, -1, titre, genre);
+        static Colonne de(String titre, Genre genre, String... cles) {
+            return new Colonne(titre, genre, true, null, cles);
         }
 
-        static Colonne html(int index, String titre) {
-            return new Colonne(null, index, titre, Genre.TEXTE);
+        static Colonne libre(String titre, Genre genre, String... cles) {
+            return new Colonne(titre, genre, false, null, cles);
+        }
+
+        static Colonne fixe(String titre, String valeur) {
+            return new Colonne(titre, Genre.TEXTE, false, valeur);
         }
     }
 
     private static final class Colonnes {
-        static final List<Colonne> CATALOGUE = Arrays.asList(
-                Colonne.json("CodeInterneProduit", "Référence", Genre.REFERENCE),
-                Colonne.json("DesignationProduit", "Désignation", Genre.TEXTE),
-                Colonne.json("CodeCipProduit1", "CIP", Genre.CIP), Colonne.json("CodeEanProduit", "EAN", Genre.TEXTE),
-                Colonne.json("Statut", "Statut", Genre.TEXTE), Colonne.json("Famille", "Famille", Genre.TEXTE),
-                Colonne.json("Nature", "Nature", Genre.TEXTE), Colonne.json("Laboratoire", "Laboratoire", Genre.TEXTE),
-                Colonne.json("produitEnStock", "Dispo", Genre.DISPO),
-                Colonne.json("PrixCessionHT", "Cession HT", Genre.MONTANT),
-                Colonne.json("PrixVentePublicTTC", "Public TTC", Genre.MONTANT),
-                Colonne.json("ColisageProduit", "Colisage", Genre.MONTANT));
-        static final List<Colonne> PROMOTIONS = Arrays.asList(
-                Colonne.json("DesignationProduit", "Désignation", Genre.TEXTE),
-                Colonne.json("CodeCipProduit1", "CIP", Genre.CIP), Colonne.json("CodeEanProduit", "EAN", Genre.TEXTE),
-                Colonne.json("NomLaboratoire", "Laboratoire", Genre.TEXTE),
-                Colonne.json("DateDebutUG", "Date début", Genre.TEXTE),
-                Colonne.json("DateFinUG", "Date fin", Genre.TEXTE),
-                Colonne.json("PrixCessionHT", "Cession HT", Genre.MONTANT),
-                Colonne.json("PrixVentePublicHT", "Public HT", Genre.MONTANT));
+        static List<Colonne> catalogue(String statut) {
+            return Arrays.asList(Colonne.libre("Référence", Genre.REFERENCE, "code"),
+                    Colonne.de("Désignation", Genre.TEXTE, "designation"), Colonne.de("CIP", Genre.TEXTE, "cip1"),
+                    Colonne.libre("EAN", Genre.TEXTE, "ean"),
+                    statut == null ? Colonne.libre("Statut", Genre.TEXTE, "statut") : Colonne.fixe("Statut", statut),
+                    Colonne.libre("Famille", Genre.TEXTE, "famille"), Colonne.libre("Nature", Genre.TEXTE, "nature"),
+                    Colonne.libre("Laboratoire", Genre.TEXTE, "laboratoire"),
+                    Colonne.de("Dispo", Genre.DISPO, "disponible"),
+                    Colonne.de("Cession HT", Genre.MONTANT, "prix_cession_ht"),
+                    Colonne.de("Public TTC", Genre.MONTANT, "prix_public_ttc"),
+                    Colonne.libre("Colisage", Genre.MONTANT, "colisage"));
+        }
+
+        static List<Colonne> promotions() {
+            return Arrays.asList(Colonne.de("Désignation", Genre.TEXTE, "designation"),
+                    Colonne.de("CIP", Genre.TEXTE, "cip1"), Colonne.libre("EAN", Genre.TEXTE, "ean"),
+                    Colonne.libre("Laboratoire", Genre.TEXTE, "laboratoire"),
+                    Colonne.de("Date début", Genre.JOUR, "date_debut"), Colonne.de("Date fin", Genre.JOUR, "date_fin"),
+                    Colonne.de("Cession HT", Genre.MONTANT, "prix_cession_ht"),
+                    Colonne.de("Public TTC", Genre.MONTANT, "prix_public_ttc"));
+        }
     }
 
     public final String rubrique;
     public final String libelle;
     public final Mode mode;
-    public final String chemin;
-    /** Page de l'extranet qui affiche la liste (referer ; agences, quinzaines, annees, commandes y sont lues). */
-    public final String pageOrigine;
-    /** Statut garde (mises en place) ou selecteur du tableau (HTML). */
+    /** Operation de lecture du serveur de TEDIS (parmi TransportExtranet.OPERATIONS). */
+    public final String operation;
+    /** Rubrique ou type demande, ou nom du tableau de la reponse. */
     public final String filtre;
     public final List<Colonne> colonnes;
 
-    ListeTedis(String rubrique, String libelle, Mode mode, String chemin, String pageOrigine, String filtre,
-            List<Colonne> colonnes) {
+    ListeTedis(String rubrique, String libelle, Mode mode, String operation, String filtre, List<Colonne> colonnes) {
         this.rubrique = rubrique;
         this.libelle = libelle;
         this.mode = mode;
-        this.chemin = chemin;
-        this.pageOrigine = pageOrigine == null ? chemin : pageOrigine;
+        this.operation = operation;
         this.filtre = filtre;
         this.colonnes = Collections.unmodifiableList(colonnes);
     }
@@ -170,6 +181,7 @@ public enum ListeTedis {
     public String colonneContexte() {
         switch (mode) {
         case CATALOGUE:
+        case RUBRIQUE:
             return "Agence";
         case BL_QUINZAINE:
             return "Quinzaine";

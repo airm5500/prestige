@@ -20,7 +20,8 @@ import org.json.JSONObject;
  * n'est jamais journalise).
  * <ul>
  * <li>Ubipharm, factures non relevees : BLV en CSV, Excel, TXT (/BLVCSV, /BLVExcel, /BLVTxt ; fcnum, etcoda) ;</li>
- * <li>TEDIS, BL par quinzaine : TXT et CSV (/exportationsBlTxt, /exportationsBlQuizainecsv ; IDFACTURECLIENT) ;</li>
+ * <li>TEDIS, BL par quinzaine : TXT et CSV, fabriques depuis le detail du BL comme le fait la page du site (depuis le
+ * 27/12, voir FichiersTedis ; IDFACTURECLIENT) ;</li>
  * <li>DPCI, factures : CSV 9 colonnes et 2 colonnes (/module/geide/ExportDonnee.action ; dates AAAAMMJJ, type, nombre
  * de colonnes, numero de facture) ;</li>
  * <li>Copharmed, factures et avoirs : CSV et XLS (ViewPharmacy-DownloadInvoiceCSVXLS ; InvoiceNo, Type, Format).</li>
@@ -155,11 +156,11 @@ public final class FichiersExtranet {
                     d -> ordre("fcnum", d.get("fcnum"), "etcoda", d.get("etcoda"))));
         }
         /* TEDIS : boutons « TXT » et « CSV » du BL de quinzaine */
-        f.add(new Fichier(SourceExtranet.TEDIS, "TEDIS_BL_QUINZAINE", "TXT", "TXT", "/exportationsBlTxt",
-                "/blparquizaine", "txt", "text/plain", "TEDIS_BLV", false, Collections.singletonList("IDFACTURECLIENT"),
+        f.add(new Fichier(SourceExtranet.TEDIS, "TEDIS_BL_QUINZAINE", "TXT", "TXT", "/documents/bl", "/documents/bl",
+                "txt", "text/plain", "TEDIS_BLV", false, Collections.singletonList("IDFACTURECLIENT"),
                 d -> ordre("IDFACTURECLIENT", d.get("IDFACTURECLIENT"))));
-        f.add(new Fichier(SourceExtranet.TEDIS, "TEDIS_BL_QUINZAINE", "CSV", "CSV", "/exportationsBlQuizainecsv",
-                "/blparquizaine", "csv", "text/csv", "TEDIS_BLV", false, Collections.singletonList("IDFACTURECLIENT"),
+        f.add(new Fichier(SourceExtranet.TEDIS, "TEDIS_BL_QUINZAINE", "CSV", "CSV", "/documents/bl", "/documents/bl",
+                "csv", "text/csv", "TEDIS_BLV", false, Collections.singletonList("IDFACTURECLIENT"),
                 d -> ordre("IDFACTURECLIENT", d.get("IDFACTURECLIENT"))));
         /* DPCI : « Exporter en CSV » 9 colonnes (detail) et 2 colonnes des factures cochees */
         for (String n : new String[] { "9", "2" }) {

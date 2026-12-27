@@ -14,8 +14,9 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Transport HTTP vers UN extranet. LECTURE SEULE PAR CONSTRUCTION : la seule methode d'appel est {@link #lire}, un GET
- * ; aucune commande ni reclamation ne peut partir d'ici (un test le verifie).
+ * Transport HTTP vers UN extranet. LECTURE SEULE PAR CONSTRUCTION : {@link #lire} est un GET, et {@link #operation}
+ * (TEDIS) n'accepte que les operations de lecture de {@link #OPERATIONS} ; aucune commande ni reclamation ne peut
+ * partir d'ici (un test le verifie).
  *
  * <ul>
  * <li>les redirections ne sont pas suivies : une redirection vers la page de connexion se voit ;</li>
@@ -123,6 +124,92 @@ public final class TransportExtranet {
         }
     }
 
+    /**
+     * Operations de TEDIS permises : lectures seulement. Le site appelle de la meme facon celles qui commandent,
+     * reclament ou modifient un compte : toute autre operation est refusee ici, avant le reseau.
+     */
+    public static final java.util.Set<String> OPERATIONS = java.util.Collections
+            .unmodifiableSet(new java.util.TreeSet<>(java.util.Arrays.asList("en_ligne_catalogue_filtres",
+                    "en_ligne_catalogue", "en_ligne_liste_produits_rubrique", "en_ligne_promotions",
+                    "en_ligne_quinzaines", "en_ligne_bl_quinzaine", "en_ligne_bl_detail", "en_ligne_releves",
+                    "en_ligne_commandes_attente_liste", "en_ligne_commande_attente_detail",
+                    "en_ligne_historique_commandes", "en_ligne_reclamations")));
+
+    /**
+     * Operation de lecture du serveur de donnees (session par jeton) ; rend le texte JSON. Session expiree : une seule
+     * reconnexion, puis le meme appel. Journal : nom de l'operation, statut, duree et taille, jamais les parametres.
+     */
+    public String operation(String nom, org.json.JSONObject parametres) throws ExtranetException {
+        if (!session.source().parJeton() || !OPERATIONS.contains(nom)) {
+            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE, "Opération refusée");
+        }
+        Avancement.appel();
+        ConnexionExtranet c = connexion;
+        boolean peutConnecter = c != null && c.disponible();
+        if (session.jeton() == null || !session.utilisable()) {
+            if (!peutConnecter) {
+                throw new ExtranetException(ExtranetException.Nature.SESSION_ABSENTE, "Aucune session valide pour "
+                        + session.source() + " : un administrateur doit renseigner les identifiants");
+            }
+            c.connecter();
+            return appelerOperation(nom, parametres);
+        }
+        try {
+            return appelerOperation(nom, parametres);
+        } catch (ExtranetException e) {
+            if (e.nature() != ExtranetException.Nature.SESSION_EXPIREE || !peutConnecter) {
+                throw e;
+            }
+            c.connecter();
+            return appelerOperation(nom, parametres);
+        }
+    }
+
+    private String appelerOperation(String nom, org.json.JSONObject parametres) throws ExtranetException {
+        SessionExtranet.Jeton j = session.jeton();
+        if (j == null) {
+            throw new ExtranetException(ExtranetException.Nature.SESSION_EXPIREE,
+                    "Session " + session.source() + " expirée");
+        }
+        String chemin = "/rest/v1/rpc/" + nom;
+        HttpRequest r = HttpRequest.newBuilder(j.serveur.resolve(chemin)).timeout(delai)
+                .POST(HttpRequest.BodyPublishers.ofString(parametres.toString(), StandardCharsets.UTF_8))
+                .header("User-Agent", "Prestige").header("Accept", "application/json")
+                .header("Content-Type", "application/json").header("apikey", j.cle)
+                .header("Authorization", "Bearer " + j.valeur).header("Origin", adresse).build();
+        ReponseExtranet rep = executer(r, chemin);
+        int st = rep.statut();
+        char d = rep.premierCaractere();
+        if (st == 200 && rep.typeJson() && (d == '{' || d == '[' || "null".equals(rep.texte().trim()))) {
+            session.reussite();
+            return rep.texte();
+        }
+        String code = "", indice = "";
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(rep.texte());
+            code = o.optString("code", "");
+            indice = o.optString("hint", "");
+        } catch (org.json.JSONException e) {
+            /* pas de detail : le statut suffit */
+        }
+        if (st == 401 || "PGRST301".equals(code) || "PGRST303".equals(code) || "session_expiree".equals(indice)
+                || "compte_en_ligne".equals(indice)) {
+            session.expiree();
+            throw new ExtranetException(ExtranetException.Nature.SESSION_EXPIREE,
+                    "Session " + session.source() + " expirée (statut " + st + ")");
+        }
+        if (st == 403 || "42501".equals(code)) {
+            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
+                    "Votre compte " + session.source() + " n'a pas accès à cette rubrique");
+        }
+        if (st >= 500 || st == 429) {
+            throw new ExtranetException(ExtranetException.Nature.TRANSPORT,
+                    "Extranet indisponible (statut " + st + "), réessayez plus tard");
+        }
+        throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
+                "Réponse inattendue de " + session.source() + " (statut " + st + ") : lecture à adapter");
+    }
+
     private ReponseExtranet envoyer(String chemin, Map<String, String> parametres, Attendu attendu, String referer)
             throws ExtranetException {
         URI uri = URI.create(adresse + chemin + requete(parametres));
@@ -136,13 +223,21 @@ public final class TransportExtranet {
         if (referer != null) {
             b.header("Referer", adresse + referer);
         }
+        ReponseExtranet rep = executer(b.build(), chemin);
+        controler(rep, attendu);
+        session.reussite();
+        return rep;
+    }
+
+    /** Envoi unique, un appel a la fois avec la pause, journal sans parametre ; cookies recus gardes. */
+    private ReponseExtranet executer(HttpRequest demande, String chemin) throws ExtranetException {
         HttpResponse<byte[]> r;
         long debut;
         synchronized (verrou) {
             attendre();
             debut = System.currentTimeMillis();
             try {
-                r = client.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+                r = client.send(demande, HttpResponse.BodyHandlers.ofByteArray());
             } catch (HttpTimeoutException e) {
                 throw new ExtranetException(ExtranetException.Nature.TRANSPORT, "Délai dépassé sur " + chemin, e);
             } catch (IOException e) {
@@ -161,8 +256,6 @@ public final class TransportExtranet {
         LOG.log(Level.INFO, "Extranet {0} {1} : {2}, {3} ms, {4} octets", new Object[] { session.source(), chemin,
                 rep.statut(), System.currentTimeMillis() - debut, rep.taille() });
         session.recevoir(r.headers().allValues("Set-Cookie"));
-        controler(rep, attendu);
-        session.reussite();
         return rep;
     }
 

@@ -628,6 +628,11 @@ public class ExtranetService {
         String numero = col >= 0 ? l.getJSONArray("cellules").optString(col, "") : "";
         chargerIdentifiants(s);
         try {
+            if (s == SourceExtranet.TEDIS) {
+                byte[] o = rest.service.extranet.tedis.FichiersTedis.fichier(CoffreSessions.transport(s),
+                        parametres.get("IDFACTURECLIENT"), f.format);
+                return new FichierRendu(o, f.nom(numero, o), f.typeMime(o), null, 200);
+            }
             rest.service.extranet.commun.ReponseExtranet r = CoffreSessions.transport(s).lire(f.chemin, parametres,
                     f.attendu(), f.referer);
             if (r.taille() > rest.service.extranet.commun.FichiersExtranet.TAILLE_MAX) {

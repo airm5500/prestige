@@ -2,180 +2,147 @@ package rest.service.extranet.commun;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
+import java.net.URI;
+import org.json.JSONObject;
 import org.junit.jupiter.api.Test;
+import rest.service.extranet.commun.ExtranetException.Nature;
 import rest.service.extranet.commun.FauxExtranet.Appel;
 import rest.service.extranet.commun.FauxExtranet.Reponse;
 
-/**
- * Connexion TEDIS (cas du 08/11 : 405 sur /login). La page /login porte un formulaire SANS adresse d'envoi : le site
- * l'envoie en AJAX (jQuery) a la racine « / » et recoit du JSON : {error, msg} refus ; {errorServer} ou
- * {erreurServeurIndisponible} panne ; {succes, data.PremierePageApresConnexion} connecte. Formulaire et reponses
- * reproduits d'apres la page relevee le 08/11 (sans aucune valeur reelle).
- */
+/** Connexion et lecture du site TEDIS reconstruit (27/12), contre un faux site local. */
 class ConnexionTedisTest {
 
-    static final String IDENTIFIANT = "PHARMA-ESSAI";
-    static final String MOT_DE_PASSE = "Mdp&=é+ %essai";
-    static final String JETON = "jeton-tedis-40-caracteres-0000000000000";
-
-    /** Formulaire tel que releve : method=post, pas d'action, _token cache, champs email et password. */
-    static String pageLogin() {
-        return "<html><head><title>TEDIS PHARMA CI - Bienvenue sur notre Extranet !</title></head><body>"
-                + "<form method=\"post\" id=\"loginForm\" class=\"signup-form\">"
-                + "<input type=\"hidden\" name=\"_token\" value=\"" + JETON + "\">"
-                + "<div id=\"mailOrPasswordError\"></div>"
-                + "<input type=\"text\" class=\"form-control\" placeholder=\"Login\" name=\"email\" id=\"username\" required>"
-                + "<input type=\"password\" class=\"form-control\" name=\"password\" required id=\"password\">"
-                + "<button id=\"btnSubmit\" type=\"submit\"><span id=\"checktext\"> Connexion </span></button>"
-                + "</form></body></html>";
-    }
-
-    /**
-     * Faux TEDIS : GET /login pose XSRF-TOKEN et laravel_session ; POST /login refuse (405, comme le vrai) ; POST /
-     * repond en JSON selon {@code reponse} (null : identifiants verifies).
-     */
-    static FauxExtranet tedis(AtomicInteger sessions, String reponseForcee) throws Exception {
-        FauxExtranet f = new FauxExtranet();
-        f.routeAppel("/login", a -> {
-            if (!"GET".equals(a.methode)) {
-                return new Reponse(405, "text/html", "Method Not Allowed".getBytes(StandardCharsets.UTF_8), null);
-            }
-            return new Reponse(200, "text/html; charset=utf-8", pageLogin().getBytes(StandardCharsets.UTF_8),
-                    Map.of("Set-Cookie", "XSRF-TOKEN=x-tedis; Path=/"));
-        });
-        f.routeAppel("/", a -> {
-            if ("GET".equals(a.methode)) {
-                return Reponse.html(pageLogin());
-            }
-            if (reponseForcee != null) {
-                return Reponse.json(reponseForcee);
-            }
-            Map<String, String> c = ConnexionExtranetTest.champs(a.corps);
-            boolean bon = JETON.equals(c.get("_token")) && IDENTIFIANT.equals(c.get("email"))
-                    && MOT_DE_PASSE.equals(c.get("password")) && a.cookie != null
-                    && a.cookie.contains("XSRF-TOKEN=x-tedis") && "XMLHttpRequest".equals(a.ajax);
-            if (!bon) {
-                return Reponse.json("{\"error\":true,\"msg\":\"Login ou mot de passe incorrect\"}");
-            }
-            return new Reponse(200, "application/json",
-                    "{\"succes\":true,\"data\":{\"PremierePageApresConnexion\":1}}".getBytes(StandardCharsets.UTF_8),
-                    Map.of("Set-Cookie", "laravel_session=ok-" + sessions.incrementAndGet() + "; Path=/; HttpOnly"));
-        });
-        /* page protegee : lisible avec la session ouverte par la connexion, sinon retour a la page de connexion */
-        f.routeAppel("/dashboard",
-                a -> a.cookie != null && n(sessions) > 0 && a.cookie.contains("laravel_session=ok-" + sessions.get())
-                        ? Reponse.html("<html><body><h1>Tableau de bord</h1></body></html>")
-                        : Reponse.html(pageLogin()));
-        return f;
-    }
-
-    private static int n(AtomicInteger a) {
-        return a.get();
-    }
-
-    static ConnexionExtranet connexion(FauxExtranet f, SessionExtranet session, String mdp, String empreinte) {
-        ExtranetConfiguration conf = ExtranetConfiguration
-                .de(Map.of("EXTRANET_TEDIS_URL", f.adresse(), "EXTRANET_TEDIS_PAUSE_MS", "0"));
-        ConnexionExtranet c = new ConnexionExtranet(session, conf);
-        c.identifiants(new ConnexionExtranet.Identifiants(IDENTIFIANT, mdp, empreinte, "/login", null));
-        return c;
-    }
-
-    static List<Appel> posts(FauxExtranet f) {
-        return f.appels().stream().filter(a -> !"GET".equals(a.methode)).collect(Collectors.toList());
-    }
+    private static final String OP = "en_ligne_quinzaines";
 
     @Test
-    void connexionAjaxALaRacineEtReponseJson() throws Exception {
-        AtomicInteger n = new AtomicInteger();
-        try (FauxExtranet f = tedis(n, null)) {
-            SessionExtranet s = new SessionExtranet(SourceExtranet.TEDIS);
-            connexion(f, s, MOT_DE_PASSE, "e1").connecter();
-            List<Appel> p = posts(f);
-            assertEquals(1, p.size(), "un seul POST");
-            assertEquals("/", p.get(0).chemin, "envoi a la racine, comme le site (jamais /login : 405)");
-            assertEquals("XMLHttpRequest", p.get(0).ajax);
-            Map<String, String> c = ConnexionExtranetTest.champs(p.get(0).corps);
-            assertEquals(JETON, c.get("_token"));
-            assertEquals(IDENTIFIANT, c.get("email"));
-            assertEquals(MOT_DE_PASSE, c.get("password"));
-            assertEquals(3, c.size());
-            assertEquals(SessionExtranet.Etat.A_VERIFIER, s.etat(), "session ouverte, pas encore lue");
-            assertEquals("CONNEXION", s.publique().getString("mode"));
-            assertTrue(s.publique().isNull("echecConnexion"));
-            assertEquals(1, n.get());
-        }
-        /* bout en bout : sans session, le transport se connecte seul puis lit une page protegee avec le cookie recu */
-        AtomicInteger m = new AtomicInteger();
-        try (FauxExtranet f = tedis(m, null)) {
-            TransportExtranet t = f.transportAvecConnexion(SourceExtranet.TEDIS, null,
-                    new ConnexionExtranet.Identifiants(IDENTIFIANT, MOT_DE_PASSE, "e1", "/login", null));
-            assertTrue(t.lire("/dashboard", null, TransportExtranet.Attendu.HTML, null).texte()
-                    .contains("Tableau de bord"));
+    void connexionPuisLectureSansCookie() throws Exception {
+        try (FauxTedis f = new FauxTedis()) {
+            f.operation(OP, p -> Reponse.json("[]"));
+            TransportExtranet t = f.transport();
+            assertEquals("[]", t.operation(OP, new JSONObject()));
+            assertEquals("[]", t.operation(OP, new JSONObject()));
+            assertEquals(1, f.appels("/auth").size(), "une seule connexion pour deux lectures");
             assertEquals(SessionExtranet.Etat.VALIDE, t.session().etat());
-            assertEquals(1, posts(f).size());
-        }
-    }
-
-    @Test
-    void refusJsonNonRetenteAvantModification() throws Exception {
-        AtomicInteger n = new AtomicInteger();
-        try (FauxExtranet f = tedis(n, null)) {
-            SessionExtranet s = new SessionExtranet(SourceExtranet.TEDIS);
-            ConnexionExtranet c = connexion(f, s, "mauvais", "e1");
-            ExtranetException e = assertThrows(ExtranetException.class, c::connecter);
-            assertEquals(ExtranetException.Nature.CONNEXION_REFUSEE, e.nature());
-            assertTrue(e.getMessage().contains("refusé"), e.getMessage());
-            assertFalse(e.getMessage().contains("mauvais"));
-            /* memes identifiants : aucun nouvel envoi */
-            assertThrows(ExtranetException.class, c::connecter);
-            assertEquals(1, posts(f).size());
-            /* corriges : connexion */
-            c.identifiants(new ConnexionExtranet.Identifiants(IDENTIFIANT, MOT_DE_PASSE, "e2", "/login", null));
-            c.connecter();
-            assertEquals(2, posts(f).size());
-            assertEquals(SessionExtranet.Etat.A_VERIFIER, s.etat());
-            assertTrue(s.publique().isNull("echecConnexion"));
-        }
-    }
-
-    @Test
-    void panneServeurNiRefusNiBlocage() throws Exception {
-        for (String r : new String[] { "{\"errorServer\":true,\"msg\":\"Erreur serveur\"}",
-                "{\"erreurServeurIndisponible\":true,\"msg\":\"Serveur indisponible\"}", "{\"autre\":1}",
-                "pas du json" }) {
-            try (FauxExtranet f = tedis(new AtomicInteger(), r)) {
-                SessionExtranet s = new SessionExtranet(SourceExtranet.TEDIS);
-                ConnexionExtranet c = connexion(f, s, MOT_DE_PASSE, "e1");
-                ExtranetException e = assertThrows(ExtranetException.class, c::connecter, r);
-                if (r.contains("rreur") || r.contains("errorServer")) {
-                    assertEquals(ExtranetException.Nature.TRANSPORT, e.nature(), r);
-                    /* une panne ne bloque pas les identifiants : nouvel essai permis */
-                    assertThrows(ExtranetException.class, c::connecter);
-                    assertEquals(2, posts(f).size(), r);
-                } else {
-                    assertEquals(ExtranetException.Nature.CONNEXION_REFUSEE, e.nature(), r);
-                }
-                assertFalse(s.etat() == SessionExtranet.Etat.VALIDE, r);
+            JSONObject p = t.session().publique();
+            assertTrue(p.getBoolean("definie"));
+            assertEquals("CONNEXION", p.getString("mode"));
+            assertFalse(p.toString().contains("jeton-essai") || p.toString().contains(FauxTedis.CLE));
+            assertEquals("", t.session().enTeteCookie());
+            for (Appel a : f.serveur.appels()) {
+                assertNull(a.cookie);
+                assertFalse((a.chemin + a.requete).contains("Mdp"), "mot de passe jamais dans l'adresse");
             }
         }
     }
 
     @Test
-    void pageParDefautTedis() {
-        assertEquals("https://www.tedispharma-ci.com/login",
-                SourceExtranet.TEDIS.pageConnexionParDefaut("https://www.tedispharma-ci.com"));
-        assertNull(SourceExtranet.TEDIS.pageConnexionParDefaut("http://127.0.0.1:18765"));
-        assertEquals("/", SourceExtranet.TEDIS.actionConnexionAjax());
-        assertNull(SourceExtranet.UBIPHARM.actionConnexionAjax(), "Ubipharm : formulaire classique");
+    void jetonExpireUneSeuleReconnexion() throws Exception {
+        try (FauxTedis f = new FauxTedis()) {
+            f.operation(OP, p -> Reponse.json("[1]"));
+            TransportExtranet t = f.transport();
+            t.operation(OP, new JSONObject());
+            f.jetons.incrementAndGet(); /* le jeton garde n'est plus valable */
+            assertEquals("[1]", t.operation(OP, new JSONObject()));
+            assertEquals(2, f.appels("/auth").size());
+            f.operation(OP, p -> FauxTedis.erreur(401, "{}"));
+            assertEquals(Nature.SESSION_EXPIREE,
+                    assertThrows(ExtranetException.class, () -> t.operation(OP, new JSONObject())).nature());
+            assertEquals(3, f.appels("/auth").size(), "jamais de boucle");
+        }
+    }
+
+    @Test
+    void refusNonRetente() throws Exception {
+        try (FauxTedis f = new FauxTedis()) {
+            TransportExtranet t = f.transport("mauvais");
+            for (int i = 0; i < 2; i++) {
+                ExtranetException e = assertThrows(ExtranetException.class, () -> t.operation(OP, new JSONObject()));
+                assertEquals(Nature.CONNEXION_REFUSEE, e.nature());
+                assertFalse(e.getMessage().contains("mauvais") || e.getMessage().contains("SECRET"));
+            }
+            assertEquals(1, f.appels("/auth").size(), "compte jamais bloque par des essais repetes");
+        }
+    }
+
+    @Test
+    void panneOuTropDEssaisNeBloquentPas() throws Exception {
+        for (int statut : new int[] { 429, 500, 503 }) {
+            try (FauxTedis f = new FauxTedis()) {
+                f.serveur.route("/auth/v1/token", FauxTedis.erreur(statut, "{}"));
+                TransportExtranet t = f.transport();
+                for (int i = 0; i < 2; i++) {
+                    assertEquals(Nature.TRANSPORT,
+                            assertThrows(ExtranetException.class, () -> t.operation(OP, new JSONObject())).nature());
+                }
+                assertEquals(2, f.appels("/auth").size(), "nouvel essai permis apres " + statut);
+            }
+        }
+    }
+
+    @Test
+    void siteChangeOuServeurEtranger() throws Exception {
+        for (String d : new String[] { "https://pirate.example", "http://api.tpci.gpharma.cloud",
+                "https://gpharma.cloud.pirate.example", "https://x@api.gpharma.cloud", "https://api.gpharma.cloud:8443",
+                "https://api.gpharma.cloud/x", "pas une adresse" }) {
+            try (FauxTedis f = new FauxTedis(d)) {
+                ExtranetException e = assertThrows(ExtranetException.class,
+                        () -> f.transport().operation(OP, new JSONObject()), d);
+                assertTrue(e.getMessage().contains("a changé"), d + " : " + e.getMessage());
+            }
+        }
+        assertTrue(ConnexionTedis.serveurAdmis(URI.create("https://www.tedispharma-ci.com/"),
+                URI.create("https://api.tpci.gpharma.cloud")));
+        assertNull(ConnexionTedis.programme("<html><form><input type=password></form></html>"));
+    }
+
+    @Test
+    void erreursDeLecture() throws Exception {
+        Object[][] cas = { { 403, "{\"code\":\"42501\"}", Nature.REPONSE_INATTENDUE, "pas accès" },
+                { 404, "{\"code\":\"PGRST202\"}", Nature.REPONSE_INATTENDUE, "à adapter" },
+                { 500, "panne", Nature.TRANSPORT, "indisponible" } };
+        for (Object[] c : cas) {
+            try (FauxTedis f = new FauxTedis()) {
+                f.operation(OP, p -> FauxTedis.erreur((int) c[0], (String) c[1]));
+                ExtranetException e = assertThrows(ExtranetException.class,
+                        () -> f.transport().operation(OP, new JSONObject()));
+                assertEquals(c[2], e.nature());
+                assertTrue(e.getMessage().contains((String) c[3]), e.getMessage());
+                assertEquals(1, f.appels("/auth").size());
+            }
+        }
+    }
+
+    @Test
+    void lectureSeule() throws Exception {
+        try (FauxTedis f = new FauxTedis()) {
+            TransportExtranet t = f.transport();
+            for (String n : new String[] { "en_ligne_commande", "en_ligne_panier_ajouter", "en_ligne_panier_vider",
+                    "en_ligne_reclamation_soumettre", "en_ligne_commande_attente_supprimer",
+                    "en_ligne_commande_attente_reintegrer", "en_ligne_changer_mot_de_passe",
+                    "en_ligne_enregistrer_compte", "en_ligne_quinzaines/../en_ligne_commande", null, "" }) {
+                assertThrows(Exception.class, () -> t.operation(n, new JSONObject()), String.valueOf(n));
+            }
+            assertTrue(f.serveur.appels().isEmpty(), "refuse avant tout appel, connexion comprise");
+            for (String n : TransportExtranet.OPERATIONS) {
+                assertFalse(n.matches(".*(ajouter|modifier|supprimer|vider|soumettre|enregistrer|importer|mettre|"
+                        + "reintegrer|reprendre|integrer|changer|objectif).*|en_ligne_commande"), n);
+            }
+        }
+        assertThrows(ExtranetException.class,
+                () -> new FauxExtranet().transport(SourceExtranet.DPCI, 0, "a=b").operation(OP, new JSONObject()),
+                "operations reservees a TEDIS");
+    }
+
+    @Test
+    void cookieRefuse() {
+        SessionExtranet s = new SessionExtranet(SourceExtranet.TEDIS);
+        assertNotNull(s.definir("a=b", "test"));
+        assertFalse(s.utilisable());
+        assertNull(new SessionExtranet(SourceExtranet.DPCI).definir("a=b", "test"));
     }
 }
