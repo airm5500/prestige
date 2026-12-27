@@ -167,13 +167,16 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
       ok(`${nom} : PDF des écarts sans réserve = base = grille`, e.cips === base && e.cips === ecran, JSON.stringify({ pdf: e.cips, base }));
       const rowsE = e.url ? executerModele('rp_fiche_inventaire_ecart_emplacement', { P_REFERENCE: ID, P_ZONE_ID: fe.zone, P_FAMILLEARTICLE_ID: fe.famille, P_GROSSISTE_ID: fe.grossiste, P_USER: fe.user }) : null;
       ok(`${nom} : requête du modèle des écarts avec ces valeurs = base = grille`, rowsE === base && rowsE === ecran, JSON.stringify({ modele: rowsE, base }));
-      const l = await imprimer('btn_print_filtre', /ws_generate_pdf_filtre\.jsp\?/, /data\/reports\/pdf\/fiche_inventaire_filtre_.*\.pdf/);
-      const fl = l.filtres || {};
+      const l = await imprimer('btn_print_filtre', /editions\/inventaire-filtre\?/);
+      /* suite du plan du 27/12, point 2 : nouvelle edition REST ; les identifiants se lisent dans l'adresse demandee */
+      const v = l.url ? new URL(l.url).searchParams : new URLSearchParams();
+      const fl = { zone: v.get('lg_ZONE_GEO_ID') || '%', famille: v.get('lg_FAMILLEARTICLE_ID') || '%', grossiste: v.get('lg_GROSSISTE_ID') || '%', user: v.get('lg_USER_ID') || '%' };
       ok(`${nom} : liste imprimée par « Imprimer » : le modèle reçoit l'identifiant exact, en moins de 15 s`,
-        fl.zone === exact('lg_ZONE_GEO_ID') && fl.famille === exact('lg_FAMILLEARTICLE_ID') && fl.grossiste === exact('lg_GROSSISTE_ID') && l.delai < 15000, JSON.stringify({ recu: l.filtres, delai: l.delai }));
-      const rowsL = l.filtres ? executerModele('rp_fiche_inventaire_filtre', { P_REFERENCE: ID, P_ZONE_ID: fl.zone, P_FAMILLEARTICLE_ID: fl.famille, P_GROSSISTE_ID: fl.grossiste, P_USER: fl.user,
+        fl.zone === exact('lg_ZONE_GEO_ID') && fl.famille === exact('lg_FAMILLEARTICLE_ID') && fl.grossiste === exact('lg_GROSSISTE_ID') && l.delai < 15000, JSON.stringify({ recu: fl, delai: l.delai }));
+      const rowsL = l.url ? executerModele('rp_fiche_inventaire_filtre', { P_REFERENCE: ID, P_ZONE_ID: fl.zone, P_FAMILLEARTICLE_ID: fl.famille, P_GROSSISTE_ID: fl.grossiste, P_USER: fl.user,
         P_SEARCH: '%%', P_FILTRE: '', P_ALERTE: 0 }, 1) : null;
-      ok(`${nom} : requête du modèle de la liste avec ces valeurs = base`, rowsL === base, JSON.stringify({ modele: rowsL, base }));
+      ok(`${nom} : PDF de la liste = base = grille`, l.cips === base && l.cips === ecran, JSON.stringify({ pdf: l.cips, base }));
+      ok(`${nom} : requête de l'ancien modèle de la liste avec ces valeurs = base`, rowsL === base, JSON.stringify({ modele: rowsL, base }));
       if (avecReserve) {
         await reserve(true);
         const r = await imprimer('btn_print_ecart', /inventaire\/ecarts\/pdf\?/);

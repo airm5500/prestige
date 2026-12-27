@@ -126,7 +126,7 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     ctx.on('request', (r) => { const u = r.url();
       if (/inventaire\/criteres\?/.test(u)) { criteres.push(u); suiviCriteres.push({ t: Date.now(), q: decodeURIComponent((u.match(/[?&]query=([^&]*)/) || [])[1] || '') }); }
       if (/inventaire\/detail\?/.test(u)) { details.push(u); }
-      if (/ws_generate_pdf\.jsp\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
+      if (/ws_generate_pdf\.jsp\?|editions\/inventaire\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     const menu = await p.evaluate(() => { const r = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'inventaire', true); return r ? [r.parentNode.get('text'), r.get('text')] : null; });
     await V.ouvrirMenu(p, menu[0], menu[1]);

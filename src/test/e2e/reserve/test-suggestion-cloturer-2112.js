@@ -290,10 +290,10 @@ const traces = () => q(`SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_mouvement_
     ok('3. Export Excel = base, ligne par ligne (6 lignes) : proposée, retenue, déplacée, état, code d\'échec, motif', Object.keys(xl).length === 6 && ecartsXl.length === 0,
       ecartsXl.join(' ; ') + ' ' + JSON.stringify(feuille.slice(0, 3)).slice(0, 400));
     /* PDF du compte rendu (bouton « Imprimer le compte rendu ») */
-    const pdf = await telecharger('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode=compte_rendu&id=' + encodeURIComponent(S[0].id), 'cr.pdf');
+    const pdf = await telecharger('../api/v1/editions/suggestion-reserve/' + encodeURIComponent(S[0].id) + '?mode=compte_rendu', 'cr.pdf');
     let txt = '';
     try { txt = execFileSync('pdftotext', ['-layout', pdfDuPoste(pdf), '-'], { encoding: 'utf8' }); } catch (e) { txt = 'pdftotext : ' + e.message; }
-    ok('3. PDF du compte rendu : statut TRAITEE, « Cloturee le <date> » et « Validee par : <utilisateur> »', /TRAITEE/.test(txt) && txt.indexOf('Cloturee le ' + dateCl) >= 0 && txt.indexOf('Validee par : ' + NOM_U1) >= 0,
+    ok('3. PDF du compte rendu : statut TRAITEE, « Cloturee le <date> » et « Validee par : <utilisateur> »', /TRAITEE/.test(txt) && txt.indexOf('Clôturée le ' + dateCl) >= 0 && txt.indexOf('Validée par : ' + NOM_U1) >= 0,
       txt.replace(/\s+/g, ' ').slice(0, 500));
     fs.rmSync(dossier, { recursive: true, force: true });
     /* liste des suggestions */

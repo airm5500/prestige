@@ -68,7 +68,7 @@ const texte = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '
     ok('Rapprochement écran / base : CIP, lot, quantité, prix de vente des 4 saisies', JSON.stringify(grille) === JSON.stringify(attendu), JSON.stringify(grille) + ' / ' + JSON.stringify(attendu));
 
     const imprimer = async (selecteur, menu) => {
-      const redirige = ctx.waitForEvent('response', { predicate: (r) => /BalancePdfServlet/.test(r.url()) && r.status() === 302, timeout: 120000 });
+      const redirige = ctx.waitForEvent('response', { predicate: (r) => /BalancePdfServlet|editions\/perimes/.test(r.url()) && [302, 303].includes(r.status()), timeout: 120000 });
       const popup = ctx.waitForEvent('page', { timeout: 30000 }).catch(() => null);
       await vues.cliquer(p, selecteur);
       if (menu) { await p.locator('.x-menu-item').filter({ visible: true, hasText: menu }).first().click(); }

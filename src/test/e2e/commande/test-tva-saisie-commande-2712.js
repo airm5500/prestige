@@ -73,6 +73,14 @@ async function ajouter(p, produit, qte) {
       const s2 = await A.connecter(); try { const li = await s2.api('GET', `../api/v1/commande/commande-en-cours-items?orderId=${commande}&start=0&limit=10`), r = await s2.api('POST', '../api/v1/fichearticle/' + P[2].id + '/tva', { codeTvaId: c18, affiche: 9 });
         ok('Sans le droit « modifier un article » : taux lisible, non corrigeable, serveur refuse', li.tvaModifiable === false && li.data.length === 4 && li.data.every((x) => 'int_TVA' in x) && r.success !== true && taux(P[2].id) === '9', JSON.stringify([li.tvaModifiable, r]).slice(0, 200)); } finally { await s2.b.close(); }
     }
+    if (g) {
+      /* ecran quitte avant la reponse du serveur : fiche corrigee, message affiche, aucune erreur */
+      const n0 = sess.erreurs.length;
+      await p.route('**/fichearticle/' + P[1].id + '/tva', async (r) => { await new Promise((s) => setTimeout(s, 2500)); await r.continue(); });
+      await choisirTaux(P[1].id, 18); await p.waitForTimeout(500); await p.locator('.prestige-confirmer-icone').click(); await p.waitForTimeout(300);
+      await L.ouvrirEcran(p, 'i_order_manager'); await p.waitForTimeout(4500); await p.unroute('**/fichearticle/' + P[1].id + '/tva');
+      ok('Écran quitté avant la réponse : fiche corrigée, une trace, aucune erreur JavaScript', taux(P[1].id) === '18' && traces(P[1].id)[0] === '1' && sess.erreurs.length === n0, [taux(P[1].id), traces(P[1].id)[0], sess.erreurs.slice(n0).join('|')].join(' '));
+    }
     ok('Bilan : quatre lignes, quantités 1 à 4', q(`SELECT GROUP_CONCAT(int_NUMBER ORDER BY int_NUMBER) FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'`) === '1,2,3,4');
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) { if (sess) { await sess.p.screenshot({ path: (process.env.TEMP || '.') + '/tva-commande-echec.png' }).catch(() => {}); } ok('Parcours sans exception', false, e.stack); } finally {

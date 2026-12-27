@@ -75,7 +75,7 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     p.on('pageerror', (e) => err.push(e.message));
     /* relectures de la grille et impressions demandees par l'ecran */
     const lectures = [], impressions = [];
-    ctx.on('request', (r) => { const u = r.url(); if (/api\/v1\/inventaire\/detail\?/.test(u)) { lectures.push(u); } if (/ws_generate_pdf\.jsp\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
+    ctx.on('request', (r) => { const u = r.url(); if (/api\/v1\/inventaire\/detail\?/.test(u)) { lectures.push(u); } if (/ws_generate_pdf\.jsp\?|editions\/inventaire\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
     ctx.on('page', (pg) => { pg.close().catch(() => {}); });
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     const menu = await p.evaluate(() => { const r = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'inventaire', true); return r ? [r.parentNode.get('text'), r.get('text')] : null; });
