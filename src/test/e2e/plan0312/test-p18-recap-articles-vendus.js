@@ -73,7 +73,7 @@ function attendu(ecran) {
       + (ecran.grossisteId && ecran.grossisteId !== 'ALL' && !ecran.grossisteId.includes(',') ? t(ecran.grossisteId) : 'f.lg_GROSSISTE_ID') + " ORDER BY (fg.str_STATUT = 'enable') DESC, fg.dt_CREATED LIMIT 1), '') FROM t_famille f WHERE f.lg_FAMILLE_ID IN (" + paquet.map(t).join(',') + ")")
       .split('\n').filter(Boolean).forEach((l) => { const [a, e, g] = l.split('\t'); codes[a] = [e, g]; });
   }
-  const code = (l) => { const c = codes[l.id] || ['', '']; return c[0].trim() ? c[0] : c[1].trim() ? c[1] : l.cip; };
+  const code = (l) => { const c = codes[l.id] || ['', '']; /* plan du 27/12 : l'EAN ne sert que s'il a 13 chiffres */ return /^\d{13}$/.test(c[0].trim()) ? c[0].trim() : c[1].trim() ? c[1] : String(l.cip || '').trim() || !c[0].trim() ? l.cip : c[0]; };
   /* ecriture CSV (commons-csv, format EXCEL, comme l'export d'une suggestion ; QuoteMode.MINIMAL) : valeur entre
      guillemets si son premier caractere est <= '#', son dernier <= espace, ou si elle contient ; " CR ou LF */
   const csv = (v) => (!v.length || v.charCodeAt(0) <= 35 || v.charCodeAt(v.length - 1) <= 32 || /[;"\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
@@ -169,7 +169,7 @@ async function cas(p, nom, verif) {
     /* cas : filtre grossiste, par le panneau « Filtres » : un grossiste coché (code chez lui), puis deux (code chez le
        grossiste principal du produit) */
     const LAB = sql("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = 'LABOREX-CI YOP' AND str_STATUT = 'enable' LIMIT 1");
-    const DPCI = sql("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = 'DPCI' AND str_STATUT = 'enable' LIMIT 1");
+    const DPCI = sql("SELECT g.lg_GROSSISTE_ID FROM t_grossiste g WHERE g.str_STATUT = 'enable' AND g.str_LIBELLE <> 'LABOREX-CI YOP' AND EXISTS (SELECT 1 FROM t_famille f WHERE f.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID) ORDER BY g.str_LIBELLE = 'DPCI' DESC, g.str_LIBELLE LIMIT 1"); /* DPCI, sinon un autre grossiste de la base */
     const cocherGrossistes = async (ids) => {
       await p.click('.fm .fm-bouton >> visible=true');
       await p.waitForSelector('.fm-panneau .fm-axe');
