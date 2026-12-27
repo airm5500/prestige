@@ -702,6 +702,54 @@ public class CaisseRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    @EJB
+    private rest.report.ReportUtil reportUtil;
+
+    /**
+     * Suite du plan du 27/12, point 10 : aperçu du ticket Z en PDF (rp_ticketz_apercu), memes donnees et memes filtres
+     * que l'ecran ; « commentaire » n'est pas lu, le nom de l'utilisateur filtre vient de l'ecran. Rend {success, url}.
+     */
+    @POST
+    @Path("ticketz/apercu")
+    public Response apercuTicketZ(Params params, @QueryParam("filtres") String filtres) throws JSONException {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        params.setOperateur(tu);
+        rest.service.dto.TicketRecapWrapper recap = generateTicketService.buildTicketZ(params);
+        if (recap == null) {
+            return Response.ok(new JSONObject().put("success", false)
+                    .put("msg", "Aucun mouvement sur la période : rien à éditer.").toString()).build();
+        }
+        java.util.Map<String, Object> p = reportUtil.officineData(tu);
+        p.put("P_PERIODE",
+                "Période : du " + rest.report.EditionSections.date(params.getDtStart()) + " "
+                        + StringUtils.defaultString(params.getHrStart()) + " au "
+                        + rest.report.EditionSections.date(params.getDtEnd()) + " "
+                        + StringUtils.defaultString(params.getHrEnd()));
+        p.put("P_FILTRES", StringUtils.abbreviate(StringUtils.defaultString(filtres), 200));
+        p.put("P_TOTAL_LIBELLES", recap.getTotaux().stream().map(rest.service.dto.ModePaymentAmount::getModeLibelle)
+                .collect(java.util.stream.Collectors.joining("\n")));
+        p.put("P_TOTAL_MONTANTS", recap.getTotaux().stream().map(m -> String.valueOf(m.getMontant()))
+                .collect(java.util.stream.Collectors.joining("\n")));
+        List<commonTasks.dto.LigneTicketZDTO> lignes = new java.util.ArrayList<>();
+        recap.getDatas().forEach(o -> {
+            o.getModePaymentAmounts().forEach(m -> lignes.add(new commonTasks.dto.LigneTicketZDTO(o.getUser(),
+                    m.getModeLibelle(), String.valueOf(m.getMontant()), false)));
+            o.getTotaux().forEach(m -> lignes.add(new commonTasks.dto.LigneTicketZDTO(o.getUser(), m.getModeLibelle(),
+                    String.valueOf(m.getMontant()), true)));
+        });
+        String url = reportUtil.buildReport(p, "rp_ticketz_apercu", lignes);
+        if (!reportUtil.editionEcrite(url)) {
+            return Response.ok(
+                    new JSONObject().put("success", false).put("msg", "L'aperçu n'a pas pu être généré.").toString())
+                    .build();
+        }
+        return Response.ok(new JSONObject().put("success", true).put("url", url).toString()).build();
+    }
+
     @POST
     @Path("send-sms")
     public Response sendSms(Params params) throws JSONException {

@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suite du plan du 27/12, point 10 : aperçu du ticket Z, A4 portrait, les operateurs sur deux colonnes, le total general
+  sur toute la largeur a la fin. Lignes : commonTasks.dto.LigneTicketZDTO, montants deja mis en forme comme a l'ecran.
+  Embarque dans le war (ReportUtil le compile depuis le classpath) ; jamais envoye par WhatsApp.
+-->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="rp_ticketz_apercu" columnCount="2" pageWidth="595" pageHeight="842"
+              columnWidth="267" columnSpacing="15" leftMargin="23" rightMargin="23" topMargin="20" bottomMargin="20"
+              whenNoDataType="AllSectionsNoDetail">
+    <style name="ligne" fontSize="9">
+        <conditionalStyle>
+            <conditionExpression><![CDATA[$F{total}]]></conditionExpression>
+            <style mode="Opaque" backcolor="#E6ECF3" forecolor="#1A3D6D" isBold="true"/>
+        </conditionalStyle>
+    </style>
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+    <parameter name="P_AUTRE_DESC" class="java.lang.String"/>
+    <parameter name="P_PERIODE" class="java.lang.String"/>
+    <parameter name="P_FILTRES" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_TOTAL_LIBELLES" class="java.lang.String"/>
+    <parameter name="P_TOTAL_MONTANTS" class="java.lang.String"/>
+
+    <field name="operateur" class="java.lang.String"/>
+    <field name="libelle" class="java.lang.String"/>
+    <field name="montant" class="java.lang.String"/>
+    <field name="total" class="java.lang.Boolean"/>
+
+    <group name="GRP_OPERATEUR" keepTogether="true" isReprintHeaderOnEachColumn="true">
+        <groupExpression><![CDATA[$F{operateur}]]></groupExpression>
+        <groupHeader>
+            <band height="22">
+                <textField>
+                    <reportElement mode="Opaque" x="0" y="0" width="267" height="20" forecolor="#FFFFFF" backcolor="#1F3A5F"/>
+                    <box leftPadding="6" rightPadding="6"/>
+                    <textElement verticalAlignment="Middle"><font size="10" isBold="true"/></textElement>
+                    <textFieldExpression><![CDATA[$F{operateur}]]></textFieldExpression>
+                </textField>
+            </band>
+        </groupHeader>
+        <groupFooter>
+            <band height="12"/>
+        </groupFooter>
+    </group>
+
+    <title>
+        <band height="96" splitType="Stretch">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="0" width="340" height="18"/>
+                <textElement><font size="13" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="18" width="340" height="12"/>
+                <textElement><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Resp. : " + $P{P_AUTRE_DESC}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="349" y="0" width="200" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date())]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="349" y="13" width="200" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Par :" + $P{P_PRINTED_BY}]]></textFieldExpression>
+            </textField>
+            <staticText>
+                <reportElement x="0" y="38" width="549" height="18" forecolor="#1F3A5F"/>
+                <textElement textAlignment="Center"><font size="14" isBold="true"/></textElement>
+                <text><![CDATA[TICKET Z]]></text>
+            </staticText>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="57" width="549" height="13"/>
+                <textElement textAlignment="Center"><font size="9" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_PERIODE}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="71" width="549" height="13"/>
+                <textElement textAlignment="Center"><font size="9"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_FILTRES}]]></textFieldExpression>
+            </textField>
+        </band>
+    </title>
+    <detail>
+        <band height="16">
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement style="ligne" stretchType="RelativeToTallestObject" x="0" y="0" width="167" height="16"/>
+                <box leftPadding="6"><bottomPen lineWidth="0.25" lineColor="#D5DBE1"/></box>
+                <textElement verticalAlignment="Middle"/>
+                <textFieldExpression><![CDATA[$F{libelle}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement style="ligne" stretchType="RelativeToTallestObject" x="167" y="0" width="100" height="16"/>
+                <box rightPadding="6"><bottomPen lineWidth="0.25" lineColor="#D5DBE1"/></box>
+                <textElement textAlignment="Right" verticalAlignment="Middle"/>
+                <textFieldExpression><![CDATA[$F{montant}]]></textFieldExpression>
+            </textField>
+        </band>
+    </detail>
+    <pageFooter>
+        <band height="14">
+            <textField>
+                <reportElement x="349" y="2" width="180" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER} + " / "]]></textFieldExpression>
+            </textField>
+            <textField evaluationTime="Report">
+                <reportElement x="529" y="2" width="20" height="12"/>
+                <textElement><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+    <summary>
+        <band height="58" splitType="Prevent">
+            <staticText>
+                <reportElement mode="Opaque" x="100" y="6" width="349" height="22" forecolor="#FFFFFF" backcolor="#1F3A5F"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font size="12" isBold="true"/></textElement>
+                <text><![CDATA[TOTAL GÉNÉRAL]]></text>
+            </staticText>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement mode="Opaque" x="100" y="28" width="209" height="26" forecolor="#1F3A5F" backcolor="#EAF1FA"/>
+                <box topPadding="5" leftPadding="10" bottomPadding="5"/>
+                <textElement><font size="12" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_TOTAL_LIBELLES}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement mode="Opaque" x="309" y="28" width="140" height="26" forecolor="#1F3A5F" backcolor="#EAF1FA"/>
+                <box topPadding="5" bottomPadding="5" rightPadding="10"/>
+                <textElement textAlignment="Right"><font size="12" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_TOTAL_MONTANTS}]]></textFieldExpression>
+            </textField>
+        </band>
+    </summary>
+</jasperReport>

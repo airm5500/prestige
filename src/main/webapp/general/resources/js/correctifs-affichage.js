@@ -937,6 +937,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'reprisehistorique',
     // menu « Tâches en attente » (GESTION DES COMMANDES, plan du 14/12, point 9)
     'tachesinternes',
+    // menu « Liste Articles Désactivés » (suite du plan du 27/12, point 4)
+    'familledisablemanager',
     // menu « Prix de vente non reportés » (GESTION DES COMMANDES, plan du 17/12, point 9 ; V8.8.3, droit P_SM_PRIX_NON_REPORTES)
     'prixnonreportes',
     // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)
@@ -1143,6 +1145,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'reprisehistorique',
     // menu « Tâches en attente » (plan du 14/12, point 9)
     'tachesinternes',
+    // menu « Liste Articles Désactivés » (suite du plan du 27/12, point 4)
+    'familledisablemanager',
     // menu « Prix de vente non reportés » (plan du 17/12, point 9)
     'prixnonreportes',
     // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)

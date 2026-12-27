@@ -22,6 +22,8 @@ public class QueryDTO implements Serializable {
      * existait avant l'ecran de vente en depot.
      */
     private String depotVenteId;
+    /** Suite du plan du 27/12, point 4 : filtre sur le stock (POSITIF, ZERO, NEGATIF ; autre valeur : tous). */
+    private String stock;
 
     private int start = 0, limit;
     private String dtStart, dtEnd, statut;
@@ -50,6 +52,14 @@ public class QueryDTO implements Serializable {
 
     public void setQuery(String query) {
         this.query = query;
+    }
+
+    public String getStock() {
+        return stock;
+    }
+
+    public void setStock(String stock) {
+        this.stock = stock;
     }
 
     public String getDepotVenteId() {

@@ -11,6 +11,9 @@ Ext.define('testextjs.model.Officine', {
     },{
         name: 'str_PHONE',
         type: 'string'
+    }, {
+        name: 'str_PHONES_TITULAIRE',
+        type: 'string'
     },
     {
         name: 'str_NOM_ABREGE',

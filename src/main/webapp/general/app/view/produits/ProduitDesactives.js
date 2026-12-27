@@ -93,6 +93,32 @@ Ext.define('testextjs.view.produits.ProduitDesactives', {
                             itemId: 'rechercher',
                             scope: this,
                             iconCls: 'searchicon'
+                        },
+                        /* suite du plan du 27/12, point 4 : filtre sur le stock, impression et export de toute la liste */
+                        {
+                            xtype: 'combobox',
+                            itemId: 'stock',
+                            fieldLabel: 'Stock',
+                            labelWidth: 40,
+                            width: 190,
+                            editable: false,
+                            queryMode: 'local',
+                            valueField: 'v',
+                            displayField: 't',
+                            value: 'TOUS',
+                            store: {fields: ['v', 't'], data: [{v: 'TOUS', t: 'Tous'}, {v: 'POSITIF', t: 'En stock'},
+                                    {v: 'ZERO', t: 'À zéro'}, {v: 'NEGATIF', t: 'Négatif'}]}
+                        }, '-',
+                        {
+                            text: 'Imprimer',
+                            itemId: 'imprimer',
+                            iconCls: 'ic7 ic7-imprimer',
+                            tooltip: 'Toute la liste, avec la recherche et le filtre affichés'
+                        },
+                        {
+                            text: 'Exporter Excel',
+                            itemId: 'exporter',
+                            tooltip: 'Toute la liste, avec la recherche et le filtre affichés'
                         }
 
                     ]
