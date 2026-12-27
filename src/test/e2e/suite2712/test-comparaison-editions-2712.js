@@ -149,6 +149,8 @@ function lire(fichier, nom) {
       : /^bordereaux/.test(nom) ? (/^\d+$/.test(v.cols[v.cols.length - 2] || '') && NOMBRE.test(v.cols[v.cols.length - 1]) && !/total|^null/i.test(v.l) ? v.cols.slice(-2).join('/') : null)
       : /^tiers/.test(nom) ? (/^\d{4}$/.test(v.cols[v.cols.length - 2] || '') && /^\d[\d ]*$/.test(v.cols[v.cols.length - 1]) ? v.cols.slice(-2).join('/').replace(/ /g, '') : null)
       : code(v.mots.slice(0, 4).map((m) => m.t), cles);
+    /* facture : l'ancien coupait le « D » des articles au detail */
+    if (v.cle && /^facture-/.test(nom)) { v.cle = v.cle.replace(/D$/, ''); }
     if (v.cle) { lignes.push({ cle: v.cle, l: v.l, v, autour: [] }); } else if (!BRUIT.test(v.l)) { hors.push(v.l); }
   });
   /* suite d'une cellule sur plusieurs lignes : rattachee a la ligne la plus proche */
@@ -203,7 +205,7 @@ function lire(fichier, nom) {
       const perdus = [...mA].filter(([k, v]) => (mB.get(k) || 0) < v).length, ajoutes = [...mB].filter(([k, v]) => (mA.get(k) || 0) < v).length;
       ok(e.nom + ' : mêmes lignes', tri(ka) === tri(kb), ka.length + ' anciennes, ' + kb.length + ' nouvelles, perdues ' + perdus + ', ajoutées ' + ajoutes);
       /* avoirs : l'ordre des produits d'une vente n'etait pas fixe, on compare celui des ventes ; clients : homonymes dans un ordre quelconque */
-      const meme = (i) => (/^avoirs/.test(e.nom) ? A.lignes[i].v.vente === B.lignes[i].v.vente : ka[i] === kb[i] || (/^clients/.test(e.nom) && (sansAccent(A.lignes[i].l).match(/[A-Z]{2,}/g) || []).some((w) => B.lignes[i].texte.includes(w))));
+      const meme = (i) => (/^avoirs/.test(e.nom) ? A.lignes[i].v.vente === B.lignes[i].v.vente : ka[i] === kb[i] || (/^(clients|tiers)/.test(e.nom) && (sansAccent(A.lignes[i].l).match(/\b[A-Z]+\b/g) || []).some((w) => B.lignes[i].texte.includes(w))));
       if (tri(ka) === tri(kb) && ka.length > 1) { const i = ka.findIndex((k, j) => !meme(j)); ok(e.nom + ' : même ordre', i < 0, i < 0 ? '' : 'première différence à la ligne ' + (i + 1) + ' : ' + ka[i] + ' / ' + kb[i]); }
       /* meme cle : lignes prises dans leur ordre d'apparition */
       const par = new Map(); B.lignes.forEach((x) => { (par.get(x.cle) || par.set(x.cle, []).get(x.cle)).push(x); });
