@@ -19,7 +19,8 @@ public interface VenteReglementService {
 
     List<VenteReglement> getByVenteId(String venteId);
 
-    void createNew(TPreenregistrement preenregistrement, TTypeReglement typeReglement, MvtTransaction mt);
+    void createNew(TPreenregistrement preenregistrement, TTypeReglement typeReglement, MvtTransaction mt,
+            String codeTransaction);
 
     void createVenteReglement(TPreenregistrement tp, VenteReglementDTO p, TTypeReglement typeReglement,
             LocalDateTime mvtDate);

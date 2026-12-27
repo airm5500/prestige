@@ -3912,6 +3912,10 @@ public class SalesServiceImpl implements SalesService {
             if (montantsInvalides != null) {
                 return json.put("success", false).put("msg", montantsInvalides).put("codeError", 0);
             }
+            String codeMobileManquant = refusCodeMobile(clotureVenteParams);
+            if (codeMobileManquant != null) {
+                return json.put("success", false).put("msg", codeMobileManquant).put("codeError", CODE_MOBILE_MANQUANT);
+            }
             // lot 6 : le reglement par ticket monnaie n'existe qu'au comptant (R3 : jamais de mode 21 sans ticket)
             if (montantTicketMonnaie(clotureVenteParams) > 0
                     || CollectionUtils.isNotEmpty(clotureVenteParams.getTicketsMonnaie())) {
@@ -4395,12 +4399,23 @@ public class SalesServiceImpl implements SalesService {
                 venteReglementService.createVenteReglement(tp, last, findById(last.getTypeReglement()), mvtDate);
 
             } else {
-                this.venteReglementService.createNew(tp,
-                        findById(reglements.stream().findFirst().get().getTypeReglement()), mt);
+                VenteReglementDTO seul = reglements.stream().findFirst().get();
+                this.venteReglementService.createNew(tp, findById(seul.getTypeReglement()), mt,
+                        rest.service.vente.CodeTransactionMobile.aEnregistrer(seul));
             }
 
         }
 
+    }
+
+    /** Code rendu a l'ecran : il manque les derniers caracteres de la transaction mobile money. */
+    static final String CODE_MOBILE_MANQUANT = "CODE_MOBILE";
+
+    /** Suite du plan du 27/12, point 3 ; parametre KEY_CODE_TRANSACTION_MOBILE. */
+    private String refusCodeMobile(ClotureVenteParams p) {
+        boolean obligatoire = findParamettre(rest.service.vente.CodeTransactionMobile.KEY)
+                .map(o -> "1".equals(String.valueOf(o.getStrVALUE()).trim())).orElse(false);
+        return rest.service.vente.CodeTransactionMobile.refus(p, obligatoire);
     }
 
     private void copyVenteReglement(List<VenteReglement> reglements, TPreenregistrement copy) {
@@ -4510,6 +4525,10 @@ public class SalesServiceImpl implements SalesService {
             String montantsInvalides = controleMontantsCloture(clotureVenteParams);
             if (montantsInvalides != null) {
                 return json.put("success", false).put("msg", montantsInvalides).put("codeError", 0);
+            }
+            String codeMobileManquant = refusCodeMobile(clotureVenteParams);
+            if (codeMobileManquant != null) {
+                return json.put("success", false).put("msg", codeMobileManquant).put("codeError", CODE_MOBILE_MANQUANT);
             }
             final String venteId = clotureVenteParams.getVenteId();
             /*

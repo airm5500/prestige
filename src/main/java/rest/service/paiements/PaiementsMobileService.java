@@ -451,7 +451,8 @@ public class PaiementsMobileService {
                         .put("montantRemis", 0).put("natureVenteId", "1").put("nom", "").put("partTP", 0)
                         .put("reglements",
                                 new JSONArray().put(new JSONObject().put("montant", montant)
-                                        .put("montantAttentu", montant).put("typeReglement", op.typeReglement)))
+                                        .put("montantAttentu", montant).put("typeReglement", op.typeReglement)
+                                        .put("codeTransaction", r[10] == null ? JSONObject.NULL : r[10].toString())))
                         .put("totalRecap", montant).put("typeRegleId", op.typeReglement).put("typeVenteId", "1")
                         .put("userVendeurId", u == null ? JSONObject.NULL : u.getLgUSERID()).put("venteId", venteId);
                 ClotureVenteParams p = new ObjectMapper()

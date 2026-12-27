@@ -436,7 +436,9 @@ Ext.define('testextjs.view.vente.DetailVente', {
                             flex: 1,
                             value: item.montant,
                             renderer: function (v) {
-                                return Ext.util.Format.number(v, '0,000.');
+                                /* suite du plan du 27/12, point 3 : fin du numero de transaction mobile money */
+                                return Ext.util.Format.number(v, '0,000.') + (item.codeTransaction
+                                        ? ' (transaction …' + Ext.String.htmlEncode(item.codeTransaction) + ')' : '');
                             }
                         }
                         );

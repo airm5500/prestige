@@ -816,6 +816,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                     'doventemanager #contenu #utiliserTicketMonnaie': {
                         change: this.onUtiliserTicketMonnaieChange
                     },
+                    'doventemanager #contenu #codesMobile textfield': {
+                        change: this.onCodeMobileChange,
+                        specialkey: this.onCodeMobileKey
+                    },
                     'doventemanager #contenu #montantExtra': {
                         change: this.montantExtraChangeListener,
                         // Entree dans le champ du 2e mode : en especes + mobile elle
@@ -1081,6 +1085,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamPrixRefCaisse();
         me.checkParamLigneComptant();
         me.checkParamTicketMonnaie();
+        me.lireParamCodeMobile();
+        if (window.PrestigeAccesRapides) {
+            window.PrestigeAccesRapides.monter(view);
+        }
         me.checkParamEffetChargement();
         me.verifierClotureEnSuspens();
 
@@ -3936,6 +3944,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "data": data,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            if (!me.poserCodesMobile(param)) {
+                return false;
+            }
             const remisTicket = me.paramTicketMonnaie(param);
             if (remisTicket === false) {
                 return false;
@@ -4041,6 +4052,11 @@ Ext.define('testextjs.controller.VenteCtr', {
                         me.refusTicketMonnaie(result);
                     } else if (codeError === 'SANS_CHANGEMENT') {
                         me.retourSansChangement(result.msg);
+                    } else if (codeError === 'CODE_MOBILE') {
+                        /* parametre active pendant que l'ecran etait ouvert */
+                        me.codeMobileActif = true;
+                        me.majCodesMobile();
+                        me.refusCodeMobile(me.codeMobileCmp('codeMobile').isVisible() ? me.codeMobileCmp('codeMobile') : me.codeMobileCmp('codeMobileExtra'));
                     } else if (codeError === 'CONTRE_INDICATION') {
                         me.refusContreIndication(result);
                     } else if (codeError === 1) {
@@ -4674,6 +4690,136 @@ Ext.define('testextjs.controller.VenteCtr', {
     /* ---------------------------------------------------------------- ticket monnaie (lot 3)
      * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
      * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+    /* ---------------------------------------------------------------- code de transaction mobile money
+     * Suite du plan du 27/12, point 3 : KEY_CODE_TRANSACTION_MOBILE a 1, les 4 derniers caracteres du numero de
+     * transaction sont demandes pour chaque part payee par mobile money. A 0, rien n'apparait. Une vente deja payee par
+     * mobile money (borne) prend la fin de la reference recue de l'operateur. */
+    codeMobileActif: false,
+    lireParamCodeMobile: function () {
+        const me = this;
+        me.codeMobileActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_CODE_TRANSACTION_MOBILE',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.codeMobileActif = r.success === true && String(r.data).trim() === '1';
+                me.majCodesMobile();
+            }
+        });
+    },
+    codeMobileCmp: function (itemId) {
+        const c = Ext.ComponentQuery.query('doventemanager #contenu #' + itemId)[0];
+        return c && !c.isDestroyed ? c : null;
+    },
+    /* chiffres et lettres seulement ; numero complet colle : ses 4 derniers ; 5e caractere tape : ignore */
+    codeMobileNettoye: function (saisie, avant) {
+        const s = String(saisie || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (s.length <= 4) {
+            return s;
+        }
+        return s.length === 5 && avant && avant.length === 4 && s.indexOf(avant) === 0 ? avant : s.slice(-4);
+    },
+    codeMobileDejaRecu: function () {
+        const pm = this.paiementMobileVente;
+        const code = pm ? this.codeMobileNettoye(pm.referenceFournisseur) : '';
+        return code.length === 4 ? code : null;
+    },
+    /* montre un champ par mode mobile engage ; un changement d'operateur vide le code deja saisi */
+    majCodesMobile: function () {
+        const me = this, zone = me.codeMobileCmp('codesMobile');
+        if (!zone) {
+            return;
+        }
+        const principal = me.getSafeComboValue('getVnotypeReglement', '1'), extra = me.extraModeReglementId;
+        const actif = me.codeMobileActif && !me.codeMobileDejaRecu();
+        const combo = me.getVnotypeReglement(), choix = combo && combo.findRecordByValue ? combo.findRecordByValue(principal) : null;
+        const poser = function (itemId, mode, libelle) {
+            const champ = me.codeMobileCmp(itemId), visible = !!(actif && mode && me.isMobileMode(mode));
+            if ((champ._mode || null) !== (visible ? mode : null)) {
+                champ._mode = visible ? mode : null;
+                champ.setValue('');
+                champ.clearInvalid();
+            }
+            if (visible) {
+                champ.setFieldLabel('N° ' + Ext.String.htmlEncode(libelle || 'transaction'));
+            }
+            champ.setVisible(visible);
+            return visible;
+        };
+        const un = poser('codeMobile', principal, choix ? choix.get(combo.displayField) : null);
+        const deux = poser('codeMobileExtra', extra, me._extraModeBaseLabel);
+        const etait = zone.isHidden();
+        zone.setVisible(un || deux);
+        if (etait !== zone.isHidden() && me._gridFillMode && !me._remiseAZeroEnCours) {
+            Ext.defer(function () {
+                const grille = me.getVnogrid && me.getVnogrid();
+                if (grille && !grille.isDestroyed) {
+                    me.fitGridToPanel(grille);
+                }
+            }, 1);
+        }
+    },
+    onCodeMobileChange: function (champ, valeur, avant) {
+        const propre = this.codeMobileNettoye(valeur, avant);
+        if (propre !== valeur) {
+            champ.setValue(propre);
+            return;
+        }
+        if (propre.length === 4) {
+            champ.clearInvalid();
+        }
+    },
+    /* Entree dans le champ : passe a l'autre code s'il manque, sinon termine la vente */
+    onCodeMobileKey: function (champ, e) {
+        if (e.getKey() !== e.ENTER) {
+            return;
+        }
+        e.stopEvent();
+        const autre = this.codeMobileCmp(champ.itemId === 'codeMobile' ? 'codeMobileExtra' : 'codeMobile');
+        if (String(champ.getValue() || '').length === 4 && autre && autre.isVisible()
+                && String(autre.getValue() || '').length < 4) {
+            autre.focus(true, 20);
+            return;
+        }
+        this.doCloture();
+    },
+    /* Pose le code sur chaque part mobile de la cloture ; faux s'il en manque un (curseur dans le champ). */
+    poserCodesMobile: function (param) {
+        const me = this, recu = me.codeMobileDejaRecu();
+        let manque = null;
+        Ext.each(param.reglements, function (r) {
+            if (!me.isMobileMode(r.typeReglement) || !((parseInt(r.montant, 10) || 0) > 0)) {
+                return;
+            }
+            if (recu) {
+                r.codeTransaction = recu;
+                return;
+            }
+            if (!me.codeMobileActif) {
+                return;
+            }
+            const champ = me.codeMobileCmp(r.typeReglement === me.extraModeReglementId ? 'codeMobileExtra' : 'codeMobile');
+            const code = champ ? String(champ.getValue() || '') : '';
+            if (code.length === 4) {
+                r.codeTransaction = code;
+            } else {
+                manque = manque || champ;
+            }
+        });
+        if (!manque) {
+            return true;
+        }
+        me.refusCodeMobile(manque);
+        return false;
+    },
+    refusCodeMobile: function (champ) {
+        const message = 'Saisissez les 4 derniers caractères du numéro de transaction.';
+        if (champ && champ.isVisible()) {
+            champ.markInvalid(message);
+            champ.focus(true, 20);
+        }
+        PrestigeToast.afficher(message, {niveau: 'alerte', titre: 'Paiement mobile money'});
+    },
     checkParamTicketMonnaie: function () {
         const me = this;
         me.ticketMonnaieActif = false;
@@ -5425,6 +5571,7 @@ Ext.define('testextjs.controller.VenteCtr', {
      */
     refreshBtnClientComptant: function () {
         const me = this;
+        me.majCodesMobile();
         const btn = me.getBtnClientComptant();
         if (!btn) {
             return;
@@ -6601,6 +6748,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this, contenu = me.getContenu && me.getContenu();
         const vno = contenu && !contenu.destroyed ? contenu.down('ventevno') : null;
         me.paiementMobileVente = pm || null;
+        me.majCodesMobile();
         const ancien = vno ? vno.down('#bandeauPaiementMobile') : null;
         if (ancien) {
             vno.remove(ancien, true);
@@ -9750,6 +9898,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
             // lot 3b : ticket monnaie sur la part du client payee en especes seules (le serveur refait les controles)
+            if (!me.poserCodesMobile(param)) {
+                return false;
+            }
             const remisTicket = me.paramTicketMonnaie(param);
             if (remisTicket === false) {
                 return false;
@@ -9831,7 +9982,12 @@ Ext.define('testextjs.controller.VenteCtr', {
                             me.refusTicketMonnaie(result);
                         } else if (codeError === 'SANS_CHANGEMENT') {
                             me.retourSansChangement(result.msg);
-                        } else if (codeError === 'CONTRE_INDICATION') {
+                        } else if (codeError === 'CODE_MOBILE') {
+                        /* parametre active pendant que l'ecran etait ouvert */
+                        me.codeMobileActif = true;
+                        me.majCodesMobile();
+                        me.refusCodeMobile(me.codeMobileCmp('codeMobile').isVisible() ? me.codeMobileCmp('codeMobile') : me.codeMobileCmp('codeMobileExtra'));
+                    } else if (codeError === 'CONTRE_INDICATION') {
                             me.refusContreIndication(result);
                         } else if (codeError === 1) {
                             me.ouvrirParcoursOrdonnance();

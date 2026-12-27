@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Suite du plan du 27/12, point 6 : constat remis au grossiste, A4 portrait. Lignes : commonTasks.dto.LigneConstatDTO.
+  Deux cadres de signature a la fin (officine, livreur ou grossiste). Embarque dans le war.
+-->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="rp_constat_livraison" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30"
+              rightMargin="30" topMargin="24" bottomMargin="24" whenNoDataType="AllSectionsNoDetail">
+    <style name="entete" mode="Opaque" backcolor="#1F3A5F" forecolor="#FFFFFF" fontSize="9" isBold="true" vAlign="Middle"/>
+    <style name="ligne" fontSize="9" vAlign="Middle"/>
+    <style name="info" fontSize="10" vAlign="Middle"/>
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+    <parameter name="P_FOOTER_RC" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_NUMERO" class="java.lang.String"/>
+    <parameter name="P_GROSSISTE" class="java.lang.String"/>
+    <parameter name="P_TRANSMIS_LE" class="java.lang.String"/>
+    <parameter name="P_LIVREUR" class="java.lang.String"/>
+    <parameter name="P_BL" class="java.lang.String"/>
+    <parameter name="P_COMMENTAIRE" class="java.lang.String"/>
+    <parameter name="P_AUTEUR" class="java.lang.String"/>
+    <parameter name="P_ANNULE" class="java.lang.String"/>
+    <parameter name="P_TOTAL" class="java.lang.String"/>
+    <field name="rang" class="java.lang.Integer"/>
+    <field name="cip" class="java.lang.String"/>
+    <field name="nom" class="java.lang.String"/>
+    <field name="quantite" class="java.lang.Integer"/>
+    <field name="motif" class="java.lang.String"/>
+    <title>
+        <band height="172" splitType="Stretch">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="0" width="350" height="18"/>
+                <textElement><font size="13" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="18" width="350" height="22"/>
+                <textElement><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_INSTITUTION_ADRESSE}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="355" y="0" width="180" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date())]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="355" y="13" width="180" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Par :" + $P{P_PRINTED_BY}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="0" y="46" width="535" height="22" forecolor="#1F3A5F"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font size="15" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA["CONSTAT DE LIVRAISON N° " + $P{P_NUMERO}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" x="0" y="76" width="535" height="16"/>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Grossiste : </style>" + net.sf.jasperreports.engine.util.JRStringUtil.xmlEncode($P{P_GROSSISTE})]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" x="0" y="93" width="265" height="16"/>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Transmis le : </style>" + $P{P_TRANSMIS_LE}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" x="270" y="93" width="265" height="16"/>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Livreur : </style>" + ($P{P_LIVREUR}.isEmpty() ? "........................................" : net.sf.jasperreports.engine.util.JRStringUtil.xmlEncode($P{P_LIVREUR}))]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" x="0" y="110" width="265" height="16"/>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Bon de livraison : </style>" + ($P{P_BL}.isEmpty() ? "non précisé" : net.sf.jasperreports.engine.util.JRStringUtil.xmlEncode($P{P_BL}))]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" x="270" y="110" width="265" height="16"/>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Établi par : </style>" + net.sf.jasperreports.engine.util.JRStringUtil.xmlEncode($P{P_AUTEUR})]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true">
+                <reportElement style="info" x="0" y="127" width="535" height="16">
+                    <printWhenExpression><![CDATA[!$P{P_COMMENTAIRE}.isEmpty()]]></printWhenExpression>
+                </reportElement>
+                <textElement markup="styled"/>
+                <textFieldExpression><![CDATA["<style isBold='true'>Observation : </style>" + net.sf.jasperreports.engine.util.JRStringUtil.xmlEncode($P{P_COMMENTAIRE})]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement style="info" positionType="Float" x="0" y="146" width="535" height="18" forecolor="#B91C1C">
+                    <printWhenExpression><![CDATA[!$P{P_ANNULE}.isEmpty()]]></printWhenExpression>
+                </reportElement>
+                <textElement textAlignment="Center"><font size="12" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA["CONSTAT ANNULÉ — " + $P{P_ANNULE}]]></textFieldExpression>
+            </textField>
+        </band>
+    </title>
+    <columnHeader>
+        <band height="20">
+            <staticText><reportElement style="entete" x="0" y="0" width="30" height="20"/><textElement textAlignment="Center"/><text><![CDATA[N°]]></text></staticText>
+            <staticText><reportElement style="entete" x="30" y="0" width="75" height="20"/><box leftPadding="4"/><text><![CDATA[Code]]></text></staticText>
+            <staticText><reportElement style="entete" x="105" y="0" width="235" height="20"/><box leftPadding="4"/><text><![CDATA[Désignation]]></text></staticText>
+            <staticText><reportElement style="entete" x="340" y="0" width="55" height="20"/><box rightPadding="4"/><textElement textAlignment="Right"/><text><![CDATA[Quantité]]></text></staticText>
+            <staticText><reportElement style="entete" x="395" y="0" width="140" height="20"/><box leftPadding="8"/><text><![CDATA[Motif]]></text></staticText>
+        </band>
+    </columnHeader>
+    <detail>
+        <band height="18" splitType="Prevent">
+            <textField><reportElement style="ligne" stretchType="RelativeToTallestObject" x="0" y="0" width="30" height="18"/><box><bottomPen lineWidth="0.25" lineColor="#B8C2CC"/></box><textElement textAlignment="Center"/><textFieldExpression><![CDATA[$F{rang}]]></textFieldExpression></textField>
+            <textField><reportElement style="ligne" stretchType="RelativeToTallestObject" x="30" y="0" width="75" height="18"/><box leftPadding="4"><bottomPen lineWidth="0.25" lineColor="#B8C2CC"/></box><textFieldExpression><![CDATA[$F{cip}]]></textFieldExpression></textField>
+            <textField isStretchWithOverflow="true"><reportElement style="ligne" stretchType="RelativeToTallestObject" x="105" y="0" width="235" height="18"/><box leftPadding="4"><bottomPen lineWidth="0.25" lineColor="#B8C2CC"/></box><textFieldExpression><![CDATA[$F{nom}]]></textFieldExpression></textField>
+            <textField><reportElement style="ligne" stretchType="RelativeToTallestObject" x="340" y="0" width="55" height="18"/><box rightPadding="4"><bottomPen lineWidth="0.25" lineColor="#B8C2CC"/></box><textElement textAlignment="Right"><font isBold="true"/></textElement><textFieldExpression><![CDATA[$F{quantite}]]></textFieldExpression></textField>
+            <textField isStretchWithOverflow="true"><reportElement style="ligne" stretchType="RelativeToTallestObject" x="395" y="0" width="140" height="18"/><box leftPadding="8"><bottomPen lineWidth="0.25" lineColor="#B8C2CC"/></box><textFieldExpression><![CDATA[$F{motif}]]></textFieldExpression></textField>
+        </band>
+    </detail>
+    <pageFooter>
+        <band height="26">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="4" width="430" height="20"/>
+                <textElement><font size="7"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_FOOTER_RC}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="435" y="4" width="80" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER} + " / "]]></textFieldExpression>
+            </textField>
+            <textField evaluationTime="Report">
+                <reportElement x="515" y="4" width="20" height="12"/>
+                <textElement><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+    <summary>
+        <band height="140" splitType="Prevent">
+            <textField>
+                <reportElement x="0" y="8" width="535" height="16"/>
+                <textElement textAlignment="Right"><font size="10" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA["Total : " + $P{P_TOTAL}]]></textFieldExpression>
+            </textField>
+            <staticText><reportElement x="0" y="36" width="255" height="16"/><textElement><font size="10" isBold="true"/></textElement><text><![CDATA[Pour l'officine (nom, signature, cachet)]]></text></staticText>
+            <staticText><reportElement x="280" y="36" width="255" height="16"/><textElement><font size="10" isBold="true"/></textElement><text><![CDATA[Le livreur ou le grossiste (nom, date, signature)]]></text></staticText>
+            <rectangle><reportElement x="0" y="54" width="255" height="76" forecolor="#8A97A5"/></rectangle>
+            <rectangle><reportElement x="280" y="54" width="255" height="76" forecolor="#8A97A5"/></rectangle>
+        </band>
+    </summary>
+</jasperReport>

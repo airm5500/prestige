@@ -175,6 +175,16 @@ Ext.define('testextjs.view.Header', {
                                 + '<i class="fa fa-th-large"></i>'
                                 + '</span>'
                     },
+                    /* suite du plan du 27/12, point 8 : une vente en un clic des la connexion (droit du menu « Ventes ») */
+                    {
+                        xtype: 'component',
+                        id: 'vente-btn',
+                        hidden: true,
+                        width: 124,
+                        margin: '0 0 0 8',
+                        html: '<button type="button" class="hdr-vente" onclick="PrestigeAccesRapides.nouvelleVente()"'
+                                + ' title="Ouvrir l\'écran de vente"><i class="fa fa-shopping-cart"></i>Nouvelle vente</button>'
+                    },
                     /* Nom de l'officine : flexible, centre, ellipse si etroit */
                     {
                         xtype: 'component',

@@ -1454,6 +1454,20 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     }
                                                 },
                                                 {
+                                                    /* suite du plan du 27/12, point 3 (KEY_CODE_TRANSACTION_MOBILE) : 4 derniers
+                                                     * caracteres du numero de transaction, un champ par part mobile money */
+                                                    xtype: 'container',
+                                                    itemId: 'codesMobile',
+                                                    hidden: true,
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    margin: '0 0 4 0',
+                                                    defaults: {xtype: 'textfield', flex: 1, hidden: true, height: 32,
+                                                        labelWidth: 150, enableKeyEvents: true, selectOnFocus: true,
+                                                        emptyText: '4 derniers', msgTarget: 'side',
+                                                        fieldStyle: 'text-transform:uppercase;font-weight:700;letter-spacing:2px;height:32px'},
+                                                    items: [{itemId: 'codeMobile'}, {itemId: 'codeMobileExtra', margin: '0 0 0 8'}]
+                                                },
+                                                {
                                                     xtype: 'displayfield',
                                                     labelWidth: 130,
                                                     margin: '10 0 2 0',

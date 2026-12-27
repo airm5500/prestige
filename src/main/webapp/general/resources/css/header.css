@@ -1049,3 +1049,22 @@
 .x-grid-row.msg-non-lu .x-grid-cell {
     font-weight: bold;
 }
+
+/* suite du plan du 27/12, point 8 : « Nouvelle vente » de l'en-tete et bulle d'acces rapide de l'ecran de vente */
+.hdr-vente { height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: #1e8449; color: #fff;
+    font: 700 12px/30px Arial, sans-serif; white-space: nowrap; cursor: pointer; }
+.hdr-vente i { margin-right: 6px; }
+.hdr-vente:hover, .hdr-vente:focus { background: #166638; }
+.par-bulle { position: fixed; z-index: 9000; width: 46px; height: 46px; }
+.par-bouton { width: 46px; height: 46px; border: 0; border-radius: 50%; background: #1e3a5f; color: #fff; font-size: 19px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .35); cursor: pointer; }
+.par-bouton:hover, .par-ouverte .par-bouton { background: #2b5288; }
+.par-menu { display: none; position: absolute; left: 0; bottom: 54px; min-width: 200px; padding: 6px; border-radius: 10px;
+    background: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
+.par-ouverte .par-menu { display: block; }
+.par-bas .par-menu { top: 54px; bottom: auto; }
+.par-gauche .par-menu { left: auto; right: 0; }
+.par-menu button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 6px; background: none;
+    color: #1e2a36; font: 600 13px Arial, sans-serif; text-align: left; white-space: nowrap; cursor: pointer; }
+.par-menu button i { width: 24px; color: #1e3a5f; }
+.par-menu button:hover, .par-menu button:focus { background: #e8eef6; }

@@ -70,6 +70,18 @@ public class VenteReglement implements Serializable {
     @Column(name = "montant_verse", columnDefinition = "int default 0 ")
     private Integer montantVerse = 0;
 
+    /** 4 derniers caracteres du numero de transaction mobile money (suite du plan du 27/12, point 3). */
+    @Column(name = "code_transaction", length = 4)
+    private String codeTransaction;
+
+    public String getCodeTransaction() {
+        return codeTransaction;
+    }
+
+    public void setCodeTransaction(String codeTransaction) {
+        this.codeTransaction = codeTransaction;
+    }
+
     public String getId() {
         return id;
     }
