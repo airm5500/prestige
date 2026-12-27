@@ -287,6 +287,9 @@ Ext.define('testextjs.view.Header', {
                 prestigeVentesRateesBadge();
             }
             prestigeTachesBadge();
+            if (window.PrestigeAccesRapides) {
+                window.PrestigeAccesRapides.bouton();
+            }
             // Rafraichissement du badge de la cloche ET du panier des ventes ratees : un seul cycle, au delai du
             // parametre KEY_NOTIFICATION_REFRESH_SECONDS (t_parameters), defaut 60 s, minimum 15 s.
             // Retour du 18/11 : le parametre est relu a chaque cycle. Lu une seule fois a la connexion, un changement
