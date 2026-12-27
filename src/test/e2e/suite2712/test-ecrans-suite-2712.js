@@ -88,7 +88,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     /* ------------------------------------------------ B ------------------------------------------------ */
     if (SEUL.includes('B')) {
       const { p } = sess; const vno = A.venteComptant(sess.api); const v1 = await vno.ajouter(P[0], 2, null), v2 = await vno.ajouter(P[1], 1, null);
-      const auteurs = q(`SELECT lg_USER_ID FROM t_user WHERE lg_EMPLACEMENT_ID = '1' AND str_STATUT = 'enable' AND lg_USER_ID NOT IN (SELECT user_id COLLATE utf8mb3_general_ci FROM ticket_edition WHERE created_at >= '2026-06-05' AND created_at < '2026-06-06') ORDER BY lg_USER_ID LIMIT 3`).split('\n');
+      const auteurs = q(`SELECT lg_USER_ID FROM t_user WHERE lg_EMPLACEMENT_ID = '1' AND str_STATUT = 'enable' AND lg_USER_ID NOT IN (SELECT CONVERT(user_id USING utf8mb3) COLLATE utf8mb3_general_ci FROM ticket_edition WHERE created_at >= '2026-06-05' AND created_at < '2026-06-06') ORDER BY lg_USER_ID LIMIT 3`).split('\n');
       const pose = (i, u, v, type, h) => exec(`INSERT INTO ticket_edition (id, document, document_id, type, user_id, created_at) VALUES ('${MARQUE}-T${i}', 'VENTE', '${v}', '${type}', '${u}', '2026-06-05 ${h}')`);
       let n = 0; [[0, v1, 3], [0, v2, 1], [1, v1, 2], [2, v2, 1]].forEach(([a, v, k]) => { for (let i = 0; i < k; i++) { pose(++n, auteurs[a], v, 'DUPLICATA', '10:' + (10 + n) + ':00'); } }); pose(++n, auteurs[1], v2, 'ORIGINAL', '09:00:00'); pose(++n, auteurs[1], v1, 'DUPLICATA', '23:59:59'); exec(`UPDATE ticket_edition SET created_at = '2026-06-06 00:00:00' WHERE id = '${MARQUE}-T${n}'`);
       /* auteur inconnu : la vente dit l'emplacement ; vente d'un autre emplacement (ou inconnue) exclue */

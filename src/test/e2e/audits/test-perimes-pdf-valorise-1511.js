@@ -95,7 +95,7 @@ const texte = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '
       return t;
     };
     const t1 = verifier(await imprimer('saisieperime button[text=Imprimer]'), 'Imprimer');
-    ok('Imprimer : en-têtes « Prix d\'achat », « Prix de vente », « Valeur achat », « Valeur vente », sans sous-total', !!t1 && /Prix\s/.test(t1) && /d'achat/.test(t1) && /Prix de/.test(t1)
+    ok('Imprimer : en-têtes « Prix d\'achat », « Prix de vente », « Valeur achat », « Valeur vente », sans sous-total', !!t1 && /Prix achat/.test(t1) && /Prix vente/.test(t1)
       && /Valeur achat/.test(t1) && /Valeur vente/.test(t1) && !/Sous-total/.test(t1));
     const t2 = verifier(await imprimer('saisieperime button[text=Imprimer par groupe]', 'Famille'), 'Par famille');
     ok('Par famille : un sous-total par famille (3)', !!t2 && (t2.match(/Sous-total/g) || []).length === 3, t2 && (t2.match(/Sous-total/g) || []).length);

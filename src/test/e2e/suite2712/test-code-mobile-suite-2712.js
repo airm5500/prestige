@@ -81,7 +81,7 @@ const toastTexte = (p) => p.evaluate(() => Array.from(document.querySelectorAll(
       return [v(c.inputEl.dom), v(b.getEl().dom), Math.round(c.inputEl.getWidth())]; });
     ok('1280x600 : champ du code et bouton Terminer visibles, champ d\'au moins 70 points', vue[0] && vue[1] && vue[2] >= 70, vue.join());
     await p.setViewportSize({ width: 1500, height: 900 }); await p.waitForTimeout(700);
-    await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #codesMobile textfield').filter((k) => k.isVisible(true))[0].focus(true)); await p.waitForTimeout(200);
+    await p.evaluate(() => { Ext.ComponentQuery.query('doventemanager #contenu #codesMobile textfield').filter((k) => k.isVisible(true))[0].focus(true); }); await p.waitForTimeout(200);
     await p.keyboard.type('ab-9z', { delay: 40 });
     const lu = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #codesMobile textfield').filter((k) => k.isVisible(true))[0].getValue());
     const tx = await terminer(true); const cx = codes(x.id).split(' ; ');

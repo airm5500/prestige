@@ -20,6 +20,7 @@
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const V = require('../outils/vues');
+const { fichierEdition } = require('../support/editions');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -130,7 +131,12 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
         V.cliquer(p, '#' + bouton)]);
       const url = rep ? rep.url() : '';
       const delai = Date.now() - debut;
-      let corps = repPdf && !motifPdf ? await (await ctx.request.get(repPdf.url())).body() : null;
+      let corps = null;
+      if (repPdf && !motifPdf) {
+        const lu = await ctx.request.get(repPdf.url()); corps = await lu.body();
+        /* poste local : PDF ecrit dans le dossier de domain1 quel que soit le domaine */
+        const f = fichierEdition(lu.url()); if (lu.status() === 404 && /\.pdf$/.test(lu.url()) && fs.existsSync(f)) { corps = fs.readFileSync(f); }
+      }
       /* fichier ecrit par l'edition d'avant : retire en fin de test */
       if (repPdf && motifPdf) {
         const nom = decodeURIComponent(repPdf.url().split('/').pop().split('?')[0]);
