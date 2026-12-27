@@ -638,16 +638,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.InventaireManager', {
     },
     /* Reedition de la liste des ecarts depuis la liste des inventaires :
      * strictement la meme edition que le bouton 'Imprimer liste des ecarts'
-     * de la fiche (str_NAME_FILE=ecart, sans filtre d'ecran ; le modele
-     * avec/sans stock machine reste choisi par le privilege cote serveur).
+     * de la fiche (API REST, sans filtre d'ecran ; le stock machine depend
+     * toujours du privilege, controle cote serveur).
      * Utilisable meme apres cloture de l'inventaire. */
     onPrintEcartsClick: function(grid, rowIndex) {
         var rec = grid.getStore().getAt(rowIndex);
         this.demanderAffichageStock(function (showStock) {
-            var linkUrl = url_services_pdf_fiche_inventaire + '?lg_INVENTAIRE_ID='
-                    + rec.get('lg_INVENTAIRE_ID') + "&str_NAME_FILE=ecart"
-                    + "&showStock=" + showStock;
-            window.open(linkUrl);
+            window.open('../api/v1/inventaire/ecarts/pdf?' + Ext.Object.toQueryString({
+                lg_INVENTAIRE_ID: rec.get('lg_INVENTAIRE_ID'), showStock: showStock}));
         });
     },
 

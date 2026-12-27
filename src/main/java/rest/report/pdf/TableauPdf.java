@@ -141,6 +141,150 @@ public final class TableauPdf {
         public float[] largeurs;
         public boolean[] droite;
         public List<String[]> lignes;
+        /** edition par section seulement : colonnes en gras, et rangs des lignes entierement en gras */
+        public boolean[] colonnesGras;
+        public java.util.Set<Integer> lignesGras;
+        /** edition par section seulement : posee a la suite de la precedente, sans nouvelle page (total general) */
+        public boolean aLaSuite;
+    }
+
+    private static final Font ENTETE_GRAND = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8.5f);
+    private static final Font CELLULE_GRANDE = FontFactory.getFont(FontFactory.HELVETICA, 9.5f);
+    private static final Font CELLULE_GRANDE_GRAS = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9.5f);
+    private static final Font TITRE_SECTION = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11.5f);
+
+    /** Pages de chaque section, comptees a la premiere passe et imprimees a la seconde (« BOX A : page 1/2 »). */
+    private static final class PagesSections extends PdfPageEventHelper {
+        private final String texte;
+        private final int[] totaux;
+        private final int totalDocument;
+        private final List<String> noms;
+        private final int[] pages;
+        private int courante;
+
+        PagesSections(String texte, List<String> noms, PagesSections premierePasse) {
+            this.texte = texte;
+            this.noms = noms;
+            this.pages = new int[Math.max(1, noms.size())];
+            this.totaux = premierePasse == null ? null : premierePasse.pages;
+            this.totalDocument = totaux == null ? 0 : java.util.Arrays.stream(totaux).sum();
+        }
+
+        @Override
+        public void onEndPage(PdfWriter writer, Document document) {
+            pages[courante]++;
+            if (totaux == null) {
+                return;
+            }
+            PdfContentByte cb = writer.getDirectContent();
+            ColumnText.showTextAligned(cb, Element.ALIGN_LEFT, new Phrase(texte, PIED), document.leftMargin(),
+                    document.bottomMargin() - 12, 0);
+            ColumnText.showTextAligned(cb, Element.ALIGN_RIGHT,
+                    new Phrase(numero(noms.isEmpty() ? null : noms.get(courante), pages[courante], totaux[courante],
+                            writer.getPageNumber(), totalDocument, noms.size()), ENTETE_GRAND),
+                    document.getPageSize().getWidth() - document.rightMargin(), document.bottomMargin() - 12, 0);
+        }
+    }
+
+    /** « BOX A : page 1/2 », suivi de « · Document : page 5/38 » quand l'edition a plusieurs sections. */
+    static String numero(String section, int page, int total, int pageDocument, int totalDocument, int sections) {
+        if (section == null) {
+            return "Page " + pageDocument + "/" + totalDocument;
+        }
+        String s = section + " : page " + page + "/" + total;
+        return sections > 1 ? s + " · Document : page " + pageDocument + "/" + totalDocument : s;
+    }
+
+    /**
+     * Plan du 27/12, point 1.1 : une section par debut de page, en grands caracteres ; titre de la section et en-tetes
+     * repetes sur chaque page ; pages numerotees par section et sur tout le document.
+     */
+    public static byte[] genererParSection(Edition e, List<Section> sections) {
+        String pied = "Imprimé le " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                + (e.imprimePar == null || e.imprimePar.isEmpty() ? "" : " par " + e.imprimePar);
+        List<String> noms = new java.util.ArrayList<>();
+        for (Section x : sections) {
+            if (!x.aLaSuite) {
+                noms.add(x.titre);
+            }
+        }
+        try {
+            PagesSections comptage = new PagesSections(pied, noms, null);
+            ecrireParSection(e, sections, comptage);
+            return ecrireParSection(e, sections, new PagesSections(pied, noms, comptage));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Édition PDF impossible", ex);
+        }
+    }
+
+    private static byte[] ecrireParSection(Edition e, List<Section> sections, PagesSections pages) throws Exception {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Document doc = new Document(PageSize.A4.rotate(), 18, 18, 20, 30);
+            PdfWriter writer = PdfWriter.getInstance(doc, out);
+            writer.setPageEvent(pages);
+            doc.open();
+            if (e.officine != null && !e.officine.trim().isEmpty()) {
+                doc.add(new Paragraph(e.officine, OFFICINE));
+            }
+            Paragraph t = new Paragraph(e.titre == null ? "" : e.titre, TITRE);
+            t.setAlignment(Element.ALIGN_CENTER);
+            doc.add(t);
+            Paragraph st = new Paragraph(e.sousTitre == null ? "" : e.sousTitre, SOUS_TITRE);
+            st.setAlignment(Element.ALIGN_CENTER);
+            st.setSpacingAfter(8f);
+            doc.add(st);
+            boolean premiere = true;
+            for (Section x : sections) {
+                if (!x.aLaSuite) {
+                    if (!premiere) {
+                        doc.newPage();
+                        pages.courante++;
+                    }
+                    premiere = false;
+                }
+                PdfPTable table = tableGrande(x);
+                if (x.aLaSuite) {
+                    table.setSpacingBefore(12f);
+                    table.setKeepTogether(true);
+                }
+                doc.add(table);
+            }
+            doc.close();
+            return out.toByteArray();
+        }
+    }
+
+    private static PdfPTable tableGrande(Section x) throws Exception {
+        PdfPTable table = x.largeurs != null ? new PdfPTable(x.largeurs) : new PdfPTable(x.entetes.length);
+        table.setWidthPercentage(100f);
+        table.setHeaderRows(2);
+        PdfPCell titre = new PdfPCell(new Phrase(x.titre == null ? "" : x.titre, TITRE_SECTION));
+        titre.setColspan(x.entetes.length);
+        titre.setPadding(4f);
+        titre.setBorder(com.itextpdf.text.Rectangle.NO_BORDER);
+        table.addCell(titre);
+        for (String en : x.entetes) {
+            PdfPCell c = new PdfPCell(new Phrase(en, ENTETE_GRAND));
+            c.setBackgroundColor(GRIS_ENTETE);
+            c.setHorizontalAlignment(Element.ALIGN_CENTER);
+            c.setVerticalAlignment(Element.ALIGN_MIDDLE);
+            c.setPadding(3f);
+            table.addCell(c);
+        }
+        for (int n = 0; n < x.lignes.size(); n++) {
+            String[] l = x.lignes.get(n);
+            boolean ligneGrasse = x.lignesGras != null && x.lignesGras.contains(n);
+            for (int i = 0; i < x.entetes.length; i++) {
+                boolean gras = ligneGrasse || x.colonnesGras != null && i < x.colonnesGras.length && x.colonnesGras[i];
+                PdfPCell c = new PdfPCell(new Phrase(i < l.length && l[i] != null ? l[i] : "",
+                        gras ? CELLULE_GRANDE_GRAS : CELLULE_GRANDE));
+                c.setHorizontalAlignment(x.droite != null && i < x.droite.length && x.droite[i] ? Element.ALIGN_RIGHT
+                        : Element.ALIGN_LEFT);
+                c.setPadding(3f);
+                table.addCell(c);
+            }
+        }
+        return table;
     }
 
     /** Edition a plusieurs tableaux : en-tete (officine, titre, sous-titre, pied) de e, puis chaque section. */

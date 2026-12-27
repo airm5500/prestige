@@ -11,8 +11,8 @@ import rest.report.pdf.TableauPdf;
  * de l'impression (reponse du 22/11). Memes lignes et memes totaux que l'ancienne edition (ws_generate_pdf.jsp, modeles
  * rp_fiche_inventaire_ecart_*) : produits inventories dont le compte differe du stock machine, regroupes par
  * emplacement, famille ou grossiste selon le type de l'inventaire ; « manquant » (ecart negatif) et « surplus » (ecart
- * positif), regroupes par famille. Totaux par groupe et total general : valeur comptee et valeur de l'ecart, au prix de
- * vente et au prix d'achat.
+ * positif), regroupes de meme (plan du 27/12). Une page commence par groupe, quantites et lignes en manque en gras.
+ * Totaux par groupe et total general : valeur comptee et valeur de l'ecart, au prix de vente et au prix d'achat.
  *
  * <p>
  * Classe sans base : les lignes arrivent lues, les sections sortent formees ; regles verifiees par
@@ -111,11 +111,10 @@ public final class EcartsInventaire {
     }
 
     public static String[] entetes(boolean stock, boolean reserve, boolean ecartReserve) {
-        List<String> e = new ArrayList<>(List.of("CIP", "Désignation", "Prix vente", "Prix achat"));
+        List<String> e = new ArrayList<>(List.of("CIP", "Stock compté", "Désignation", "Prix vente", "Prix achat"));
         if (stock) {
             e.add("Stock machine");
         }
-        e.add("Stock compté");
         e.add("Écart");
         if (reserve) {
             e.add("Stock réserve");
@@ -132,11 +131,10 @@ public final class EcartsInventaire {
     private static String[] valeurs(String cip, String designation, String pv, String pa, String machine, String compte,
             String ecart, String reserve, String ev, String ea, boolean stock, boolean avecReserve,
             String[] ecartReserve) {
-        List<String> v = new ArrayList<>(List.of(cip, designation, pv, pa));
+        List<String> v = new ArrayList<>(List.of(cip, compte, designation, pv, pa));
         if (stock) {
             v.add(machine);
         }
-        v.add(compte);
         v.add(ecart);
         if (avecReserve) {
             v.add(reserve);
@@ -151,12 +149,11 @@ public final class EcartsInventaire {
     }
 
     private static float[] largeurs(boolean stock, boolean reserve, boolean ecartReserve) {
-        List<Float> l = new ArrayList<>(List.of(8f, 26f, 7f, 7f));
+        List<Float> l = new ArrayList<>(List.of(9.5f, 7.5f, 27f, 7.5f, 7.5f));
         if (stock) {
-            l.add(7f);
+            l.add(8f);
         }
-        l.add(7f);
-        l.add(6f);
+        l.add(6.5f);
         if (reserve) {
             l.add(7f);
         }
@@ -175,10 +172,23 @@ public final class EcartsInventaire {
 
     private static boolean[] droite(int n) {
         boolean[] d = new boolean[n];
-        for (int i = 2; i < n; i++) {
-            d[i] = true;
+        for (int i = 1; i < n; i++) {
+            d[i] = i != 2;
         }
         return d;
+    }
+
+    private static boolean[] gras(String[] entetes) {
+        boolean[] g = new boolean[entetes.length];
+        for (int i = 0; i < g.length; i++) {
+            g[i] = entetes[i].startsWith("Stock") || "Écart".equals(entetes[i]) || "Écart réserve".equals(entetes[i]);
+        }
+        return g;
+    }
+
+    /** Écart de quantité, avec son signe : « +3 », « -2 », « 0 ». */
+    public static String signe(int ecart) {
+        return ecart > 0 ? "+" + ecart : String.valueOf(ecart);
     }
 
     /** Nombre au format de l'officine : espace pour les milliers, signe moins devant. */
@@ -214,53 +224,49 @@ public final class EcartsInventaire {
             s.largeurs = largeurs;
             s.droite = droite(entetes.length);
             s.lignes = new ArrayList<>();
+            s.colonnesGras = gras(entetes);
+            s.lignesGras = new java.util.HashSet<>();
             for (Ligne l : g.getValue()) {
                 general.ajouter(l);
+                if (l.ecart() < 0) {
+                    s.lignesGras.add(s.lignes.size());
+                }
                 s.lignes.add(
                         valeurs(l.cip, l.designation, nombre(l.prixVente), nombre(l.prixAchat),
-                                String.valueOf(l.machine), String.valueOf(l.compte), String.valueOf(l.ecart()),
+                                String.valueOf(l.machine), String.valueOf(l.compte), signe(l.ecart()),
                                 String.valueOf(l.reserve), nombre(l.prixVente * l.ecart()),
                                 nombre(l.prixAchat * l.ecart()), stock, reserve,
                                 avecEcartReserve
-                                        ? new String[] { l.ecartReserve == null ? "" : String.valueOf(l.ecartReserve),
+                                        ? new String[] { l.ecartReserve == null ? "" : signe(l.ecartReserve),
                                                 l.ecartReserve == null ? "" : nombre(l.prixAchat * l.ecartReserve) }
                                         : null));
             }
             Totaux t = totaux(g.getValue());
+            s.lignesGras.add(s.lignes.size());
+            /* plan du 27/12 : les quantites d'ecart ne s'additionnent pas (produits differents), les montants oui */
             s.lignes.add(valeurs("",
                     "Total " + g.getKey() + " (" + t.produits + " produit" + (t.produits > 1 ? "s" : "") + ")", "", "",
-                    "", "", String.valueOf(t.ecart), String.valueOf(t.reserve), nombre(t.ecartVente),
-                    nombre(t.ecartAchat), stock, reserve, avecEcartReserve
-                            ? new String[] { String.valueOf(t.ecartReserve), nombre(t.ecartReserveAchat) } : null));
+                    "", "", "", String.valueOf(t.reserve), nombre(t.ecartVente), nombre(t.ecartAchat), stock, reserve,
+                    avecEcartReserve ? new String[] { "", nombre(t.ecartReserveAchat) } : null));
             sections.add(s);
         }
         TableauPdf.Section total = new TableauPdf.Section();
         total.titre = "Total général";
-        total.entetes = new String[] { "Produits", "Écart", "Valeur comptée (prix vente)",
-                "Valeur comptée (prix achat)", "Écart × prix vente", "Écart × prix achat" };
-        total.largeurs = new float[] { 8f, 8f, 14f, 14f, 14f, 14f };
-        total.droite = droite(total.entetes.length);
-        total.droite[0] = true;
-        total.droite[1] = true;
-        total.lignes = new ArrayList<>();
-        total.lignes.add(new String[] { String.valueOf(general.produits), String.valueOf(general.ecart),
-                nombre(general.compteVente), nombre(general.compteAchat), nombre(general.ecartVente),
-                nombre(general.ecartAchat) });
+        List<String> te = new ArrayList<>(List.of("Produits", "Valeur comptée (prix vente)",
+                "Valeur comptée (prix achat)", "Écart × prix vente", "Écart × prix achat"));
+        List<String> tv = new ArrayList<>(List.of(String.valueOf(general.produits), nombre(general.compteVente),
+                nombre(general.compteAchat), nombre(general.ecartVente), nombre(general.ecartAchat)));
         if (avecEcartReserve) {
-            total.entetes = new String[] { "Produits", "Écart", "Valeur comptée (prix vente)",
-                    "Valeur comptée (prix achat)", "Écart × prix vente", "Écart × prix achat", "Écart réserve",
-                    "Écart réserve × prix achat" };
-            total.largeurs = new float[] { 8f, 8f, 14f, 14f, 14f, 14f, 8f, 12f };
-            boolean[] d = droite(total.entetes.length);
-            d[0] = true;
-            d[1] = true;
-            total.droite = d;
-            String[] t0 = total.lignes.get(0);
-            String[] t1 = java.util.Arrays.copyOf(t0, 8);
-            t1[6] = String.valueOf(general.ecartReserve);
-            t1[7] = nombre(general.ecartReserveAchat);
-            total.lignes.set(0, t1);
+            te.add("Écart réserve × prix achat");
+            tv.add(nombre(general.ecartReserveAchat));
         }
+        total.entetes = te.toArray(new String[0]);
+        total.droite = new boolean[te.size()];
+        java.util.Arrays.fill(total.droite, true);
+        total.lignes = new ArrayList<>();
+        total.lignes.add(tv.toArray(new String[0]));
+        total.lignesGras = java.util.Set.of(0);
+        total.aLaSuite = true;
         sections.add(total);
         return sections;
     }

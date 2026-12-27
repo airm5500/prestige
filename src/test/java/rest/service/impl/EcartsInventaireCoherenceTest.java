@@ -57,7 +57,7 @@ class EcartsInventaireCoherenceTest {
             assertEquals(reserve, iReserve >= 0, "colonne reserve selon l'option");
 
             int attendus = 0;
-            long ev = 0, ea = 0, cv = 0, ca = 0, e = 0;
+            long ev = 0, ea = 0, cv = 0, ca = 0;
             for (EcartsInventaire.Ligne l : lignes) {
                 assertEquals(l.compte - l.machine, l.ecart(), "ecart = compte - stock machine");
                 boolean garde = "manquant".equalsIgnoreCase(filtre) ? l.ecart() < 0
@@ -65,7 +65,6 @@ class EcartsInventaireCoherenceTest {
                 assertEquals(garde, EcartsInventaire.retenue(l, filtre));
                 if (garde) {
                     attendus++;
-                    e += l.ecart();
                     ev += l.prixVente * l.ecart();
                     ea += l.prixAchat * l.ecart();
                     cv += l.prixVente * l.compte;
@@ -77,11 +76,17 @@ class EcartsInventaireCoherenceTest {
             long sommeGroupes = 0;
             for (TableauPdf.Section s : sections.subList(0, sections.size() - 1)) {
                 List<String[]> ls = s.lignes;
-                long ecartGroupe = 0, evGroupe = 0, eaGroupe = 0, resGroupe = 0;
+                assertEquals(false, s.aLaSuite, "un groupe commence une page");
+                assertEquals("CIP,Stock compté,Désignation", String.join(",", Arrays.copyOf(s.entetes, 3)));
+                assertEquals(s.entetes.length, s.largeurs.length);
+                int rang = 0;
+                long evGroupe = 0, eaGroupe = 0, resGroupe = 0;
                 for (String[] v : ls.subList(0, ls.size() - 1)) {
                     imprimees++;
                     assertEquals(entetes.length, v.length);
-                    long pv = lire(v[2]), pa = lire(v[3]), ec = Long.parseLong(v[iEcart]);
+                    long pv = lire(v[3]), pa = lire(v[4]), ec = Long.parseLong(v[iEcart]);
+                    assertEquals(ec > 0, v[iEcart].startsWith("+"), "surplus avec son signe");
+                    assertEquals(ec < 0, s.lignesGras.contains(rang++), "ligne en manque en gras");
                     assertTrue(ec != 0, "jamais une ligne sans ecart");
                     if (stock) {
                         assertEquals(Long.parseLong(v[iCompte]) - Long.parseLong(v[iMachine]), ec);
@@ -93,30 +98,30 @@ class EcartsInventaireCoherenceTest {
                         assertTrue(res >= 0);
                         resGroupe += res;
                     }
-                    ecartGroupe += ec;
                     evGroupe += pv * ec;
                     eaGroupe += pa * ec;
                 }
                 String[] total = ls.get(ls.size() - 1);
-                assertTrue(total[1].startsWith("Total " + s.titre + " (" + (ls.size() - 1) + " produit"), total[1]);
-                assertEquals(ecartGroupe, Long.parseLong(total[iEcart]), "total du groupe = somme de ses lignes");
+                assertTrue(total[2].startsWith("Total " + s.titre + " (" + (ls.size() - 1) + " produit"), total[2]);
+                assertEquals("", total[iEcart], "les quantites d'ecart ne s'additionnent pas");
+                assertTrue(s.lignesGras.contains(ls.size() - 1), "total en gras");
+                sommeGroupes += evGroupe;
                 assertEquals(evGroupe, lire(total[total.length - 2]));
                 assertEquals(eaGroupe, lire(total[total.length - 1]));
                 if (reserve) {
                     assertEquals(resGroupe, Long.parseLong(total[iReserve]));
                 }
-                sommeGroupes += ecartGroupe;
             }
             assertEquals(attendus, imprimees, "aucune ligne perdue ni doublee");
             String[] g = sections.get(sections.size() - 1).lignes.get(0);
             assertEquals("Total général", sections.get(sections.size() - 1).titre);
             assertEquals(attendus, Integer.parseInt(g[0]));
-            assertEquals(e, Long.parseLong(g[1]));
-            assertEquals(sommeGroupes, Long.parseLong(g[1]), "total general = somme des groupes");
-            assertEquals(cv, lire(g[2]));
-            assertEquals(ca, lire(g[3]));
-            assertEquals(ev, lire(g[4]));
-            assertEquals(ea, lire(g[5]));
+            assertEquals(5, g.length, "aucune somme des quantites d'ecart");
+            assertEquals(cv, lire(g[1]));
+            assertEquals(ca, lire(g[2]));
+            assertEquals(ev, lire(g[3]));
+            assertEquals(sommeGroupes, lire(g[3]), "total general = somme des groupes");
+            assertEquals(ea, lire(g[4]));
         }
     }
 

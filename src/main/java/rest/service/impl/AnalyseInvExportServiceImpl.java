@@ -178,9 +178,7 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
                 row.createCell(8).setCellValue(asDouble(rowData.get("ratioVA")));
             }
 
-            for (int i = 0; i < headers.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
+            PresentationExcel.appliquer(sheet, headers);
 
             workbook.write(baos);
             return baos.toByteArray();
@@ -355,8 +353,7 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
             row.createCell(3).setCellValue(asDouble(rowData.get("pourcentageEcartGlobal")));
             row.createCell(4).setCellValue(asDouble(rowData.get("ratioVA")));
         }
-        for (int i = 0; i < headers.length; i++)
-            sheet.autoSizeColumn(i);
+        PresentationExcel.appliquer(sheet, headers);
     }
 
     private void createSheetForAbc(Workbook workbook, String sheetName, CellStyle headerCellStyle,
@@ -378,8 +375,7 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
             row.createCell(3).setCellValue(asDouble(rowData.get("cumulPct")));
             row.createCell(4).setCellValue(String.valueOf(rowData.get("categorie")));
         }
-        for (int i = 0; i < headers.length; i++)
-            sheet.autoSizeColumn(i);
+        PresentationExcel.appliquer(sheet, headers);
     }
 
     private void createSheetForDetails(Workbook workbook, String sheetName, CellStyle headerCellStyle,
@@ -405,8 +401,7 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
             row.createCell(6).setCellValue(asDouble(rowData.get("prixVente")));
             row.createCell(7).setCellValue(asDouble(rowData.get("ratioVA")));
         }
-        for (int i = 0; i < headers.length; i++)
-            sheet.autoSizeColumn(i);
+        PresentationExcel.appliquer(sheet, headers);
     }
 
     private double asDouble(Object o) {

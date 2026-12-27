@@ -188,7 +188,7 @@ class MajReserveInventaireCoherenceTest {
         for (int essai = 0; essai < 300; essai++) {
             java.util.List<EcartsInventaire.Ligne> lignes = new java.util.ArrayList<>();
             int n = 1 + r.nextInt(30);
-            int sommeReserve = 0, retenues = 0;
+            int retenues = 0;
             long valeur = 0;
             boolean avec = false;
             for (int i = 0; i < n; i++) {
@@ -203,7 +203,6 @@ class MajReserveInventaireCoherenceTest {
                 assertEquals(retenue, EcartsInventaire.retenue(l, null), "essai " + essai);
                 if (retenue) {
                     retenues++;
-                    sommeReserve += er == null ? 0 : er;
                     valeur += pa * (er == null ? 0 : er);
                 }
                 avec |= er != null && er != 0;
@@ -228,11 +227,10 @@ class MajReserveInventaireCoherenceTest {
             assertEquals(retenues, lignesImprimees, "essai " + essai);
             assertEquals(String.valueOf(retenues), total.lignes.get(0)[0]);
             if (avec) {
-                assertEquals(8, total.lignes.get(0).length);
-                assertEquals(String.valueOf(sommeReserve), total.lignes.get(0)[6]);
-                assertEquals(EcartsInventaire.nombre(valeur), total.lignes.get(0)[7]);
-            } else {
                 assertEquals(6, total.lignes.get(0).length);
+                assertEquals(EcartsInventaire.nombre(valeur), total.lignes.get(0)[5]);
+            } else {
+                assertEquals(5, total.lignes.get(0).length);
             }
         }
     }

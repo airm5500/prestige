@@ -329,6 +329,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                 Me.ouvrirMajReserve(record, td);
                                                 return false;
                                             }
+                                            /* plan du 27/12, point 1.3 : produit sans reserve, bouton « + Réserve » */
+                                            var creer = Me.reserveCreable(record) && td.querySelector('.inv-reserve-creer');
+                                            if (creer) {
+                                                PrestigeConfirmation.icone(creer, 'Créer la réserve ?', function () {
+                                                    Me.creerReserve(record);
+                                                });
+                                                return false;
+                                            }
                                             return true;
                                         }
                                         if (!col || col.itemId !== 'colCommentaire') {
@@ -840,7 +848,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                         if (!n) {
                                             return v === null || v === undefined ? '' : String(v);
                                         }
-                                        return '<span class="inv-ecart-bulle ' + (n > 0 ? 'inv-ecart-surplus' : 'inv-ecart-manquant') + '">' + n + '</span>';
+                                        return '<span class="inv-ecart-bulle ' + (n > 0 ? 'inv-ecart-surplus' : 'inv-ecart-manquant') + '">' + (n > 0 ? '+' : '') + n + '</span>';
                                     },
 
                                     sortable: true},
@@ -1400,6 +1408,18 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             scope: this,
                             /* impressions disponibles aussi en consultation (13/12) */
                             handler: this.onbtnprintfiltre
+                        }, {
+                            /* plan du 27/12, point 1.3 : l'impression existait, seulement avec le filtre « commentés » */
+                            text: 'Imprimer les commentaires',
+                            id: 'btn_print_commentaires',
+                            icon: 'resources/images/icons/fam/printer.png',
+                            tooltip: 'PDF des lignes commentées (avec les autres filtres de l\'écran)',
+                            scope: this,
+                            handler: function () {
+                                var p = Me.getCurrentFilterParams();
+                                p.str_TYPE = 'COMMENTE';
+                                window.open('../api/v1/inventaire/commentaires/pdf?' + Ext.Object.toQueryString(p));
+                            }
                         }, {
                             /* cahier des charges du 13/12 : rapport des MAJ rapides de la reserve de l'inventaire */
                             text: 'Imprimer les MAJ réserve',
@@ -2169,13 +2189,13 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         var chkShowStock = Ext.getCmp('chk_show_stock_print');
         var showStock = (chkShowStock && chkShowStock.getValue()) ? 'true' : 'false';
         var linkUrl = url_services_pdf_fiche_inventaire + '?lg_INVENTAIRE_ID=' + ref + "&str_NAME_FILE=" + str_NAME_FILE + '&P_ZONE_ID=' + P_ZONE_ID + '&P_FAMILLEARTICLE_ID=' + P_FAMILLEARTICLE_ID + '&P_GROSSISTE_ID=' + P_GROSSISTE_ID + "&str_FILTER=" + str_FILTER + "&lg_USER_ID=" + lg_USER_ID + "&showStock=" + showStock;
-        /* plan du 21/11, point 12 : « Afficher réserve : OUI » -> liste des ecarts par l'API REST, avec la colonne du
-         * stock reserve au moment de l'impression ; sans la reserve, l'edition reste celle d'avant */
+        /* liste des ecarts par l'API REST ; « Afficher réserve : OUI » ajoute la colonne du stock reserve, lu au moment
+         * de l'impression (plan du 27/12 : la meme edition sans la reserve, avant : ancien modele) */
         var chkShowReserve = Ext.getCmp('chk_show_reserve_print');
-        if (str_NAME_FILE === "ecart" && chkShowReserve && chkShowReserve.getValue()) {
+        if (str_NAME_FILE === "ecart") {
             linkUrl = '../api/v1/inventaire/ecarts/pdf?' + Ext.Object.toQueryString({lg_INVENTAIRE_ID: ref,
                 P_ZONE_ID: P_ZONE_ID || '', P_FAMILLEARTICLE_ID: P_FAMILLEARTICLE_ID || '', P_GROSSISTE_ID: P_GROSSISTE_ID || '',
-                str_FILTER: str_FILTER || '', lg_USER_ID: lg_USER_ID || '', showStock: showStock, showReserve: 'true'});
+                str_FILTER: str_FILTER || '', lg_USER_ID: lg_USER_ID || '', showStock: showStock, showReserve: chkShowReserve && chkShowReserve.getValue() ? 'true' : 'false'});
         }
         if (str_NAME_FILE === "alerte") {
 
@@ -2433,7 +2453,43 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             }
             return '<span class="inv-maj-bouton">&#8645; MAJ</span>';
         }
+        if (Me.reserveCreable(r)) {
+            if (m) {
+                m.tdAttr = 'data-qtip="Créer la réserve de ce produit (stock réserve 0, seuils mini et maxi à 1)"';
+            }
+            return '<span class="inv-maj-bouton inv-reserve-creer">+ Réserve</span>';
+        }
         return '';
+    },
+    /* plan du 27/12, point 1.3 : reserve inexistante constatee a l'inventaire */
+    reserveCreable: function (record) {
+        return !!(Me.majReserveAutorisee && !Me.consultation && Me.getOdatasource().str_TYPE !== 'reserve'
+                && record && record.raw && record.raw.bool_RESERVE === false && record.raw.bool_DECONDITIONNE !== true);
+    },
+    creerReserve: function (record) {
+        Ext.Ajax.request({
+            url: '../api/v1/inventaire/ligne/creer-reserve',
+            method: 'POST',
+            jsonData: {lg_INVENTAIRE_FAMILLE_ID: record.get('lg_INVENTAIRE_FAMILLE_ID')},
+            callback: function (o, ok, reponse) {
+                var r = Ext.JSON.decode(reponse && reponse.responseText, true) || {};
+                if (!r.success) {
+                    PrestigeToast.afficher(r.errors || r.msg || 'La réserve n\'a pas été créée : le serveur n\'a pas répondu.',
+                            {niveau: 'erreur', titre: 'Création de la réserve'});
+                    return;
+                }
+                record.raw.bool_RESERVE = true;
+                if (record.get('is_AUTHORIZE_STOCK') === true) {
+                    record.raw.int_STOCK_RAPPEL = 0;
+                }
+                var grid = Ext.getCmp('gridpanelInventaireID');
+                var rang = grid && !grid.isDestroyed ? grid.getStore().indexOf(record) : -1;
+                if (rang >= 0) {
+                    grid.getView().refreshNode(rang);
+                }
+                PrestigeToast.afficher('Réserve créée : stock réserve 0, seuils mini et maxi à 1.', {niveau: 'ok', titre: 'Réserve'});
+            }
+        });
     },
     /* bulle de MAJ rapide de la reserve sous la ligne : meme ergonomie que le commentaire (Entree enregistre et revient
      * a la quantite, Echap revient sans enregistrer, clic ailleurs ferme). Les valeurs sont relues a l'ouverture. */
@@ -2757,7 +2813,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 + '.x-grid-row-over .inv-badge-commentaire, .x-grid-row-focused .inv-badge-commentaire { opacity: 1; }'
                 + '.inv-badge-commentaire.inv-badge-commentaire-plein { opacity: 1; background: #0B5CD5; border-color: #0B5CD5; color: #fff; font-size: 12px; }'
                 /* cahier des charges du 13/12 : MAJ rapide de la reserve sur la ligne */
-                + '.inv-cell-rappel .x-grid-cell-inner { color: #5b6b7c; font-size: 13px; }'
+                + '.inv-cell-rappel .x-grid-cell-inner { color: #C75000 !important; font-size: 14px; font-weight: 700; }'
                 + '.inv-cell-maj .x-grid-cell-inner { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }'
                 + '.inv-maj-bouton { display: inline-block; padding: 0 7px; border: 1px solid #b9c4d0; border-radius: 9px; color: #4a5868; background: #fff; cursor: pointer; font-size: 11px; line-height: 16px; }'
                 + '.x-grid-row-over .inv-maj-bouton, .inv-maj-bouton:hover { border-color: #0B5CD5; color: #0B5CD5; }'

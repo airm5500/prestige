@@ -46,6 +46,8 @@ public class InventaireRessource {
     private InventaireService inventaireService;
     @EJB
     private rest.service.SupportEventService supportEventService;
+    @EJB
+    private rest.service.impl.ListeReserveService listeReserveService;
 
     @GET
     @Path("produit-annules")
@@ -374,6 +376,73 @@ public class InventaireRessource {
         }
         JSONObject json = inventaireService.enregistrerMajReserve(ligneId, v[0], v[1], v[2], currentUser());
         return Response.status(json.optInt("status", 200)).type("application/json").entity(json.toString()).build();
+    }
+
+    /** Plan du 27/12, point 1.3 : capacite et seuil mini du rayon d'une reserve creee depuis l'inventaire. */
+    static final int SEUILS_RESERVE_CREEE = 1;
+
+    /**
+     * Plan du 27/12, point 1.3 : reserve creee sur la ligne d'un produit qui n'en a pas (constate a l'inventaire),
+     * stock reserve a 0, seuils de la reserve a 1 ; le seuil de reapprovisionnement n'est pas touche. Meme ecriture que
+     * la liste de la reserve. Statut : 403 sans le droit, 404, 409 inventaire clos ou reserve deja la, 422 refus.
+     */
+    @POST
+    @Path("ligne/creer-reserve")
+    public Response creerReserveLigne(String payload) {
+        Response refus = Droits.refus(servletRequest, "Création d'une réserve en inventaire", P_MAJ_RESERVE);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = StringUtils.isBlank(payload) ? new JSONObject() : new JSONObject(payload);
+        long ligneId;
+        try {
+            ligneId = Long.parseLong(in.optString("lg_INVENTAIRE_FAMILLE_ID", "").trim());
+        } catch (NumberFormatException e) {
+            return refusReserve(404, "Ligne introuvable.");
+        }
+        String familleId;
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            @SuppressWarnings("unchecked")
+            java.util.List<Object[]> res = odm.getEm().createNativeQuery("SELECT f.lg_FAMILLE_ID, i.str_STATUT,"
+                    + " COALESCE(f.bool_RESERVE, 0) + 0, i.str_TYPE, COALESCE(f.bool_DECONDITIONNE, 0) + 0"
+                    + " FROM t_inventaire_famille l JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = l.lg_INVENTAIRE_ID"
+                    + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID WHERE l.lg_INVENTAIRE_FAMILLE_ID = ?1")
+                    .setParameter(1, ligneId).getResultList();
+            if (res.isEmpty()) {
+                return refusReserve(404, "Ligne introuvable.");
+            }
+            Object[] r = res.get(0);
+            if ("is_Closed".equals(r[1])) {
+                return refusReserve(409, "Inventaire clôturé : la réserve se crée depuis la fiche article.");
+            }
+            if (((Number) r[2]).intValue() != 0) {
+                return refusReserve(409, "Ce produit a déjà une réserve.");
+            }
+            if ("reserve".equalsIgnoreCase(String.valueOf(r[3])) || ((Number) r[4]).intValue() != 0) {
+                return refusReserve(422, "Pas de réserve à créer sur cette ligne.");
+            }
+            familleId = String.valueOf(r[0]);
+        } finally {
+            odm.closeEntityManager();
+        }
+        JSONObject fait = listeReserveService.enregistrer(currentUser(),
+                new JSONObject().put("lignes",
+                        new org.json.JSONArray().put(new JSONObject().put("id", familleId).put("enReserve", true)
+                                .put("capacite", SEUILS_RESERVE_CREEE).put("seuilMini", SEUILS_RESERVE_CREEE))));
+        if (fait.optInt("misEnReserve") != 1) {
+            org.json.JSONArray l = fait.optJSONArray("refus");
+            return refusReserve(422, l == null || l.length() == 0 ? "La réserve n'a pas été créée."
+                    : l.getJSONObject(0).optString("motif"));
+        }
+        return Response.ok().type("application/json")
+                .entity(new JSONObject().put("success", true).put("reserve", 0).toString()).build();
+    }
+
+    private static Response refusReserve(int statut, String motif) {
+        return Response.status(statut).type("application/json")
+                .entity(new JSONObject().put("success", false).put("errors", motif).toString()).build();
     }
 
     /**
@@ -1249,6 +1318,8 @@ public class InventaireRessource {
         boolean reserveInv = "reserve".equalsIgnoreCase(ligne.getLgINVENTAIREID().getStrTYPE());
         boolean avecReserve = stocks != null && stocks[2] == 1;
         json.put("bool_RESERVE", avecReserve);
+        json.put("bool_DECONDITIONNE", ligne.getLgFAMILLEID() != null
+                && Short.valueOf((short) 1).equals(ligne.getLgFAMILLEID().getBoolDECONDITIONNE()));
         if (colonneStockVisible && stocks != null && (avecReserve || reserveInv)) {
             json.put("int_STOCK_RAPPEL", reserveInv ? stocks[0] : stocks[1]);
         }
@@ -1520,8 +1591,8 @@ public class InventaireRessource {
             boolean stock = afficherStock
                     && new privilege(odm, user).isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
             String type = StringUtils.defaultString(inv.getStrTYPE()).toLowerCase();
-            boolean parFamille = "famille".equals(type) || "manquant".equalsIgnoreCase(filtre)
-                    || "surplus".equalsIgnoreCase(filtre);
+            /* plan du 27/12 : « manquants » et « surplus » regroupes comme la liste complete (avant : par famille) */
+            boolean parFamille = "famille".equals(type);
             String groupe = parFamille ? "COALESCE(fa.str_LIBELLE, 'Sans famille')" : "grossiste".equals(type)
                     ? "COALESCE(g.str_LIBELLE, 'Sans grossiste')" : "COALESCE(z.str_LIBELLEE, 'Sans emplacement')";
             String ordre = parFamille ? "fa.str_CODE_FAMILLE, fa.str_LIBELLE"
@@ -1568,7 +1639,7 @@ public class InventaireRessource {
                     new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()));
             e.imprimePar = (StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
                     + StringUtils.defaultString(user.getStrLASTNAME())).trim();
-            byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+            byte[] pdf = rest.report.pdf.TableauPdf.genererParSection(e,
                     rest.service.impl.EcartsInventaire.sections(lignes, filtre, stock, afficherReserve));
             String nom = rest.service.impl.EcartsInventaire.nettoyerNomFichier(inv.getStrNAME());
             /* retour du 12/12 (point 1e) : « Total » ou le nom de l'emplacement choisi dans le nom du fichier */
