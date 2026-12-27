@@ -144,9 +144,18 @@ public class LivreNonFactureRessource {
 
     @POST
     @Path("constats/{id}/annuler")
-    public Response annulerConstat(@PathParam("id") String id) {
+    public Response annulerConstat(@PathParam("id") String id, String corps) {
         Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
-        return refus != null ? refus : ok(constats.annuler(id, Droits.utilisateur(servletRequest)));
+        return refus != null ? refus : ok(constats.annuler(id, versionLue(corps), Droits.utilisateur(servletRequest)));
+    }
+
+    /** Version affichee par l'ecran ; corps absent ou illisible : 0, donc refus. */
+    private static int versionLue(String corps) {
+        try {
+            return new JSONObject(corps).optInt("version", 0);
+        } catch (org.json.JSONException | NullPointerException e) {
+            return 0;
+        }
     }
 
     /** PDF a remettre au grossiste (rp_constat_livraison). Rend {success, url}. */

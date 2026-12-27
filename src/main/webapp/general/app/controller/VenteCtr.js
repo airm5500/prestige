@@ -4719,9 +4719,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         return s.length === 5 && avant && avant.length === 4 && s.indexOf(avant) === 0 ? avant : s.slice(-4);
     },
-    codeMobileDejaRecu: function () {
+    /* seulement pour le mode de l'operateur qui a encaisse : l'autre part mobile a son propre numero */
+    codeMobileDejaRecu: function (mode) {
         const pm = this.paiementMobileVente;
-        const code = pm ? this.codeMobileNettoye(pm.referenceFournisseur) : '';
+        const code = pm && String(pm.typeReglement) === String(mode) ? this.codeMobileNettoye(pm.referenceFournisseur) : '';
         return code.length === 4 ? code : null;
     },
     /* montre un champ par mode mobile engage ; un changement d'operateur vide le code deja saisi */
@@ -4731,10 +4732,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         const principal = me.getSafeComboValue('getVnotypeReglement', '1'), extra = me.extraModeReglementId;
-        const actif = me.codeMobileActif && !me.codeMobileDejaRecu();
+        const actif = me.codeMobileActif;
         const combo = me.getVnotypeReglement(), choix = combo && combo.findRecordByValue ? combo.findRecordByValue(principal) : null;
         const poser = function (itemId, mode, libelle) {
-            const champ = me.codeMobileCmp(itemId), visible = !!(actif && mode && me.isMobileMode(mode));
+            const champ = me.codeMobileCmp(itemId), visible = !!(actif && mode && me.isMobileMode(mode) && !me.codeMobileDejaRecu(mode));
             if ((champ._mode || null) !== (visible ? mode : null)) {
                 champ._mode = visible ? mode : null;
                 champ.setValue('');
@@ -4785,17 +4786,18 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     /* Pose le code sur chaque part mobile de la cloture ; faux s'il en manque un (curseur dans le champ). */
     poserCodesMobile: function (param) {
-        const me = this, recu = me.codeMobileDejaRecu();
+        const me = this;
         let manque = null;
         Ext.each(param.reglements, function (r) {
             if (!me.isMobileMode(r.typeReglement) || !((parseInt(r.montant, 10) || 0) > 0)) {
                 return;
             }
-            if (recu) {
-                r.codeTransaction = recu;
+            if (!me.codeMobileActif) {
                 return;
             }
-            if (!me.codeMobileActif) {
+            const recu = me.codeMobileDejaRecu(r.typeReglement);
+            if (recu) {
+                r.codeTransaction = recu;
                 return;
             }
             const champ = me.codeMobileCmp(r.typeReglement === me.extraModeReglementId ? 'codeMobileExtra' : 'codeMobile');

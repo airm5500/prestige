@@ -29,8 +29,13 @@ public class DuplicatasService {
     }
 
     private static final String TICKETS = " t.document IN ('VENTE', 'DEPOT') AND t.created_at >= ?1 AND t.created_at < ?2";
-    /** Auteurs de l'emplacement de la personne connectee, et impressions sans auteur connu. */
-    private static final String EMPLACEMENT = " AND (u.lg_EMPLACEMENT_ID = ?3 OR u.lg_USER_ID IS NULL)";
+    /**
+     * Auteurs de l'emplacement de la personne connectee, et impressions sans auteur connu des ventes de cet
+     * emplacement.
+     */
+    private static final String EMPLACEMENT = " AND (u.lg_EMPLACEMENT_ID = ?3 OR (u.lg_USER_ID IS NULL"
+            + " AND EXISTS (SELECT 1 FROM t_preenregistrement pv JOIN t_user uv ON uv.lg_USER_ID = pv.lg_USER_ID"
+            + " WHERE pv.lg_PREENREGISTREMENT_ID = " + cle("t.document_id") + " AND uv.lg_EMPLACEMENT_ID = ?3)))";
     private static final String NOM = "IFNULL(NULLIF(TRIM(CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)), ''), 'Inconnu')";
 
     private Query periode(String sql, LocalDate du, LocalDate au, String emplacement) {

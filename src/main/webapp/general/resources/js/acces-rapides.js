@@ -83,6 +83,9 @@ window.PrestigeAccesRapides = (function () {
         return [b.x + 10, b.y + b.height - 56];
     }
 
+    /* fin d'un deplacement en cours (bouton relache, ou ecran ferme pendant le geste) */
+    var lacher = null;
+
     function deplacable(bouton) {
         var depart = null, bouge = false;
         var suivre = function (e) {
@@ -96,6 +99,7 @@ window.PrestigeAccesRapides = (function () {
         }, fin = function () {
             document.removeEventListener('mousemove', suivre, true);
             document.removeEventListener('mouseup', fin, true);
+            lacher = null;
             if (bouge && bulle) {
                 try {
                     window.localStorage.setItem(CLE, JSON.stringify([bulle.offsetLeft, bulle.offsetTop]));
@@ -114,6 +118,7 @@ window.PrestigeAccesRapides = (function () {
             depart = [e.clientX, e.clientY, bulle.offsetLeft, bulle.offsetTop];
             document.addEventListener('mousemove', suivre, true);
             document.addEventListener('mouseup', fin, true);
+            lacher = fin;
         });
         bouton.addEventListener('click', function () {
             if (!bouge) {
@@ -136,6 +141,9 @@ window.PrestigeAccesRapides = (function () {
     }
 
     function retirer() {
+        if (lacher) {
+            lacher();
+        }
         if (bulle) {
             bulle.parentNode.removeChild(bulle);
             bulle = null;

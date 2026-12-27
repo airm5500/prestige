@@ -673,6 +673,20 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                                         + '" style="flex:0 0 auto;font-size:11px;font-weight:600;color:#b42318">Retirer</a>' : '') + '</span>';
                                     }
                                 },
+                                /* demande du 27/12 : TVA de la fiche du produit, pour reperer une erreur des la saisie */
+                                {
+                                    text: 'TVA', itemId: 'colTva', width: 58, align: 'right', sortable: true, dataIndex: 'int_TVA',
+                                    renderer: function (v, meta) {
+                                        var vide = v === null || v === undefined || v === '', brut = store_details_order.getProxy().getReader().rawData;
+                                        var clic = !!(brut && brut.tvaModifiable);
+                                        if (vide || clic) {
+                                            meta.tdAttr = 'data-qtip="' + (vide ? 'Aucun taux de TVA sur la fiche du produit.' : 'TVA de la fiche du produit.')
+                                                    + (clic ? ' Cliquez pour la corriger.' : '') + '"';
+                                        }
+                                        return '<span' + (clic ? ' data-corriger-tva="1"' : '') + ' style="' + (vide ? 'color:#b42318;font-weight:600' : (v > 0 ? 'color:#8a5a00;font-weight:600' : 'color:#5a6b7d'))
+                                                + (clic ? ';cursor:pointer;border-bottom:1px dashed' : '') + '">' + (vide ? '?' : v + ' %') + '</span>';
+                                    }
+                                },
                                 {
                                     text: 'STOCK',
                                     flex: 0.5,
@@ -1097,6 +1111,11 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 ecranCommande().retirerSubstitution(retrait.getAttribute('data-retirer-substitution'), record.get('lg_FAMILLE_NAME'));
                 return false;
             }
+            var tva = e && e.getTarget && e.getTarget('[data-corriger-tva]');
+            if (tva) {
+                ecranCommande().choisirTva(tva, record);
+                return false;
+            }
             if (e && e.getTarget && e.getTarget('[data-verif-dispo]')) {
                 ecranCommande().verifierDispoProduit(record.get('lg_FAMILLE_ID'));
                 return false;
@@ -1163,6 +1182,74 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
      * onLoadNewComponentWithDataSource ne transmet que nameintern, titre et odatasource - « mode »
      * resterait vide et l'ecran croirait etre en creation.
      */
+    /*
+     * Demande du 27/12 : corriger la TVA d'un produit depuis sa ligne. Clic sur le taux : les autres taux ; choix :
+     * confirmation posee sur la cellule. La fiche du produit est corrigee, avec sa trace dans l'historique.
+     */
+    choisirTva: function (cible, record) {
+        var me = this, avant = record.get('int_TVA');
+        if (me.menuTva) {
+            me.menuTva.destroy();
+        }
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/common/tvas',
+            callback: function (opts, ok, rep) {
+                var o = Ext.decode(ok && rep.responseText || '', true) || {}, choix = [];
+                Ext.each(o.results || o.data || [], function (t) {
+                    if (Number(t.int_VALUE) !== avant) {
+                        choix.push({text: t.int_VALUE + ' %', itemId: 'tva' + t.int_VALUE, handler: function () {
+                                Ext.defer(function () {
+                                    PrestigeConfirmation.icone(cible, 'Mettre ' + t.int_VALUE + ' % ?', function () {
+                                        me.corrigerTva(record, t, avant);
+                                    });
+                                }, 1);
+                            }});
+                    }
+                });
+                if (!choix.length) {
+                    PrestigeToast.afficher('Les taux de TVA n\'ont pas pu être lus. Réessayez.', {niveau: 'erreur'});
+                    return;
+                }
+                if (!me.isDestroyed && document.body.contains(cible)) {
+                    me.menuTva = Ext.create('Ext.menu.Menu', {itemId: 'menuTva', plain: true, minWidth: 70, items: choix});
+                    me.menuTva.showBy(cible, 'tr-br?');
+                }
+            }
+        });
+    },
+
+    corrigerTva: function (record, taux, avant) {
+        var id = record.get('lg_FAMILLE_ID');
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/fichearticle/' + encodeURIComponent(id) + '/tva', timeout: 60000,
+            jsonData: {codeTvaId: taux.lg_CODE_TVA_ID, affiche: avant},
+            callback: function (opts, ok, rep) {
+                var o = Ext.decode(rep && rep.responseText || '', true) || {}, grille = Ext.getCmp('gridpanelID');
+                if (o.success === true) {
+                    PrestigeToast.afficher(record.get('lg_FAMILLE_NAME') + ' : ' + (avant === null ? 'aucun taux' : avant + ' %') + ' → ' + o.tva + ' %',
+                            {niveau: 'ok', titre: 'TVA corrigée sur la fiche'});
+                } else {
+                    PrestigeToast.afficher(o.msg || 'Le serveur n\'a pas répondu. La TVA n\'est peut-être pas corrigée.', {niveau: 'erreur', titre: 'TVA du produit'});
+                }
+                if (!grille || grille.isDestroyed) {
+                    return;
+                }
+                if (o.success === true) {
+                    grille.getStore().each(function (r) {
+                        if (r.get('lg_FAMILLE_ID') === id) {
+                            r.set('int_TVA', o.tva);
+                            r.commit();
+                        }
+                    });
+                } else {
+                    grille.getStore().reload();
+                }
+                /* la douchette reste prete */
+                Ext.getCmp('str_NAME').focus(true, 100);
+            }
+        });
+    },
+
     /* Plan d'octobre 1.2 : disponibilite PharmaML (information seulement). */
     verifierDispo: function (indisponibles) {
         var me = this;

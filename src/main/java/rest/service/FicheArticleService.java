@@ -71,6 +71,14 @@ public interface FicheArticleService {
      */
     JSONObject modifierCodeEan(String lgFAMILLEID, String codeEan) throws JSONException;
 
+    /**
+     * Demande du 27/12 : taux de TVA de la fiche corrige depuis la saisie d'une commande, trace dans l'historique.
+     *
+     * @param affiche
+     *            taux que l'ecran montrait, null si la fiche n'en avait pas ; different de celui de la fiche : refus
+     */
+    JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, TUser user) throws JSONException;
+
     /** Code EAN fabricant d'un article : vide, il est efface. */
     JSONObject modifierCodeEanFabricant(String lgFAMILLEID, String code) throws JSONException;
 

@@ -103,6 +103,16 @@ const toastTexte = (p) => p.evaluate(() => Array.from(document.querySelectorAll(
     const s3 = await directe(null, 'MP2612.77-kl');
     ok('Serveur : numéro complet, 4 derniers gardés', s3.r.success === true && /\/77KL$/.test(codes(s3.v)), codes(s3.v));
 
+    /* relecture de Codex : parametre a 0, un code fourni (borne, mobile) n'est pas enregistre */
+    regler(0);
+    const s0 = await directe(null, 'TX987654'); regler(1);
+    ok('Serveur, paramètre 0 : un code fourni n\'est pas enregistré', s0.r.success === true && /\/null$/.test(codes(s0.v)), codes(s0.v));
+    /* deux operateurs, l'un paye a la borne : sa reference ne va que sur sa part ; reference trop courte : code demande */
+    const deux = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'), t = Array.from({ length: 40 }, (x, i) => String(i + 1)).filter((i) => c.isMobileMode(i)), avant = [c.paiementMobileVente, c.codeMobileActif]; const f = (ref, actif) => { c.codeMobileActif = actif;
+        c.paiementMobileVente = { typeReglement: t[0], referenceFournisseur: ref }; const r = { reglements: [{ typeReglement: t[0], montant: 6000 }, { typeReglement: t[1], montant: 4000 }] }; const s = c.poserCodesMobile(r); return [s, r.reglements[0].codeTransaction || null, r.reglements[1].codeTransaction || null]; };
+      const r = [f('XXAB12', true), f('XXAB12', false), f('A12', true)]; c.paiementMobileVente = avant[0]; c.codeMobileActif = avant[1]; return r; });
+    ok('Deux opérateurs : la référence de la borne reste sur sa part, l\'autre code est demandé ; paramètre 0 : aucun', JSON.stringify(deux) === '[[false,"AB12",null],[true,null,null],[false,null,null]]', JSON.stringify(deux));
+
     /* ---- annulation ---- */
     await L.annulerVente(p, L.vente(x.id).ref);
     const copie = q(`SELECT IFNULL(MAX(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE lg_PREENGISTREMENT_ANNULE_ID = '${x.id}'`);

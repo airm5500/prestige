@@ -20,7 +20,7 @@ const ROLE = q(`SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = '${ADMIN}'
 const pdfTexte = (buf) => { const f = path.join(os.tmpdir(), 'suite2712-' + process.pid + '.pdf'); fs.writeFileSync(f, buf); try { return execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 27 }); } finally { fs.unlinkSync(f); } };
 const chiffres = (s) => String(s).replace(/[^\d-]/g, '');
 const retires = [];
-const retirerDroit = (d) => { const r = q(`SELECT IFNULL(GROUP_CONCAT(rp.lg_ROLE_PRIVILEGE), '') FROM t_role_privelege rp JOIN t_privilege p USING (lg_PRIVELEGE_ID) WHERE p.str_NAME = '${d}' AND rp.lg_ROLE_ID = '${ROLE}'`).split(',').filter(Boolean);
+const retirerDroit = (d) => { const r = q(`SELECT IFNULL(GROUP_CONCAT(rp.lg_ROLE_PRIVILEGE), '') FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = '${d}' AND rp.lg_ROLE_ID = '${ROLE}'`).split(',').filter(Boolean);
   r.forEach((id) => { const t = 'zze2e_rp_' + retires.length; exec(`DROP TABLE IF EXISTS ${t}; CREATE TABLE ${t} AS SELECT * FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${id}'; DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${id}'`); retires.push(t); }); return r.length; };
 const remettreDroits = () => { while (retires.length) { const t = retires.pop(); exec(`INSERT IGNORE INTO t_role_privelege SELECT * FROM ${t}; DROP TABLE ${t}`); } };
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
@@ -28,6 +28,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 (async () => {
   const P = [A.produit(130, 40), A.produit(131, 40)]; P.forEach((x) => { x.cip = q(`SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '${x.id}'`); x.nom = q(`SELECT str_NAME FROM t_famille WHERE lg_FAMILLE_ID = '${x.id}'`); });
   A.ouvrirCaisse();
+  exec('DROP TABLE IF EXISTS zze2e_officine; CREATE TABLE zze2e_officine AS SELECT * FROM t_officine');
   const titulaire0 = q("SELECT IFNULL(str_PHONES_TITULAIRE, '') FROM t_officine WHERE lg_OFFICINE_ID = '1'");
   let sess = await A.connecter(); const erreurs = sess.erreurs; let constatId = null;
   const vue = (p, r) => p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), r, { timeout: 60000 });
@@ -69,14 +70,19 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       const c1 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.reload(); await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && Ext.getCmp('vente-btn') && Ext.getCmp('vente-btn').isVisible(), null, { timeout: 90000 }); await p.waitForTimeout(1500);
       await p.click('.hdr-vente'); await p.waitForSelector('#bulle-acces-rapides', { timeout: 30000 }); await p.waitForTimeout(1500); const c2 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox();
       ok('A. Bulle déplacée à la souris, sans s\'ouvrir ; place gardée après rechargement', Math.abs(c1.x - c0.x - 200) < 3 && Math.abs(c2.x - c1.x) < 3 && Math.abs(c2.y - c1.y) < 3 && await p.locator('#bulle-acces-rapides.par-ouverte').count() === 0, JSON.stringify([c0, c1, c2]));
+      const n0 = erreurs.length; const c3 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.mouse.move(c3.x + 20, c3.y + 20); await p.mouse.down(); await p.mouse.move(c3.x + 60, c3.y + 20, { steps: 3 }); await p.evaluate(() => PrestigeAccesRapides.retirer()); await p.mouse.move(c3.x + 120, c3.y + 20, { steps: 3 }); await p.mouse.up(); await p.waitForTimeout(200);
+      ok('A. Écran fermé pendant le déplacement de la bulle : aucune erreur', erreurs.length === n0, erreurs.slice(n0).join(' | ')); erreurs.length = n0;
       const anonyme = await (await sess.b.newContext()).request.get((process.env.BASE || '') + '/api/v1/acces-rapides'); ok('A. Sans session : refusé', anonyme.status() === 401 || !/"vente":true/.test(await anonyme.text()), anonyme.status());
-      ['P_SM_MVT_CAISSE', 'P_SM_CAISSE', 'P_SM_CLOTURER_CAISSE', 'P_CONTROLE_DUPLICATAS', 'P_NOTIFICATION_TACHES'].forEach(retirerDroit);
-      const s2 = await reconnecter(); const r = await s2.api('GET', '../api/v1/acces-rapides'); const ouv = q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p USING (lg_PRIVELEGE_ID) WHERE p.str_NAME = 'P_SM_CAISSE_OUVERTURE_CLOTURE' AND rp.lg_ROLE_ID = '${ROLE}'`) !== '0';
+      ['P_SM_MVT_CAISSE', 'P_SM_CAISSE', 'P_SM_CLOTURER_CAISSE', 'P_CONTROLE_DUPLICATAS', 'P_NOTIFICATION_TACHES', 'P_INFO_OFFICINE'].forEach(retirerDroit);
+      const s2 = await reconnecter(); const r = await s2.api('GET', '../api/v1/acces-rapides'); const ouv = q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_CAISSE_OUVERTURE_CLOTURE' AND rp.lg_ROLE_ID = '${ROLE}'`) !== '0';
       await s2.p.waitForTimeout(1500);
       ok('A. Droits retirés : ni « Nouvelle vente », ni mouvement ; clôture par l\'écran permis seulement', r.vente === false && r.actions.map((x) => x.id + ':' + x.ecran).join() === 'ventes:ventemanager' + (ouv ? ',cloture:caisseouverturecloture' : '') && await s2.p.evaluate(() => !Ext.getCmp('vente-btn').isVisible()), JSON.stringify(r));
       const d = await s2.api('GET', '../api/v1/duplicatas/utilisateurs?du=2026-12-01&au=2026-12-27'); await V.ouvrirEcran(s2.p, 'SERVICE CLIENT', 'Vente terminées', 'ventemanager'); await vue(s2.p, 'ventemanager'); await s2.p.waitForTimeout(1500);
       ok('B. Sans le droit : bouton caché, serveur refuse', !d.data && d.success !== true && await s2.p.evaluate(() => { const b = Ext.ComponentQuery.query('ventemanager #controleReimpressions')[0]; return !!b && !b.isVisible(true); }), JSON.stringify(d).slice(0, 200));
       const m = await s2.api('GET', '../api/v1/messages-internes/nouveaux'); ok('F. Sans le droit : aucune tâche annoncée, compteur présent', m.http === 200 && !(m.taches || []).length && 'tachesNouvelles' in m, JSON.stringify(m).slice(0, 250));
+      const of = (await s2.api('GET', '../api/v1/officine/infos')); const o0 = Array.isArray(of) ? of[0] : (of.data || of)[0] || of; const env = Object.assign({}, o0, { str_PHONES_TITULAIRE: '0700000000' }); delete env.str_STATUT; env.str_PHONE_OFFICINE = q("SELECT IFNULL(str_AUTRESPHONES, '') FROM t_officine WHERE lg_OFFICINE_ID = '1'").replace(/null/g, '');
+      const ro = await s2.p.evaluate((x) => fetch('../api/v1/officine/infos/update', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(x) }).then((r2) => r2.json()), env);
+      ok('D. Sans le droit : numéros du titulaire ni lus ni modifiables', !('str_PHONES_TITULAIRE' in o0) && String(ro.success) === '0' && q("SELECT IFNULL(str_PHONES_TITULAIRE, '') FROM t_officine WHERE lg_OFFICINE_ID = '1'") === titulaire0, JSON.stringify(ro));
       remettreDroits(); await reconnecter();
     }
     /* ------------------------------------------------ B ------------------------------------------------ */
@@ -85,6 +91,8 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       const auteurs = q(`SELECT lg_USER_ID FROM t_user WHERE lg_EMPLACEMENT_ID = '1' AND str_STATUT = 'enable' AND lg_USER_ID NOT IN (SELECT user_id COLLATE utf8mb3_general_ci FROM ticket_edition WHERE created_at >= '2026-06-05' AND created_at < '2026-06-06') ORDER BY lg_USER_ID LIMIT 3`).split('\n');
       const pose = (i, u, v, type, h) => exec(`INSERT INTO ticket_edition (id, document, document_id, type, user_id, created_at) VALUES ('${MARQUE}-T${i}', 'VENTE', '${v}', '${type}', '${u}', '2026-06-05 ${h}')`);
       let n = 0; [[0, v1, 3], [0, v2, 1], [1, v1, 2], [2, v2, 1]].forEach(([a, v, k]) => { for (let i = 0; i < k; i++) { pose(++n, auteurs[a], v, 'DUPLICATA', '10:' + (10 + n) + ':00'); } }); pose(++n, auteurs[1], v2, 'ORIGINAL', '09:00:00'); pose(++n, auteurs[1], v1, 'DUPLICATA', '23:59:59'); exec(`UPDATE ticket_edition SET created_at = '2026-06-06 00:00:00' WHERE id = '${MARQUE}-T${n}'`);
+      /* auteur inconnu : la vente dit l'emplacement ; vente d'un autre emplacement (ou inconnue) exclue */
+      const ailleurs = q("SELECT IFNULL(MIN(p.lg_PREENREGISTREMENT_ID), 'inconnue') FROM t_preenregistrement p JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID WHERE u.lg_EMPLACEMENT_ID <> '1'"); pose(++n, MARQUE + 'X', ailleurs, 'DUPLICATA', '11:00:00');
       await V.ouvrirEcran(p, 'SERVICE CLIENT', 'Vente terminées', 'ventemanager'); await vue(p, 'ventemanager #controleReimpressions'); await V.cliquer(p, 'ventemanager #controleReimpressions'); await vue(p, 'controlereimpressions #parUtilisateur');
       await p.evaluate(() => { const w = Ext.ComponentQuery.query('controlereimpressions')[0]; ['du', 'au'].forEach((x) => w.down('#' + x).setValue(new Date(2026, 5, 5))); }); await V.cliquer(p, 'controlereimpressions #rechercher'); await p.waitForTimeout(2500);
       const lire = (g) => p.evaluate((x) => Ext.ComponentQuery.query('controlereimpressions #' + x)[0].getStore().getRange().map((r) => r.data), g);
@@ -104,7 +112,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       const saisir = async (r, t) => { await V.cliquer(p, r); await p.keyboard.press('Control+A'); await p.keyboard.type(t, { delay: 10 }); }; const LIV = MARQUE + '<b id=zzx>L</b>'; await saisir('#lnfcLivreur', LIV); await saisir('#lnfcBl', MARQUE + 'BL');
       for (const x of [P[0], P[0], P[1]]) { await V.cliquer(p, '#lnfcProduit'); await p.keyboard.press('Control+A'); const r = p.waitForResponse((y) => /constats\/produits/.test(y.url()), { timeout: 20000 }); await p.keyboard.type(x.cip, { delay: 10 }); await p.keyboard.press('Enter'); await r; await p.waitForTimeout(700); }
       await p.evaluate(() => { const s = Ext.ComponentQuery.query('#lnfcLignes')[0].getStore(); s.getAt(1).set('quantite', 7); s.getAt(1).set('motif', 'PEREMPTION'); }); let posts = 0; p.on('request', (r) => { if (r.method() === 'POST' && /livre-non-facture\/constats$/.test(r.url())) { posts++; } });
-      const b = await p.evaluate(() => Ext.ComponentQuery.query('#lnfcEnregistrer')[0].getId()); await p.dblclick('#' + b); await p.waitForTimeout(2000);
+      await p.route('**/livre-non-facture/constats', async (r) => { await new Promise((s) => setTimeout(s, 1200)); await r.continue(); });
+      const b = await p.evaluate(() => Ext.ComponentQuery.query('#lnfcEnregistrer')[0].getId()); await p.dblclick('#' + b); await p.waitForTimeout(400);
+      const gel = await p.evaluate(() => [Ext.ComponentQuery.query('#lnfcNouveau')[0].isDisabled(), Ext.ComponentQuery.query('#lnfcLivreur')[0].readOnly]); await p.waitForTimeout(2600); await p.unroute('**/livre-non-facture/constats');
+      ok('C. Pendant l\'envoi : « Nouveau » et la saisie attendent la réponse', gel[0] === true && gel[1] === true && await p.evaluate(() => !Ext.ComponentQuery.query('#lnfcNouveau')[0].isDisabled()), gel.join());
       const base = q(`SELECT id, CONCAT('CL-', LPAD(numero, 5, '0')), livreur FROM t_constat_livraison WHERE bl_ref = '${MARQUE}BL'`).split('\n').map((l) => l.split('\t')); constatId = base[0][0];
       const lignes = () => q(`SELECT GROUP_CONCAT(CONCAT_WS('/', famille_id, quantite, motif) ORDER BY rang) FROM t_constat_livraison_ligne WHERE constat_id = '${constatId}'`);
       ok('C. Même code scanné deux fois : 2 boîtes ; double clic : un seul constat ; base = écran', posts === 1 && base.length === 1 && lignes() === `${P[0].id}/2/LIVRE_NON_FACTURE,${P[1].id}/7/PEREMPTION`, [posts, base.length, lignes()].join(' '));
@@ -113,8 +124,17 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       ok('C. PDF en moins de 15 s : numéro, grossiste, produits, quantités, motifs = base', d.ok && d.ms < 15000 && [base[0][1], g[1], P[0].cip, P[1].cip, 'Livré non facturé', 'Périmé', MARQUE + 'BL'].every((x) => t.includes(x)), d.ms + ' ms ' + t.slice(0, 300));
       const lu = (await api('GET', '../api/v1/livre-non-facture/constats/' + constatId)).data; const corps = { id: constatId, version: lu.version, grossisteId: g[0], transmisLe: lu.transmisIso, livreur: 'x', bl: MARQUE + 'BL', lignes: [{ produitId: P[1].id, quantite: 3, motif: 'ABIME' }] };
       const m1 = await api('POST', '../api/v1/livre-non-facture/constats', corps), m2 = await api('POST', '../api/v1/livre-non-facture/constats', corps); ok('C. Correction par un autre poste : première acceptée, version ancienne refusée', m1.success === true && m2.success === false && lignes() === `${P[1].id}/3/ABIME`, JSON.stringify([m1, m2]));
+      const vieux = await api('POST', '../api/v1/livre-non-facture/constats/' + constatId + '/annuler', { version: 1 }); ok('C. Annulation depuis une version dépassée : refusée', vieux.success === false && q(`SELECT annule_le IS NULL FROM t_constat_livraison WHERE id = '${constatId}'`) === '1', JSON.stringify(vieux));
       const futur = await api('POST', '../api/v1/livre-non-facture/constats', Object.assign({}, corps, { version: m1.version, transmisLe: '2099-01-01' })); ok('C. Date future refusée', futur.success === false);
       await V.saisir(p, '#lnfConstats textfield', MARQUE).catch(() => {}); await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.ouvrir(x); }, constatId); await p.waitForTimeout(1200);
+      /* seconde relecture de Codex : reponses tardives (ouverture, recherche de produit) */
+      await p.route('**/livre-non-facture/constats/' + constatId, async (r) => { await new Promise((s) => setTimeout(s, 1500)); await r.continue(); });
+      await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.ouvrir(x); o.nouveau(); }, constatId); await p.waitForTimeout(2600);
+      ok('C. Ouverture tardive : la nouvelle saisie n\'est pas remplacée', await p.evaluate((x) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; return o.constat.id !== x && Ext.ComponentQuery.query('#lnfcLignes')[0].getStore().getCount() === 0; }, constatId)); await p.unroute('**/livre-non-facture/constats/' + constatId);
+      await p.route('**/constats/produits**', async (r) => { await new Promise((s) => setTimeout(s, 1200)); await r.continue(); });
+      await p.evaluate((c) => { const o = Ext.ComponentQuery.query('#lnfConstats')[0]; o.chercher(c); o.nouveau(); }, P[0].cip); await p.waitForTimeout(2200);
+      ok('C. Recherche tardive : aucun produit ajouté à la saisie suivante', await p.evaluate(() => Ext.ComponentQuery.query('#lnfcLignes')[0].getStore().getCount() === 0)); await p.unroute('**/constats/produits**');
+      await p.evaluate((x) => Ext.ComponentQuery.query('#lnfConstats')[0].ouvrir(x), constatId); await p.waitForTimeout(1200);
       const an = await p.evaluate(() => Ext.ComponentQuery.query('#lnfcAnnuler')[0].getId()); await p.click('#' + an); await p.waitForTimeout(500); const avant = q(`SELECT annule_le IS NULL FROM t_constat_livraison WHERE id = '${constatId}'`); await p.click('#' + an); await p.waitForTimeout(1500);
       ok('C. Annulation : confirmée dans le bouton, tracée, constat gardé ; plus de modification', avant === '1' && q(`SELECT annule_le IS NOT NULL AND annule_par = '${ADMIN}' FROM t_constat_livraison WHERE id = '${constatId}'`) === '1' && (await api('POST', '../api/v1/livre-non-facture/constats', Object.assign({}, corps, { version: m1.version }))).success === false);
       await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(700); const e6 = await p.evaluate(() => ['lnfcEnregistrer', 'lnfcImprimer', 'lnfcAnnuler', 'lnfcNouveau', 'lnfcProduit'].filter((x) => { const r = Ext.ComponentQuery.query('#' + x)[0].getEl().dom.getBoundingClientRect(); return !(r.width > 20 && r.right <= innerWidth && r.bottom <= innerHeight && r.top >= 0); })); ok('C. 1280x600 : boutons et champ produit entiers', e6.length === 0, e6.join()); await p.setViewportSize({ width: 1500, height: 900 });
@@ -144,6 +164,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     }
     ok('Aucune erreur JavaScript', erreurs.length === 0 && sess.erreurs.length === 0, erreurs.concat(sess.erreurs).join(' | '));
   } catch (e) { await sess.p.screenshot({ path: (process.env.TEMP || '.') + '/suite-2712-echec.png' }).catch(() => {}); ok('Parcours sans exception', false, e.stack); } finally {
+    exec('SET FOREIGN_KEY_CHECKS=0; REPLACE INTO t_officine SELECT * FROM zze2e_officine; DROP TABLE zze2e_officine');
     remettreDroits(); exec(`DELETE FROM ticket_edition WHERE id LIKE '${MARQUE}-T%'`); exec(`UPDATE t_famille SET str_STATUT = 'enable' WHERE lg_FAMILLE_ID IN ('${P[0].id}','${P[1].id}')`); exec(`UPDATE t_officine SET str_PHONES_TITULAIRE = NULLIF('${titulaire0}', '') WHERE lg_OFFICINE_ID = '1'`);
     if (constatId) { exec(`DELETE FROM t_constat_livraison_ligne WHERE constat_id = '${constatId}'; DELETE FROM t_constat_livraison WHERE id = '${constatId}'`); }
     await sess.b.close(); A.nettoyer();

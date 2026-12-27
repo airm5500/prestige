@@ -175,13 +175,16 @@ public class ConstatLivraisonService {
         return new JSONObject().put("success", true).put("id", id).put("numero", numero(n)).put("version", version);
     }
 
-    /** Le constat reste en base, avec l'auteur et la date de l'annulation. */
-    public JSONObject annuler(String id, TUser user) {
+    /**
+     * Le constat reste en base, avec l'auteur et la date de l'annulation ; {@code version} : celle que l'ecran montre.
+     */
+    public JSONObject annuler(String id, int version, TUser user) {
         int n = q(
                 "UPDATE t_constat_livraison SET annule_le = NOW(), annule_par = ?2 WHERE id = ?1 AND annule_le IS NULL"
-                        + " AND emplacement_id = ?3",
-                id, user.getLgUSERID(), user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).executeUpdate();
-        return n == 1 ? new JSONObject().put("success", true) : refus("Constat introuvable ou déjà annulé.");
+                        + " AND emplacement_id = ?3 AND version = ?4",
+                id, user.getLgUSERID(), user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), version).executeUpdate();
+        return n == 1 ? new JSONObject().put("success", true)
+                : refus("Ce constat a été modifié ou annulé entre-temps : rouvrez-le avant de l'annuler.");
     }
 
     private static final String NOM = "TRIM(CONCAT_WS(' ', %1$s.str_FIRST_NAME, %1$s.str_LAST_NAME))";

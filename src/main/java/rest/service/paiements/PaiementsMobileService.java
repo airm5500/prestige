@@ -336,6 +336,13 @@ public class PaiementsMobileService {
             + " WHERE v.lg_PREENREGISTREMENT_ID = pm.vente_id AND v.str_STATUT <> 'is_Closed')"
             + " ORDER BY pm.paye_at DESC";
 
+    /** Fin de la reference recue ; trop courte : aucun code, la cloture d'un paiement deja recu n'en depend jamais. */
+    static Object codeTransaction(Object reference) {
+        String code = rest.service.vente.CodeTransactionMobile
+                .normaliser(reference == null ? null : reference.toString());
+        return code == null ? JSONObject.NULL : code;
+    }
+
     private static JSONObject versJsonComptoir(Object[] r) {
         Operateur op = Operateur.de(String.valueOf(r[6]));
         return versJson(r).put("operateurLibelle", ClotureComptoir.libelle(op)).put("referenceFournisseur",
@@ -452,7 +459,7 @@ public class PaiementsMobileService {
                         .put("reglements",
                                 new JSONArray().put(new JSONObject().put("montant", montant)
                                         .put("montantAttentu", montant).put("typeReglement", op.typeReglement)
-                                        .put("codeTransaction", r[10] == null ? JSONObject.NULL : r[10].toString())))
+                                        .put("codeTransaction", codeTransaction(r[10]))))
                         .put("totalRecap", montant).put("typeRegleId", op.typeReglement).put("typeVenteId", "1")
                         .put("userVendeurId", u == null ? JSONObject.NULL : u.getLgUSERID()).put("venteId", venteId);
                 ClotureVenteParams p = new ObjectMapper()

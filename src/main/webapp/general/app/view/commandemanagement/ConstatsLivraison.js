@@ -114,10 +114,12 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                                 return me.verrou ? 'x-hide-display' : '';
                                             },
                                             handler: function (vue, i, j, item, ev, rec) {
-                                                me.lignes.remove(rec);
+                                                if (!me.envoi && !me.verrou) {
+                                                    me.lignes.remove(rec);
+                                                }
                                             }}]}],
                             listeners: {beforeedit: function () {
-                                    return !me.verrou;
+                                    return !me.verrou && !me.envoi;
                                 }}}],
                     dockedItems: [
                         {xtype: 'toolbar', dock: 'bottom', enableOverflow: false, items: [
@@ -159,8 +161,13 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         return 'cl-' + Ext.Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8);
     },
 
+    /* chaque saisie a son numero : une reponse demandee par une saisie precedente est ignoree */
+    saisie: 0,
+    recherches: 0,
+
     vierge: function () {
         var me = this;
+        me.saisie++;
         me.constat = {id: me.identifiant(), version: 0};
         me.enregistre = false;
         me.verrou = false;
@@ -177,6 +184,9 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     },
 
     nouveau: function () {
+        if (this.envoi) {
+            return;
+        }
         this.down('#lnfcListe').getSelectionModel().deselectAll();
         this.vierge();
         this.down('#lnfcGrossiste').focus(false, 50);
@@ -199,16 +209,25 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
             return;
         }
         me.down('#lnfcEnregistrer').setDisabled(!!(me.envoi || me.verrou || !me.lignes.getCount()));
+        /* pendant un envoi, la saisie attend la reponse : elle ne peut pas se rattacher a un autre constat */
+        me.down('#lnfcNouveau').setDisabled(!!me.envoi);
         me.down('#lnfcImprimer').setDisabled(!!(me.envoi || !me.enregistre));
         me.down('#lnfcAnnuler').setDisabled(!!(me.envoi || !me.enregistre || me.verrou));
         Ext.each(['Grossiste', 'Date', 'Livreur', 'Bl', 'Commentaire', 'Produit'], function (n) {
-            me.down('#lnfc' + n).setReadOnly(me.verrou);
+            me.down('#lnfc' + n).setReadOnly(!!(me.verrou || me.envoi));
         });
     },
 
     ouvrir: function (id) {
         var me = this;
+        if (me.envoi) {
+            return;
+        }
+        var demande = ++me.saisie;
         me.demander('constats/' + encodeURIComponent(id), 'GET', null, function (o) {
+            if (demande !== me.saisie || me.envoi) {
+                return;
+            }
             var c = o.data;
             me.vierge();
             me.constat = {id: c.id, version: c.version};
@@ -232,10 +251,16 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     /** Scan ou code complet puis Entree : ajoute aussitot si un seul produit repond, sinon montre la liste. */
     chercher: function (saisie) {
         var me = this, c = me.down('#lnfcProduit'), r = Ext.String.trim(saisie || '');
-        if (r.length < 2 || me.verrou) {
+        if (r.length < 2 || me.verrou || me.envoi) {
             return;
         }
+        var demande = me.saisie;
+        me.recherches++;
         me.demander('constats/produits?' + Ext.Object.toQueryString({query: r}), 'GET', null, function (o) {
+            me.recherches--;
+            if (demande !== me.saisie || me.envoi || me.verrou) {
+                return;
+            }
             if (o.data.length === 1) {
                 me.ajouter(o.data[0]);
             } else if (!o.data.length) {
@@ -246,6 +271,8 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                 c.focus();
                 c.expand();
             }
+        }, function () {
+            me.recherches--;
         });
     },
 
@@ -272,6 +299,10 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
 
     enregistrer: function () {
         var me = this, date = me.down('#lnfcDate'), g = me.down('#lnfcGrossiste');
+        if (me.recherches > 0) {
+            me.dire('Produit en cours de recherche : enregistrez dans un instant.', false);
+            return;
+        }
         if (!g.getValue()) {
             me.dire('Choisissez le grossiste.', false);
             g.focus();
@@ -313,7 +344,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     annuler: function (b) {
         var me = this;
         PrestigeConfirmation.bouton(b, 'Confirmer l\'annulation ?', function () {
-            me.demander('constats/' + encodeURIComponent(me.constat.id) + '/annuler', 'POST', {}, function () {
+            me.demander('constats/' + encodeURIComponent(me.constat.id) + '/annuler', 'POST', {version: me.constat.version}, function () {
                 me.charger();
                 me.ouvrir(me.constat.id);
             });

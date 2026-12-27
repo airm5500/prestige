@@ -423,8 +423,9 @@ public class CommandeRessource {
             @QueryParam(value = "orderId") String orderId, @QueryParam(value = "start") int start,
             @QueryParam(value = "query") String query, @QueryParam(value = "limit") int limit) throws JSONException {
 
-        return Response.ok().entity(orderService.fetchOrderItems(filtre, orderId, query, start, limit).toString())
-                .build();
+        /* demande du 27/12 : le taux de TVA se corrige dans la ligne avec le droit de modifier un article */
+        return Response.ok().entity(orderService.fetchOrderItems(filtre, orderId, query, start, limit)
+                .put("tvaModifiable", Droits.a(servletRequest, "P_BT_UPDATE")).toString()).build();
     }
 
     @POST

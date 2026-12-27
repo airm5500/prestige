@@ -141,6 +141,22 @@ public class FicheArticleRessource {
                 .entity(ficheArticleService.modifierCodeEanFabricant(id, in.optString("code", "")).toString()).build();
     }
 
+    /** Demande du 27/12 : taux de TVA corrige depuis une commande en cours. Meme droit que « Modifier » de la fiche. */
+    @POST
+    @Path("{id}/tva")
+    public Response corrigerTva(@PathParam("id") String id, String body) throws JSONException {
+        Response refus = Droits.refus(servletRequest, "Modifier un article", "P_BT_UPDATE");
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = body == null || body.isBlank() ? new JSONObject() : new JSONObject(body);
+        return Response.ok()
+                .entity(ficheArticleService.corrigerTva(id, in.optString("codeTvaId", ""),
+                        in.isNull("affiche") ? null : in.optInt("affiche", -1), Droits.utilisateur(servletRequest))
+                        .toString())
+                .build();
+    }
+
     /** Code EAN actuel d'un article, presente avant correction. */
     @GET
     @Path("code-ean/{id}")

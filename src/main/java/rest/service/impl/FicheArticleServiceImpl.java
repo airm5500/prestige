@@ -477,6 +477,39 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     }
 
     @Override
+    public JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, TUser user)
+            throws JSONException {
+        TFamille famille = StringUtils.isBlank(lgFAMILLEID) ? null
+                : em.find(TFamille.class, lgFAMILLEID, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (famille == null) {
+            return new JSONObject().put("success", false).put("msg", "Article introuvable");
+        }
+        em.refresh(famille);
+        dal.TCodeTva nouveau = StringUtils.isBlank(codeTvaId) ? null : em.find(dal.TCodeTva.class, codeTvaId);
+        if (nouveau == null || !Constant.STATUT_ENABLE.equals(nouveau.getStrSTATUT())) {
+            return new JSONObject().put("success", false).put("msg", "Ce taux de TVA n'existe plus.");
+        }
+        Integer actuel = famille.getLgCODETVAID() == null ? null : famille.getLgCODETVAID().getIntVALUE();
+        if (!java.util.Objects.equals(actuel, affiche)) {
+            return new JSONObject().put("success", false).put("msg", "La TVA de ce produit a changé entre-temps : "
+                    + (actuel == null ? "aucun taux" : actuel + " %") + ". Vérifiez avant de la corriger.");
+        }
+        java.util.Map<String, String> avant = rest.service.impl.journal.ModificationFiche.photo(famille);
+        famille.setLgCODETVAID(nouveau);
+        famille.setDtUPDATED(new java.util.Date());
+        java.util.List<rest.service.impl.achats.ModificationBl.Champ> champs = rest.service.impl.journal.ModificationFiche
+                .ecarts(avant, rest.service.impl.journal.ModificationFiche.photo(famille));
+        if (user != null && !champs.isEmpty()) {
+            logService.journaliser(user, famille.getLgFAMILLEID(),
+                    rest.service.impl.journal.ModificationFiche.description(famille.getIntCIP(), famille.getStrNAME(),
+                            user.getStrFIRSTNAME() + " " + user.getStrLASTNAME(), champs),
+                    TypeLog.MODIFICATION_FICHE_PRODUIT, famille,
+                    rest.service.impl.achats.ModificationBl.detail(champs));
+        }
+        return new JSONObject().put("success", true).put("tva", nouveau.getIntVALUE());
+    }
+
+    @Override
     public JSONObject modifierCodeEanFabricant(String lgFAMILLEID, String code) throws JSONException {
         String valeur = code == null ? "" : code.trim();
         String refus = util.ControleSaisie.longueur("Le code EAN fabricant", valeur, 40);

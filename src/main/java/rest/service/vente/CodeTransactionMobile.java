@@ -53,6 +53,13 @@ public final class CodeTransactionMobile {
         return null;
     }
 
+    /** Parametre a 0 : aucun code n'est enregistre, meme s'il est fourni (borne, application mobile). */
+    public static void oublier(ClotureVenteParams p) {
+        if (p != null && p.getReglements() != null) {
+            p.getReglements().stream().filter(java.util.Objects::nonNull).forEach(r -> r.setCodeTransaction(null));
+        }
+    }
+
     /** Code a enregistrer pour ce reglement : jamais sur un mode qui n'est pas du mobile money. */
     public static String aEnregistrer(VenteReglementDTO r) {
         return concerne(r) ? normaliser(r.getCodeTransaction()) : null;

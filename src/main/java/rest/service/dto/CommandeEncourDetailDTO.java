@@ -62,6 +62,8 @@ public class CommandeEncourDetailDTO {
     private final String produitName;
     /* plan du 21/11, point 4.5 : classe ABC de la fiche, affichee apres le nom */
     private final String classeAbc;
+    /* demande du 27/12 : taux de TVA de la fiche du produit, null si la fiche n'en a pas */
+    private final Integer tva;
     private String produitCip;
     private final Integer produitPrixAchat;
     private final Integer produitPrixVente;
@@ -194,6 +196,11 @@ public class CommandeEncourDetailDTO {
         return classeAbc;
     }
 
+    @JSONPropertyName("int_TVA")
+    public Integer getTva() {
+        return tva;
+    }
+
     @JSONPropertyName("lg_FAMILLE_NAME")
     public String getProduitName() {
         return produitName;
@@ -306,6 +313,7 @@ public class CommandeEncourDetailDTO {
         this.lgFAMILLEID = famille.getLgFAMILLEID();
         this.produitName = famille.getStrNAME();
         this.classeAbc = ClasseAbc.lettre(famille.getLgCLASSEABCID());
+        this.tva = famille.getLgCODETVAID() == null ? null : famille.getLgCODETVAID().getIntVALUE();
         this.grossisteLibelle = grossiste.getStrLIBELLE();
         this.intORERSTATUS = detail.getIntORERSTATUS();
         this.ug = detail.getUg();
@@ -424,6 +432,7 @@ public class CommandeEncourDetailDTO {
         this.lgFAMILLEID = famille.getLgFAMILLEID();
         this.produitName = famille.getStrNAME();
         this.classeAbc = ClasseAbc.lettre(famille.getLgCLASSEABCID());
+        this.tva = famille.getLgCODETVAID() == null ? null : famille.getLgCODETVAID().getIntVALUE();
         this.grossisteLibelle = grossiste.getStrLIBELLE();
         this.intORERSTATUS = detail.getIntORERSTATUS();
         this.ug = detail.getUg();

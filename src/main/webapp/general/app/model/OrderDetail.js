@@ -62,6 +62,12 @@ Ext.define('testextjs.model.OrderDetail', {
         {
             name: 'str_CLASSE_ABC',
             type: 'string'
+        },
+        /* demande du 27/12 : taux de TVA de la fiche ; null = fiche sans taux */
+        {
+            name: 'int_TVA',
+            type: 'int',
+            useNull: true
         }
         ,
         {

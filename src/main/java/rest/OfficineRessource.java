@@ -29,6 +29,9 @@ public class OfficineRessource {
 
     private static final Logger LOG = Logger.getLogger(OfficineRessource.class.getName());
 
+    /** Menu « Identification Pharmacie ». */
+    private static final String DROIT = "P_INFO_OFFICINE";
+
     @Inject
     private OfficineService officineService;
     @Inject
@@ -84,7 +87,9 @@ public class OfficineRessource {
             json.put("str_FIRST_NAME", officine.getStrFIRSTNAME());
             json.put("str_PHONE",
                     util.TelephonesOfficine.affiche(officine.getStrPHONE(), officine.getStrAUTRESPHONES()));
-            json.put("str_PHONES_TITULAIRE", numerosTitulaire.lire());
+            if (Droits.a(servletRequest, DROIT)) {
+                json.put("str_PHONES_TITULAIRE", numerosTitulaire.lire());
+            }
             json.put("str_NOM_ABREGE", officine.getStrNOMABREGE());
             json.put("str_NOM_COMPLET", officine.getStrNOMCOMPLET());
             json.put("str_COMMENTAIRE2", officine.getStrCOMMENTAIRE2());
@@ -139,6 +144,15 @@ public class OfficineRessource {
         if (motif != null) {
             return Response.ok().entity(
                     new JSONObject().put("success", commonparameter.PROCESS_FAILED).put("errors", motif).toString())
+                    .build();
+        }
+        /*
+         * relecture de Codex : ces numeros recoivent le ticket Z, seul le menu « Identification Pharmacie » les change
+         */
+        if (phonesTitulaire != null && !Droits.a(servletRequest, DROIT)) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
+                            .put("errors", "Vous n'avez pas le droit de modifier les numéros du titulaire.").toString())
                     .build();
         }
         dataManager odm = new dataManager();

@@ -15,3 +15,6 @@ SELECT LEFT(UUID(), 40), r.lg_ROLE_ID, cible.lg_PRIVELEGE_ID, NOW(), NOW()
   JOIN t_privilege cible ON cible.str_NAME = 'P_CONTROLE_DUPLICATAS'
  WHERE NOT EXISTS (SELECT 1 FROM t_role_privelege deja WHERE deja.lg_ROLE_ID = r.lg_ROLE_ID
                       AND deja.lg_PRIVILEGE_ID = cible.lg_PRIVELEGE_ID);
+
+-- La consultation porte sur une periode : sans cet index, tout l'historique des tickets est lu.
+CREATE INDEX IF NOT EXISTS idx_ticket_edition_date ON ticket_edition (created_at);

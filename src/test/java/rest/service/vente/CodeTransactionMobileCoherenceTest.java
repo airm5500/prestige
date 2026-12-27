@@ -69,6 +69,12 @@ class CodeTransactionMobileCoherenceTest {
         assertNull(CodeTransactionMobile.refus(vente(null, reglement(m, 1000, null)), true), "application mobile");
         assertNotNull(CodeTransactionMobile.refus(vente(null, reglement(m, 1000, "12")), true), "code trop court");
         assertNull(CodeTransactionMobile.refus(null, true));
+        /* relecture de Codex : parametre a 0, un code fourni est oublie */
+        ClotureVenteParams p0 = vente(null, reglement(m, 1000, "TX987654"));
+        CodeTransactionMobile.oublier(p0);
+        CodeTransactionMobile.oublier(null);
+        assertNull(CodeTransactionMobile.aEnregistrer(p0.getReglements().iterator().next()),
+                "parametre a 0 : rien d'enregistre");
     }
 
     /** 5 000 ventes : accepte = chaque part mobile a un code de 4 ; jamais de code sur un autre mode. */

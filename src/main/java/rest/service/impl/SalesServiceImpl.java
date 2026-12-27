@@ -4415,6 +4415,9 @@ public class SalesServiceImpl implements SalesService {
     private String refusCodeMobile(ClotureVenteParams p) {
         boolean obligatoire = findParamettre(rest.service.vente.CodeTransactionMobile.KEY)
                 .map(o -> "1".equals(String.valueOf(o.getStrVALUE()).trim())).orElse(false);
+        if (!obligatoire) {
+            rest.service.vente.CodeTransactionMobile.oublier(p);
+        }
         return rest.service.vente.CodeTransactionMobile.refus(p, obligatoire);
     }
 
