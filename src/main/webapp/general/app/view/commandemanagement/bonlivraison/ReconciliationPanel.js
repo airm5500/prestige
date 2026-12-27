@@ -336,7 +336,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             jsonData: {
                 similarites: !!similarites,
                 lignes: Ext.Array.map(me.rows, function (r) {
-                    return {cip: r.cip, libelle: r.libelle, prixAchat: r.prixAchat, prixUn: r.prixUn, codeTvaId: r.codeTvaId};
+                    return {cip: r.cip, cipProduit: r.cipProduit || '', eanProduit: r.eanProduit || '', libelle: r.libelle, prixAchat: r.prixAchat, prixUn: r.prixUn, codeTvaId: r.codeTvaId};
                 })
             },
             success: function (response) {
@@ -473,7 +473,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var store = Ext.create('Ext.data.Store', {
             fields: ['rang', 'cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName',
-                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier', 'traceId', 'associeParTrace', 'version'],
+                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche', 'aVerifier', 'traceId', 'associeParTrace', 'version', 'cipProduit', 'eanProduit'],
             data: me.rows
         });
 
@@ -837,7 +837,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var paf = parseInt(r.prixAchat, 10) || 0;
         var params = {
-            int_CIP: r.cip,
+            /* plan du 27/12, point 5 : CIP et EAN 13 lus dans les colonnes du BL */
+            int_CIP: r.cipProduit || r.cip,
             str_DESCRIPTION: r.libelle,
             lg_ZONE_GEO_ID: defauts.emplacement,
             lg_FAMILLEARTICLE_ID: defauts.famille,
@@ -845,7 +846,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             int_PAF: paf,
             int_PRICE: parseInt(r.prixUn, 10) || 0,
             lg_GROSSISTE_ID: me.getGrossisteId() || '',
-            EAN: '',
+            EAN: r.eanProduit || '',
             int_T: '',
             int_PAT: paf
         };
@@ -891,7 +892,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     if (res.ref) {
                         ajouter(res.ref, r.libelle);
                     } else {
-                        me.rechercherProduitParCip(r.cip, function (familleId, familleName) {
+                        me.rechercherProduitParCip(params.int_CIP, function (familleId, familleName) {
                             if (familleId) {
                                 ajouter(familleId, familleName);
                             } else {
@@ -1409,7 +1410,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                                     maskRe: /[0-9.]/,
                                     width: 420,
                                     allowBlank: false,
-                                    value: record.get('cip')
+                                    value: record.get('cipProduit') || record.get('cip')
                                 },
                                 {
                                     fieldLabel: 'Désignation',
@@ -1489,7 +1490,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                                     fieldLabel: 'Code EAN 13',
                                     name: 'EAN',
                                     maskRe: /[0-9.]/,
-                                    width: 420
+                                    width: 420,
+                                    value: record.get('eanProduit') || ''
                                 },
                                 {
                                     fieldLabel: 'Code Tableau',

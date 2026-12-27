@@ -114,7 +114,7 @@ public class ModeleExportCoherenceTest {
         String gros = p[2].isEmpty() ? p[0] : p[2];
         switch (d) {
         case "CODE_HABITUEL":
-            return p[1].isEmpty() ? gros : p[1];
+            return p[1].matches("[0-9]{13}") || gros.isEmpty() ? p[1] : gros;
         case "CODE_GROSSISTE":
             return gros;
         case "CIP":

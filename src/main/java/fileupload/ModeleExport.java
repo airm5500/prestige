@@ -228,7 +228,7 @@ public final class ModeleExport {
         String grossisteOuCip = StringUtils.defaultIfEmpty(l.codeGrossiste, l.cip);
         switch (c.donnee) {
         case CODE_HABITUEL:
-            return StringUtils.defaultIfEmpty(l.ean, grossisteOuCip);
+            return StringUtils.defaultString(rest.service.impl.FormatCommande.code(l.ean, l.codeGrossiste, l.cip));
         case CODE_GROSSISTE:
             return grossisteOuCip;
         case CIP:

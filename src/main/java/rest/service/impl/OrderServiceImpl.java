@@ -1592,18 +1592,10 @@ public class OrderServiceImpl implements OrderService {
 
     private CommandeCsvDTO buildFromOrderDetail(TOrderDetail d) {
         TFamille famille = d.getLgFAMILLEID();
-        String code = famille.getIntEAN13();
-        if (StringUtils.isEmpty(code)) {
-            TFamilleGrossiste tfg = findFamilleGrossiste(d.getLgFAMILLEID().getLgFAMILLEID(),
-                    d.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
-            if (Objects.nonNull(tfg) && StringUtils.isNotEmpty(tfg.getStrCODEARTICLE())) {
-                code = tfg.getStrCODEARTICLE();
-            } else {
-                code = famille.getIntCIP();
-            }
-
-        }
-        return new CommandeCsvDTO(code, d.getIntNUMBER());
+        TFamilleGrossiste tfg = FormatCommande.estEan13(famille.getIntEAN13()) ? null : findFamilleGrossiste(
+                famille.getLgFAMILLEID(), d.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
+        return new CommandeCsvDTO(FormatCommande.code(famille.getIntEAN13(),
+                tfg == null ? null : tfg.getStrCODEARTICLE(), famille.getIntCIP()), d.getIntNUMBER());
 
     }
 

@@ -400,6 +400,12 @@ public class ImportBlMasseService {
         } else {
             o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
                     .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
+            /* plan du 27/12, point 5 : CIP et EAN 13 proposes a la creation du produit */
+            fileupload.CodesProduit codes = fileupload.CodesProduit.de(l.getCode(),
+                    fileupload.CodesContradictoires.autresCodes(c,
+                            fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                            fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode()));
+            o.put("cipProduit", codes.getCip()).put("eanProduit", codes.getEan());
         }
         return o;
     }

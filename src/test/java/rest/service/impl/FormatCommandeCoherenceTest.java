@@ -58,7 +58,11 @@ class FormatCommandeCoherenceTest {
                         : r.nextInt(10) == 0 ? -1 - r.nextInt(3) : 1 + r.nextInt(r.nextBoolean() ? 3 : 60);
                 vendus.add(new FormatCommande.Vendu(id, "34009" + (100 + i), q));
                 if (r.nextInt(10) != 0) {
-                    codes.put(id, new String[] { peutEtreVide(r, "3400930" + i), peutEtreVide(r, "G" + i) });
+                    codes.put(id,
+                            new String[] {
+                                    peutEtreVide(r,
+                                            r.nextInt(3) == 0 ? "87791700" + (1000 + i) : "340093000" + (1000 + i)),
+                                    peutEtreVide(r, "G" + i) });
                 }
             }
             List<ArticleCsvDTO> lignes = FormatCommande.lignes(vendus, codes);
@@ -80,7 +84,7 @@ class FormatCommandeCoherenceTest {
                 assertTrue(a.getQty() > 0);
                 String[] c = codes.get(v.produitId);
                 String ean = c == null ? null : c[0], gro = c == null ? null : c[1];
-                if (ean != null && !ean.trim().isEmpty()) {
+                if (ean != null && ean.trim().length() == 13) {
                     assertEquals(ean, a.getCodeCip());
                     parEan++;
                 } else if (gro != null && !gro.trim().isEmpty()) {
@@ -116,7 +120,11 @@ class FormatCommandeCoherenceTest {
 
     @Test
     void codeCommeLExportDUneSuggestion() {
-        assertEquals("EAN", FormatCommande.code("EAN", "G", "CIP"));
+        assertEquals("3400930001234", FormatCommande.code("3400930001234", "G", "CIP"));
+        /* plan du 27/12, point 3 : FAIR & WHITE, EAN de 12 chiffres non reconnu par le site du grossiste */
+        assertEquals("8234795", FormatCommande.code("877917000221", "8234795", "8234795"));
+        assertEquals("CIP", FormatCommande.code("877917000221", " ", "CIP"));
+        assertEquals("877917000221", FormatCommande.code("877917000221", null, ""));
         assertEquals("G", FormatCommande.code("", "G", "CIP"));
         assertEquals("G", FormatCommande.code(null, "G", "CIP"));
         assertEquals("CIP", FormatCommande.code(" ", " ", "CIP"));

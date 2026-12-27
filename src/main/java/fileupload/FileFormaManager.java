@@ -971,7 +971,11 @@ public class FileFormaManager extends HttpServlet {
                 cSVRecord.get(3), cSVRecord.get(4), Integer.valueOf(cSVRecord.get(5)),
                 Integer.parseInt(cSVRecord.get(6)), Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)),
                 Double.valueOf(cSVRecord.get(9)), cSVRecord.get(10), TvaImport.taux(tauxLaborex))
-                        .prixAchat(Double.valueOf(cSVRecord.get(8)).intValue()).tauxBrut(tauxLaborex));
+                        .prixAchat(Double.valueOf(cSVRecord.get(8)).intValue()).tauxBrut(tauxLaborex)
+                        .codesProduit(CodesProduit.de(cSVRecord.get(3),
+                                CodesContradictoires.autresCodes(cSVRecord,
+                                        CodesContradictoires.PREMIERE_COLONNE_LABOREX,
+                                        CodesContradictoires.NB_COLONNES_LABOREX, cSVRecord.get(3)))));
         marquerTrace();
     }
 
@@ -1017,6 +1021,10 @@ public class FileFormaManager extends HttpServlet {
             }
             if (item.getTraceId() != null) {
                 obj.add("traceId", item.getTraceId());
+            }
+            if (item.getCodesProduit() != null) {
+                obj.add("cipProduit", item.getCodesProduit().getCip()).add("eanProduit",
+                        item.getCodesProduit().getEan());
             }
             if (item.getAVerifier() != null) {
                 try (javax.json.JsonReader lecteur = Json.createReader(new java.io.StringReader(item.getAVerifier()))) {

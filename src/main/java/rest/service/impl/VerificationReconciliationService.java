@@ -70,9 +70,14 @@ public class VerificationReconciliationService {
                             .put("nom", noms.get(doublons[i])).put("par", "ligne " + (doublons[i] + 1) + " du BL"));
                 }
                 Set<String> vus = new HashSet<>();
-                for (JSONObject s : memeCode(codes.get(i))) {
-                    if (vus.add(s.getString("id"))) {
-                        semblables.put(s);
+                /* plan du 27/12, point 5 : aussi le CIP et l'EAN 13 proposes a la creation */
+                Set<String> codesLigne = new java.util.LinkedHashSet<>(java.util.Arrays.asList(codes.get(i),
+                        l.optString("cipProduit", "").trim(), l.optString("eanProduit", "").trim()));
+                for (String code : codesLigne) {
+                    for (JSONObject s : memeCode(code)) {
+                        if (vus.add(s.getString("id"))) {
+                            semblables.put(s);
+                        }
                     }
                 }
                 if (!codes.get(i).isEmpty() || !noms.get(i).isEmpty()) {

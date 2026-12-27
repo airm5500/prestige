@@ -275,6 +275,17 @@ public class OrderItem implements Serializable {
     private String aVerifier;
     /** Demande du 16/12 (suivi, point 2) : trace d'import de la ligne non reconnue. */
     private Long traceId;
+    /* plan du 27/12, point 5 : codes proposes a la creation du produit ({@link CodesProduit}) */
+    private CodesProduit codesProduit;
+
+    public OrderItem codesProduit(CodesProduit codesProduit) {
+        this.codesProduit = codesProduit;
+        return this;
+    }
+
+    public CodesProduit getCodesProduit() {
+        return codesProduit;
+    }
 
     public OrderItem traceId(Long traceId) {
         this.traceId = traceId;

@@ -179,8 +179,24 @@ Ext.define('testextjs.view.commandemanagement.order.EnvoiPharmaMl', {
                     return;
                 }
                 window.location = '../api/v1/suggestion/csv?id=' + encodeURIComponent(id) + suffixe;
+                testextjs.view.commandemanagement.order.EnvoiPharmaMl.annoncerAbsents(id);
                 if (apres) {
                     apres(true);
+                }
+            }
+        });
+    },
+
+    /** Plan du 27/12, point 3 : un produit désactivé ne part pas au grossiste ; on le dit au lieu de le taire. */
+    annoncerAbsents: function (id) {
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/suggestion/' + encodeURIComponent(id) + '/csv-absents',
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true) || {}, l = o.produits || [];
+                if (l.length && window.PrestigeToast) {
+                    PrestigeToast.afficher(l.length + ' produit(s) désactivé(s) absent(s) du fichier : ' + l.slice(0, 8).join(' ; ')
+                            + (l.length > 8 ? ' ; et ' + (l.length - 8) + ' autre(s)' : '') + '.',
+                            {niveau: 'alerte', titre: 'Export CSV', duree: 30000});
                 }
             }
         });

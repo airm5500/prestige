@@ -3494,6 +3494,17 @@ public class SuggestionImpl implements SuggestionService {
     }
 
     @Override
+    public List<String> produitsHorsFichier(String suggestionId) {
+        @SuppressWarnings("unchecked")
+        List<Object> noms = em
+                .createNativeQuery("SELECT CONCAT(f.int_CIP, ' ', f.str_NAME) FROM t_suggestion_order_details sd"
+                        + " JOIN t_famille f ON f.lg_FAMILLE_ID = sd.lg_FAMILLE_ID"
+                        + " WHERE sd.lg_SUGGESTION_ORDER_ID = ?1 AND f.str_STATUT = 'disable' ORDER BY f.str_NAME")
+                .setParameter(1, suggestionId).getResultList();
+        return noms.stream().map(String::valueOf).collect(Collectors.toList());
+    }
+
+    @Override
     public JSONObject suggererQteReappro(Set<VenteDetailsDTO> datas) {
         try {
             return creerSuggestionArticlesVendus(datas, true);
@@ -3507,8 +3518,18 @@ public class SuggestionImpl implements SuggestionService {
     private List<Tuple> getSuggestionDetail(String suggestionId) {
         try {
             Query q = em.createNativeQuery(
-                    "SELECT f.int_CIP AS parentCip, f.int_EAN13 AS codeEan, g.str_CODE_ARTICLE AS grossisteCip, sd.int_NUMBER AS quantite FROM t_suggestion_order_details sd JOIN t_suggestion_order s "
-                            + " ON s.lg_SUGGESTION_ORDER_ID=sd.lg_SUGGESTION_ORDER_ID JOIN t_famille f ON f.lg_FAMILLE_ID=sd.lg_FAMILLE_ID JOIN t_famille_grossiste g ON f.lg_FAMILLE_ID=g.lg_FAMILLE_ID WHERE s.lg_SUGGESTION_ORDER_ID= ?1  AND s.lg_GROSSISTE_ID=g.lg_GROSSISTE_ID AND sd.lg_FAMILLE_ID=g.lg_FAMILLE_ID AND f.str_STATUT <> 'disable'",
+                    /*
+                     * plan du 27/12, point 3 : un produit sans fiche chez le grossiste de la suggestion disparaissait
+                     * du fichier sans message (jointure stricte) ; il part maintenant avec son EAN 13 ou son CIP
+                     */
+                    "SELECT f.int_CIP AS parentCip, f.int_EAN13 AS codeEan, (SELECT g.str_CODE_ARTICLE"
+                            + " FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                            + " AND g.lg_GROSSISTE_ID = s.lg_GROSSISTE_ID"
+                            + " ORDER BY (g.str_STATUT = 'enable') DESC, g.dt_CREATED LIMIT 1) AS grossisteCip,"
+                            + " sd.int_NUMBER AS quantite FROM t_suggestion_order_details sd JOIN t_suggestion_order s"
+                            + " ON s.lg_SUGGESTION_ORDER_ID = sd.lg_SUGGESTION_ORDER_ID"
+                            + " JOIN t_famille f ON f.lg_FAMILLE_ID = sd.lg_FAMILLE_ID"
+                            + " WHERE s.lg_SUGGESTION_ORDER_ID = ?1 AND f.str_STATUT <> 'disable' ORDER BY f.str_NAME",
                     Tuple.class).setParameter(1, suggestionId);
 
             return q.getResultList();

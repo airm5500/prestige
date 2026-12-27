@@ -213,6 +213,9 @@ public interface SuggestionService {
 
     List<ArticleCsvDTO> buildBySuggestion(String suggestionId);
 
+    /** Produits desactives de la suggestion, absents du fichier du grossiste : « CIP designation » (plan du 27/12). */
+    List<String> produitsHorsFichier(String suggestionId);
+
     JSONObject suggererQteReappro(Set<VenteDetailsDTO> datas);
 
     /** Cree une suggestion VIDE de type manuelle (statut is_Process) pour le grossiste donne. */

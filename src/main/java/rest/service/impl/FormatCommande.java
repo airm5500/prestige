@@ -29,17 +29,23 @@ public final class FormatCommande {
     }
 
     /**
-     * Code d'un produit dans le fichier, regle de l'export d'une suggestion : l'EAN 13 s'il est renseigne, sinon le
-     * code du produit chez le grossiste, sinon son CIP.
+     * Code d'un produit dans un fichier de commande : l'EAN 13 s'il a bien 13 chiffres, sinon le code du produit chez
+     * le grossiste, sinon son CIP. Plan du 27/12, point 3 : un EAN incomplet (12 chiffres) partait tel quel et le site
+     * du grossiste ne reconnaissait pas le produit ; il ne sert plus que si la fiche n'a aucun autre code.
      */
     public static String code(String ean13, String codeGrossiste, String cip) {
-        if (StringUtils.isNotBlank(ean13)) {
-            return ean13;
+        if (estEan13(ean13)) {
+            return ean13.trim();
         }
         if (StringUtils.isNotBlank(codeGrossiste)) {
             return codeGrossiste;
         }
-        return cip;
+        return StringUtils.isNotBlank(cip) || StringUtils.isBlank(ean13) ? cip : ean13;
+    }
+
+    /** 13 chiffres exactement. */
+    public static boolean estEan13(String code) {
+        return code != null && code.trim().matches("[0-9]{13}");
     }
 
     /**

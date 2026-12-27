@@ -109,6 +109,22 @@ public class SuggestionRessource {
 
     }
 
+    /** Plan du 27/12, point 3 : produits desactives, absents du fichier CSV (l'ecran les annonce apres l'export). */
+    @GET
+    @Path("{id}/csv-absents")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response csvAbsents(@PathParam("id") String id) {
+        if (servletRequest.getSession().getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response
+                    .ok(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        return Response
+                .ok(new JSONObject().put("success", true)
+                        .put("produits", new org.json.JSONArray(suggestionService.produitsHorsFichier(id))).toString())
+                .build();
+    }
+
     /** Le libelle du grossiste de la suggestion, ou null (suggestion inconnue, sans grossiste). */
     private String nomGrossiste(String suggestionId) {
         if (suggestionId == null || suggestionId.isEmpty()) {
