@@ -164,10 +164,14 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     /* chaque saisie a son numero : une reponse demandee par une saisie precedente est ignoree */
     saisie: 0,
     recherches: 0,
+    nouvelleSaisie: function () {
+        this.recherches = 0;
+        return ++this.saisie;
+    },
 
     vierge: function () {
         var me = this;
-        me.saisie++;
+        me.nouvelleSaisie();
         me.constat = {id: me.identifiant(), version: 0};
         me.enregistre = false;
         me.verrou = false;
@@ -195,6 +199,10 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     /** Depuis « À régulariser » : lignes cochees d'un meme grossiste. */
     preparer: function (grossisteId, bl, lignes) {
         var me = this;
+        if (me.envoi) {
+            me.dire('Enregistrement en cours : recommencez dans un instant.', false);
+            return;
+        }
         me.nouveau();
         me.down('#lnfcGrossiste').setValue(grossisteId);
         me.down('#lnfcBl').setValue(bl || '');
@@ -223,7 +231,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         if (me.envoi) {
             return;
         }
-        var demande = ++me.saisie;
+        var demande = me.nouvelleSaisie();
         me.demander('constats/' + encodeURIComponent(id), 'GET', null, function (o) {
             if (demande !== me.saisie || me.envoi) {
                 return;
@@ -257,8 +265,11 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         var demande = me.saisie;
         me.recherches++;
         me.demander('constats/produits?' + Ext.Object.toQueryString({query: r}), 'GET', null, function (o) {
+            if (demande !== me.saisie) {
+                return;
+            }
             me.recherches--;
-            if (demande !== me.saisie || me.envoi || me.verrou) {
+            if (me.envoi || me.verrou) {
                 return;
             }
             if (o.data.length === 1) {
@@ -272,7 +283,9 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                 c.expand();
             }
         }, function () {
-            me.recherches--;
+            if (demande === me.saisie) {
+                me.recherches--;
+            }
         });
     },
 
@@ -313,6 +326,8 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
             date.focus();
             return;
         }
+        /* une ouverture encore en route ne remplacera pas le constat enregistre */
+        me.nouvelleSaisie();
         me.demander('constats', 'POST', {id: me.constat.id, version: me.constat.version, grossisteId: g.getValue(),
             transmisLe: Ext.Date.format(date.getValue(), 'Y-m-d'), livreur: me.down('#lnfcLivreur').getValue(), bl: me.down('#lnfcBl').getValue(),
             commentaire: me.down('#lnfcCommentaire').getValue(),

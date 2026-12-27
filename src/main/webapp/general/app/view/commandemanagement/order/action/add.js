@@ -1121,6 +1121,9 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 return false;
             }
         });
+        Ext.getCmp('gridpanelID').getStore().on('beforeload', this.oublierConfirmationTva, this);
+        Ext.getCmp('gridpanelID').getView().on('refresh', this.oublierConfirmationTva, this);
+        this.on('destroy', this.oublierConfirmationTva, this);
         Ext.getCmp('gridpanelID').on('edit', function (editor, e) {
             let qte = Number(e.record.data.int_NUMBER);
             let url = '../api/v1/commande/updateorderitem';
@@ -1186,11 +1189,21 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
      * Demande du 27/12 : corriger la TVA d'un produit depuis sa ligne. Clic sur le taux : les autres taux ; choix :
      * confirmation posee sur la cellule. La fiche du produit est corrigee, avec sa trace dans l'historique.
      */
+    /* la confirmation ne survit ni au rechargement de la liste ni a la fermeture de l'ecran */
+    oublierConfirmationTva: function () {
+        if (this.menuTva) {
+            this.menuTva.destroy();
+            this.menuTva = null;
+        }
+        if (this.retirerConfirmationTva) {
+            this.retirerConfirmationTva();
+            this.retirerConfirmationTva = null;
+        }
+    },
+
     choisirTva: function (cible, record) {
         var me = this, avant = record.get('int_TVA');
-        if (me.menuTva) {
-            me.menuTva.destroy();
-        }
+        me.oublierConfirmationTva();
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/common/tvas',
             callback: function (opts, ok, rep) {
@@ -1199,18 +1212,25 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                     if (Number(t.int_VALUE) !== avant) {
                         choix.push({text: t.int_VALUE + ' %', itemId: 'tva' + t.int_VALUE, handler: function () {
                                 Ext.defer(function () {
-                                    PrestigeConfirmation.icone(cible, 'Mettre ' + t.int_VALUE + ' % ?', function () {
+                                    /* liste rechargee entre-temps : le taux clique n'est plus a l'ecran */
+                                    if (me.isDestroyed || !document.body.contains(cible)) {
+                                        return;
+                                    }
+                                    me.retirerConfirmationTva = PrestigeConfirmation.icone(cible, 'Mettre ' + t.int_VALUE + ' % ?', function () {
                                         me.corrigerTva(record, t, avant);
                                     });
                                 }, 1);
                             }});
                     }
                 });
+                if (me.isDestroyed) {
+                    return;
+                }
                 if (!choix.length) {
                     PrestigeToast.afficher('Les taux de TVA n\'ont pas pu être lus. Réessayez.', {niveau: 'erreur'});
                     return;
                 }
-                if (!me.isDestroyed && document.body.contains(cible)) {
+                if (document.body.contains(cible)) {
                     me.menuTva = Ext.create('Ext.menu.Menu', {itemId: 'menuTva', plain: true, minWidth: 70, items: choix});
                     me.menuTva.showBy(cible, 'tr-br?');
                 }
@@ -1219,12 +1239,12 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
     },
 
     corrigerTva: function (record, taux, avant) {
-        var id = record.get('lg_FAMILLE_ID');
+        var me = this, id = record.get('lg_FAMILLE_ID');
         Ext.Ajax.request({
             method: 'POST', url: '../api/v1/fichearticle/' + encodeURIComponent(id) + '/tva', timeout: 60000,
             jsonData: {codeTvaId: taux.lg_CODE_TVA_ID, affiche: avant},
             callback: function (opts, ok, rep) {
-                var o = Ext.decode(rep && rep.responseText || '', true) || {}, grille = Ext.getCmp('gridpanelID');
+                var o = Ext.decode(rep && rep.responseText || '', true) || {}, grille = me.isDestroyed ? null : me.down('#gridpanelID');
                 if (o.success === true) {
                     PrestigeToast.afficher(record.get('lg_FAMILLE_NAME') + ' : ' + (avant === null ? 'aucun taux' : avant + ' %') + ' → ' + o.tva + ' %',
                             {niveau: 'ok', titre: 'TVA corrigée sur la fiche'});
