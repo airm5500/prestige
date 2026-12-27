@@ -164,16 +164,16 @@ public class EditionsRessource {
             CaisseParamsDTO p = new CaisseParamsDTO();
             p.setEmplacementId(u.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
             if (StringUtils.isNotEmpty(startDate)) {
-                p.setStartDate(LocalDate.parse(startDate));
+                p.setStartDate(date(startDate));
             }
             if (StringUtils.isNotEmpty(endDate)) {
-                p.setEnd(LocalDate.parse(endDate));
+                p.setEnd(date(endDate));
             }
             if (StringUtils.isNotEmpty(startH)) {
-                p.setStartHour(LocalTime.parse(startH));
+                p.setStartHour(heure(startH, LocalTime.MIN));
             }
             if (StringUtils.isNotEmpty(endH)) {
-                p.setStartEnd(LocalTime.parse(endH));
+                p.setStartEnd(heure(endH, LocalTime.of(23, 59)));
             }
             if (StringUtils.isNotEmpty(reglement)) {
                 p.setTypeReglementId(reglement);
@@ -203,7 +203,15 @@ public class EditionsRessource {
             @QueryParam("stock") String stock, @DefaultValue("ALL") @QueryParam("stockFiltre") String stockFiltre,
             @QueryParam("nombreMois") String nombreMois) {
         return ouvrir(u -> editions.invendus(u, entier(nombreMois), dtStart, dtEnd, famille, query, rayon, grossiste,
-                entier(stock), MargeEnum.valueOf(stockFiltre)));
+                entier(stock), filtre(stockFiltre)));
+    }
+
+    private static MargeEnum filtre(String v) {
+        try {
+            return MargeEnum.valueOf(v);
+        } catch (RuntimeException e) {
+            return MargeEnum.ALL;
+        }
     }
 
     @GET

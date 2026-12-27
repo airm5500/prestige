@@ -27,17 +27,22 @@ class EditionsServiceCoherenceTest {
         for (int i = 0; i < 20000; i++) {
             Map<Integer, double[]> parTaux = new HashMap<>();
             long brut = 0;
+            double ht = 0;
             for (int n = 1 + h.nextInt(12); n > 0; n--) {
                 int taux = new int[] { 0, 9, 18 }[h.nextInt(3)], ttc = h.nextInt(4) == 0 ? 0 : h.nextInt(500000);
                 double[] t = parTaux.computeIfAbsent(taux, k -> new double[2]);
                 t[0] += ttc / (1 + taux / 100d);
                 t[1] += ttc;
                 brut += ttc;
+                ht += ttc / (1 + taux / 100d);
             }
             Map<String, Object> p = new HashMap<>();
             long tva = EditionsService.poserTva(p, parTaux);
             assertEquals(brut, total(p.get("P_TVA_TTC")));
             assertEquals(tva, total(p.get("P_TVA_MONTANT")));
+            /* meme TVA totale que l'ancienne facture : ecart tronque, jamais arrondi au-dessus */
+            assertTrue(Math.abs(tva - (brut - ht)) < 1.001 && tva <= brut - ht + 1e-6,
+                    "TVA " + tva + " pour " + (brut - ht));
             assertEquals(brut - tva, total(p.get("P_TVA_HT")));
             assertTrue(tva >= 0 && tva <= brut * 18 / 118 + 2, "TVA hors bornes : " + tva + " pour " + brut);
         }

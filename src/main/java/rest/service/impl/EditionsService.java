@@ -179,12 +179,17 @@ public class EditionsService {
         return n.isEmpty() ? StringUtils.defaultIfBlank(u.getStrLOGIN(), "-") : n;
     }
 
-    /** Montants par taux de TVA, une ligne par taux ; HT + TVA = TTC sur chaque ligne et au total. */
+    /**
+     * Montants par taux de TVA, une ligne par taux ; HT + TVA = TTC sur chaque ligne et au total. La TVA totale est
+     * tronquee, comme sur l'ancienne facture : la troncature porte sur le cumul, la somme des lignes reste le total.
+     */
     static long poserTva(Map<String, Object> p, Map<Integer, double[]> parTaux) {
         List<String> taux = new ArrayList<>(), ht = new ArrayList<>(), tva = new ArrayList<>(), ttc = new ArrayList<>();
         long totalTva = 0;
+        double cumul = 0;
         for (Map.Entry<Integer, double[]> e : new TreeMap<>(parTaux).entrySet()) {
-            long t = Math.round(e.getValue()[1]), h = Math.round(e.getValue()[0]);
+            cumul += e.getValue()[1] - e.getValue()[0];
+            long t = Math.round(e.getValue()[1]), h = t - ((long) Math.floor(cumul + 1e-7) - totalTva);
             taux.add(e.getKey() + " %");
             ht.add(montant(h));
             tva.add(montant(t - h));
@@ -380,7 +385,8 @@ public class EditionsService {
     }
 
     public String proformaFacture(TUser user, String venteId) {
-        VenteDTO v = StringUtils.isBlank(venteId) ? null : salesStatsService.findVenteDTOById(venteId);
+        TPreenregistrement piece = StringUtils.isBlank(venteId) ? null : em.find(TPreenregistrement.class, venteId);
+        VenteDTO v = piece == null ? null : salesStatsService.findVenteDTOById(venteId);
         if (v == null) {
             return null;
         }
@@ -394,7 +400,7 @@ public class EditionsService {
         int net = nul(v.getIntPRICE()) - nul(v.getIntPRICEREMISE());
         p.put("P_TOTAL_BRUT", montant(nul(v.getIntPRICE())));
         p.put("P_TOTAL_REMISE", montant(nul(v.getIntPRICEREMISE())));
-        p.put("P_TOTAL_TVA", montant(((Number) v.getMontantTva()).longValue()));
+        p.put("P_TOTAL_TVA", montant(nul(v.getMontantTva())));
         p.put("P_TOTAL_NET", montant(net));
         p.put("P_LETTRES", DateConverter.convertionChiffeLettres(net).toUpperCase() + " (" + montant(net) + " F CFA)");
         return editer(p, "rp_proforma_facture_2", l, "proforma_facture");
@@ -448,7 +454,8 @@ public class EditionsService {
     public String caisse(TUser user, CaisseParamsDTO params) {
         params.setAll(true);
         List<VisualisationCaisseDTO> lus = new ArrayList<>(listCaisseService.fetchAll(params));
-        lus.sort(Comparator.comparing(VisualisationCaisseDTO::getDateOperation));
+        lus.sort(Comparator.comparing(VisualisationCaisseDTO::getDateOperation,
+                Comparator.nullsLast(Comparator.naturalOrder())));
         /* operateurs dans l'ordre de leur premiere operation, comme l'ancienne liste */
         Map<String, List<VisualisationCaisseDTO>> parOperateur = new java.util.LinkedHashMap<>();
         lus.forEach(d -> parOperateur.computeIfAbsent(d.getOperateurId(), k -> new ArrayList<>()).add(d));
@@ -456,7 +463,8 @@ public class EditionsService {
         parOperateur.values().forEach(operations -> operations.forEach(d -> {
             Map<String, Object> m = new HashMap<>();
             m.put("reference", d.getReference());
-            m.put("dateJour", d.getDateOperation().format(DateTimeFormatter.ofPattern("dd/MM")));
+            m.put("dateJour", d.getDateOperation() == null ? ""
+                    : d.getDateOperation().format(DateTimeFormatter.ofPattern("dd/MM")));
             m.put("heure", d.getTaskHeure());
             m.put("client", d.getClient());
             m.put("operateur", d.getOperateur());
@@ -497,8 +505,11 @@ public class EditionsService {
             m.put("groupeId", String.valueOf(parGroupe ? d.getGroupeId() : d.getTypeTiersPayantId()));
             l.add(m);
         }
-        l.sort(Comparator.comparing((Map<String, Object> m) -> (String) m.get("groupeLibelle"))
-                .thenComparing(m -> (String) m.get("groupeId")).thenComparing(m -> (String) m.get("libelle")));
+        /* sans groupe (ou sans type) en dernier, comme l'ancienne liste */
+        l.sort(Comparator
+                .comparing((Map<String, Object> m) -> String.valueOf(m.get("groupeLibelle")).startsWith("Sans "))
+                .thenComparing(m -> (String) m.get("groupeLibelle")).thenComparing(m -> (String) m.get("groupeId"))
+                .thenComparing(m -> (String) m.get("libelle")));
         return editer(entete(user, "LISTE DES BORDEREAUX", periode(date(dtStart), date(dtEnd))),
                 "rp_liste_bordereaux_2", l, parGroupe ? "bordereaux_groupes" : "bordereaux");
     }
@@ -801,7 +812,8 @@ public class EditionsService {
         v.add("%" + StringUtils.defaultString(recherche) + "%");
         if ("ALERTE".equalsIgnoreCase(type)) {
             TParameters seuil = em.find(TParameters.class, "KEY_MAX_VALUE_INVENTAIRE");
-            v.add(seuil == null ? 0 : Integer.valueOf(seuil.getStrVALUE().trim()));
+            String lu = seuil == null ? "" : StringUtils.defaultString(seuil.getStrVALUE()).trim();
+            v.add(lu.matches("-?\\d{1,9}") ? Integer.valueOf(lu) : Integer.valueOf(0));
         }
         List<Map<String, Object>> l = lignes(
                 "SELECT f.int_CIP, f.str_DESCRIPTION, z.str_LIBELLEE, IFNULL(t.int_NUMBER_INIT, 0),"

@@ -205,6 +205,35 @@ class EtatsListes2712JrxmlTest {
         assertTrue(t.stream().noneMatch(x -> x.contains("null")), etat + " : « null » imprime");
     }
 
+    /** Sans le droit de voir le stock machine : ni ecart, ni total d'ecart (un total nul serait un faux resultat). */
+    @org.junit.jupiter.api.Test
+    void articlesAlertesSansDroitSansTotalEcart() throws Exception {
+        JasperReport r;
+        try (InputStream in = getClass().getResourceAsStream("/reports/rp_inventaire_resultat_2.jrxml")) {
+            r = JasperCompileManager.compileReport(in);
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("cip", "1000001");
+        m.put("libelle", "PRODUIT 1");
+        m.put("rubriqueId", "1");
+        m.put("rubrique", "RAYON");
+        m.put("prixVente", 1000);
+        m.put("prixAchat", 700);
+        m.put("initial", 80);
+        m.put("compte", 80);
+        for (String libelle : new String[] { "", "Écart" }) {
+            Map<String, Object> p = parametres(r);
+            p.put("P_LIB_ECART", libelle);
+            List<String> t = textes("rp_inventaire_resultat_2",
+                    JasperFillManager.fillReport(r, p, new JRBeanCollectionDataSource(List.of(m))));
+            assertEquals(libelle.isEmpty() ? 0 : 4,
+                    t.stream().filter(x -> x.toLowerCase().contains("écart") && !x.equals("Écart")).count()
+                            + (libelle.isEmpty() ? 0 : 1),
+                    "libelle « " + libelle + " » : " + t);
+            assertEquals(!libelle.isEmpty(), t.contains("0"), "total nul imprime : " + t);
+        }
+    }
+
     private static long somme(List<Map<String, Object>> l, String... produit) {
         long s = 0;
         for (Map<String, Object> m : l) {
