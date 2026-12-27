@@ -17,7 +17,9 @@ public class LigneListeAvoirDTO {
     private final Integer servie;
     private final Integer avoir;
 
-    public LigneListeAvoirDTO(String venteId, String reference, Integer montant, String date, String heure, String typeVente, String caissier, String vendeur, String cip, String produit, Integer prixUnitaire, Integer servie, Integer avoir) {
+    public LigneListeAvoirDTO(String venteId, String reference, Integer montant, String date, String heure,
+            String typeVente, String caissier, String vendeur, String cip, String produit, Integer prixUnitaire,
+            Integer servie, Integer avoir) {
         this.venteId = venteId;
         this.reference = reference;
         this.montant = montant;

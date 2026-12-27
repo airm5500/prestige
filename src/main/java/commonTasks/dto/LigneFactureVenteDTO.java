@@ -11,7 +11,8 @@ public class LigneFactureVenteDTO {
     private final Integer montantHt;
     private final Integer montantTtc;
 
-    public LigneFactureVenteDTO(String code, String designation, Integer quantite, Integer prixUnitaire, Integer tauxTva, Integer montantHt, Integer montantTtc) {
+    public LigneFactureVenteDTO(String code, String designation, Integer quantite, Integer prixUnitaire,
+            Integer tauxTva, Integer montantHt, Integer montantTtc) {
         this.code = code;
         this.designation = designation;
         this.quantite = quantite;

@@ -30,7 +30,8 @@ public class AccesRapidesRessource {
         tous.put("mouvement", new String[] { "Mouvement de caisse", "", "P_SM_MVT_CAISSE" });
         tous.put("ventes", new String[] { "Ventes terminées", "ventemanager", "P_SM_VENTE" });
         /* deux ecrans de cloture existent : le premier permis */
-        tous.put("cloture", droit.test("P_SM_CAISSE") ? new String[] { "Clôture de caisse", "caissemanger", "P_SM_CAISSE" }
+        tous.put("cloture", droit.test("P_SM_CAISSE")
+                ? new String[] { "Clôture de caisse", "caissemanger", "P_SM_CAISSE" }
                 : new String[] { "Clôture de caisse", "caisseouverturecloture", "P_SM_CAISSE_OUVERTURE_CLOTURE" });
         JSONArray actions = new JSONArray();
         tous.forEach((id, a) -> {

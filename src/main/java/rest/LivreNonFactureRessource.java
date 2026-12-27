@@ -139,8 +139,7 @@ public class LivreNonFactureRessource {
     @Path("constats")
     public Response enregistrerConstat(String corps) {
         Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
-        return refus != null ? refus
-                : ok(constats.enregistrer(corps(corps), Droits.utilisateur(servletRequest)));
+        return refus != null ? refus : ok(constats.enregistrer(corps(corps), Droits.utilisateur(servletRequest)));
     }
 
     @POST

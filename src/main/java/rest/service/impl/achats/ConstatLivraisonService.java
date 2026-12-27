@@ -138,8 +138,8 @@ public class ConstatLivraisonService {
         }
         String livreur = StringUtils.trimToNull(texte(c, "livreur")), bl = StringUtils.trimToNull(texte(c, "bl")),
                 commentaire = StringUtils.trimToNull(texte(c, "commentaire"));
-        List<?> avant = q("SELECT version, emplacement_id, annule_le FROM t_constat_livraison WHERE id = ?1 FOR UPDATE", id)
-                .getResultList();
+        List<?> avant = q("SELECT version, emplacement_id, annule_le FROM t_constat_livraison WHERE id = ?1 FOR UPDATE",
+                id).getResultList();
         int version = 1;
         if (avant.isEmpty()) {
             q("INSERT INTO t_constat_livraison (id, grossiste_id, transmis_le, livreur, bl_ref, commentaire,"
@@ -177,9 +177,10 @@ public class ConstatLivraisonService {
 
     /** Le constat reste en base, avec l'auteur et la date de l'annulation. */
     public JSONObject annuler(String id, TUser user) {
-        int n = q("UPDATE t_constat_livraison SET annule_le = NOW(), annule_par = ?2 WHERE id = ?1 AND annule_le IS NULL"
-                + " AND emplacement_id = ?3", id, user.getLgUSERID(), user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
-                .executeUpdate();
+        int n = q(
+                "UPDATE t_constat_livraison SET annule_le = NOW(), annule_par = ?2 WHERE id = ?1 AND annule_le IS NULL"
+                        + " AND emplacement_id = ?3",
+                id, user.getLgUSERID(), user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).executeUpdate();
         return n == 1 ? new JSONObject().put("success", true) : refus("Constat introuvable ou déjà annulé.");
     }
 
@@ -198,10 +199,10 @@ public class ConstatLivraisonService {
             + " LEFT JOIN t_user m ON m.lg_USER_ID = c.modifie_par WHERE c.emplacement_id = ?1";
 
     private static JSONObject tete(Object[] r) {
-        return new JSONObject().put("id", r[0]).put("numero", numero(r[1])).put("version", r[2]).put("grossisteId", r[3])
-                .put("grossiste", r[4]).put("transmisLe", r[5]).put("transmisIso", r[6]).put("livreur", r[7])
-                .put("bl", r[8]).put("commentaire", r[9]).put("auteur", r[10]).put("creeLe", r[11]).put("annule", r[12])
-                .put("produits", r[13]).put("boites", r[14]).put("modifie", r[15]);
+        return new JSONObject().put("id", r[0]).put("numero", numero(r[1])).put("version", r[2])
+                .put("grossisteId", r[3]).put("grossiste", r[4]).put("transmisLe", r[5]).put("transmisIso", r[6])
+                .put("livreur", r[7]).put("bl", r[8]).put("commentaire", r[9]).put("auteur", r[10]).put("creeLe", r[11])
+                .put("annule", r[12]).put("produits", r[13]).put("boites", r[14]).put("modifie", r[15]);
     }
 
     public JSONObject lister(String emplacement, String grossisteId, String recherche, int start, int limit) {
@@ -243,11 +244,14 @@ public class ConstatLivraisonService {
             return null;
         }
         JSONArray lignes = new JSONArray();
-        for (Object o : q("SELECT famille_id, cip, nom, quantite, motif FROM t_constat_livraison_ligne WHERE constat_id = ?1"
-                + " ORDER BY rang", id).getResultList()) {
+        for (Object o : q(
+                "SELECT famille_id, cip, nom, quantite, motif FROM t_constat_livraison_ligne WHERE constat_id = ?1"
+                        + " ORDER BY rang",
+                id).getResultList()) {
             Object[] r = (Object[]) o;
             lignes.put(new JSONObject().put("produitId", r[0]).put("cip", r[1]).put("nom", r[2]).put("quantite", r[3])
-                    .put("motif", r[4]).put("motifLibelle", MOTIFS.getOrDefault(String.valueOf(r[4]), String.valueOf(r[4]))));
+                    .put("motif", r[4])
+                    .put("motifLibelle", MOTIFS.getOrDefault(String.valueOf(r[4]), String.valueOf(r[4]))));
         }
         return tete((Object[]) l.get(0)).put("lignes", lignes);
     }
@@ -271,9 +275,10 @@ public class ConstatLivraisonService {
             return data;
         }
         String colonnes = "SELECT DISTINCT f.lg_FAMILLE_ID, IFNULL(f.int_CIP, ''), IFNULL(f.str_NAME, '') FROM t_famille f";
-        List<?> l = q(colonnes + " WHERE f.str_STATUT = 'enable' AND (f.int_CIP = ?1 OR f.int_EAN13 = ?1 OR f.code_ean_fabriquant = ?1 OR f.lg_FAMILLE_ID IN"
+        List<?> l = q(colonnes
+                + " WHERE f.str_STATUT = 'enable' AND (f.int_CIP = ?1 OR f.int_EAN13 = ?1 OR f.code_ean_fabriquant = ?1 OR f.lg_FAMILLE_ID IN"
                 + " (SELECT g.lg_FAMILLE_ID FROM t_famille_grossiste g WHERE g.str_CODE_ARTICLE = ?1)) ORDER BY 3", r)
-                .setMaxResults(20).getResultList();
+                        .setMaxResults(20).getResultList();
         if (l.isEmpty()) {
             String s = r.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
             l = q(colonnes + " WHERE f.str_STATUT = 'enable' AND (f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?2) ORDER BY 3",
