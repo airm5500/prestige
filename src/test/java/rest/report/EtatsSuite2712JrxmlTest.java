@@ -115,16 +115,32 @@ class EtatsSuite2712JrxmlTest {
                         "C" + v + "-" + k, k == 0 ? LONG + v : "PRODUIT " + v + "-" + k, 2500 + v, 3 + k, 1 + k));
             }
         }
-        List<String> t = textes("rp_liste_avoirs_2", params("P_TITRE", "LISTE DES AVOIRS", "P_CRITERES",
-                "Du 20/12/2026 au 27/12/2026", "P_TOTAL_VENTES", "25", "P_TOTAL_BOITES", "321"), l);
-        present(t, "LISTE DES AVOIRS", "Du 20/12/2026 au 27/12/2026", "25 vente(s), 321 bo", "PHARMACIE EXEMPLE",
-                "RC N°");
+        List<String> t = textes("rp_liste_avoirs_2",
+                params("P_TITRE", "LISTE DES AVOIRS", "P_CRITERES", "Du 20/12/2026 au 27/12/2026", "P_TOTAL_VENTES",
+                        "1 025 vente(s) - 125 000 300 F CFA", "P_TOTAL_BOITES", "12 321"),
+                l);
+        present(t, "LISTE DES AVOIRS", "Du 20/12/2026 au 27/12/2026", "1 025 vente(s) - 125 000 300 F CFA, 12 321 bo",
+                "PHARMACIE EXEMPLE", "RC N°");
         for (LigneListeAvoirDTO x : l) {
             assertEquals(1, nb(t, x.getCip()));
             assertEquals(1, nb(t, x.getProduit()));
             present(t, "Vente " + x.getReference(), f(x.getMontant()) + " F", "à " + x.getHeure(),
                     "Caissier : " + x.getCaissier(), "Vendeur : " + x.getVendeur(), x.getTypeVente(),
                     f(x.getPrixUnitaire()));
+        }
+    }
+
+    /** Aucun avoir sur la periode, facture sans ligne : une page lisible, pas une erreur. */
+    @Test
+    void sansAucuneLigne() throws Exception {
+        for (String etat : new String[] { "rp_liste_avoirs_2", "rp_facture_vente_2", "rp_constat_livraison",
+                "rp_ticketz_apercu" }) {
+            List<String> t = textes(etat,
+                    params("P_TITRE", "LISTE DES AVOIRS", "P_TOTAL_VENTES", "0", "P_TOTAL_BOITES", "0"),
+                    new ArrayList<>());
+            present(t, "PHARMACIE EXEMPLE");
+            assertTrue(!etat.equals("rp_liste_avoirs_2") || t.stream().noneMatch(x -> x.contains("null")),
+                    etat + " vide : " + t);
         }
     }
 

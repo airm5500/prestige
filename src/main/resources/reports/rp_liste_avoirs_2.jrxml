@@ -33,7 +33,7 @@
     <field name="servie" class="java.lang.Integer"/>
     <field name="avoir" class="java.lang.Integer"/>
     <group name="VENTE" minHeightToStartNewPage="74" isReprintHeaderOnEachPage="true"><groupExpression><![CDATA[$F{venteId}]]></groupExpression>
-        <groupHeader><band height="50">
+        <groupHeader><band height="50"><printWhenExpression><![CDATA[$F{venteId} != null]]></printWhenExpression>
 <rectangle radius="4"><reportElement mode="Opaque" x="0" y="6" width="535" height="30" forecolor="#FFFFFF" backcolor="#F3F6FA"/></rectangle>
 <textField isBlankWhenNull="true"><reportElement style="titre" x="8" y="8" width="120" height="14"/><textElement textAlignment="Left"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA["Vente " + $F{reference}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="128" y="8" width="130" height="14"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$F{date} + " à " + $F{heure}]]></textFieldExpression></textField>
@@ -70,7 +70,7 @@
 <textField isBlankWhenNull="true" evaluationTime="Report"><reportElement style="petit" x="515" y="5" width="20" height="10"/><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression></textField>
     </band></pageFooter>
     <summary><band height="44" splitType="Prevent">
-<rectangle radius="6"><reportElement mode="Opaque" x="255" y="10" width="280" height="28" forecolor="#A9BCD3" backcolor="#EEF3F9"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
-<textField><reportElement x="265" y="17" width="262" height="16" forecolor="#1F3A5F"/><textElement textAlignment="Right"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_VENTES} + " vente(s), " + $P{P_TOTAL_BOITES} + " boîte(s) à servir"]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="90" y="10" width="445" height="28" forecolor="#A9BCD3" backcolor="#EEF3F9"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<textField><reportElement x="100" y="17" width="427" height="16" forecolor="#1F3A5F"/><textElement textAlignment="Right"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_VENTES} + ", " + $P{P_TOTAL_BOITES} + " boîte(s) à servir"]]></textFieldExpression></textField>
     </band></summary>
 </jasperReport>

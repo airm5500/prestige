@@ -9,17 +9,20 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process');
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
+const { fichierEdition } = require('../support/editions');
 const BASE = process.env.BASE || 'http://localhost:8080/prestige';
 const res = [];
 const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 700) + ']' : '')); };
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
 const un = (s) => q(s + ' LIMIT 1').split(/\r?\n/)[0].split('\t');
 /* ancien etat sans modele dans REPORTS : rien a comparer */
-const ANCIENS_EN_PANNE = /^inventaire-reserve-(comptage-agent|alerte)/;
+const ANCIENS_EN_PANNE = /^inventaire-reserve-(comptage-agent|alerte)/; // il renvoyait le PDF precedent ou une erreur
+/* facture de vente : l'ancien HT etait coupe sur la ligne et arrondi au total ; HT + TVA = TTC dans le nouveau, 1 F d'ecart admis */
+const UN_FRANC = /^facture-/;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-editions-'));
 const E = encodeURIComponent;
 
-const jour = (j) => new Date(Date.parse(j) - 0).toISOString().slice(0, 10);
+const jour = (j) => new Date(j).toISOString().slice(0, 10);
 const DERNIER = q("SELECT DATE(MAX(dt_UPDATED)) FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 0 AND int_PRICE > 0");
 const avant = (n) => jour(Date.parse(DERNIER) - n * 86400000);
 
@@ -70,7 +73,7 @@ for (const g of ['', '0', '1', '2']) {
 ajouter('clients', W + 'configmanagement/client/ws_generate_pdf.jsp?search_value=A&lg_TYPE_CLIENT_ID=', N + 'clients?search_value=A&lg_TYPE_CLIENT_ID=');
 ajouter('clients-desactives', W + 'configmanagement/client/ws_generate_pdf.jsp?search_value=&lg_TYPE_CLIENT_ID=&str_STATUT=disable', N + 'clients?search_value=&lg_TYPE_CLIENT_ID=&str_STATUT=disable');
 ajouter('tiers-payants', W + 'tierspayantmanagement/tierspayant/ws_generate_pdf.jsp?search_value=&lg_TYPE_TIERS_PAYANT_ID=', N + 'tiers-payants?search_value=&lg_TYPE_TIERS_PAYANT_ID=');
-const tva = un('SELECT lg_CODE_TVA_ID FROM t_famille GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1, 1')[0] || '';
+const tva = q('SELECT lg_CODE_TVA_ID FROM t_famille GROUP BY 1 ORDER BY COUNT(*) DESC LIMIT 1, 1');
 for (const [n, x] of [['rayon', 'str_TYPE_TRANSACTION=ALL&lg_DCI_ID=&lg_ZONE_GEO_ID=' + rayon + '&stock_operator=&stock_value=&lg_CODE_TVA_ID=&titre_filtre=&search_value='],
   ['recherche', 'str_TYPE_TRANSACTION=ALL&lg_DCI_ID=&lg_ZONE_GEO_ID=&stock_operator=&stock_value=&lg_CODE_TVA_ID=&titre_filtre=&search_value=DOLI'],
   ['stock', 'str_TYPE_TRANSACTION=ALL&lg_DCI_ID=&lg_ZONE_GEO_ID=&stock_operator=MORE&stock_value=60&lg_CODE_TVA_ID=&titre_filtre=' + E('stock > 60') + '&search_value='],
@@ -108,18 +111,62 @@ const BRUIT = /Imprim[eé]|\bPage \d|\bR\.?C\.?C?\b|\bC\.C\b|\bT[eé]l\b|\bCompt
 const jetons = (l) => net(l).trim().split(/\s{2,}/).filter(Boolean);
 const nombres = (l) => (net(l).match(/-?\d{1,3}(?:[ .,]\d{3})+(?!\d)|-?\d+/g) || []).map((x) => x.replace(/[ .,]/g, ''));
 
-function lire(fichier, nom) {
-  const brut = execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', fichier, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
-  const cles = nom.startsWith('clients') ? CODES.clients : /tiers|bordereaux/.test(nom) ? CODES.tiers : CIPS;
-  const lignes = [], hors = [];
-  net(brut).split(/[\r\n\f]+/).forEach((l) => {
-    if (!l.trim()) { return; }
-    const mots = l.trim().split(/\s+/);
-    const cle = nom.startsWith('caisse') ? (/^\d{2}\/\d{2}\b|\b\d{2}:\d{2}\b/.test(l) && mots.find((m) => /^\d{6,}|^[A-Z]*\d{4,}/.test(m))) || null
-      : mots.slice(0, nom.startsWith('avoirs') ? 12 : 4).find((m) => cles.has(m)) || null;
-    if (cle) { lignes.push({ cle, l, n: nombres(l.replace(cle, '  ')) }); } else if (!BRUIT.test(l)) { hors.push(l); }
+/* mots places a leur position exacte : une ligne visuelle = mots a la meme hauteur ; ecart large = autre colonne */
+const decode = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+/* poppler seul connait les positions (-bbox) ; l'outil du meme nom livre avec Git ne les donne pas */
+const POPPLER = (() => {
+  const g = path.join(process.env.LOCALAPPDATA || '', 'Microsoft/WinGet/Packages');
+  const c = ['pdftotext'].concat((fs.existsSync(g) ? fs.readdirSync(g) : []).filter((d) => /Poppler/i.test(d))
+    .flatMap((d) => fs.readdirSync(path.join(g, d)).filter((x) => /^poppler/.test(x)).map((x) => path.join(g, d, x, 'Library/bin/pdftotext.exe'))));
+  return c.find((x) => { const r = require('child_process').spawnSync(x, ['-h'], { encoding: 'utf8' }); return /-bbox/.test((r.stdout || '') + (r.stderr || '')); });
+})();
+function visuelles(fichier) {
+  const x = execFileSync(POPPLER, ['-enc', 'UTF-8', '-bbox', fichier, '-'], { encoding: 'utf8', maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'ignore'] });
+  const r = [];
+  x.split('<page ').slice(1).forEach((page, np) => {
+    const mots = [...page.matchAll(/<word xMin="([\d.-]+)" yMin="([\d.-]+)" xMax="([\d.-]+)" yMax="([\d.-]+)">([^<]*)<\/word>/g)]
+      .map((m) => ({ x: +m[1], X: +m[3], y: (+m[2] + +m[4]) / 2, h: +m[4] - +m[2], t: net(decode(m[5])).trim() })).filter((m) => m.t).sort((a, b) => a.y - b.y);
+    let l = null; const lignes = [];
+    mots.forEach((m) => { if (!l || m.y - l.y > 2.6) { l = { p: np, y: m.y, mots: [] }; lignes.push(l); } l.mots.push(m); });
+    lignes.forEach((v) => {
+      v.mots.sort((a, b) => a.x - b.x); v.cols = [];
+      v.mots.forEach((m, i) => { const a = v.mots[i - 1]; if (a && m.x - a.X < 0.45 * m.h) { v.cols[v.cols.length - 1] += ' ' + m.t; } else { v.cols.push(m.t); } });
+      v.l = v.cols.join('   '); r.push(v);
+    });
   });
-  return { brut, lignes, hors };
+  return r;
+}
+const NOMBRE = /^[-+]?\d[\d .,:\/%-]*( ?(F|FCFA|F CFA|%))?$/;
+const sansAccent = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+/* l'ancien etat coupait les codes de plus de 7 ou 10 chiffres : compares sur leurs 8 premiers */
+const DEBUTS = new Set([...CIPS].filter((x) => /^\d{9,}$/.test(x)).map((x) => x.slice(0, 8)));
+const code = (mots, cles) => mots.map((m) => (cles === CIPS && /^\d{8,}$/.test(m) && DEBUTS.has(m.slice(0, 8)) ? m.slice(0, 8) : cles.has(m) ? m : null)).find(Boolean) || null;
+function lire(fichier, nom) {
+  const vues = visuelles(fichier), lignes = [], hors = [];
+  const cles = nom.startsWith('clients') ? CODES.clients : /tiers|bordereaux/.test(nom) ? CODES.tiers : CIPS;
+  vues.forEach((v) => {
+    v.cle = nom.startsWith('caisse') ? (/^\d{2}\/\d{2}\b|\b\d{2}:\d{2}\b/.test(v.l) && v.mots.map((m) => m.t).find((m) => /^\d{6,}|^[A-Z]*\d{4,}/.test(m))) || null
+      : /^bordereaux/.test(nom) ? (/^\d+$/.test(v.cols[v.cols.length - 2] || '') && NOMBRE.test(v.cols[v.cols.length - 1]) && !/total/i.test(v.l) ? v.cols.slice(-2).join('/') : null)
+      : /^tiers/.test(nom) ? (/^\d{4}$/.test(v.cols[v.cols.length - 2] || '') && /^\d[\d ]*$/.test(v.cols[v.cols.length - 1]) ? v.cols.slice(-2).join('/') : null)
+      : code(v.mots.slice(0, 4).map((m) => m.t), cles);
+    if (v.cle) { lignes.push({ cle: v.cle, l: v.l, v, autour: [] }); } else if (!BRUIT.test(v.l)) { hors.push(v.l); }
+  });
+  /* suite d'une cellule sur plusieurs lignes : rattachee a la ligne la plus proche */
+  let k = 0, vente = '';
+  if (/^avoirs/.test(nom)) { vues.forEach((v) => { vente = (v.l.match(/\d{6}_\d+/) || [vente])[0]; v.vente = vente; }); }
+  vues.filter((v) => !v.cle).forEach((v) => {
+    let m = null; while (k < lignes.length - 1 && (lignes[k].v.p < v.p || (lignes[k].v.p === v.p && lignes[k].v.y < v.y - 40))) { k++; }
+    for (let i = Math.max(0, k - 2); i < lignes.length && i < k + 8; i++) { const d = lignes[i].v.p === v.p ? Math.abs(lignes[i].v.y - v.y) : 1e9; if (d < 22 && (!m || d < m.d)) { m = { d, i }; } }
+    if (m) { lignes[m.i].autour.push(v.l); }
+  });
+  lignes.forEach((x) => {
+    const c = x.v.cols.map((t) => t.replace(new RegExp('(^|\\s)' + x.cle.replace(/[^\w]/g, '\\$&') + (/^\d{8}$/.test(x.cle) ? '\\d*' : '') + '(\\s|$)'), ' ').trim()).filter(Boolean);
+    x.n = c.filter((t) => NOMBRE.test(t)).flatMap(nombres);
+    x.mots = c.filter((t) => !NOMBRE.test(t)).flatMap((t) => sansAccent(t).match(/[A-Z]{4,}/g) || []);
+    x.tout = nombres(x.l.replace(x.cle, '   ')).concat(x.v.cols.flatMap(nombres), x.autour.flatMap(nombres));
+    x.texte = sansAccent(x.l + ' ' + x.autour.join(' ')).replace(/\s+/g, '');
+  });
+  return { vues, lignes, hors, titres: sansAccent(hors.join(' ')).replace(/\s+/g, '') };
 }
 
 (async () => {
@@ -134,7 +181,9 @@ function lire(fichier, nom) {
       const t0 = Date.now();
       const r = await ctx.request.get(BASE + '/general/' + u, { timeout: 120000, failOnStatusCode: false }).catch((e) => ({ erreur: e.message }));
       if (r.erreur) { return { s: 0, texte: r.erreur }; }
-      const c = await r.body();
+      let c = await r.body();
+      /* poste local : tous les domaines ecrivent leurs PDF dans le dossier de domain1, une adresse exacte repond alors 404 */
+      if (r.status() === 404 && /\/prestige\/data\/reports\/pdf\/[^/]+\.pdf$/.test(r.url()) && fs.existsSync(fichierEdition(r.url()))) { c = fs.readFileSync(fichierEdition(r.url())); }
       if (c.slice(0, 4).toString() !== '%PDF') { return { s: r.status(), texte: c.toString('utf8').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160), ms: Date.now() - t0 }; }
       fs.writeFileSync(f, c);
       return { s: r.status(), pdf: f, ms: Date.now() - t0 };
@@ -145,7 +194,7 @@ function lire(fichier, nom) {
       const n = await telecharger(e.nouveau, fn);
       ok(e.nom + ' : nouveau PDF rendu en moins de 15 s', n.pdf && n.ms < 15000, n.s + ' ' + n.ms + ' ms ' + (n.texte || ''));
       if (!n.pdf) { return; }
-      if (!a.pdf) { ok(e.nom + ' : ancien PDF rendu, comparaison possible', !!ANCIENS_EN_PANNE.test(e.nom), a.s + ' ' + (a.texte || '') + (ANCIENS_EN_PANNE.test(e.nom) ? ' (panne connue de l\'ancien)' : '')); return; }
+      if (!a.pdf || ANCIENS_EN_PANNE.test(e.nom)) { ok(e.nom + ' : ancien PDF rendu, comparaison possible', !!ANCIENS_EN_PANNE.test(e.nom), a.s + ' ' + (a.texte || '') + (ANCIENS_EN_PANNE.test(e.nom) ? ' (panne connue de l\'ancien)' : '')); return; }
       const A = lire(fa, e.nom), B = lire(fn, e.nom);
       const ka = A.lignes.map((x) => x.cle), kb = B.lignes.map((x) => x.cle);
       const tri = (x) => x.slice().sort().join(',');
@@ -153,20 +202,31 @@ function lire(fichier, nom) {
       const mA = compte(ka), mB = compte(kb);
       const perdus = [...mA].filter(([k, v]) => (mB.get(k) || 0) < v).length, ajoutes = [...mB].filter(([k, v]) => (mA.get(k) || 0) < v).length;
       ok(e.nom + ' : mêmes lignes', tri(ka) === tri(kb), ka.length + ' anciennes, ' + kb.length + ' nouvelles, perdues ' + perdus + ', ajoutées ' + ajoutes);
-      if (tri(ka) === tri(kb) && ka.length > 1) { let i = ka.findIndex((k, j) => k !== kb[j]); ok(e.nom + ' : même ordre', i < 0, i < 0 ? '' : 'première différence à la ligne ' + (i + 1) + ' : ' + ka[i] + ' / ' + kb[i]); }
+      /* avoirs : l'ordre des produits d'une vente n'etait pas fixe, on compare celui des ventes ; clients : homonymes dans un ordre quelconque */
+      const meme = (i) => (/^avoirs/.test(e.nom) ? A.lignes[i].v.vente === B.lignes[i].v.vente : ka[i] === kb[i] || (/^clients/.test(e.nom) && A.lignes[i].mots.some((w) => B.lignes[i].texte.includes(w))));
+      if (tri(ka) === tri(kb) && ka.length > 1) { const i = ka.findIndex((k, j) => !meme(j)); ok(e.nom + ' : même ordre', i < 0, i < 0 ? '' : 'première différence à la ligne ' + (i + 1) + ' : ' + ka[i] + ' / ' + kb[i]); }
       /* meme cle : lignes prises dans leur ordre d'apparition */
       const par = new Map(); B.lignes.forEach((x) => { (par.get(x.cle) || par.set(x.cle, []).get(x.cle)).push(x); });
       let manque = 0; const ex = [];
       A.lignes.forEach((x) => {
         const l = par.get(x.cle); if (!l) { return; }
         /* parmi les lignes de meme cle, la meilleure correspondance */
-        const reste = l.map((y) => { const m = y.n.slice(), s = y.l.replace(/\s+/g, ''); return x.n.filter((v) => { const i = m.indexOf(v); if (i >= 0) { m.splice(i, 1); return false; } return !(v.length >= 4 && s.includes(v)); }); })
+        const reste = l.map((y) => { const m = y.tout.slice(); return x.n.filter((v) => { let i = m.indexOf(v); if (i < 0 && UN_FRANC.test(e.nom)) { i = m.findIndex((w) => Math.abs(w - v) === 1 && v.length > 2); }
+          /* code grossiste : le premier zero de « 001 » etait coupe */
+          if (i < 0 && /^inventaire/.test(e.nom) && /^0\d$/.test(v)) { i = m.indexOf('0' + v); } if (i >= 0) { m.splice(i, 1); return false; } return true; }); })
           .sort((u, v) => u.length - v.length)[0];
         if (reste.length) { manque++; if (ex.length < 4) { ex.push(x.cle + ' : ' + reste.join(' ')); } }
       });
+      let sansTexte = 0; const ext = [];
+      A.lignes.forEach((x) => { const l = par.get(x.cle); if (!l) { return; }
+        const reste = l.map((y) => x.mots.filter((w) => !y.texte.includes(w) && !B.titres.includes(w))).sort((u, v) => u.length - v.length)[0];
+        if (reste.length) { sansTexte++; if (ext.length < 4) { ext.push(x.cle + ' : ' + (/clients|avoirs|caisse/.test(e.nom) ? reste.length + ' mot(s)' : reste.join(' '))); } } });
+      ok(e.nom + ' : tous les textes des lignes sont repris', sansTexte === 0, sansTexte + ' ligne(s) ; ' + ext.join(' | '));
       ok(e.nom + ' : tous les nombres des lignes sont repris', manque === 0, manque + ' ligne(s) ; ' + ex.join(' | '));
-      const dispo = new Set(net(B.brut).split(/[\r\n\f]+/).flatMap((l) => nombres(l).concat(jetons(l).flatMap(nombres)))),
-        absents = [...new Set(A.hors.flatMap((l) => jetons(l).flatMap(nombres)))].filter((v) => v.replace('-', '').length >= 3 && !dispo.has(v));
+      const dispo = new Set(B.vues.flatMap((v) => nombres(v.l).concat(v.cols.flatMap(nombres), nombres(v.cols.join(' ')))));
+      /* suggestion : l'ancien repetait en bas de page un cumul provisoire ; seul le total final est compare */
+      const absents = [...new Set((e.nom === 'suggestion' ? A.hors.slice(-14) : A.hors).flatMap((l) => jetons(l).filter((t) => NOMBRE.test(t) || /:/.test(t)).flatMap(nombres)))]
+        .filter((v) => v.replace('-', '').length >= 3 && !dispo.has(v) && !(UN_FRANC.test(e.nom) && [1, -1].some((d) => dispo.has(String(+v + d)))));
       ok(e.nom + ' : tous les totaux et en-têtes chiffrés sont repris', absents.length === 0, absents.slice(0, 15).join(' '));
     };
     const liste = ETATS.filter((e) => !choisis || choisis.some((c) => e.nom.startsWith(c)));
@@ -177,7 +237,7 @@ function lire(fichier, nom) {
       ok(u + ' : pièce introuvable annoncée', r.s === 404 && /introuvable/.test(r.texte || ''), r.s + ' ' + (r.texte || 'pdf'));
     }
     const anonyme = await b.newContext(); const r = await anonyme.request.get(BASE + '/api/v1/editions/clients', { failOnStatusCode: false });
-    ok('Sans session : refus, aucune donnée', r.status() === 401 && /session/i.test(await r.text()), r.status());
+    ok('Sans session : refus, aucune donnée', r.status() === 401 && /session|connecter/i.test(await r.text()), r.status());
   } catch (x) { ok('Parcours sans exception', false, x.message.split('\n').slice(0, 3).join(' | ')); } finally {
     await b.close();
     if (process.env.GARDER) { console.log('PDF gardés : ' + TMP); } else { fs.rmSync(TMP, { recursive: true, force: true }); }
