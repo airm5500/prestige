@@ -188,6 +188,7 @@ public final class Constant {
     public static final String KEY_PARAMS = "KEY_PARAMS";
     public static final String KEY_TAKE_INTO_ACCOUNT = "KEY_TAKE_INTO_ACCOUNT";
     public static final String KEY_NOMBRE_TICKETS_VNO = "KEY_NOMBRE_TICKETS_VNO";
+    public static final String KEY_NOMBRE_TICKETS_AVOIR = "KEY_NOMBRE_TICKETS_AVOIR";
     /**
      * Ville d'édition imprimée en pied de récapitulatif ("ABIDJAN, le 16/08/2026").
      *

@@ -821,6 +821,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             r = () -> reeditionVentesTerminees(id);
         } else if ("depot".equals(type)) {
             r = () -> lunchPrinterForTicketDepot(id);
+        } else if ("avoir".equals(type)) {
+            r = () -> imprimerTicketAvoirValide(id);
         } else {
             return new ArrayList<>();
         }
@@ -1055,6 +1057,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return "VO".equals(op.getStrTYPEVENTE()) ? ModeleTicket.VENTE_ASSURANCE : ModeleTicket.VENTE;
     }
 
+    /** Plan du 27/12, point 6 : produit que la pharmacie doit encore au client ; null si tout a ete servi. */
+    static String mentionAvoir(TPreenregistrementDetail d) {
+        int avoir = d.getIntAVOIR() == null ? 0 : d.getIntAVOIR();
+        return avoir <= 0 ? null : "EN AVOIR : " + avoir + " sur " + d.getIntQUANTITY();
+    }
+
     /** Lignes de la vente dans l'ordre de l'ancien ticket, designation entiere ; quantites inversees si annulee. */
     private List<ConversionTicket.Article> articlesTicket(TPreenregistrement op) {
         int signe = op.getIntPRICE() != null && op.getIntPRICE() < 0 ? -1 : 1;
@@ -1072,6 +1080,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             if (signe > 0 && d.getPromotionProduitId() != null) {
                 // plan du 06/11, point 3.2 : « PROMOTION 5+1 OFFERT(S) », d'apres la promotion gardee sur la ligne
                 mentions.add(d.mentionPromotion());
+            }
+            String avoir = signe > 0 ? mentionAvoir(d) : null;
+            if (avoir != null) {
+                mentions.add(avoir);
             }
             mentions.addAll(credits.getOrDefault(d.getLgPREENREGISTREMENTDETAILID(), Collections.emptyList()));
             res.add(new ConversionTicket.Article(d.getLgFAMILLEID().getStrDESCRIPTION().toUpperCase(), signe * q,
@@ -1994,6 +2006,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             if (opr.getPromotionProduitId() != null) {
                 datas.add(" ; ;" + opr.mentionPromotion() + ";;");
             }
+            String avoir = mentionAvoir(opr);
+            if (avoir != null) {
+                datas.add(" ; ;" + avoir + ";;");
+            }
             // cas 1 du 03/11 (Q1.9) : credit par tiers-payant sous la ligne, parametre actif seulement
             for (String c : credits.getOrDefault(opr.getLgPREENREGISTREMENTDETAILID(), Collections.emptyList())) {
                 datas.add(" ; ;" + c + ";;");
@@ -2498,7 +2514,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 // retour du 03/11 : avec une vente comptant liee, le ticket combine remplace le recu caisse
                 if (recuCaisseAImprimer(oTPreenregistrement, printUniqueTicket, listeVenteTiersPayants.size())
                         || !combineImprimable(oTPreenregistrement)) {
-                    printCashierReceipt(oTPreenregistrement, impressionService, isReedit);
+                    printCashierReceipt(oTPreenregistrement, impressionService, isReedit,
+                            printUniqueTicket ? 0 : listeVenteTiersPayants.size());
                 }
             } else {
                 int copies = nbreDeCopiesOranges(oTPreenregistrement, 1);
@@ -2511,7 +2528,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
     private void printCashierReceipt(TPreenregistrement oTPreenregistrement, ImpressionServiceImpl impressionService,
             boolean isReedit) throws PrinterException {
+        printCashierReceipt(oTPreenregistrement, impressionService, isReedit, 0);
+    }
+
+    /** {@code dejaSortis} : exemplaires de ce ticket deja imprimes pour les organismes. */
+    private void printCashierReceipt(TPreenregistrement oTPreenregistrement, ImpressionServiceImpl impressionService,
+            boolean isReedit, int dejaSortis) throws PrinterException {
         int copies = isReedit ? 1 : nbreDeCopiesOranges(oTPreenregistrement, 1);
+        if (!isReedit && Boolean.TRUE.equals(oTPreenregistrement.getBISAVOIR())
+                && oTPreenregistrement.getIntPRICE() >= 0) {
+            copies = exemplairesAvoir(copies, ticketsAvoir(), dejaSortis);
+        }
         for (int i = 0; i < copies; i++) {
             impressionService.printTicketVente(1);
 
@@ -3508,6 +3535,80 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         boolean mobile = partMobileMoney(vo)
                 || partMobileMoney(getEntityManager().find(TPreenregistrement.class, vo.getLgVENTELIEEID()));
         return mobile ? Math.max(1, findOrangeNumberOfTicket().orElse(1)) : 1;
+    }
+
+    /**
+     * Plan du 27/12, point 6 : une vente avec avoir sort {@code voulus} tickets AU TOTAL, exemplaires des organismes
+     * compris ; jamais moins de recus qu'une vente ordinaire.
+     */
+    static int exemplairesAvoir(int copies, int voulus, int dejaSortis) {
+        return Math.max(copies, voulus - dejaSortis);
+    }
+
+    private int ticketsAvoir() {
+        try {
+            return Integer.parseInt(
+                    getEntityManager().find(TParameters.class, Constant.KEY_NOMBRE_TICKETS_AVOIR).getStrVALUE().trim());
+        } catch (RuntimeException e) {
+            return 2;
+        }
+    }
+
+    /**
+     * Plan du 27/12, point 6 : ticket de validation d'un avoir, produits remis au client (quantites en avoir gardees a
+     * la cloture, int_AVOIR_INITIAL).
+     */
+    @Override
+    public JSONObject imprimerTicketAvoirValide(String venteId) throws JSONException {
+        JSONObject json = new JSONObject();
+        try {
+            TPreenregistrement v = venteId == null ? null : getEntityManager().find(TPreenregistrement.class, venteId);
+            List<TPreenregistrementDetail> remis = v == null || v.getDtCLOTUREAVOIR() == null ? Collections.emptyList()
+                    : listeVenteByIdVente(venteId).stream()
+                            .filter(d -> d.getIntAVOIRINITIAL() != null && d.getIntAVOIRINITIAL() > 0)
+                            .sorted(Comparator.comparing(TPreenregistrementDetail::getDtCREATED))
+                            .collect(Collectors.toList());
+            if (remis.isEmpty()) {
+                return json.put("success", false).put("msg", "Aucun avoir validé pour cette vente.");
+            }
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
+            List<String> datas = new ArrayList<>();
+            datas.add("Vente: ;" + (voirNumeroTicket() ? v.getStrREF() : v.getStrREFTICKET()) + "; ");
+            datas.add(
+                    "Vente du: ;" + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(v.getDtCREATED()) + "; ");
+            int total = 0;
+            for (TPreenregistrementDetail d : remis) {
+                total += d.getIntAVOIRINITIAL();
+                datas.add(d.getLgFAMILLEID().getStrDESCRIPTION().toUpperCase().replace(';', ' ') + ": ;"
+                        + d.getIntAVOIRINITIAL() + "; ");
+            }
+            datas.add("Total remis au client: ;" + total + "; ");
+            datas.add("Validé par: ;" + DataStringManager.subStringData(v.getLgUSERID().getStrFIRSTNAME(), 0, 1) + "."
+                    + v.getLgUSERID().getStrLASTNAME() + "; ");
+            ImpressionServiceImpl imp = nouvelImprimeur();
+            imp.setOTImprimante(findImprimanteByName(printService));
+            imp.setEmplacement(v.getLgUSERID().getLgEMPLACEMENTID());
+            imp.setOfficine(findOfficine());
+            imp.setService(printService);
+            imp.setTypeTicket(Constant.ACTION_OTHER);
+            brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+            imp.setShowCodeBar(true);
+            imp.setOperation(v.getDtCLOTUREAVOIR());
+            imp.setIntBegin(0);
+            imp.setTitle("Avoir validé");
+            imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList(), buildLineBarecode(v.getStrREFTICKET()));
+            imp.printTicketVente(1);
+            json.put("success", true);
+        } catch (PrinterException | RuntimeException e) {
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
+        }
+        return json;
     }
 
     private int nbreDeCopiesOranges(TPreenregistrement p, int copies) {

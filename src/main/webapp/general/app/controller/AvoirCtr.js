@@ -380,17 +380,43 @@ Ext.define('testextjs.controller.AvoirCtr', {
 
     },
 
+    /** Plan du 27/12, point 6 : ticket des produits remis ; un échec d'impression ne remet pas l'avoir en cause. */
+    imprimerValidation: function (venteId) {
+        var echec = function (msg) {
+            if (window.PrestigeToast) {
+                PrestigeToast.afficher('Avoir validé, mais le ticket n\'est pas sorti : ' + (msg || 'le serveur n\'a pas répondu') + '.',
+                        {niveau: 'alerte', titre: 'Ticket d\'avoir', duree: 10000});
+            }
+        };
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/vente/ticket/avoir/' + encodeURIComponent(venteId),
+            headers: {'Content-Type': 'application/json'},
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!r.success) {
+                    echec(r.msg);
+                }
+            },
+            failure: function () {
+                echec();
+            }
+        });
+    },
+
     doCloture: function () {
         var me = this;
+        var venteId = me.getCurrent().lgPREENREGISTREMENTID;
         var progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
 //        me.resetAlls();
         Ext.Ajax.request({
             method: 'POST',
-            url: '../api/v1/vente/clotureravoir/' + me.getCurrent().lgPREENREGISTREMENTID,
+            url: '../api/v1/vente/clotureravoir/' + venteId,
             success: function (response, options) {
                 progress.hide();
                 var result = Ext.JSON.decode(response.responseText, true);
                 if (result.success) {
+                    me.imprimerValidation(venteId);
                     Ext.MessageBox.show({
                         title: 'Message',
                         width: 320,

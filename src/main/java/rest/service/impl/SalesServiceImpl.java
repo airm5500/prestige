@@ -2654,10 +2654,16 @@ public class SalesServiceImpl implements SalesService {
             detail.setIntQUANTITY(params.getQte());
             detail.setIntPRICE(montantLigne(detail));
             detail.setMontantTva(calculeTva(famille.getLgCODETVAID(), detail.getIntPRICE()));
-            detail.setIntQUANTITYSERVED(params.getQteServie());
-            int intAVOIRSERVED = (params.getQteServie() - intQUANTITYSERVEDOLD)
+            /*
+             * plan du 27/12, point 6 : jamais plus servi que demande. Quantite passee de 2 a 1 puis prix modifie avant
+             * le rechargement de la grille : l'ecran renvoyait l'ancienne quantite servie (2) et l'avoir devenait
+             * negatif.
+             */
+            int servie = Math.min(params.getQteServie(), params.getQte());
+            detail.setIntQUANTITYSERVED(servie);
+            int intAVOIRSERVED = (servie - intQUANTITYSERVEDOLD)
                     + (detail.getIntAVOIRSERVED() != null ? detail.getIntAVOIRSERVED() : 0);
-            if (params.getQteServie() != intQUANTITYSERVEDOLD) {
+            if (servie != intQUANTITYSERVEDOLD) {
                 detail.setIntAVOIRSERVED(intAVOIRSERVED < 0 ? intQUANTITYSERVEDOLD : intAVOIRSERVED);
             }
             servirOffertes(detail, 0);

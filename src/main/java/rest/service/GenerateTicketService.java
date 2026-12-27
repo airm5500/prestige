@@ -117,6 +117,9 @@ public interface GenerateTicketService {
     /** Ticket monnaie, lot 4 : justificatif d'un remboursement (ORIGINAL, puis DUPLICATA). */
     JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException;
 
+    /** Plan du 27/12, point 6 : ticket de validation d'un avoir (produits remis au client). */
+    JSONObject imprimerTicketAvoirValide(String venteId) throws JSONException;
+
     /** Meme justificatif, construit sans impression ni trace (tests de rapprochement). */
     List<rest.service.ticket.TicketDocument> apercuRemboursementTicketMonnaie(String mouvementId) throws JSONException;
 

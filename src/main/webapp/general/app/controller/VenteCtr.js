@@ -6076,7 +6076,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         let record = e.record;
         let params = {};
         let url = '../api/v1/vente/update/item/vno';
-        let qteServie = record.get('intQUANTITYSERVED');
+        /* plan du 27/12, point 6 : quantité baissée puis prix modifié avant le rechargement : la ligne garde l'ancien servi */
+        let qteServie = Math.min(parseInt(record.get('intQUANTITYSERVED'), 10) || 0, parseInt(record.get('intQUANTITY'), 10) || 0);
         if (e.field === 'intQUANTITY') {
             if (record.get('promotionPalier')) {
                 // promotion « par palier de » : valeur tapee = boites payees ; inchangee, rien a envoyer

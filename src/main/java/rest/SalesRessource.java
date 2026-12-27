@@ -163,6 +163,20 @@ public class SalesRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /** Plan du 27/12, point 6 : ticket imprime a la validation d'un avoir. */
+    @POST
+    @Path("ticket/avoir/{id}")
+    public Response ticketAvoirValide(@PathParam("id") String id) throws JSONException {
+        if (Droits.utilisateur(servletRequest) == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        JSONObject json = suiviImpressionTicket.mesurer("vente/ticket/avoir", login(null),
+                () -> generateTicketService.imprimerTicketAvoirValide(id));
+        return Response.ok().entity(json.toString()).build();
+    }
+
     /**
      * Plan du 19/11, point 8 : ticket de la vente modifiee (« Ventes terminées », bouton « ticket vente modifiée ») :
      * vente d'origine, vente modifiee, differences et reglement sur un seul papier.
@@ -305,7 +319,7 @@ public class SalesRessource {
     }
 
     private static final java.util.Set<String> TYPES_IMAGE = new java.util.HashSet<>(
-            java.util.Arrays.asList("vno", "vo", "prevente", "modifiee", "reedition", "depot"));
+            java.util.Arrays.asList("vno", "vo", "prevente", "modifiee", "reedition", "depot", "avoir"));
 
     /**
      * Largeur demandee ; sans largeur, 80 mm (applications mobiles), sauf l'apercu du poste (« reedition », « depot »)
