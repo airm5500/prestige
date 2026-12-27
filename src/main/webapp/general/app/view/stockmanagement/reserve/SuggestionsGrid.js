@@ -781,8 +781,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
         // Une suggestion traitee s'imprime sous forme de compte rendu ; sinon on imprime la
         // suggestion elle-meme, celle qu'on emmene dans les rayons.
         var mode = (rec.get('str_STATUT') === 'TRAITEE') ? 'compte_rendu' : 'suggestion';
-        window.open('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode='
-                + mode + '&id=' + encodeURIComponent(rec.get('lg_SUGGESTION_RESERVE_ID')), '_blank');
+        window.open('../api/v1/editions/suggestion-reserve/'
+                + encodeURIComponent(rec.get('lg_SUGGESTION_RESERVE_ID')) + '?mode=' + mode, '_blank');
     },
 
     // Inventaire libre, sans partir d'une suggestion : la fenetre de selection porte sa propre

@@ -123,8 +123,8 @@ Ext.define('testextjs.controller.VenteTiersPayantsCtr', {
         if (tiersPayantId == null || tiersPayantId == undefined) {
             tiersPayantId = '';
         }
-        var linkUrl = '../SockServlet?mode=VENTE_TIERS_PAYANT&dtStart=' + dtStart + '&dtEnd=' + dtEnd
-                + '&query=' + query + '&tiersPayantId=' + tiersPayantId +
+        var linkUrl = '../api/v1/editions/bordereaux?dtStart=' + dtStart + '&dtEnd=' + dtEnd
+                + '&query=' + encodeURIComponent(query || '') + '&tiersPayantId=' + tiersPayantId +
                 '&groupeId=' + groupTp + '&typeTp=' + typeTp;
         window.open(linkUrl);
     },
@@ -220,8 +220,8 @@ Ext.define('testextjs.controller.VenteTiersPayantsCtr', {
             tiersPayantId = '';
         }
 
-        const linkUrl = '../SockServlet?mode=VENTE_TIERS_PAYANT_GROUP&dtStart=' + dtStart + '&dtEnd=' + dtEnd
-                + '&query=' + query + '&tiersPayantId=' + tiersPayantId +
+        const linkUrl = '../api/v1/editions/bordereaux?parGroupe=true&dtStart=' + dtStart + '&dtEnd=' + dtEnd
+                + '&query=' + encodeURIComponent(query || '') + '&tiersPayantId=' + tiersPayantId +
                 '&groupeId=' + groupTp + '&typeTp=' + typeTp;
         window.open(linkUrl);
     },

@@ -1,6 +1,6 @@
 /* global Ext */
 
-var url_services_pdf_fiche_inventaire = '../webservices/stockmanagement/inventaire/ws_generate_pdf.jsp';
+var url_services_pdf_fiche_inventaire = '../api/v1/editions/inventaire';
 var url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
 var url_services_data_famillearticle = '../webservices/configmanagement/famillearticle/ws_data.jsp';
 var url_services_data_zonegeo = '../webservices/configmanagement/zonegeographique/ws_data.jsp';

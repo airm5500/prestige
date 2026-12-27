@@ -2,7 +2,7 @@
 
 var url_services_data_client = '../webservices/configmanagement/client/ws_data.jsp';
 var url_services_transaction_client = '../webservices/configmanagement/client/ws_transaction.jsp?mode=';
-var url_services_pdf_client = '../webservices/configmanagement/client/ws_generate_pdf.jsp';
+var url_services_pdf_client = '../api/v1/editions/clients';
 var url_services_data_typetierspayant = '../webservices/tierspayantmanagement/typetierspayant/ws_data.jsp';
 // REST dedie a cet ecran (memes formats JSON que les JSP) : liste optimisee + toggle-statut
 var url_rest_data_clients = '../api/v1/client/gestion';
@@ -51,7 +51,7 @@ Ext.define('testextjs.view.configmanagement.client.ClientManager', {
         lg_TYPE_CLIENT_ID = "";
         var itemsPerPage = 20;
         url_services_data_client = '../webservices/configmanagement/client/ws_data.jsp';
-        url_services_pdf_client = '../webservices/configmanagement/client/ws_generate_pdf.jsp';
+        url_services_pdf_client = '../api/v1/editions/clients';
 
         var store = new Ext.data.Store({
             model: 'testextjs.model.Client',
@@ -636,7 +636,7 @@ Ext.define('testextjs.view.configmanagement.client.ClientManager', {
         var chaine = location.pathname;
         var reg = new RegExp("[/]+", "g");
         var tableau = chaine.split(reg);
-        var linkUrl = url_services_pdf_client + '?search_value=' + Ext.getCmp('rechecher').getValue() + "&lg_TYPE_CLIENT_ID=" + lg_TYPE_CLIENT_ID;
+        var linkUrl = url_services_pdf_client + '?search_value=' + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '') + "&lg_TYPE_CLIENT_ID=" + lg_TYPE_CLIENT_ID;
         testextjs.app.getController('App').onGeneratePdfFile(linkUrl);
     },
     onbtnexportCsv: function () {

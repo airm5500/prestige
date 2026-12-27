@@ -1,5 +1,5 @@
 var url_services_data_ecartinventaire = '../webservices/stockmanagement/inventaire/ws_data_ecart_inventaire.jsp';
-var url_services_pdf_inventaire = '../webservices/stockmanagement/inventaire/ws_generate_pdf.jsp';
+var url_services_pdf_inventaire = '../api/v1/editions/inventaire';
 
 
 Ext.define('testextjs.view.stockmanagement.inventaire.EcartInventaireManager', {

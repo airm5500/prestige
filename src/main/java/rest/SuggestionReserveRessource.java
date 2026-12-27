@@ -75,11 +75,11 @@ public class SuggestionReserveRessource {
         }
         JSONArray lignes = suggestionReserveService.lignesOuvertesAuto(user, p, s);
         java.util.Map<String, Object> params = reportUtil.officineData(user);
-        params.put("P_H_CLT_INFOS", "SEUIL DE RÉSERVE ATTEINT : PRODUITS À DÉPLACER");
-        params.put("P_PERIODE", rest.report.EditionSections.suggestionsReserve(lignes));
+        params.put("P_TITRE", "SEUIL DE RÉSERVE ATTEINT : PRODUITS À DÉPLACER");
+        params.put("P_CRITERES", rest.report.EditionSections.suggestionsReserve(lignes));
         params.put("P_INDICATEURS", rest.report.EditionSections.indicateursReserve(lignes));
         /* plan du 10/11, point 2 : edition dediee, colonnes et couleurs de la fenetre */
-        String url = reportUtil.buildReport(params, "rp_reserve_apres_entree",
+        String url = reportUtil.buildReport(params, "rp_reserve_apres_entree_2",
                 rest.report.EditionSections.reserveApresEntreeLignes(lignes));
         if (!reportUtil.editionEcrite(url)) {
             return Response.ok(

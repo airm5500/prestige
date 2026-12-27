@@ -172,6 +172,12 @@ Ext.define('testextjs.view.vente.depot.StatVenteDepot', {
                             iconCls: 'searchicon'
                         }, '-',
                         {
+                            text: 'Imprimer',
+                            tooltip: 'Imprimer la liste des ventes affichées (PDF)',
+                            itemId: 'btnImprimerListe',
+                            iconCls: 'printable'
+                        }, '-',
+                        {
                             text: 'Importer',
                             tooltip: 'Transformer les produits vendus d\'un dépôt en vente',
                             itemId: 'btnImporter',

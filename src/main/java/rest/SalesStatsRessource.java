@@ -89,6 +89,8 @@ public class SalesStatsRessource {
 
     @EJB
     private rest.report.ReportUtil reportUtil;
+    @EJB
+    private rest.service.impl.EditionsService editionsService;
 
     @EJB
     private rest.service.utils.ReportExcelExportService excelExportService;
@@ -771,6 +773,42 @@ public class SalesStatsRessource {
         }
         return Response.ok().entity(new JSONObject().put("success", true).put("url", url).put("msg", url).toString())
                 .build();
+    }
+
+    /** Suite du plan du 27/12, point 2 : liste des ventes aux depots, memes filtres et memes ventes que l'ecran. */
+    @GET
+    @Path("depots/pdf")
+    public Response imprimerVentesDepots(@QueryParam(value = "query") String query,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "hStart") String hStart, @QueryParam(value = "hEnd") String hEnd,
+            @QueryParam(value = "typeDepotId") String typeDepotId, @QueryParam(value = "depotId") String depotId) {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        SalesStatsParams body = paramsListeTerminees(query, dtStart, dtEnd, hStart, hEnd, false, false, null, null,
+                true, typeDepotId, depotId, null, null, null, null, null);
+        List<commonTasks.dto.VenteDTO> ventes = salesService.getListTerminees(body);
+        if (ventes.isEmpty()) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Aucune vente à imprimer").toString())
+                    .build();
+        }
+        DateTimeFormatter jour = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        String criteres = "Période du " + body.getDtStart().format(jour) + " " + body.gethStart() + " au "
+                + body.getDtEnd().format(jour) + " " + body.gethEnd();
+        if (ventes.size() >= EXPORT_VENTES_MAX) {
+            criteres += "\nListe tronquée aux " + EXPORT_VENTES_MAX + " premières ventes : affinez la période.";
+        }
+        String url = editionsService.ventesDepots(user, ventes, criteres);
+        if (url == null || url.isEmpty()) {
+            return Response.ok().entity(
+                    new JSONObject().put("success", false).put("msg", "L'édition n'a pas pu être générée").toString())
+                    .build();
+        }
+        return Response.ok().entity(new JSONObject().put("success", true).put("url", url).toString()).build();
     }
 
     private static String nonNul(String valeur) {

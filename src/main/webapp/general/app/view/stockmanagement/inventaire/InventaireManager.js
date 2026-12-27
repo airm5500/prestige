@@ -3,7 +3,7 @@
 var url_services_data_inventaire = '../api/v1/inventaire/liste';
 var url_services_transaction_inventaire = '../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=';
 var Me;
-var url_services_pdf_fiche_inventaire = '../webservices/stockmanagement/inventaire/ws_generate_pdf.jsp';
+var url_services_pdf_fiche_inventaire = '../api/v1/editions/inventaire';
 var url_services_rest_inventaire = '../api/v1/inventaire';
 
 Ext.define('testextjs.view.stockmanagement.inventaire.InventaireManager', {

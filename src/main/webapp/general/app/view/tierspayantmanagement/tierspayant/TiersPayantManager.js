@@ -15,7 +15,7 @@ var url_rest_typetierspayant_liste = '../api/v1/tierspayant/types';
 var url_services_data_typecontrat = '../webservices/configmanagement/typecontrat/ws_data.jsp';
 var url_services_data_regimecaisse = '../webservices/configmanagement/regimecaisse/ws_data.jsp';
 var url_services_data_risque = '../webservices/configmanagement/risque/ws_data.jsp';
-var url_services_pdf_tierspayant = '../webservices/tierspayantmanagement/tierspayant/ws_generate_pdf.jsp';
+var url_services_pdf_tierspayant = '../api/v1/editions/tiers-payants';
 
 var Me_Workflow;
 var lg_TYPE_TIERS_PAYANT_ID = "";
@@ -57,7 +57,7 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.TiersPayantManager'
         Me_Workflow = this;
         lg_TYPE_TIERS_PAYANT_ID = "";
 
-        url_services_pdf_tierspayant = '../webservices/tierspayantmanagement/tierspayant/ws_generate_pdf.jsp';
+        url_services_pdf_tierspayant = '../api/v1/editions/tiers-payants';
         let itemsPerPage = 20;
 
         const store = new Ext.data.Store({
@@ -558,7 +558,7 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.TiersPayantManager'
         var reg = new RegExp("[/]+", "g");
         var tableau = chaine.split(reg);
         var sitename = tableau[1];
-        var linkUrl = url_services_pdf_tierspayant + '?search_value=' + Ext.getCmp('rechecher').getValue() + "&lg_TYPE_TIERS_PAYANT_ID=" + lg_TYPE_TIERS_PAYANT_ID;
+        var linkUrl = url_services_pdf_tierspayant + '?search_value=' + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '') + "&lg_TYPE_TIERS_PAYANT_ID=" + lg_TYPE_TIERS_PAYANT_ID;
         testextjs.app.getController('App').onGeneratePdfFile(linkUrl);
     },
     onRemoveClick: function (grid, rowIndex) {

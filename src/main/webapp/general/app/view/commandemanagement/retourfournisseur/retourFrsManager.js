@@ -3,7 +3,7 @@
 var url_services_data_retourfournisseur_list = '../webservices/commandemanagement/retourfournisseur/ws_data.jsp';
 var url_services_transaction_retourfournisseur = '../webservices/commandemanagement/retourfournisseur/ws_transaction.jsp?mode=';
 var url_services_data_grossiste = '../webservices/configmanagement/grossiste/ws_data.jsp';
-var url_services_pdf_retourfournisseur = '../webservices/commandemanagement/retourfournisseur/ws_generate_pdf.jsp';
+var url_services_pdf_retourfournisseur = '../api/v1/editions/retour-fournisseur/';
 var url_services_data_famille_select_dovente = '../webservices/sm_user/famille/ws_data_jdbc.jsp';
 var Me;
 var valdatedebut = "";
@@ -566,7 +566,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
         var reg = new RegExp("[/]+", "g");
         var tableau = chaine.split(reg);
         var sitename = tableau[1];
-        var linkUrl = url_services_pdf_retourfournisseur + '?lg_RETOUR_FRS_ID=' + rec.get('lg_RETOUR_FRS_ID');
+        var linkUrl = url_services_pdf_retourfournisseur + encodeURIComponent(rec.get('lg_RETOUR_FRS_ID'));
         window.open(linkUrl);
 //        testextjs.app.getController('App').onLunchPrinter(linkUrl);
     },

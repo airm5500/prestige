@@ -5,7 +5,7 @@ var url_services_transaction_famille = '../webservices/sm_user/famille/ws_transa
 var url_services_transaction_app_remise = '../webservices/configmanagement/famillearticle/ws_transaction_maxVente.jsp?mode=';
 var url_services_data_max_app_remise = '../webservices/configmanagement/famillearticle/ws_data_maxVente.jsp';
 var url_services_data_dci = '../webservices/configmanagement/dci/ws_data.jsp';
-var url_services_article_generate_pdf = '../webservices/sm_user/famille/ws_generate_pdf.jsp';
+var url_services_article_generate_pdf = '../api/v1/editions/articles';
 var lg_EMPLACEMENT_ID = "";
 var Me_Workflow;
 
@@ -1803,7 +1803,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
             + '&stock_value=' + stock_value
             + '&lg_CODE_TVA_ID=' + lg_CODE_TVA_ID
             + '&titre_filtre=' + encodeURIComponent(titre_filtre)
-            + '&search_value=' + Me_Workflow.fmField('rechecher').getValue();
+            + '&search_value=' + encodeURIComponent(Me_Workflow.fmField('rechecher').getValue() || '');
 
     window.open(linkUrl);
 },

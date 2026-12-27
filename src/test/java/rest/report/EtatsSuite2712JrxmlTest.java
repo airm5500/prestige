@@ -49,8 +49,10 @@ class EtatsSuite2712JrxmlTest {
     private static List<String> textes(String etat, Map<String, Object> p, List<?> lignes) throws Exception {
         try (InputStream in = EtatsSuite2712JrxmlTest.class.getResourceAsStream("/reports/" + etat + ".jrxml")) {
             assertNotNull(in, etat + " absent des ressources");
-            JasperPrint j = JasperFillManager.fillReport(JasperCompileManager.compileReport(in), p,
-                    new JRBeanCollectionDataSource(lignes));
+            net.sf.jasperreports.engine.JasperReport r = JasperCompileManager.compileReport(in);
+            /* sans ce reglage, Jasper coupe le texte sans le dire */
+            r.setProperty("net.sf.jasperreports.print.keep.full.text", "true");
+            JasperPrint j = JasperFillManager.fillReport(r, p, new JRBeanCollectionDataSource(lignes));
             List<String> t = new ArrayList<>();
             j.getPages().forEach(page -> page.getElements().forEach((JRPrintElement e) -> {
                 if (e instanceof JRPrintText) {

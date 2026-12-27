@@ -69,6 +69,9 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
             'ventehistoriquedepotmanager #rechercher': {
                 click: this.doSearch
             },
+            'ventehistoriquedepotmanager #btnImprimerListe': {
+                click: this.onImprimerListe
+            },
             'ventehistoriquedepotmanager #typeVente': {
                 select: this.doSearch
             },
@@ -96,7 +99,7 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
     onFacture: function (view, rowIndex, colIndex, item, e, rec, row) {
         const me = this;
         const client = rec.get('clientFullName');
-        const linkUrl = '../webservices/sm_user/detailsvente/ws_generate_facture_pdf.jsp?lg_PREENREGISTREMENT_ID=' + rec.get('lgPREENREGISTREMENTID');
+        const linkUrl = '../api/v1/editions/facture-vente/' + rec.get('lgPREENREGISTREMENTID');
         if (client !== '') {
             window.open(linkUrl);
         } else {
@@ -172,9 +175,48 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
             me.doSearch();
         }
     },
+    /* suite du plan du 27/12, point 2 : liste des ventes affichees, memes filtres que la grille */
+    onImprimerListe: function (btn) {
+        if (btn.isDisabled()) {
+            return;
+        }
+        const libelle = btn.getText();
+        const message = function (texte) {
+            PrestigeToast.afficher(texte, {niveau: 'erreur', titre: 'Impression'});
+        };
+        btn.disable();
+        btn.setText('PDF en préparation…');
+        Ext.Ajax.request({
+            url: '../api/v1/ventestats/depots/pdf',
+            method: 'GET',
+            params: this.filtresListe(),
+            timeout: 600000,
+            callback: function () {
+                btn.setText(libelle);
+                btn.enable();
+            },
+            success: function (reponse) {
+                const objet = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (objet.success && objet.url) {
+                    window.open('..' + objet.url);
+                } else {
+                    message(objet.msg || "L'édition n'a pas pu être générée.");
+                }
+            },
+            failure: function (reponse) {
+                message("L'édition n'a pas pu être générée (erreur " + reponse.status + ').');
+            }
+        });
+    },
     doSearch: function () {
         const me = this;
-        const filtres = {
+        const filtres = me.filtresListe();
+        me.getVentemanagerGrid().getStore().load({params: filtres});
+        me.fetchAmount(filtres);
+    },
+    filtresListe: function () {
+        const me = this;
+        return {
             "query": me.getQueryField().getValue(),
             "dtStart": me.getDtStart().getSubmitValue(),
             "dtEnd": me.getDtEnd().getSubmitValue(),
@@ -186,8 +228,6 @@ Ext.define('testextjs.controller.StatVenteDepotCtr', {
             "depotOnly": true,
             "depotId": me.getDepotId().getValue()
         };
-        me.getVentemanagerGrid().getStore().load({params: filtres});
-        me.fetchAmount(filtres);
     },
 
     onShowProduits: function (record) {

@@ -348,7 +348,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
     onFacture: function (view, rowIndex, colIndex, item, e, rec, row) {
         const me = this;
         const client = rec.get('clientFullName');
-        const linkUrl = '../webservices/sm_user/detailsvente/ws_generate_facture_pdf.jsp?lg_PREENREGISTREMENT_ID=' + rec.get('lgPREENREGISTREMENTID');
+        const linkUrl = '../api/v1/editions/facture-vente/' + rec.get('lgPREENREGISTREMENTID');
         if (client !== '') {
             window.open(linkUrl);
         } else {

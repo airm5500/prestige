@@ -766,7 +766,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
     },
     onPdfClick: function (lg_SUGGESTION_ORDER_ID) {
 
-        let linkUrl = "../webservices/sm_user/suggerercde/ws_generate_pdf.jsp?lg_SUGGESTION_ORDER_ID=" + lg_SUGGESTION_ORDER_ID;
+        let linkUrl = "../api/v1/editions/suggestion/" + encodeURIComponent(lg_SUGGESTION_ORDER_ID);
         window.open(linkUrl);
     },
     onMakeOrderClick: function (grid, rowIndex, colIndex, item, e) {
