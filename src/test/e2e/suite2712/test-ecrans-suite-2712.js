@@ -174,6 +174,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
   } catch (e) { await sess.p.screenshot({ path: (process.env.TEMP || '.') + '/suite-2712-echec.png' }).catch(() => {}); ok('Parcours sans exception', false, e.stack); } finally {
     exec('SET FOREIGN_KEY_CHECKS=0; REPLACE INTO t_officine SELECT * FROM zze2e_officine; DROP TABLE zze2e_officine');
     remettreDroits(); exec(`DELETE FROM ticket_edition WHERE id LIKE '${MARQUE}-T%'`); exec(`UPDATE t_famille SET str_STATUT = 'enable' WHERE lg_FAMILLE_ID IN ('${P[0].id}','${P[1].id}')`); exec(`UPDATE t_officine SET str_PHONES_TITULAIRE = NULLIF('${titulaire0}', '') WHERE lg_OFFICINE_ID = '1'`);
+    if (SEUL.includes('C')) { exec(`DELETE l FROM t_constat_livraison_ligne l JOIN t_constat_livraison c ON c.id = l.constat_id WHERE c.bl_ref = '${MARQUE}BL2'; DELETE FROM t_constat_livraison WHERE bl_ref = '${MARQUE}BL2'`); }
     if (constatId) { exec(`DELETE FROM t_constat_livraison_ligne WHERE constat_id = '${constatId}'; DELETE FROM t_constat_livraison WHERE id = '${constatId}'`); }
     await sess.b.close(); A.nettoyer();
   }
