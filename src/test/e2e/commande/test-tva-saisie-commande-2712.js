@@ -25,10 +25,10 @@ async function ajouter(p, produit, qte) {
 
 (async () => {
   const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
-  const choisir = (v, n) => q(`SELECT CONCAT(f.lg_FAMILLE_ID, '\t', f.int_CIP) FROM t_famille f JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID WHERE f.str_STATUT = 'enable' AND t.int_VALUE = ${v} AND f.int_CIP REGEXP '^[0-9]{7}$' AND (SELECT COUNT(*) FROM t_famille g WHERE g.int_CIP = f.int_CIP) = 1 AND EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable') ORDER BY f.lg_FAMILLE_ID LIMIT 1 OFFSET ${n}`).split('\t');
+  const choisir = (v, n) => q(`SELECT CONCAT(f.lg_FAMILLE_ID, '\t', f.int_CIP) FROM t_famille f JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID WHERE f.str_STATUT = 'enable' AND t.int_VALUE = ${v} AND f.int_CIP REGEXP '^[0-9]{7}$' AND (SELECT COUNT(*) FROM t_famille g WHERE g.int_CIP = f.int_CIP) = 1 AND EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable') ORDER BY f.lg_FAMILLE_ID LIMIT 1 OFFSET ${n}`).split(/\\t|\t/);
   const P = [[0, 40], [9, 3], [18, 40], [18, 41]].map(([v, n]) => { const c = choisir(v, n); return { id: c[0], cip: c[1], tva: v }; });
   const codes = P.map((x) => q(`SELECT lg_CODE_TVA_ID FROM t_famille WHERE lg_FAMILLE_ID = '${x.id}'`)); let sess = null, commande = null, droit = false;
-  const traces = (id) => q(`SELECT COUNT(*), IFNULL(MAX(str_DETAIL), '') FROM t_event_log WHERE str_TYPE_LOG = '${id}' AND dt_CREATED >= '${debut}'`).split('\t');
+  const traces = (id) => q(`SELECT COUNT(*), IFNULL(MAX(str_DETAIL), '') FROM t_event_log WHERE str_TYPE_LOG = '${id}' AND dt_CREATED >= '${debut}'`).split(/\\t|\t/);
   const lignes = () => q(`SELECT GROUP_CONCAT(CONCAT_WS('/', lg_FAMILLE_ID, int_NUMBER, int_PAF_DETAIL, int_PRICE_DETAIL) ORDER BY lg_FAMILLE_ID) FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'`);
   try {
     exec(`UPDATE t_famille SET lg_CODE_TVA_ID = NULL WHERE lg_FAMILLE_ID = '${P[3].id}'`);

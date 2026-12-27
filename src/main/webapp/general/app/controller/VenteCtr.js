@@ -4760,6 +4760,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             }, 1);
         }
     },
+    /* valeur nettoyee tout de suite : l'evenement change n'arrive que 50 ms apres la derniere touche (douchette) */
+    codeMobileSaisi: function (champ) {
+        return champ ? this.codeMobileNettoye(champ.getValue(), champ.lastValue) : '';
+    },
     onCodeMobileChange: function (champ, valeur, avant) {
         const propre = this.codeMobileNettoye(valeur, avant);
         if (propre !== valeur) {
@@ -4777,8 +4781,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         e.stopEvent();
         const autre = this.codeMobileCmp(champ.itemId === 'codeMobile' ? 'codeMobileExtra' : 'codeMobile');
-        if (String(champ.getValue() || '').length === 4 && autre && autre.isVisible()
-                && String(autre.getValue() || '').length < 4) {
+        if (this.codeMobileSaisi(champ).length === 4 && autre && autre.isVisible()
+                && this.codeMobileSaisi(autre).length < 4) {
             autre.focus(true, 20);
             return;
         }
@@ -4801,7 +4805,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 return;
             }
             const champ = me.codeMobileCmp(r.typeReglement === me.extraModeReglementId ? 'codeMobileExtra' : 'codeMobile');
-            const code = champ ? String(champ.getValue() || '') : '';
+            const code = me.codeMobileSaisi(champ);
             if (code.length === 4) {
                 r.codeTransaction = code;
             } else {

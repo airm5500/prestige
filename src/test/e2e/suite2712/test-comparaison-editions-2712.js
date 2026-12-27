@@ -14,7 +14,7 @@ const BASE = process.env.BASE || 'http://localhost:8080/prestige';
 const res = [];
 const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 700) + ']' : '')); };
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
-const un = (s) => q(s + ' LIMIT 1').split(/\r?\n/)[0].split('\t');
+const un = (s) => q(s + ' LIMIT 1').split(/\r?\n/)[0].split(/\\t|\t/);
 /* ancien etat sans modele dans REPORTS : rien a comparer */
 const ANCIENS_EN_PANNE = /^inventaire-reserve-(comptage-agent|alerte)/; // il renvoyait le PDF precedent ou une erreur
 /* facture de vente : l'ancien HT etait coupe sur la ligne et arrondi au total ; HT + TVA = TTC dans le nouveau, 1 F d'ecart admis */

@@ -1460,11 +1460,11 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     itemId: 'codesMobile',
                                                     hidden: true,
                                                     layout: {type: 'hbox', align: 'middle'},
-                                                    margin: '0 0 4 0',
-                                                    defaults: {xtype: 'textfield', flex: 1, hidden: true, height: 32,
+                                                    margin: 0,
+                                                    defaults: {xtype: 'textfield', flex: 1, hidden: true, height: 28,
                                                         labelWidth: 150, enableKeyEvents: true, selectOnFocus: true,
                                                         emptyText: '4 derniers', msgTarget: 'side',
-                                                        fieldStyle: 'text-transform:uppercase;font-weight:700;letter-spacing:2px;height:32px'},
+                                                        fieldStyle: 'text-transform:uppercase;font-weight:700;letter-spacing:2px;height:28px'},
                                                     items: [{itemId: 'codeMobile'}, {itemId: 'codeMobileExtra', margin: '0 0 0 8'}]
                                                 },
                                                 {
