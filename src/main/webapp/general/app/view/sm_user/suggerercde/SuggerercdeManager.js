@@ -535,7 +535,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 {header: Me_Window.moisCourt(3), tooltip: AppController.getMonthToDisplay(3, currentMonth), dataIndex: 'int_VALUE3', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 /* plan du 17/12, point 2 : le stock detail s'affiche dans une bulle au survol de l'icone « i » (plus de fenetre) */
                                 {itemId: 'colStockDetail', width: 30, sortable: false, menuDisabled: true, align: 'center', dataIndex: 'int_STOCK_DETAIL',
-                                    tooltip: 'Stock détail (boîtes ouvertes) : passer la souris sur le « i »',
+                                    tooltip: 'Stock et consommation du détail (boîtes ouvertes) : passer la souris sur le « i »',
                                     renderer: function (v, meta, record) {
                                         return Me_Window.iconeStockDetail(record);
                                     }},
@@ -1583,13 +1583,26 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         var e = Ext.String.htmlEncode, details = rec.get('detailStock') || [], nb = function (v) {
             return String(Math.round(Number(v) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
         };
+        /* plan du 27/12, point 2 : consommation du détail, mois en cours puis trois mois précédents (en unités) */
+        var mois = [0, 1, 2, 3], conso = function (d, i) {
+            return Number((d.conso || [])[i]) || 0;
+        };
         var lignes = Ext.Array.map(details, function (d) {
-            return '<tr><td>' + e(d.nom || '') + '</td><td class="v">' + nb(d.stock) + '</td></tr>';
+            return '<tr><td>' + e(d.nom || '') + '</td><td class="v">' + nb(d.stock) + '</td>' + Ext.Array.map(mois, function (i) {
+                return '<td class="v c">' + nb(conso(d, i)) + '</td>';
+            }).join('') + '</tr>';
         });
         if (details.length > 1) {
-            lignes.push('<tr><td>Total</td><td class="v">' + nb(rec.get('int_STOCK_DETAIL')) + '</td></tr>');
+            lignes.push('<tr><td>Total</td><td class="v">' + nb(rec.get('int_STOCK_DETAIL')) + '</td>' + Ext.Array.map(mois, function (i) {
+                return '<td class="v c">' + nb(Ext.Array.sum(Ext.Array.map(details, function (d) {
+                    return conso(d, i);
+                }))) + '</td>';
+            }).join('') + '</tr>');
         }
-        return '<b>Stock détail</b><table class="sugg-bl-table">' + lignes.join('') + '</table>';
+        return '<b>Stock détail et consommation (en unités)</b><table class="sugg-bl-table"><tr><td></td><td class="v">Stock</td>'
+                + Ext.Array.map(mois, function (i) {
+                    return '<td class="v c">' + e(Me_Window.moisCourt(i)) + '</td>';
+                }).join('') + '</tr>' + lignes.join('') + '</table>';
     },
 
     /** Icone « i » de la colonne stock detail, seulement pour un produit qui a un article detail actif. */
@@ -1601,7 +1614,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             Ext.util.CSS.createStyleSheet('.sugg-bl-info{display:inline-block;width:15px;height:15px;margin-left:3px;'
                     + 'border-radius:50%;background:#1E5FA8;color:#fff;font:bold 11px/15px Georgia,serif;text-align:center;'
                     + 'cursor:pointer;vertical-align:1px;font-style:italic}.sugg-bl-info:hover{background:#c26500}'
-                    + '.sugg-bl-table td{padding:1px 10px 1px 0;white-space:nowrap}.sugg-bl-table td.v{font-weight:bold}',
+                    + '.sugg-bl-table td{padding:1px 10px 1px 0;white-space:nowrap}.sugg-bl-table td.v{font-weight:bold;text-align:right}',
                     'sugg-bl-info-style');
         }
         return '<span class="sugg-bl-info sugg-stock-detail" role="img" aria-label="Stock détail" data-qtip="'

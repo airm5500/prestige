@@ -61,4 +61,41 @@ class SuggestionStockDetailCoherenceTest {
         SuggestionImpl.ajouterStockDetail(vide, Collections.emptyList());
         assertFalse(vide.has("int_STOCK_DETAIL") || vide.has("detailStock"));
     }
+
+    /** Plan du 27/12, point 2 : la consommation de chaque detail est rendue telle quelle, mois en cours d'abord. */
+    @Test
+    void consommationParMoisRepriseTelleQuelle() {
+        Random r = new Random(20261227L);
+        for (int c = 0; c < CAS; c++) {
+            List<Object[]> details = new ArrayList<>();
+            int n = 1 + r.nextInt(3);
+            for (int i = 0; i < n; i++) {
+                details.add(new Object[] { "D" + i, r.nextInt(100),
+                        new int[] { r.nextInt(500), r.nextInt(500), 0, r.nextInt(3) } });
+            }
+            JSONObject json = new JSONObject();
+            SuggestionImpl.ajouterStockDetail(json, details);
+            for (int i = 0; i < n; i++) {
+                JSONArray lue = json.getJSONArray("detailStock").getJSONObject(i).getJSONArray("conso");
+                int[] attendue = (int[]) details.get(i)[2];
+                assertEquals(SuggestionImpl.MOIS_CONSO_DETAIL, lue.length());
+                for (int m = 0; m < attendue.length; m++) {
+                    assertEquals(attendue[m], lue.getInt(m), "mois " + m + ", cas " + c);
+                }
+            }
+        }
+    }
+
+    /** Chaque date tombe dans le bon mois, passage d'annee compris. */
+    @Test
+    void rangDuMoisMemeAuPassageDAnnee() {
+        Random r = new Random(20261228L);
+        for (int c = 0; c < CAS; c++) {
+            java.time.LocalDate mois = java.time.LocalDate.of(2024 + r.nextInt(4), 1 + r.nextInt(12), 1);
+            int recul = r.nextInt(6);
+            java.time.LocalDate vente = mois.minusMonths(recul).withDayOfMonth(1 + r.nextInt(28));
+            assertEquals(recul, SuggestionImpl.rangMoisDetail(mois, vente.getYear() * 12 + vente.getMonthValue()),
+                    mois + " " + vente);
+        }
+    }
 }

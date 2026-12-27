@@ -2393,21 +2393,68 @@ public class SuggestionImpl implements SuggestionService {
         try {
             @SuppressWarnings("unchecked")
             List<Object[]> rows = getEmg().createNativeQuery(
-                    "SELECT d.lg_FAMILLE_PARENT_ID, d.str_NAME, IFNULL(SUM(sd.int_NUMBER_AVAILABLE), 0) FROM t_famille d"
+                    "SELECT d.lg_FAMILLE_PARENT_ID, d.str_NAME, IFNULL(SUM(sd.int_NUMBER_AVAILABLE), 0), d.lg_FAMILLE_ID FROM t_famille d"
                             + " LEFT JOIN t_famille_stock sd ON sd.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND sd.lg_EMPLACEMENT_ID = ?1"
                             + " WHERE d.lg_FAMILLE_PARENT_ID IN ?2 AND d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable'"
                             + " GROUP BY d.lg_FAMILLE_ID, d.lg_FAMILLE_PARENT_ID, d.str_NAME ORDER BY d.str_NAME")
                     .setParameter(1, empl != null ? empl : "").setParameter(2, ids).getResultList();
+            Map<String, int[]> consos = consommationsDetail(
+                    rows.stream().map(r -> String.valueOf(r[3])).collect(Collectors.toList()), empl, LocalDate.now());
             for (Object[] r : rows) {
                 if (r[0] != null) {
-                    resultat.computeIfAbsent(r[0].toString(), k -> new ArrayList<>()).add(new Object[] {
-                            r[1] != null ? r[1].toString() : "", r[2] != null ? ((Number) r[2]).intValue() : 0 });
+                    resultat.computeIfAbsent(r[0].toString(), k -> new ArrayList<>())
+                            .add(new Object[] { r[1] != null ? r[1].toString() : "",
+                                    r[2] != null ? ((Number) r[2]).intValue() : 0,
+                                    consos.getOrDefault(String.valueOf(r[3]), new int[MOIS_CONSO_DETAIL]) });
                 }
             }
         } catch (Exception e) {
             LOG.log(Level.WARNING, "stock detail de la suggestion", e);
         }
         return resultat;
+    }
+
+    /** Plan du 27/12, point 2 : mois montres dans la bulle du detail, le mois en cours puis les trois precedents. */
+    static final int MOIS_CONSO_DETAIL = 4;
+
+    /**
+     * Plan du 27/12, point 2 : unites vendues de chaque article detail, du mois en cours ([0]) au troisieme mois
+     * precedent ([3]). Memes ventes retenues que les colonnes de consommation de la boite (getProduitQuantity), en une
+     * seule requete pour la page.
+     */
+    private Map<String, int[]> consommationsDetail(List<String> ids, String empl, LocalDate jour) {
+        Map<String, int[]> resultat = new java.util.HashMap<>();
+        if (ids.isEmpty()) {
+            return resultat;
+        }
+        LocalDate mois = jour.withDayOfMonth(1);
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = getEmg().createNativeQuery(
+                "SELECT d.lg_FAMILLE_ID, YEAR(d.dt_CREATED) * 12 + MONTH(d.dt_CREATED), SUM(d.int_QUANTITY)"
+                        + " FROM t_preenregistrement_detail d"
+                        + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID"
+                        + " JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID"
+                        + " WHERE d.lg_FAMILLE_ID IN ?1 AND d.dt_CREATED >= ?2 AND d.dt_CREATED < ?3 AND d.int_QUANTITY > 0"
+                        + " AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0"
+                        + " AND p.lg_TYPE_VENTE_ID <> '5' AND u.lg_EMPLACEMENT_ID = ?4"
+                        + " GROUP BY d.lg_FAMILLE_ID, YEAR(d.dt_CREATED) * 12 + MONTH(d.dt_CREATED)")
+                .setParameter(1, ids)
+                .setParameter(2, java.sql.Timestamp.valueOf(mois.minusMonths(MOIS_CONSO_DETAIL - 1L).atStartOfDay()))
+                .setParameter(3, java.sql.Timestamp.valueOf(mois.plusMonths(1).atStartOfDay()))
+                .setParameter(4, empl != null ? empl : "").getResultList();
+        for (Object[] r : rows) {
+            int rang = rangMoisDetail(mois, ((Number) r[1]).intValue());
+            if (rang >= 0 && rang < MOIS_CONSO_DETAIL) {
+                resultat.computeIfAbsent(r[0].toString(), k -> new int[MOIS_CONSO_DETAIL])[rang] = ((Number) r[2])
+                        .intValue();
+            }
+        }
+        return resultat;
+    }
+
+    /** Rang d'un mois (annee x 12 + mois) : 0 = mois en cours, 1 = mois precedent, y compris au passage d'annee. */
+    static int rangMoisDetail(LocalDate moisCourant, int cle) {
+        return moisCourant.getYear() * 12 + moisCourant.getMonthValue() - cle;
     }
 
     /** Champs « int_STOCK_DETAIL » (somme) et « detailStock » (nom et stock de chaque detail) d'une ligne. */
@@ -2420,7 +2467,11 @@ public class SuggestionImpl implements SuggestionService {
         for (Object[] d : details) {
             int stock = (Integer) d[1];
             somme += stock;
-            liste.put(new JSONObject().put("nom", d[0]).put("stock", stock));
+            JSONObject detail = new JSONObject().put("nom", d[0]).put("stock", stock);
+            if (d.length > 2) {
+                detail.put("conso", new JSONArray((int[]) d[2]));
+            }
+            liste.put(detail);
         }
         json.put("int_STOCK_DETAIL", somme);
         json.put("detailStock", liste);
