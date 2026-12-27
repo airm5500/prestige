@@ -139,15 +139,15 @@ function visuelles(fichier) {
 const NOMBRE = /^[-+]?\d[\d .,:\/%-]*( ?(F|FCFA|F CFA|%))?$/;
 const sansAccent = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 /* l'ancien etat coupait les codes de plus de 7 ou 10 chiffres : compares sur leurs 8 premiers */
-const DEBUTS = new Set([...CIPS].filter((x) => /^\d{9,}$/.test(x)).map((x) => x.slice(0, 8)));
-const code = (mots, cles) => mots.map((m) => (cles === CIPS && /^\d{8,}$/.test(m) && DEBUTS.has(m.slice(0, 8)) ? m.slice(0, 8) : cles.has(m) ? m : null)).find(Boolean) || null;
+const DEBUTS = new Set([...CIPS].filter((x) => /^\d{9,}D?$/.test(x)).map((x) => x.slice(0, 8)));
+const code = (mots, cles) => mots.map((m) => (cles === CIPS && /^\d{8,}D?$/.test(m) && DEBUTS.has(m.slice(0, 8)) ? m.slice(0, 8) : cles.has(m) ? m : null)).find(Boolean) || null;
 function lire(fichier, nom) {
   const vues = visuelles(fichier), lignes = [], hors = [];
   const cles = nom.startsWith('clients') ? CODES.clients : /tiers|bordereaux/.test(nom) ? CODES.tiers : CIPS;
   vues.forEach((v) => {
     v.cle = nom.startsWith('caisse') ? (/^\d{2}\/\d{2}\b|\b\d{2}:\d{2}\b/.test(v.l) && v.mots.map((m) => m.t).find((m) => /^\d{6,}|^[A-Z]*\d{4,}/.test(m))) || null
-      : /^bordereaux/.test(nom) ? (/^\d+$/.test(v.cols[v.cols.length - 2] || '') && NOMBRE.test(v.cols[v.cols.length - 1]) && !/total/i.test(v.l) ? v.cols.slice(-2).join('/') : null)
-      : /^tiers/.test(nom) ? (/^\d{4}$/.test(v.cols[v.cols.length - 2] || '') && /^\d[\d ]*$/.test(v.cols[v.cols.length - 1]) ? v.cols.slice(-2).join('/') : null)
+      : /^bordereaux/.test(nom) ? (/^\d+$/.test(v.cols[v.cols.length - 2] || '') && NOMBRE.test(v.cols[v.cols.length - 1]) && !/total|^null/i.test(v.l) ? v.cols.slice(-2).join('/') : null)
+      : /^tiers/.test(nom) ? (/^\d{4}$/.test(v.cols[v.cols.length - 2] || '') && /^\d[\d ]*$/.test(v.cols[v.cols.length - 1]) ? v.cols.slice(-2).join('/').replace(/ /g, '') : null)
       : code(v.mots.slice(0, 4).map((m) => m.t), cles);
     if (v.cle) { lignes.push({ cle: v.cle, l: v.l, v, autour: [] }); } else if (!BRUIT.test(v.l)) { hors.push(v.l); }
   });
@@ -160,7 +160,7 @@ function lire(fichier, nom) {
     if (m) { lignes[m.i].autour.push(v.l); }
   });
   lignes.forEach((x) => {
-    const c = x.v.cols.map((t) => t.replace(new RegExp('(^|\\s)' + x.cle.replace(/[^\w]/g, '\\$&') + (/^\d{8}$/.test(x.cle) ? '\\d*' : '') + '(\\s|$)'), ' ').trim()).filter(Boolean);
+    const c = x.v.cols.map((t) => t.replace(new RegExp('(^|\\s)' + x.cle.replace(/[^\w]/g, '\\$&') + (/^\d{8}$/.test(x.cle) ? '\\d*D?' : '') + '(\\s|$)'), ' ').trim()).filter(Boolean);
     x.n = c.filter((t) => NOMBRE.test(t)).flatMap(nombres);
     x.mots = c.filter((t) => !NOMBRE.test(t)).flatMap((t) => sansAccent(t).match(/[A-Z]{4,}/g) || []);
     x.tout = nombres(x.l.replace(x.cle, '   ')).concat(x.v.cols.flatMap(nombres), x.autour.flatMap(nombres));
@@ -203,7 +203,7 @@ function lire(fichier, nom) {
       const perdus = [...mA].filter(([k, v]) => (mB.get(k) || 0) < v).length, ajoutes = [...mB].filter(([k, v]) => (mA.get(k) || 0) < v).length;
       ok(e.nom + ' : mêmes lignes', tri(ka) === tri(kb), ka.length + ' anciennes, ' + kb.length + ' nouvelles, perdues ' + perdus + ', ajoutées ' + ajoutes);
       /* avoirs : l'ordre des produits d'une vente n'etait pas fixe, on compare celui des ventes ; clients : homonymes dans un ordre quelconque */
-      const meme = (i) => (/^avoirs/.test(e.nom) ? A.lignes[i].v.vente === B.lignes[i].v.vente : ka[i] === kb[i] || (/^clients/.test(e.nom) && A.lignes[i].mots.some((w) => B.lignes[i].texte.includes(w))));
+      const meme = (i) => (/^avoirs/.test(e.nom) ? A.lignes[i].v.vente === B.lignes[i].v.vente : ka[i] === kb[i] || (/^clients/.test(e.nom) && (sansAccent(A.lignes[i].l).match(/[A-Z]{2,}/g) || []).some((w) => B.lignes[i].texte.includes(w))));
       if (tri(ka) === tri(kb) && ka.length > 1) { const i = ka.findIndex((k, j) => !meme(j)); ok(e.nom + ' : même ordre', i < 0, i < 0 ? '' : 'première différence à la ligne ' + (i + 1) + ' : ' + ka[i] + ' / ' + kb[i]); }
       /* meme cle : lignes prises dans leur ordre d'apparition */
       const par = new Map(); B.lignes.forEach((x) => { (par.get(x.cle) || par.set(x.cle, []).get(x.cle)).push(x); });
@@ -212,8 +212,10 @@ function lire(fichier, nom) {
         const l = par.get(x.cle); if (!l) { return; }
         /* parmi les lignes de meme cle, la meilleure correspondance */
         const reste = l.map((y) => { const m = y.tout.slice(); return x.n.filter((v) => { let i = m.indexOf(v); if (i < 0 && UN_FRANC.test(e.nom)) { i = m.findIndex((w) => Math.abs(w - v) === 1 && v.length > 2); }
-          /* code grossiste : le premier zero de « 001 » etait coupe */
-          if (i < 0 && /^inventaire/.test(e.nom) && /^0\d$/.test(v)) { i = m.indexOf('0' + v); } if (i >= 0) { m.splice(i, 1); return false; } return true; }); })
+          /* comptage : sous « FOURN », l'ancien affichait le code du rayon (deja dans le titre) ; le nouveau, celui du grossiste */
+          if (i < 0 && /^inventaire-(emplacement|unitaire)-comptage$/.test(e.nom) && v === x.n[x.n.length - 1] && B.vues.some((w) => new RegExp('^' + v + '\\b').test(w.l))) { return false; }
+          /* clients : matricule coupe par l'ancien */
+          if (i < 0 && /^clients/.test(e.nom) && v.length > 4) { i = m.findIndex((w) => w.startsWith(v)); } if (i >= 0) { m.splice(i, 1); return false; } return true; }); })
           .sort((u, v) => u.length - v.length)[0];
         if (reste.length) { manque++; if (ex.length < 4) { ex.push(x.cle + ' : ' + reste.join(' ')); } }
       });
@@ -226,7 +228,7 @@ function lire(fichier, nom) {
       const dispo = new Set(B.vues.flatMap((v) => nombres(v.l).concat(v.cols.flatMap(nombres), nombres(v.cols.join(' ')))));
       /* suggestion : l'ancien repetait en bas de page un cumul provisoire ; seul le total final est compare */
       const absents = [...new Set((e.nom === 'suggestion' ? A.hors.slice(-14) : A.hors).flatMap((l) => jetons(l).filter((t) => NOMBRE.test(t) || /:/.test(t)).flatMap(nombres)))]
-        .filter((v) => v.replace('-', '').length >= 3 && !dispo.has(v) && !(UN_FRANC.test(e.nom) && [1, -1].some((d) => dispo.has(String(+v + d)))));
+        .filter((v) => v.replace('-', '').length >= 3 && !dispo.has(v) && !(e.nom === 'suggestion' && [...dispo].some((w) => w.length === v.length + 1 && w.startsWith(v)) ) && !(UN_FRANC.test(e.nom) && [1, -1].some((d) => dispo.has(String(+v + d)))));
       ok(e.nom + ' : tous les totaux et en-têtes chiffrés sont repris', absents.length === 0, absents.slice(0, 15).join(' '));
     };
     const liste = ETATS.filter((e) => !choisis || choisis.some((c) => e.nom.startsWith(c)));

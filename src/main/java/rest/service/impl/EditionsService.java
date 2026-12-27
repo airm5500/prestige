@@ -637,7 +637,7 @@ public class EditionsService {
                         + " ON y.lg_TYPE_CLIENT_ID = c.lg_TYPE_CLIENT_ID WHERE (c.str_FIRST_NAME LIKE ?1"
                         + " OR c.str_LAST_NAME LIKE ?1 OR CONCAT(c.str_FIRST_NAME, ' ', c.str_LAST_NAME) LIKE ?1"
                         + " OR c.str_NUMERO_SECURITE_SOCIAL LIKE ?1) AND c.lg_TYPE_CLIENT_ID LIKE ?2"
-                        + " AND c.str_STATUT = ?3 ORDER BY y.str_DESCRIPTION, c.str_FIRST_NAME",
+                        + " AND c.str_STATUT = ?3 ORDER BY y.str_DESCRIPTION, c.str_FIRST_NAME, c.str_LAST_NAME",
                 "type code matricule nom prenom", StringUtils.defaultString(recherche) + "%",
                 FiltreImpression.motif(typeClientId), s);
         return editer(entete(user, "disable".equals(s) ? "LISTE DES CLIENTS DÉSACTIVÉS" : "LISTE DES CLIENTS",
