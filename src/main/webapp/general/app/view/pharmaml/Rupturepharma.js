@@ -653,6 +653,8 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
             items: [
                 {xtype: 'combobox', itemId: 'srProduit', fieldLabel: 'Produit (CIP ou nom)', flex: 2, minWidth: 220, store: produits, valueField: 'lgFAMILLEID', displayField: 'strNAME',
                     queryMode: 'remote', queryParam: 'query', minChars: 3, forceSelection: true, hideTrigger: true, allowBlank: false, emptyText: 'Taper le code ou le nom',
+                    /* le champ se vide apres chaque enregistrement : pas de rouge avant le prochain « Enregistrer » */
+                    validateOnChange: false, validateOnBlur: false,
                     listConfig: {minWidth: 420, getInnerTpl: function () {
                             return '<b>{intCIP}</b> {strNAME:htmlEncode}';
                         }},
@@ -662,7 +664,10 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
                 {xtype: 'combobox', itemId: 'srGrossiste', fieldLabel: 'Grossiste', flex: 1, minWidth: 150, store: grossistes, valueField: 'id', displayField: 'libelle',
                     queryMode: 'remote', minChars: 2, forceSelection: true, allowBlank: false},
                 {xtype: 'datefield', itemId: 'srDate', fieldLabel: 'Date', width: 115, format: 'd/m/Y', value: auj, maxValue: auj, allowBlank: false},
-                {xtype: 'numberfield', itemId: 'srQuantite', fieldLabel: 'Quantité', width: 75, minValue: 1, maxValue: 99999, allowDecimals: false, value: 1, hideTrigger: true, allowBlank: false},
+                {xtype: 'numberfield', itemId: 'srQuantite', fieldLabel: 'Quantité', width: 75, minValue: 1, maxValue: 99999, allowDecimals: false, value: 1, hideTrigger: true, allowBlank: false,
+                    listeners: {change: function (c) {
+                            c.changements = (c.changements || 0) + 1;
+                        }}},
                 {xtype: 'textfield', itemId: 'srCommentaire', fieldLabel: 'Commentaire', flex: 2, minWidth: 160, maxLength: 255, enforceMaxLength: true, enableKeyEvents: true,
                     listeners: {specialkey: function (c, e) {
                             if (e.getKey() === e.ENTER) {
@@ -693,7 +698,7 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
 
     /** Quantite habituelle, et grossiste principal si aucun n'est encore choisi. */
     proposerRupture: function (produitId) {
-        var me = this, f = me.down('#saisieRupture');
+        var me = this, f = me.down('#saisieRupture'), q = f.down('#srQuantite'), depart = q.changements, tape = q.getRawValue();
         Ext.Ajax.request({
             url: '../api/v1/rupture/manuelle/proposition', method: 'GET', params: {produitId: produitId},
             success: function (r) {
@@ -701,7 +706,10 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
                 if (me.isDestroyed || !o.success || f.down('#srProduit').getValue() !== produitId) {
                     return;
                 }
-                f.down('#srQuantite').setValue(o.quantite);
+                /* quantite deja tapee pendant l'attente : elle est gardee */
+                if (q.changements === depart && q.getRawValue() === tape) {
+                    q.setValue(o.quantite);
+                }
                 var g = f.down('#srGrossiste');
                 if (!g.getValue() && o.grossisteId) {
                     if (g.getStore().findExact('id', o.grossisteId) < 0) {

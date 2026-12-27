@@ -162,7 +162,7 @@ function poser() {
     const vueLigne = (cip) => p.evaluate((c) => { const g = Ext.getCmp('gridpanelInventaireID'), st = g.getStore(), i = st.findExact('int_CIP', c);
       if (i < 0) { return null; } const r = st.getAt(i), n = g.getView().getNode(i), cols = g.headerCt.getGridColumns();
       const cel = (k) => { const c = cols.find((x) => x.itemId === k || x.dataIndex === k); const td = c && !c.isHidden() ? g.getView().getCell(r, c) : null; return td ? td.dom.textContent.replace(/\s+/g, ' ').trim() : null; };
-      const bt = n ? n.querySelector('.inv-maj-bouton') : null; if (bt) { bt.id = 'e2e-maj-' + c; }
+      const bt = n ? n.querySelector('.inv-maj-bouton:not(.inv-reserve-creer)') : null; if (bt) { bt.id = 'e2e-maj-' + c; }
       const tdMaj = cols.find((x) => x.itemId === 'colMajReserve'), cMaj = tdMaj ? g.getView().getCell(r, tdMaj) : null;
       const bout = bt ? bt.getBoundingClientRect() : null, celR = cMaj ? cMaj.dom.getBoundingClientRect() : null;
       return { rappel: cel('colStockRappel'), maj: (cel('colMajReserve') || '').replace(/^✎\s*/, ''), boutonDansCellule: !bout || (bout.left >= celR.left && bout.right <= celR.right), compte: Number(r.get('int_NUMBER_AVAILABLE')), depart: Number(r.get('int_TAUX_MARQUE')), ecart: Number(r.get('int_QTE_SORTIE')),

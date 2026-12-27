@@ -1,7 +1,8 @@
 /* PLAN DU 21/11, POINT 12 : LISTE DES ECARTS D'INVENTAIRE AVEC LE STOCK RESERVE (LU AU MOMENT DE L'IMPRESSION).
  *
  * Fiche d'inventaire (menu Inventaire, icone « Editer ») : a cote de « Afficher stock », un bouton « Afficher réserve ».
- *  - « Afficher réserve : NON » : « Imprimer liste des écarts » ouvre l'edition d'avant (ws_generate_pdf.jsp), inchangee ;
+ *  - plan du 27/12 : « NON » comme « OUI » passent par l'API REST (avant : NON ouvrait ws_generate_pdf.jsp) ; colonne
+ *    « Stock compté » apres le CIP, ecart signe, totaux sans somme des quantites d'ecart, une page par emplacement ;
  *  - « Afficher réserve : OUI » : la liste des ecarts vient de l'API REST (inventaire/ecarts/pdf), avec la colonne
  *    « Stock réserve » lue au moment de l'impression.
  * Jeu d'essai : un inventaire en cours (E2E-IER, type emplacement) de 7 lignes, emplacement 1 :
@@ -45,12 +46,13 @@ const traces = () => q(`SELECT MD5(CONCAT(
   (SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_TYPE_STOCK_FAMILLE_ID, ':', int_NUMBER) ORDER BY 1), '') FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ('${PRODUITS.map((x) => x[0]).join("','")}')),
   (SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER, ':', int_NUMBER_INIT, ':', IFNULL(dt_UPDATED, '')) ORDER BY 1), '') FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}')))`);
 /* ligne attendue, lue en base au moment du controle */
-const attendu = (filtre, avecStock) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i.int_NUMBER, f.int_PRICE, f.int_PAF,
+const signe = (v) => (v > 0 ? '+' + v : String(v));
+const attendu = (filtre, avecStock, sansReserve) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i.int_NUMBER, f.int_PRICE, f.int_PAF,
   (SELECT COALESCE(SUM(t.int_NUMBER), 0) FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = '1' AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable')
   FROM t_inventaire_famille i JOIN t_famille f ON f.lg_FAMILLE_ID = i.lg_FAMILLE_ID WHERE i.lg_INVENTAIRE_ID = '${ID}' AND i.bool_INVENTAIRE = 1 AND i.int_NUMBER <> i.int_NUMBER_INIT`)
   .split('\n').filter(Boolean).map((l) => l.split('\t').map((x, k) => (k ? Number(x) : x))).filter(([, m, c]) => (filtre === 'manquant' ? c - m < 0 : true))
   .map(([cip, m, c, pv, pa, r]) => ({ cip, m, c, e: c - m, r, pv, pa,
-    queue: [avecStock ? m : null, c, c - m, r, nombre(pv * (c - m)), nombre(pa * (c - m))].filter((x) => x !== null).join(' ') }));
+    queue: [avecStock ? m : null, signe(c - m), sansReserve ? null : r, nombre(pv * (c - m)), nombre(pa * (c - m))].filter((x) => x !== null).join(' ') }));
 
 (async () => {
   let b = null;
@@ -104,15 +106,19 @@ const attendu = (filtre, avecStock) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i
       if (page) { await page.close().catch(() => {}); }
       let texte = '';
       if (corps) { const f = path.join(TMP, 'e2e-ecarts-reserve.pdf'); fs.writeFileSync(f, corps); texte = execFileSync('pdftotext', ['-raw', f, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' '); }
-      return { url, texte, delai, pdf: !!corps && corps.slice(0, 4).toString() === '%PDF' };
+      return { url, texte, delai, pages: corps ? Number((execFileSync('pdfinfo', [path.join(TMP, 'e2e-ecarts-reserve.pdf')], { encoding: 'utf8' }).match(/Pages:\s+(\d+)/) || [])[1]) : 0, pdf: !!corps && corps.slice(0, 4).toString() === '%PDF' };
     };
-    const lignesKo = (texte, lignes) => lignes.filter((l) => { const i = texte.indexOf(' ' + l.cip + ' '); if (i < 0) { return true; } const fin = texte.indexOf(' Total ', i); return texte.slice(i, fin > 0 ? fin : undefined).indexOf(l.queue) < 0; });
+    const lignesKo = (texte, lignes) => lignes.filter((l) => { const i = texte.indexOf(' ' + l.cip + ' ' + l.c + ' '); if (i < 0) { return true; } const fin = texte.indexOf(' Total ', i); return texte.slice(i, fin > 0 ? fin : undefined).indexOf(l.queue) < 0; });
 
-    /* ----- reserve NON : edition d'avant ----- */
+    /* ----- reserve NON ----- */
     const stockAvant = await p.evaluate(() => Ext.getCmp('chk_show_stock_print').getValue());
     if (!stockAvant) { await V.cliquer(p, '#chk_show_stock_print'); await p.waitForTimeout(300); }
     const i0 = await imprimer();
-    ok('« Afficher réserve : NON » : « Imprimer liste des écarts » ouvre l\'édition d\'avant (inchangée)', /ws_generate_pdf\.jsp\?.*str_NAME_FILE=ecart/.test(i0.url) && !/ecarts\/pdf/.test(i0.url), i0.url);
+const l0 = attendu('', true, true), ko0 = lignesKo(i0.texte, l0);
+    ok('« Afficher réserve : NON » : API REST, sans colonne réserve, compté après le CIP, écart signé, ligne par ligne = base', i0.pdf && /ecarts\/pdf\?.*showReserve=false/.test(i0.url) && !/Stock réserve/.test(i0.texte)
+      && /CIP Stock compté Désignation/.test(i0.texte) && l0.length === 5 && ko0.length === 0, i0.url + ' ' + JSON.stringify(ko0.map((l) => l.cip + ' ' + l.queue)));
+    const nbZones = new Set(PRODUITS.filter((x, i) => ECARTS[i]).map((x) => x[6])).size;
+    ok('Une page par emplacement (total général à la suite)', i0.pages === nbZones, i0.pages + ' page(s), ' + nbZones + ' emplacement(s)');
 
     /* ----- reserve OUI, stock OUI ----- */
     await V.cliquer(p, '#chk_show_reserve_print'); await p.waitForTimeout(300);
@@ -128,12 +134,12 @@ const attendu = (filtre, avecStock) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i
     ok('PDF = base, ligne par ligne : stock machine, compté, écart (= compté − machine), réserve (12 et 7 en base), écart × prix vente, écart × prix achat', ko1.length === 0
       && l1.some((l) => l.r === 12) && l1.some((l) => l.r === 7), JSON.stringify(ko1.map((l) => l.cip + ' attendu « ' + l.queue + ' »')));
     const tot = l1.reduce((t, l) => ({ n: t.n + 1, e: t.e + l.e, cv: t.cv + l.pv * l.c, ca: t.ca + l.pa * l.c, ev: t.ev + l.pv * l.e, ea: t.ea + l.pa * l.e }), { n: 0, e: 0, cv: 0, ca: 0, ev: 0, ea: 0 });
-    const ligneTotal = [tot.n, tot.e, nombre(tot.cv), nombre(tot.ca), nombre(tot.ev), nombre(tot.ea)].join(' ');
-    ok('Total général = sommes en base (produits, écart, valeur comptée et valeur de l\'écart aux deux prix)', i1.texte.indexOf('Total général') >= 0 && i1.texte.slice(i1.texte.lastIndexOf('Produits Écart Valeur comptée')).indexOf('Écart × prix achat ' + ligneTotal + ' ') >= 0, ligneTotal);
-    const zones = {};
-    l1.forEach((l) => { const z = PRODUITS.find((x) => x[1] === l.cip)[6]; zones[z] = (zones[z] || 0) + l.e; });
-    const zonesKo = Object.entries(zones).filter(([z, e]) => !new RegExp('Total ' + z.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\(\\d+ produits?\\)( \\S+)*? ' + e + ' ').test(i1.texte));
-    ok('Total de chaque emplacement = somme de ses écarts en base', zonesKo.length === 0, JSON.stringify({ zones, zonesKo }));
+    const ligneTotal = [tot.n, nombre(tot.cv), nombre(tot.ca), nombre(tot.ev), nombre(tot.ea)].join(' ');
+    ok('Total général = sommes en base (produits, valeur comptée et valeur de l\'écart aux deux prix)', i1.texte.indexOf('Total général') >= 0 && i1.texte.slice(i1.texte.lastIndexOf('Produits Valeur comptée')).indexOf('Écart × prix achat ' + ligneTotal + ' ') >= 0, ligneTotal);
+const zones = {};
+    l1.forEach((l) => { const z = PRODUITS.find((x) => x[1] === l.cip)[6]; const s = zones[z] || (zones[z] = { n: 0, r: 0, ev: 0, ea: 0 }); s.n += 1; s.r += l.r; s.ev += l.pv * l.e; s.ea += l.pa * l.e; });
+    const zonesKo = Object.entries(zones).filter(([z, s]) => i1.texte.indexOf('Total ' + z.replace(/\s+/g, ' ') + ' (' + s.n + ' produit' + (s.n > 1 ? 's' : '') + ') ' + [s.r, nombre(s.ev), nombre(s.ea)].join(' ')) < 0);
+    ok('Total de chaque emplacement = sommes en base (réserve, valeurs), sans somme des quantités d\'écart', zonesKo.length === 0, JSON.stringify({ zones, zonesKo }));
 
     /* ----- au moment de l'impression : la reserve change en base ----- */
     q(`UPDATE t_type_stock_famille SET int_NUMBER = 20 WHERE lg_TYPE_STOCK_FAMILLE_ID = '${MARQUE}T0'`);
@@ -156,7 +162,7 @@ const attendu = (filtre, avecStock) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i
       const i4 = await imprimer();
       const l4 = attendu('manquant', true), ko4 = lignesKo(i4.texte, l4);
       const surplus = l1.filter((l) => l.e > 0).map((l) => l.cip).filter((c) => i4.texte.indexOf(' ' + c + ' ') >= 0);
-      ok('Filtre « manquant » : seules les 3 lignes à écart négatif, en ligne avec la base', l4.length === 3 && ko4.length === 0 && surplus.length === 0 && /Manquants/.test(i4.texte), JSON.stringify({ ko4: ko4.map((l) => l.cip), surplus }));
+      ok('Filtre « manquant » : seules les 3 lignes à écart négatif, en ligne avec la base', l4.length === 3 && ko4.length === 0 && surplus.length === 0 && /Manquants/.test(i4.texte) && [...new Set(l4.map((l) => PRODUITS.find((x) => x[1] === l.cip)[6]))].every((z) => i4.texte.indexOf('Total ' + z.replace(/\s+/g, ' ') + ' (') >= 0), JSON.stringify({ ko4: ko4.map((l) => l.cip), surplus }));
       await V.choisir(p, '#str_TYPE', 'Tous'); await p.waitForTimeout(800);
     } else {
       ok('Filtre « manquant » proposé par l\'écran', false, valeurs.join(','));
@@ -170,7 +176,7 @@ const attendu = (filtre, avecStock) => q(`SELECT f.int_CIP, i.int_NUMBER_INIT, i
       return { http: r.status, ms: Math.round(performance.now() - t), b64: btoa(s) }; }, reel[0]);
     const fr = path.join(TMP, 'e2e-ecarts-reel.pdf'); fs.writeFileSync(fr, Buffer.from(mesure.b64, 'base64'));
     const tr = execFileSync('pdftotext', ['-raw', fr, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
-    const nPdf = Number((tr.slice(tr.lastIndexOf('Produits Écart Valeur comptée')).match(/Écart × prix achat (\d+) /) || [])[1]);
+    const nPdf = Number((tr.slice(tr.lastIndexOf('Produits Valeur comptée')).match(/Écart × prix achat (\d+) /) || [])[1]);
     ok(`Inventaire réel le plus chargé (${reel[1]} écarts en base) : PDF en moins de 15 s, nombre de produits du total = base`, mesure.http === 200 && mesure.ms < 15000 && nPdf === Number(reel[1]), JSON.stringify({ ms: mesure.ms, nPdf, base: reel[1] }));
 
     ok('Bilan : aucun stock, aucune réserve, aucune ligne d\'inventaire modifiés par les impressions', traces() === avant);

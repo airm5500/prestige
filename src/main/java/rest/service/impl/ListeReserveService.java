@@ -352,6 +352,34 @@ public class ListeReserveService {
     }
 
     /**
+     * Plan du 27/12, point 1.3 : reserve creee depuis la saisie d'un inventaire. L'inventaire est verrouille d'abord
+     * (comme a la cloture) puis relu, et une reserve creee entre-temps par un autre poste garde ses seuils. Rend le
+     * motif du refus, ou null si la reserve est creee.
+     */
+    public String creerDepuisInventaire(TUser user, String familleId, String inventaireId, int seuils) {
+        List<?> statut = em
+                .createNativeQuery("SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                .setParameter(1, inventaireId).getResultList();
+        if (statut.isEmpty() || "is_Closed".equals(String.valueOf(statut.get(0)))) {
+            return "Inventaire clôturé : la réserve se crée depuis la fiche article.";
+        }
+        List<?> reserve = em
+                .createNativeQuery(
+                        "SELECT COALESCE(bool_RESERVE, 0) + 0 FROM t_famille WHERE lg_FAMILLE_ID = ?1 FOR UPDATE")
+                .setParameter(1, familleId).getResultList();
+        if (!reserve.isEmpty() && ((Number) reserve.get(0)).intValue() != 0) {
+            return "Ce produit a déjà une réserve.";
+        }
+        JSONObject fait = enregistrer(user, new JSONObject().put("lignes", new JSONArray().put(new JSONObject()
+                .put("id", familleId).put("enReserve", true).put("capacite", seuils).put("seuilMini", seuils))));
+        if (fait.optInt("misEnReserve") == 1) {
+            return null;
+        }
+        JSONArray l = fait.optJSONArray("refus");
+        return l == null || l.length() == 0 ? "La réserve n'a pas été créée." : l.getJSONObject(0).optString("motif");
+    }
+
+    /**
      * Enregistrement en un seul envoi. Corps : {@code {lignes: [{id, enReserve, capacite, seuilMini}]}}. Reponse :
      * nombres par action et refus ligne par ligne (les autres lignes sont enregistrees).
      */

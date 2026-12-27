@@ -83,8 +83,20 @@ public class RuptureManuelleService {
     }
 
     /** Reference lisible : M + jour + rang du jour (M261227-01). */
-    static String reference(LocalDate date, long dejaCeJour) {
-        return "M" + date.format(DateTimeFormatter.ofPattern("yyMMdd")) + "-" + String.format("%02d", dejaCeJour + 1);
+    static String reference(LocalDate date, long dernierRang) {
+        return "M" + date.format(DateTimeFormatter.ofPattern("yyMMdd")) + "-" + String.format("%02d", dernierRang + 1);
+    }
+
+    /** Plus grand rang deja pris : une rupture retiree ne fait pas reprendre la reference d'une autre. */
+    static long dernierRang(List<String> references) {
+        long max = 0;
+        for (String r : references) {
+            String n = StringUtils.substringAfterLast(StringUtils.defaultString(r), "-");
+            if (StringUtils.isNumeric(n) && n.length() < 10) {
+                max = Math.max(max, Long.parseLong(n));
+            }
+        }
+        return max;
     }
 
     public JSONObject enregistrer(TUser user, JSONObject saisie) {
@@ -96,6 +108,13 @@ public class RuptureManuelleService {
         if (refus != null) {
             return echec(refus);
         }
+        /*
+         * deux saisies au meme moment passent l'une apres l'autre : ni ligne en double, ni reference en double (le rang
+         * est commun a tous les grossistes du jour). Verrou sur une ligne fixe, pris avant toute lecture, sinon la
+         * seconde lirait l'etat d'avant la premiere.
+         */
+        em.createNativeQuery("SELECT str_KEY FROM t_parameters WHERE str_KEY = ?1 FOR UPDATE")
+                .setParameter(1, util.Constant.KEY_NOMBRE_TICKETS_AVOIR).getResultList();
         TFamille produit = em.find(TFamille.class, produitId);
         TGrossiste grossiste = em.find(TGrossiste.class, grossisteId);
         if (produit == null || grossiste == null) {
@@ -109,7 +128,7 @@ public class RuptureManuelleService {
             rupture.setGrossiste(grossiste);
             rupture.setDtCreated(date);
             rupture.setOrigine(MANUELLE);
-            rupture.setReference(reference(date, nombreCeJour(date)));
+            rupture.setReference(reference(date, dernierRang(referencesDuJour(date))));
             em.persist(rupture);
         } else {
             rupture.setDtUpdated(LocalDate.now());
@@ -165,9 +184,9 @@ public class RuptureManuelleService {
         return l.isEmpty() ? null : l.get(0);
     }
 
-    private long nombreCeJour(LocalDate date) {
-        return em.createQuery("SELECT COUNT(o) FROM Rupture o WHERE o.origine = ?1 AND o.dtCreated = ?2", Long.class)
-                .setParameter(1, MANUELLE).setParameter(2, date).getSingleResult();
+    private List<String> referencesDuJour(LocalDate date) {
+        return em.createQuery("SELECT o.reference FROM Rupture o WHERE o.origine = ?1 AND o.dtCreated = ?2",
+                String.class).setParameter(1, MANUELLE).setParameter(2, date).getResultList();
     }
 
     private RuptureDetail ligne(Rupture r, String produitId) {

@@ -400,14 +400,14 @@ public class InventaireRessource {
         } catch (NumberFormatException e) {
             return refusReserve(404, "Ligne introuvable.");
         }
-        String familleId;
+        String familleId, inventaireId;
         dataManager odm = new dataManager();
         odm.initEntityManager();
         try {
             @SuppressWarnings("unchecked")
             java.util.List<Object[]> res = odm.getEm().createNativeQuery("SELECT f.lg_FAMILLE_ID, i.str_STATUT,"
-                    + " COALESCE(f.bool_RESERVE, 0) + 0, i.str_TYPE, COALESCE(f.bool_DECONDITIONNE, 0) + 0"
-                    + " FROM t_inventaire_famille l JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = l.lg_INVENTAIRE_ID"
+                    + " COALESCE(f.bool_RESERVE, 0) + 0, i.str_TYPE, COALESCE(f.bool_DECONDITIONNE, 0) + 0,"
+                    + " i.lg_INVENTAIRE_ID FROM t_inventaire_famille l JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = l.lg_INVENTAIRE_ID"
                     + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID WHERE l.lg_INVENTAIRE_FAMILLE_ID = ?1")
                     .setParameter(1, ligneId).getResultList();
             if (res.isEmpty()) {
@@ -424,17 +424,14 @@ public class InventaireRessource {
                 return refusReserve(422, "Pas de réserve à créer sur cette ligne.");
             }
             familleId = String.valueOf(r[0]);
+            inventaireId = String.valueOf(r[5]);
         } finally {
             odm.closeEntityManager();
         }
-        JSONObject fait = listeReserveService.enregistrer(currentUser(),
-                new JSONObject().put("lignes",
-                        new org.json.JSONArray().put(new JSONObject().put("id", familleId).put("enReserve", true)
-                                .put("capacite", SEUILS_RESERVE_CREEE).put("seuilMini", SEUILS_RESERVE_CREEE))));
-        if (fait.optInt("misEnReserve") != 1) {
-            org.json.JSONArray l = fait.optJSONArray("refus");
-            return refusReserve(422, l == null || l.length() == 0 ? "La réserve n'a pas été créée."
-                    : l.getJSONObject(0).optString("motif"));
+        String motif = listeReserveService.creerDepuisInventaire(currentUser(), familleId, inventaireId,
+                SEUILS_RESERVE_CREEE);
+        if (motif != null) {
+            return refusReserve(409, motif);
         }
         return Response.ok().type("application/json")
                 .entity(new JSONObject().put("success", true).put("reserve", 0).toString()).build();

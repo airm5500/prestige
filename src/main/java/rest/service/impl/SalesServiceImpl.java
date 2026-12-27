@@ -2659,7 +2659,7 @@ public class SalesServiceImpl implements SalesService {
              * le rechargement de la grille : l'ecran renvoyait l'ancienne quantite servie (2) et l'avoir devenait
              * negatif.
              */
-            int servie = Math.min(params.getQteServie(), params.getQte());
+            int servie = Math.max(Math.min(params.getQteServie(), params.getQte()), Math.min(0, params.getQte()));
             detail.setIntQUANTITYSERVED(servie);
             int intAVOIRSERVED = (servie - intQUANTITYSERVEDOLD)
                     + (detail.getIntAVOIRSERVED() != null ? detail.getIntAVOIRSERVED() : 0);

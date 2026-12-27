@@ -2514,8 +2514,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 // retour du 03/11 : avec une vente comptant liee, le ticket combine remplace le recu caisse
                 if (recuCaisseAImprimer(oTPreenregistrement, printUniqueTicket, listeVenteTiersPayants.size())
                         || !combineImprimable(oTPreenregistrement)) {
+                    // le ticket combine d'une vente liee sort aussi : il compte dans le total demande pour un avoir
                     printCashierReceipt(oTPreenregistrement, impressionService, isReedit,
-                            printUniqueTicket ? 0 : listeVenteTiersPayants.size());
+                            (printUniqueTicket ? 0 : listeVenteTiersPayants.size())
+                                    + (combineImprimable(oTPreenregistrement) ? copiesCombine(oTPreenregistrement)
+                                            : 0));
                 }
             } else {
                 int copies = nbreDeCopiesOranges(oTPreenregistrement, 1);
@@ -2606,7 +2609,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te,
-                        exemplairesCombine(oTPreenregistrement));
+                        exemplairesCombine(oTPreenregistrement, printUniqueTicket ? 0 : listeVenteTiersPayants.size(),
+                                mvtTransaction != null && recuCaisseAImprimer(oTPreenregistrement, printUniqueTicket,
+                                        listeVenteTiersPayants.size())));
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
@@ -2636,7 +2641,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te,
-                        exemplairesCombine(oTPreenregistrement));
+                        exemplairesCombine(oTPreenregistrement, printUniqueTicket ? 0 : listeVenteTiersPayants.size(),
+                                mvtTransaction != null && recuCaisseAImprimer(oTPreenregistrement, printUniqueTicket,
+                                        listeVenteTiersPayants.size())));
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
@@ -3527,14 +3534,30 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      * partie payee par mobile money (sur l'une ou l'autre vente) lui donne le nombre d'exemplaires du parametre ;
      * jamais moins d'un, comme avant.
      */
-    private int exemplairesCombine(TPreenregistrement vo) {
+    private int exemplairesCombine(TPreenregistrement vo, int organismes, boolean recu) {
         if (vo == null || StringUtils.isBlank(vo.getLgVENTELIEEID())) {
             return 1;
         }
-        /* mobile money seulement : payeeParMobile (autres tickets, regle inchangee) compte aussi la carte bancaire */
+        TPreenregistrement vno = getEntityManager().find(TPreenregistrement.class, vo.getLgVENTELIEEID());
+        /*
+         * plan du 27/12, point 6 : le ticket combine remplace le recu de caisse, il complete donc le total demande pour
+         * un avoir (sur l'une ou l'autre vente) ; le recu, s'il sort, l'a deja complete
+         */
+        boolean avoirVo = Boolean.TRUE.equals(vo.getBISAVOIR());
+        boolean avoirVno = vno != null && Boolean.TRUE.equals(vno.getBISAVOIR());
+        return exemplairesCombine(copiesCombine(vo), avoirVo || avoirVno ? ticketsAvoir() : 0, organismes,
+                recu ? nbreDeCopiesOranges(vo, 1) : 0, recu && avoirVo);
+    }
+
+    /** Exemplaires du ticket combine sans avoir. Mobile money seulement : payeeParMobile compte aussi la carte. */
+    private int copiesCombine(TPreenregistrement vo) {
         boolean mobile = partMobileMoney(vo)
                 || partMobileMoney(getEntityManager().find(TPreenregistrement.class, vo.getLgVENTELIEEID()));
         return mobile ? Math.max(1, findOrangeNumberOfTicket().orElse(1)) : 1;
+    }
+
+    static int exemplairesCombine(int copies, int voulus, int organismes, int recus, boolean recuComplete) {
+        return recuComplete ? copies : exemplairesAvoir(copies, voulus, organismes + recus);
     }
 
     /**

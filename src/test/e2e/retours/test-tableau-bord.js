@@ -293,8 +293,10 @@ const n = (v) => Number(v || 0);
     const nbRup = (await api('../api/v1/tableau-bord/alertes?rup=30')).ruptures.produits;
     await cliquer('[data-tuile="ruptures"] [data-liste]');
     await p.waitForFunction(() => { let v = false; Ext.WindowManager.each((w) => { if (w.isVisible() && /rupture/i.test(w.title || '')) v = true; }); return v; }, null, { timeout: 30000 });
-    const fr = await fenetre();
-    ok('Ruptures : liste des produits en fenêtre de consultation (' + fr.lignes + ')', /Produits en rupture/.test(fr.t) && fr.lignes === Math.min(500, nbRup), fr.t + ' ' + fr.lignes + ' / ' + nbRup);
+    /* plan du 27/12 : fenetre a cocher (rupturesasuggerer), lue par son API ; controles complets dans plan2712/test-ruptures-2712 */
+    await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('rupturesasuggerer')[0]; return w && w.magasin.getCount() > 0; }, null, { timeout: 30000 });
+    const fr = await p.evaluate(() => { const w = Ext.ComponentQuery.query('rupturesasuggerer')[0]; return { t: w.title, lignes: w.magasin.getCount() }; });
+    ok('Ruptures : liste des produits en fenêtre (' + fr.lignes + ')', /Produits en rupture/.test(fr.t) && fr.lignes === Math.min(1000, nbRup), fr.t + ' ' + fr.lignes + ' / ' + nbRup);
     await fermer();
 
     // Voir plus

@@ -846,7 +846,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             int_PAF: paf,
             int_PRICE: parseInt(r.prixUn, 10) || 0,
             lg_GROSSISTE_ID: me.getGrossisteId() || '',
-            EAN: r.eanProduit || '',
+            int_EAN13: r.eanProduit || '',
             int_T: '',
             int_PAT: paf
         };
@@ -1488,7 +1488,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                                 },
                                 {
                                     fieldLabel: 'Code EAN 13',
-                                    name: 'EAN',
+                                    name: 'int_EAN13',
                                     maskRe: /[0-9.]/,
                                     width: 420,
                                     value: record.get('eanProduit') || ''

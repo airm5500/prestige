@@ -534,10 +534,11 @@ public class TableauBordRessource {
 
     @GET
     @Path("ruptures")
-    public Response ruptures(@QueryParam("du") String du, @QueryParam("au") String au) {
+    public Response ruptures(@QueryParam("jours") Integer jours, @QueryParam("mois") Integer mois,
+            @QueryParam("seuil") boolean seuil) {
         TUser u = utilisateur();
         return u == null ? deconnecte()
-                : Response.ok(rupturesASuggerer.liste(emplacement(u), du, au).toString()).build();
+                : Response.ok(rupturesASuggerer.liste(emplacement(u), jours, mois, seuil).toString()).build();
     }
 
     @javax.ws.rs.POST

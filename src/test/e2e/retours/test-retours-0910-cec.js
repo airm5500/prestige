@@ -69,6 +69,8 @@ const url = (u) => exec("UPDATE t_grossiste SET str_URL_PHARMAML = " + (u === nu
     await p.click('#' + await p.evaluate((x) => Ext.MessageBox.msgButtons[x].getId(), bouton));
     await p.waitForTimeout(500);
   };
+  /* plan du 27/12, point 8 : bouton pose a droite des onglets */
+  const SAISIR = '|Saisir une rupture';
   const ouvrirHub = async () => {
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('i_order_manager', 'Commande en cours', ''));
     await p.waitForFunction(() => { const h = Ext.ComponentQuery.query('commandesencours')[0]; return h && h.isVisible() && h.droits; }, null, { timeout: 30000 });
@@ -120,7 +122,7 @@ const url = (u) => exec("UPDATE t_grossiste SET str_URL_PHARMAML = " + (u === nu
     let onglets = await ouvrirHub();
     let tdb = droitTdbCommande();
     ok('Avec les droits : ' + (tdb ? 8 : 7) + ' onglets (dont Risque de rupture et Suivi équivalence' + (tdb ? ', et le tableau de bord du chargé de commande, droit présent en base' : '') + ')',
-      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord' + (tdb ? '|' + TDB_COMMANDE : ''), onglets);
+      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord' + (tdb ? '|' + TDB_COMMANDE : '') + SAISIR, onglets);
     const barre = await p.evaluate(() => Ext.ComponentQuery.query('i_order_manager')[0].query('button').filter((x) => x.isVisible()).map((x) => x.getText()).join('|'));
     ok('Bouton « VÉRIFIER L\'IMPORT » retiré, les autres boutons restent', !/VÉRIFIER L'IMPORT|Verifier l'importation/i.test(barre) && /IMPORTER UNE COMMANDE/.test(barre) && /FUSIONNER DES COMMANDES/.test(barre) && /RÉPONSES PHARMAML/.test(barre), barre);
     const coupe = await p.evaluate(() => { const g = Ext.ComponentQuery.query('i_order_manager')[0], gr = g.getEl().dom.getBoundingClientRect();
@@ -168,7 +170,7 @@ const url = (u) => exec("UPDATE t_grossiste SET str_URL_PHARMAML = " + (u === nu
     onglets = await ouvrirHub();
     tdb = droitTdbCommande();
     ok('Sans les droits Alertes et Tableau de bord : ces onglets disparaissent' + (tdb ? ', celui du chargé de commande reste (droit distinct)' : ''),
-      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Suivi équivalence' + (tdb ? '|' + TDB_COMMANDE : ''), onglets);
+      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Suivi équivalence' + (tdb ? '|' + TDB_COMMANDE : '') + SAISIR, onglets);
     const api = await p.evaluate(async () => {
       const j = async (u) => (await fetch(u)).json();
       return { alertes: await j('/prestige/api/v1/pharma/alertes'), tb: await j('/prestige/api/v1/pharma/tableau-bord'), subst: await j('/prestige/api/v1/pharma/substitutions') };

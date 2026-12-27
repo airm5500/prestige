@@ -27,8 +27,8 @@ function nettoyer() {
     + ` DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${ids});`);
 }
 const statut = (s) => q(`SELECT CONCAT_WS('|', str_STATUT, dt_COMMANDEE IS NOT NULL, IFNULL(str_MODE_COMMANDE, ''), IFNULL(lg_USER_COMMANDE_ID, '')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${s}'`);
-/* fichier attendu : CIP;QTE des lignes de la base (memes regles que buildBySuggestion : ordre indifferent) */
-const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ';', d.int_NUMBER) ORDER BY f.int_CIP SEPARATOR '|') FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID
+/* fichier attendu : code (EAN 13 complet, sinon code chez le grossiste, sinon CIP) ; QTE des lignes de la base (memes regles que buildBySuggestion : ordre indifferent) */
+const lignesBase = (s) => q(`SELECT GROUP_CONCAT(CONCAT(CASE WHEN TRIM(f.int_EAN13) REGEXP '^[0-9]{13}$' THEN TRIM(f.int_EAN13) ELSE COALESCE((SELECT NULLIF(TRIM(x.str_CODE_ARTICLE), '') FROM t_famille_grossiste x WHERE x.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND x.lg_GROSSISTE_ID = d.lg_GROSSISTE_ID LIMIT 1), f.int_CIP) END, ';', d.int_NUMBER) ORDER BY f.int_CIP SEPARATOR '|') FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID
   WHERE d.lg_SUGGESTION_ORDER_ID = '${s}'`).split('|').sort();
 
 (async () => {

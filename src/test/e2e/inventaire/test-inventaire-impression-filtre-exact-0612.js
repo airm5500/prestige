@@ -9,7 +9,8 @@
  * (valeurs variees, positives et negatives) : les 2 produits de « Default », 3 produits d'une meme famille et 3 autres.
  * Par le vrai chemin de l'ecran (choix dans les listes, clic sur les boutons d'impression), pour chaque filtre :
  *  - grille = base ;
- *  - « Imprimer liste des écarts » (edition d'avant, sans reserve) : produits du PDF = base = grille ;
+ *  - « Imprimer liste des écarts » (API REST sans reserve depuis le plan du 27/12) : filtres exacts dans l'adresse,
+ *    produits du PDF = base = grille, et = resultat de la requete de l'ancien modele (aucune ligne perdue) ;
  *  - liste imprimee par « Imprimer » (ws_generate_pdf_filtre.jsp) : produits du PDF = base ;
  *  - avec « Afficher réserve : OUI » (API REST) : produits du PDF = ceux de l'edition d'avant (rapprochement) ;
  *  - chaque impression s'affiche en moins de 15 s.
@@ -157,12 +158,14 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
       await reserve(false);
       /* valeur attendue au modele : l'identifiant choisi, ou % (tout) */
       const exact = (c) => (col === c ? val : '%');
-      const e = await imprimer('btn_print_ecart', /ws_generate_pdf\.jsp\?/, /data\/reports\/pdf\/fiche_inventaire_.*\.pdf/);
-      const fe = e.filtres || {};
-      ok(`${nom} : « Imprimer liste des écarts » (sans réserve) : le modèle reçoit l'identifiant exact (emplacement, famille, grossiste), en moins de 15 s`,
-        /str_NAME_FILE=ecart/.test(e.url) && fe.zone === exact('lg_ZONE_GEO_ID') && fe.famille === exact('lg_FAMILLEARTICLE_ID') && fe.grossiste === exact('lg_GROSSISTE_ID') && e.delai < 15000,
-        JSON.stringify({ recu: e.filtres, delai: e.delai }));
-      const rowsE = e.filtres ? executerModele('rp_fiche_inventaire_ecart_emplacement', { P_REFERENCE: ID, P_ZONE_ID: fe.zone, P_FAMILLEARTICLE_ID: fe.famille, P_GROSSISTE_ID: fe.grossiste, P_USER: fe.user }) : null;
+      const e = await imprimer('btn_print_ecart', /inventaire\/ecarts\/pdf\?/);
+      const u = e.url ? new URL(e.url).searchParams : new URLSearchParams();
+      const fe = { zone: u.get('P_ZONE_ID') || '%', famille: u.get('P_FAMILLEARTICLE_ID') || '%', grossiste: u.get('P_GROSSISTE_ID') || '%', user: u.get('lg_USER_ID') || '%' };
+      ok(`${nom} : « Imprimer liste des écarts » (sans réserve) : le serveur reçoit l'identifiant exact (emplacement, famille, grossiste), en moins de 15 s`,
+        /showReserve=false/.test(e.url) && fe.zone === exact('lg_ZONE_GEO_ID') && fe.famille === exact('lg_FAMILLEARTICLE_ID') && fe.grossiste === exact('lg_GROSSISTE_ID') && e.delai < 15000,
+        JSON.stringify({ recu: fe, delai: e.delai }));
+      ok(`${nom} : PDF des écarts sans réserve = base = grille`, e.cips === base && e.cips === ecran, JSON.stringify({ pdf: e.cips, base }));
+      const rowsE = e.url ? executerModele('rp_fiche_inventaire_ecart_emplacement', { P_REFERENCE: ID, P_ZONE_ID: fe.zone, P_FAMILLEARTICLE_ID: fe.famille, P_GROSSISTE_ID: fe.grossiste, P_USER: fe.user }) : null;
       ok(`${nom} : requête du modèle des écarts avec ces valeurs = base = grille`, rowsE === base && rowsE === ecran, JSON.stringify({ modele: rowsE, base }));
       const l = await imprimer('btn_print_filtre', /ws_generate_pdf_filtre\.jsp\?/, /data\/reports\/pdf\/fiche_inventaire_filtre_.*\.pdf/);
       const fl = l.filtres || {};

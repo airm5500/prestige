@@ -332,7 +332,7 @@ function groupesEssai(type, jours, seuil) {
       ok(`${j} j : carte « ${tr} » = base`, egalTexte(tr, `Retours fourn.${r[0]} retours fournisseurs sur ${r[2]} BL ${per} (${fr(r[3])} unités)`), r.join(','));
       ok(`${j} j : carte « ${ta} » = base`, egalTexte(ta, `Ventes annulées${a[0]} ventes annulées ${per} (${fr(a[2])})`), a.join(','));
       ok(`${j} j : carte « ${tj} » = base`, egalTexte(tj, `Ajustements${aj[0]} ajustements ${per} (${fr(aj[1])} lignes)`), aj.join(','));
-      ok(`${j} j : carte « ${tp} » = base`, egalTexte(tp, `Prix modifiés${px[0]} modifications de prix ${per} (${fr(px[2])} produits)`), px.join(','));
+      ok(`${j} j : carte « ${tp} » = base`, egalTexte(tp, `Prix modifiés${fr(px[0])} modifications de prix ${per} (${fr(px[2])} produits)`), px.join(','));
       ok(`${j} j : réponse du serveur = base (retours, annulées, ajustements, prix)`, o.retours.nombre === r[0] && o.retours.lignes === r[1] && o.annulees.nombre === a[0]
         && o.annulees.montant === a[2] && o.ajustements.lignes === aj[1] && o.prix.groupes === px[1], JSON.stringify([o.retours, o.annulees, o.ajustements, o.prix]));
       await verifierListe('retours', j + ' j retours', r[2], r[1], groupesEssai('retours', j));

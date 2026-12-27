@@ -40,4 +40,28 @@ class TicketAvoirCoherenceTest {
         assertEquals(1, GenerateTicketServiceImpl.exemplairesAvoir(1, 2, 1));
         assertEquals(1, GenerateTicketServiceImpl.exemplairesAvoir(1, 0, 0));
     }
+
+    /** Relecture : vente assurance liee a une vente comptant, le ticket combine complete le total demande. */
+    @Test
+    void ticketCombineCompleteLeTotalDemande() {
+        assertEquals(2, GenerateTicketServiceImpl.exemplairesCombine(1, 3, 1, 0, false));
+        assertEquals(1, GenerateTicketServiceImpl.exemplairesCombine(1, 2, 1, 0, false));
+        assertEquals(1, GenerateTicketServiceImpl.exemplairesCombine(1, 0, 1, 0, false), "sans avoir");
+        Random r = new Random(271226L);
+        for (int i = 0; i < 10000; i++) {
+            int copies = 1 + r.nextInt(3), voulus = r.nextInt(8), organismes = r.nextInt(4);
+            boolean recu = r.nextBoolean(), avoirVo = r.nextBoolean();
+            /*
+             * le recu a ses propres exemplaires (mobile money sur l'assurance) ; il complete le total si l'avoir y est
+             */
+            int base = recu ? 1 + r.nextInt(copies) : 0;
+            int recus = recu && avoirVo ? GenerateTicketServiceImpl.exemplairesAvoir(base, voulus, organismes + copies)
+                    : base;
+            int combines = GenerateTicketServiceImpl.exemplairesCombine(copies, voulus, organismes, base,
+                    recu && avoirVo);
+            assertTrue(combines >= copies);
+            assertEquals(Math.max(voulus, organismes + base + copies), organismes + recus + combines,
+                    "total demande : ni moins, ni plus");
+        }
+    }
 }

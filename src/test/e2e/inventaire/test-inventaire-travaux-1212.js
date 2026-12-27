@@ -366,7 +366,7 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
           fondBulle: sb ? sb.backgroundColor : null, rond: sb ? parseFloat(sb.borderTopLeftRadius) >= 8 : false, fondCellule: getComputedStyle(td).backgroundColor,
           active: n.classList.contains('row-editing-active') }; }).filter(Boolean); });
     const VERT = 'rgb(168, 212, 77)', ROUGE = 'rgb(227, 97, 89)';
-    const bonneBulle = (x) => (x.ecart === 0 ? !x.bulle : x.bulle && x.rond && x.fondBulle === (x.ecart > 0 ? VERT : ROUGE) && x.texte === String(x.ecart))
+    const bonneBulle = (x) => (x.ecart === 0 ? !x.bulle : x.bulle && x.rond && x.fondBulle === (x.ecart > 0 ? VERT : ROUGE) && x.texte === (x.ecart > 0 ? '+' : '') + x.ecart)
       && x.fondCellule !== VERT && x.fondCellule !== ROUGE;
     const bu1 = await bulles();
     const ecartsBaseLignes = bu1.map((x) => { const l = LIGNES.find((y) => y.cip === x.cip); return l ? q(`SELECT int_NUMBER - int_NUMBER_INIT FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${l.f}'`) : null; });
@@ -476,7 +476,7 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     await choisirZone(zA);
     const iA = await imprimer('F4');
     const segA = zA[1].normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    ok(`1e : ${zA[1]} : le nom du PDF porte le nom de l'emplacement`, iA.pdf && iA.nom.indexOf('_ecart_' + segA + '_') >= 0, iA.nom);
+    ok(`1e : ${zA[1]} : le nom du PDF porte le nom de l'emplacement`, iA.pdf && /^ecarts_/.test(iA.nom) && iA.nom.indexOf('_' + segA + '_') >= 0, iA.nom);
     const lignesA = iA.estPdf ? cipsDuPdf(iA.texte, tousCips).join(',') : (iA.filtres ? modeleEcarts(iA.filtres) : null);
     ok(`1e : rapprochement : produits de la liste des écarts = écarts de ${zA[1]} en base (une seule impression, filtre emplacement exact)`,
       iA.requetes === 1 && lignesA === ecartsBase(zA[0]) && (iA.estPdf || (iA.filtres && iA.filtres.zone === zA[0])),
@@ -484,7 +484,7 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     /* tous les emplacements : « Total » */
     await choisirTous();
     const iT = await imprimer('bouton');
-    ok('1e : tous les emplacements : le nom du PDF porte « Total »', iT.pdf && iT.nom.indexOf('_ecart_Total_') >= 0, iT.nom);
+    ok('1e : tous les emplacements : le nom du PDF porte « Total »', iT.pdf && /^ecarts_.*_Total_/.test(iT.nom), iT.nom);
     const lignesT = iT.estPdf ? cipsDuPdf(iT.texte, tousCips).join(',') : (iT.filtres ? modeleEcarts(iT.filtres) : null);
     ok('1e : rapprochement : produits de la liste des écarts = tous les écarts de l\'inventaire en base', lignesT === ecartsBase(''),
       JSON.stringify({ source: iT.estPdf ? 'PDF' : 'modèle + filtres du journal', liste: (lignesT || '').split(',').filter(Boolean).length, base: ecartsBase('').split(',').length, filtres: iT.filtres }));

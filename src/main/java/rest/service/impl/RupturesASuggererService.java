@@ -31,8 +31,8 @@ public class RupturesASuggererService {
 
     /** Lignes montrees au plus ; au-dela, l'ecran le dit et invite a reduire la periode. */
     static final int MAX_LIGNES = 1000;
-    /** Une suggestion exportee ou envoyee vaut commande pendant ce nombre de jours (KEY_PREVISION_JOURS_EN_COURS). */
-    static final int JOURS_COMMANDEE = 45;
+    /** Defaut de KEY_PREVISION_JOURS_EN_COURS : age maximal d'une suggestion commandee encore attendue. */
+    static final int JOURS_COMMANDEE = PrevisionCommandeServiceImpl.JOURS_COMMANDE_EN_COURS;
     static final int JOURS_PAR_DEFAUT = 90;
 
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -41,12 +41,15 @@ public class RupturesASuggererService {
     @EJB
     private SuggestionService suggestionService;
 
-    /** Periode lue : absente = les 90 jours de la tuile ; bornes inversees remises dans l'ordre. */
-    static LocalDate[] periode(String du, String au, LocalDate aujourdhui) {
-        LocalDate a = RuptureManuelleService.date(au), d = RuptureManuelleService.date(du);
-        a = a == null ? aujourdhui : a;
-        d = d == null ? a.minusDays(JOURS_PAR_DEFAUT) : d;
-        return d.isAfter(a) ? new LocalDate[] { a, d } : new LocalDate[] { d, a };
+    static final int JOURS_MAX = 730;
+    static final int MOIS_MAX = 24;
+
+    /** Premier jour lu : n derniers mois, sinon n derniers jours ; rien de saisi = les 90 jours de la tuile. */
+    static LocalDate debut(Integer jours, Integer mois, LocalDate aujourdhui) {
+        if (mois != null && mois > 0) {
+            return aujourdhui.minusMonths(Math.min(mois, MOIS_MAX));
+        }
+        return aujourdhui.minusDays(jours == null || jours <= 0 ? JOURS_PAR_DEFAUT : Math.min(jours, JOURS_MAX));
     }
 
     /** « commande » l'emporte sur « suggestion » ; vide = libre. */
@@ -54,12 +57,14 @@ public class RupturesASuggererService {
         return enCommande ? "commande" : enSuggestion ? "suggestion" : "";
     }
 
+    /** {@code seuil} : seulement les produits qui ont un seuil de reapprovisionnement ; sinon toutes les ruptures. */
     @SuppressWarnings("unchecked")
-    public JSONObject liste(String emplacementId, String du, String au) {
-        LocalDate[] p = periode(du, au, LocalDate.now());
+    public JSONObject liste(String emplacementId, Integer jours, Integer mois, boolean seuil) {
+        LocalDate auj = LocalDate.now();
+        LocalDate[] p = { debut(jours, mois, auj), auj };
         List<Object[]> lus = em.createNativeQuery(
-                "SELECT f.lg_FAMILLE_ID, f.str_NAME, f.int_CIP, x.derniere, x.vendu, g.str_LIBELLE, s.int_NUMBER_AVAILABLE"
-                        + " FROM (SELECT d.lg_FAMILLE_ID AS famille, MAX(p.dt_UPDATED) AS derniere, SUM(d.int_QUANTITY) AS vendu"
+                "SELECT f.lg_FAMILLE_ID, f.str_NAME, f.int_CIP, x.derniere, x.vendu, g.str_LIBELLE, s.int_NUMBER_AVAILABLE,"
+                        + " COALESCE(f.int_SEUIL_MIN, 0) FROM (SELECT d.lg_FAMILLE_ID AS famille, MAX(p.dt_UPDATED) AS derniere, SUM(d.int_QUANTITY) AS vendu"
                         + "   FROM t_preenregistrement p"
                         + "   JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID"
                         + "   WHERE p.dt_UPDATED >= ?2 AND p.dt_UPDATED < ?3 AND p.str_STATUT = 'is_Closed'"
@@ -67,7 +72,7 @@ public class RupturesASuggererService {
                         + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = x.famille AND s.lg_EMPLACEMENT_ID = ?1"
                         + "   AND s.int_NUMBER_AVAILABLE <= 0"
                         + " JOIN t_famille f ON f.lg_FAMILLE_ID = x.famille AND f.str_STATUT = 'enable'"
-                        + "   AND COALESCE(f.bool_DECONDITIONNE, 0) = 0"
+                        + "   AND COALESCE(f.bool_DECONDITIONNE, 0) = 0" + (seuil ? " AND f.int_SEUIL_MIN > 0" : "")
                         + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
                         + " ORDER BY x.derniere DESC, f.str_NAME LIMIT " + (MAX_LIGNES + 1))
                 .setParameter(1, emplacementId).setParameter(2, Timestamp.valueOf(p[0].atStartOfDay()))
@@ -85,10 +90,10 @@ public class RupturesASuggererService {
                     .put("derniereVente",
                             r[3] == null ? "" : ((Timestamp) r[3]).toLocalDateTime().toLocalDate().toString())
                     .put("vendu", entier(r[4])).put("grossiste", texte(r[5])).put("stock", entier(r[6]))
-                    .put("etat", etats.getOrDefault(String.valueOf(r[0]), "")));
+                    .put("seuil", entier(r[7])).put("etat", etats.getOrDefault(String.valueOf(r[0]), "")));
         }
         return new JSONObject().put("success", true).put("du", p[0].toString()).put("au", p[1].toString())
-                .put("tronque", tronque).put("data", a);
+                .put("parSeuil", seuil).put("tronque", tronque).put("data", a);
     }
 
     /**
@@ -110,7 +115,7 @@ public class RupturesASuggererService {
         enCommande.addAll(produits("SELECT DISTINCT d.lg_FAMILLE_ID FROM t_suggestion_order_details d"
                 + " JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
                 + " WHERE d.lg_FAMILLE_ID IN ?1 AND s.str_STATUT = 'commandee' AND s.dt_COMMANDEE >= NOW() - INTERVAL "
-                + JOURS_COMMANDEE + " DAY", ids));
+                + joursCommandee() + " DAY", ids));
         List<String> enSuggestion = produits("SELECT DISTINCT d.lg_FAMILLE_ID FROM t_suggestion_order_details d"
                 + " JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
                 + " WHERE d.lg_FAMILLE_ID IN ?1 AND s.str_STATUT <> 'commandee'", ids);
@@ -118,6 +123,18 @@ public class RupturesASuggererService {
             e.put(id, etat(enCommande.contains(id), enSuggestion.contains(id)));
         }
         return e;
+    }
+
+    private int joursCommandee() {
+        List<?> l = em
+                .createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_PREVISION_JOURS_EN_COURS'")
+                .getResultList();
+        try {
+            return l.isEmpty() || l.get(0) == null ? JOURS_COMMANDEE
+                    : Math.max(1, Integer.parseInt(l.get(0).toString().trim()));
+        } catch (NumberFormatException e) {
+            return JOURS_COMMANDEE;
+        }
     }
 
     @SuppressWarnings("unchecked")

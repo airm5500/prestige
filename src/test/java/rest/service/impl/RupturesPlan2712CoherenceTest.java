@@ -21,17 +21,17 @@ class RupturesPlan2712CoherenceTest {
     void periodeToujoursDansLOrdre() {
         Random r = new Random(20261227L);
         for (int c = 0; c < 5000; c++) {
-            LocalDate a = JOUR.minusDays(r.nextInt(700)), b = JOUR.minusDays(r.nextInt(700));
-            LocalDate[] p = RupturesASuggererService.periode(a.toString(), b.toString(), JOUR);
-            assertFalse(p[0].isAfter(p[1]));
-            assertEquals(a.isBefore(b) ? a : b, p[0]);
-            assertEquals(a.isBefore(b) ? b : a, p[1]);
+            LocalDate jour = JOUR.minusDays(r.nextInt(1500));
+            int n = 1 + r.nextInt(24);
+            assertEquals(jour.minusDays(n), RupturesASuggererService.debut(n, null, jour));
+            assertEquals(jour.minusMonths(n), RupturesASuggererService.debut(null, n, jour));
+            assertEquals(jour.minusMonths(n), RupturesASuggererService.debut(r.nextInt(700), n, jour), "mois saisi");
+            assertFalse(RupturesASuggererService.debut(r.nextInt(), r.nextInt(), jour).isAfter(jour));
         }
-        LocalDate[] vide = RupturesASuggererService.periode("", null, JOUR);
-        assertEquals(JOUR.minusDays(90), vide[0]);
-        assertEquals(JOUR, vide[1]);
-        assertEquals(JOUR, RupturesASuggererService.periode("illisible", "", JOUR)[1]);
-        assertEquals(LocalDate.of(2026, 12, 1), RupturesASuggererService.periode("2026-12-01", "", JOUR)[0]);
+        assertEquals(JOUR.minusDays(90), RupturesASuggererService.debut(null, null, JOUR));
+        assertEquals(JOUR.minusDays(90), RupturesASuggererService.debut(0, -2, JOUR));
+        assertEquals(JOUR.minusDays(730), RupturesASuggererService.debut(99999, null, JOUR));
+        assertEquals(JOUR.minusMonths(24), RupturesASuggererService.debut(null, 99999, JOUR));
     }
 
     @Test
@@ -60,6 +60,15 @@ class RupturesPlan2712CoherenceTest {
         assertTrue(acceptees > 1000);
         assertNotNull(RuptureManuelleService.refus("P", "G", JOUR, 100000, "", JOUR));
         assertNull(RuptureManuelleService.refus("P", "G", JOUR, 99999, null, JOUR));
+    }
+
+    /** Relecture : -01 retiree, la suivante est -03, pas une seconde -02. */
+    @Test
+    void referenceJamaisReprise() {
+        assertEquals(0, RuptureManuelleService.dernierRang(java.util.List.of()));
+        assertEquals(2, RuptureManuelleService.dernierRang(java.util.List.of("M261227-02")));
+        assertEquals(12,
+                RuptureManuelleService.dernierRang(java.util.Arrays.asList("M261227-12", null, "M261227-3", "x")));
     }
 
     @Test

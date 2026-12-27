@@ -228,7 +228,7 @@ public final class EcartsInventaire {
             s.lignesGras = new java.util.HashSet<>();
             for (Ligne l : g.getValue()) {
                 general.ajouter(l);
-                if (l.ecart() < 0) {
+                if (l.ecart() < 0 || l.ecartReserve() < 0) {
                     s.lignesGras.add(s.lignes.size());
                 }
                 s.lignes.add(

@@ -3,8 +3,8 @@
 /*
  * PLAN DU 27/12, POINT 7 : PRODUITS EN RUPTURE DU TABLEAU DE BORD, A COCHER PUIS A SUGGERER.
  *
- * Ouverte par la tuile et par l'alerte « Ruptures ». La periode d'analyse se choisit en haut (90 derniers jours au
- * depart, comme la tuile) ; les produits se cochent un par un ou tous d'un coup. Ceux deja en commande ou deja dans une
+ * Ouverte par la tuile et par l'alerte « Ruptures ». La duree se tape en haut, en jours ou en mois (90 jours au depart,
+ * comme la tuile). « Tenir compte du seuil » ne garde que les produits qui ont un seuil de reapprovisionnement ; les produits se cochent un par un ou tous d'un coup. Ceux deja en commande ou deja dans une
  * suggestion sont signales et « Tout cocher » les laisse de cote ; on peut toujours en cocher un a la main.
  * « Suggérer » cree une suggestion par grossiste, au calcul habituel de reapprovisionnement ; les quantites se changent
  * ensuite dans la suggestion. La fenetre reste ouverte et la liste est relue : les produits suggeres sont signales.
@@ -12,19 +12,21 @@
 Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
     extend: 'Ext.window.Window',
     xtype: 'rupturesasuggerer',
-    requires: ['testextjs.view.commun.ChampPeriode'],
     modal: true,
     cls: 'fen-theme',
     layout: 'fit',
     /** Vrai si l'utilisateur a le menu des suggestions de commande : cases, « Suggérer » et ouverture du menu. */
     peutSuggerer: false,
+    MAXI: {jours: 730, mois: 24},
+    unite: 'jours',
+    parSeuil: false,
     /** Ouvre le menu des suggestions (donne par le tableau de bord). */
     ouvrirSuggestions: Ext.emptyFn,
 
     initComponent: function () {
-        var me = this, taille = Ext.getBody().getViewSize(), auj = Ext.Date.clearTime(new Date()), enc = Ext.String.htmlEncode;
+        var me = this, taille = Ext.getBody().getViewSize(), enc = Ext.String.htmlEncode;
         me.magasin = Ext.create('Ext.data.Store', {
-            fields: ['id', 'libelle', 'cip', 'derniereVente', {name: 'vendu', type: 'int'}, 'grossiste', {name: 'stock', type: 'int'}, 'etat'],
+            fields: ['id', 'libelle', 'cip', 'derniereVente', {name: 'vendu', type: 'int'}, 'grossiste', {name: 'stock', type: 'int'}, {name: 'seuil', type: 'int'}, 'etat'],
             data: []
         });
         var avecBulle = function (v, m) {
@@ -47,8 +49,11 @@ Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
                             }},
                         {text: 'Vendu', dataIndex: 'vendu', width: 70, align: 'right', tooltip: 'Quantité vendue sur la période choisie'},
                         {text: 'Stock', dataIndex: 'stock', width: 60, align: 'right'},
+                        {text: 'Seuil', dataIndex: 'seuil', width: 60, align: 'right', tooltip: 'Seuil de réapprovisionnement ; vide = aucun seuil', renderer: function (v) {
+                                return v > 0 ? v : '';
+                            }},
                         {text: 'Grossiste', dataIndex: 'grossiste', width: 150, renderer: avecBulle},
-                        {text: 'État', dataIndex: 'etat', width: 120, renderer: function (v) {
+                        {text: 'État', dataIndex: 'etat', width: 150, renderer: function (v) {
                                 return v === 'commande' ? '<span class="ras-etat" style="color:#b42318;font-weight:bold">Déjà en commande</span>'
                                         : v === 'suggestion' ? '<span class="ras-etat" style="color:#8a5a00;font-weight:bold">En suggestion</span>' : '';
                             }}
@@ -59,9 +64,26 @@ Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
                 }],
             dockedItems: [{
                     xtype: 'toolbar', dock: 'top', items: [
-                        {xtype: 'datefield', itemId: 'rasDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y', value: Ext.Date.add(auj, Ext.Date.DAY, -90), maxValue: auj},
-                        {xtype: 'datefield', itemId: 'rasAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y', value: auj, maxValue: auj,
-                            plugins: [{ptype: 'champperiode', debut: 'rasDu', declencher: 'rasActualiser', libelle: 'Vendus du', largeur: 260}]},
+                        {xtype: 'numberfield', itemId: 'rasDuree', fieldLabel: 'Vendus depuis', labelWidth: 85, width: 150, value: 90, minValue: 1, maxValue: me.MAXI.jours,
+                            allowDecimals: false, allowBlank: false, hideTrigger: true, enableKeyEvents: true, listeners: {
+                                change: {buffer: 700, fn: function () {
+                                        me.charger();
+                                    }}
+                            }},
+                        {xtype: 'combobox', itemId: 'rasUnite', width: 75, editable: false, queryMode: 'local', displayField: 'l', valueField: 'v', value: 'jours',
+                            store: Ext.create('Ext.data.Store', {fields: ['v', 'l'], data: [{v: 'jours', l: 'jours'}, {v: 'mois', l: 'mois'}]}), listeners: {
+                                select: function (c) {
+                                    me.changerUnite(c.getValue());
+                                }
+                            }},
+                        {xtype: 'component', itemId: 'rasSeuil', margin: '0 4 0 10', html: me.dessinSeuil(), listeners: {afterrender: function (c) {
+                                    c.el.on({click: me.basculerSeuil, keydown: function (e) {
+                                            if (e.getKey() === e.SPACE || e.getKey() === e.ENTER) {
+                                                e.stopEvent();
+                                                me.basculerSeuil();
+                                            }
+                                        }, scope: me});
+                                }}},
                         {text: 'Actualiser', itemId: 'rasActualiser', cls: 'fen-btn', handler: function () {
                                 me.charger();
                             }},
@@ -95,6 +117,39 @@ Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
         }, me, {single: true});
     },
 
+    /** Interrupteur « Tenir compte du seuil » (meme dessin que « Activation » de l'ecran des parametres). */
+    dessinSeuil: function () {
+        var on = !!this.parSeuil;
+        return '<span role="switch" tabindex="0" aria-checked="' + on + '" style="cursor:pointer;white-space:nowrap" title="'
+                + (on ? 'Seuls les produits qui ont un seuil de réapprovisionnement sont affichés' : 'Toutes les ruptures sont affichées, avec ou sans seuil') + '">'
+                + '<span style="display:inline-block;width:36px;height:18px;border-radius:9px;background-color:' + (on ? '#5cb85c' : '#bbbbbb')
+                + ';position:relative;vertical-align:middle;"><span style="position:absolute;top:2px;' + (on ? 'right:2px;' : 'left:2px;')
+                + 'width:14px;height:14px;border-radius:50%;background-color:#ffffff;"></span></span>'
+                + '<span style="margin-left:6px;vertical-align:middle">Tenir compte du seuil</span></span>';
+    },
+
+    basculerSeuil: function () {
+        var c = this.down('#rasSeuil');
+        this.parSeuil = !this.parSeuil;
+        c.update(this.dessinSeuil());
+        c.el.dom.querySelector('[role=switch]').focus();
+        this.charger();
+    },
+
+    /** 90 jours deviennent 3 mois, et inversement : la duree affichee reste comparable. */
+    changerUnite: function (unite) {
+        var d = this.down('#rasDuree'), n = d.getValue() || 1;
+        if (unite === this.unite) {
+            return;
+        }
+        this.unite = unite;
+        d.setMaxValue(this.MAXI[unite]);
+        d.suspendEvents(false);
+        d.setValue(Math.min(this.MAXI[unite], Math.max(1, unite === 'mois' ? Math.round(n / 30) : n * 30)));
+        d.resumeEvents();
+        this.charger();
+    },
+
     note: function (html) {
         this.down('#rasNote').update(html);
     },
@@ -119,19 +174,31 @@ Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
     },
 
     charger: function () {
-        var me = this, iso = function (id) {
-            var v = me.down('#' + id).getValue();
-            return v ? Ext.Date.format(v, 'Y-m-d') : '';
-        }, tour = me.tour = (me.tour || 0) + 1;
+        var me = this, d = me.down('#rasDuree'), params = {seuil: me.parSeuil};
+        if (!d.isValid()) {
+            /* liste d'avant, plus en accord avec les reglages : rien n'en part */
+            me.down('#rasGrille').getSelectionModel().deselectAll(true);
+            me.magasin.removeAll();
+            me.majBouton();
+            me.setTitle('Produits en rupture');
+            me.note('<span style="color:#b42318">Durée à saisir : de 1 à ' + me.MAXI[me.unite] + ' ' + me.unite + '.</span>');
+            me.tour = (me.tour || 0) + 1;
+            me.setLoading(false);
+            return;
+        }
+        params[me.unite] = d.getValue();
+        var tour = me.tour = (me.tour || 0) + 1;
         me.setLoading('Lecture des ruptures...');
         Ext.Ajax.request({
-            url: '../api/v1/tableau-bord/ruptures', method: 'GET', timeout: 120000, params: {du: iso('rasDu'), au: iso('rasAu')},
+            url: '../api/v1/tableau-bord/ruptures', method: 'GET', timeout: 120000, params: params,
             callback: function (opt, ok, r) {
                 if (me.isDestroyed || tour !== me.tour) {
                     return;
                 }
                 me.setLoading(false);
                 var o = ok ? Ext.decode(r.responseText, true) || {} : {};
+                /* la grille garde la selection d'une lecture a l'autre : des produits deja suggeres repartiraient */
+                me.down('#rasGrille').getSelectionModel().deselectAll(true);
                 me.magasin.loadData(o.success ? o.data : []);
                 me.majBouton();
                 if (!o.success) {
@@ -143,9 +210,9 @@ Ext.define('testextjs.view.tableaubord.RupturesASuggerer', {
                     return x.etat;
                 }).length;
                 me.setTitle('Produits en rupture (' + o.data.length + (o.tronque ? ' premiers' : '') + ')');
-                me.note('Stock à zéro, vendus du ' + o.du.split('-').reverse().join('/') + ' au ' + o.au.split('-').reverse().join('/') + '.'
+                me.note('Stock à zéro' + (o.parSeuil ? ', avec un seuil' : '') + ', vendus du ' + o.du.split('-').reverse().join('/') + ' au ' + o.au.split('-').reverse().join('/') + '.'
                         + (signales ? ' ' + signales + ' déjà en commande ou en suggestion.' : '')
-                        + (o.tronque ? ' <b>Liste limitée : réduisez la période pour voir les autres.</b>' : '')
+                        + (o.tronque ? ' <b>Liste limitée : réduisez la durée pour voir les autres.</b>' : '')
                         + (me.peutSuggerer ? ' Quantité : calcul habituel de réapprovisionnement, modifiable dans la suggestion.' : ''));
             }
         });

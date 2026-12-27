@@ -40,6 +40,19 @@ class EcartsInventaireCoherenceTest {
         return l;
     }
 
+    /** Relecture : rayon juste mais reserve en manque, la ligne est aussi en gras. */
+    @Test
+    void manquantDeReserveEnGras() {
+        for (int ecart : new int[] { -3, 0, 2 }) {
+            EcartsInventaire.Ligne l = new EcartsInventaire.Ligne("A", "1234567", "PRODUIT", 100, 80, 10, 10, 5)
+                    .avecEcartReserve(ecart);
+            List<TableauPdf.Section> s = EcartsInventaire.sections(List.of(l), "", true, true);
+            if (ecart != 0) {
+                assertEquals(ecart < 0, s.get(0).lignesGras.contains(0), "ecart de reserve " + ecart);
+            }
+        }
+    }
+
     @Test
     void reglesDesEcartsSurDesMilliersDInventaires() {
         Random r = new Random(21112026L);
