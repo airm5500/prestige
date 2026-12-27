@@ -231,6 +231,10 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         if (me.envoi) {
             return;
         }
+        if (me.recherches > 0) {
+            me.dire('Produit en cours de recherche : ouvrez le constat dans un instant.', false);
+            return;
+        }
         var demande = me.nouvelleSaisie();
         me.demander('constats/' + encodeURIComponent(id), 'GET', null, function (o) {
             if (demande !== me.saisie || me.envoi) {

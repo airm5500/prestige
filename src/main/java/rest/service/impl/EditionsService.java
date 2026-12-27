@@ -501,13 +501,13 @@ public class EditionsService {
             m.put("bons", d.getNbreDossier());
             m.put("montant", d.getMontant());
             String libelle = parGroupe ? d.getLibelleGroupe() : d.getTypeTiersPayant();
+            m.put("sansGroupe", StringUtils.isBlank(libelle));
             m.put("groupeLibelle", StringUtils.defaultIfBlank(libelle, parGroupe ? "Sans groupe" : "Sans type"));
             m.put("groupeId", String.valueOf(parGroupe ? d.getGroupeId() : d.getTypeTiersPayantId()));
             l.add(m);
         }
         /* sans groupe (ou sans type) en dernier, comme l'ancienne liste */
-        l.sort(Comparator
-                .comparing((Map<String, Object> m) -> String.valueOf(m.get("groupeLibelle")).startsWith("Sans "))
+        l.sort(Comparator.comparing((Map<String, Object> m) -> (Boolean) m.get("sansGroupe"))
                 .thenComparing(m -> (String) m.get("groupeLibelle")).thenComparing(m -> (String) m.get("groupeId"))
                 .thenComparing(m -> (String) m.get("libelle")));
         return editer(entete(user, "LISTE DES BORDEREAUX", periode(date(dtStart), date(dtEnd))),
@@ -564,6 +564,15 @@ public class EditionsService {
                                 + " OR a.int_EAN13 LIKE ?1 OR ")
                         .append(avecDci ? "a.str_CODE LIKE ?1 OR a.str_NAME_DCI LIKE ?1" : "a.str_CODE_ARTICLE LIKE ?1")
                         .append(") AND a.str_STATUT = 'enable' AND a.lg_EMPLACEMENT_ID = ?2");
+        if (avecDci) {
+            /*
+             * l'ancienne edition imprimait tous les articles lies a une DCI ; ici, ceux de la DCI choisie, comme
+             * l'ecran
+             */
+            v.add(dci);
+            sql.append(" AND a.lg_FAMILLE_ID IN (SELECT d.lg_FAMILLE_ID FROM t_famille_dci d WHERE d.lg_DCI_ID = ?")
+                    .append(v.size()).append(')');
+        }
         String titre = "LISTE DES ARTICLES";
         if ("SANSEMPLACEMENT".equalsIgnoreCase(t)) {
             titre = "ARTICLES SANS EMPLACEMENT";
@@ -695,7 +704,7 @@ public class EditionsService {
                 + " JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
                 + " LEFT JOIN t_code_tva c ON c.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID"
                 + " WHERE t.bool_INVENTAIRE = TRUE AND t.lg_INVENTAIRE_ID = ?1 AND z.lg_ZONE_GEO_ID LIKE ?2"
-                + " AND a.lg_FAMILLEARTICLE_ID LIKE ?3 AND g.lg_GROSSISTE_ID LIKE ?4 AND t.str_UPDATED_ID LIKE ?5";
+                + " AND a.lg_FAMILLEARTICLE_ID LIKE ?3 AND g.lg_GROSSISTE_ID LIKE ?4 AND IFNULL(t.str_UPDATED_ID, '') LIKE ?5";
         if (edition == TypeInventaire.ALERTE) {
             v.add(alerte);
             sql += " AND t.int_NUMBER >= ?6";

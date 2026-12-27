@@ -14,6 +14,8 @@ const res = [];
 const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 700) + ']' : '')); };
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
 const un = (s) => q(s + ' LIMIT 1').split(/\r?\n/)[0].split('\t');
+/* ancien etat sans modele dans REPORTS : rien a comparer */
+const ANCIENS_EN_PANNE = /^inventaire-reserve-(comptage-agent|alerte)/;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-editions-'));
 const E = encodeURIComponent;
 
@@ -102,7 +104,7 @@ const CODES = {
 };
 const net = (t) => t.replace(/[\u00a0\u202f]/g, ' ');
 /* pied et en-tete de page : date d'edition, page, adresse de l'officine */
-const BRUIT = /Imprim|Page |R\.?C|C\.?C|T[eé]l|Compte|Registre|Edit[eé]|@|^\s*\d+\s*\/\s*\d+\s*$/i;
+const BRUIT = /Imprim[eé]|\bPage \d|\bR\.?C\.?C?\b|\bC\.C\b|\bT[eé]l\b|\bCompte contrib|Registre|[EÉ]dit[eé] le|@|^\s*\d+\s*\/\s*\d+\s*$/i;
 const jetons = (l) => net(l).trim().split(/\s{2,}/).filter(Boolean);
 const nombres = (l) => (net(l).match(/-?\d{1,3}(?:[ .,]\d{3})+(?!\d)|-?\d+/g) || []).map((x) => x.replace(/[ .,]/g, ''));
 
@@ -115,7 +117,7 @@ function lire(fichier, nom) {
     const mots = l.trim().split(/\s+/);
     const cle = nom.startsWith('caisse') ? (/^\d{2}\/\d{2}\b|\b\d{2}:\d{2}\b/.test(l) && mots.find((m) => /^\d{6,}|^[A-Z]*\d{4,}/.test(m))) || null
       : mots.slice(0, nom.startsWith('avoirs') ? 12 : 4).find((m) => cles.has(m)) || null;
-    if (cle && !BRUIT.test(l)) { lignes.push({ cle, l, n: nombres(l.replace(cle, '  ')) }); } else if (!BRUIT.test(l)) { hors.push(l); }
+    if (cle) { lignes.push({ cle, l, n: nombres(l.replace(cle, '  ')) }); } else if (!BRUIT.test(l)) { hors.push(l); }
   });
   return { brut, lignes, hors };
 }
@@ -143,7 +145,7 @@ function lire(fichier, nom) {
       const n = await telecharger(e.nouveau, fn);
       ok(e.nom + ' : nouveau PDF rendu en moins de 15 s', n.pdf && n.ms < 15000, n.s + ' ' + n.ms + ' ms ' + (n.texte || ''));
       if (!n.pdf) { return; }
-      if (!a.pdf) { console.log('NOTE  ' + e.nom + ' : ancien PDF non rendu (' + a.s + ' ' + (a.texte || '') + '), pas de comparaison'); return; }
+      if (!a.pdf) { ok(e.nom + ' : ancien PDF rendu, comparaison possible', !!ANCIENS_EN_PANNE.test(e.nom), a.s + ' ' + (a.texte || '') + (ANCIENS_EN_PANNE.test(e.nom) ? ' (panne connue de l\'ancien)' : '')); return; }
       const A = lire(fa, e.nom), B = lire(fn, e.nom);
       const ka = A.lignes.map((x) => x.cle), kb = B.lignes.map((x) => x.cle);
       const tri = (x) => x.slice().sort().join(',');
@@ -158,13 +160,13 @@ function lire(fichier, nom) {
       A.lignes.forEach((x) => {
         const l = par.get(x.cle); if (!l) { return; }
         /* parmi les lignes de meme cle, la meilleure correspondance */
-        const reste = l.map((y) => { const m = y.n.slice(), s = y.l.replace(/\s+/g, ''); return x.n.filter((v) => { const i = m.indexOf(v); if (i >= 0) { m.splice(i, 1); return false; } return !(v.length >= 3 && s.includes(v)); }); })
+        const reste = l.map((y) => { const m = y.n.slice(), s = y.l.replace(/\s+/g, ''); return x.n.filter((v) => { const i = m.indexOf(v); if (i >= 0) { m.splice(i, 1); return false; } return !(v.length >= 4 && s.includes(v)); }); })
           .sort((u, v) => u.length - v.length)[0];
         if (reste.length) { manque++; if (ex.length < 4) { ex.push(x.cle + ' : ' + reste.join(' ')); } }
       });
       ok(e.nom + ' : tous les nombres des lignes sont repris', manque === 0, manque + ' ligne(s) ; ' + ex.join(' | '));
-      const tout = net(B.brut).replace(/\s+/g, '');
-      const absents = [...new Set(A.hors.flatMap((l) => jetons(l).flatMap(nombres)))].filter((v) => v.replace('-', '').length >= 3 && !tout.includes(v) && !tout.includes(v.replace('-', '')));
+      const dispo = new Set(net(B.brut).split(/[\r\n\f]+/).flatMap((l) => nombres(l).concat(jetons(l).flatMap(nombres)))),
+        absents = [...new Set(A.hors.flatMap((l) => jetons(l).flatMap(nombres)))].filter((v) => v.replace('-', '').length >= 3 && !dispo.has(v));
       ok(e.nom + ' : tous les totaux et en-têtes chiffrés sont repris', absents.length === 0, absents.slice(0, 15).join(' '));
     };
     const liste = ETATS.filter((e) => !choisis || choisis.some((c) => e.nom.startsWith(c)));

@@ -74,12 +74,18 @@ async function ajouter(p, produit, qte) {
         ok('Sans le droit « modifier un article » : taux lisible, non corrigeable, serveur refuse', li.tvaModifiable === false && li.data.length === 4 && li.data.every((x) => 'int_TVA' in x) && r.success !== true && taux(P[2].id) === '9', JSON.stringify([li.tvaModifiable, r]).slice(0, 200)); } finally { await s2.b.close(); }
     }
     if (g) {
+      /* deux clics rapproches, premiere reponse en retard : un seul menu, celui du dernier produit */
+      let nTvas = 0; await p.route('**/common/tvas*', async (r) => { if (nTvas++ === 0) { await new Promise((s) => setTimeout(s, 1500)); } await r.continue(); });
+      const cA = await celluleTva(P[0].id), cB = await celluleTva(P[1].id); await p.mouse.click(cA[0], cA[1]); await p.waitForTimeout(150); await p.mouse.click(cB[0], cB[1]); await p.waitForTimeout(2600); await p.unroute('**/common/tvas*');
+      const menus = (await p.locator('.x-menu:visible .x-menu-item-text').allInnerTexts()).map((x) => x.trim()).join();
+      ok('Deux clics rapprochés : un seul menu, celui du dernier produit', nTvas === 2 && menus === [0, 9, 18].filter((x) => String(x) !== taux(P[1].id)).map((x) => x + ' %').join(), nTvas + ' ' + menus); await p.keyboard.press('Escape'); await p.waitForTimeout(400);
       /* ecran quitte avant la reponse du serveur : fiche corrigee, message affiche, aucune erreur */
       const n0 = sess.erreurs.length;
       await p.route('**/fichearticle/' + P[1].id + '/tva', async (r) => { await new Promise((s) => setTimeout(s, 2500)); await r.continue(); });
       await choisirTaux(P[1].id, 18); await p.waitForTimeout(500); await p.locator('.prestige-confirmer-icone').click(); await p.waitForTimeout(300);
-      await L.ouvrirEcran(p, 'i_order_manager'); await p.waitForTimeout(4500); await p.unroute('**/fichearticle/' + P[1].id + '/tva');
-      ok('Écran quitté avant la réponse : fiche corrigée, une trace, aucune erreur JavaScript', taux(P[1].id) === '18' && traces(P[1].id)[0] === '1' && sess.erreurs.length === n0, [taux(P[1].id), traces(P[1].id)[0], sess.erreurs.slice(n0).join('|')].join(' '));
+      const vieil = await p.evaluate(() => { window.zzVieil = Ext.getCmp('gridpanelID'); return !!window.zzVieil; });
+      await L.ouvrirEcran(p, 'i_order_manager'); await p.waitForTimeout(700); const ferme = vieil && await p.evaluate(() => !!window.zzVieil.isDestroyed); await p.waitForTimeout(4500); await p.unroute('**/fichearticle/' + P[1].id + '/tva');
+      ok('Écran quitté avant la réponse : fiche corrigée, une trace, aucune erreur JavaScript', ferme && taux(P[1].id) === '18' && traces(P[1].id)[0] === '1' && sess.erreurs.length === n0, [taux(P[1].id), traces(P[1].id)[0], sess.erreurs.slice(n0).join('|')].join(' '));
     }
     ok('Bilan : quatre lignes, quantités 1 à 4', q(`SELECT GROUP_CONCAT(int_NUMBER ORDER BY int_NUMBER) FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'`) === '1,2,3,4');
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));

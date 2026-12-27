@@ -1204,9 +1204,14 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
     choisirTva: function (cible, record) {
         var me = this, avant = record.get('int_TVA');
         me.oublierConfirmationTva();
+        /* deux clics rapproches : seule la reponse du dernier ouvre son menu */
+        var demande = me.demandeTva = (me.demandeTva || 0) + 1;
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/common/tvas',
             callback: function (opts, ok, rep) {
+                if (demande !== me.demandeTva) {
+                    return;
+                }
                 var o = Ext.decode(ok && rep.responseText || '', true) || {}, choix = [];
                 Ext.each(o.results || o.data || [], function (t) {
                     if (Number(t.int_VALUE) !== avant) {
