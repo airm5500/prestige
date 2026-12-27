@@ -44,6 +44,30 @@ public class RuptureDetail implements Serializable {
     @Column(name = "motif", length = 255)
     private String motif;
 
+    /* plan du 27/12, point 8 : auteur et heure d'une saisie manuelle */
+    @JoinColumn(name = "saisiPar", referencedColumnName = "lg_USER_ID")
+    @ManyToOne
+    private TUser saisiPar;
+
+    @Column(name = "dtSaisie")
+    private java.time.LocalDateTime dtSaisie;
+
+    public TUser getSaisiPar() {
+        return saisiPar;
+    }
+
+    public void setSaisiPar(TUser saisiPar) {
+        this.saisiPar = saisiPar;
+    }
+
+    public java.time.LocalDateTime getDtSaisie() {
+        return dtSaisie;
+    }
+
+    public void setDtSaisie(java.time.LocalDateTime dtSaisie) {
+        this.dtSaisie = dtSaisie;
+    }
+
     public String getMotif() {
         return motif;
     }

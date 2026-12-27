@@ -59,6 +59,7 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
                             type: 'string'
 
                         },
+                        {name: 'manuelle', type: 'boolean'},
 
                         {name: 'reference',
                             type: 'string'
@@ -220,7 +221,7 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
                             title: 'Ruptures',
                             itemId: 'ongletRuptures',
                             layout: {type: 'vbox', align: 'stretch'},
-                            items: [
+                            items: [me.panneauSaisie(),
                 {
                     xtype: 'gridpanel',
                     itemId: 'grilleRuptures',
@@ -270,7 +271,11 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
                         {
                             header: 'Référence',
                             dataIndex: 'reference',
-                            flex: 1
+                            flex: 1,
+                            renderer: function (v, m, rec) {
+                                return Ext.String.htmlEncode(v || '') + (rec.get('manuelle')
+                                        ? ' <span class="rupt-manuelle" style="background:#e4effa;color:#1f5f9e;border-radius:8px;padding:1px 7px;font-size:11px">saisie manuelle</span>' : '');
+                            }
 
                         },
 
@@ -376,6 +381,9 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
 
         });
         me.callParent(arguments);
+        me.down('#grilleRuptures').on('viewready', function (g) {
+            me.brancherRetrait(g.getView());
+        });
         /* ouverture depuis une commande (pastille « a decider ») */
         me.on('afterrender', function () {
             /* retours du 08/10 (11) : ouverture sur un onglet (bandeau d'alertes de la liste des commandes) */
@@ -623,6 +631,151 @@ Ext.define('testextjs.view.pharmaml.Rupturepharma', {
     autorise: function (itemId) {
         var cle = this.DROITS_ONGLETS[itemId];
         return !cle || !this.droits || !!this.droits[cle];
+    },
+
+    /*
+     * Plan du 27/12, point 8 : produit manquant chez un grossiste, note a la main. Panneau replie en tete de l'onglet
+     * (pas de fenetre) : le grossiste et la date restent d'une saisie a l'autre, le produit se vide et reprend la main.
+     */
+    panneauSaisie: function () {
+        var me = this, auj = Ext.Date.clearTime(new Date());
+        var produits = Ext.create('Ext.data.Store', {
+            fields: ['lgFAMILLEID', 'strNAME', 'intCIP'], pageSize: 20, autoLoad: false,
+            proxy: {type: 'ajax', url: '../api/v1/vente/search', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
+        });
+        var grossistes = Ext.create('Ext.data.Store', {
+            fields: ['id', 'libelle'], pageSize: 999, autoLoad: false,
+            proxy: {type: 'ajax', url: '../api/v1/common/grossiste', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
+        });
+        return {
+            xtype: 'form', itemId: 'saisieRupture', title: 'Saisir une rupture chez un grossiste', collapsible: true, collapsed: true, titleCollapse: true,
+            bodyPadding: '6 10', layout: {type: 'hbox', align: 'bottom'}, defaults: {labelAlign: 'top', margin: '0 8 0 0', msgTarget: 'side'},
+            items: [
+                {xtype: 'combobox', itemId: 'srProduit', fieldLabel: 'Produit (CIP ou nom)', flex: 2, minWidth: 220, store: produits, valueField: 'lgFAMILLEID', displayField: 'strNAME',
+                    queryMode: 'remote', queryParam: 'query', minChars: 3, forceSelection: true, hideTrigger: true, allowBlank: false, emptyText: 'Taper le code ou le nom',
+                    listConfig: {minWidth: 420, getInnerTpl: function () {
+                            return '<b>{intCIP}</b> {strNAME:htmlEncode}';
+                        }},
+                    listeners: {select: function (c) {
+                            me.proposerRupture(c.getValue());
+                        }}},
+                {xtype: 'combobox', itemId: 'srGrossiste', fieldLabel: 'Grossiste', flex: 1, minWidth: 150, store: grossistes, valueField: 'id', displayField: 'libelle',
+                    queryMode: 'remote', minChars: 2, forceSelection: true, allowBlank: false},
+                {xtype: 'datefield', itemId: 'srDate', fieldLabel: 'Date', width: 115, format: 'd/m/Y', value: auj, maxValue: auj, allowBlank: false},
+                {xtype: 'numberfield', itemId: 'srQuantite', fieldLabel: 'Quantité', width: 75, minValue: 1, maxValue: 99999, allowDecimals: false, value: 1, hideTrigger: true, allowBlank: false},
+                {xtype: 'textfield', itemId: 'srCommentaire', fieldLabel: 'Commentaire', flex: 2, minWidth: 160, maxLength: 255, enforceMaxLength: true, enableKeyEvents: true,
+                    listeners: {specialkey: function (c, e) {
+                            if (e.getKey() === e.ENTER) {
+                                me.enregistrerRupture();
+                            }
+                        }}},
+                {xtype: 'button', itemId: 'srEnregistrer', text: 'Enregistrer', cls: 'fen-btn-principal', margin: 0, handler: function () {
+                        me.enregistrerRupture();
+                    }}
+            ]
+        };
+    },
+
+    /** Deplie la saisie et donne la main au produit (bouton « Saisir une rupture » de Commandes en cours). */
+    ouvrirSaisie: function () {
+        var me = this, f = me.down('#saisieRupture');
+        me.ouvrirOnglet('ongletRuptures');
+        var focus = function () {
+            f.down('#srProduit').focus(true, 100);
+        };
+        if (f.collapsed) {
+            f.on('expand', focus, me, {single: true});
+            f.expand();
+        } else {
+            focus();
+        }
+    },
+
+    /** Quantite habituelle, et grossiste principal si aucun n'est encore choisi. */
+    proposerRupture: function (produitId) {
+        var me = this, f = me.down('#saisieRupture');
+        Ext.Ajax.request({
+            url: '../api/v1/rupture/manuelle/proposition', method: 'GET', params: {produitId: produitId},
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                if (me.isDestroyed || !o.success || f.down('#srProduit').getValue() !== produitId) {
+                    return;
+                }
+                f.down('#srQuantite').setValue(o.quantite);
+                var g = f.down('#srGrossiste');
+                if (!g.getValue() && o.grossisteId) {
+                    if (g.getStore().findExact('id', o.grossisteId) < 0) {
+                        g.getStore().add({id: o.grossisteId, libelle: o.grossiste});
+                    }
+                    g.setValue(o.grossisteId);
+                }
+            }
+        });
+    },
+
+    enregistrerRupture: function () {
+        var me = this, f = me.down('#saisieRupture'), b = f.down('#srEnregistrer');
+        if (b.disabled) {
+            return;
+        }
+        if (!f.getForm().isValid()) {
+            PrestigeToast.afficher('Produit, grossiste, date et quantité sont obligatoires.', {niveau: 'alerte', titre: 'Rupture'});
+            return;
+        }
+        var date = f.down('#srDate').getValue();
+        b.disable();
+        Ext.Ajax.request({
+            url: '../api/v1/rupture/manuelle', method: 'POST', headers: {'Content-Type': 'application/json'},
+            jsonData: {produitId: f.down('#srProduit').getValue(), grossisteId: f.down('#srGrossiste').getValue(), date: Ext.Date.format(date, 'Y-m-d'),
+                quantite: f.down('#srQuantite').getValue(), commentaire: f.down('#srCommentaire').getValue()},
+            callback: function (opt, ok, r) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                b.enable();
+                var o = ok ? Ext.decode(r.responseText, true) || {} : {};
+                PrestigeToast.afficher(o.msg || (o.success ? 'Rupture enregistrée.' : 'Rupture non enregistrée : le serveur n\'a pas répondu.'),
+                        {niveau: o.success ? 'ok' : 'erreur', titre: 'Rupture', duree: o.success ? 5000 : 10000});
+                if (!o.success) {
+                    return;
+                }
+                Ext.each(['#srProduit', '#srCommentaire'], function (c) {
+                    f.down(c).setValue(null);
+                    f.down(c).clearInvalid();
+                });
+                f.down('#srQuantite').setValue(1);
+                f.down('#srProduit').focus(true, 50);
+                /* la periode affichee contient toujours la rupture qui vient d'etre notee */
+                var du = me.down('#dtStart'), au = me.down('#dtEnd');
+                if (!du.getValue() || du.getValue() > date) {
+                    du.setValue(date);
+                }
+                if (!au.getValue() || au.getValue() < date) {
+                    au.setValue(date);
+                }
+                testextjs.app.getController('RupturepharmaCtr').doSearch();
+            }
+        });
+    },
+
+    /** Lien « Retirer » d'une ligne saisie a la main : confirmation sur le lien lui-meme. */
+    brancherRetrait: function (vue) {
+        var me = this;
+        vue.getEl().on('click', function (e, cible) {
+            e.stopEvent();
+            PrestigeConfirmation.icone(cible, 'Retirer ?', function () {
+                Ext.Ajax.request({
+                    url: '../api/v1/rupture/manuelle/ligne/' + encodeURIComponent(cible.getAttribute('data-ligne')), method: 'DELETE',
+                    callback: function (opt, ok, r) {
+                        var o = ok ? Ext.decode(r.responseText, true) || {} : {};
+                        PrestigeToast.afficher(o.msg || 'Rupture non retirée : le serveur n\'a pas répondu.', {niveau: o.success ? 'ok' : 'erreur', titre: 'Rupture'});
+                        if (!me.isDestroyed) {
+                            testextjs.app.getController('RupturepharmaCtr').doSearch();
+                        }
+                    }
+                });
+            });
+        }, me, {delegate: 'a.rupt-retirer'});
     },
 
     ouvrirOnglet: function (itemId) {

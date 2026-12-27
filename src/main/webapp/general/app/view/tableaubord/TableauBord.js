@@ -2016,21 +2016,22 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             me.listeCrees();
             return;
         }
+        /* plan du 27/12, point 7 : periode au choix, produits a cocher puis a suggerer */
+        if (type === 'ruptures') {
+            Ext.create('testextjs.view.tableaubord.RupturesASuggerer', {
+                peutSuggerer: !!me.menu('i_sugg_manager'),
+                ouvrirSuggestions: function () {
+                    me.ouvrirMenu('i_sugg_manager');
+                }
+            }).show();
+            return;
+        }
         me.lire('../api/v1/tableau-bord/alertes/liste', {type: type, per: a.per, rup: a.rup, nv: a.nv, limite: 500}, function (o) {
             var l = o && o.success ? o.data : [], t;
             var date = function (d) {
                 return d ? d.split('-').reverse().join('/') : '';
             };
-            if (type === 'ruptures') {
-                t = '<tr><th style="width:44%">Produit</th><th>CIP</th><th>Dernière vente</th><th class="tb-n">Vendu sous ' + a.rup + ' j</th><th>Grossiste</th></tr>'
-                        + l.map(function (x) {
-                            return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td>' + date(x.derniereVente)
-                                    + '</td><td class="tb-n">' + (x.recent ? '<span class="tb-pastille p-r">oui</span>' : '<span class="tb-note">non</span>') + '</td><td class="tb-nom1">'
-                                    + me.esc(x.grossiste) + '</td></tr>';
-                        }).join('');
-                me.fenetre('Produits en rupture (' + l.length + ')', '<table class="tb-fixe">' + t + '</table><div class="tb-note" style="margin-top:8px">Stock à zéro, vendus sur les 90 derniers jours.</div>',
-                        {xtype: 'i_sugg_manager', texte: 'Ouvrir les suggestions de commande'});
-            } else if (type === 'tauxRupture') {
+            if (type === 'tauxRupture') {
                 t = '<tr><th style="width:50%">Produit</th><th>CIP</th><th class="tb-n">Vendus</th><th class="tb-n">Mois vendus</th><th class="tb-n">Stock rayon</th></tr>'
                         + l.map(function (x) {
                             return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td class="tb-n">'

@@ -55,7 +55,14 @@ Ext.define('testextjs.view.commandemanagement.order.CommandesEnCours', {
                                 me.afficher(o.cle);
                             }
                         };
-                    })
+                    }).concat(['->', {
+                            /* plan du 27/12, point 8 : noter un produit manquant chez un grossiste sans quitter les commandes */
+                            xtype: 'button', itemId: 'cecSaisirRupture', text: 'Saisir une rupture', cls: 'cec-onglet',
+                            tooltip: 'Noter un produit manquant chez un grossiste ; la liste des ruptures s\'ouvre en dessous',
+                            handler: function () {
+                                me.afficher('ruptures').ouvrirSaisie();
+                            }
+                        }])
                 }]
         });
         me.callParent(arguments);

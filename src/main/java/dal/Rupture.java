@@ -48,6 +48,18 @@ public class Rupture implements Serializable {
     @NotNull
     private String reference;
 
+    /* plan du 27/12, point 8 : MANUELLE pour une saisie a la main, null sinon */
+    @Column(name = "origine", length = 12)
+    private String origine;
+
+    public String getOrigine() {
+        return origine;
+    }
+
+    public void setOrigine(String origine) {
+        this.origine = origine;
+    }
+
     public String getId() {
         return id;
     }

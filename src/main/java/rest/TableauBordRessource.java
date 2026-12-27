@@ -528,6 +528,35 @@ public class TableauBordRessource {
         return Response.ok(o.put("success", !o.optBoolean("erreur", false)).toString()).build();
     }
 
+    /* plan du 27/12, point 7 : ruptures de la periode, a cocher puis a suggerer */
+    @EJB
+    private rest.service.impl.RupturesASuggererService rupturesASuggerer;
+
+    @GET
+    @Path("ruptures")
+    public Response ruptures(@QueryParam("du") String du, @QueryParam("au") String au) {
+        TUser u = utilisateur();
+        return u == null ? deconnecte()
+                : Response.ok(rupturesASuggerer.liste(emplacement(u), du, au).toString()).build();
+    }
+
+    @javax.ws.rs.POST
+    @Path("ruptures/suggerer")
+    @javax.ws.rs.Consumes(MediaType.APPLICATION_JSON)
+    public Response suggererRuptures(String corps) {
+        TUser u = utilisateur();
+        if (u == null) {
+            return deconnecte();
+        }
+        JSONObject o;
+        try {
+            o = new JSONObject(StringUtils.defaultString(corps));
+        } catch (org.json.JSONException e) {
+            o = new JSONObject();
+        }
+        return Response.ok(rupturesASuggerer.suggerer(u, o.optJSONArray("ids")).toString()).build();
+    }
+
     @EJB
     private rest.service.CaisseService caisseService;
 

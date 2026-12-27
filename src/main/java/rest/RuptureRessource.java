@@ -68,6 +68,47 @@ public class RuptureRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /* plan du 27/12, point 8 : produits manquants chez un grossiste, notes a la main */
+    @EJB
+    private rest.service.impl.RuptureManuelleService ruptureManuelle;
+
+    private TUser utilisateur() {
+        HttpSession hs = servletRequest.getSession(false);
+        return hs == null ? null : (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
+    }
+
+    @GET
+    @Path("manuelle/proposition")
+    public Response proposition(@QueryParam("produitId") String produitId) throws JSONException {
+        TUser tu = utilisateur();
+        return Response.ok(tu == null ? ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)
+                : ruptureManuelle.proposition(tu, produitId).toString()).build();
+    }
+
+    @POST
+    @Path("manuelle")
+    public Response saisir(String corps) throws JSONException {
+        TUser tu = utilisateur();
+        if (tu == null) {
+            return Response.ok(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        JSONObject saisie;
+        try {
+            saisie = new JSONObject(StringUtils.defaultString(corps));
+        } catch (JSONException e) {
+            return Response.ok(new JSONObject().put("success", false).put("msg", "Saisie illisible.").toString())
+                    .build();
+        }
+        return Response.ok(ruptureManuelle.enregistrer(tu, saisie).toString()).build();
+    }
+
+    @DELETE
+    @Path("manuelle/ligne/{id}")
+    public Response retirerLigne(@PathParam("id") String id) throws JSONException {
+        return Response.ok(utilisateur() == null ? ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)
+                : ruptureManuelle.retirer(id).toString()).build();
+    }
+
     @DELETE
     @Path("{id}")
     public Response removeRupture(@PathParam("id") String id) throws JSONException {

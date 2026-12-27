@@ -30,6 +30,29 @@ public class RuptureDTO implements Serializable {
     private LocalDate dtCreated;
     private String commandeDate;
 
+    /* plan du 27/12, point 8 : vrai pour une rupture notee a la main */
+    private boolean manuelle;
+
+    public boolean isManuelle() {
+        return manuelle;
+    }
+
+    /** Texte d'une ligne manuelle : commentaire, auteur, lien "Retirer" (branche par l'ecran). */
+    static String mentionsManuelles(String ligneId, String commentaire, String saisie) {
+        return (commentaire == null || commentaire.isEmpty() ? ""
+                : "<span class='rupt-motif' style='display:inline-block;margin-left:8px;color:#b42318;font-weight:600'>Commentaire : "
+                        + echapper(commentaire) + "</span>")
+                + (saisie == null ? ""
+                        : "<span class='rupt-saisie' style='display:inline-block;margin-left:8px;color:#54677c'>"
+                                + echapper(saisie) + "</span>")
+                + "<a class='rupt-retirer' href='#' data-ligne='" + echapper(ligneId)
+                + "' style='margin-left:10px;color:#1E5FA8'>Retirer</a>";
+    }
+
+    static String echapper(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;");
+    }
+
     public String getGrossisteId() {
         return grossisteId;
     }
@@ -147,6 +170,7 @@ public class RuptureDTO implements Serializable {
         this.grossisteId = g.getLgGROSSISTEID();
         this.reference = r.getReference();
         this.dtCreated = r.getDtCreated();
+        this.manuelle = "MANUELLE".equals(r.getOrigine());
         /* retours du 08/10 : date ET heure de la rupture quand la base la connait */
         this.commandeDate = r.getDtHeure() != null && r.getDtHeure().toLocalDate().equals(r.getDtCreated())
                 ? r.getDtHeure().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
@@ -165,10 +189,12 @@ public class RuptureDTO implements Serializable {
                     + "</span><span style='display:inline-block;width: 10%;'>(" + tpd.getQty()
                     + ")</span><span style='display:inline-block;width: 15%;'>"
                     + DateConverter.amountFormat(tpd.getPrixAchat(), '.') + " F CFA " + "</span></b>"
-                    + (tpd.getMotif() == null || tpd.getMotif().isEmpty() ? ""
-                            : "<span class='rupt-motif' style='display:inline-block;margin-left:8px;color:#b42318;font-weight:600'>Motif : "
-                                    + tpd.getMotif().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                                    + "</span>")
+                    + (this.manuelle ? mentionsManuelles(tpd.getId(), tpd.getMotif(), tpd.getSaisie())
+                            : tpd.getMotif() == null || tpd.getMotif().isEmpty() ? ""
+                                    : "<span class='rupt-motif' style='display:inline-block;margin-left:8px;color:#b42318;font-weight:600'>Motif : "
+                                            + tpd.getMotif().replace("&", "&amp;").replace("<", "&lt;").replace(">",
+                                                    "&gt;")
+                                            + "</span>")
                     + "<br> " + this.details;
         });
         this.qty = qty0.intValue();

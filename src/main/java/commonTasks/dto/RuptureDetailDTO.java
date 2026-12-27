@@ -144,7 +144,18 @@ public class RuptureDetailDTO implements Serializable {
         this.prixVente = d.getPrixVente();
         this.qty = d.getQty();
         this.motif = d.getMotif();
+        if (d.getDtSaisie() != null) {
+            this.saisie = "saisi le " + d.getDtSaisie().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+                    + (d.getSaisiPar() == null ? "" : " par "
+                            + (d.getSaisiPar().getStrFIRSTNAME() + " " + d.getSaisiPar().getStrLASTNAME()).trim());
+        }
+    }
 
+    /* plan du 27/12, point 8 : "saisi le ... par ..." d'une rupture notee a la main ; null sinon */
+    private String saisie;
+
+    public String getSaisie() {
+        return saisie;
     }
 
     public Integer getMontantAchat() {

@@ -821,6 +821,7 @@ Ext.application({
         'testextjs.view.commandemanagement.correspondance.CorrespondancesGrossistes',
         'testextjs.view.commandemanagement.presaisie.PresaisieBl',
         /* plan du 11/12, point 1 : sous-menu « Tableau de bord commande » (GESTION DES COMMANDES) */
+        'testextjs.view.tableaubord.RupturesASuggerer',
         'testextjs.view.tableaubord.TableauBordCommande',
         'testextjs.view.actions.action',
         'testextjs.view.configmanagement.famille.Products',
