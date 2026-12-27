@@ -13,7 +13,7 @@
     <style name="ligne" fontSize="9">
         <conditionalStyle>
             <conditionExpression><![CDATA[$F{total}]]></conditionExpression>
-            <style mode="Opaque" backcolor="#E6ECF3" forecolor="#1A3D6D" isBold="true"/>
+            <style mode="Opaque" backcolor="#F3F6FA" forecolor="#1A3D6D" isBold="true"/>
         </conditionalStyle>
     </style>
     <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
@@ -35,7 +35,7 @@
         <groupHeader>
             <band height="22">
                 <textField>
-                    <reportElement mode="Opaque" x="0" y="0" width="267" height="20" forecolor="#FFFFFF" backcolor="#1F3A5F"/>
+                    <reportElement mode="Opaque" x="0" y="0" width="267" height="20" forecolor="#1F3A5F" backcolor="#EEF3F9"/>
                     <box leftPadding="6" rightPadding="6"/>
                     <textElement verticalAlignment="Middle"><font size="10" isBold="true"/></textElement>
                     <textFieldExpression><![CDATA[$F{operateur}]]></textFieldExpression>
@@ -119,18 +119,18 @@
     <summary>
         <band height="58" splitType="Prevent">
             <staticText>
-                <reportElement mode="Opaque" x="100" y="6" width="349" height="22" forecolor="#FFFFFF" backcolor="#1F3A5F"/>
+                <reportElement mode="Opaque" x="100" y="6" width="349" height="22" forecolor="#1F3A5F" backcolor="#EEF3F9"/>
                 <textElement textAlignment="Center" verticalAlignment="Middle"><font size="12" isBold="true"/></textElement>
                 <text><![CDATA[TOTAL GÉNÉRAL]]></text>
             </staticText>
             <textField isStretchWithOverflow="true" isBlankWhenNull="true">
-                <reportElement mode="Opaque" x="100" y="28" width="209" height="26" forecolor="#1F3A5F" backcolor="#EAF1FA"/>
+                <reportElement mode="Opaque" x="100" y="28" width="209" height="26" forecolor="#1F3A5F" backcolor="#F3F6FA"/>
                 <box topPadding="5" leftPadding="10" bottomPadding="5"/>
                 <textElement><font size="12" isBold="true"/></textElement>
                 <textFieldExpression><![CDATA[$P{P_TOTAL_LIBELLES}]]></textFieldExpression>
             </textField>
             <textField isStretchWithOverflow="true" isBlankWhenNull="true">
-                <reportElement mode="Opaque" x="309" y="28" width="140" height="26" forecolor="#1F3A5F" backcolor="#EAF1FA"/>
+                <reportElement mode="Opaque" x="309" y="28" width="140" height="26" forecolor="#1F3A5F" backcolor="#F3F6FA"/>
                 <box topPadding="5" bottomPadding="5" rightPadding="10"/>
                 <textElement textAlignment="Right"><font size="12" isBold="true"/></textElement>
                 <textFieldExpression><![CDATA[$P{P_TOTAL_MONTANTS}]]></textFieldExpression>

@@ -6,7 +6,7 @@
               xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
               name="rp_facture_vente_2" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30" rightMargin="30" topMargin="24" bottomMargin="22"
               whenNoDataType="AllSectionsNoDetail">
-    <style name="entete" mode="Opaque" backcolor="#1F3A5F" forecolor="#FFFFFF" fontSize="8" isBold="true" vAlign="Middle"/>
+    <style name="entete" mode="Opaque" backcolor="#EEF3F9" forecolor="#1F3A5F" fontSize="8" isBold="true" vAlign="Middle"/>
     <style name="cellule" fontSize="8" vAlign="Middle"/>
     <style name="titre" forecolor="#1F3A5F" isBold="true"/>
     <style name="petit" fontSize="7" forecolor="#5B6673"/>
@@ -41,7 +41,7 @@
 <textField isBlankWhenNull="true"><reportElement style="titre" x="335" y="0" width="200" height="28"/><textElement textAlignment="Right"><font size="20" isBold="true"/></textElement><textFieldExpression><![CDATA["FACTURE"]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="335" y="29" width="200" height="14"/><textElement textAlignment="Right"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA["N° " + $P{P_REFERENCE}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="335" y="45" width="200" height="12"/><textElement textAlignment="Right"><font size="9"/></textElement><textFieldExpression><![CDATA["Date : " + $P{P_DATE}]]></textFieldExpression></textField>
-<rectangle radius="6"><reportElement mode="Opaque" x="280" y="66" width="255" height="58" forecolor="#FFFFFF" backcolor="#F1F4F8"/></rectangle>
+<rectangle radius="6"><reportElement mode="Opaque" x="280" y="66" width="255" height="58" forecolor="#FFFFFF" backcolor="#F6F8FB"/></rectangle>
 <staticText><reportElement style="petit" x="292" y="72" width="230" height="10"/><textElement textAlignment="Left"></textElement><text><![CDATA[CLIENT]]></text></staticText>
 <textField isBlankWhenNull="true"><reportElement  x="292" y="84" width="232" height="18"/><textElement textAlignment="Left"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_CLIENT}]]></textFieldExpression></textField>
 <textField isBlankWhenNull="true"><reportElement  x="292" y="103" width="232" height="12"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_TELEPHONE} == null || $P{P_TELEPHONE}.trim().isEmpty() ? "" : "Tél. : " + $P{P_TELEPHONE}]]></textFieldExpression></textField>
@@ -84,8 +84,8 @@
 <textField isBlankWhenNull="true"><reportElement  x="420" y="28" width="115" height="16"/><textElement textAlignment="Right"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_TVA} + " F"]]></textFieldExpression></textField>
 <staticText><reportElement  x="300" y="44" width="120" height="16"/><textElement textAlignment="Left"><font size="9"/></textElement><text><![CDATA[Total remise]]></text></staticText>
 <textField isBlankWhenNull="true"><reportElement  x="420" y="44" width="115" height="16"/><textElement textAlignment="Right"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_REMISE} + " F"]]></textFieldExpression></textField>
-<rectangle radius="6"><reportElement mode="Opaque" x="290" y="64" width="245" height="30" forecolor="#FFFFFF" backcolor="#1F3A5F"/></rectangle>
-<staticText><reportElement x="300" y="71" width="110" height="18" forecolor="#FFFFFF"/><textElement><font size="12" isBold="true"/></textElement><text><![CDATA[NET À PAYER]]></text></staticText>
-<textField><reportElement x="400" y="69" width="127" height="20" forecolor="#FFFFFF"/><textElement textAlignment="Right"><font size="14" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_NET} + " F CFA"]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="290" y="64" width="245" height="30" forecolor="#A9BCD3" backcolor="#EEF3F9"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<staticText><reportElement x="300" y="71" width="110" height="18" forecolor="#1F3A5F"/><textElement><font size="12" isBold="true"/></textElement><text><![CDATA[NET À PAYER]]></text></staticText>
+<textField><reportElement x="400" y="69" width="127" height="20" forecolor="#1F3A5F"/><textElement textAlignment="Right"><font size="14" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_NET} + " F CFA"]]></textFieldExpression></textField>
     </band></summary>
 </jasperReport>

@@ -8,7 +8,7 @@
               xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
               name="rp_constat_livraison" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30"
               rightMargin="30" topMargin="24" bottomMargin="24" whenNoDataType="AllSectionsNoDetail">
-    <style name="entete" mode="Opaque" backcolor="#1F3A5F" forecolor="#FFFFFF" fontSize="9" isBold="true" vAlign="Middle"/>
+    <style name="entete" mode="Opaque" backcolor="#EEF3F9" forecolor="#1F3A5F" fontSize="9" isBold="true" vAlign="Middle"/>
     <style name="ligne" fontSize="9" vAlign="Middle"/>
     <style name="info" fontSize="10" vAlign="Middle"/>
     <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
