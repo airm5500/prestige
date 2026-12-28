@@ -16,7 +16,7 @@
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
-const ENV_E2E = require('../outils/poste'), vues = require('../outils/vues');
+const ENV_E2E = require('../outils/poste'), vues = require('../outils/vues'), privilegeEssai = require('../support/privilege-essai');
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r\n/g, '\n').trim();
@@ -48,6 +48,7 @@ const ENTETE = 'Etablissement;N° Facture;N° ligne;CIP/EAN13;Libellé du produi
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tva2812-'));
 const fichier = (num, avecInconnu) => { const l = LIGNES.map(([x, n, t]) => [x.cip, n, x.paf, x.prix, t]).concat(avecInconnu ? [[INCONNU, 7, PAF_E, 4000, '18.0']] : []);
   const f = path.join(DOSSIER, 'FACTURE-BKE-' + num + '.csv'); fs.writeFileSync(f, [ENTETE, ...l.map(([c, n, a, v, t], i) => ['BKE', num, i + 1, c, 'ZZE2E TVA ' + i, n, 0, n, a + '.0', v + '.0', '1', t, '', '', '', '', ''].join(';'))].join('\r\n') + '\r\n', 'latin1'); return f; };
+const droits = ['P_IMPORT_BL_MASSE', 'P_BL_MOBILE_SCANNER'].map((d) => privilegeEssai(q, q, LOGIN, d));
 const crees = [], chiffres = (t) => Number(String(t || '').replace(/\D/g, ''));
 const remettre = () => { P.forEach((x) => q(`UPDATE t_famille SET lg_CODE_TVA_ID = '${x.code}' WHERE lg_FAMILLE_ID = '${x.id}'`)); if (DETAIL) { q(`UPDATE t_famille SET lg_CODE_TVA_ID = '${A.code}' WHERE lg_FAMILLE_ID = '${DETAIL}'`); } };
 function retirer() {
@@ -58,7 +59,7 @@ function retirer() {
     `UPDATE t_parameters SET str_VALUE = '${COMPTEUR}' WHERE str_KEY = 'KEY_LAST_ORDER_COMMAND_NUMBER'`, `UPDATE t_parameters SET str_VALUE = '${CTRL0}' WHERE str_KEY = 'KEY_CONTROLE_TVA_BL'`, `UPDATE t_grossiste SET bool_FRAIS_EXPEDITION = ${FRAIS0} WHERE lg_GROSSISTE_ID = '${G}'`]) {
     try { q(o); } catch (e) { console.log('nettoyage : ' + String(e.stderr || e.message).trim()); }
   }
-  remettre(); fs.rmSync(DOSSIER, { recursive: true, force: true });
+  droits.forEach((d) => d.reprendre()); remettre(); fs.rmSync(DOSSIER, { recursive: true, force: true });
 }
 
 (async () => {
@@ -67,6 +68,7 @@ function retirer() {
   const avant = tous(), bilan0 = BILAN(), err = []; let b;
   try {
     q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'KEY_CONTROLE_TVA_BL'"); q(`UPDATE t_grossiste SET bool_FRAIS_EXPEDITION = 0 WHERE lg_GROSSISTE_ID = '${G}'`);
+    droits.forEach((d) => d.accorder());
     b = await ENV_E2E.lancer(chromium);
     const p = await (await b.newContext({ viewport: { width: 1280, height: 600 } })).newPage(); p.setDefaultTimeout(30000);
     p.on('pageerror', (e) => err.push(e.message));
@@ -150,7 +152,7 @@ function retirer() {
     ok('5. Second BL aux mêmes taux : seule la fiche encore différente est annoncée', /1 fiche prendra/.test(e.info) && !/hors commande/.test(e.info) && chiffres((/produits du bon : ([\d\s\u00a0\u202f]+)/.exec(e.info) || [])[1]) === jeu(false), e.info);
     await p.locator('#fenetreCreerBl .x-btn').filter({ hasText: 'Annuler' }).click();
     /* 6. creation en lot, par le service de l'ecran « Créer les bons de livraison des commandes importées » */
-    const lot = await p.evaluate(async ([id, d]) => { const r = await fetch('../api/v1/commande/bl-creation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bls: [{ orderId: id, date: d }] }) }); return { http: r.status, texte: await r.text() }; }, [c2, DEBUT.slice(0, 10)]);
+    const lot = await p.evaluate(async ([id, d]) => { const r = await fetch('../api/v1/commande/import-bl/bl-creation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bls: [{ orderId: id, date: d }] }) }); return { http: r.status, texte: await r.text() }; }, [c2, DEBUT.slice(0, 10)]);
     ok('6. Création en lot : D au taux du fichier, et le résultat le dit', taux(D.id) === '0' && /TVA d'une fiche mise au taux du fichier/.test(lot.texte || ''), JSON.stringify(lot));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) { ok('Parcours sans exception', false, String(x.stack).slice(0, 500)); } finally { if (b) { await b.close().catch(() => {}); } retirer(); }
