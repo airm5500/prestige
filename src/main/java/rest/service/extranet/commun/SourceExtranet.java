@@ -16,29 +16,28 @@ public enum SourceExtranet {
             "https://auth.ubipharm.com/realms/TIC-SSO/protocol/openid-connect/auth?scope=openid&response_type=code"
                     + "&client_id=ExtranetClientGrossiste02"
                     + "&redirect_uri=https%3A%2F%2Fclient-cotedivoire.ubipharm.com%2FCallbackSSO"
-                    + "&state=L0lkZW50aWZpY2F0aW9u",
-            null),
+                    + "&state=L0lkZW50aWZpY2F0aW9u"),
     /*
-     * TEDIS (relevee le 08/11) : /login porte un formulaire sans adresse d'envoi ; le site l'envoie en AJAX a la racine
-     * « / » et recoit du JSON ({error, msg} / {succes}). Poster sur /login donne 405.
+     * TEDIS (site reconstruit, releve du 27/12) : plus de formulaire dans la page ni de cookie ; un serveur distinct
+     * ouvre la session (jeton) et rend chaque liste en JSON : voir ConnexionTedis.
      */
-    TEDIS("https://www.tedispharma-ci.com", "EXTRANET_TEDIS", "https://www.tedispharma-ci.com/login", "/"),
+    TEDIS("https://www.tedispharma-ci.com", "EXTRANET_TEDIS", null),
     /*
      * Mayite (base des specialites, relevee le 08/11) : pas d'identifiant propre. Ubipharm ouvre Mayite par
      * /themes/boo/html/extranet/stats/statsexternal.jsp?opt=mayite, page qui porte un formulaire cache envoye seul a
      * Mayite (/external_api/). Prestige refait ce passage avec la session Ubipharm, puis lit Mayite en GET seulement.
      */
-    MAYITE("https://equivalence.mayite-service.com", "EXTRANET_MAYITE", null, null),
+    MAYITE("https://equivalence.mayite-service.com", "EXTRANET_MAYITE", null),
     /*
      * Copharmed (CFAO, Intershop, releve le 08/11) : /fr/login porte un formulaire classique (SynchronizerToken,
      * ShopLoginForm_Login, ShopLoginForm_Password) envoye a ViewUserAccount-ProcessLogin sur le meme site.
      */
-    COPHARMED("https://www.copharmed.com", "EXTRANET_COPHARMED", "https://www.copharmed.com/fr/login", null),
+    COPHARMED("https://www.copharmed.com", "EXTRANET_COPHARMED", "https://www.copharmed.com/fr/login"),
     /*
      * DPCI (releve le 08/11) : /login porte un formulaire classique (identifiant, password, connexionAuto) envoye a
      * /login.action ; sans session, les pages redirigent vers /login et les appels .action repondent 500.
      */
-    DPCI("https://pro2.dpci.ci", "EXTRANET_DPCI", "https://pro2.dpci.ci/login", null);
+    DPCI("https://pro2.dpci.ci", "EXTRANET_DPCI", "https://pro2.dpci.ci/login");
 
     /** Page d'Ubipharm qui ouvre Mayite (formulaire cache vers Mayite). */
     public static final String PASSERELLE_MAYITE = "/themes/boo/html/extranet/stats/statsexternal.jsp";
@@ -46,22 +45,16 @@ public enum SourceExtranet {
     private final String adresseParDefaut;
     private final String prefixeCle;
     private final String pageConnexionParDefaut;
-    private final String actionConnexionAjax;
 
-    SourceExtranet(String adresseParDefaut, String prefixeCle, String pageConnexionParDefaut,
-            String actionConnexionAjax) {
+    SourceExtranet(String adresseParDefaut, String prefixeCle, String pageConnexionParDefaut) {
         this.adresseParDefaut = adresseParDefaut;
         this.prefixeCle = prefixeCle;
         this.pageConnexionParDefaut = pageConnexionParDefaut;
-        this.actionConnexionAjax = actionConnexionAjax;
     }
 
-    /**
-     * Chemin ou le site envoie son formulaire de connexion par AJAX quand le formulaire n'a pas d'adresse d'envoi ; la
-     * reponse est alors du JSON. Null : formulaire classique (envoi a son action, reponse HTML).
-     */
-    public String actionConnexionAjax() {
-        return actionConnexionAjax;
+    /** Vrai si la session est un jeton du serveur de donnees (TEDIS) : ni page, ni formulaire, ni cookie colle. */
+    public boolean parJeton() {
+        return this == TEDIS;
     }
 
     /**

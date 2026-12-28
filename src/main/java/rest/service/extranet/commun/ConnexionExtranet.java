@@ -27,6 +27,7 @@ import org.jsoup.nodes.Element;
  * <li>seul POST du connecteur, et seulement vers l'action du formulaire de connexion, sur le domaine de l'extranet (ex.
  * auth.ubipharm.com pour client-cotedivoire.ubipharm.com : connexion unique) ;</li>
  * <li>cookies ranges par serveur : ceux du serveur d'authentification ne partent jamais vers l'extranet ;</li>
+ * <li>TEDIS (27/12) : ni formulaire ni cookie, un jeton rendu par son serveur de donnees (voir ConnexionTedis) ;</li>
  * <li>un captcha arrete tout : il n'est jamais contourne ;</li>
  * <li>des identifiants refuses ne sont pas retentes tant qu'ils n'ont pas ete modifies (pas de blocage du compte)
  * ;</li>
@@ -196,6 +197,10 @@ public final class ConnexionExtranet {
             if (id.empreinte != null && id.empreinte.equals(empreinteRefusee)) {
                 throw refus("Identifiants déjà refusés par l'extranet : corrigez-les avant un nouvel essai");
             }
+            if (session.source().parJeton()) {
+                connecterParJeton(id);
+                return;
+            }
             Bocal pot = new Bocal();
             String chemin = id.pageConnexion;
             URI depart = chemin.startsWith("/") ? origine.resolve(chemin.substring(1)) : URI.create(chemin);
@@ -209,25 +214,13 @@ public final class ConnexionExtranet {
                 throw refus("L'extranet demande un captcha : connexion automatique impossible, collez un cookie");
             }
             boolean sansAction = f.action == null || f.action.trim().isEmpty();
-            String ajax = session.source().actionConnexionAjax();
-            boolean json = sansAction && ajax != null;
-            URI action = json ? page.uri.resolve(ajax) : sansAction ? page.uri : page.uri.resolve(f.action.trim());
+            URI action = sansAction ? page.uri : page.uri.resolve(f.action.trim());
             verifierMemeSite(action);
             Map<String, String> champs = new LinkedHashMap<>(f.autres);
             champs.put(f.champIdentifiant, id.identifiant);
             champs.put(f.champMotDePasse, id.motDePasse);
-            if (json) {
-                /* envoi du site en AJAX : reponse JSON, pas de page a suivre */
-                lireReponseJson(post(action, page.uri, champs, pot, true), id);
-                Map<String, String> ouverte = pot.pour(origine.getHost());
-                if (ouverte.isEmpty()) {
-                    throw refus("L'extranet n'a ouvert aucune session (aucun cookie reçu)");
-                }
-                session.definirParConnexion(ouverte);
-                return;
-            }
             if (f.bouton != null) {
-                /* envoi classique : le navigateur joint le bouton clique (pas l'envoi AJAX, qui l'ignore) */
+                /* le navigateur joint le bouton clique */
                 champs.putIfAbsent(f.bouton[0], f.bouton[1]);
             }
             Page apres = suivre(post(action, page.uri, champs, pot), pot);
@@ -251,34 +244,65 @@ public final class ConnexionExtranet {
     }
 
     /**
-     * Reponse JSON d'une connexion AJAX (TEDIS) : {succes} connecte ; {error} identifiants refuses (plus retentes avant
-     * modification) ; {errorServer} ou {erreurServeurIndisponible} panne de l'extranet (nouvel essai permis) ; tout
-     * autre contenu refuse. Le message de l'extranet n'est jamais journalise.
+     * TEDIS (27/12) : la page donne le programme public, qui donne le serveur de donnees ; celui-ci verifie les
+     * identifiants et rend un jeton. Aucun message du serveur n'est recopie ni journalise.
      */
-    private void lireReponseJson(Page r, Identifiants id) throws ExtranetException {
-        if (r.statut >= 400) {
+    /**
+     * Connexion par jeton demandee par une lecture qui n'a plus {@code ancien} : rien a faire si une autre lecture
+     * vient d'ouvrir la session (TEDIS limite les essais de connexion).
+     */
+    synchronized void reconnecter(SessionExtranet.Jeton ancien) throws ExtranetException {
+        SessionExtranet.Jeton actuel = session.jeton();
+        if (actuel == null || actuel == ancien || !session.utilisable()) {
+            connecter();
+        }
+    }
+
+    private void connecterParJeton(Identifiants id) throws ExtranetException {
+        Bocal pot = new Bocal();
+        String chemin = ConnexionTedis.programme(suivre(get(origine, null, pot), pot).corps);
+        ConnexionTedis.Reglages r = chemin == null ? null
+                : ConnexionTedis.reglages(origine, get(origine.resolve(chemin), origine, pot).corps);
+        if (r == null) {
+            throw refus("Le site " + session.source() + " a changé : connexion automatique à adapter");
+        }
+        String identifiant = ConnexionTedis.identifiant(id.identifiant);
+        if (identifiant.isEmpty()) {
+            throw refus("Identifiant illisible : corrigez-le");
+        }
+        String corps = new org.json.JSONObject().put("email", ConnexionTedis.adresse(r.pays, identifiant))
+                .put("password", id.motDePasse).toString();
+        HttpRequest.Builder b = HttpRequest.newBuilder(r.serveur.resolve("/auth/v1/token?grant_type=password"))
+                .POST(HttpRequest.BodyPublishers.ofString(corps, StandardCharsets.UTF_8))
+                .header("Content-Type", "application/json").header("apikey", r.cle)
+                .header("Origin", origine.getScheme() + "://" + origine.getRawAuthority());
+        if (r.cle.startsWith("eyJ")) {
+            b.header("Authorization", "Bearer " + r.cle);
+        }
+        Page p = envoyer(b, r.serveur.resolve("/auth/v1/token"), null, new Bocal(), "application/json");
+        if (p.statut == 429) {
             throw new ExtranetException(ExtranetException.Nature.TRANSPORT,
-                    "Connexion : statut " + r.statut + " sur " + r.uri.getPath());
+                    "Trop d'essais de connexion : patientez 15 minutes");
         }
         org.json.JSONObject o;
         try {
-            o = new org.json.JSONObject(r.corps == null ? "" : r.corps.trim());
+            o = new org.json.JSONObject(p.corps == null ? "" : p.corps.trim());
         } catch (org.json.JSONException e) {
-            throw refus("Réponse de connexion inattendue (pas du JSON) : connexion impossible");
+            o = new org.json.JSONObject();
         }
-        String msg = o.optString("msg", "").trim();
-        msg = msg.length() > 200 ? msg.substring(0, 200) : msg;
-        if (o.optBoolean("errorServer") || o.optBoolean("erreurServeurIndisponible")) {
-            throw new ExtranetException(ExtranetException.Nature.TRANSPORT,
-                    "Extranet indisponible" + (msg.isEmpty() ? "" : " : " + msg));
-        }
-        if (o.optBoolean("error")) {
+        if (p.statut == 400 && ("invalid_credentials".equals(o.optString("error_code"))
+                || "invalid_credentials".equals(o.optString("code")) || "invalid_grant".equals(o.optString("error")))) {
             empreinteRefusee = id.empreinte;
-            throw refus("Identifiant ou mot de passe refusé par l'extranet" + (msg.isEmpty() ? "" : " : " + msg));
+            throw refus("Identifiant ou mot de passe refusé par l'extranet");
         }
-        if (!o.optBoolean("succes")) {
+        if (p.statut != 200) {
+            throw new ExtranetException(ExtranetException.Nature.TRANSPORT, "Connexion : statut " + p.statut);
+        }
+        String jeton = o.optString("access_token", "");
+        if (!jeton.matches("[A-Za-z0-9._-]{10,8000}")) {
             throw refus("Réponse de connexion inattendue : connexion impossible");
         }
+        session.definirParJeton(new SessionExtranet.Jeton(r.serveur, r.cle, jeton));
     }
 
     private static ExtranetException refus(String m) {
@@ -439,11 +463,6 @@ public final class ConnexionExtranet {
     }
 
     private Page post(URI u, URI referer, Map<String, String> champs, Bocal pot) throws ExtranetException {
-        return post(u, referer, champs, pot, false);
-    }
-
-    private Page post(URI u, URI referer, Map<String, String> champs, Bocal pot, boolean ajax)
-            throws ExtranetException {
         StringBuilder corps = new StringBuilder();
         champs.forEach((k, v) -> {
             if (corps.length() > 0) {
@@ -456,10 +475,7 @@ public final class ConnexionExtranet {
                 .POST(HttpRequest.BodyPublishers.ofString(corps.toString(), StandardCharsets.UTF_8))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Origin", referer.getScheme() + "://" + referer.getRawAuthority());
-        if (ajax) {
-            b.header("X-Requested-With", "XMLHttpRequest");
-        }
-        return envoyer(b, u, referer, pot, ajax ? "application/json, text/javascript, */*; q=0.01" : null);
+        return envoyer(b, u, referer, pot, null);
     }
 
     private Page envoyer(HttpRequest.Builder b, URI u, URI referer, Bocal bocal) throws ExtranetException {

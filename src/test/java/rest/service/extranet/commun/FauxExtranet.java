@@ -51,6 +51,9 @@ public final class FauxExtranet implements AutoCloseable {
         public final long instant;
         /** Corps recu (formulaire de connexion), vide pour un GET. */
         public String corps = "";
+        /** En-tetes de la session par jeton (TEDIS). */
+        public String cle;
+        public String autorisation;
 
         Appel(String methode, String chemin, String requete, String cookie, String ajax, String referer) {
             this.methode = methode;
@@ -85,6 +88,8 @@ public final class FauxExtranet implements AutoCloseable {
             String req = ex.getRequestURI().getRawQuery();
             Appel appel = new Appel(ex.getRequestMethod(), chemin, req, ex.getRequestHeaders().getFirst("Cookie"),
                     ex.getRequestHeaders().getFirst("X-Requested-With"), ex.getRequestHeaders().getFirst("Referer"));
+            appel.cle = ex.getRequestHeaders().getFirst("apikey");
+            appel.autorisation = ex.getRequestHeaders().getFirst("Authorization");
             appel.corps = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             appels.add(appel);
             RepondeurAppel r = routes.get(chemin);

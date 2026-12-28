@@ -92,7 +92,7 @@ class TransportExtranetTest {
         for (int st : new int[] { 401, 403 }) {
             try (FauxExtranet f = new FauxExtranet()) {
                 f.route("/a", new Reponse(st, "text/html", "non".getBytes(StandardCharsets.UTF_8), null));
-                TransportExtranet t = f.transport(SourceExtranet.TEDIS, 0, "laravel_session=x");
+                TransportExtranet t = f.transport(SourceExtranet.DPCI, 0, "laravel_session=x");
                 assertEquals(ExtranetException.Nature.SESSION_EXPIREE,
                         assertThrows(ExtranetException.class, () -> t.lire("/a", null, Attendu.JSON, null)).nature());
             }
@@ -199,13 +199,14 @@ class TransportExtranetTest {
         assertEquals("", TransportExtranet.requete(null));
     }
 
-    /** Lecture seule par construction : une seule methode d'appel public, et elle ne fait que des GET. */
+    /** Lecture seule par construction : lire ne fait que des GET, operation que des lectures permises. */
     @Test
     void lectureSeuleParConstruction() throws Exception {
         List<String> publiques = Arrays.stream(TransportExtranet.class.getDeclaredMethods())
                 .filter(m -> Modifier.isPublic(m.getModifiers())).map(Method::getName).sorted()
                 .collect(Collectors.toList());
-        assertEquals(List.of("appels", "lire", "session"), publiques);
+        /* operation : TEDIS, liste fermee de lectures (ConnexionTedisTest.lectureSeule) */
+        assertEquals(List.of("appels", "lire", "operation", "session"), publiques);
         try (FauxExtranet f = new FauxExtranet()) {
             f.route("/a", Reponse.json("{}"));
             TransportExtranet t = f.transport(SourceExtranet.UBIPHARM, 0, "SESSIONID=x");

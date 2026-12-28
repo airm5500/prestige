@@ -32,6 +32,8 @@ public final class SessionExtranet {
 
     private final SourceExtranet source;
     private final Map<String, String> cookies = new LinkedHashMap<>();
+    /** Session par jeton (TEDIS) ; null pour les extranets a cookies. Memoire du serveur seulement. */
+    private Jeton jeton;
     private Etat etat = Etat.NON_CONFIGUREE;
     private LocalDateTime definieLe;
     private LocalDateTime derniereReussite;
@@ -42,6 +44,33 @@ public final class SessionExtranet {
     private LocalDateTime derniereConnexion;
     /** Motif du dernier echec de connexion automatique (jamais un secret) ; null apres une reussite. */
     private String echecConnexion;
+
+    /** Jeton de session et serveur qui l'a rendu ; jamais montre ni journalise. */
+    static final class Jeton {
+        final java.net.URI serveur;
+        final String cle;
+        final String valeur;
+
+        Jeton(java.net.URI serveur, String cle, String valeur) {
+            this.serveur = serveur;
+            this.cle = cle;
+            this.valeur = valeur;
+        }
+
+        @Override
+        public String toString() {
+            return "Jeton[masque]";
+        }
+    }
+
+    synchronized Jeton jeton() {
+        return jeton;
+    }
+
+    synchronized void definirParJeton(Jeton recu) {
+        definirParConnexion(java.util.Collections.emptyMap());
+        jeton = recu;
+    }
 
     public SessionExtranet(SourceExtranet source) {
         this.source = source;
@@ -57,6 +86,9 @@ public final class SessionExtranet {
      * @return null si accepte, sinon le motif du refus (sans jamais recopier la valeur)
      */
     public synchronized String definir(String texte, String utilisateur) {
+        if (source.parJeton()) {
+            return "Le site " + source + " n'utilise plus de cookie : enregistrez l'identifiant et le mot de passe";
+        }
         Map<String, String> lus = analyser(texte);
         if (lus == null) {
             return "Format attendu : NOM=valeur, plusieurs cookies séparés par « ; »";
@@ -74,6 +106,7 @@ public final class SessionExtranet {
     /** Session ouverte par la connexion automatique (cookies recus de l'extranet). */
     synchronized void definirParConnexion(Map<String, String> recus) {
         cookies.clear();
+        jeton = null;
         cookies.putAll(recus);
         etat = Etat.A_VERIFIER;
         definieLe = LocalDateTime.now();
@@ -128,6 +161,7 @@ public final class SessionExtranet {
 
     public synchronized void effacer() {
         cookies.clear();
+        jeton = null;
         etat = Etat.NON_CONFIGUREE;
         definieLe = null;
         derniereReussite = null;
@@ -138,7 +172,7 @@ public final class SessionExtranet {
     }
 
     public synchronized boolean utilisable() {
-        return !cookies.isEmpty() && etat != Etat.EXPIREE;
+        return (jeton != null || !cookies.isEmpty()) && etat != Etat.EXPIREE;
     }
 
     /** En-tete Cookie a envoyer ; reserve au transport de ce paquet. */
@@ -183,9 +217,24 @@ public final class SessionExtranet {
         derniereReussite = LocalDateTime.now();
     }
 
+    /** Reponse recue avec ce jeton : sans effet si la session a ete effacee ou rouverte entre-temps. */
+    synchronized void reussite(Jeton utilise) {
+        if (jeton == utilise) {
+            reussite();
+        }
+    }
+
+    /** Jeton refuse par l'extranet : un jeton plus recent n'est pas efface. */
+    synchronized void expiree(Jeton utilise) {
+        if (jeton == utilise) {
+            expiree();
+        }
+    }
+
     /** Page de connexion detectee : la session est perdue, sa valeur est effacee. */
     public synchronized void expiree() {
         cookies.clear();
+        jeton = null;
         etat = Etat.EXPIREE;
         expireeLe = LocalDateTime.now();
     }
@@ -196,8 +245,8 @@ public final class SessionExtranet {
 
     /** Ce que l'ecran peut voir : jamais la valeur, ni le nom des cookies. */
     public synchronized JSONObject publique() {
-        return new JSONObject().put("source", source.name()).put("etat", etat.name()).put("definie", !cookies.isEmpty())
-                .put("nombreCookies", cookies.size())
+        return new JSONObject().put("source", source.name()).put("etat", etat.name())
+                .put("definie", jeton != null || !cookies.isEmpty()).put("nombreCookies", cookies.size())
                 .put("definieLe", definieLe == null ? JSONObject.NULL : definieLe.toString())
                 .put("definiePar", definiePar == null ? JSONObject.NULL : definiePar)
                 .put("derniereReussite", derniereReussite == null ? JSONObject.NULL : derniereReussite.toString())

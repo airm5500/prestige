@@ -44,7 +44,7 @@ class SessionExtranetTest {
 
     @Test
     void expirationEffaceLaValeur() {
-        SessionExtranet s = new SessionExtranet(SourceExtranet.TEDIS);
+        SessionExtranet s = new SessionExtranet(SourceExtranet.DPCI);
         s.definir("laravel_session=x; XSRF-TOKEN=y", "admin");
         s.expiree();
         assertEquals("", s.enTeteCookie());

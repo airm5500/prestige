@@ -407,9 +407,10 @@ Ext.define('testextjs.view.commandemanagement.extranet.ExtranetsGrossistes', {
                                     champ({itemId: 'exMotDePasse' + source, inputType: 'password', width: 200,
                                         maxLength: 200, fieldLabel: 'Mot de passe',
                                         emptyText: 'vide : inchangé', inputAttrTpl: 'autocomplete="new-password"'}),
-                                    champ({itemId: 'exPage' + source, width: 300, maxLength: 1000,
+                                    /* TEDIS (27/12) : ni page ni case a regler, son site se connecte autrement */
+                                    champ({itemId: 'exPage' + source, hidden: source === 'TEDIS', width: 300, maxLength: 1000,
                                         fieldLabel: 'Page de connexion', emptyText: '/ (par défaut)'}),
-                                    champ({itemId: 'exChamp' + source, width: 130, maxLength: 100,
+                                    champ({itemId: 'exChamp' + source, hidden: source === 'TEDIS', width: 130, maxLength: 100,
                                         fieldLabel: 'Nom de la case', emptyText: 'laisser vide',
                                         labelAttrTpl: 'data-qtip="Réglage technique, à laisser vide : Prestige trouve '
                                                 + 'seul la case de l\'identifiant. Ne saisissez pas votre identifiant '
@@ -432,11 +433,13 @@ Ext.define('testextjs.view.commandemanagement.extranet.ExtranetsGrossistes', {
                             {xtype: 'container', layout: {type: 'hbox', align: 'middle'}, margin: '10 0 0 0',
                                 padding: '6 0 0 0', style: 'border-top:1px dashed #e1e6ea', itemId: 'exSaisie' + source,
                                 hidden: true, items: [
-                                    {xtype: 'component', width: 120, html: '<span style="color:#888;font-size:12px">'
-                                                + 'Secours : cookie</span>'},
+                                    {xtype: 'component', width: 120, hidden: source === 'TEDIS',
+                                        html: '<span style="color:#888;font-size:12px">Secours : cookie</span>'},
                                     {xtype: 'textfield', itemId: 'exCookie' + source, inputType: 'password',
+                                        hidden: source === 'TEDIS',
                                         width: 410, emptyText: aide, margin: '0 10 0 0'},
                                     {xtype: 'button', text: 'Enregistrer', minWidth: 90, margin: '0 6 0 0',
+                                        hidden: source === 'TEDIS',
                                         handler: function () {
                                             me.definirSession(source);
                                         }},
@@ -462,7 +465,7 @@ Ext.define('testextjs.view.commandemanagement.extranet.ExtranetsGrossistes', {
                             + 'jamais réaffiché (laisser le champ vide garde l\'ancien). En secours, un cookie de '
                             + 'session copié depuis le navigateur peut être collé. Réservé à l\'administrateur.</div>'},
                 bloc('UBIPHARM', 'Ubipharm', 'SESSIONID=...', 'Côte d\'Ivoire'),
-                bloc('TEDIS', 'TEDIS', 'nom=valeur; nom2=valeur2'),
+                bloc('TEDIS', 'TEDIS', ''),
                 bloc('COPHARMED', 'Copharmed', 'pgid-...=valeur; nom2=valeur2', 'CFAO'),
                 bloc('DPCI', 'DPCI', 'JSESSIONID=valeur; nom2=valeur2'),
                 {xtype: 'container', itemId: 'exSessionMAYITE', padding: '12 14', margin: '0 0 12 0', style: CARTE,

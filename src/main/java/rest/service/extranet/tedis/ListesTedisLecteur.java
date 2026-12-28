@@ -1,46 +1,53 @@
 package rest.service.extranet.tedis;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
-import org.jsoup.select.Elements;
 import rest.service.extranet.commun.ExtranetException;
+import rest.service.extranet.commun.FichiersExtranet;
 import rest.service.extranet.commun.Normalisation;
 import rest.service.extranet.commun.TransportExtranet;
-import rest.service.extranet.commun.TransportExtranet.Attendu;
 import rest.service.extranet.tedis.ListeTedis.Colonne;
 import rest.service.extranet.tedis.ListeTedis.Genre;
 import rest.service.extranet.ubipharm.ListesUbipharmParseur.Ligne;
 
 /**
- * Lecture des listes TEDIS (GET uniquement) et mise en lignes. Toute reponse qui ne ressemble plus au releve du 08/11
- * (succes a faux, tableau absent, titre de colonne deplace, objet attendu) arrete la collecte : jamais de liste
- * incomplete. Aucune valeur n'est journalisee.
+ * Lecture des listes TEDIS sur le site reconstruit (releve du 27/12) : chaque liste est une operation de lecture du
+ * serveur de TEDIS, qui repond en JSON. Toute reponse qui ne ressemble pas au releve (tableau absent, objet attendu,
+ * champ obligatoire manquant, total non atteint) arrete la collecte : jamais de liste incomplete. Aucune valeur n'est
+ * journalisee.
  */
 public final class ListesTedisLecteur {
 
     /** Au-dela : la liste n'est pas lue (le catalogue comptait 16 940 produits le 08/11). */
     public static final int LIGNES_MAX = 30000;
-    /** Au-dela : quinzaines, annees ou commandes en attente ne sont pas toutes lues. */
+    /** Au-dela : quinzaines ou commandes en attente ne sont pas toutes lues. */
     static final int SOUS_LISTES_MAX = 60;
     static final int LONGUEUR_CELLULE = 1000;
-    /** Page qui porte le choix de l'agence (ChooseAgence) : son agence choisie est l'agence principale du client. */
-    static final String PAGE_AGENCE = "/catalogueProduit";
-    private static final Pattern IDENTIFIANT = Pattern.compile("[0-9A-Za-z_-]{1,20}");
+    /** Taille de extranet_liste_ligne.agence ; le libelle entier reste dans la premiere cellule. */
+    static final int AGENCE_MAX = 20;
+    /** Lignes demandees par page du catalogue ; le serveur peut en rendre moins, la suite part du nombre recu. */
+    static final int PAGE_CATALOGUE = 1000;
+    /** Garde-fou : pages lues au plus pour le catalogue. */
+    static final int PAGES_MAX = 700;
+    /** Profondeur lue : commandes, reclamations (jours) et factures (annees). */
+    static final int JOURS_COMMANDES = 90;
+    static final int JOURS_RECLAMATIONS = 365;
+    static final int ANNEES_FACTURES = 3;
+    private static final Pattern IDENTIFIANT = Pattern.compile("[0-9A-Za-z_-]{1,40}");
     private static final Pattern CIP = Pattern.compile("\\d{6,14}");
     private static final Pattern NOMBRE = Pattern.compile("-?\\d+(\\.\\d+)?");
+    private static final Pattern JOUR_COLLE = Pattern.compile("\\d{8}");
+    private static final Pattern JOUR_ISO = Pattern.compile("\\d{4}-\\d{2}-\\d{2}.*");
 
-    /** Lignes lues ; annoncees est toujours null (TEDIS n'annonce aucun total). */
+    /** Lignes lues. */
     public static final class Resultat {
         public final List<Ligne> lignes;
 
@@ -53,56 +60,139 @@ public final class ListesTedisLecteur {
     }
 
     public static Resultat lire(TransportExtranet t, ListeTedis l) throws ExtranetException {
+        return lire(t, l, LocalDate.now());
+    }
+
+    static Resultat lire(TransportExtranet t, ListeTedis l, LocalDate jour) throws ExtranetException {
         if (t == null || l == null) {
             throw new IllegalArgumentException("transport et liste attendus");
         }
         List<Ligne> lignes = new ArrayList<>();
         switch (l.mode) {
-        case CATALOGUE: {
-            String[] agence = agencePrincipale(t.lire(PAGE_AGENCE, null, Attendu.HTML, null).texte());
-            Map<String, String> p = new LinkedHashMap<>();
-            p.put("AgenceId", agence[0]);
-            lignes.addAll(objets(l, data(l, json(t, l, p), "data"), agence[1], 0));
+        case CATALOGUE:
+            catalogue(t, l, lignes);
+            break;
+        case RUBRIQUE: {
+            String[] agence = agencePrincipale(t);
+            lignes.addAll(objets(l,
+                    tableau(l,
+                            racine(l, t.operation(l.operation,
+                                    new JSONObject().put("p_rubrique", l.filtre).put("p_agence_id", id(agence[0])))),
+                            "lignes"),
+                    agence[1], 0));
             break;
         }
-        case JSON:
-            lignes.addAll(objets(l, data(l, json(t, l, null), "data"), null, 0));
+        case PROMOTIONS:
+            lignes.addAll(objets(l, tableau(l,
+                    racine(l, t.operation(l.operation, new JSONObject().put("p_type", Integer.parseInt(l.filtre)))),
+                    "lignes"), null, 0));
             break;
-        case HTML:
-            lignes.addAll(page(l, t.lire(l.chemin, null, Attendu.HTML, null).texte()));
+        case COMMANDES:
+            lignes.addAll(
+                    objets(l, tableau(l, racine(l, t.operation(l.operation, periode(jour, JOURS_COMMANDES))), l.filtre),
+                            null, 0));
+            break;
+        case RECLAMATIONS:
+            lignes.addAll(objets(l, liste(l, t.operation(l.operation, periode(jour, JOURS_RECLAMATIONS))), null, 0));
             break;
         case BL_QUINZAINE:
-        case FACTURES_ANNEES: {
-            boolean bl = l.mode == ListeTedis.Mode.BL_QUINZAINE;
-            List<String[]> choix = options(l, t.lire(l.pageOrigine, null, Attendu.HTML, null).texte(),
-                    bl ? "SearchBlv" : "envoiAnnee");
-            for (String[] c : choix) {
-                Map<String, String> p = new LinkedHashMap<>();
-                p.put(bl ? "idDate" : "Annee", c[0]);
-                lignes.addAll(objets(l, data(l, json(t, l, p), bl ? "DatabonLivraison" : "data"), c[1], lignes.size()));
+            for (String[] q : choix(l, liste(l, t.operation("en_ligne_quinzaines", new JSONObject())), "libelle")) {
+                lignes.addAll(objets(l, tableau(l,
+                        racine(l, t.operation(l.operation, new JSONObject().put("p_quinzaine_id", q[0]))), l.filtre),
+                        q[1], lignes.size()));
                 borner(l, lignes.size());
             }
             break;
-        }
-        default: {
-            List<String[]> commandes = commandesAttente(l, t.lire(l.pageOrigine, null, Attendu.HTML, null).texte());
-            for (String[] c : commandes) {
-                Map<String, String> p = new LinkedHashMap<>();
-                p.put("IDCommandeAttente", c[0]);
-                lignes.addAll(objets(l, data(l, json(t, l, p), "data"), c[1], lignes.size()));
+        case FACTURES_ANNEES:
+            for (int a = jour.getYear(); a > jour.getYear() - ANNEES_FACTURES; a--) {
+                lignes.addAll(objets(l, liste(l, t.operation(l.operation, new JSONObject().put("p_annee", a))),
+                        String.valueOf(a), lignes.size()));
+                borner(l, lignes.size());
             }
-        }
+            break;
+        default:
+            for (String[] c : choix(l, liste(l, t.operation("en_ligne_commandes_attente_liste", new JSONObject())),
+                    "created_at")) {
+                lignes.addAll(objets(l, liste(l, t.operation(l.operation, new JSONObject().put("p_id", id(c[0])))),
+                        instant(c[1]), lignes.size()));
+                borner(l, lignes.size());
+            }
         }
         borner(l, lignes.size());
         return new Resultat(lignes);
     }
 
-    /* ================================================================ JSON */
+    /**
+     * Catalogue page par page jusqu'au total annonce : une page vide avant le total, ou un total qui change, arrete la
+     * collecte. Un produit deja lu (liste modifiee pendant la lecture) la rend incomplete : refusee aussi.
+     */
+    private static void catalogue(TransportExtranet t, ListeTedis l, List<Ligne> lignes) throws ExtranetException {
+        String[] agence = agencePrincipale(t);
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        int total = -1;
+        for (int page = 0; page < PAGES_MAX; page++) {
+            JSONObject r = racine(l,
+                    t.operation(l.operation,
+                            new JSONObject().put("p_agence_id", id(agence[0])).put("p_q", JSONObject.NULL)
+                                    .put("p_famille", JSONObject.NULL).put("p_nature", JSONObject.NULL)
+                                    .put("p_laboratoire", JSONObject.NULL).put("p_ids", JSONObject.NULL)
+                                    .put("p_disponible", JSONObject.NULL).put("p_tri", "designation")
+                                    .put("p_offset", lignes.size()).put("p_limite", PAGE_CATALOGUE)));
+            int annonce = r.optInt("total", -1);
+            if (annonce < 0) {
+                throw inattendue(l, "total des produits absent de la réponse");
+            }
+            borner(l, annonce);
+            if (total >= 0 && annonce != total) {
+                throw inattendue(l, "le catalogue a changé pendant la lecture, relancez-la");
+            }
+            total = annonce;
+            JSONArray a = tableau(l, r, "lignes");
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                String cle = o == null ? "" : texte(o.opt("id"));
+                if (cle.isEmpty() || !vus.add(cle)) {
+                    throw inattendue(l, "produit sans identifiant ou lu deux fois, relancez la lecture");
+                }
+            }
+            lignes.addAll(objets(l, a, agence[1], lignes.size()));
+            if (lignes.size() == total) {
+                return;
+            }
+            if (a.length() == 0 || lignes.size() > total) {
+                break;
+            }
+        }
+        throw inattendue(l, lignes.size() + " produits reçus sur " + total + " annoncés");
+    }
 
-    /** Tableau {@code cle} de la reponse ; {@code succes} a faux ou tableau absent : refuse. */
-    static JSONArray data(ListeTedis l, JSONObject racine, String cle) throws ExtranetException {
-        if (racine.has("succes") && !racine.optBoolean("succes")) {
-            throw inattendue(l, "l'extranet répond « succes » à faux");
+    /* ================================================================ reponses */
+
+    static JSONObject racine(ListeTedis l, String texte) throws ExtranetException {
+        try {
+            return new JSONObject(texte);
+        } catch (JSONException e) {
+            throw inattendue(l, "objet attendu dans la réponse");
+        }
+    }
+
+    /** Reponse faite d'un tableau ; « null » (aucune ligne) vaut un tableau vide, comme sur le site. */
+    static JSONArray liste(ListeTedis l, String texte) throws ExtranetException {
+        if (texte == null || "null".equals(texte.trim())) {
+            return new JSONArray();
+        }
+        try {
+            JSONArray a = new JSONArray(texte);
+            borner(l, a.length());
+            return a;
+        } catch (JSONException e) {
+            throw inattendue(l, "tableau attendu dans la réponse");
+        }
+    }
+
+    static JSONArray tableau(ListeTedis l, JSONObject racine, String cle) throws ExtranetException {
+        if (racine.has(cle) && racine.isNull(cle)) {
+            return new JSONArray();
         }
         JSONArray a = racine.optJSONArray(cle);
         if (a == null) {
@@ -112,64 +202,96 @@ public final class ListesTedisLecteur {
         return a;
     }
 
-    /**
-     * Lignes d'un tableau d'objets ; {@code contexte} (agence, quinzaine, annee, commande) en premiere cellule. Le
-     * filtre de statut (mises en place) ne garde que les objets dont « Statut » vaut le filtre.
-     */
-    static List<Ligne> objets(ListeTedis l, JSONArray data, String contexte, int depart) throws ExtranetException {
-        List<Ligne> r = new ArrayList<>();
-        boolean filtrer = l.mode == ListeTedis.Mode.CATALOGUE && l.filtre != null;
-        for (int i = 0; i < data.length(); i++) {
-            JSONObject o = data.optJSONObject(i);
+    /** {id, nom} de l'agence proposee par defaut au client. */
+    static String[] agencePrincipale(TransportExtranet t) throws ExtranetException {
+        ListeTedis l = ListeTedis.TEDIS_CATALOGUE;
+        JSONObject r = racine(l, t.operation("en_ligne_catalogue_filtres", new JSONObject()));
+        String defaut = texte(r.opt("agence_defaut"));
+        JSONArray agences = tableau(l, r, "agences");
+        for (int i = 0; i < agences.length(); i++) {
+            JSONObject a = agences.optJSONObject(i);
+            if (a != null && !defaut.isEmpty() && defaut.equals(texte(a.opt("id")))) {
+                return new String[] { verifie(l, defaut), borne(Normalisation.texte(a.optString("nom", ""))) };
+            }
+        }
+        throw inattendue(l, "agence du client introuvable");
+    }
+
+    /** {identifiant, libelle} de chaque quinzaine ou commande en attente. */
+    static List<String[]> choix(ListeTedis l, JSONArray a, String libelle) throws ExtranetException {
+        if (a.length() > SOUS_LISTES_MAX) {
+            throw inattendue(l, a.length() + " choix, au-delà de " + SOUS_LISTES_MAX);
+        }
+        List<String[]> r = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
             if (o == null) {
-                throw inattendue(l, "ligne " + (i + 1) + " : objet attendu");
+                throw inattendue(l, "choix " + (i + 1) + " : objet attendu");
             }
-            if (filtrer && !l.filtre.equalsIgnoreCase(Normalisation.texte(o.optString("Statut", "")))) {
-                continue;
-            }
-            List<String> cellules = new ArrayList<>();
-            if (l.colonneContexte() != null) {
-                cellules.add(borne(contexte == null ? "" : contexte));
-            }
-            String reference = null, cip = null;
-            for (Colonne c : l.colonnes) {
-                if (!o.has(c.cle)) {
-                    throw inattendue(l, "champ « " + c.cle + " » absent (ligne " + (i + 1) + ")");
-                }
-                String v = valeur(o.opt(c.cle), c.genre);
-                cellules.add(v);
-                if (c.genre == Genre.REFERENCE && !v.isEmpty()) {
-                    reference = v;
-                } else if (c.genre == Genre.CIP && CIP.matcher(v).matches()) {
-                    cip = v;
-                }
-            }
-            r.add(new Ligne(depart + r.size(), contexte, reference, cip, cellules, document(l, o)));
+            r.add(new String[] { verifie(l, texte(o.opt("id"))), texte(o.opt(libelle)) });
         }
         return r;
     }
 
     /**
-     * Demande du 09/11, point 4 : BL de quinzaine, identifiant attendu par les exports TXT et CSV de l'extranet
-     * (IDFACTURECLIENT) ; null pour les autres listes ou si l'identifiant manque.
+     * Lignes d'un tableau d'objets ; {@code contexte} (agence, quinzaine, annee, commande) en premiere cellule.
      */
-    static java.util.Map<String, String> document(ListeTedis l, JSONObject o) {
+    static List<Ligne> objets(ListeTedis l, JSONArray data, String contexte, int depart) throws ExtranetException {
+        List<Ligne> r = new ArrayList<>();
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject o = data.optJSONObject(i);
+            if (o == null) {
+                throw inattendue(l, "ligne " + (i + 1) + " : objet attendu");
+            }
+            List<String> cellules = new ArrayList<>();
+            if (l.colonneContexte() != null) {
+                cellules.add(borne(contexte == null ? "" : contexte));
+            }
+            String reference = null;
+            for (Colonne c : l.colonnes) {
+                Object brut = null;
+                boolean present = false;
+                for (String cle : c.cles) {
+                    present |= o.has(cle);
+                    if (brut == null && !o.isNull(cle)) {
+                        brut = o.opt(cle);
+                    }
+                }
+                if (!present && c.obligatoire) {
+                    throw inattendue(l, "champ « " + c.cles[0] + " » absent (ligne " + (i + 1) + ")");
+                }
+                String v = c.fixe != null ? c.fixe : valeur(brut, c.genre);
+                cellules.add(v);
+                if (c.genre == Genre.REFERENCE && !v.isEmpty()) {
+                    reference = v;
+                }
+            }
+            /* le CIP rattache la ligne au produit, meme quand la liste ne l'affiche pas (commandes en attente) */
+            String cip = texte(o.opt("cip1"));
+            String court = contexte == null || contexte.length() <= AGENCE_MAX ? contexte
+                    : contexte.substring(0, AGENCE_MAX).trim();
+            r.add(new Ligne(depart + r.size(), court, reference, CIP.matcher(cip).matches() ? cip : null, cellules,
+                    document(l, o)));
+        }
+        return r;
+    }
+
+    /** BL de quinzaine : identifiant obligatoire pour fabriquer les fichiers TXT et CSV ; autres listes : null. */
+    static java.util.Map<String, String> document(ListeTedis l, JSONObject o) throws ExtranetException {
         if (l.mode != ListeTedis.Mode.BL_QUINZAINE) {
             return null;
         }
-        Object v = o.opt("IDFACTURECLIENT");
-        if (v == null || v == JSONObject.NULL) {
-            return null;
+        String s = FichiersExtranet.reference(texte(o.opt("id")));
+        if (s == null) {
+            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
+                    "TEDIS, " + l.libelle + " : « id » absent ou illisible, liste non gardée");
         }
-        String s = v instanceof Number ? new BigDecimal(v.toString()).stripTrailingZeros().toPlainString()
-                : String.valueOf(v);
-        s = rest.service.extranet.commun.FichiersExtranet.reference(s);
-        return s == null ? null : java.util.Collections.singletonMap("IDFACTURECLIENT", s);
+        return Collections.singletonMap("IDFACTURECLIENT", s);
     }
 
     /**
-     * Valeur affichee : texte sans HTML ; montant sans zeros inutiles (« 1805.000000 » : « 1805 ») ; disponibilite Oui
-     * / Non (stock ou indicateur positif) ; null : vide.
+     * Valeur affichee : texte sans HTML ; montant sans zeros inutiles ; disponibilite Oui / Non ; jour en ISO ou en
+     * JJ/MM/AAAA ; null : vide.
      */
     static String valeur(Object v, Genre g) {
         if (v == null || v == JSONObject.NULL) {
@@ -179,133 +301,96 @@ public final class ListesTedisLecteur {
             if (v instanceof Boolean) {
                 return (Boolean) v ? "Oui" : "Non";
             }
-            String s = String.valueOf(v).trim();
+            String s = texte(v);
             return NOMBRE.matcher(s).matches() && new BigDecimal(s).signum() > 0 ? "Oui" : "Non";
         }
-        String s = v instanceof String ? (String) v : String.valueOf(v);
-        if (s.indexOf('<') >= 0) {
-            s = Jsoup.parseBodyFragment(s).body().text();
+        if (g == Genre.OUI) {
+            return Boolean.TRUE.equals(v) || v instanceof String && !((String) v).trim().isEmpty() ? "Oui" : "";
         }
-        s = Normalisation.texte(s);
+        if (g == Genre.TYPE_COMMANDE) {
+            return "2".equals(texte(v)) ? "SPÉCIALE" : "NORMALE";
+        }
+        if (g == Genre.CANAL) {
+            return canal(texte(v));
+        }
+        String s = texte(v);
         if (g == Genre.MONTANT && NOMBRE.matcher(s).matches()) {
-            BigDecimal b = new BigDecimal(s).stripTrailingZeros();
-            s = b.scale() < 0 ? b.setScale(0).toPlainString() : b.toPlainString();
+            return nombre(new BigDecimal(s));
+        }
+        if (g == Genre.JOUR || g == Genre.JOUR_FRANCAIS) {
+            String j = JOUR_COLLE.matcher(s).matches()
+                    ? s.substring(0, 4) + "-" + s.substring(4, 6) + "-" + s.substring(6) : s;
+            if (JOUR_ISO.matcher(j).matches()) {
+                j = j.substring(0, 10);
+                return g == Genre.JOUR ? j : j.substring(8) + "/" + j.substring(5, 7) + "/" + j.substring(0, 4);
+            }
         }
         return borne(s);
     }
 
-    /* ================================================================ HTML */
-
-    /** {id, libelle} de l'agence choisie (select ChooseAgence) ; la premiere si aucune n'est choisie. */
-    static String[] agencePrincipale(String html) throws ExtranetException {
-        Element s = Jsoup.parse(html == null ? "" : html).selectFirst("select#ChooseAgence");
-        if (s == null || s.select("option").isEmpty()) {
-            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
-                    "TEDIS : choix de l'agence introuvable sur le catalogue (page modifiée ou session expirée)");
+    /** Texte d'une valeur JSON : nombre sans exposant, HTML et espaces nettoyes ; vide si null. */
+    static String texte(Object v) {
+        if (v == null || v == JSONObject.NULL) {
+            return "";
         }
-        Element o = s.selectFirst("option[selected]");
-        o = o == null ? s.selectFirst("option") : o;
-        String id = o.attr("value").trim();
-        if (!IDENTIFIANT.matcher(id).matches()) {
-            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE, "TEDIS : agence inattendue");
+        if (v instanceof Number) {
+            return nombre(new BigDecimal(v.toString()));
         }
-        return new String[] { id, borne(Normalisation.texte(o.text())) };
+        String s = String.valueOf(v);
+        if (s.indexOf('<') >= 0) {
+            s = Jsoup.parseBodyFragment(s).body().text();
+        }
+        return Normalisation.texte(s);
     }
 
-    /** Choix proposes par un select de la page : {valeur, libelle}, dans l'ordre de la page. */
-    static List<String[]> options(ListeTedis l, String html, String selectId) throws ExtranetException {
-        Element s = Jsoup.parse(html == null ? "" : html).selectFirst("select#" + selectId);
-        if (s == null) {
-            throw inattendue(l, "choix « " + selectId + " » introuvable (page modifiée ou session expirée)");
-        }
-        List<String[]> r = new ArrayList<>();
-        for (Element o : s.select("option")) {
-            String v = o.attr("value").trim();
-            if (v.isEmpty()) {
-                continue;
-            }
-            if (!IDENTIFIANT.matcher(v).matches()) {
-                throw inattendue(l, "valeur de choix inattendue");
-            }
-            r.add(new String[] { v, borne(Normalisation.texte(o.text())) });
-        }
-        if (r.size() > SOUS_LISTES_MAX) {
-            throw inattendue(l, r.size() + " choix, au-delà de " + SOUS_LISTES_MAX);
-        }
-        return r;
+    static String nombre(BigDecimal b) {
+        return b.signum() == 0 ? "0" : b.stripTrailingZeros().toPlainString();
     }
 
-    /** Commandes en attente : {identifiant, date et heure} de chaque ligne qui porte le bouton « voir le detail ». */
-    static List<String[]> commandesAttente(ListeTedis l, String html) throws ExtranetException {
-        Document d = Jsoup.parse(html == null ? "" : html);
-        d.select("script, noscript, template").remove();
-        if (d.selectFirst("table") == null) {
-            throw inattendue(l, "tableau introuvable (page modifiée ou session expirée)");
+    /** Canal de la commande, avec les libelles du site. */
+    static String canal(String c) {
+        switch (c) {
+        case "application_mobile":
+        case "mobile":
+            return "APPLICATION MOBILE";
+        case "saisie":
+        case "agence":
+            return "AGENCE";
+        case "telephone":
+            return "TÉLÉPHONE";
+        case "telemarket":
+            return "TÉLÉMARKET";
+        default:
+            return borne(c.replace('_', ' ').toUpperCase(java.util.Locale.ROOT));
         }
-        List<String[]> r = new ArrayList<>();
-        for (Element i : d.select("[data-id].fa-eye, #voirDetail[data-id]")) {
-            String id = i.attr("data-id").trim();
-            if (!IDENTIFIANT.matcher(id).matches()) {
-                throw inattendue(l, "identifiant de commande inattendu");
-            }
-            Element tr = i.closest("tr");
-            String date = tr == null ? "" : borne(Normalisation.texte(tr.text()));
-            if (r.stream().noneMatch(x -> x[0].equals(id))) {
-                r.add(new String[] { id, date });
-            }
-        }
-        if (r.size() > SOUS_LISTES_MAX) {
-            throw inattendue(l, r.size() + " commandes en attente, au-delà de " + SOUS_LISTES_MAX);
-        }
-        return r;
-    }
-
-    /** Lignes du tableau de la page, apres controle des titres des colonnes gardees. */
-    static List<Ligne> page(ListeTedis l, String html) throws ExtranetException {
-        Document d = Jsoup.parse(html == null ? "" : html);
-        d.select("script, noscript, template").remove();
-        Element table = d.selectFirst("table" + l.filtre);
-        if (table == null) {
-            throw inattendue(l, "tableau introuvable (page modifiée ou session expirée)");
-        }
-        Elements th = table.select("> thead > tr > th");
-        int max = 0;
-        for (Colonne c : l.colonnes) {
-            max = Math.max(max, c.index);
-            String vu = c.index < th.size() ? Normalisation.texte(th.get(c.index).text()) : "";
-            if (!vu.equalsIgnoreCase(c.titre)) {
-                throw inattendue(l, "colonne " + (c.index + 1) + " « " + vu + " » au lieu de « " + c.titre + " »");
-            }
-        }
-        List<Ligne> r = new ArrayList<>();
-        for (Element tr : table.select("> tbody > tr")) {
-            Elements tds = tr.select("> td");
-            if (tds.size() == 1 && tds.first().hasAttr("colspan")) {
-                continue; /* « Aucune donnée disponible dans le tableau » */
-            }
-            if (tds.size() <= max) {
-                throw inattendue(l, "ligne " + (r.size() + 1) + " de " + tds.size() + " cellules");
-            }
-            List<String> cellules = new ArrayList<>();
-            for (Colonne c : l.colonnes) {
-                cellules.add(borne(Normalisation.texte(tds.get(c.index).text())));
-            }
-            r.add(new Ligne(r.size(), null, null, null, cellules));
-            borner(l, r.size());
-        }
-        return r;
     }
 
     /* ================================================================ outils */
 
-    private static JSONObject json(TransportExtranet t, ListeTedis l, Map<String, String> p) throws ExtranetException {
-        String texte = t.lire(l.chemin, p, Attendu.JSON_TYPE_LIBRE, l.pageOrigine).texte();
+    /** « 2026-12-27T10:05:33.12+00:00 » : « 27/12/2026 10:05 » (Abidjan est a l'heure universelle). */
+    static String instant(String s) {
         try {
-            return new JSONObject(texte);
-        } catch (JSONException e) {
-            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
-                    "Réponse JSON illisible sur " + l.chemin, e);
+            return java.time.OffsetDateTime.parse(s.replace(' ', 'T')).withOffsetSameInstant(java.time.ZoneOffset.UTC)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+        } catch (java.time.format.DateTimeParseException e) {
+            return borne(s);
         }
+    }
+
+    private static JSONObject periode(LocalDate jour, int jours) {
+        return new JSONObject().put("p_debut", jour.minusDays(jours).toString()).put("p_fin", jour.toString());
+    }
+
+    /** Identifiant tel que le site l'envoie : nombre s'il en est un sans perte, texte sinon. */
+    static Object id(String s) {
+        return s.matches("[1-9]\\d{0,14}|0") ? (Object) Long.valueOf(s) : s;
+    }
+
+    private static String verifie(ListeTedis l, String id) throws ExtranetException {
+        if (!IDENTIFIANT.matcher(id).matches()) {
+            throw inattendue(l, "identifiant inattendu");
+        }
+        return id;
     }
 
     private static void borner(ListeTedis l, int n) throws ExtranetException {
