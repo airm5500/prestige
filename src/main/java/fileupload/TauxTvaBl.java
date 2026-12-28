@@ -83,10 +83,10 @@ public final class TauxTvaBl {
         return new long[] { ((Number) r[0]).longValue(), Math.round(((Number) r[1]).doubleValue() / 100) };
     }
 
-    /** Taux corrige a la main pendant la saisie : il prime sur celui du fichier dans les commandes en cours. */
-    public static void oublier(EntityManager em, String familleId) {
-        em.createNativeQuery("UPDATE ligne_import_grossiste l JOIN t_order o ON o.lg_ORDER_ID = l.lg_ORDER_ID"
-                + " SET l.taux_tva = NULL WHERE o.str_STATUT = 'is_Process' AND l.lg_FAMILLE_ID = ?1"
-                + " AND l.taux_tva IS NOT NULL").setParameter(1, familleId).executeUpdate();
+    /** Taux corrige a la main pendant la saisie d'une commande : il y prime sur celui de son fichier. */
+    public static void oublier(EntityManager em, String orderId, String familleId) {
+        em.createNativeQuery("UPDATE ligne_import_grossiste SET taux_tva = NULL WHERE lg_ORDER_ID = ?1"
+                + " AND lg_FAMILLE_ID = ?2 AND taux_tva IS NOT NULL").setParameter(1, orderId)
+                .setParameter(2, familleId).executeUpdate();
     }
 }

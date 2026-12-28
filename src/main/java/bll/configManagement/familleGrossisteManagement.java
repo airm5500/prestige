@@ -647,41 +647,27 @@ public class familleGrossisteManagement extends bllBase {
             TFamille f = OTFamilleGrossiste.getLgFAMILLEID();
             TGrossiste pp = f.getLgGROSSISTEID();
             TGrossiste newGrossiste = OTFamilleGrossiste.getLgGROSSISTEID();
+            String ancien = null;
 
             if (newGrossiste.getLgGROSSISTEID().equals(pp.getLgGROSSISTEID())) {
-                if (f.getBoolDECONDITIONNEEXIST() == 1) {
-                    List<TFamilleGrossiste> familleGrossistes = getArticleDeconditionnes(newGrossiste, f,
-                            OTFamilleGrossiste.getLgFAMILLEGROSSISTEID());
-                    for (TFamilleGrossiste familleGrossiste : familleGrossistes) {
-                        familleGrossiste.setStrCODEARTICLE(codeArticle + "D");
-                        this.merge(familleGrossiste);
-                    }
-                }
+                ancien = f.getIntCIP();
                 f.setIntCIP(codeArticle);
             }
             OTFamilleGrossiste.setStrCODEARTICLE(codeArticle);
             OTFamilleGrossiste.setDtUPDATED(new Date());
             this.persiste(OTFamilleGrossiste);
             this.merge(f);
+            /* demande du 28/12 : le produit au detail suit le code de sa boite */
+            for (java.io.Serializable o : rest.service.impl.DetailDeLaBoite.suivreCip(this.getOdataManager().getEm(),
+                    f.getLgFAMILLEID(), ancien, codeArticle)) {
+                this.merge(o);
+            }
 
         } catch (Exception e) {
             isOk = false;
             e.printStackTrace();
         }
         return isOk;
-    }
-
-    private List<TFamilleGrossiste> getArticleDeconditionnes(TGrossiste grossiste, TFamille famille, String id) {
-        List<TFamilleGrossiste> familleGrossistes = new ArrayList<>();
-        try {
-            familleGrossistes = this.getOdataManager().getEm().createQuery(
-                    "SELECT o FROM TFamilleGrossiste o WHERE o.lgFAMILLEID.lgFAMILLEID=?1 AND o.lgGROSSISTEID.lgGROSSISTEID=?2  AND o.lgFAMILLEGROSSISTEID <> ?3")
-                    .setParameter(1, famille.getLgFAMILLEID()).setParameter(2, grossiste.getLgGROSSISTEID())
-                    .setParameter(3, grossiste.getLgGROSSISTEID()).getResultList();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return familleGrossistes;
     }
 
     public boolean createProduct(TGrossiste OTGrossiste, TFamille OTFamille, String str_CODE_ARTICLE, int int_PRICE,

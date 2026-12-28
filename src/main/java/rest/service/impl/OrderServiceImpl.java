@@ -252,7 +252,10 @@ public class OrderServiceImpl implements OrderService {
         listTOrderDetail.forEach(d -> duBon.add(d.getLgFAMILLEID().getLgFAMILLEID()));
         duBon.retainAll(stocks.keySet());
         tauxFichier.keySet().retainAll(duBon);
-        JSONArray fichesTva = ficheArticleService.appliquerTvaDuBl(tauxFichier, params.getRef(), params.getOperateur());
+        JSONArray fichesTva = ficheArticleService.appliquerTvaDuBl(tauxFichier,
+                tauxFichier.isEmpty() ? tauxFichier.keySet()
+                        : fileupload.TauxTvaBl.deLaCommande(getEmg(), order.getLgORDERID()).keySet(),
+                params.getRef(), params.getOperateur());
         for (TOrderDetail d : listTOrderDetail) {
             TFamille famille = d.getLgFAMILLEID();
             TFamilleStock stock = stocks.get(famille.getLgFAMILLEID());

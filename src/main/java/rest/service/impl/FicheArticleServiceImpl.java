@@ -477,7 +477,7 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     }
 
     @Override
-    public JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, TUser user)
+    public JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, String orderId, TUser user)
             throws JSONException {
         TFamille famille = StringUtils.isBlank(lgFAMILLEID) ? null
                 : em.find(TFamille.class, lgFAMILLEID, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
@@ -495,8 +495,12 @@ public class FicheArticleServiceImpl implements FicheArticleService {
                     + (actuel == null ? "aucun taux" : actuel + " %") + ". Vérifiez avant de la corriger.");
         }
         /* demande du 28/12 : la correction faite a la main prime sur le taux du fichier importe */
-        fileupload.TauxTvaBl.oublier(em, famille.getLgFAMILLEID());
-        changerTva(famille, nouveau, null, user);
+        if (StringUtils.isNotBlank(orderId)) {
+            fileupload.TauxTvaBl.oublier(em, orderId, famille.getLgFAMILLEID());
+        }
+        if (!memeTva(famille, nouveau.getIntVALUE())) {
+            changerTva(famille, nouveau, null, user);
+        }
         return new JSONObject().put("success", true).put("tva", nouveau.getIntVALUE());
     }
 
@@ -518,32 +522,44 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     }
 
     @Override
-    public org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, String numeroBl, TUser user)
-            throws JSONException {
+    public org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, java.util.Set<String> duFichier,
+            String numeroBl, TUser user) throws JSONException {
         org.json.JSONArray faits = new org.json.JSONArray();
         if (taux.isEmpty()) {
             return faits;
         }
         java.util.Map<Integer, String> codes = fileupload.TvaImport.table(em);
-        /* fiches verrouillees dans l'ordre des identifiants : deux BL crees ensemble ne s'interbloquent pas */
+        /* le detail de la meme boite garde le meme taux qu'elle, sauf si le fichier donne aussi le sien */
+        java.util.Map<String, List<TFamille>> details = em
+                .createQuery("SELECT f FROM TFamille f WHERE f.lgFAMILLEPARENTID IN ?1", TFamille.class)
+                .setParameter(1, taux.keySet()).getResultList().stream()
+                .filter(f -> !f.getLgFAMILLEID().equals(f.getLgFAMILLEPARENTID())
+                        && !duFichier.contains(f.getLgFAMILLEID()))
+                .collect(Collectors.groupingBy(TFamille::getLgFAMILLEPARENTID));
+        /*
+         * toutes les fiches, details compris, verrouillees dans l'ordre des identifiants : deux BL crees ensemble ne
+         * s'interbloquent pas
+         */
+        java.util.Set<String> aVerrouiller = new java.util.TreeSet<>(taux.keySet());
+        details.values().forEach(l -> l.forEach(f -> aVerrouiller.add(f.getLgFAMILLEID())));
+        for (String id : aVerrouiller) {
+            TFamille f = em.find(TFamille.class, id);
+            if (f != null) {
+                em.refresh(f, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            }
+        }
         for (java.util.Map.Entry<String, Integer> t : new java.util.TreeMap<>(taux).entrySet()) {
             TFamille famille = em.find(TFamille.class, t.getKey());
             if (famille == null || !codes.containsKey(t.getValue())) {
                 continue;
             }
-            em.refresh(famille, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
             if (memeTva(famille, t.getValue())) {
                 continue;
             }
             dal.TCodeTva nouveau = em.find(dal.TCodeTva.class, codes.get(t.getValue()));
             Integer avant = valeurTva(famille);
             changerTva(famille, nouveau, "BL " + numeroBl, user);
-            /* le detail de la meme boite garde le meme taux qu'elle */
-            for (TFamille detail : em
-                    .createQuery("SELECT f FROM TFamille f WHERE f.lgFAMILLEPARENTID = ?1 AND f.lgFAMILLEID <> ?1"
-                            + " ORDER BY f.lgFAMILLEID", TFamille.class)
-                    .setParameter(1, famille.getLgFAMILLEID()).getResultList()) {
-                em.refresh(detail, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            for (TFamille detail : details.getOrDefault(famille.getLgFAMILLEID(), java.util.List.of())) {
                 if (java.util.Objects.equals(valeurTva(detail), avant)) {
                     changerTva(detail, nouveau, "BL " + numeroBl, user);
                 }

@@ -1253,7 +1253,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
         var me = this, id = record.get('lg_FAMILLE_ID');
         Ext.Ajax.request({
             method: 'POST', url: '../api/v1/fichearticle/' + encodeURIComponent(id) + '/tva', timeout: 60000,
-            jsonData: {codeTvaId: taux.lg_CODE_TVA_ID, affiche: avant},
+            jsonData: {codeTvaId: taux.lg_CODE_TVA_ID, affiche: avant, commande: me.getNameintern()},
             callback: function (opts, ok, rep) {
                 var o = Ext.decode(rep && rep.responseText || '', true) || {}, grille = me.isDestroyed ? null : me.down('#gridpanelID');
                 if (o.success === true) {

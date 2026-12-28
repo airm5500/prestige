@@ -4172,8 +4172,10 @@ public class ProduitServiceImpl implements ProduitService {
                         "Ce code est déjà utilisé par : " + existProduct.getStrDESCRIPTION());
             }
 
+            String ancien = famille.getIntCIP();
             famille.setIntCIP(code);
             em.merge(famille);
+            DetailDeLaBoite.suivreCip(em, familleId, ancien, code);
 
             try {
                 TypedQuery<TFamilleGrossiste> q = em.createQuery(

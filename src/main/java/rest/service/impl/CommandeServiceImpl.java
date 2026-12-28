@@ -2403,6 +2403,9 @@ public class CommandeServiceImpl implements CommandeService {
                     .setParameter(1, codesAvant.isNull("cip") ? null : codesAvant.getString("cip"))
                     .setParameter(2, codesAvant.isNull("ean") ? null : codesAvant.getString("ean"))
                     .setParameter(3, familleId).executeUpdate();
+            /* demande du 28/12 : le produit au detail revient avec sa boite */
+            DetailDeLaBoite.suivreCip(e, familleId, codesApres.isNull("cip") ? null : codesApres.getString("cip"),
+                    codesAvant.isNull("cip") ? null : codesAvant.getString("cip"));
             java.util.Map<String, JSONObject> avantParId = new java.util.HashMap<>();
             for (Object o : codesAvant.getJSONArray("fg")) {
                 JSONObject l = (JSONObject) o;

@@ -76,20 +76,25 @@ public interface FicheArticleService {
      *
      * @param affiche
      *            taux que l'ecran montrait, null si la fiche n'en avait pas ; different de celui de la fiche : refus
+     * @param orderId
+     *            commande en cours de saisie : le taux de son fichier importe est oublie pour ce produit
      */
-    JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, TUser user) throws JSONException;
+    JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, String orderId, TUser user)
+            throws JSONException;
 
     /**
      * Demande du 28/12 : taux de TVA du BL importe mis sur les fiches qui en different (et sur leurs produits au detail
      * qui avaient le meme taux), avec leur trace dans l'historique. Dans la transaction de la creation du BL.
      *
      * @param taux
-     *            taux du fichier par produit
+     *            taux du fichier par produit a corriger
+     * @param duFichier
+     *            produits dont le fichier donne le taux : un detail cite ne suit pas sa boite
      *
      * @return une ligne par produit corrige : nom, avant (null sans taux), apres
      */
-    org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, String numeroBl, TUser user)
-            throws JSONException;
+    org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, java.util.Set<String> duFichier,
+            String numeroBl, TUser user) throws JSONException;
 
     /** Code EAN fabricant d'un article : vide, il est efface. */
     JSONObject modifierCodeEanFabricant(String lgFAMILLEID, String code) throws JSONException;

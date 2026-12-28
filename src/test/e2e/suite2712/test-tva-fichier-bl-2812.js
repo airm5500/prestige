@@ -46,7 +46,8 @@ const PAF_E = 2500, INCONNU = '99' + T + '7';
 const LIGNES = [[A, 3, '18.0'], [B, 5, '0.0'], [C, 2, '18.0'], [D, 4, '0.0'], [F, 6, '']];
 const ENTETE = 'Etablissement;N° Facture;N° ligne;CIP/EAN13;Libellé du produit;Qté commandée;Qte UG;Qté livrée;Prix de cession;Prix public;N° commande;Tva;CIP/EAN13;CIP/EAN13;CIP/EAN13;CIP/EAN13;CIP/EAN13';
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tva2812-'));
-const fichier = (num, avecInconnu) => { const l = LIGNES.map(([x, n, t]) => [x.cip, n, x.paf, x.prix, t]).concat(avecInconnu ? [[INCONNU, 7, PAF_E, 4000, '18.0']] : []);
+const DET = DETAIL ? (() => { const [cip, paf, prix] = q(`SELECT CONCAT_WS('|', int_CIP, int_PAF, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '${DETAIL}'`).split('|'); return { id: DETAIL, cip, paf: Math.max(+paf, 150), prix: Math.max(+prix, 200) }; })() : null;
+const fichier = (num, avecInconnu, plus) => { const l = LIGNES.map(([x, n, t]) => [x.cip, n, x.paf, x.prix, t]).concat(plus || []).concat(avecInconnu ? [[INCONNU, 7, PAF_E, 4000, '18.0']] : []);
   const f = path.join(DOSSIER, 'FACTURE-BKE-' + num + '.csv'); fs.writeFileSync(f, [ENTETE, ...l.map(([c, n, a, v, t], i) => ['BKE', num, i + 1, c, 'ZZE2E TVA ' + i, n, 0, n, a + '.0', v + '.0', '1', t, '', '', '', '', ''].join(';'))].join('\r\n') + '\r\n', 'latin1'); return f; };
 const droits = ['P_IMPORT_BL_MASSE', 'P_BL_MOBILE_SCANNER'].map((d) => privilegeEssai(q, q, LOGIN, d));
 const crees = [], chiffres = (t) => Number(String(t || '').replace(/\D/g, ''));
@@ -107,13 +108,19 @@ function retirer() {
     let g = await cellules(); await capture('grille');
     ok('1. Colonne TVA : taux du fichier marqué pour A, B, D ; taux de la fiche pour C et F', g[A.id].t === '18 % ↻' && g[B.id].t === '0 % ↻' && g[D.id].t === '0 % ↻' && g[C.id].t === '18 %' && g[F.id].t === '18 %', JSON.stringify(Object.values(g).map((x) => x.t)));
     ok('1. Le taux et sa marque tiennent dans la cellule ; infobulle avec les deux taux', Object.values(g).every((x) => x.tient) && /grossiste : 18 %.*produit : 0 %/.test(g[A.id].q), g[A.id].q.slice(0, 300));
-    /* 2. taux de la fiche garde */
+    /* 2. taux de la fiche garde ; une autre commande du meme produit garde celui de son fichier (Codex, 28/12) */
+    const c2 = await importer(fichier('7' + T, false, [[DET.cip, 2, DET.paf, DET.prix, '0.0']]));
+    const tauxDe = (c, id) => q(`SELECT IFNULL(MAX(taux_tva), 'aucun') FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${c}' AND lg_FAMILLE_ID = '${id}'`), dateD = () => q(`SELECT dt_UPDATED FROM t_famille WHERE lg_FAMILLE_ID = '${D.id}'`), dateD0 = dateD();
+    await (await ligne(c1)).locator('img[data-qtip="Modifier"]').first().click();
+    await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelID'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === 5; }); await p.waitForTimeout(800);
     const pos = await p.evaluate((id) => { const gr = Ext.getCmp('gridpanelID'), r = gr.getStore().findRecord('lg_FAMILLE_ID', id, 0, false, true, true), s = gr.getView().getCell(r, gr.down('#colTva')).dom.querySelector('[data-corriger-tva]'); if (!s) { return null; } s.scrollIntoView({ block: 'nearest' }); const x = s.getBoundingClientRect(); return [x.left + 8, x.top + x.height / 2]; }, D.id);
     await p.mouse.click(pos[0], pos[1]); const mn = p.locator('.x-menu:visible .x-menu-item-text'); await mn.first().waitFor(); const choix = (await mn.allInnerTexts()).map((s) => s.trim()).join();
     ok('2. Le menu propose le taux de la fiche, pas celui déjà affiché', /18 %/.test(choix) && !/^0 %|,0 %/.test(choix), choix);
     await mn.filter({ hasText: /^\s*18 %/ }).first().click(); await p.locator('.prestige-confirmer-icone').waitFor(); await p.waitForTimeout(500); await p.locator('.prestige-confirmer-icone').click(); await p.waitForTimeout(1800);
     g = await cellules();
     ok('2. 18 % gardé pour D : la marque disparaît, la fiche ne bouge pas, aucune trace inutile', g[D.id].t === '18 %' && taux(D.id) === '18' && traces(D.id).startsWith('0'), JSON.stringify([g[D.id].t, traces(D.id)]));
+
+    ok('2. Oublié dans cette commande seulement ; date de la fiche inchangée', tauxDe(c1, D.id) === 'aucun' && tauxDe(c2, D.id) === '0' && dateD() === dateD0, JSON.stringify([tauxDe(c1, D.id), tauxDe(c2, D.id), dateD0, dateD()]));
 
     /* 3. « Créer BL » */
     const jeu = (d) => Math.round((3 * A.paf * 18 + 0 + 2 * C.paf * 18 + (d ? 4 * D.paf * 18 : 0) + 6 * F.paf * 18) / 100), ht = LIGNES.reduce((s, [x, n]) => s + n * x.paf, 0);
@@ -147,13 +154,16 @@ function retirer() {
     ok('4. Rapprochement : l\'état de contrôle attend la même TVA', Number(att.tvaAttendue) === attendue, JSON.stringify(att));
     ok('5. Bilan : stock, prix et mouvements intacts', BILAN() === bilan0);
 
-    /* 5. second BL : D differe encore (0 au fichier) : seule cette fiche est annoncee, puis « Créer » */
-    const c2 = await importer(fichier('7' + T, false)); await ouvrir(c2); e = await etat();
-    ok('5. Second BL aux mêmes taux : seule la fiche encore différente est annoncée', /1 fiche prendra/.test(e.info) && !/hors commande/.test(e.info) && chiffres((/produits du bon : ([\d\s\u00a0\u202f]+)/.exec(e.info) || [])[1]) === jeu(false), e.info);
+    /* 5. second BL ; la boite A et son detail remis a 0 %, le fichier donne 18 % a la boite et 0 % au detail */
+    for (const id of [A.id, DETAIL]) { q(`UPDATE t_famille SET lg_CODE_TVA_ID = '${A.code}' WHERE lg_FAMILLE_ID = '${id}'`); }
+    await ouvrir(c2); e = await etat();
+    ok('5. Second BL : seules les fiches encore différentes (A et D) sont annoncées', /2 fiches prendront/.test(e.info) && !/hors commande/.test(e.info) && chiffres((/produits du bon : ([\d\s\u00a0\u202f]+)/.exec(e.info) || [])[1]) === jeu(false), e.info);
     await p.locator('#fenetreCreerBl .x-btn').filter({ hasText: 'Annuler' }).click();
     /* 6. creation en lot, par le service de l'ecran « Créer les bons de livraison des commandes importées » */
     const lot = await p.evaluate(async ([id, d]) => { const r = await fetch('../api/v1/commande/import-bl/bl-creation', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bls: [{ orderId: id, date: d }] }) }); return { http: r.status, texte: await r.text() }; }, [c2, DEBUT.slice(0, 10)]);
-    ok('6. Création en lot : D au taux du fichier, et le résultat le dit', taux(D.id) === '0' && /TVA d'une fiche mise au taux du fichier/.test(lot.texte || ''), JSON.stringify(lot));
+    ok('6. Création en lot : fiches A et D au taux du fichier, et le résultat le dit', lot.http === 200 && taux(D.id) === '0' && taux(A.id) === '18' && /TVA de 2 fiches mise au taux du fichier/.test(lot.texte || ''), JSON.stringify(lot));
+    ok('6. Le détail cité dans le fichier garde son propre taux', taux(DETAIL) === '0', taux(DETAIL));
+    ok('6. Bon créé en lot à la TVA du fichier', q(`SELECT int_TVA FROM t_bon_livraison WHERE lg_ORDER_ID = '${c2}'`) === String(jeu(false)), q(`SELECT CONCAT_WS('|', int_MHT, int_TVA) FROM t_bon_livraison WHERE lg_ORDER_ID = '${c2}'`) + ' / ' + jeu(false));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) { ok('Parcours sans exception', false, String(x.stack).slice(0, 500)); } finally { if (b) { await b.close().catch(() => {}); } retirer(); }
   ok('Fiches et données remises comme avant', tous() === avant && BILAN() === bilan0 && (!crees.length || q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID IN (${crees.map((x) => `'${x}'`).join(',')})`) === '0'), tous());

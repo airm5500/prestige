@@ -152,8 +152,8 @@ public class FicheArticleRessource {
         JSONObject in = body == null || body.isBlank() ? new JSONObject() : new JSONObject(body);
         return Response.ok()
                 .entity(ficheArticleService.corrigerTva(id, in.optString("codeTvaId", ""),
-                        in.isNull("affiche") ? null : in.optInt("affiche", -1), Droits.utilisateur(servletRequest))
-                        .toString())
+                        in.isNull("affiche") ? null : in.optInt("affiche", -1), in.optString("commande", ""),
+                        Droits.utilisateur(servletRequest)).toString())
                 .build();
     }
 
