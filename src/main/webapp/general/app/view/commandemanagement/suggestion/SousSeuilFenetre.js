@@ -51,6 +51,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         me.recherche = '';
         me.raisonChoisie = '';
         me.toutesPages = false;
+        me.enMasse = false;
         me.enCours = false;
         me.debut = 0;
         me.coches = {};
@@ -116,13 +117,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         this.charger();
     },
 
-    /* Autre filtre : page 1. Une selection « toutes les pages » ne vaut que pour la liste affichee : elle est videe. */
+    /* Autre filtre : page 1. Une selection faite par « toutes les pages » ne vaut que pour la liste affichee : elle est
+     * videe, meme si des lignes ont ete decochees ensuite. Des produits coches un par un, eux, restent coches. */
     listeChangee: function () {
         this.debut = 0;
         this.message = '';
-        if (this.toutesPages) {
+        if (this.enMasse) {
             this.coches = {};
-            this.toutesPages = false;
+            this.toutesPages = this.enMasse = false;
             this.message = 'La liste a changé : la sélection de toutes les pages est retirée.';
         }
     },
@@ -133,7 +135,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         me.desarmer();
         if (!coche) {
             me.coches = {};
-            me.toutesPages = false;
+            me.toutesPages = me.enMasse = false;
             me.refleter();
             return;
         }
@@ -156,7 +158,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 Ext.each(r.ids, function (id) {
                     me.coches[id] = true;
                 });
-                me.toutesPages = true;
+                me.toutesPages = me.enMasse = true;
                 me.ecrire('');
                 me.refleter();
             }});
@@ -328,9 +330,6 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 })},
             callback: function (options, succes, reponse) {
                 var r = succes ? (Ext.decode(reponse.responseText, true) || {}) : {}, suivant = rang + ids.length;
-                if (me.isDestroyed) {
-                    return;
-                }
                 if (r.success) {
                     Ext.each(ids, function (id) {
                         delete me.coches[id];
@@ -362,6 +361,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         var me = this, enc = Ext.String.htmlEncode, fait = cumul.traites || cumul.ecartes;
         me.enCours = false;
         me.toutesPages = false;
+        me.enMasse = me.enMasse && reste > 0;
         me.message = (erreur ? '<span class="vc-erreur">' + enc(erreur) + (fait ? ' ' + reste + ' produit(s) non traité(s) restent cochés.' : '') + '</span> ' : '')
                 + (erreur && !fait ? '' : enc((action === 'remettre'
                         ? cumul.ajoutes + ' produit(s) remis en suggestion' + me.destinations(cumul) + (cumul.refuses ? ' ; ' + cumul.refuses + ' non repris (grossiste ou stock manquant)' : '') + '.'
@@ -370,6 +370,11 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                         + (cumul.ecartes ? ' ' + cumul.ecartes + ' écarté(s) : sortis de la liste entre-temps.' : '')));
         if (fait && me.apresAction) {
             me.apresAction(action, cumul);
+        }
+        /* fenetre fermee pendant le traitement : il va jusqu'au bout, le bilan s'affiche en notification */
+        if (me.isDestroyed) {
+            PrestigeToast.afficher(Ext.util.Format.stripTags(me.message), {niveau: erreur ? 'erreur' : 'succes', titre: 'Sous seuil, à décider', duree: 12000});
+            return;
         }
         me.charger();
     },
@@ -383,6 +388,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
     },
 
     ecrire: function (texte, erreur) {
+        if (this.isDestroyed) {
+            return;
+        }
         var el = this.getEl().dom.querySelector('[data-message]');
         this.message = erreur ? '<span class="vc-erreur">' + Ext.String.htmlEncode(texte) + '</span>' : Ext.String.htmlEncode(texte);
         if (el) {

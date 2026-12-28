@@ -20,6 +20,9 @@ public final class SousSeuilADecider {
     /** Une suggestion marquee « commandee » couvre ses produits pendant ce delai, le temps que la commande arrive. */
     public static final int JOURS_COMMANDEE = 15;
 
+    /** Origine (t_suggestion_order.str_ORIGINE, 10 caracteres) des suggestions creees par cette fenetre. */
+    public static final String ORIGINE = "SOUS_SEUIL";
+
     private SousSeuilADecider() {
     }
 

@@ -267,8 +267,8 @@ public class SousSeuilADeciderService {
                 + " r.dt_RETRAIT AS quand, DATE_FORMAT(r.dt_RETRAIT, '%d/%m/%Y %H:%i') AS date,"
                 + " TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ', COALESCE(u.str_LAST_NAME, ''))) AS utilisateur"
                 + " FROM t_suggestion_ligne_retiree r LEFT JOIN t_user u ON u.lg_USER_ID = r.lg_USER_ID"
-                + " WHERE r.lg_FAMILLE_ID IN (:ids) AND r.dt_RAMENE IS NULL ORDER BY r.dt_RETRAIT", Tuple.class)
-                .setParameter("ids", ids).getResultList();
+                + " WHERE r.lg_FAMILLE_ID IN (:ids) AND r.dt_RAMENE IS NULL ORDER BY r.dt_RETRAIT, r.lg_ID",
+                Tuple.class).setParameter("ids", ids).getResultList();
         for (Tuple t : lignes) {
             r.put(t.get("famille", String.class), t); /* tri croissant : le dernier ecrase les precedents */
         }
@@ -379,8 +379,8 @@ public class SousSeuilADeciderService {
         List<String> r = em
                 .createNativeQuery("SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order"
                         + " WHERE lg_SUGGESTION_ORDER_ID IN (:ids) AND str_STATUT = 'is_Process'"
-                        + " AND str_COMMENTAIRE LIKE :debut AND dt_CREATED >= NOW() - INTERVAL 1 HOUR")
-                .setParameter("ids", demandees).setParameter("debut", DEBUT_COMMENTAIRE + "%").getResultList();
+                        + " AND str_ORIGINE = :origine AND dt_CREATED >= NOW() - INTERVAL 1 HOUR FOR UPDATE")
+                .setParameter("ids", demandees).setParameter("origine", SousSeuilADecider.ORIGINE).getResultList();
         return r;
     }
 

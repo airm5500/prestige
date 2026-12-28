@@ -21,7 +21,7 @@ function restaurer() {
   const e = JSON.parse(fs.readFileSync(ETAT, 'utf8')), ids = liste(e.produits.map((x) => x.id));
   exec('DELETE d FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID'
     + " WHERE d.lg_FAMILLE_ID IN (" + ids + ") AND d.dt_CREATED >= '" + e.debut + "';"
-    + " DELETE so FROM t_suggestion_order so WHERE so.str_COMMENTAIRE LIKE 'Sous seuil, à décider du %' AND so.dt_CREATED >= '" + e.debut + "'"
+    + " DELETE so FROM t_suggestion_order so WHERE (so.str_COMMENTAIRE LIKE 'Sous seuil, à décider du %' OR so.str_STATUT = 'auto') AND so.dt_CREATED >= '" + e.debut + "'"
     + ' AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = so.lg_SUGGESTION_ORDER_ID);'
     + " DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (" + ids + ") AND dt_CREATED >= '" + e.debut + "';"
     + " DELETE FROM t_event_log WHERE dt_CREATED >= '" + e.debut + "' AND str_DESCRIPTION LIKE 'Sous seuil, à décider : %' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e');");
@@ -118,7 +118,7 @@ const somme = (r) => Object.values(r).reduce((a, b) => a + b, 0);
     if (total > 50) { r = await apres(() => bouton('suivant').click()); ok('Page 2 : ses lignes sont cochées elles aussi', r.lignes.length > 0 && r.lignes.every((l) => l.coche) && r.tete === 'true,false', r.page); }
     await p.locator(F + ' input[data-produit]').first().click(); r = await lu();
     ok('Une ligne décochée : un produit de moins, la case de l\'en-tête passe en « partiel »', r.compte.indexOf((total - 1) + ' produit(s) coché(s). ') === 0 && r.tete === 'false,true', r.compte + ' ' + r.tete);
-    r = await tout();
+    /* sans recocher : le reste de la selection en masse ne doit pas survivre au changement de liste */
     r = await apres(() => bouton('vendus').click());
     ok('Autre liste : la sélection de toutes les pages est retirée, et le pied le dit', /^Cochez/.test(r.compte) && /La liste a changé/.test(r.message) && r.lignes.every((l) => !l.coche), r.compte + ' / ' + r.message);
     r = await tout(); await p.locator(F + ' input[data-action="tout"]').click(); r = await lu();
@@ -141,6 +141,16 @@ const somme = (r) => Object.values(r).reduce((a, b) => a + b, 0);
     ok('Quantité de chaque ligne = « Qté proposée » de l\'écran, montant = quantité × prix d\'achat', P.every((x) => qte[x.id] === proposee[x.id] + ',1'), JSON.stringify(qte));
     ok('Bilan : les suggestions automatiques et le stock ne changent pas', autos() === avant && stocks() === stockAvant, avant);
     ok('Journal : les cinq produits, au nom de l\'utilisateur', q("SELECT IFNULL(SUM(CAST(SUBSTRING_INDEX(SUBSTRING_INDEX(str_DESCRIPTION, 'à décider : ', -1), ' ', 1) AS UNSIGNED)), 0) FROM t_event_log WHERE dt_CREATED >= '" + debut + "' AND str_DESCRIPTION LIKE 'Sous seuil, à décider : %remis dans une nouvelle suggestion%' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e')") === '5');
+
+    /* 4 bis. le chemin de la vente (meme calcul) : un produit deja remis n'entre pas en plus dans l'automatique */
+    const vente = (ids) => p.evaluate((l) => fetch('../api/v1/suggestion/diagnostic/creer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(l) }).then((x) => x.text()), ids);
+    const lignes = (id) => q("SELECT GROUP_CONCAT(so.str_STATUT ORDER BY 1) FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_FAMILLE_ID = '" + id + "'");
+    const rep1 = await vente([P[0].id]), sansDouble = lignes(P[0].id);
+    exec("UPDATE t_suggestion_order so JOIN t_suggestion_order_details d ON d.lg_SUGGESTION_ORDER_ID = so.lg_SUGGESTION_ORDER_ID SET so.dt_CREATED = so.dt_CREATED - INTERVAL 16 DAY WHERE d.lg_FAMILLE_ID = '" + P[4].id + "'");
+    const rep2 = await vente([P[4].id]), apres16 = lignes(P[4].id);
+    exec("UPDATE t_suggestion_order so JOIN t_suggestion_order_details d ON d.lg_SUGGESTION_ORDER_ID = so.lg_SUGGESTION_ORDER_ID SET so.dt_CREATED = so.dt_CREATED + INTERVAL 16 DAY WHERE so.str_STATUT = 'is_Process' AND d.lg_FAMILLE_ID = '" + P[4].id + "'");
+    ok('Produit déjà remis : la règle de la vente ne l\'ajoute pas une seconde fois', sansDouble === 'is_Process', sansDouble + ' ' + rep1);
+    ok('Suggestion oubliée depuis plus de 15 jours : le produit redevient suggérable', apres16 === 'auto,is_Process', apres16 + ' ' + rep2);
 
     /* 5. pied : message long (une vingtaine de grossistes), rien ne se chevauche */
     let z = await pied();

@@ -469,6 +469,11 @@ public class SuggestionImpl implements SuggestionService {
             if (suggestion == null) {
                 suggestion = createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
                 suggestion.setStrCOMMENTAIRE(commentaire);
+                getEmg().flush();
+                getEmg().createNativeQuery(
+                        "UPDATE t_suggestion_order SET str_ORIGINE = ?1 WHERE lg_SUGGESTION_ORDER_ID = ?2")
+                        .setParameter(1, rest.service.suggestion.SousSeuilADecider.ORIGINE)
+                        .setParameter(2, suggestion.getLgSUGGESTIONORDERID()).executeUpdate();
                 parGrossiste.put(grossiste.getLgGROSSISTEID(), suggestion);
             }
             createTSuggestionOrderDetails(suggestion, famille, grossiste, calcQteReappro(stock, famille));
@@ -536,7 +541,8 @@ public class SuggestionImpl implements SuggestionService {
             return;
         }
 
-        if (Objects.nonNull(famille.getIntSEUILMIN()) && checkQteSeuilCondition(oFamilleStock, famille)) {
+        if (Objects.nonNull(famille.getIntSEUILMIN()) && checkQteSeuilCondition(oFamilleStock, famille)
+                && !remisDepuisSousSeuil(famille.getLgFAMILLEID())) {
 
             int statut = verifierProduitDansLeProcessusDeCommande(famille);
             if (statut == 0 || statut == 1) {
@@ -790,6 +796,22 @@ public class SuggestionImpl implements SuggestionService {
             statut = verifierProduitDansSuggestion(famille);
         }
         return statut;
+    }
+
+    /**
+     * Le produit attend deja dans une suggestion creee par « Sous seuil, a decider » (28/12) : une vente ne l'ajoute
+     * pas en plus a la suggestion automatique, il serait commande deux fois. Au-dela de 15 jours sans etre traitee,
+     * cette suggestion ne retient plus le produit.
+     */
+    private boolean remisDepuisSousSeuil(String familleId) {
+        return ((Number) getEmg()
+                .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d JOIN t_suggestion_order so"
+                        + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_FAMILLE_ID = ?1"
+                        + " AND so.str_ORIGINE = ?2 AND so.str_STATUT IN ('is_Process', 'pending')"
+                        + " AND so.dt_CREATED >= NOW() - INTERVAL "
+                        + rest.service.suggestion.SousSeuilADecider.JOURS_COMMANDEE + " DAY")
+                .setParameter(1, familleId).setParameter(2, rest.service.suggestion.SousSeuilADecider.ORIGINE)
+                .getSingleResult()).intValue() > 0;
     }
 
     private int verifierProduitDansSuggestion(TFamille famille) {
