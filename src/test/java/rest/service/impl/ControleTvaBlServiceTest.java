@@ -112,7 +112,7 @@ class ControleTvaBlServiceTest {
     private Object[] bon(String id, long ht, long tva, long cmd, long recu, int taux, Object motif, Object attendue) {
         return new Object[] { id, "G", "N", "2017-06-15", "C", ht, tva, ht + tva, 0, cmd, taux > 0 ? cmd : 0,
                 cmd * taux, recu, taux > 0 ? recu : 0, recu * taux, motif, motif == null ? null : "26/12/2026 10:00",
-                motif == null ? null : "P", attendue };
+                motif == null ? null : "P", attendue, "2017-06-16 08:30", "S", "u1" };
     }
 
     /** Point A : une TVA conforme a la creation avec un BLV l'est aussi au recap et a la modification. */
@@ -210,9 +210,26 @@ class ControleTvaBlServiceTest {
         List<JSONObject> l = service().bonsAVerifier(2017, "9");
         assertEquals("", l.get(0).optString("tvaAttendueSaisie"));
         assertEquals(15_000, l.get(1).optLong("tvaAttendueSaisie"));
+        assertEquals("2017-06-16 08:30|S|u1", l.get(0).optString("entreLe") + "|" + l.get(0).optString("entrePar") + "|"
+                + l.get(0).optString("entreParId"), "entree du bon, lue par les taches");
         rest.service.dto.GenericExcelDTO x = service().classeur(2017, "9");
         assertTrue(x.getColumns().toString().contains("TVA des produits à la saisie") || java.util.Arrays
                 .deepToString(new Object[] { x.getColumns() }).contains("TVA des produits à la saisie"));
+    }
+
+    /** Tache gardee : seulement un bon entre, de l'emplacement de l'utilisateur, controle actif (comme la liste). */
+    @Test
+    void uneTacheNeGardeQueLesBonsDeLEmplacement() throws Exception {
+        bons.add(bon("a", 100_000, 1_000, 100_000, 0, 18, null, null));
+        JSONObject r = service().garder("a", 1_000L, "Vérifiée", operateur());
+        assertTrue(r.optBoolean("success"), r.toString());
+        assertEquals(18_000, r.optLong("tvaAttendue"));
+        String sql = lues.stream().filter(x -> x.contains("AS produits")).findFirst().get();
+        assertTrue(sql.contains("u.lg_EMPLACEMENT_ID = ?2") && sql.contains("b.str_STATUT = 'is_Closed'"), sql);
+        bons.clear();
+        ecrites.clear();
+        assertEquals("Bon introuvable.", service().garder("a", 1_000L, "Vérifiée", operateur()).optString("message"));
+        assertTrue(ecrites.isEmpty());
     }
 
     /** Avec un BLV, les boites livrees (gratuites comprises) ne remplacent jamais les boites facturees. */

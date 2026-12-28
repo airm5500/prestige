@@ -1120,6 +1120,7 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
         window.location = '../api/v1/etat-control-bon/export-excel?dtStart=' + dtStart + '&dtEnd=' + dtEnd
                 + '&grossisteId=' + lg_GROSSISTE_ID + '&search=' + encodeURIComponent(valeur || '') + '&fileType=excel'
                 + '&dateType=' + Ext.getCmp('dateType').getValue() + '&groupeId=' + encodeURIComponent(criteresControleAchat().groupeId)
+                + '&statutControle=' + encodeURIComponent(criteresControleAchat().statutControle) + '&ecart=' + encodeURIComponent(criteresControleAchat().ecart)
                 + '&tvaIncoherente=' + criteresControleAchat().tvaIncoherente;
       
 

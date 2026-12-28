@@ -448,10 +448,13 @@ public class ControleTvaBlService {
         em.createNativeQuery(
                 "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1 FOR UPDATE")
                 .setParameter(1, bonId).getResultList();
-        Object[] bon = bon(bonId);
-        if (bon == null) {
+        /* meme perimetre que la liste des taches : bon entre, de l'emplacement de l'utilisateur, controle actif */
+        List<?> lus = requete(BONS_SQL, CE_BON + " AND b.str_STATUT = 'is_Closed' AND u.lg_EMPLACEMENT_ID = ?2", bonId,
+                user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
+        if (lus.isEmpty() || !actif()) {
             return refus.put("message", "Bon introuvable.");
         }
+        Object[] bon = (Object[]) lus.get(0);
         long tva = entier(bon[6]);
         if (tvaVue != null && tvaVue != tva) {
             return refus.put("message", "La TVA du bon a changé entre-temps. Rien n'a été fait.");

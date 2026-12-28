@@ -205,11 +205,12 @@ public class ConstatLivraisonService {
         }
     }
 
+    /** Lecture verrouillante : un retour marque par un autre poste depuis le debut de la transaction est vu. */
     private List<Retour> retours(String id) {
         List<Retour> l = new ArrayList<>();
         for (Object o : q("SELECT famille_id, motif, quantite_retournee, retourne_le, retourne_par"
-                + " FROM t_constat_livraison_ligne WHERE constat_id = ?1 AND quantite_retournee > 0 ORDER BY rang", id)
-                        .getResultList()) {
+                + " FROM t_constat_livraison_ligne WHERE constat_id = ?1 AND quantite_retournee > 0 ORDER BY rang FOR UPDATE",
+                id).getResultList()) {
             Object[] r = (Object[]) o;
             l.add(new Retour((String) r[0], (String) r[1], ((Number) r[2]).intValue(), r[3], r[4]));
         }
@@ -254,13 +255,19 @@ public class ConstatLivraisonService {
      * {@code quantite}. Une correction du constat recree ses lignes : une ligne inconnue vient d'une lecture ancienne.
      */
     public JSONObject marquerRetour(String id, JSONObject c, TUser user) {
-        List<?> avant = q("SELECT annule_le FROM t_constat_livraison WHERE id = ?1 AND emplacement_id = ?2 FOR UPDATE",
+        List<?> avant = q(
+                "SELECT version, annule_le FROM t_constat_livraison WHERE id = ?1 AND emplacement_id = ?2 FOR UPDATE",
                 id, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
         if (avant.isEmpty()) {
             return refus("Constat introuvable.");
         }
-        if (avant.get(0) != null) {
+        Object[] tete = (Object[]) avant.get(0);
+        if (tete[1] != null) {
             return refus("Ce constat a été annulé.");
+        }
+        /* tout marquer porte sur les lignes que l'ecran montre : un constat corrige depuis est d'abord relu */
+        if (c.has("tout") && ((Number) tete[0]).intValue() != c.optInt("version", 0)) {
+            return refus("Ce constat a été modifié entre-temps : rouvrez-le avant de marquer le retour.");
         }
         String marque = ", retourne_le = IF(quantite_retournee > 0, NOW(), NULL), retourne_par = IF(quantite_retournee"
                 + " > 0, ?2, NULL) WHERE constat_id = ?1";

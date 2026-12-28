@@ -169,7 +169,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                     tooltip: 'Tous les produits de ce constat ont été retournés au grossiste', handler: function (b) {
                                         if (me.sansCorrection()) {
                                             PrestigeConfirmation.bouton(b, 'Confirmer le retour ?', function () {
-                                                me.marquer({tout: true});
+                                                me.marquer({tout: true, version: me.constat.version});
                                             });
                                         }
                                     }},

@@ -202,6 +202,8 @@ Ext.define('testextjs.view.pharmaml.SaisieRupture', {
 
     nouvelle: function () {
         var me = this;
+        /* une lecture encore en route ne remplace pas la nouvelle liste */
+        me.jeton = (me.jeton || 0) + 1;
         me.liste = null;
         me.lignes.removeAll();
         me.resumer();
@@ -309,7 +311,7 @@ Ext.define('testextjs.view.pharmaml.SaisieRupture', {
     },
 
     retirer: function (rec) {
-        var me = this;
+        var me = this, id = me.liste && me.liste.id;
         Ext.Ajax.request({
             url: '../api/v1/rupture/manuelle/ligne/' + encodeURIComponent(rec.get('id')), method: 'DELETE',
             callback: function (opt, ok, r) {
@@ -319,7 +321,8 @@ Ext.define('testextjs.view.pharmaml.SaisieRupture', {
                     return;
                 }
                 me.fireEvent('ruptureModifiee', null);
-                if (me.isDestroyed) {
+                /* autre grossiste ou autre liste choisis avant la reponse : la fenetre reste telle quelle */
+                if (me.isDestroyed || !me.liste || me.liste.id !== id) {
                     return;
                 }
                 if (o.listeVide) {

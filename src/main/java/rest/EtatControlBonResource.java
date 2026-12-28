@@ -438,11 +438,14 @@ public class EtatControlBonResource {
             @QueryParam(value = "grossisteId") String grossisteId, @QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "dateType") String dateType,
             @QueryParam(value = "groupeId") String groupeId,
+            @QueryParam(value = "statutControle") String statutControle, @QueryParam(value = "ecart") String ecart,
             @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente) throws IOException {
 
-        return this.exportExcelUtilService.exportToExecel(etatControlBonService.generate(search, dtStart, dtEnd,
-                cible(grossisteId, groupeId), dateType, filtres(null, null, tvaIncoherente, dtStart, dtEnd, dateType)),
-                "etat_control_");
+        return this.exportExcelUtilService
+                .exportToExecel(
+                        etatControlBonService.generate(search, dtStart, dtEnd, cible(grossisteId, groupeId), dateType,
+                                filtres(statutControle, ecart, tvaIncoherente, dtStart, dtEnd, dateType)),
+                        "etat_control_");
 
     }
 

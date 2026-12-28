@@ -178,9 +178,9 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
         return v === this.TOUS || v === null ? {} : {userId: v};
     },
 
-    /** PDF ou Excel de ce qui est affiche : periode et utilisateur de la derniere recherche. */
+    /** PDF ou Excel des ventes affichees : periode et utilisateur (filtre, ou ligne choisie dans la premiere grille). */
     adresse: function (format) {
-        var f = this.demandeFiltre || {};
+        var f = this.filtreVentes || {};
         return '../api/v1/duplicatas/' + format + '?' + Ext.Object.toQueryString(Ext.apply(f.userId === undefined ? {tous: true} : {userId: f.userId}, this.demande || this.periode()));
     },
 
@@ -223,6 +223,7 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
         var me = this, g = me.down('#parVente');
         g.setTitle(rec ? 'Ventes réimprimées par ' + Ext.String.htmlEncode(rec.get('nom')) : 'Ventes réimprimées');
         var f = rec ? {userId: rec.get('userId')} : me.demandeFiltre && me.demandeFiltre.userId !== undefined ? me.demandeFiltre : {tous: true};
+        me.filtreVentes = f;
         me.lire('ventes', Ext.apply({}, f, me.demande), g, function (r) {
             me.ventes.loadData(r.data);
         });
