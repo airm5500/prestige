@@ -5,12 +5,15 @@
  *  - Bulle de l'ecran de vente : mouvement de caisse (saisi par-dessus la vente, sans la quitter), ventes terminees,
  *    cloture de caisse (une vente en cours est protegee par la fenetre habituelle « mettre en attente / rester »).
  *    Seuls les acces permis a l'utilisateur apparaissent ; aucun acces permis : pas de bulle.
- *  - Bouton « Nouvelle vente » de l'en-tete, des la connexion, pour qui a le menu « Ventes ».
- * La bulle se deplace a la souris ; sa place est gardee sur le poste.
+ *  - Bulle « Nouvelle vente » a gauche du Metro (demande du 28/12) : dessinee par metro.js, ouverte par nouvelleVente().
+ * La bulle de l'ecran de vente se deplace a la souris ; sa place est gardee sur le poste. Elle se pose par defaut
+ * au-dessus de la pastille des sondes (coin bas gauche).
  */
 window.PrestigeAccesRapides = (function () {
     'use strict';
     var CLE = 'prestige-bulle-vente', ICONES = {mouvement: 'fa-exchange', ventes: 'fa-list-alt', cloture: 'fa-lock'};
+    /* la pastille des sondes tient dans les 30 px du bas : la bulle reste nettement au-dessus */
+    var AU_DESSUS_SONDES = 64;
     var bulle = null;
 
     function lire(suite) {
@@ -80,7 +83,7 @@ window.PrestigeAccesRapides = (function () {
             /* stockage indisponible : place par defaut */
         }
         var cp = Ext.getCmp('content-panel'), b = cp && cp.body ? cp.body.getBox() : vue.getBox();
-        return [b.x + 10, b.y + b.height - 56];
+        return [b.x + 10, b.y + b.height - 46 - AU_DESSUS_SONDES];
     }
 
     /* fin d'un deplacement en cours (bouton relache, ou ecran ferme pendant le geste) */
@@ -199,15 +202,6 @@ window.PrestigeAccesRapides = (function () {
     return {
         monter: monter,
         retirer: retirer,
-        /** En-tete : montre le bouton a qui a le menu « Ventes ». */
-        bouton: function () {
-            lire(function (r) {
-                var b = Ext.getCmp('vente-btn');
-                if (b && !b.isDestroyed) {
-                    b.setVisible(r.vente === true);
-                }
-            });
-        },
         nouvelleVente: function () {
             aller('doventemanager', {isEdit: false, categorie: 'VENTE', record: {}});
         }

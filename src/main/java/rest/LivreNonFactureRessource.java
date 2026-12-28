@@ -97,9 +97,10 @@ public class LivreNonFactureRessource {
     @GET
     @Path("constats")
     public Response constats(@QueryParam("grossisteId") String grossisteId, @QueryParam("query") String recherche,
-            @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("20") @QueryParam("limit") int limit) {
+            @QueryParam("etat") String etat, @DefaultValue("0") @QueryParam("start") int start,
+            @DefaultValue("20") @QueryParam("limit") int limit) {
         Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
-        return refus != null ? refus : ok(constats.lister(emplacement(), grossisteId, recherche, start, limit));
+        return refus != null ? refus : ok(constats.lister(emplacement(), grossisteId, recherche, etat, start, limit));
     }
 
     /** Listes de la saisie : grossistes actifs et motifs. */
@@ -147,6 +148,14 @@ public class LivreNonFactureRessource {
     public Response annulerConstat(@PathParam("id") String id, String corps) {
         Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
         return refus != null ? refus : ok(constats.annuler(id, versionLue(corps), Droits.utilisateur(servletRequest)));
+    }
+
+    /** Demande du 28/12, point 5 : marque ce qui a ete retourne au grossiste. */
+    @POST
+    @Path("constats/{id}/retours")
+    public Response marquerRetour(@PathParam("id") String id, String corps) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus : ok(constats.marquerRetour(id, corps(corps), Droits.utilisateur(servletRequest)));
     }
 
     /** Version affichee par l'ecran ; corps absent ou illisible : 0, donc refus. */

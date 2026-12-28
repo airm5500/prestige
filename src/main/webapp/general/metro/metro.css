@@ -149,8 +149,13 @@
   background: #c4391d; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center;
   border: 2px solid var(--fond-haut);
 }
+.prestige-metro .mt-bulle-vente { background: #1e8449; border-color: #1e8449; color: #fff; animation: none; }
+.prestige-metro .mt-bulle-vente:hover, .prestige-metro .mt-bulle-vente:focus-visible { background: #166638; border-color: #166638; }
+.prestige-metro .mt-bulle-vente .mt-bulle-ico svg { width: 30px; height: 30px; stroke: #fff; }
+.prestige-metro .mt-bulle-vente .mt-bulle-v { font-size: 15px; color: #fff; white-space: normal; text-align: center; max-width: 84px; }
 .prestige-metro .mt-bulle-pilule { flex-direction: row; height: 40px; border-radius: 20px; padding: 0 16px 0 12px; gap: 8px; }
-.prestige-metro .mt-bulle-pilule .mt-bulle-v { font-size: 16px; }
+.prestige-metro .mt-bulle-pilule .mt-bulle-v { font-size: 16px; white-space: nowrap; max-width: none; }
+.prestige-metro .mt-bulle-pilule .mt-bulle-ico svg { width: 22px; height: 22px; }
 .prestige-metro .mt-bulle-pilule .mt-bulle-pastille { position: static; min-width: 22px; height: 22px; border: 0; }
 @keyframes mt-bulle-souffle { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .prestige-metro .mt-bulle { animation-duration: 4s; } }

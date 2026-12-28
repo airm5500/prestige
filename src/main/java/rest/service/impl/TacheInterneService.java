@@ -39,6 +39,8 @@ public class TacheInterneService {
     private EntityManager em;
     @EJB
     private LogService logService;
+    @EJB
+    private ControleTvaBlService controleTvaBl;
     /** Soi-meme par le conteneur : la transaction propre de signaler() s'applique (appel interne sinon sans effet). */
     @javax.annotation.Resource
     private javax.ejb.SessionContext contexte;
@@ -137,8 +139,13 @@ public class TacheInterneService {
     /**
      * Liste filtree : statut (EN_ATTENTE, FAITE, ANNULEE, TOUTES), type facultatif, periode facultative (AAAA-MM-JJ).
      */
-    public JSONObject liste(String statut, String type, String du, String au) {
+    public JSONObject liste(String statut, String type, String du, String au, String emplacementId) {
         String filtre = TachesInternes.filtreStatut(statut);
+        if (TachesInternes.BL_TVA.equals(type)) {
+            List<JSONObject> bons = tachesTva(filtre, du, au, emplacementId);
+            return new JSONObject().put("success", true).put("data", new JSONArray(bons)).put("total", bons.size())
+                    .put("delai", delai());
+        }
         StringBuilder sql = new StringBuilder("SELECT * FROM (SELECT t.id, t.type, t.produit_id, t.cip, t.libelle,"
                 + " t.quantite, t.detail, t.ancien_prix, t.nouveau_prix, t.stock_avant, t.vente_id, t.vente_ref,"
                 + " t.auteur_id, TRIM(CONCAT(IFNULL(a.str_FIRST_NAME, ''), ' ', IFNULL(a.str_LAST_NAME, ''))),"
@@ -200,7 +207,85 @@ public class TacheInterneService {
                             str(r[6]), str(r[13]), str(r[11])));
             data.put(j);
         }
+        if (!TachesInternes.typeConnu(type)) {
+            data = parDate(data, tachesTva(filtre, du, au, emplacementId));
+        }
         return new JSONObject().put("success", true).put("data", data).put("total", data.length()).put("delai", delai);
+    }
+
+    /** Les taches de vente et les taches BL, la plus recente d'abord. */
+    static JSONArray parDate(JSONArray ventes, List<JSONObject> bons) {
+        List<JSONObject> l = new ArrayList<>(bons);
+        for (int i = 0; i < ventes.length(); i++) {
+            l.add(ventes.getJSONObject(i));
+        }
+        l.sort(java.util.Comparator.comparing((JSONObject x) -> x.optString("creeLe")).reversed());
+        return new JSONArray(l);
+    }
+
+    private static java.time.LocalDate jour(String iso) {
+        try {
+            return iso == null || iso.trim().isEmpty() ? null : java.time.LocalDate.parse(iso.trim());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Demande du 28/12, point 6 : bons entres sur la periode dont la TVA ne correspond pas aux produits. En attente :
+     * TVA ni corrigee ni gardee avec une raison ; faite : gardee avec une raison. Un bon corrige sort de la liste. Sans
+     * date de debut, les memes jours que l'alerte des tableaux de bord ; un an au plus.
+     */
+    private List<JSONObject> tachesTva(String filtre, String du, String au, String emplacementId) {
+        List<JSONObject> l = new ArrayList<>();
+        if (TachesInternes.ANNULEE.equals(filtre) || emplacementId == null || !controleTvaBl.actif()) {
+            return l;
+        }
+        java.time.LocalDate debut = jour(du);
+        java.time.LocalDate dernier = jour(au);
+        java.time.LocalDate fin = (dernier == null ? java.time.LocalDate.now() : dernier).plusDays(1);
+        if (debut == null) {
+            debut = java.time.LocalDate.now().plusDays(1).minusDays(ControleTvaBlService.JOURS_ALERTE);
+        }
+        if (debut.isBefore(fin.minusYears(1))) {
+            debut = fin.minusYears(1);
+        }
+        for (JSONObject b : controleTvaBl.bonsAVerifier(debut, fin, true, emplacementId)) {
+            boolean aTraiter = ControleTvaBlService.aTraiter(b);
+            String montre = aTraiter ? TachesInternes.EN_ATTENTE : TachesInternes.FAITE;
+            if (!TachesInternes.TOUTES.equals(filtre) && !filtre.equals(montre)) {
+                continue;
+            }
+            l.add(new JSONObject().put("id", TachesInternes.PREFIXE_BL_TVA + b.optString("id"))
+                    .put("type", TachesInternes.BL_TVA).put("produitId", "").put("cip", "")
+                    .put("libelle", "BL " + b.optString("numero") + " — " + b.optString("grossiste")).put("quantite", 0)
+                    .put("detail", "").put("ancienPrix", JSONObject.NULL).put("nouveauPrix", JSONObject.NULL)
+                    .put("stockAvant", JSONObject.NULL).put("venteId", "").put("venteRef", "")
+                    .put("auteurId", b.optString("entreParId")).put("auteur", b.optString("entrePar"))
+                    .put("creeLe", b.optString("entreLe")).put("statut", montre)
+                    .put("traiteePar", aTraiter ? "" : b.optString("motifPar"))
+                    .put("traiteeLe", aTraiter ? "" : b.optString("motifDate")).put("reportPrix", JSONObject.NULL)
+                    .put("prixFiche", JSONObject.NULL).put("stockRayon", JSONObject.NULL)
+                    .put("stockDetail", JSONObject.NULL).put("nomsDetail", "").put("enRetard", false)
+                    .put("blNumero", b.optString("numero")).put("blEntree", b.optString("entreLe"))
+                    .put("tva", b.optLong("tva")).put("tvaAttendue", b.optLong("tvaAttendue"))
+                    .put("message", TachesInternes.messageTva(b.optString("numero"), b.optString("grossiste"),
+                            b.optLong("tva"), b.optLong("tvaAttendue"), b.optString("motif"))));
+        }
+        return l;
+    }
+
+    /** Tache BL faite : la TVA du bon est gardee, raison et auteur enregistres comme a la saisie, et au journal. */
+    public JSONObject garderTva(String bonId, Long tvaVue, TUser user) {
+        JSONObject r = controleTvaBl.garder(bonId, tvaVue, "Vérifiée dans les tâches en attente", user);
+        if (r.optBoolean("success", false)) {
+            logService.updateItem(user, r.optString("numero"),
+                    "TVA du BL " + r.optString("numero") + " gardée : " + r.optLong("tva")
+                            + " F (d'après les produits : " + r.optLong("tvaAttendue") + " F). Raison : "
+                            + r.optString("motif"),
+                    TypeLog.MODIFICATION_BL, null);
+        }
+        return r;
     }
 
     /**
@@ -265,14 +350,34 @@ public class TacheInterneService {
         return new JSONObject().put("success", true).put("videes", n).put("demandees", valides.size());
     }
 
+    /** Bons a TVA incoherente, gardes une minute : la pastille est relue souvent, par tous les postes. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, long[]> TVA_COMPTES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void oublierCompteTva() {
+        TVA_COMPTES.clear();
+    }
+
+    private int bonsTvaEnAttente(String emplacementId) {
+        if (emplacementId == null) {
+            return 0;
+        }
+        long maintenant = System.currentTimeMillis();
+        long[] garde = TVA_COMPTES.get(emplacementId);
+        if (garde == null || maintenant - garde[0] > 60_000L) {
+            garde = new long[] { maintenant, controleTvaBl.alerte(emplacementId).optInt("nombre") };
+            TVA_COMPTES.put(emplacementId, garde);
+        }
+        return (int) garde[1];
+    }
+
     /** Pastille de l'en-tete : taches montrees en attente, et celles en retard. */
-    public JSONObject compteur() {
+    public JSONObject compteur(String emplacementId) {
         int delai = delai();
         Object[] r = (Object[]) em.createNativeQuery("SELECT COUNT(*), IFNULL(SUM(t.cree_le <= NOW() - INTERVAL ?1"
                 + " MINUTE), 0)" + DEPUIS + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed'"
                 + " AND IFNULL(v.b_IS_CANCEL, 0) = 0").setParameter(1, delai).getSingleResult();
-        return new JSONObject().put("success", true).put("enAttente", num(r[0])).put("enRetard", num(r[1])).put("delai",
-                delai);
+        return new JSONObject().put("success", true).put("enAttente", num(r[0]) + bonsTvaEnAttente(emplacementId))
+                .put("enRetard", num(r[1])).put("delai", delai);
     }
 
     /**

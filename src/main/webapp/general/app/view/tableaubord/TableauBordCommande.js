@@ -11,7 +11,7 @@
  *
  * Reprises de l'accueil (memes routes, memes chiffres) : tuiles « Achats du jour » et « Ruptures » ; carte « Alertes »
  * reduite a ruptures, peremption, suggestions de reserve, de rayon et de commande, avoirs, stock negatif, prix modifies et
- * articles crees ; tops 5 du jour en chiffre d'affaires et en quantite.
+ * articles crees, BL a TVA incoherente ; tops 5 du jour en chiffre d'affaires et en quantite.
  * Cartes propres (v1/tableau-bord-commande/...) : achats du jour par utilisateur ; BL du jour a controler ; temps et delai
  * de saisie des BL (service du menu « Analyse des équipes ») ; produits retires de la suggestion et sous le seuil ;
  * controle des suggestions de reserve et de rayon ; achats par grossiste du mois ou de la quinzaine.
@@ -45,8 +45,9 @@ Ext.define('testextjs.view.tableaubord.TableauBordCommande', {
 
     /* alertes de la carte (ordre de la carte) ; les autres alertes de l'accueil ne sont jamais lues */
     ALERTES: [['ruptures', 'Ruptures'], ['peremptions', 'Péremptions'], ['reserve', 'Sugg. réserve'], ['rayon', 'Sugg. rayon'],
-        ['commande', 'Sugg. commande'], ['avoirs', 'Avoirs'], ['negatifs', 'Stock négatif'], ['prix', 'Prix modifiés'], ['crees', 'Articles créés']],
-    ALERTES_HORS_ECRAN: ['renouvellements', 'nonvendus', 'retours', 'annulees', 'ajustements', 'impayes'],
+        ['commande', 'Sugg. commande'], ['avoirs', 'Avoirs'], ['negatifs', 'Stock négatif'], ['prix', 'Prix modifiés'], ['crees', 'Articles créés'],
+        ['tvabl', 'BL à TVA incohérente']],
+    ALERTES_HORS_ECRAN: ['renouvellements', 'nonvendus', 'retours', 'annulees', 'ajustements', 'impayes', 'reimpressions'],
     REGLAGES_ALERTES: ['per', 'rup', 'sug', 'cr', 'ev'],
     LIBELLE_PERIODE_EV: 'Prix modifiés',
 

@@ -100,8 +100,9 @@ public interface EtatControlBonService {
      */
     JSONObject modificationsBl(String search, String dtStart, String dtEnd);
 
-    byte[] generate(String search, String dtStart, String dtEnd, String grossisteId, String dateType)
-            throws IOException;
+    /** Memes bons que la liste avec ces filtres. */
+    byte[] generate(String search, String dtStart, String dtEnd, String grossisteId, String dateType,
+            rest.service.filtre.FiltresControleAchat filtres) throws IOException;
 
     byte[] generate(String groupBy, String dtStart, String dtEnd, String grossisteId, Integer groupeId)
             throws IOException;
@@ -126,6 +127,17 @@ public interface EtatControlBonService {
      */
     JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
             int limit, String dateType, String statutControle, String ecart, String userId, boolean avecLignes);
+
+    /** Demande du 28/12, point 6 : memes lectures, avec le filtre des bons a TVA incoherente. */
+    JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
+            int limit, String dateType, rest.service.filtre.FiltresControleAchat filtres, String userId,
+            boolean avecLignes);
+
+    List<EtatControlBon> tous(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
+            String dateType, rest.service.filtre.FiltresControleAchat filtres);
+
+    /** Les bons a TVA incoherente de la periode de l'ecran (dates vides : aujourd'hui, comme la liste). */
+    java.util.Set<String> bonsTvaIncoherente(String dtStart, String dtEnd, String dateType, String emplacementId);
 
     /** Lignes d'un bon, a la demande : {success, total, data:[ligne avec son produit]}. */
     JSONObject lignesDuBon(String bonId);

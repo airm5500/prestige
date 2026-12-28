@@ -102,6 +102,72 @@ public class RuptureRessource {
         return Response.ok(ruptureManuelle.enregistrer(tu, saisie).toString()).build();
     }
 
+    /* demande du 28/12, point 4 : fenetre de saisie (listes a continuer, contenu) et impression d'une rupture */
+    @GET
+    @Path("manuelle/listes")
+    public Response listesManuelles(@QueryParam("grossisteId") String grossisteId) throws JSONException {
+        return Response.ok(utilisateur() == null ? ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)
+                : ruptureManuelle.listes(grossisteId).toString()).build();
+    }
+
+    @GET
+    @Path("{id}/contenu")
+    public Response contenu(@PathParam("id") String id) throws JSONException {
+        return Response.ok(utilisateur() == null ? ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)
+                : ruptureManuelle.contenu(id).toString()).build();
+    }
+
+    @EJB
+    private rest.report.ReportUtil reportUtil;
+
+    private static String milliers(long v) {
+        return String.format(java.util.Locale.US, "%,d", v).replace(',', ' ');
+    }
+
+    /** AAAA-MM-JJ en JJ/MM/AAAA ; une ancienne rupture peut ne pas avoir de date. */
+    static String jourMoisAn(String iso) {
+        String[] p = StringUtils.split(StringUtils.defaultString(iso), '-');
+        return p.length == 3 ? p[2] + "/" + p[1] + "/" + p[0] : "(sans date)";
+    }
+
+    @GET
+    @Path("{id}/pdf")
+    @Produces("application/pdf")
+    public Response pdf(@PathParam("id") String id) throws JSONException {
+        TUser tu = utilisateur();
+        JSONObject c = tu == null ? null : ruptureManuelle.contenu(id);
+        if (c == null || !c.optBoolean("success")) {
+            return Response.status(tu == null ? 401 : 404).type("text/plain;charset=UTF-8")
+                    .entity(tu == null ? Constant.DECONNECTED_MESSAGE : c.optString("msg")).build();
+        }
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        Object officine = reportUtil.officineData(tu).get("P_H_INSTITUTION");
+        org.json.JSONArray l = c.getJSONArray("data");
+        e.officine = officine == null ? "" : officine.toString();
+        e.titre = "PRODUITS EN RUPTURE CHEZ " + c.optString("grossiste");
+        e.sousTitre = "Liste " + c.optString("reference") + " du " + jourMoisAn(c.optString("date")) + " · "
+                + l.length() + " produit(s)";
+        e.imprimePar = (StringUtils.defaultString(tu.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(tu.getStrLASTNAME())).trim();
+        e.entetes = new String[] { "CIP", "Désignation", "Quantité", "Prix d'achat", "Prix de vente", "Montant achat",
+                "Commentaire" };
+        e.largeurs = new float[] { 11f, 34f, 8f, 10f, 10f, 12f, 25f };
+        e.droite = new boolean[] { false, false, true, true, true, true, false };
+        List<String[]> lignes = new java.util.ArrayList<>();
+        for (int i = 0; i < l.length(); i++) {
+            JSONObject o = l.getJSONObject(i);
+            lignes.add(new String[] { o.optString("cip"), o.optString("produit"), milliers(o.getLong("quantite")),
+                    milliers(o.getLong("prixAchat")), milliers(o.getLong("prixVente")), milliers(o.getLong("montant")),
+                    o.optString("commentaire") });
+        }
+        lignes.add(new String[] { "", "TOTAL", milliers(c.getLong("quantite")), "", "", milliers(c.getLong("montant")),
+                "" });
+        return Response.ok(rest.report.pdf.TableauPdf.generer(e, lignes), "application/pdf").header(
+                "Content-Disposition",
+                "inline; filename=rupture_" + c.optString("reference").replaceAll("[^A-Za-z0-9_-]", "_") + ".pdf")
+                .build();
+    }
+
     @DELETE
     @Path("manuelle/ligne/{id}")
     public Response retirerLigne(@PathParam("id") String id) throws JSONException {

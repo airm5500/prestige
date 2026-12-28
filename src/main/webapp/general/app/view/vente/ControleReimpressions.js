@@ -14,6 +14,8 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
     modal: true,
     maximizable: true,
     layout: {type: 'vbox', align: 'stretch'},
+    /** Valeur du filtre « tous les utilisateurs » ; un auteur inconnu a, lui, un identifiant vide. */
+    TOUS: '*',
     /** Periode de depart, reprise de l'ecran des ventes. */
     du: null,
     au: null,
@@ -36,6 +38,8 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
             fields: ['venteId', 'reference', 'dateVente', {name: 'montant', type: 'int'}, 'caissier', 'reimprimePar',
                 {name: 'fois', type: 'int'}, 'derniere', {name: 'delai', type: 'int'}, 'annulee']
         });
+        /* demande du 28/12, point 2 : filtre par utilisateur (ceux qui ont reimprime sur la periode), PDF et Excel */
+        me.auteurs = Ext.create('Ext.data.Store', {fields: ['userId', 'nom']});
         Ext.apply(me, {
             dockedItems: [{
                     xtype: 'toolbar', dock: 'top',
@@ -49,6 +53,17 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
                         {xtype: 'button', itemId: 'rechercher', text: 'Rechercher', iconCls: 'fa fa-search',
                             handler: function () {
                                 me.charger();
+                            }},
+                        {xtype: 'combobox', itemId: 'auteur', width: 215, margin: '0 0 0 8', store: me.auteurs, valueField: 'userId', displayField: 'nom',
+                            queryMode: 'local', editable: false, value: me.TOUS,
+                            listeners: {select: function () {
+                                    me.charger(true);
+                                }}},
+                        {xtype: 'button', itemId: 'imprimerListe', text: 'Imprimer', iconCls: 'printable', margin: '0 0 0 8', handler: function () {
+                                window.open(me.adresse('pdf'), '_blank');
+                            }},
+                        {xtype: 'button', itemId: 'exporterListe', text: 'Excel', icon: 'resources/images/icons/fam/excel_icon.png', handler: function () {
+                                window.location = me.adresse('excel');
                             }},
                         '->', {xtype: 'tbtext', itemId: 'bilan', text: ''}]
                 }, {
@@ -157,10 +172,41 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
         });
     },
 
-    charger: function () {
+    /** Filtre en cours : {} pour tous, sinon {userId}. */
+    filtre: function () {
+        var v = this.down('#auteur').getValue();
+        return v === this.TOUS || v === null ? {} : {userId: v};
+    },
+
+    /** PDF ou Excel de ce qui est affiche : periode et utilisateur de la derniere recherche. */
+    adresse: function (format) {
+        var f = this.demandeFiltre || {};
+        return '../api/v1/duplicatas/' + format + '?' + Ext.Object.toQueryString(Ext.apply(f.userId === undefined ? {tous: true} : {userId: f.userId}, this.demande || this.periode()));
+    },
+
+    /** Le choix en cours reste s'il a reimprime sur la nouvelle periode, sinon retour a tous. */
+    majAuteurs: function (lignes) {
+        var me = this, c = me.down('#auteur'), choix = c.getValue();
+        me.auteurs.loadData([{userId: me.TOUS, nom: 'Tous les utilisateurs'}].concat(Ext.Array.map(lignes, function (l) {
+            return {userId: l.userId, nom: l.nom};
+        })));
+        c.setValue(me.auteurs.findExact('userId', choix) >= 0 ? choix : me.TOUS);
+    },
+
+    /** @param {Boolean} parFiltre changement d'utilisateur : la liste des utilisateurs ne se relit pas. */
+    charger: function (parFiltre) {
         var me = this, g = me.down('#parUtilisateur');
         me.demande = me.periode();
-        me.lire('utilisateurs', me.demande, g, function (r) {
+        me.demandeFiltre = parFiltre === true ? me.filtre() : {};
+        me.lire('utilisateurs', Ext.apply({}, me.demandeFiltre, me.demande), g, function (r) {
+            if (parFiltre !== true) {
+                var voulu = me.down('#auteur').getValue();
+                me.majAuteurs(r.data);
+                if (voulu !== me.TOUS && me.down('#auteur').getValue() === voulu) {
+                    me.charger(true);
+                    return;
+                }
+            }
             var total = 0;
             Ext.each(r.data, function (l) {
                 total += l.reimpressions;
@@ -176,7 +222,8 @@ Ext.define('testextjs.view.vente.ControleReimpressions', {
     chargerVentes: function (rec) {
         var me = this, g = me.down('#parVente');
         g.setTitle(rec ? 'Ventes réimprimées par ' + Ext.String.htmlEncode(rec.get('nom')) : 'Ventes réimprimées');
-        me.lire('ventes', Ext.apply(rec ? {userId: rec.get('userId')} : {tous: true}, me.demande), g, function (r) {
+        var f = rec ? {userId: rec.get('userId')} : me.demandeFiltre && me.demandeFiltre.userId !== undefined ? me.demandeFiltre : {tous: true};
+        me.lire('ventes', Ext.apply({}, f, me.demande), g, function (r) {
             me.ventes.loadData(r.data);
         });
     },

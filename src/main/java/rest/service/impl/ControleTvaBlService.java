@@ -38,7 +38,9 @@ public class ControleTvaBlService {
             + " SUM(l.cmd) AS produits, SUM(IF(l.taux > 0, l.cmd, 0)), SUM(l.cmd * l.taux),"
             + " SUM(l.recu), SUM(IF(l.taux > 0, l.recu, 0)), SUM(l.recu * l.taux),"
             + " MAX(c.motif), MAX(DATE_FORMAT(c.created_at, '%d/%m/%Y %H:%i')),"
-            + " MAX(CONCAT_WS(' ', cu.str_FIRST_NAME, cu.str_LAST_NAME)), MAX(c.tva_attendue)"
+            + " MAX(CONCAT_WS(' ', cu.str_FIRST_NAME, cu.str_LAST_NAME)), MAX(c.tva_attendue),"
+            + " DATE_FORMAT(b.dt_CREATED, '%Y-%m-%d %H:%i') AS entre_le,"
+            + " MAX(CONCAT_WS(' ', bu.str_FIRST_NAME, bu.str_LAST_NAME)) AS entre_par, MAX(b.lg_USER_ID) AS entre_par_id"
             + " FROM (SELECT b.lg_BON_LIVRAISON_ID AS bl,"
             + " (COALESCE(d.int_QTE_CMDE, 0) - COALESCE(n.quantite, 0)) * COALESCE(d.int_PAF, 0) AS cmd,"
             + " (COALESCE(d.int_QTE_RECUE, 0) - COALESCE(d.int_QTE_UG, 0) - COALESCE(n.quantite_entree, 0))"
@@ -52,6 +54,7 @@ public class ControleTvaBlService {
             + " LEFT JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
             + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
             + " LEFT JOIN t_bl_tva_controle c ON c.bl_id = b.lg_BON_LIVRAISON_ID AND c.tva_saisie = b.int_TVA"
+            + " LEFT JOIN t_user bu ON bu.lg_USER_ID = b.lg_USER_ID"
             + " LEFT JOIN t_user cu ON cu.lg_USER_ID = c.user_id GROUP BY b.lg_BON_LIVRAISON_ID";
 
     /*
@@ -364,13 +367,22 @@ public class ControleTvaBlService {
     /* ---------------------------------------------------------------- recap */
 
     /** Bons de l'annee dont la TVA est a verifier, du plus gros ecart au plus petit : memes bons que le recap. */
-    @SuppressWarnings("unchecked")
     public List<JSONObject> bonsAVerifier(int annee, String emplacementId) throws JSONException {
+        return bonsAVerifier(LocalDate.of(annee, 1, 1), RecapTvaServiceImpl.finDesBons(annee, LocalDate.now()), false,
+                emplacementId);
+    }
+
+    /**
+     * Bons dont la TVA est a verifier, sur une periode (fin exclue), par date du bon ou par date d'entree.
+     */
+    @SuppressWarnings("unchecked")
+    public List<JSONObject> bonsAVerifier(LocalDate debut, LocalDate fin, boolean parEntree, String emplacementId)
+            throws JSONException {
         List<JSONObject> bons = new ArrayList<>();
-        String filtre = "b.str_STATUT = 'is_Closed' AND b.dt_DATE_LIVRAISON >= ?1 AND b.dt_DATE_LIVRAISON < ?2"
+        String date = parEntree ? "b.dt_CREATED" : "b.dt_DATE_LIVRAISON";
+        String filtre = "b.str_STATUT = 'is_Closed' AND " + date + " >= ?1 AND " + date + " < ?2"
                 + " AND u.lg_EMPLACEMENT_ID = ?3";
-        Object[] valeurs = { java.sql.Date.valueOf(LocalDate.of(annee, 1, 1)),
-                java.sql.Date.valueOf(RecapTvaServiceImpl.finDesBons(annee, LocalDate.now())), emplacementId };
+        Object[] valeurs = { java.sql.Date.valueOf(debut), java.sql.Date.valueOf(fin), emplacementId };
         Map<String, ControleTvaBl.Base> facturees = basesFacturees(filtre, valeurs);
         for (Object[] b : (List<Object[]>) requete(BONS_SQL, filtre, valeurs).getResultList()) {
             ControleTvaBl.Base base = baseBon(b, null, facturees.get((String) b[0]));
@@ -382,7 +394,8 @@ public class ControleTvaBlService {
                         .put("tvaAttendue", base.tva()).put("ecart", tva - base.tva()).put("ttc", entier(b[7]))
                         .put("taxable", base.getTaxable()).put("anomalie", anomalie).put("motif", texte(b[15]))
                         .put("tvaAttendueSaisie", b[18] == null ? "" : entier(b[18])).put("motifDate", texte(b[16]))
-                        .put("motifPar", texte(b[17])));
+                        .put("motifPar", texte(b[17])).put("entreLe", texte(b[19])).put("entrePar", texte(b[20]))
+                        .put("entreParId", texte(b[21])));
             }
         }
         bons.sort((x, y) -> {
@@ -390,6 +403,72 @@ public class ControleTvaBlService {
             return c != 0 ? c : x.optString("id").compareTo(y.optString("id"));
         });
         return bons;
+    }
+
+    /**
+     * Demande du 28/12, point 6 : l'alerte des tableaux de bord et les taches portent sur les bons entres depuis ce
+     * nombre de jours, aujourd'hui compris.
+     */
+    public static final int JOURS_ALERTE = 30;
+
+    /** Une TVA gardee avec une raison est traitee : elle ne ressort plus dans l'alerte, les taches ni le bouton. */
+    public static boolean aTraiter(JSONObject bon) {
+        return StringUtils.isBlank(bon.optString("motif"));
+    }
+
+    /** Bons a TVA incoherente encore a traiter (identifiants) ; vide si le controle est desactive. */
+    public java.util.Set<String> idsATraiter(LocalDate debut, LocalDate fin, boolean parEntree, String emplacementId)
+            throws JSONException {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        if (actif()) {
+            for (JSONObject b : bonsAVerifier(debut, fin, parEntree, emplacementId)) {
+                if (aTraiter(b)) {
+                    ids.add(b.optString("id"));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** Compteur de l'alerte ; actif = false : controle desactive, l'alerte ne se montre pas. */
+    public JSONObject alerte(String emplacementId) throws JSONException {
+        LocalDate demain = LocalDate.now().plusDays(1);
+        return new JSONObject().put("success", true).put("actif", actif()).put("jours", JOURS_ALERTE).put("nombre",
+                idsATraiter(demain.minusDays(JOURS_ALERTE), demain, true, emplacementId).size());
+    }
+
+    /**
+     * Tache « BL TVA incoherente » faite : la TVA est gardee, avec sa raison, comme a la saisie du bon.
+     *
+     * @param tvaVue
+     *            TVA que l'utilisateur avait sous les yeux ; si le bon a change depuis, rien n'est garde
+     */
+    public JSONObject garder(String bonId, Long tvaVue, String motif, TUser user) throws JSONException {
+        JSONObject refus = new JSONObject().put("success", false);
+        em.createNativeQuery(
+                "SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = ?1 FOR UPDATE")
+                .setParameter(1, bonId).getResultList();
+        Object[] bon = bon(bonId);
+        if (bon == null) {
+            return refus.put("message", "Bon introuvable.");
+        }
+        long tva = entier(bon[6]);
+        if (tvaVue != null && tvaVue != tva) {
+            return refus.put("message", "La TVA du bon a changé entre-temps. Rien n'a été fait.");
+        }
+        if (bon[15] != null) {
+            return refus.put("message", "Cette tâche est déjà faite.");
+        }
+        Verification v = verifier(baseBon(bon, null), (int) tva, motif, user);
+        if (v.conforme) {
+            return refus.put("message", "La TVA du bon correspond maintenant à ses produits : rien à faire.");
+        }
+        if (v.refusee()) {
+            return refus.put("message", v.message());
+        }
+        enregistrer(bonId, v, user);
+        return new JSONObject().put("success", true).put("numero", texte(bon[2])).put("tva", tva)
+                .put("tvaAttendue", v.attendue).put("motif", v.motif);
     }
 
     public JSONObject vue(int annee, String emplacementId) throws JSONException {

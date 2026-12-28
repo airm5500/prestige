@@ -1334,9 +1334,20 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     return ligne('data-evt="impayes"', 'Impayés', 'p-r', '<b>' + me.fmt(imp.organismes) + '</b> organismes avec au moins <b>' + (imp.seuil || a.imp) + '</b> factures impayées (<b>'
                             + me.fmt(imp.factures) + '</b> factures, reste ' + me.fmt(imp.montant) + ')' + (ip.factures ? ' ; <b>' + me.fmt(ip.factures) + '</b> réglées en partie : réglé '
                             + me.fmt(ip.regle) + ', reste ' + me.fmt(ip.reste) : ''));
+                })
+                /* demande du 28/12, points 2 et 6 : absents de la reponse sans le droit, ou si le controle est desactive */
+                + si('reimpressions', 'reimpressions', function () {
+                    var n = o.reimpressions.nombre;
+                    return ligne('data-reimpressions', 'Réimpressions', 'p-r', '<b>' + me.fmt(n) + '</b> ticket' + (n > 1 ? 's' : '') + ' réimprimé' + (n > 1 ? 's' : '') + ' aujourd\'hui'
+                            + (n ? ' par <b>' + me.fmt(o.reimpressions.utilisateurs) + '</b> utilisateur' + (o.reimpressions.utilisateurs > 1 ? 's' : '') : ''));
+                })
+                + si('tvabl', 'tvaBl', function () {
+                    var n = o.tvaBl.nombre;
+                    return ligne(me.menu('etatscontrolemanager') ? 'data-tvabl="' + o.tvaBl.jours + '"' : '', 'TVA des BL', 'p-r', '<b>' + me.fmt(n) + '</b> BL à TVA incohérente, entré' + (n > 1 ? 's' : '')
+                            + ' ces <b>' + o.tvaBl.jours + '</b> derniers jours');
                 }) + '</table>'
                 + (off.length ? '<div class="tb-note" style="margin-top:6px">' + off.length + ' alerte(s) masquée(s) : <span class="tb-lien" data-periodes>Réglages</span>.</div>' : '')
-                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés, retours, ventes annulées, ajustements, prix, impayés : clic → liste. Autres lignes : ouvre le menu.</div>';
+                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés, retours, ventes annulées, ajustements, prix, impayés, réimpressions : clic → liste. Autres lignes : ouvre le menu.</div>';
     },
 
     /**
@@ -1348,7 +1359,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         rayon: ['suggestionsRayon'], commande: ['suggestionsCommande', 'cloturees'], renouvellements: ['renouvellements', 'patients'],
         avoirs: ['avoirs'], negatifs: ['negatifs'], nonvendus: ['nonVendus', 'produits'], crees: ['crees', 'produits'],
         retours: ['retours', 'nombre'], annulees: ['annulees', 'nombre'], ajustements: ['ajustements', 'nombre'],
-        prix: ['prix', 'nombre'], impayes: ['impayes', 'organismes']
+        prix: ['prix', 'nombre'], impayes: ['impayes', 'organismes'], reimpressions: ['reimpressions', 'nombre'],
+        tvabl: ['tvaBl', 'nombre']
     },
 
     alertesActives: function (o) {
@@ -1371,7 +1383,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     /** Plan du 29/11, point 4 : les alertes que l'on peut cocher ou decocher (cle, libelle), ordre de la carte. */
     ALERTES: [['ruptures', 'Ruptures'], ['peremptions', 'Péremptions'], ['reserve', 'Sugg. réserve'], ['rayon', 'Sugg. rayon'], ['commande', 'Sugg. commande'],
         ['renouvellements', 'Renouvellements'], ['avoirs', 'Avoirs'], ['negatifs', 'Stock négatif'], ['nonvendus', 'Entrés non vendus'], ['crees', 'Articles créés'],
-        ['retours', 'Retours fournisseurs'], ['annulees', 'Ventes annulées'], ['ajustements', 'Ajustements'], ['prix', 'Modifications de prix'], ['impayes', 'Factures impayées']],
+        ['retours', 'Retours fournisseurs'], ['annulees', 'Ventes annulées'], ['ajustements', 'Ajustements'], ['prix', 'Modifications de prix'], ['impayes', 'Factures impayées'],
+        ['reimpressions', 'Tickets réimprimés'], ['tvabl', 'BL à TVA incohérente']],
 
     alertesDecochees: function () {
         var s = this.alertesPrefs().off || '';
@@ -2350,6 +2363,14 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
             if ((x = cible('[data-liste]'))) {
                 me.listeAlerte(x.getAttribute('data-liste'));
+                return;
+            }
+            if ((x = cible('[data-reimpressions]'))) {
+                Ext.create('testextjs.view.vente.ControleReimpressions', {du: new Date(), au: new Date()}).show();
+                return;
+            }
+            if ((x = cible('[data-tvabl]'))) {
+                prestigeOuvrirControleTva({jours: Number(x.getAttribute('data-tvabl'))});
                 return;
             }
             if ((x = cible('[data-avoirs]'))) {

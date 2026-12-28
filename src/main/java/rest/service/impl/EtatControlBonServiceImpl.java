@@ -537,8 +537,21 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
             int limit, String dateType, String statutControle, String ecart, String userId, boolean avecLignes) {
-        rest.service.filtre.FiltresControleAchat filtres = new rest.service.filtre.FiltresControleAchat(statutControle,
-                ecart);
+        return list(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType,
+                new rest.service.filtre.FiltresControleAchat(statutControle, ecart), userId, avecLignes);
+    }
+
+    @Override
+    public java.util.Set<String> bonsTvaIncoherente(String dtStart, String dtEnd, String dateType,
+            String emplacementId) {
+        return controleTvaBl.idsATraiter(jour(dtStart), jour(dtEnd).plusDays(1),
+                DATE_TYPE_ENTREE.equalsIgnoreCase(dateType), emplacementId);
+    }
+
+    @Override
+    public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
+            int limit, String dateType, rest.service.filtre.FiltresControleAchat filtres, String userId,
+            boolean avecLignes) {
         if (filtres.inactif()) {
             return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, userId,
                     avecLignes);
@@ -568,8 +581,15 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public List<EtatControlBon> tous(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
             String dateType, String statutControle, String ecart) {
+        return tous(fullAuth, search, dtStart, dtEnd, grossisteId, dateType,
+                new rest.service.filtre.FiltresControleAchat(statutControle, ecart));
+    }
+
+    @Override
+    public List<EtatControlBon> tous(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
+            String dateType, rest.service.filtre.FiltresControleAchat filtres) {
         /* demande du 14/11 : l'impression n'imprime que l'en-tete des bons, statut et ecart compris */
-        return new rest.service.filtre.FiltresControleAchat(statutControle, ecart)
+        return filtres
                 .appliquer(lister(fullAuth, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null, false));
     }
 
@@ -1196,10 +1216,10 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     }
 
     @Override
-    public byte[] generate(String search, String dtStart, String dtEnd, String grossisteId, String dateType)
-            throws IOException {
-        return this.excelGeneratorService.generate(buildExeclData(search, dtStart, dtEnd, grossisteId, dateType),
-                "bordereau");
+    public byte[] generate(String search, String dtStart, String dtEnd, String grossisteId, String dateType,
+            rest.service.filtre.FiltresControleAchat filtres) throws IOException {
+        return this.excelGeneratorService
+                .generate(buildExeclData(search, dtStart, dtEnd, grossisteId, dateType, filtres), "bordereau");
     }
 
     @Override
@@ -1210,10 +1230,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     }
 
     private GenericExcelDTO buildExeclData(String search, String dtStart, String dtEnd, String grossisteId,
-            String dateType) {
+            String dateType, rest.service.filtre.FiltresControleAchat filtres) {
         GenericExcelDTO genericExcel = new GenericExcelDTO();
-        List<EtatControlBon> data = lister(false, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null,
-                false);
+        List<EtatControlBon> data = tous(false, search, dtStart, dtEnd, grossisteId, dateType, filtres);
 
         genericExcel.addColumn("Grossiste", "No Commande", "Réf Bon", "Montant Ht", "Montant Tva", "Montant Ttc",
                 "Date livraison", "Date d'entrée", "Montant avoir", "Opérateur");

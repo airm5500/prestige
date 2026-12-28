@@ -4,6 +4,7 @@
  * Suite du plan du 27/12, point 6 : onglet « Constats » de « Livré non facturé ». A gauche les constats, a droite la
  * saisie : grossiste, date de transmission, livreur, BL (facultatif), produits par scan, code ou nom, quantite et motif.
  * Trace a remettre au grossiste (PDF) : ni le stock ni les montants ne bougent. Messages dans l'ecran, aucune fenetre.
+ * Demande du 28/12, point 5 : colonne « Retourné » (enregistree aussitot) et etat En attente / Envoyé, avec son filtre.
  */
 Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
     extend: 'Ext.panel.Panel',
@@ -20,11 +21,12 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         };
         me.liste = Ext.create('Ext.data.Store', {
             fields: ['id', 'numero', 'grossiste', 'transmisLe', 'livreur', 'bl', {name: 'produits', type: 'int'},
-                {name: 'boites', type: 'int'}, 'auteur', 'creeLe', 'annule', 'modifie'], pageSize: 20,
+                {name: 'boites', type: 'int'}, 'auteur', 'creeLe', 'annule', 'modifie', {name: 'retournees', type: 'int'}, 'etat'], pageSize: 20,
             proxy: {type: 'ajax', url: '../api/v1/livre-non-facture/constats', timeout: 60000,
                 reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {beforeload: function (st) {
-                    st.getProxy().extraParams = me.filtres ? me.filtres() : {};
+                    var f = me.down('#lnfcEtat');
+                    st.getProxy().extraParams = Ext.apply({etat: f ? f.getValue() : ''}, me.filtres ? me.filtres() : {});
                 }}
         });
         me.motifs = Ext.create('Ext.data.Store', {fields: ['id', 'libelle']});
@@ -33,7 +35,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
             proxy: {type: 'ajax', url: '../api/v1/livre-non-facture/constats/produits', enablePaging: false,
                 reader: {type: 'json', root: 'data'}}});
         me.lignes = Ext.create('Ext.data.Store', {
-            fields: ['produitId', 'cip', 'nom', {name: 'quantite', type: 'int'}, 'motif'],
+            fields: ['produitId', 'cip', 'nom', {name: 'quantite', type: 'int'}, 'motif', 'ligneId', {name: 'retourne', type: 'int'}, 'retourInfo'],
             listeners: {datachanged: me.majBoutons, update: me.majBoutons, scope: me}
         });
         Ext.apply(me, {items: [
@@ -51,13 +53,23 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                         {text: 'Grossiste', dataIndex: 'grossiste', flex: 2, minWidth: 90, renderer: e},
                         {text: 'BL', dataIndex: 'bl', flex: 1, minWidth: 60, renderer: e},
                         {text: 'Produits', dataIndex: 'produits', width: 62, align: 'right'},
-                        {text: 'Boîtes', dataIndex: 'boites', width: 56, align: 'right'}],
+                        {text: 'Boîtes', dataIndex: 'boites', width: 56, align: 'right'},
+                        {text: 'État', dataIndex: 'etat', width: 92, sortable: false, renderer: function (v, m, r) {
+                                m.tdAttr = 'data-qtip="' + r.get('retournees') + ' boîte(s) retournée(s) sur ' + r.get('boites') + '"';
+                                return v === 'ANNULE' ? 'Annulé' : v === 'ENVOYE' ? '<span style="color:#15803d;font-weight:600">Envoyé</span>'
+                                        : '<span style="color:#b45309;font-weight:600">En attente' + (r.get('retournees') ? ' ' + r.get('retournees') + '/' + r.get('boites') : '') + '</span>';
+                            }}],
                     listeners: {selectionchange: function (sm, s) {
                             if (s.length) {
                                 me.ouvrir(s[0].get('id'));
                             }
                         }},
-                    dockedItems: [{xtype: 'pagingtoolbar', dock: 'bottom', store: me.liste, displayInfo: false}]},
+                    dockedItems: [{xtype: 'toolbar', dock: 'top', items: [{xtype: 'combobox', itemId: 'lnfcEtat', fieldLabel: 'Retour au grossiste', labelWidth: 115, width: 250,
+                                    queryMode: 'local', editable: false, value: '', store: [['', 'Tous'], ['EN_ATTENTE', 'En attente'], ['ENVOYE', 'Envoyés']],
+                                    listeners: {select: function () {
+                                            me.charger();
+                                        }}}]},
+                        {xtype: 'pagingtoolbar', dock: 'bottom', store: me.liste, displayInfo: false}]},
                 {xtype: 'panel', region: 'east', itemId: 'lnfcSaisie', split: true, width: '58%', minWidth: 480, border: true,
                     title: 'Nouveau constat', layout: {type: 'vbox', align: 'stretch'},
                     items: [
@@ -102,7 +114,18 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                         m.style = 'background:#fffbe6;cursor:text';
                                         return v;
                                     }},
-                                {text: 'Motif', dataIndex: 'motif', width: 190,
+                                {text: 'Retourné', dataIndex: 'retourne', width: 72, align: 'right', tooltip: 'Boîtes déjà retournées au grossiste : enregistré aussitôt',
+                                    editor: {xtype: 'numberfield', minValue: 0, maxValue: 99999, allowDecimals: false, allowBlank: false, hideTrigger: true, selectOnFocus: true},
+                                    renderer: function (v, m, r) {
+                                        if (!r.get('ligneId')) {
+                                            m.tdAttr = 'data-qtip="Enregistrez d\'abord le constat"';
+                                            return '<span style="color:#9ca3af">–</span>';
+                                        }
+                                        m.tdAttr = 'data-qtip="' + e(e(r.get('retourInfo') || 'Pas encore retourné')) + '"';
+                                        m.style = (me.verrou ? '' : 'background:#fffbe6;cursor:text;') + 'font-weight:600;color:' + (v >= r.get('quantite') ? '#15803d' : '#b45309');
+                                        return v;
+                                    }},
+                                {text: 'Motif', dataIndex: 'motif', width: 170,
                                     editor: {xtype: 'combobox', store: me.motifs, valueField: 'id', displayField: 'libelle', queryMode: 'local', editable: false, allowBlank: false},
                                     renderer: function (v, m) {
                                         m.style = 'background:#fffbe6;cursor:pointer';
@@ -118,8 +141,21 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                                     me.lignes.remove(rec);
                                                 }
                                             }}]}],
-                            listeners: {beforeedit: function () {
-                                    return !me.verrou && !me.envoi;
+                            listeners: {beforeedit: function (ed, c) {
+                                    if (me.verrou || me.envoi) {
+                                        return false;
+                                    }
+                                    if (c.field !== 'retourne') {
+                                        return true;
+                                    }
+                                    return !!c.record.get('ligneId') && me.sansCorrection();
+                                }, edit: function (ed, c) {
+                                    if (c.field === 'retourne' && c.value !== c.originalValue) {
+                                        me.marquer({ligneId: c.record.get('ligneId'), quantite: c.value}, function () {
+                                            c.record.set('retourne', c.originalValue);
+                                            c.record.commit();
+                                        });
+                                    }
                                 }}}],
                     dockedItems: [
                         {xtype: 'toolbar', dock: 'bottom', enableOverflow: false, items: [
@@ -128,6 +164,14 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                     }},
                                 {xtype: 'button', itemId: 'lnfcImprimer', text: 'Imprimer', cls: 'ordo-btn', disabled: true, tooltip: 'PDF à remettre au grossiste', handler: function (b) {
                                         me.imprimer(b);
+                                    }},
+                                {xtype: 'button', itemId: 'lnfcRetourne', text: 'Tout retourné', cls: 'ordo-btn', disabled: true,
+                                    tooltip: 'Tous les produits de ce constat ont été retournés au grossiste', handler: function (b) {
+                                        if (me.sansCorrection()) {
+                                            PrestigeConfirmation.bouton(b, 'Confirmer le retour ?', function () {
+                                                me.marquer({tout: true});
+                                            });
+                                        }
                                     }},
                                 {xtype: 'button', itemId: 'lnfcAnnuler', text: 'Annuler le constat', cls: 'ordo-btn', disabled: true, handler: function (b) {
                                         me.annuler(b);
@@ -221,6 +265,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
         me.down('#lnfcNouveau').setDisabled(!!me.envoi);
         me.down('#lnfcImprimer').setDisabled(!!(me.envoi || !me.enregistre));
         me.down('#lnfcAnnuler').setDisabled(!!(me.envoi || !me.enregistre || me.verrou));
+        me.down('#lnfcRetourne').setDisabled(!!(me.envoi || !me.enregistre || me.verrou || !me.resteARetourner()));
         Ext.each(['Grossiste', 'Date', 'Livreur', 'Bl', 'Commentaire', 'Produit'], function (n) {
             me.down('#lnfc' + n).setReadOnly(!!(me.verrou || me.envoi));
         });
@@ -254,8 +299,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
             me.down('#lnfcLivreur').setValue(c.livreur);
             me.down('#lnfcBl').setValue(c.bl);
             me.down('#lnfcCommentaire').setValue(c.commentaire);
-            me.lignes.loadData(c.lignes);
-            me.majBoutons();
+            me.lireLignes(c.lignes);
             me.dire(c.annule || c.modifie || 'Créé le ' + c.creeLe + ' par ' + c.auteur, !c.annule);
         });
     },
@@ -340,10 +384,48 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
             })}, function (o) {
             me.constat = {id: o.id, version: o.version};
             me.enregistre = true;
+            me.lireLignes(o.lignes);
             me.down('#lnfcSaisie').setTitle('Constat ' + Ext.String.htmlEncode(o.numero));
             me.dire('Constat ' + o.numero + ' enregistré. Vous pouvez l\'imprimer.', true);
             me.charger();
         });
+    },
+
+    /** Lignes venues du serveur : gardees pour savoir si l'ecran porte une correction pas encore enregistree. */
+    lireLignes: function (lignes) {
+        this.lignes.loadData(lignes);
+        this.lues = this.photo();
+        this.majBoutons();
+    },
+
+    photo: function () {
+        return Ext.encode(Ext.Array.map(this.lignes.getRange(), function (r) {
+            return [r.get('produitId'), r.get('quantite'), r.get('motif')];
+        }));
+    },
+
+    resteARetourner: function () {
+        return this.lignes.findBy(function (r) {
+            return r.get('ligneId') && r.get('retourne') < r.get('quantite');
+        }) >= 0;
+    },
+
+    /** Le retour se marque sur les lignes enregistrees : une correction en cours s'enregistre d'abord. */
+    sansCorrection: function () {
+        if (this.photo() === this.lues) {
+            return true;
+        }
+        this.dire('Enregistrez d\'abord la correction du constat, puis marquez le retour.', false);
+        return false;
+    },
+
+    marquer: function (corps, echec) {
+        var me = this;
+        me.demander('constats/' + encodeURIComponent(me.constat.id) + '/retours', 'POST', corps, function (o) {
+            me.lireLignes(o.lignes);
+            me.dire(o.etat === 'ENVOYE' ? 'Tout est retourné : constat « Envoyé ».' : 'Retour enregistré, constat « En attente » du reste.', true);
+            me.liste.load();
+        }, echec);
     },
 
     imprimer: function () {

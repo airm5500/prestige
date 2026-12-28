@@ -42,7 +42,7 @@ async function metro(p) {
   await p.waitForTimeout(1200);
 }
 const bulle = (p) => p.evaluate(() => {
-  const b = document.querySelector('.prestige-metro .mt-bulle');
+  const b = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)');
   if (!b) { return null; }
   const r = b.getBoundingClientRect(), m = b.closest('.prestige-metro').getBoundingClientRect();
   const recouvre = Array.from(document.querySelectorAll('.prestige-metro .mt-tuile')).filter((t) => { const x = t.getBoundingClientRect();
@@ -55,7 +55,7 @@ const bulle = (p) => p.evaluate(() => {
     entiere: r.left >= m.left && r.right <= m.right && r.top >= m.top && r.bottom <= m.bottom && r.bottom <= window.innerHeight && r.right <= window.innerWidth,
     recouvre, libre: !!dessus && b.contains(dessus), anim: getComputedStyle(b).animationName, l: Math.round(r.width), h: Math.round(r.height) };
 });
-const echelle = (p) => p.evaluate(() => { const m = getComputedStyle(document.querySelector('.prestige-metro .mt-bulle')).transform; const v = m.match(/matrix\(([^,]+)/); return v ? Math.round(parseFloat(v[1]) * 1000) / 1000 : 1; });
+const echelle = (p) => p.evaluate(() => { const m = getComputedStyle(document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)')).transform; const v = m.match(/matrix\(([^,]+)/); return v ? Math.round(parseFloat(v[1]) * 1000) / 1000 : 1; });
 
 /* ergonomie et animation de la bulle a chaque taille ; rend l'etat a la derniere taille */
 async function ergonomie(p, nom) {
@@ -64,7 +64,7 @@ async function ergonomie(p, nom) {
     await p.setViewportSize({ width: w, height: h });
     await p.waitForTimeout(1500);
     await p.waitForFunction(() => Array.from(document.querySelectorAll('.prestige-metro .mt-tuile')).every((t) => t.classList.contains('mt-posee')), null, { timeout: 20000 });
-    await p.waitForFunction(() => { const b = document.querySelector('.prestige-metro .mt-bulle'); return b && !b.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
+    await p.waitForFunction(() => { const b = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)'); return b && !b.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
     e = await bulle(p);
     const t = `${nom} [${w}x${h}]`;
     ok(`${t} Bulle visible et entière, ${e && e.pilule ? 'en pilule dans l\'en-tête' : 'dans la marge gauche'}, sur aucune tuile, c'est elle qui reçoit le clic`,
@@ -73,7 +73,7 @@ async function ergonomie(p, nom) {
     const ech = [];
     for (let i = 0; i < 8; i++) { ech.push(await echelle(p)); await p.waitForTimeout(300); }
     ok(`${t} Animée : elle grossit et rétrécit (échelles ${Math.min(...ech)} à ${Math.max(...ech)})`, e.anim === 'mt-bulle-souffle' && Math.max(...ech) - Math.min(...ech) >= 0.05, ech.join(','));
-    const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
     await p.mouse.move(r.x, r.y);
     await p.waitForTimeout(500);
     const survol = await echelle(p);
@@ -85,7 +85,7 @@ async function ergonomie(p, nom) {
 
 /* clic reel sur la bulle, attente du tableau ouvert ; rend le chiffre de la tuile et les lignes d'alertes non nulles */
 async function ouvrirParLaBulle(p, xtype, tuile) {
-  const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+  const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
   await p.mouse.click(r.x, r.y);
   await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true) && c.body && c.body.dom.querySelector('[data-corps="alertes"] table')), xtype, { timeout: 120000 });
   await p.waitForFunction(([x, t]) => { const c = Ext.ComponentQuery.query(x).find((y) => y.isVisible(true)); const z = c.body.dom.querySelector('[data-tuile="' + t + '"] .tb-v'); return z && /\d/.test(z.textContent); }, [xtype, tuile], { timeout: 120000 });
@@ -154,7 +154,7 @@ async function ouvrirParLaBulle(p, xtype, tuile) {
        alerte, la bulle n'en compte donc aucune (pas de pastille). Preference du compte d'essai, retiree au nettoyage. */
     q(`REPLACE INTO t_preference_utilisateur (lg_USER_ID, str_CLE, txt_VALEUR, dt_UPDATED) VALUES ('${COMPTES[0].id}', 'tableau-bord-commande', '{"retires":["alertes"]}', NOW())`);
     await metro(pB);
-    await pB.waitForFunction(() => { const x = document.querySelector('.prestige-metro .mt-bulle'); return x && !x.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
+    await pB.waitForFunction(() => { const x = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)'); return x && !x.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
     const eB2 = await bulle(pB);
     ok('B. Carte « Alertes » retirée du tableau : la bulle ne compte aucune alerte, pas de pastille (il y en avait ' + eB.alertes + ')',
       Number(eB.alertes) > 0 && eB2.alertes === '0' && eB2.pastille === null, JSON.stringify(eB2));

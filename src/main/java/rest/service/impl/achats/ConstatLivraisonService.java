@@ -141,6 +141,7 @@ public class ConstatLivraisonService {
         List<?> avant = q("SELECT version, emplacement_id, annule_le FROM t_constat_livraison WHERE id = ?1 FOR UPDATE",
                 id).getResultList();
         int version = 1;
+        List<Retour> retours = new ArrayList<>();
         if (avant.isEmpty()) {
             q("INSERT INTO t_constat_livraison (id, grossiste_id, transmis_le, livreur, bl_ref, commentaire,"
                     + " emplacement_id, user_id, created_at, modifie_par, updated_at)"
@@ -159,6 +160,13 @@ public class ConstatLivraisonService {
                 return refus("Ce constat a été modifié entre-temps : rouvrez-le avant de le corriger.");
             }
             version++;
+            retours = retours(id);
+            String perdu = retourPerdu(retours, lignes);
+            if (perdu != null) {
+                return refus(perdu);
+            }
+        }
+        if (!avant.isEmpty()) {
             q("UPDATE t_constat_livraison SET grossiste_id = ?2, transmis_le = ?3, livreur = ?4, bl_ref = ?5,"
                     + " commentaire = ?6, modifie_par = ?7, updated_at = NOW(), version = ?8 WHERE id = ?1", id,
                     texte(c, "grossisteId"), texte(c, "transmisLe"), livreur, bl, commentaire, user.getLgUSERID(),
@@ -167,12 +175,120 @@ public class ConstatLivraisonService {
         }
         int rang = 0;
         for (Object[] l : lignes) {
-            q("INSERT INTO t_constat_livraison_ligne (id, constat_id, rang, famille_id, cip, nom, quantite, motif)"
-                    + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", UUID.randomUUID().toString(), id, ++rang, l[0], l[1],
-                    l[2], l[3], l[4]).executeUpdate();
+            Retour r = reprendre(retours, (String) l[0], (String) l[4], (Integer) l[3]);
+            q("INSERT INTO t_constat_livraison_ligne (id, constat_id, rang, famille_id, cip, nom, quantite, motif,"
+                    + " quantite_retournee, retourne_le, retourne_par)"
+                    + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)", UUID.randomUUID().toString(), id,
+                    ++rang, l[0], l[1], l[2], l[3], l[4], r.quantite, r.le, r.par).executeUpdate();
         }
         Object n = q("SELECT numero FROM t_constat_livraison WHERE id = ?1", id).getSingleResult();
-        return new JSONObject().put("success", true).put("id", id).put("numero", numero(n)).put("version", version);
+        return new JSONObject().put("success", true).put("id", id).put("numero", numero(n)).put("version", version)
+                .put("lignes", lignes(id));
+    }
+
+    /* ------------------------------------------ demande du 28/12, point 5 : ce qui a ete retourne au grossiste */
+
+    /** Boites deja retournees d'un produit pour un motif, avec le dernier marquage. */
+    static final class Retour {
+        final String produitId;
+        final String motif;
+        final Object le;
+        final Object par;
+        int quantite;
+
+        Retour(String produitId, String motif, int quantite, Object le, Object par) {
+            this.produitId = produitId;
+            this.motif = motif;
+            this.quantite = quantite;
+            this.le = le;
+            this.par = par;
+        }
+    }
+
+    private List<Retour> retours(String id) {
+        List<Retour> l = new ArrayList<>();
+        for (Object o : q("SELECT famille_id, motif, quantite_retournee, retourne_le, retourne_par"
+                + " FROM t_constat_livraison_ligne WHERE constat_id = ?1 AND quantite_retournee > 0 ORDER BY rang", id)
+                        .getResultList()) {
+            Object[] r = (Object[]) o;
+            l.add(new Retour((String) r[0], (String) r[1], ((Number) r[2]).intValue(), r[3], r[4]));
+        }
+        return l;
+    }
+
+    /** Corriger un constat ne fait jamais disparaitre un retour deja marque : motif du refus, ou null. */
+    static String retourPerdu(List<Retour> retours, List<Object[]> lignes) {
+        Map<String, Integer> reste = new LinkedHashMap<>();
+        for (Retour r : retours) {
+            reste.merge(r.produitId + '|' + r.motif, r.quantite, Integer::sum);
+        }
+        for (Object[] l : lignes) {
+            reste.computeIfPresent(l[0] + "|" + l[4], (k, v) -> v - (Integer) l[3]);
+        }
+        return reste.values().stream().anyMatch(v -> v > 0)
+                ? "Un produit déjà marqué « retourné » serait retiré ou réduit : corrigez d'abord sa quantité retournée."
+                : null;
+    }
+
+    /** Part des retours qui revient a une ligne (au plus sa quantite) ; elle est deduite de {@code retours}. */
+    static Retour reprendre(List<Retour> retours, String produitId, String motif, int quantite) {
+        Retour pris = new Retour(produitId, motif, 0, null, null);
+        for (Retour r : retours) {
+            if (r.quantite > 0 && r.produitId.equals(produitId) && r.motif.equals(motif) && pris.quantite < quantite) {
+                int n = Math.min(r.quantite, quantite - pris.quantite);
+                Retour suite = new Retour(produitId, motif, pris.quantite + n, r.le, r.par);
+                r.quantite -= n;
+                pris = suite;
+            }
+        }
+        return pris;
+    }
+
+    /** EN_ATTENTE tant qu'une boite reste a retourner, ENVOYE quand tout l'est, ANNULE. */
+    static String etat(boolean annule, long boites, long retournees) {
+        return annule ? "ANNULE" : boites > 0 && retournees >= boites ? "ENVOYE" : "EN_ATTENTE";
+    }
+
+    /**
+     * Marque ce qui a ete retourne : {@code tout} (vrai : toutes les lignes ; faux : aucune), ou {@code ligneId} et
+     * {@code quantite}. Une correction du constat recree ses lignes : une ligne inconnue vient d'une lecture ancienne.
+     */
+    public JSONObject marquerRetour(String id, JSONObject c, TUser user) {
+        List<?> avant = q("SELECT annule_le FROM t_constat_livraison WHERE id = ?1 AND emplacement_id = ?2 FOR UPDATE",
+                id, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
+        if (avant.isEmpty()) {
+            return refus("Constat introuvable.");
+        }
+        if (avant.get(0) != null) {
+            return refus("Ce constat a été annulé.");
+        }
+        String marque = ", retourne_le = IF(quantite_retournee > 0, NOW(), NULL), retourne_par = IF(quantite_retournee"
+                + " > 0, ?2, NULL) WHERE constat_id = ?1";
+        if (c.has("tout")) {
+            q("UPDATE t_constat_livraison_ligne SET quantite_retournee = " + (c.optBoolean("tout") ? "quantite" : "0")
+                    + marque + " AND quantite_retournee <> " + (c.optBoolean("tout") ? "quantite" : "0"), id,
+                    user.getLgUSERID()).executeUpdate();
+        } else {
+            int quantite;
+            try {
+                quantite = new java.math.BigDecimal(texte(c, "quantite")).intValueExact();
+            } catch (ArithmeticException | NumberFormatException e) {
+                return refus("Quantité retournée invalide.");
+            }
+            List<?> ligne = q("SELECT quantite FROM t_constat_livraison_ligne WHERE constat_id = ?1 AND id = ?2", id,
+                    texte(c, "ligneId")).getResultList();
+            if (ligne.isEmpty()) {
+                return refus("Ce constat a été modifié entre-temps : rouvrez-le avant de marquer le retour.");
+            }
+            int max = ((Number) ligne.get(0)).intValue();
+            if (quantite < 0 || quantite > max) {
+                return refus("La quantité retournée va de 0 à " + max + ".");
+            }
+            q("UPDATE t_constat_livraison_ligne SET quantite_retournee = ?3" + marque + " AND id = ?4", id,
+                    user.getLgUSERID(), quantite, texte(c, "ligneId")).executeUpdate();
+        }
+        JSONObject lu = lire(id, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        return new JSONObject().put("success", true).put("etat", lu.get("etat")).put("lignes", lu.get("lignes"));
     }
 
     /**
@@ -196,7 +312,11 @@ public class ConstatLivraisonService {
             + " (SELECT COUNT(*) FROM t_constat_livraison_ligne l WHERE l.constat_id = c.id),"
             + " (SELECT IFNULL(SUM(l.quantite), 0) FROM t_constat_livraison_ligne l WHERE l.constat_id = c.id),"
             + " IF(c.version > 1, CONCAT('Modifié le ', DATE_FORMAT(c.updated_at, '%d/%m/%Y %H:%i'), ' par ',"
-            + " IFNULL(" + String.format(NOM, "m") + ", '')), '')";
+            + " IFNULL(" + String.format(NOM, "m") + ", '')), ''),"
+            + " (SELECT IFNULL(SUM(l.quantite_retournee), 0) FROM t_constat_livraison_ligne l WHERE l.constat_id = c.id)";
+    /** Vrai s'il reste une boite a retourner : meme regle que {@link #etat}. */
+    private static final String RESTE = "EXISTS (SELECT 1 FROM t_constat_livraison_ligne l WHERE l.constat_id = c.id"
+            + " AND l.quantite_retournee < l.quantite)";
     private static final String SOURCE = " FROM t_constat_livraison c JOIN t_grossiste g ON g.lg_GROSSISTE_ID = c.grossiste_id"
             + " LEFT JOIN t_user u ON u.lg_USER_ID = c.user_id LEFT JOIN t_user a ON a.lg_USER_ID = c.annule_par"
             + " LEFT JOIN t_user m ON m.lg_USER_ID = c.modifie_par WHERE c.emplacement_id = ?1";
@@ -205,12 +325,17 @@ public class ConstatLivraisonService {
         return new JSONObject().put("id", r[0]).put("numero", numero(r[1])).put("version", r[2])
                 .put("grossisteId", r[3]).put("grossiste", r[4]).put("transmisLe", r[5]).put("transmisIso", r[6])
                 .put("livreur", r[7]).put("bl", r[8]).put("commentaire", r[9]).put("auteur", r[10]).put("creeLe", r[11])
-                .put("annule", r[12]).put("produits", r[13]).put("boites", r[14]).put("modifie", r[15]);
+                .put("annule", r[12]).put("produits", r[13]).put("boites", r[14]).put("modifie", r[15])
+                .put("retournees", r[16]).put("etat", etat(!String.valueOf(r[12]).isEmpty(),
+                        ((Number) r[14]).longValue(), ((Number) r[16]).longValue()));
     }
 
-    public JSONObject lister(String emplacement, String grossisteId, String recherche, int start, int limit) {
+    /** {@code etat} : EN_ATTENTE ou ENVOYE (constats annules exclus) ; autre valeur : tous. */
+    public JSONObject lister(String emplacement, String grossisteId, String recherche, String etat, int start,
+            int limit) {
         List<Object> p = new ArrayList<>(List.of(emplacement));
-        String ou = "";
+        String ou = "EN_ATTENTE".equals(etat) ? " AND c.annule_le IS NULL AND " + RESTE
+                : "ENVOYE".equals(etat) ? " AND c.annule_le IS NULL AND NOT " + RESTE : "";
         if (StringUtils.isNotBlank(grossisteId)) {
             p.add(grossisteId);
             ou += " AND c.grossiste_id = ?" + p.size();
@@ -246,17 +371,23 @@ public class ConstatLivraisonService {
         if (l.isEmpty()) {
             return null;
         }
+        return tete((Object[]) l.get(0)).put("lignes", lignes(id));
+    }
+
+    private JSONArray lignes(String id) {
         JSONArray lignes = new JSONArray();
-        for (Object o : q(
-                "SELECT famille_id, cip, nom, quantite, motif FROM t_constat_livraison_ligne WHERE constat_id = ?1"
-                        + " ORDER BY rang",
-                id).getResultList()) {
+        for (Object o : q("SELECT l.famille_id, l.cip, l.nom, l.quantite, l.motif, l.id AS ligne_id,"
+                + " l.quantite_retournee, IF(l.retourne_le IS NULL, '', CONCAT('Marqué le ',"
+                + " DATE_FORMAT(l.retourne_le, '%d/%m/%Y %H:%i'), ' par ', IFNULL(" + String.format(NOM, "u")
+                + ", ''))) FROM t_constat_livraison_ligne l LEFT JOIN t_user u ON u.lg_USER_ID = l.retourne_par"
+                + " WHERE l.constat_id = ?1 ORDER BY l.rang", id).getResultList()) {
             Object[] r = (Object[]) o;
             lignes.put(new JSONObject().put("produitId", r[0]).put("cip", r[1]).put("nom", r[2]).put("quantite", r[3])
                     .put("motif", r[4])
-                    .put("motifLibelle", MOTIFS.getOrDefault(String.valueOf(r[4]), String.valueOf(r[4]))));
+                    .put("motifLibelle", MOTIFS.getOrDefault(String.valueOf(r[4]), String.valueOf(r[4])))
+                    .put("ligneId", r[5]).put("retourne", r[6]).put("retourInfo", r[7]));
         }
-        return tete((Object[]) l.get(0)).put("lignes", lignes);
+        return lignes;
     }
 
     /** Tous les grossistes actifs : un constat ne depend pas d'une ligne « livre non facture ». */
