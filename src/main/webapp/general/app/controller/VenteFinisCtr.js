@@ -682,7 +682,29 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                 const o = Ext.JSON.decode(r.responseText, true) || {};
                 if (o.autorise && !bouton.isDestroyed) {
                     bouton.show();
+                    bouton.compte = true;
+                    testextjs.app.getController('VenteFinisCtr').compterReimpressions(bouton);
                 }
+            }
+        });
+    },
+    /** Demande du 28/12, point 2 : nombre de reimpressions de la periode affichee, sur le bouton. */
+    compterReimpressions: function (bouton) {
+        const vue = bouton.up('ventemanager'), du = vue && vue.down('#dtStart').getSubmitValue(), au = vue && vue.down('#dtEnd').getSubmitValue();
+        if (!du || !au) {
+            return;
+        }
+        const demande = bouton.demande = (bouton.demande || 0) + 1;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/duplicatas/utilisateurs', params: {du: du, au: au},
+            callback: function (opt, ok, r) {
+                if (bouton.isDestroyed || demande !== bouton.demande) {
+                    return;
+                }
+                const o = ok ? Ext.JSON.decode(r.responseText, true) || {} : {};
+                bouton.setText('Réimpressions' + (o.data ? ' (<b>' + Ext.util.Format.number(Ext.Array.sum(Ext.Array.map(o.data, function (l) {
+                    return l.reimpressions;
+                })), '0,000') + '</b>)' : ''));
             }
         });
     },
@@ -802,6 +824,10 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
     doSearch: function () {
         const me = this;
         me.getVentemanagerGrid().getStore().load({params: me.criteres()});
+        const reimpressions = me.getVentemanagerGrid().down('#controleReimpressions') || Ext.ComponentQuery.query('ventemanager #controleReimpressions')[0];
+        if (reimpressions && reimpressions.compte) {
+            me.compterReimpressions(reimpressions);
+        }
     },
     /* Le fichier est produit par le serveur avec les criteres affiches. On passe par window.location et
      * non par Ext.Ajax : la reponse est un fichier, c'est au navigateur de le prendre en charge. */

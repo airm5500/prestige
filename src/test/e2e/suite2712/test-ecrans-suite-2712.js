@@ -24,6 +24,9 @@ const retires = [];
 const retirerDroit = (d) => { const r = q(`SELECT IFNULL(GROUP_CONCAT(rp.lg_ROLE_PRIVILEGE), '') FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = '${d}' AND rp.lg_ROLE_ID = '${ROLE}'`).split(',').filter(Boolean);
   r.forEach((id) => { const t = 'zze2e_rp_' + retires.length; exec(`DROP TABLE IF EXISTS ${t}; CREATE TABLE ${t} AS SELECT * FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${id}'; DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${id}'`); retires.push(t); }); return r.length; };
 const remettreDroits = () => { while (retires.length) { const t = retires.pop(); exec(`INSERT IGNORE INTO t_role_privelege SELECT * FROM ${t}; DROP TABLE ${t}`); } };
+/* accueil (logo de l'en-tete), puis bulle « Nouvelle vente » a gauche (demande du 28/12 : plus de bouton dans l'en-tete) */
+const accueil = async (p) => { await p.click('.hdr-brand'); await p.waitForFunction(() => document.querySelectorAll('#mainmenumanager .prestige-metro .mt-tuile').length > 0, null, { timeout: 60000 }); };
+const nouvelleVente = async (p) => { await accueil(p); await p.waitForSelector('.mt-bulle-vente:not(.mt-bulle-cachee)', { timeout: 20000 }); await p.waitForTimeout(1200); await p.click('.mt-bulle-vente', { force: true }); };
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 
 (async () => {
@@ -43,14 +46,14 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
     /* ------------------------------------------------ A ------------------------------------------------ */
     if (SEUL.includes('A')) {
       const { p, api } = sess;
-      await vue(p, '#vente-btn'); await p.click('.hdr-vente'); await vue(p, 'doventemanager #contenu'); await p.waitForSelector('#bulle-acces-rapides', { timeout: 20000 }); await p.waitForTimeout(1500);
+      await nouvelleVente(p); await vue(p, 'doventemanager #contenu'); await p.waitForSelector('#bulle-acces-rapides', { timeout: 20000 }); await p.waitForTimeout(1500);
       ok('A. « Nouvelle vente » ouvre l\'écran de vente, une seule bulle', await p.locator('#bulle-acces-rapides').count() === 1);
       await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(900);
       const g = await p.evaluate(() => { const b = document.getElementById('bulle-acces-rapides'), r = b.getBoundingClientRect(); const libre = (s) => { const c = Ext.ComponentQuery.query(s).filter((x) => x.isVisible(true))[0]; if (!c) { return s + ' absent'; }
           const x = c.getEl().dom.getBoundingClientRect(); return r.right <= x.left || r.left >= x.right || r.bottom <= x.top || r.top >= x.bottom; };
-        const v = Ext.getCmp('vente-btn').getEl().dom.getBoundingClientRect(), o = Ext.getCmp('hdr-officine').getEl().dom.getBoundingClientRect();
-        return { dans: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cloture: libre('doventemanager #contenu [xtype=toolbar] #btnCloture'), produit: libre('doventemanager #contenu [xtype=fieldcontainer] #produit'), entete: v.right <= o.left + 1 && v.width > 60, place: [r.left, r.top].map(Math.round).join() }; });
-      ok('A. 1280x600 : bulle dans l\'écran, ne couvre ni Terminer ni le champ produit ; en-tête sans chevauchement', g.dans && g.cloture === true && g.produit === true && g.entete, JSON.stringify(g));
+        const o = Ext.getCmp('hdr-officine').getEl().dom.getBoundingClientRect();
+        return { dans: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, cloture: libre('doventemanager #contenu [xtype=toolbar] #btnCloture'), produit: libre('doventemanager #contenu [xtype=fieldcontainer] #produit'), entete: !Ext.getCmp('vente-btn') && !document.querySelector('.hdr-vente') && o.width > 60, place: [r.left, r.top].map(Math.round).join() }; });
+      ok('A. 1280x600 : bulle dans l\'écran, ne couvre ni Terminer ni le champ produit ; plus de « Nouvelle vente » dans l\'en-tête', g.dans && g.cloture === true && g.produit === true && g.entete, JSON.stringify(g));
       await V.cliquer(p, 'doventemanager #contenu [xtype=fieldcontainer] #produit'); const f0 = await p.evaluate(() => document.activeElement.id);
       await p.click('#bulle-acces-rapides .par-bouton'); await p.waitForTimeout(300);
       const acces = await p.evaluate(() => Array.from(document.querySelectorAll('#bulle-acces-rapides [data-acces]')).filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }).map((e) => e.textContent.trim()));
@@ -68,10 +71,10 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       ok('A. Vente en cours : la fenêtre « Quitter la vente » protège la vente', garde);
       if (garde) { await p.click('#psv-choix-attente'); } await vue(p, 'ventemanager'); await p.waitForTimeout(600);
       ok('A. Ventes terminées ouvertes, vente gardée en attente, bulle retirée', await p.locator('#bulle-acces-rapides').count() === 0 && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${v}' AND str_STATUT <> 'is_Closed'`) === '1');
-      await p.click('.hdr-vente'); await p.waitForSelector('#bulle-acces-rapides', { timeout: 30000 }); await p.waitForTimeout(1200);
+      await nouvelleVente(p); await p.waitForSelector('#bulle-acces-rapides', { timeout: 30000 }); await p.waitForTimeout(1200);
       const c0 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.mouse.move(c0.x + 20, c0.y + 20); await p.mouse.down(); await p.mouse.move(c0.x + 220, c0.y - 80, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(300);
-      const c1 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.reload(); await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && Ext.getCmp('vente-btn') && Ext.getCmp('vente-btn').isVisible(), null, { timeout: 90000 }); await p.waitForTimeout(1500);
-      await p.click('.hdr-vente'); await p.waitForSelector('#bulle-acces-rapides', { timeout: 30000 }); await p.waitForTimeout(1500); const c2 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox();
+      const c1 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.reload(); await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && Ext.getCmp('hdr-officine') && Ext.getCmp('hdr-officine').isVisible(), null, { timeout: 90000 }); await p.waitForTimeout(1500);
+      await nouvelleVente(p); await p.waitForSelector('#bulle-acces-rapides', { timeout: 30000 }); await p.waitForTimeout(1500); const c2 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox();
       ok('A. Bulle déplacée à la souris, sans s\'ouvrir ; place gardée après rechargement', Math.abs(c1.x - c0.x - 200) < 3 && Math.abs(c2.x - c1.x) < 3 && Math.abs(c2.y - c1.y) < 3 && await p.locator('#bulle-acces-rapides.par-ouverte').count() === 0, JSON.stringify([c0, c1, c2]));
       const n0 = erreurs.length; const c3 = await p.locator('#bulle-acces-rapides .par-bouton').boundingBox(); await p.mouse.move(c3.x + 20, c3.y + 20); await p.mouse.down(); await p.mouse.move(c3.x + 60, c3.y + 20, { steps: 3 }); await p.evaluate(() => PrestigeAccesRapides.retirer()); await p.mouse.move(c3.x + 120, c3.y + 20, { steps: 3 }); await p.mouse.up(); await p.waitForTimeout(200);
       ok('A. Écran fermé pendant le déplacement de la bulle : aucune erreur', erreurs.length === n0, erreurs.slice(n0).join(' | ')); erreurs.length = n0;
@@ -79,7 +82,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
       ['P_SM_MVT_CAISSE', 'P_SM_CAISSE', 'P_SM_CLOTURER_CAISSE', 'P_CONTROLE_DUPLICATAS', 'P_NOTIFICATION_TACHES', 'P_INFO_OFFICINE'].forEach(retirerDroit);
       const s2 = await reconnecter(); const r = await s2.api('GET', '../api/v1/acces-rapides'); const ouv = q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = 'P_SM_CAISSE_OUVERTURE_CLOTURE' AND rp.lg_ROLE_ID = '${ROLE}'`) !== '0';
       await s2.p.waitForTimeout(1500);
-      ok('A. Droits retirés : ni « Nouvelle vente », ni mouvement ; clôture par l\'écran permis seulement', r.vente === false && r.actions.map((x) => x.id + ':' + x.ecran).join() === 'ventes:ventemanager' + (ouv ? ',cloture:caisseouverturecloture' : '') && await s2.p.evaluate(() => !Ext.getCmp('vente-btn').isVisible()), JSON.stringify(r));
+      ok('A. Droits retirés : ni « Nouvelle vente », ni mouvement ; clôture par l\'écran permis seulement', r.vente === false && r.actions.map((x) => x.id + ':' + x.ecran).join() === 'ventes:ventemanager' + (ouv ? ',cloture:caisseouverturecloture' : '') && (await accueil(s2.p), await s2.p.waitForTimeout(1500), await s2.p.locator('.mt-bulle-vente').count() === 0), JSON.stringify(r));
       const d = await s2.api('GET', '../api/v1/duplicatas/utilisateurs?du=2026-12-01&au=2026-12-27'); await V.ouvrirEcran(s2.p, 'SERVICE CLIENT', 'Vente terminées', 'ventemanager'); await vue(s2.p, 'ventemanager'); await s2.p.waitForTimeout(1500);
       ok('B. Sans le droit : bouton caché, serveur refuse', !d.data && d.success !== true && await s2.p.evaluate(() => { const b = Ext.ComponentQuery.query('ventemanager #controleReimpressions')[0]; return !!b && !b.isVisible(true); }), JSON.stringify(d).slice(0, 200));
       const m = await s2.api('GET', '../api/v1/messages-internes/a-signaler'); ok('F. Sans le droit : aucune tâche annoncée, compteur présent', m.http === 200 && !(m.taches || []).length && 'tachesNouvelles' in m, JSON.stringify(m).slice(0, 250));
