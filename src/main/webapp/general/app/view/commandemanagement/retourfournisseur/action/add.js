@@ -75,7 +75,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                     root: 'results',
                     totalProperty: 'total'
                 },
-                tiemout: 180000
+                timeout: 60000
             }
         });
 
@@ -116,7 +116,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                     root: 'results',
                     totalProperty: 'total'
                 },
-                timeout: 1800
+                timeout: 60000 /* 1,8 s : liste vide sans message des que le serveur tardait (appaul, 28/12) */
             },
             autoLoad: false
 
@@ -169,6 +169,9 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
         store_details_retourfournisseur.on('load', function () {
             Me.chargerEtatPml();
         });
+        if (window.PrestigeDerniereReponse) {
+            window.PrestigeDerniereReponse(store_famille_retourfrs); /* BL change pendant le chargement */
+        }
         this.cellEditing = new Ext.grid.plugin.CellEditing({
             clicksToEdit: 1
         });
@@ -241,7 +244,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                                                     Me.blChoisi = record;
                                                     Ext.getCmp('str_GROSSISTE_LIBELLE').setValue(record.get('str_GROSSISTE_LIBELLE'));
                                                     comboFamille.clearValue();
-                                                    comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(cmp.getValue()); /* retour du 06/12 : & # + dans le numero */
+                                                    comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(cmp.getValue()) + "&blId=" + encodeURIComponent(record.get('lg_BON_LIVRAISON_ID') || ''); /* retour du 06/12 : & # + dans le numero */
                                                     comboFamille.getStore().reload();
                                                     comboFamille.enable();
                                                     Ext.getCmp('str_NAME').focus(true, 100, function () {
@@ -699,7 +702,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
         /* retours du 08/10 (13) : ouvert depuis l'etat de controle des achats, bon de livraison deja choisi */
         const pre = this.getOdatasource() && this.getOdatasource().blPreselection;
         if (pre && titre !== "Modification fiche retour fournisseur") {
-            Me.choisirBl(pre.ref, pre.grossiste);
+            Me.choisirBl(pre.ref, pre.grossiste, pre.id);
         }
 
         Ext.getCmp('gridpanelID').on('edit', function (editor, e) {
@@ -754,7 +757,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
         });
     },
     /* bon de livraison choisi d'office : meme effet qu'un choix dans la liste (grossiste, produits du bon) */
-    choisirBl: function (refBl, grossiste) {
+    choisirBl: function (refBl, grossiste, blId) {
         const combo = Ext.getCmp('lg_BON_LIVRAISON_ID');
         combo.getStore().load({
             params: {query: refBl},
@@ -764,7 +767,10 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                 const i = s.findBy(function (r) {
                     return r.get('str_REF_LIVRAISON') === refBl && (!grossiste || r.get('str_GROSSISTE_LIBELLE') === grossiste);
                 });
-                const rec = i >= 0 ? s.getAt(i) : s.findRecord('str_REF_LIVRAISON', refBl, 0, false, false, true);
+                /* 28/12 : le BL demande lui-meme, meme s'il n'est pas dans la premiere page ; jamais un homonyme */
+                const parId = blId ? s.findExact('lg_BON_LIVRAISON_ID', blId) : -1;
+                const rec = parId >= 0 ? s.getAt(parId) : blId ? s.insert(0, {lg_BON_LIVRAISON_ID: blId,
+                    str_REF_LIVRAISON: refBl, str_GROSSISTE_LIBELLE: grossiste})[0] : i >= 0 ? s.getAt(i) : s.findRecord('str_REF_LIVRAISON', refBl, 0, false, false, true);
                 if (!rec) {
                     return;
                 }
@@ -773,7 +779,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                 Ext.getCmp('str_GROSSISTE_LIBELLE').setValue(grossiste || combo.findRecord('str_REF_LIVRAISON', refBl).get('str_GROSSISTE_LIBELLE'));
                 const comboFamille = Ext.getCmp('str_NAME');
                 comboFamille.clearValue();
-                comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(refBl);
+                comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(refBl) + "&blId=" + encodeURIComponent(rec.get('lg_BON_LIVRAISON_ID') || '');
                 comboFamille.getStore().reload();
                 comboFamille.enable();
                 comboFamille.focus(true, 100);

@@ -131,7 +131,9 @@ const pire = (l) => (l.length && l.every((x) => x.http === 200 && Number.isFinit
     ok(`Délai : messages à signaler sous ${PLAFOND_MS} ms côté serveur (pire des appels, chacun mesuré et en 200)`, pire(appels.signaler) !== null && pire(appels.signaler) < PLAFOND_MS,
       appels.signaler.map((x) => x.http + ':' + x.dur).join(' '));
     const dernier = appels.compteur[appels.compteur.length - 1].corps || {};
-    const base = enAttenteBase();
+    /* depuis le 28/12 la pastille ajoute les BL a TVA incoherente */
+    const tva = Number(((await p.evaluate(async () => (await fetch('../api/v1/tableau-bord/alertes?frais=1')).json())).tvaBl || {}).nombre || 0);
+    const base = enAttenteBase() + tva;
     ok('Rapprochement : compteur de l\'écran = tâches en attente sur vente clôturée en base', Number(dernier.enAttente) === base,
       JSON.stringify(dernier).slice(0, 160) + ' / base ' + base + ' (' + typeof dernier.enAttente + ')');
 

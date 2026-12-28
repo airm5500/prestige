@@ -101,7 +101,8 @@ public class EtatControlBonResource {
             @DefaultValue("") @QueryParam(value = "ecart") String ecart,
             @QueryParam(value = "groupeId") String groupeId, @QueryParam(value = "userId") String userId,
             @DefaultValue("1") @QueryParam(value = "lignes") String lignes,
-            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente) {
+            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente,
+            @DefaultValue("DESC") @QueryParam(value = "ordre") String ordre) {
         grossisteId = cible(grossisteId, groupeId);
         boolean returnFullBLLAuthority = Utils.hasAuthorityByName(Utils.getconnectedUserPrivileges(servletRequest),
                 Parameter.ACTION_RETURN_FULL_BL);
@@ -110,10 +111,13 @@ public class EtatControlBonResource {
          * {id}/lignes, a la demande. Sans le parametre, la reponse reste celle d'avant (applications mobiles).
          */
         boolean avecLignes = !"0".equals(lignes.trim()) && !"false".equalsIgnoreCase(lignes.trim());
-        return Response.ok().entity(etatControlBonService
-                .list(returnFullBLLAuthority, search, dtStart, dtEnd, grossisteId, start, limit, dateType,
-                        filtres(statutControle, ecart, tvaIncoherente, dtStart, dtEnd, dateType), userId, avecLignes)
-                .toString()).build();
+        return Response.ok()
+                .entity(etatControlBonService
+                        .list(returnFullBLLAuthority, search, dtStart, dtEnd, grossisteId, start, limit, dateType,
+                                filtres(statutControle, ecart, tvaIncoherente, dtStart, dtEnd, dateType).ordre(ordre),
+                                userId, avecLignes)
+                        .toString())
+                .build();
 
     }
 
@@ -163,7 +167,8 @@ public class EtatControlBonResource {
             @DefaultValue("") @QueryParam(value = "statutControle") String statutControle,
             @DefaultValue("") @QueryParam(value = "ecart") String ecart,
             @QueryParam(value = "groupeId") String groupeId,
-            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente) {
+            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente,
+            @DefaultValue("DESC") @QueryParam(value = "ordre") String ordre) {
         grossisteId = cible(grossisteId, groupeId);
         dal.TUser user = (dal.TUser) servletRequest.getSession().getAttribute(util.Constant.AIRTIME_USER);
         if (user == null) {
@@ -174,7 +179,7 @@ public class EtatControlBonResource {
             boolean fullAuth = Utils.hasAuthorityByName(Utils.getconnectedUserPrivileges(servletRequest),
                     Parameter.ACTION_RETURN_FULL_BL);
             rest.service.filtre.FiltresControleAchat filtres = filtres(statutControle, ecart, tvaIncoherente, dtStart,
-                    dtEnd, dateType);
+                    dtEnd, dateType).ordre(ordre);
             java.util.List<rest.service.dto.EtatControlBon> bons = etatControlBonService.tous(fullAuth, search, dtStart,
                     dtEnd, grossisteId, dateType, filtres);
             java.util.List<rest.service.dto.LigneControleAchat> lignes = new java.util.ArrayList<>();
@@ -439,13 +444,13 @@ public class EtatControlBonResource {
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "dateType") String dateType,
             @QueryParam(value = "groupeId") String groupeId,
             @QueryParam(value = "statutControle") String statutControle, @QueryParam(value = "ecart") String ecart,
-            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente) throws IOException {
+            @DefaultValue("0") @QueryParam(value = "tvaIncoherente") String tvaIncoherente,
+            @DefaultValue("DESC") @QueryParam(value = "ordre") String ordre) throws IOException {
 
-        return this.exportExcelUtilService
-                .exportToExecel(
-                        etatControlBonService.generate(search, dtStart, dtEnd, cible(grossisteId, groupeId), dateType,
-                                filtres(statutControle, ecart, tvaIncoherente, dtStart, dtEnd, dateType)),
-                        "etat_control_");
+        return this.exportExcelUtilService.exportToExecel(
+                etatControlBonService.generate(search, dtStart, dtEnd, cible(grossisteId, groupeId), dateType,
+                        filtres(statutControle, ecart, tvaIncoherente, dtStart, dtEnd, dateType).ordre(ordre)),
+                "etat_control_");
 
     }
 

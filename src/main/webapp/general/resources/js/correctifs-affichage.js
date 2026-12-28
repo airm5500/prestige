@@ -258,6 +258,24 @@ window.PrestigeAffichage = window.PrestigeAffichage || {};
     window.PrestigeAffichage.incidentsMiseEnPage = incidents;
 })();
 
+/**
+ * 28/12 : seule la derniere demande d'une liste compte. ExtJS applique les reponses dans l'ordre ou elles arrivent :
+ * une ancienne demande lente remplacait la liste de la nouvelle (autre bon de livraison, autre ordre de dates).
+ */
+window.PrestigeDerniereReponse = function (store) {
+    var derniere = null, appliquer = store.onProxyLoad;
+    store.on('beforeload', function (st, operation) {
+        derniere = operation;
+    });
+    store.onProxyLoad = function (operation) {
+        if (derniere && operation !== derniere) {
+            return;
+        }
+        appliquer.apply(this, arguments);
+    };
+    return store;
+};
+
 /*
  * Editions PDF longues : l'onglet doit etre ouvert DANS le clic de l'utilisateur. Ouvert plus
  * tard, a l'arrivee de la reponse du serveur, le navigateur le prend pour une fenetre

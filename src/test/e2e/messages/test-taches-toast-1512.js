@@ -78,6 +78,7 @@ const signaux = (venteId, userId) => q(`SELECT COUNT(*) FROM t_tache_interne_sig
     const sa = await ouvrir(CA.login);
     const pc = sc.p, pa = sa.p;
     await T.rafraichirPastille(pc);
+    await T.lireTva(pc);
     const pastilleAvant = await T.pastille(pc);
     ok('Précondition : C voit l\'icône des tâches (droit), A ne la voit pas', pastilleAvant.visible && !(await T.pastille(pa)).visible, JSON.stringify(pastilleAvant));
     const sv = await ouvrir(ENV_E2E.LOGIN);
@@ -107,8 +108,8 @@ const signaux = (venteId, userId) => q(`SELECT COUNT(*) FROM t_tache_interne_sig
     await pc.waitForTimeout(2500);
     const pastilleApres = await T.pastille(pc);
     const attendu = enAttenteVisibles();
-    ok('2. Pastille de C mise à jour avec le toast, sans autre geste : = base (' + attendu + ')', Number(pastilleApres.texte === '99+' ? 100 : pastilleApres.texte || 0) === Math.min(attendu, 100)
-      && Number(pastilleAvant.texte || 0) + 2 <= Math.max(attendu, 2), JSON.stringify({ pastilleAvant, pastilleApres, attendu }));
+    ok('2. Pastille de C mise à jour avec le toast, sans autre geste : = base (' + attendu + ')', Number(pastilleApres.texte === '99+' ? 100 : pastilleApres.texte || 0) === Math.min(attendu + T.tva.n, 100)
+      && Number(pastilleAvant.texte || 0) + 2 <= Math.max(attendu + T.tva.n, 2), JSON.stringify({ pastilleAvant, pastilleApres, attendu }));
     ok('2. Base : 2 signalements pour C', signaux(venteId, CC.id) === '2', signaux(venteId, CC.id));
 
     /* 3. A sans le droit */
@@ -147,7 +148,7 @@ const signaux = (venteId, userId) => q(`SELECT COUNT(*) FROM t_tache_interne_sig
     ok('4. C reconnecté : aucun toast pour des tâches déjà signalées', !(await toasts(sc2.p)).some((t) => t.type === 'tache') && signaux(venteId, CC.id) === '2', JSON.stringify(await toasts(sc2.p)));
     await T.rafraichirPastille(sc2.p);
     const pastilleRecon = await T.pastille(sc2.p);
-    ok('4. C reconnecté : pastille = base', Number(pastilleRecon.texte || 0) === Math.min(enAttenteVisibles(), 100) || pastilleRecon.texte === '99+', JSON.stringify(pastilleRecon));
+    ok('4. C reconnecté : pastille = base', Number(pastilleRecon.texte || 0) === Math.min(enAttenteVisibles() + T.tva.n, 100) || pastilleRecon.texte === '99+', JSON.stringify(pastilleRecon));
 
     /* 7. bilan */
     const nbSignaux = q(`SELECT COUNT(*) FROM t_tache_interne_signal s JOIN t_tache_interne t ON t.id = s.tache_id WHERE t.vente_id = '${venteId}'`);

@@ -45,6 +45,18 @@ public final class FiltresControleAchat {
         this.bonsTva = bonsTva;
     }
 
+    /** Demande du 28/12 : ordre des dates demande a l'ecran (faux : le plus recent d'abord, comme avant). */
+    private boolean croissant;
+
+    public FiltresControleAchat ordre(String ordre) {
+        this.croissant = ordre != null && "ASC".equalsIgnoreCase(ordre.trim());
+        return this;
+    }
+
+    public boolean isCroissant() {
+        return croissant;
+    }
+
     public boolean inactif() {
         return statut == Statut.TOUS && ecart == Ecart.TOUS && bonsTva == null;
     }
@@ -124,6 +136,9 @@ public final class FiltresControleAchat {
         }
         if (bonsTva != null) {
             criteres.add("TVA incohérente");
+        }
+        if (croissant) {
+            criteres.add("Du plus ancien au plus récent");
         }
         return criteres;
     }

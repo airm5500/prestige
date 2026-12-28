@@ -24,6 +24,13 @@ Ext.define('testextjs.view.devis.DoDevis', {
         padding: 10
     },
     initComponent: function () {
+        /* demande du 28/12 : net à payer = total - remise, à chaque changement de l'un ou de l'autre */
+        var majNet = function (c) {
+            var b = c.up('toolbar'), n = function (id) {
+                return parseInt(b.down(id).getValue(), 10) || 0;
+            };
+            b.down('#netAPayer').setValue(n('#totalField') - n('#montantRemise'));
+        };
 
         var natureventeStore = new Ext.data.Store({
             model: 'testextjs.model.caisse.Nature',
@@ -761,7 +768,8 @@ Ext.define('testextjs.view.devis.DoDevis', {
                                                             },
                                                             fieldStyle: "color:blue;font-weight: bold;font-size: 1.3em",
                                                             margin: '0 5 0 0',
-                                                            value: 0
+                                                            value: 0,
+                                                            listeners: {change: majNet}
                                                         },
                                                         {
                                                             xtype: 'tbseparator'
@@ -778,6 +786,23 @@ Ext.define('testextjs.view.devis.DoDevis', {
                                                             },
                                                             fieldStyle: "color:blue;font-weight: bold;font-size: 1.3em",
                                                             margin: '0 0 0 0',
+                                                            value: 0,
+                                                            listeners: {change: majNet}
+                                                        },
+                                                        {
+                                                            xtype: 'tbseparator'
+                                                        },
+                                                        {
+                                                            /* demande du 28/12 : le net suit le total et la remise, sans clic */
+                                                            xtype: 'displayfield',
+                                                            fieldLabel: 'NET À PAYER',
+                                                            itemId: 'netAPayer',
+                                                            cls: 'vp-total-badge vp-net-badge',
+                                                            flex: 1,
+                                                            labelWidth: 90,
+                                                            renderer: function (v) {
+                                                                return Ext.util.Format.number(v, '0,000.') + ' CFA';
+                                                            },
                                                             value: 0
                                                         }
                                                     ]

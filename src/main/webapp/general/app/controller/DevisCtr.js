@@ -385,10 +385,18 @@ Ext.define('testextjs.controller.DevisCtr', {
      * pas prendre le focus de la saisie. Sans remise choisie, rien n'est demande.
      */
     recalculerRemise: function () {
-        var me = this, vente = me.getCurrent(), remiseCombo = me.getVnoremise(), typeVente = me.getTypeVenteCombo();
+        var me = this, vente = me.getCurrent(), remiseCombo = me.getVnoremise();
         var remiseId = remiseCombo ? remiseCombo.getValue() : null;
-        /* au comptant seulement : le calcul net/vno ne repartit pas les parts du tiers-payant (Carnet) */
-        if (!vente || !remiseId || (typeVente && typeVente.getValue() && typeVente.getValue() !== '1')) {
+        /* demande du 28/12 : la proforma « Carnet » aussi. Sa remise gardait le montant d'avant l'ajout ou le changement
+           de quantite, jusque sur l'imprime. Une proforma n'a pas encore de part tiers-payant a repartir, et « Afficher
+           le net » faisait deja ce meme calcul. */
+        if (!vente || !remiseId) {
+            return;
+        }
+        /* 28/12 : un seul recalcul a la fois. Deux en meme temps pouvaient finir dans le desordre et laisser en base la
+           remise de l'ancienne quantite ; la demande arrivee entre-temps part a la fin de celui en cours. */
+        if (me.recalculEnCours) {
+            me.recalculARefaire = true;
             return;
         }
         /* seconde contre-verification Codex : seule la derniere demande compte (une reponse perimee est ignoree) ;
@@ -401,13 +409,21 @@ Ext.define('testextjs.controller.DevisCtr', {
                 return;
             }
             me.recalculEnCours = false;
+            if (me.recalculARefaire) {
+                me.recalculARefaire = false;
+                me.recalculerRemise();
+                if (me.recalculEnCours) {
+                    return;
+                }
+            }
             if (me.clotureEnAttente) {
                 me.clotureEnAttente = false;
                 me.doCloture();
             }
         };
         var echec = function () {
-            if (numero === me.numeroRecalcul && me.getCurrent() && me.getCurrent().lgPREENREGISTREMENTID === venteId) {
+            /* un autre recalcul attend : c'est lui qui donnera la remise, puis l'enregistrement demande */
+            if (!me.recalculARefaire && numero === me.numeroRecalcul && me.getCurrent() && me.getCurrent().lgPREENREGISTREMENTID === venteId) {
                 me.clotureEnAttente = false;
                 Ext.Msg.alert('Remise', "Le montant de la remise n'a pas pu être recalculé : cliquez sur « Net » avant"
                         + " d'enregistrer la proforma.");
@@ -826,14 +842,11 @@ Ext.define('testextjs.controller.DevisCtr', {
                 if (result.success) {
                     var data = result.data;
                     me.getTotalField().setValue(data.montant);
-                    /* le retrait renvoie deja le net recalcule (shownetpayVno) : pas de second calcul */
+                    /* le retrait renvoie la remise a afficher mais ne l'enregistre pas : l'imprime gardait l'ancienne (28/12) */
                     if (data && data.remise !== undefined && data.remise !== null) {
-                        me.numeroRecalcul = (me.numeroRecalcul || 0) + 1;
-                        me.recalculEnCours = false;
                         me.getMontantRemise().setValue(data.remise);
-                    } else {
-                        me.recalculerRemise();
                     }
+                    me.recalculerRemise();
                     me.getVnoproduitCombo()
                             .focus(false, 100);
                     me.refresh();
@@ -875,6 +888,9 @@ Ext.define('testextjs.controller.DevisCtr', {
                             me.getMontantRemise().setValue(data.remise);
                         } else if (data && data.montantRemise !== undefined && data.montantRemise !== null) {
                             me.getMontantRemise().setValue(data.montantRemise);
+                        } else {
+                            /* Carnet : la reponse n'a pas de net, il est demande */
+                            me.recalculerRemise();
                         }
                         me.getVnoproduitCombo()
                                 .focus(false, 100);
@@ -1131,17 +1147,21 @@ Ext.define('testextjs.controller.DevisCtr', {
                 e.record.commit();
 //                 me.getVnoproduitCombo().focus(true, 100);
                 var result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
+                if (result && result.success) {
                     me.current = result.data;
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     me.recalculerRemise();
                     me.refresh();
+                } else {
+                    /* demande du 28/12 : refus muet, la quantite tapee restait affichee avec l'ancien total */
+                    me.refresh();
+                    Ext.Msg.alert('Modification du produit', (result && result.msg) || "La modification n'a pas été enregistrée");
                 }
             },
             failure: function (response, options) {
                 progress.hide();
                 editor.cancelEdit();
-                e.record.commit();
+                me.refresh(); /* la quantite revient a celle de la base */
                 Ext.Msg.alert("Message", "L'opération a échoué " + response.status);
             }
 

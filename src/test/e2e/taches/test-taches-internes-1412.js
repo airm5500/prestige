@@ -122,9 +122,10 @@ const prixFiche = (id) => Number(q("SELECT int_PRICE FROM t_famille WHERE lg_FAM
     await p.reload({ waitUntil: 'domcontentloaded' });
     await p.waitForFunction(() => { const n = window.Ext && window.testextjs && Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
     await rafraichirPastille(p);
+    await T.lireTva(p);
     const enAttente = enAttenteVisibles();
     const ps = await pastille(p);
-    ok('3. En-tête : icône presse-papiers coché, pastille = tâches en attente en base', ps.visible && /fa-clipboard-check/.test(ps.icone) && Math.min(lu(ps.texte), 100) === Math.min(enAttente, 100) && enAttente === avantPastille + 3,
+    ok('3. En-tête : icône presse-papiers coché, pastille = tâches en attente en base', ps.visible && /fa-clipboard-check/.test(ps.icone) && Math.min(lu(ps.texte), 100) === Math.min(enAttente + T.tva.n, 100) && enAttente === avantPastille + 3,
       JSON.stringify(ps) + ' base ' + enAttente);
     await p.setViewportSize({ width: 1280, height: 600 });
     await ouvrirMenu(p);
@@ -162,7 +163,7 @@ const prixFiche = (id) => Number(q("SELECT int_PRICE FROM t_famille WHERE lg_FAM
       && /\|FAITE\|/.test(b1) && b1.split('|')[7] === A.ADMIN && q(`SELECT COUNT(*) FROM t_tache_interne WHERE vente_id = '${venteId}' AND type = 'DECONDITIONNEMENT' AND traitee_le IS NOT NULL`) === '1',
       JSON.stringify(f1) + ' | ' + b1);
     await rafraichirPastille(p);
-    ok('5. Pastille − 1 après « Fait »', Math.min(lu((await pastille(p)).texte), 100) === Math.min(enAttente - 1, 100) && enAttenteVisibles() === enAttente - 1, (await pastille(p)).texte);
+    ok('5. Pastille − 1 après « Fait »', Math.min(lu((await pastille(p)).texte), 100) === Math.min(enAttente - 1 + T.tva.n, 100) && enAttenteVisibles() === enAttente - 1, (await pastille(p)).texte);
     const coche = await p.evaluate(() => { const c = Ext.ComponentQuery.query('tachesinternes #reporterPrix')[0]; return c ? c.getValue() : null; });
     ok('5. Option « reporter le prix gardé sur la fiche » cochée par défaut', coche === true, String(coche));
     const tracesPrix = () => q(`SELECT COUNT(*) FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND dt_CREATED >= '${DEBUT}'`);
@@ -204,7 +205,7 @@ const prixFiche = (id) => Number(q("SELECT int_PRICE FROM t_famille WHERE lg_FAM
     const cpt = await api('GET', '../api/v1/taches-internes/compteur');
     const attente = ((await api('GET', '../api/v1/taches-internes?statut=EN_ATTENTE')).data || []).some((x) => x.venteId === vente2);
     ok('6. Vente annulée : sa tâche apparaît « annulée », hors des tâches en attente et de la pastille', annulee.success === true && l2 && l2.statut === 'ANNULEE' && !attente
-      && cpt.enAttente === enAttenteVisibles(),
+      && cpt.enAttente === enAttenteVisibles() + T.tva.n,
       JSON.stringify({ ann: annulee.success, msg: annulee.msg, statut: l2 && l2.statut, attente, cpt }));
     const refusAnnulee = await api('POST', '../api/v1/taches-internes/' + (l2 || {}).id + '/faite', { reporterPrix: true });
     ok('6. Une tâche annulée ne se traite pas (aucun prix reporté)', !!l2 && refusAnnulee.success === false && /annulée/.test(refusAnnulee.message || '') && prixFiche(PX.id) === prixAvant

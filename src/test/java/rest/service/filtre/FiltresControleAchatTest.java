@@ -90,4 +90,22 @@ class FiltresControleAchatTest {
     void uneListeAbsenteNeFaitPasEchouerLeFiltrage() {
         assertTrue(new FiltresControleAchat("CONTROLE", "").appliquer(null).isEmpty());
     }
+
+    /** Demande du 28/12 : l'ordre des dates ne filtre rien, et toute valeur autre que ASC laisse l'ordre d'avant. */
+    @Test
+    void ordreDesDates() {
+        for (String avant : new String[] { null, "", "DESC", "desc", "n'importe quoi" }) {
+            FiltresControleAchat f = new FiltresControleAchat("", "").ordre(avant);
+            assertFalse(f.isCroissant(), "ordre " + avant);
+            assertTrue(f.libelles().isEmpty());
+        }
+        for (String croissant : new String[] { "ASC", " asc " }) {
+            FiltresControleAchat f = new FiltresControleAchat("", "").ordre(croissant);
+            assertTrue(f.isCroissant());
+            assertTrue(f.inactif(), "l'ordre seul garde la pagination en base");
+            assertEquals(4, f.appliquer(jeu()).size());
+            assertEquals(1, f.libelles().size());
+        }
+        assertFalse(new FiltresControleAchat("CONTROLE", "").isCroissant());
+    }
 }

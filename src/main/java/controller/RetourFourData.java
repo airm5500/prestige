@@ -93,16 +93,19 @@ public class RetourFourData extends HttpServlet {
                 search_value = request.getParameter("search_value");
 
             }
-            JSONObject json = findRetourBl(lg_BON_LIVRAISON_ID, search, start, limit, entityManager);
+            JSONObject json = findRetourBl(lg_BON_LIVRAISON_ID, request.getParameter("blId"), search, start, limit,
+                    entityManager);
             out.println(json);
         }
     }
 
-    private JSONObject findRetourBl(String lgBONLIVRAISONID, String search, int start, int limit, EntityManager em) {
+    private JSONObject findRetourBl(String lgBONLIVRAISONID, String blId, String search, int start, int limit,
+            EntityManager em) {
         JSONObject json = new JSONObject();
         JSONArray data = new JSONArray();
         try {
-            int count = findRetourBl(search, lgBONLIVRAISONID, em);
+            List<String> bons = bonsClos(lgBONLIVRAISONID, blId, em);
+            int count = bons.isEmpty() ? 0 : findRetourBl(search, bons, em);
             if (count > 0) {
                 CriteriaBuilder cb = em.getCriteriaBuilder();
                 CriteriaQuery<TBonLivraisonDetail> cq = cb.createQuery(TBonLivraisonDetail.class);
@@ -111,10 +114,7 @@ public class RetourFourData extends HttpServlet {
                 cq.select(root);
                 Predicate predicate = cb.conjunction();
                 predicate = cb.and(predicate,
-                        cb.equal(root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.strREFLIVRAISON),
-                                lgBONLIVRAISONID));
-                predicate = cb.and(predicate, cb.equal(
-                        root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.strSTATUT), "is_Closed"));
+                        root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.lgBONLIVRAISONID).in(bons));
 
                 /* plan du 09/11, point 4 : recherche « contient » (et non plus « commence par ») */
                 if (!"".equals(search)) {
@@ -153,12 +153,28 @@ public class RetourFourData extends HttpServlet {
             json.put("results", data);
             json.put("total", count);
         } catch (Exception e) {
-            LOGGER.log(Level.ALL, null, e);
+            LOGGER.log(Level.SEVERE, "produits du BL a retourner", e);
         }
         return json;
     }
 
-    private int findRetourBl(String search, String lgBONLIVRAISONID, EntityManager em) throws Exception {
+    /**
+     * Appaul, 28/12 : le numero du BL cherche a travers les lignes de tous les BL demandait 5,4 s (600 000 lignes) et
+     * l'ecran abandonnait avant : aucun produit. Les BL de ce numero d'abord, leurs lignes ensuite (0,01 s). Deux
+     * grossistes peuvent avoir le meme numero : l'ecran envoie l'identifiant du BL choisi, qui prime.
+     */
+    private static List<String> bonsClos(String numero, String blId, EntityManager em) {
+        if (blId != null && !blId.isEmpty()) {
+            return em.createQuery("SELECT b.lgBONLIVRAISONID FROM TBonLivraison b WHERE b.lgBONLIVRAISONID = :id"
+                    + " AND b.strSTATUT = 'is_Closed'", String.class).setParameter("id", blId).getResultList();
+        }
+        return em.createQuery(
+                "SELECT b.lgBONLIVRAISONID FROM TBonLivraison b JOIN b.lgORDERID o WHERE b.strREFLIVRAISON = :numero"
+                        + " AND b.strSTATUT = 'is_Closed'",
+                String.class).setParameter("numero", numero).getResultList();
+    }
+
+    private int findRetourBl(String search, List<String> bons, EntityManager em) throws Exception {
 
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Long> cq = cb.createQuery(Long.class);
@@ -167,10 +183,8 @@ public class RetourFourData extends HttpServlet {
         Join<TBonLivraisonDetail, TFamille> j = root.join("lgFAMILLEID", JoinType.INNER);
         cq.select(cb.count(root));
         Predicate predicate = cb.conjunction();
-        predicate = cb.and(predicate, cb.equal(
-                root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.strREFLIVRAISON), lgBONLIVRAISONID));
         predicate = cb.and(predicate,
-                cb.equal(root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.strSTATUT), "is_Closed"));
+                root.get(TBonLivraisonDetail_.lgBONLIVRAISONID).get(TBonLivraison_.lgBONLIVRAISONID).in(bons));
         /* plan du 09/11, point 4 : recherche « contient » (et non plus « commence par ») */
         if (!"".equals(search)) {
             predicate = cb.and(predicate, cb.or(

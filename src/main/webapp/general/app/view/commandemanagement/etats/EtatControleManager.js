@@ -47,6 +47,8 @@ function criteresControleAchat() {
         ecart: lu('filtreEcartControle'),
         /* demande du 28/12, point 6 : BL dont la TVA ne correspond pas aux produits */
         tvaIncoherente: Ext.getCmp('btnTvaIncoherente') && Ext.getCmp('btnTvaIncoherente').pressed ? '1' : '0',
+        /* demande du 28/12 : sens des dates, suivi par la liste, l'impression et l'export */
+        ordre: Ext.getCmp('btnOrdreDates') && Ext.getCmp('btnOrdreDates').pressed ? 'ASC' : 'DESC',
         /* retours du 10/10 : groupe de grossistes (remplace le grossiste, grise quand un groupe est choisi) */
         groupeId: lu('lg_GROUPE_GROSSISTE_ID')
     };
@@ -233,6 +235,9 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 }
             }
         });
+        if (window.PrestigeDerniereReponse) {
+            window.PrestigeDerniereReponse(store_etats); /* deux clics rapproches sur l'ordre */
+        }
 
         Ext.apply(this, {
             width: '98%',
@@ -725,6 +730,19 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     toggleHandler: function () {
                         MeControleAchats.onRechClick();
                     }
+                },
+                {
+                    /* demande du 28/12 : ordre chronologique au choix ; le bouton dit l'ordre en cours */
+                    xtype: 'button', id: 'btnOrdreDates', text: 'Récents d\'abord', enableToggle: true, iconCls: 'fa fa-sort-amount-desc',
+                    tooltip: 'Ordre des dates de la liste, de l\'impression et de l\'export : cliquez pour l\'inverser',
+                    toggleHandler: function (b, ancien) {
+                        if (MeControleAchats.onRechClick() === false) {
+                            b.toggle(!ancien, true); /* dates refusees : la liste n'a pas change d'ordre */
+                            return;
+                        }
+                        b.setText(ancien ? 'Anciens d\'abord' : 'Récents d\'abord');
+                        b.setIconCls(ancien ? 'fa fa-sort-amount-asc' : 'fa fa-sort-amount-desc');
+                    }
                 }, '-',
                 {
                     text: 'Imprimer',
@@ -1120,7 +1138,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 + '&grossisteId=' + lg_GROSSISTE_ID + '&search=' + encodeURIComponent(valeur || '') + '&fileType=excel'
                 + '&dateType=' + Ext.getCmp('dateType').getValue() + '&groupeId=' + encodeURIComponent(criteresControleAchat().groupeId)
                 + '&statutControle=' + encodeURIComponent(criteresControleAchat().statutControle) + '&ecart=' + encodeURIComponent(criteresControleAchat().ecart)
-                + '&tvaIncoherente=' + criteresControleAchat().tvaIncoherente;
+                + '&tvaIncoherente=' + criteresControleAchat().tvaIncoherente
+                + '&ordre=' + criteresControleAchat().ordre;
       
 
     },
@@ -1144,7 +1163,7 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
 
         if (new Date(Ext.getCmp('datedebut').getSubmitValue()) > new Date(Ext.getCmp('datefin').getSubmitValue())) {
             Ext.MessageBox.alert('Erreur au niveau date', 'La date de d&eacute;but doit &ecirc;tre inf&eacute;rieur &agrave; la date fin');
-            return;
+            return false;
         }
         /*
          * 16/11 : les criteres passaient en parametres du seul chargement de la recherche ; tout rechargement qui ne
@@ -1155,7 +1174,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
         Ext.Object.each(criteresControleAchat(), function (k, v) {
             proxy.setExtraParam(k, v);
         });
-        this.getStore().load();
+        /* demande du 28/12 : nouvelle recherche ou nouvel ordre = premiere page */
+        this.getStore().loadPage(1);
     },
 
     onGestionQuinzaine: function () {
@@ -1348,7 +1368,7 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     retourFournisseurBL: function (view, rowIndex, colIndex, item, e, record) {
         testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfournisseurmanagerlist',
                 'Ajouter detail retour fournisseur', '0',
-                {blPreselection: {ref: record.get('strREFLIVRAISON'), grossiste: (record.get('fournisseur') || {}).fournisseurLibelle || ''}});
+                {blPreselection: {id: record.get('lgBONLIVRAISONID'), ref: record.get('strREFLIVRAISON'), grossiste: (record.get('fournisseur') || {}).fournisseurLibelle || ''}});
     },
 
     retourCompletBL: function (view, rowIndex, colIndex, item, e, record, row) {

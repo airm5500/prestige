@@ -119,6 +119,8 @@ public class RetourFournisseur extends HttpServlet {
                 CriteriaBuilder cb = em.getCriteriaBuilder();
                 CriteriaQuery<TBonLivraison> cq = cb.createQuery(TBonLivraison.class);
                 Root<TBonLivraison> root = cq.from(TBonLivraison.class);
+                /* ancien BL dont la commande n'existe plus : un seul vidait toute la liste */
+                root.join(TBonLivraison_.lgORDERID);
                 cq.select(root).orderBy(cb.desc(root.get(TBonLivraison_.dtUPDATED)));
                 Predicate predicate = cb.conjunction();
                 predicate = cb.and(predicate,
@@ -153,7 +155,7 @@ public class RetourFournisseur extends HttpServlet {
             json.put("results", data);
             json.put("total", count);
         } catch (Exception e) {
-            LOGGER.log(Level.ALL, null, e);
+            LOGGER.log(Level.SEVERE, "BL a retourner", e);
         }
         return json;
     }
@@ -163,6 +165,7 @@ public class RetourFournisseur extends HttpServlet {
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Long> cq = cb.createQuery(Long.class);
         Root<TBonLivraison> root = cq.from(TBonLivraison.class);
+        root.join(TBonLivraison_.lgORDERID);
 
         cq.select(cb.count(root));
         Predicate predicate = cb.conjunction();

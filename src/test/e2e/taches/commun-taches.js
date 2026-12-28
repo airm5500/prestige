@@ -97,6 +97,9 @@ async function ouvrirMenu(p) {
   await p.waitForFunction(() => { const e = Ext.ComponentQuery.query('tachesinternes')[0]; return e && e.isVisible(true) && !e.down('#grille').getStore().isLoading(); }, null, { timeout: 30000 });
   await p.waitForTimeout(1000);
 }
+/* depuis le 28/12, la pastille compte aussi les BL a TVA incoherente : leur nombre, lu par le tableau de bord */
+const tva = { n: 0 };
+const lireTva = async (p) => { const j = await p.evaluate(async () => (await fetch('../api/v1/tableau-bord/alertes?frais=1')).json()); tva.n = Number((j.tvaBl || {}).nombre || 0); return tva.n; };
 const lignesGrille = (p) => p.evaluate(() => Ext.ComponentQuery.query('tachesinternes #grille')[0].getStore().getRange().map((r) => r.data));
 /* « Fait » = icone ; « Garder le prix » et « Prix de la fiche » = boutons nommes (22/12), ou les anciennes icones */
 async function cliquerIcone(p, tacheId, infobulle) {
@@ -121,5 +124,5 @@ async function cliquerIcone(p, tacheId, infobulle) {
 }
 
 
-module.exports = { TABLE_OK, taches, attendreTaches, fermerMessages, avecQuestions, taperArticle, quantite, prixUnitaire, cloturer, pastille,
+module.exports = { tva, lireTva, TABLE_OK, taches, attendreTaches, fermerMessages, avecQuestions, taperArticle, quantite, prixUnitaire, cloturer, pastille,
   rafraichirPastille, ouvrirMenu, lignesGrille, cliquerIcone };

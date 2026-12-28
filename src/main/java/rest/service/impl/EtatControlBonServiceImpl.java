@@ -145,7 +145,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public List<EtatControlBon> list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
             int start, int limit, boolean all, String dateType) {
-        return lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, all, dateType, null, true);
+        return lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, all, dateType, null, true, false);
     }
 
     /**
@@ -154,13 +154,14 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
      *            l'avoir, l'ecart et le nombre de lignes sont agreges en base (voir {@link #resumes}).
      */
     private List<EtatControlBon> lister(boolean fullAuth, String search, String dtStart, String dtEnd,
-            String grossisteId, int start, int limit, boolean all, String dateType, String userId, boolean avecLignes) {
+            String grossisteId, int start, int limit, boolean all, String dateType, String userId, boolean avecLignes,
+            boolean croissant) {
 
         SingularAttribute<TBonLivraison, Date> dateAttr = dateAttribute(dateType);
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<TBonLivraison> cq = cb.createQuery(TBonLivraison.class);
         Root<TBonLivraison> root = cq.from(TBonLivraison.class);
-        cq.select(root).distinct(true).orderBy(ordre(cb, root, dateAttr));
+        cq.select(root).distinct(true).orderBy(ordre(cb, root, dateAttr, croissant));
         List<Predicate> predicates = listPredicates(cb, root, jour(dtStart), jour(dtEnd), grossisteId, search, dateAttr,
                 userId);
         cq.where(cb.and(predicates.toArray(Predicate[]::new)));
@@ -179,7 +180,12 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
      * date d'entree, puis par l'identifiant.
      */
     private static List<javax.persistence.criteria.Order> ordre(CriteriaBuilder cb, Root<TBonLivraison> root,
-            SingularAttribute<TBonLivraison, Date> dateAttr) {
+            SingularAttribute<TBonLivraison, Date> dateAttr, boolean croissant) {
+        /* demande du 28/12 : sens au choix ; les departages suivent, l'ordre croissant est l'exact inverse */
+        if (croissant) {
+            return java.util.Arrays.asList(cb.asc(root.get(dateAttr)), cb.asc(root.get(TBonLivraison_.dtCREATED)),
+                    cb.asc(root.get(TBonLivraison_.lgBONLIVRAISONID)));
+        }
         return java.util.Arrays.asList(cb.desc(root.get(dateAttr)), cb.desc(root.get(TBonLivraison_.dtCREATED)),
                 cb.desc(root.get(TBonLivraison_.lgBONLIVRAISONID)));
     }
@@ -257,7 +263,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         CriteriaQuery<Tuple> cq = cb.createTupleQuery();
         Root<TBonLivraison> root = cq.from(TBonLivraison.class);
         cq.multiselect(root.get(TBonLivraison_.lgBONLIVRAISONID), root.get(dateAttr),
-                root.get(TBonLivraison_.dtCREATED)).distinct(true).orderBy(ordre(cb, root, dateAttr));
+                root.get(TBonLivraison_.dtCREATED)).distinct(true)
+                .orderBy(ordre(cb, root, dateAttr, filtres.isCroissant()));
         List<Predicate> predicates = listPredicates(cb, root, jour(dtStart), jour(dtEnd), grossisteId, search, dateAttr,
                 userId);
         predicates.add(cb
@@ -502,14 +509,14 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
             int limit, String dateType) {
-        return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, null, true);
+        return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, null, true, false);
     }
 
     private JSONObject listePaginee(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
-            int start, int limit, String dateType, String userId, boolean avecLignes) {
+            int start, int limit, String dateType, String userId, boolean avecLignes, boolean croissant) {
         long count = count(search, dtStart, dtEnd, grossisteId, dateType, userId);
         return FunctionUtils.returnData(lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, false,
-                dateType, userId, avecLignes), count);
+                dateType, userId, avecLignes, croissant), count);
     }
 
     /**
@@ -554,7 +561,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
             boolean avecLignes) {
         if (filtres.inactif()) {
             return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, userId,
-                    avecLignes);
+                    avecLignes, filtres.isCroissant());
         }
         List<String> retenus = idsFiltres(filtres, search, dtStart, dtEnd, grossisteId, dateType, userId);
         int debut = Math.max(0, Math.min(start, retenus.size()));
@@ -589,8 +596,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     public List<EtatControlBon> tous(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
             String dateType, rest.service.filtre.FiltresControleAchat filtres) {
         /* demande du 14/11 : l'impression n'imprime que l'en-tete des bons, statut et ecart compris */
-        return filtres
-                .appliquer(lister(fullAuth, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null, false));
+        return filtres.appliquer(lister(fullAuth, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null,
+                false, filtres.isCroissant()));
     }
 
     @Override
@@ -1372,7 +1379,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject tableauBord(boolean fullAuth, String dtStart, String dtEnd, String grossisteId, String dateType) {
         List<EtatControlBon> bons = lister(fullAuth, null, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null,
-                false);
+                false, false);
         int seuil = delaiSaisie();
         Map<String, Integer> delais = new java.util.HashMap<>();
         List<String> ids = bons.stream().map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList());

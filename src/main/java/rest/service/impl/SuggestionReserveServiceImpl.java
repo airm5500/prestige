@@ -1225,7 +1225,17 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject finaliserEtCompteRendu(TUser user, String suggestionId) {
         finaliserStatut(suggestionId, user);
-        return compteRendu(user, suggestionId);
+        JSONObject bilan = compteRendu(user, suggestionId);
+        /*
+         * 28/12 : supprimee sur l'autre poste juste apres le debut du traitement, toutes ses lignes sont refusees ;
+         * l'ecran lisait « reussi » avec 0 ligne. Meme refus que si la suppression etait passee la premiere.
+         */
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+        if (s != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())
+                && bilan.optInt("total_reussi") == 0) {
+            return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
+        }
+        return bilan;
     }
 
     private static boolean estTraitable(TSuggestionReserveDetail d) {
