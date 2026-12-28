@@ -656,6 +656,19 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         me.down('#mrVider').setDisabled(n === 0);
     },
 
+    /**
+     * Journaux d'appaul du 24/12 : chaque ligne modifiee remettait l'ecran en page (9,3 s d'ecran fige pour un grand
+     * panier). Le geste entier n'en demande plus qu'une, a la fin.
+     */
+    enUneMiseEnPage: function (geste) {
+        Ext.suspendLayouts();
+        try {
+            geste();
+        } finally {
+            Ext.resumeLayouts(true);
+        }
+    },
+
     /** Valide le panier (bouton) ou une seule ligne (✓). Un refus reste sur sa ligne, une ligne acceptee s'en va. */
     valider: function (bouton, seule) {
         var me = this, recs = seule ? [seule] : me.store.getRange();
@@ -668,8 +681,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         }
         me.enCours = true;
         var fin = bouton ? PrestigeChargement.occuper(bouton, 'Validation') : null;
-        Ext.each(recs, function (r) {
-            r.set({etat: 'Validation…', etatType: 'info'});
+        me.enUneMiseEnPage(function () {
+            Ext.each(recs, function (r) {
+                r.set({etat: 'Validation…', etatType: 'info'});
+            });
         });
         var lignes = Ext.Array.map(recs, function (r) {
             return {lg_FAMILLE_ID: r.get('id'), rayonVu: r.get('rayonVu'), reserveVu: r.get('reserveVu'),
@@ -683,9 +698,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 me.enCours = false;
                 var r = Ext.decode(resp && resp.responseText, true);
                 if (!ok || !r || !r.details) {
-                    Ext.each(recs, function (x) {
-                        x.set({etat: (r && (r.msg || r.message)) || 'Pas de réponse du serveur : réessayez.',
-                            etatType: 'refus'});
+                    me.enUneMiseEnPage(function () {
+                        Ext.each(recs, function (x) {
+                            x.set({etat: (r && (r.msg || r.message)) || 'Pas de réponse du serveur : réessayez.',
+                                etatType: 'refus'});
+                        });
                     });
                     if (fin) {
                         fin('Échec', false);
@@ -694,27 +711,29 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                     return;
                 }
                 var acceptes = [];
-                Ext.each(r.details, function (d) {
-                    var rec = me.store.findRecord('id', d.lg_FAMILLE_ID, 0, false, true, true);
-                    if (!rec) {
-                        return;
-                    }
-                    if (d.success) {
-                        acceptes.push(rec);
-                    } else {
-                        var maj = {etat: d.message || d.msg || 'Refusé', etatType: 'refus'};
-                        /* valeurs actuelles renvoyees (stock bouge depuis l'affichage) : rappelees a l'ecran */
-                        if (typeof d.int_RAYON === 'number' && typeof d.int_RESERVE === 'number'
-                                && (d.int_RAYON !== rec.get('rayonVu') || d.int_RESERVE !== rec.get('reserveVu'))) {
-                            maj.rayonVu = d.int_RAYON;
-                            maj.reserveVu = d.int_RESERVE;
-                            maj.rayon = null;
-                            maj.reserve = null;
+                me.enUneMiseEnPage(function () {
+                    Ext.each(r.details, function (d) {
+                        var rec = me.store.findRecord('id', d.lg_FAMILLE_ID, 0, false, true, true);
+                        if (!rec) {
+                            return;
                         }
-                        rec.set(maj);
-                    }
+                        if (d.success) {
+                            acceptes.push(rec);
+                        } else {
+                            var maj = {etat: d.message || d.msg || 'Refusé', etatType: 'refus'};
+                            /* valeurs actuelles renvoyees (stock bouge depuis l'affichage) : rappelees a l'ecran */
+                            if (typeof d.int_RAYON === 'number' && typeof d.int_RESERVE === 'number'
+                                    && (d.int_RAYON !== rec.get('rayonVu') || d.int_RESERVE !== rec.get('reserveVu'))) {
+                                maj.rayonVu = d.int_RAYON;
+                                maj.reserveVu = d.int_RESERVE;
+                                maj.rayon = null;
+                                maj.reserve = null;
+                            }
+                            rec.set(maj);
+                        }
+                    });
+                    me.store.remove(acceptes);
                 });
-                me.store.remove(acceptes);
                 me.nbValidees = (me.nbValidees || 0) + acceptes.length;
                 me.focusProduit();
                 var n = acceptes.length, refus = r.details.length - n;

@@ -7553,6 +7553,11 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     choisirClientAssuranceCore: function (client) {
         const me = this;
+        /* journaux de capitale du 24/12 : reponse arrivee apres la sortie de l'ecran de vente, « getTypeVenteCombo() is
+           undefined ». Il n'y a plus de vente a completer : le client n'est pas pris, la fenetre de choix se ferme. */
+        if (!me.getTypeVenteCombo()) {
+            return;
+        }
         if (client && !me.aDesTiersPayants(client)) {
             me.signalerClientSansTiersPayant(client);
             return;

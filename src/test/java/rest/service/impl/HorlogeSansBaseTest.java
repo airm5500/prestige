@@ -261,6 +261,73 @@ class HorlogeSansBaseTest {
         }
     }
 
+    /**
+     * Capitale, 24/12 : 55 178 lignes en un jour, une par essai direct. Base presente : plus aucun apres le premier.
+     */
+    @Test
+    void baseQuiRepondLaSondeNOuvrePlusDeConnexionVide() {
+        AtomicLong t = new AtomicLong();
+        AtomicInteger directs = new AtomicInteger();
+        AtomicInteger pool = new AtomicInteger();
+        SondeBase s = new SondeBase(() -> directs.incrementAndGet() > 0, () -> pool.incrementAndGet() > 0, t::get);
+        for (int i = 0; i < 2880; i++) {
+            assertTrue(s.joignable());
+            t.addAndGet(30_000);
+        }
+        assertEquals(1, directs.get(), "une journee, une question toutes les 30 s");
+        assertEquals(2879, pool.get());
+    }
+
+    /** Tenena, 21/12 : base absente, le pool garderait son verrou ; il n'est interroge que si la base repondait. */
+    @Test
+    void baseAbsenteLePoolNEstPasInterroge() {
+        Random r = new Random(24122026L);
+        AtomicLong t = new AtomicLong();
+        boolean[] presente = { false };
+        boolean[] repondait = { false };
+        AtomicInteger directs = new AtomicInteger();
+        SondeBase s = new SondeBase(() -> {
+            directs.incrementAndGet();
+            return presente[0];
+        }, () -> {
+            assertTrue(repondait[0], "le pool ne doit pas etre interroge pendant une panne");
+            /* pool occupe une fois sur dix : l'essai direct tranche */
+            return presente[0] && r.nextInt(10) != 0;
+        }, t::get);
+        for (int i = 0; i < 20_000; i++) {
+            presente[0] = r.nextInt(5) != 0;
+            assertEquals(presente[0], s.joignable());
+            repondait[0] = presente[0];
+            t.addAndGet(SondeBase.VALIDITE_MS + r.nextInt(30_000));
+        }
+        assertTrue(directs.get() < 12_000, "essais directs : " + directs.get());
+    }
+
+    @Test
+    void unPoolBloqueNeRetientPersonne() throws Exception {
+        java.util.concurrent.CountDownLatch fin = new java.util.concurrent.CountDownLatch(1);
+        long debut = System.nanoTime();
+        assertEquals(false, SondeBase.enMoinsDe(200, () -> {
+            fin.await();
+            return true;
+        }));
+        for (int i = 0; i < 20; i++) {
+            assertEquals(false, SondeBase.enMoinsDe(200, () -> true), "fil occupe : on ne sait pas");
+        }
+        long ms = (System.nanoTime() - debut) / 1_000_000;
+        assertTrue(ms < 1500, ms + " ms");
+        fin.countDown();
+        boolean repris = false;
+        for (int i = 0; i < 50 && !repris; i++) {
+            Thread.sleep(20);
+            repris = SondeBase.enMoinsDe(200, () -> true);
+        }
+        assertTrue(repris, "le fil resservira apres le deblocage");
+        assertEquals(false, SondeBase.enMoinsDe(200, () -> {
+            throw new java.sql.SQLException("base coupee");
+        }));
+    }
+
     @Test
     void sansAdresseDePoolLaBaseEstDiteJoignable() {
         assertTrue(SondeBase.commune().joignable(), "dans le doute, rien ne change");

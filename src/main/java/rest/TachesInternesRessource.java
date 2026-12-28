@@ -60,13 +60,20 @@ public class TachesInternesRessource {
 
     @GET
     public Response liste(@QueryParam("statut") String statut, @QueryParam("type") String type,
-            @QueryParam("du") String du, @QueryParam("au") String au) {
+            @QueryParam("du") String du, @QueryParam("au") String au, @QueryParam("start") Integer start,
+            @QueryParam("limit") Integer limit, @QueryParam("sort") String sort,
+            @QueryParam("chercher") String chercher) {
         JSONObject[] refus = new JSONObject[1];
         TUser u = autorise(refus);
         if (u == null) {
             return Response.ok(refus[0].toString()).build();
         }
-        return Response.ok(service.liste(statut, type, du, au, emplacement(u)).toString()).build();
+        JSONObject liste = service.liste(statut, type, du, au, emplacement(u));
+        /* sans « limit » : la liste entiere, comme avant */
+        return Response.ok((limit == null || limit <= 0 ? liste
+                : rest.service.impl.taches.PageTaches.page(liste, start == null ? 0 : start, limit, sort, chercher))
+                        .toString())
+                .build();
     }
 
     @GET

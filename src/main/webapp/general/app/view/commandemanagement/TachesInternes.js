@@ -20,6 +20,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
     requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commandemanagement.MessagesInternes'],
 
     statics: {
+        /* journaux d'appaul du 26/12 : 2 000 taches affichees d'un coup figeaient l'ecran 7,3 s */
+        PAR_PAGE: 50,
         TYPES: {DECONDITIONNEMENT: 'Boîte ouverte', PRIX_MODIFIE: 'Prix modifié', VENTE_STOCK_NUL: 'Vente à stock nul', BL_TVA: 'BL TVA incohérente'},
         ETATS: {EN_ATTENTE: 'En attente', FAITE: 'Faite', ANNULEE: 'Annulée (vente annulée)'},
         enAttente: function (r, type) {
@@ -84,7 +86,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 {name: 'stockRayon', useNull: true}, {name: 'stockDetail', useNull: true}, 'nomsDetail',
                 {name: 'enRetard', type: 'boolean'}, 'message', 'blNumero', 'blEntree', {name: 'tva', useNull: true}],
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
-            autoLoad: false,
+            autoLoad: false, pageSize: T.PAR_PAGE, remoteSort: true,
             listeners: {
                 beforeload: function () {
                     me.retirerConfirmation();
@@ -94,7 +96,19 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                     if (brut.success === false) {
                         me.dire(brut.message || 'Lecture refusée.', true);
                     }
-                    me.down('#compte').update(s.getCount() + ' tâche' + (s.getCount() > 1 ? 's' : ''));
+                    var total = s.getTotalCount() || 0;
+                    /* « Vider les tâches » traite toutes les taches de la recherche, pas la seule page affichee */
+                    me.aVider = brut.aVider || [];
+                    /* tache cherchee : le serveur a rendu la page qui la contient */
+                    if (brut.debut !== undefined && s.getCount()) {
+                        s.currentPage = Math.floor(brut.debut / s.pageSize) + 1;
+                    }
+                    if (!s.getCount() && total > 0 && s.currentPage > 1) {
+                        /* la derniere tache de la derniere page vient d'etre faite */
+                        s.loadPage(Math.ceil(total / s.pageSize));
+                        return;
+                    }
+                    me.down('#compte').update(total + ' tâche' + (total > 1 ? 's' : ''));
                     me.majVider();
                 }
             }
@@ -130,7 +144,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         ].concat(periode('t', 'btnRechercher')).concat([
                             {xtype: 'button', itemId: 'btnRechercher', text: 'Rechercher', iconCls: 'fa fa-search',
                                 handler: function () {
-                                    me.recharger();
+                                    me.recharger(true);
                                 }},
                             '->', {xtype: 'component', itemId: 'compte', html: ''}
                         ])}, {xtype: 'toolbar', dock: 'top', items: [
@@ -155,6 +169,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                         ]}],
                 items: [{
                         xtype: 'grid', itemId: 'grille', flex: 1, store: store,
+                        bbar: {xtype: 'pagingtoolbar', store: store, displayInfo: true, displayMsg: 'Tâches {0} à {1} sur {2}', emptyMsg: 'Aucune tâche'},
                         emptyText: 'Aucune tâche.',
                         viewConfig: {getRowClass: function (r) {
                                 return r.get('enRetard') ? 'tache-retard' : '';
@@ -359,6 +374,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             var g = me.down('#grille'), s = g.getStore();
             s.on('load', function () {
                 var r = s.findRecord('id', cible.tacheId, 0, false, true, true);
+                delete s.getProxy().extraParams.chercher;
                 if (r) {
                     g.getSelectionModel().select(r);
                     g.getView().focusRow(r);
@@ -366,7 +382,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                     me.dire('Cette tâche n\'est plus en attente.', true);
                 }
             }, me, {single: true});
-            me.recharger();
+            me.recharger(true, cible.tacheId);
         } else if (!auDemarrage) {
             me.recharger();
         }
@@ -383,11 +399,15 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         return d ? Ext.Date.format(d, 'Y-m-d') : '';
     },
 
-    recharger: function () {
+    /** Relit la page affichee, ou la premiere ; « chercher » : la page qui contient cette tache (choisie par le serveur). */
+    recharger: function (premiere, chercher) {
         var me = this, s = me.down('#grille').getStore();
         s.getProxy().extraParams = {statut: me.down('#statut').getValue(), type: me.down('#type').getValue(),
             du: me.jour('#tDu'), au: me.jour('#tAu')};
-        s.load();
+        if (chercher) {
+            s.getProxy().extraParams.chercher = chercher;
+        }
+        s.loadPage(premiere ? 1 : s.currentPage);
     },
 
     chargerRapport: function () {
@@ -396,16 +416,10 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         s.load();
     },
 
-    /** Plan du 17/12, point 1 : identifiants des taches en attente affichees (celles que « Vider » traite). */
+    /** Plan du 17/12, point 1 : taches en attente de la recherche, toutes pages (celles que « Vider » traite). */
     idsAVider: function () {
-        var ids = [];
-        this.down('#grille').getStore().each(function (r) {
-            /* un BL se verifie un par un : corrige, ou garde avec la coche */
-            if (r.get('statut') === 'EN_ATTENTE' && r.get('type') !== 'BL_TVA') {
-                ids.push(r.get('id'));
-            }
-        });
-        return ids;
+        /* sans les BL, qui se verifient un par un : corriges, ou gardes avec la coche */
+        return this.aVider || [];
     },
 
     majVider: function () {
