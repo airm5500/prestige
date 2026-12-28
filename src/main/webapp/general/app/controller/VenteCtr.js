@@ -4749,6 +4749,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         };
         const un = poser('codeMobile', principal, choix ? choix.get(combo.displayField) : null);
         const deux = poser('codeMobileExtra', extra, me._extraModeBaseLabel);
+        /* cote a cote : « 4 derniers » ne tient pas dans le champ */
+        Ext.each(['codeMobile', 'codeMobileExtra'], function (itemId) {
+            const champ = me.codeMobileCmp(itemId);
+            champ.emptyText = un && deux ? '4 car.' : '4 derniers';
+            champ.applyEmptyText();
+        });
         const etait = zone.isHidden();
         zone.setVisible(un || deux);
         if (etait !== zone.isHidden() && me._gridFillMode && !me._remiseAZeroEnCours) {

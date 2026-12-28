@@ -4069,7 +4069,7 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .ss-fenetre select[data-raison] { max-width: 230px; }
 .ss-fenetre input[data-recherche] { width: 170px; min-width: 0; }
 .ss-fenetre .vc-pied { flex-wrap: wrap; gap: 6px 12px; padding: 8px 22px 10px; }
-.ss-fenetre .vc-pied .vc-message { flex: 0 0 100%; min-height: 0; max-height: 50px; overflow: auto; white-space: normal; line-height: 16px; }
+.ss-fenetre .vc-pied .vc-message { flex: 0 0 100%; min-height: 0; max-height: 48px; overflow: auto; white-space: normal; line-height: 16px; }
 .ss-fenetre .vc-pied .vc-message:empty { display: none; }
 .ss-fenetre .vc-pied .ss-etat { flex: 1 1 0; min-width: 0; margin: 0; white-space: normal !important; }
 .ss-fenetre .vc-pied .vc-bouton { padding: 8px 14px; white-space: nowrap; }

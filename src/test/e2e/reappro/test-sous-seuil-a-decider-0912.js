@@ -196,8 +196,8 @@ function poser() {
     const sup = p.waitForResponse((x) => /suggestion\/suggestion\//.test(x.url()), { timeout: 30000 });
     await confirmer.click();
     await sup;
-    /* l'écran existant annonce « Opération terminée » : on valide, puis on ne compte plus que les fenêtres des décisions */
-    await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click({ timeout: 15000 });
+    /* plan du 15/12 : plus de message « Opération terminée », la liste se recharge ; on ne compte plus que les fenêtres des décisions */
+    await p.waitForTimeout(1500);
     await p.evaluate(() => { window.e2eFenetres = []; });
     ok('Préparation : ligne retirée, commande et suggestion supprimées', rl.http < 300 && rc.http < 300 && ligneRemise(P[0].id) === '' && q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'") === '0' && q("SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '" + CMD + "'") === '0', rl.http + ' / ' + rc.http);
     a = attendu();

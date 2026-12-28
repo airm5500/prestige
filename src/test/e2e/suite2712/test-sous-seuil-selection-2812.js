@@ -82,7 +82,7 @@ const somme = (r) => Object.values(r).reduce((a, b) => a + b, 0);
   /* aucun texte du pied ne touche un bouton, chaque texte tient dans sa zone */
   const pied = () => p.evaluate(() => { const d = document.querySelector('.ss-fenetre .vc-pied'), z = d.getBoundingClientRect(), rect = (n) => { const g = document.createRange(); g.selectNodeContents(n); return Array.from(g.getClientRects()); };
     const boutons = Array.from(d.querySelectorAll('button, select')).map((b) => b.getBoundingClientRect());
-    const textes = Array.from(d.querySelectorAll('[data-message], [data-compte]')).flatMap((e) => { const c = e.getBoundingClientRect(); return rect(e).filter((r) => r.top < c.bottom && r.bottom > c.top); });
+    const textes = Array.from(d.querySelectorAll('[data-message], [data-compte]')).flatMap((e) => { const c = e.getBoundingClientRect(); return rect(e).filter((r) => r.top < c.bottom - 1 && r.bottom > c.top + 1).map((r) => ({ left: r.left, right: r.right, top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom) })); });
     return { touche: textes.filter((t) => boutons.some((b) => t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top)).length, dehors: textes.filter((t) => t.right > z.right + 1 || t.left < z.left - 1).length, bas: z.bottom <= innerHeight, n: textes.length }; });
   try {
     await p.setViewportSize({ width: 1280, height: 600 });

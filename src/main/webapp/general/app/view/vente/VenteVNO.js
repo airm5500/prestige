@@ -1463,7 +1463,9 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     layout: {type: 'hbox', align: 'middle'},
                                                     margin: 0,
                                                     defaults: {xtype: 'textfield', flex: 1, hidden: true, height: 28,
-                                                        labelWidth: 150, enableKeyEvents: true, selectOnFocus: true,
+                                                        /* 88 : a deux operateurs, chaque champ garde de quoi lire ses 4 caracteres */
+                                                        labelWidth: 88, labelStyle: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
+                                                        enableKeyEvents: true, selectOnFocus: true,
                                                         emptyText: '4 derniers', msgTarget: 'side',
                                                         fieldStyle: 'text-transform:uppercase;font-weight:700;letter-spacing:2px;height:28px'},
                                                     items: [{itemId: 'codeMobile'}, {itemId: 'codeMobileExtra', margin: '0 0 0 8'}]

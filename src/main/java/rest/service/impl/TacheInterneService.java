@@ -283,7 +283,7 @@ public class TacheInterneService {
                     "TVA du BL " + r.optString("numero") + " gardée : " + r.optLong("tva")
                             + " F (d'après les produits : " + r.optLong("tvaAttendue") + " F). Raison : "
                             + r.optString("motif"),
-                    TypeLog.MODIFICATION_BL, null);
+                    TypeLog.MODIFICATION_BL, em.find(dal.TBonLivraison.class, bonId));
         }
         return r;
     }

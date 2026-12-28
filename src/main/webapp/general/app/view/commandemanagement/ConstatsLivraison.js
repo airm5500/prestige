@@ -49,7 +49,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                 m.tdAttr = 'data-qtip="' + e(e(r.get('annule') || r.get('modifie') || 'Créé le ' + r.get('creeLe') + ' par ' + r.get('auteur'))) + '"';
                                 return r.get('annule') ? '<s>' + e(v) + '</s>' : e(v);
                             }},
-                        {text: 'Transmis le', dataIndex: 'transmisLe', width: 82, renderer: e},
+                        {text: 'Transmis le', dataIndex: 'transmisLe', width: 98, renderer: e},
                         {text: 'Grossiste', dataIndex: 'grossiste', flex: 2, minWidth: 90, renderer: e},
                         {text: 'BL', dataIndex: 'bl', flex: 1, minWidth: 60, renderer: e},
                         {text: 'Produits', dataIndex: 'produits', width: 62, align: 'right'},
@@ -114,7 +114,7 @@ Ext.define('testextjs.view.commandemanagement.ConstatsLivraison', {
                                         m.style = 'background:#fffbe6;cursor:text';
                                         return v;
                                     }},
-                                {text: 'Retourné', dataIndex: 'retourne', width: 72, align: 'right', tooltip: 'Boîtes déjà retournées au grossiste : enregistré aussitôt',
+                                {text: 'Retourné', dataIndex: 'retourne', width: 92, align: 'right', tooltip: 'Boîtes déjà retournées au grossiste : enregistré aussitôt',
                                     editor: {xtype: 'numberfield', minValue: 0, maxValue: 99999, allowDecimals: false, allowBlank: false, hideTrigger: true, selectOnFocus: true},
                                     renderer: function (v, m, r) {
                                         if (!r.get('ligneId')) {

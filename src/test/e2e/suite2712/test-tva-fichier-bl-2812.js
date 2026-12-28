@@ -47,7 +47,8 @@ const LIGNES = [[A, 3, '18.0'], [B, 5, '0.0'], [C, 2, '18.0'], [D, 4, '0.0'], [F
 const ENTETE = 'Etablissement;N° Facture;N° ligne;CIP/EAN13;Libellé du produit;Qté commandée;Qte UG;Qté livrée;Prix de cession;Prix public;N° commande;Tva;CIP/EAN13;CIP/EAN13;CIP/EAN13;CIP/EAN13;CIP/EAN13';
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tva2812-'));
 const DET = DETAIL ? (() => { const [cip, paf, prix] = q(`SELECT CONCAT_WS('|', int_CIP, int_PAF, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '${DETAIL}'`).split('|'); return { id: DETAIL, cip, paf: Math.max(+paf, 150), prix: Math.max(+prix, 200) }; })() : null;
-const fichier = (num, avecInconnu, plus) => { const l = LIGNES.map(([x, n, t]) => [x.cip, n, x.paf, x.prix, t]).concat(plus || []).concat(avecInconnu ? [[INCONNU, 7, PAF_E, 4000, '18.0']] : []);
+/* lisible : un taux illisible laisse la TVA inconnue, et la creation en lot renvoie alors a « Créer BL » */
+const fichier = (num, avecInconnu, plus, lisible) => { const l = LIGNES.map(([x, n, t]) => [x.cip, n, x.paf, x.prix, lisible && !/^\d/.test(t) ? '18.0' : t]).concat(plus || []).concat(avecInconnu ? [[INCONNU, 7, PAF_E, 4000, '18.0']] : []);
   const f = path.join(DOSSIER, 'FACTURE-BKE-' + num + '.csv'); fs.writeFileSync(f, [ENTETE, ...l.map(([c, n, a, v, t], i) => ['BKE', num, i + 1, c, 'ZZE2E TVA ' + i, n, 0, n, a + '.0', v + '.0', '1', t, '', '', '', '', ''].join(';'))].join('\r\n') + '\r\n', 'latin1'); return f; };
 const droits = ['P_IMPORT_BL_MASSE', 'P_BL_MOBILE_SCANNER'].map((d) => privilegeEssai(q, q, LOGIN, d));
 const crees = [], chiffres = (t) => Number(String(t || '').replace(/\D/g, ''));
@@ -109,7 +110,9 @@ function retirer() {
     ok('1. Colonne TVA : taux du fichier marqué pour A, B, D ; taux de la fiche pour C et F', g[A.id].t === '18 % ↻' && g[B.id].t === '0 % ↻' && g[D.id].t === '0 % ↻' && g[C.id].t === '18 %' && g[F.id].t === '18 %', JSON.stringify(Object.values(g).map((x) => x.t)));
     ok('1. Le taux et sa marque tiennent dans la cellule ; infobulle avec les deux taux', Object.values(g).every((x) => x.tient) && /grossiste : 18 %.*produit : 0 %/.test(g[A.id].q), g[A.id].q.slice(0, 300));
     /* 2. taux de la fiche garde ; une autre commande du meme produit garde celui de son fichier (Codex, 28/12) */
-    const c2 = await importer(fichier('7' + T, false, [[DET.cip, 2, DET.paf, DET.prix, '0.0']]));
+    const c2 = await importer(fichier('7' + T, false, [[DET.cip, 2, DET.paf, DET.prix, '0.0']], true));
+    /* l'import ne reconnait jamais un detail : sa ligne est rattachee ici comme le ferait la reconciliation */
+    q(`UPDATE ligne_import_grossiste SET lg_FAMILLE_ID = '${DETAIL}' WHERE lg_ORDER_ID = '${c2}' AND lg_FAMILLE_ID IS NULL AND code_brut = '${DET.cip}'`);
     const tauxDe = (c, id) => q(`SELECT IFNULL(MAX(taux_tva), 'aucun') FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${c}' AND lg_FAMILLE_ID = '${id}'`), dateD = () => q(`SELECT dt_UPDATED FROM t_famille WHERE lg_FAMILLE_ID = '${D.id}'`), dateD0 = dateD();
     await (await ligne(c1)).locator('img[data-qtip="Modifier"]').first().click();
     await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelID'); return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getCount() === 5; }); await p.waitForTimeout(800);
