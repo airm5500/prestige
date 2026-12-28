@@ -150,7 +150,7 @@ const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ti
     const compte = (l) => l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
     /* deux caissiers par ligne du PDF : libelle, montant, libelle, montant */
     const lignesPdf = compte(texte.split(/\r?\n/).flatMap((t) => { const c = t.trim().split(/\s{2,}/); return c.map((x, i) => (i % 2 ? null : serre(x + (c[i + 1] || '')))).filter(Boolean); }));
-    const noms = affichees.map((x) => serre(x.titre)).filter((x) => !/^TOTAL/i.test(x));
+    const noms = affichees.map((x) => serre(x.titre).replace(/^Récapitulatifde/i, '')).filter((x) => !/^TOTAL/i.test(x));
     ok('Aperçu : deux caissiers par rang, sur toute la largeur', noms.length > 1 && texte.split(/\r?\n/).map(serre).includes(noms[0] + noms[1]), noms.slice(0, 2).join(' | '));
     const manquantes = [...compte([].concat(...affichees.map((x) => x.lignes.map((l) => serre(l.join(''))))))]
       .filter(([l, n]) => (lignesPdf.get(l) || 0) < n).map(([l]) => l);
