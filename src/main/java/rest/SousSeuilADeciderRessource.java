@@ -54,8 +54,12 @@ public class SousSeuilADeciderRessource {
     }
 
     private static List<String> ids(JSONObject corps) {
+        return liste(corps, "ids");
+    }
+
+    private static List<String> liste(JSONObject corps, String cle) {
         List<String> r = new ArrayList<>();
-        JSONArray a = corps.optJSONArray("ids");
+        JSONArray a = corps.optJSONArray(cle);
         for (int i = 0; a != null && i < a.length(); i++) {
             r.add(a.optString(i));
         }
@@ -72,17 +76,30 @@ public class SousSeuilADeciderRessource {
     @GET
     @Path("liste")
     public Response liste(@QueryParam("query") String recherche, @QueryParam("vendus") String vendus,
-            @QueryParam("start") int debut, @QueryParam("limit") int limite) {
+            @QueryParam("raison") String raison, @QueryParam("start") int debut, @QueryParam("limit") int limite) {
         TUser u = utilisateur();
         return u == null ? deconnecte()
-                : reponse(service.lister(u.getLgEMPLACEMENTID(), recherche, "1".equals(vendus), debut, limite));
+                : reponse(service.lister(u.getLgEMPLACEMENTID(), recherche, "1".equals(vendus), raison, debut, limite));
+    }
+
+    @GET
+    @Path("produits")
+    public Response produits(@QueryParam("query") String recherche, @QueryParam("vendus") String vendus,
+            @QueryParam("raison") String raison) {
+        TUser u = utilisateur();
+        return u == null ? deconnecte() : reponse(
+                service.produits(u.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), recherche, "1".equals(vendus), raison));
     }
 
     @POST
     @Path("remettre")
     public Response remettre(String corps) {
         TUser u = utilisateur();
-        return u == null ? deconnecte() : reponse(service.remettre(ids(new JSONObject(corps)), u));
+        if (u == null) {
+            return deconnecte();
+        }
+        JSONObject c = new JSONObject(corps);
+        return reponse(service.remettre(ids(c), liste(c, "suggestions"), u));
     }
 
     @POST

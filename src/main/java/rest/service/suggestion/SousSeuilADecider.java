@@ -61,6 +61,18 @@ public final class SousSeuilADecider {
                 + " AND p.dt_JUSQUAU > CURDATE())";
     }
 
+    /**
+     * Raison affichee (28/12), pour la montrer, la compter et la filtrer d'une seule facon : le dernier retrait non
+     * ramene, s'il n'est pas anterieur a la derniere vente ; sinon grossiste manquant, rupture ou aucune suggestion.
+     * Alias attendus : f, s, g (grossiste de la fiche).
+     */
+    public static final String RAISON = "COALESCE((SELECT r.str_MOTIF FROM t_suggestion_ligne_retiree r"
+            + " WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r.dt_RAMENE IS NULL AND r.dt_RETRAIT >="
+            + " COALESCE((SELECT MAX(y.dt_CREATED) FROM t_preenregistrement_detail y"
+            + " WHERE y.lg_FAMILLE_ID = f.lg_FAMILLE_ID), '1000-01-01') ORDER BY r.dt_RETRAIT DESC, r.lg_ID DESC"
+            + " LIMIT 1), CASE WHEN g.str_LIBELLE IS NULL THEN 'SANS_GROSSISTE' WHEN " + STOCK_COMPARE
+            + " <= 0 THEN 'RUPTURE' ELSE 'AUCUNE' END)";
+
     /** Unites vendues depuis 30 jours, par produit (ventes cloturees, non annulees). */
     public static final String VENTES_30_JOURS = "(SELECT pd.lg_FAMILLE_ID AS famille, SUM(pd.int_QUANTITY) AS vendus"
             + " FROM t_preenregistrement_detail pd JOIN t_preenregistrement p"

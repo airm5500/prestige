@@ -104,36 +104,44 @@ public class SousSeuilADeciderService {
      * @param vendusSeuls
      *            ne garder que les produits vendus depuis 30 jours
      */
-    public JSONObject lister(TEmplacement emplacement, String recherche, boolean vendusSeuls, int debut, int limite) {
+    public JSONObject lister(TEmplacement emplacement, String recherche, boolean vendusSeuls, String raison, int debut,
+            int limite) {
         String emplacementId = emplacement.getLgEMPLACEMENTID();
         String option = option();
-        String filtre = "";
         boolean cherche = StringUtils.isNotBlank(recherche);
-        if (cherche) {
-            filtre += " AND (f.int_CIP LIKE :q OR f.str_NAME LIKE :q)";
-        }
-        if (vendusSeuls) {
-            filtre += " AND v.vendus > 0";
-        }
-        String source = SousSeuilADecider.DE + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS
-                + " v ON v.famille = f.lg_FAMILLE_ID LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
-                + " WHERE" + SousSeuilADecider.conditions(option) + filtre;
-        Query total = em.createNativeQuery("SELECT COUNT(*)" + source).setParameter("emplacement", emplacementId);
-        Query page = em
-                .createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS nom,"
-                        + " g.str_LIBELLE AS grossiste, " + SousSeuilADecider.STOCK_COMPARE + " AS stock,"
-                        + " f.int_SEUIL_MIN AS seuil, COALESCE(v.vendus, 0) AS vendus,"
-                        + " (SELECT DATE_FORMAT(MAX(x.dt_CREATED), '%d/%m/%Y') FROM t_preenregistrement_detail x"
-                        + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS derniereVente,"
-                        + " (SELECT MAX(x.dt_CREATED) FROM t_preenregistrement_detail x"
-                        + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS dateVente" + source
-                        + " ORDER BY COALESCE(v.vendus, 0) DESC, f.str_NAME, f.lg_FAMILLE_ID", Tuple.class)
+        boolean parRaison = StringUtils.isNotBlank(raison);
+        String source = source(option, cherche, vendusSeuls);
+        /* le nombre par raison sert au filtre ; le total de la liste en est la somme (ou la raison choisie) */
+        Query compte = em
+                .createNativeQuery("SELECT t.raison, COUNT(*) FROM (SELECT " + SousSeuilADecider.RAISON + " AS raison"
+                        + source + ") t GROUP BY t.raison ORDER BY COUNT(*) DESC, t.raison")
+                .setParameter("emplacement", emplacementId);
+        Query page = em.createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS nom,"
+                + " g.str_LIBELLE AS grossiste, " + SousSeuilADecider.STOCK_COMPARE + " AS stock,"
+                + " f.int_SEUIL_MIN AS seuil, COALESCE(v.vendus, 0) AS vendus,"
+                + " (SELECT DATE_FORMAT(MAX(x.dt_CREATED), '%d/%m/%Y') FROM t_preenregistrement_detail x"
+                + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS derniereVente,"
+                + " (SELECT MAX(x.dt_CREATED) FROM t_preenregistrement_detail x"
+                + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS dateVente" + source + (parRaison ? FILTRE_RAISON : "")
+                + " ORDER BY COALESCE(v.vendus, 0) DESC, f.str_NAME, f.lg_FAMILLE_ID", Tuple.class)
                 .setParameter("emplacement", emplacementId).setFirstResult(Math.max(0, debut))
                 .setMaxResults(limite <= 0 || limite > MAX_PAR_ACTION ? 50 : limite);
         if (cherche) {
             String q = "%" + recherche.trim() + "%";
-            total.setParameter("q", q);
+            compte.setParameter("q", q);
             page.setParameter("q", q);
+        }
+        if (parRaison) {
+            page.setParameter("raison", raison.trim());
+        }
+        int total = 0;
+        JSONArray raisons = new JSONArray();
+        for (Object o : compte.getResultList()) {
+            Object[] c = (Object[]) o;
+            raisons.put(new JSONObject().put("raison", String.valueOf(c[0])).put("produits", entier(c[1])));
+            if (!parRaison || raison.trim().equals(c[0])) {
+                total += entier(c[1]);
+            }
         }
         @SuppressWarnings("unchecked")
         List<Tuple> lignes = page.getResultList();
@@ -171,8 +179,39 @@ public class SousSeuilADeciderService {
             }
             data.put(l);
         }
-        return new JSONObject().put("success", true).put("total", entier(total.getSingleResult())).put("data", data)
+        return new JSONObject().put("success", true).put("total", total).put("data", data).put("raisons", raisons)
                 .put("option", option);
+    }
+
+    private static final String FILTRE_RAISON = " AND " + SousSeuilADecider.RAISON + " = :raison";
+
+    /**
+     * Source de la liste, de ses comptes et de « tout cocher » : la meme, pour ne jamais agir sur d'autres produits.
+     */
+    private static String source(String option, boolean cherche, boolean vendusSeuls) {
+        return SousSeuilADecider.DE + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS
+                + " v ON v.famille = f.lg_FAMILLE_ID LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                + " WHERE" + SousSeuilADecider.conditions(option)
+                + (cherche ? " AND (f.int_CIP LIKE :q OR f.str_NAME LIKE :q)" : "")
+                + (vendusSeuls ? " AND v.vendus > 0" : "");
+    }
+
+    /** Tous les produits de la liste filtree, dans son ordre : la case de l'en-tete coche toutes les pages (28/12). */
+    public JSONObject produits(String emplacementId, String recherche, boolean vendusSeuls, String raison) {
+        boolean cherche = StringUtils.isNotBlank(recherche);
+        boolean parRaison = StringUtils.isNotBlank(raison);
+        Query q = em
+                .createNativeQuery("SELECT f.lg_FAMILLE_ID" + source(option(), cherche, vendusSeuls)
+                        + (parRaison ? FILTRE_RAISON : "")
+                        + " ORDER BY COALESCE(v.vendus, 0) DESC, f.str_NAME, f.lg_FAMILLE_ID")
+                .setParameter("emplacement", emplacementId);
+        if (cherche) {
+            q.setParameter("q", "%" + recherche.trim() + "%");
+        }
+        if (parRaison) {
+            q.setParameter("raison", raison.trim());
+        }
+        return new JSONObject().put("success", true).put("ids", new JSONArray(q.getResultList()));
     }
 
     /**
@@ -270,71 +309,79 @@ public class SousSeuilADeciderService {
                 .put("ecartes", ecartes).put("destinations", new JSONArray());
     }
 
-    private int enSuggestionAuto(List<String> ids) {
-        return entier(em
-                .createNativeQuery("SELECT COUNT(DISTINCT d.lg_FAMILLE_ID) FROM t_suggestion_order_details d"
-                        + " JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
-                        + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)")
-                .setParameter("ids", ids).getSingleResult());
-    }
-
     /**
-     * Remet les produits en suggestion automatique, par le chemin de la vente (memes controles, meme quantite). Un
-     * produit bloque (sans grossiste, seuil plus atteint) n'est pas ajoute : il est compte dans « refuses ».
+     * 28/12 (demande de l'officine) : les produits remis vont dans une NOUVELLE suggestion par grossiste, au statut «
+     * Manuelle », reconnaissable a son commentaire. Avant, ils rejoignaient la suggestion automatique deja ouverte et
+     * s'y melangeaient aux autres. Meme quantite que la suggestion automatique.
+     *
+     * <p>
+     * Un produit sans grossiste n'est pas ajoute : il est compte dans « refuses ».
+     *
+     * @param suite
+     *            suggestions creees par les envois precedents de la meme action (200 produits par envoi) : completees
+     *            au lieu d'en creer d'autres
      */
-    public JSONObject remettre(List<String> famillesIds, TUser user) {
+    public JSONObject remettre(List<String> famillesIds, List<String> suite, TUser user) {
         List<String> soumis = bornes(famillesIds);
         if (soumis.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
         }
+        /*
+         * Deux postes qui remettent les memes produits : le second attend, puis ne les trouve plus dans la liste. Ce
+         * verrou est la premiere lecture de la transaction, pour que les suivantes voient ce que le premier a ecrit.
+         */
+        em.createNativeQuery("SELECT str_KEY FROM t_parameters WHERE str_KEY = ?1 FOR UPDATE")
+                .setParameter(1, Constant.KEY_OPTION_SUGGESTION).getResultList();
         List<String> ids = encoreDansLaListe(soumis, user);
         int ecartes = soumis.size() - ids.size();
         if (ids.isEmpty()) {
             return rien(ecartes);
         }
-        int avant = enSuggestionAuto(ids);
-        @SuppressWarnings("unchecked")
-        List<String> suggestionsAvant = em
-                .createNativeQuery("SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order WHERE str_STATUT = 'auto'")
-                .getResultList();
-        for (String id : ids) {
-            TFamille famille = em.find(TFamille.class, id);
-            if (famille != null) {
-                suggestionService.proccessSuggetion(famille, user.getLgEMPLACEMENTID());
-            }
-        }
+        Map<String, List<String>> crees = suggestionService.creerDepuisSousSeuil(ids, user.getLgEMPLACEMENTID(),
+                DEBUT_COMMENTAIRE + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()),
+                suitesValides(suite));
         em.flush();
-        int ajoutes = enSuggestionAuto(ids) - avant;
-        @SuppressWarnings("unchecked")
-        List<String> remis = em
-                .createNativeQuery("SELECT DISTINCT d.lg_FAMILLE_ID FROM t_suggestion_order_details d"
-                        + " JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
-                        + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)")
-                .setParameter("ids", ids).getResultList();
-        journaliser(user, remis, "remis en suggestion automatique");
+        List<String> remis = new ArrayList<>();
+        crees.values().forEach(remis::addAll);
+        journaliser(user, remis, "remis dans une nouvelle suggestion");
         em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
                 .executeUpdate();
-        /*
-         * Ou sont alles les produits : la suggestion automatique du grossiste de leur fiche, creee si le grossiste n'en
-         * avait pas (celle d'origine peut avoir ete supprimee, ou prise en main par un utilisateur).
-         */
         JSONArray destinations = new JSONArray();
-        @SuppressWarnings("unchecked")
-        List<Tuple> ou = em.createNativeQuery("SELECT so.lg_SUGGESTION_ORDER_ID AS id, so.str_REF AS ref,"
-                + " g.str_LIBELLE AS grossiste, COUNT(DISTINCT d.lg_FAMILLE_ID) AS produits"
-                + " FROM t_suggestion_order_details d JOIN t_suggestion_order so"
-                + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID LEFT JOIN t_grossiste g"
-                + " ON g.lg_GROSSISTE_ID = so.lg_GROSSISTE_ID WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)"
-                + " GROUP BY so.lg_SUGGESTION_ORDER_ID, so.str_REF, g.str_LIBELLE ORDER BY g.str_LIBELLE", Tuple.class)
-                .setParameter("ids", ids).getResultList();
-        for (Tuple t : ou) {
-            destinations.put(new JSONObject().put("reference", StringUtils.defaultString((String) t.get("ref")))
-                    .put("grossiste", StringUtils.defaultString((String) t.get("grossiste")))
-                    .put("produits", entier(t.get("produits")))
-                    .put("nouvelle", !suggestionsAvant.contains(t.get("id", String.class))));
+        if (!crees.isEmpty()) {
+            @SuppressWarnings("unchecked")
+            List<Tuple> ou = em
+                    .createNativeQuery("SELECT so.lg_SUGGESTION_ORDER_ID AS id, so.str_REF AS ref,"
+                            + " g.str_LIBELLE AS grossiste FROM t_suggestion_order so LEFT JOIN t_grossiste g"
+                            + " ON g.lg_GROSSISTE_ID = so.lg_GROSSISTE_ID WHERE so.lg_SUGGESTION_ORDER_ID IN (:ids)"
+                            + " ORDER BY g.str_LIBELLE", Tuple.class)
+                    .setParameter("ids", crees.keySet()).getResultList();
+            for (Tuple t : ou) {
+                String id = t.get("id", String.class);
+                destinations.put(new JSONObject().put("id", id)
+                        .put("reference", StringUtils.defaultString((String) t.get("ref")))
+                        .put("grossiste", StringUtils.defaultString((String) t.get("grossiste")))
+                        .put("produits", crees.get(id).size()).put("nouvelle", true));
+            }
         }
-        return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", ajoutes)
-                .put("refuses", ids.size() - ajoutes).put("ecartes", ecartes).put("destinations", destinations);
+        return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", remis.size())
+                .put("refuses", ids.size() - remis.size()).put("ecartes", ecartes).put("destinations", destinations);
+    }
+
+    private static final String DEBUT_COMMENTAIRE = "Sous seuil, à décider du ";
+
+    /** Seules les suggestions creees ici depuis moins d'une heure, et pas encore prises en main, se completent. */
+    private List<String> suitesValides(List<String> suite) {
+        List<String> demandees = bornes(suite);
+        if (demandees.isEmpty()) {
+            return demandees;
+        }
+        @SuppressWarnings("unchecked")
+        List<String> r = em
+                .createNativeQuery("SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order"
+                        + " WHERE lg_SUGGESTION_ORDER_ID IN (:ids) AND str_STATUT = 'is_Process'"
+                        + " AND str_COMMENTAIRE LIKE :debut AND dt_CREATED >= NOW() - INTERVAL 1 HOUR")
+                .setParameter("ids", demandees).setParameter("debut", DEBUT_COMMENTAIRE + "%").getResultList();
+        return r;
     }
 
     /** Sort les produits de la liste pendant {@code jours} jours. */

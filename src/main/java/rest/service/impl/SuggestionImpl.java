@@ -446,6 +446,37 @@ public class SuggestionImpl implements SuggestionService {
         return stock == null ? 0 : calcQteReappro(stock, famille);
     }
 
+    @Override
+    public Map<String, List<String>> creerDepuisSousSeuil(List<String> famillesIds, TEmplacement emplacement,
+            String commentaire, List<String> suite) {
+        Map<String, TSuggestionOrder> parGrossiste = new LinkedHashMap<>();
+        for (String id : suite) {
+            TSuggestionOrder s = getEmg().find(TSuggestionOrder.class, id);
+            if (s != null && s.getLgGROSSISTEID() != null) {
+                parGrossiste.putIfAbsent(s.getLgGROSSISTEID().getLgGROSSISTEID(), s);
+            }
+        }
+        Map<String, List<String>> ajoutes = new LinkedHashMap<>();
+        for (String id : famillesIds) {
+            TFamille famille = getEmg().find(TFamille.class, id);
+            TFamilleStock stock = famille == null || famille.getLgGROSSISTEID() == null ? null
+                    : findStock(id, emplacement);
+            if (stock == null) {
+                continue;
+            }
+            TGrossiste grossiste = famille.getLgGROSSISTEID();
+            TSuggestionOrder suggestion = parGrossiste.get(grossiste.getLgGROSSISTEID());
+            if (suggestion == null) {
+                suggestion = createSuggestionOrder(grossiste, STATUT_IS_PROGRESS);
+                suggestion.setStrCOMMENTAIRE(commentaire);
+                parGrossiste.put(grossiste.getLgGROSSISTEID(), suggestion);
+            }
+            createTSuggestionOrderDetails(suggestion, famille, grossiste, calcQteReappro(stock, famille));
+            ajoutes.computeIfAbsent(suggestion.getLgSUGGESTIONORDERID(), k -> new ArrayList<>()).add(id);
+        }
+        return ajoutes;
+    }
+
     /** Utilisateur de la session, ou null hors session (tache de fond). */
     private String utilisateurCourant() {
         try {
