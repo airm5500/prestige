@@ -1,6 +1,7 @@
 # Prestige : version d'essai du 28/12/2026
 
-**État : version d'essai. Campagne 54 en cours, pas encore validée : ne pas installer en production.**
+**État : version d'essai. Campagne 54 terminée : un seul échec nouveau (ticket Z), test adapté et à rejouer. Pas encore
+fusionnée : ne pas installer en production.**
 
 - Fichier : `prestige-officine-2026-12-28-essai.war`, dans `D:\projet\p3\wars-session-principale\`.
 - sha256 : `35c5664eb440d6213630e65128402bca2a4727e431a640940ae95a4f5fe0737b`
@@ -55,5 +56,6 @@ Le point 1 (suggestion réserve ou rayon sur mobile) ne concerne pas cette versi
 ## Tests
 - Tests unitaires : 3 989, aucun échec, 15 ignorés, avant les dernières corrections de la liste des avoirs. Les
   102 classes de la campagne 54 sont vertes sur la version finale.
-- Campagne 54 (base plaque) : en cours. Elle couvre une partie seulement des quelque 1 300 fichiers de test. Cette
+- Campagne 54 (base plaque) : terminée le 28/12 à 3 h 39. Échecs déjà présents à la campagne 53, sauf
+  `caisse/test-ticketz.js`, qui suivait l'ancien parcours. Elle couvre une partie seulement des quelque 1 300 fichiers de test. Cette
   notice sera complétée avec son résultat.
