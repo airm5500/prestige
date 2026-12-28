@@ -373,7 +373,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         }
         /* fenetre fermee pendant le traitement : il va jusqu'au bout, le bilan s'affiche en notification */
         if (me.isDestroyed) {
-            PrestigeToast.afficher(Ext.util.Format.stripTags(me.message), {niveau: erreur ? 'erreur' : 'succes', titre: 'Sous seuil, à décider', duree: 12000});
+            PrestigeToast.afficher(Ext.util.Format.stripTags(me.message), {niveau: erreur ? 'erreur' : 'ok', titre: 'Sous seuil, à décider', duree: 12000});
             return;
         }
         me.charger();
