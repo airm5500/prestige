@@ -4,7 +4,8 @@
  *  - ecran Ticket Z, ouvert par le menu (GESTION COURANTE > Ticket Z) : aucun iframe ; a l'ouverture, une carte par
  *    caissier et le total general, avec les montants de l'API ; « Ventes uniquement » relance la recherche ;
  *  - « Envoyer SMS » et « Imprimer » : l'etat s'affiche dans le bouton, sans fenetre (appels interceptes : aucun SMS
- *    envoye, rien d'imprime) ; « Aperçu » ouvre la page imprimable avec la periode et le recapitulatif ;
+ *    envoye, rien d'imprime) ; « Aperçu » ouvre un PDF (plan du 27/12, point 10) : periode, filtre
+ *    et tous les montants affiches ;
  *  - tableau de bord a l'accueil : le composant ExtJS, aucun iframe, meme avec KEY_TABLEAU_BORD_VERSION = ANCIEN.
  *  - retour au tableau de bord depuis le Ticket Z (ecran colle) : toute la largeur, pas un tiers.
  * Le test ne pose aucune donnee ; le parametre du tableau de bord est remis a sa valeur.
@@ -12,6 +13,7 @@
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const vues = require('../outils/vues');
+const { fichierEdition } = require('../support/editions');
 const { execFileSync } = require('child_process');
 const http = require('http');
 const res = [];
@@ -134,12 +136,26 @@ const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ti
     ok('Les boutons reprennent leur libellé', await p.evaluate(() => { const t = Ext.ComponentQuery.query('ticketzmanager')[0];
       return t.down('#sms').getText() === 'Envoyer SMS' && t.down('#imprimer').getText() === 'Imprimer' && !t.down('#sms').isDisabled(); }));
 
-    /* apercu : page imprimable dans un nouvel onglet */
-    const [apercu] = await Promise.all([ctx.waitForEvent('page'), p.click('.ticketz .x-btn:has-text("Aperçu")')]);
-    await apercu.waitForSelector('.ticketz-carte', { timeout: 15000 });
-    const texte = await apercu.evaluate(() => document.body.innerText);
+    /* apercu : PDF dans un nouvel onglet, memes montants qu'a l'ecran */
+    const affichees = await cartes(p);
+    const [apercu, reponse] = await Promise.all([ctx.waitForEvent('page'),
+      p.waitForResponse((r) => r.url().includes('/caisse/ticketz/apercu'), { timeout: 30000 }),
+      p.click('.ticketz .x-btn:has-text("Aperçu")')]);
+    const edition = await reponse.json();
+    ok('Aperçu : le PDF est généré', edition.success === true && !!edition.url, JSON.stringify(edition));
+    const texte = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', fichierEdition(edition.url), '-'], { encoding: 'utf8' });
     ok('Aperçu : période, filtre et récapitulatif', texte.indexOf('Période : du ' + veille + ' 00:00 au ' + veille + ' 23:59') >= 0
-      && /Ventes uniquement/.test(texte) && /Total général/i.test(texte), texte.slice(0, 160));
+      && /Ventes uniquement/.test(texte) && /Total général/i.test(texte), texte.replace(/\s+/g, ' ').slice(0, 160));
+    const serre = (t) => t.replace(/[\s\u00a0\u202f]+/g, '');
+    const compte = (l) => l.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map());
+    /* deux caissiers par ligne du PDF : libelle, montant, libelle, montant */
+    const lignesPdf = compte(texte.split(/\r?\n/).flatMap((t) => { const c = t.trim().split(/\s{2,}/); return c.map((x, i) => (i % 2 ? null : serre(x + (c[i + 1] || '')))).filter(Boolean); }));
+    const noms = affichees.map((x) => serre(x.titre)).filter((x) => !/^TOTAL/i.test(x));
+    ok('Aperçu : deux caissiers par rang, sur toute la largeur', noms.length > 1 && texte.split(/\r?\n/).map(serre).includes(noms[0] + noms[1]), noms.slice(0, 2).join(' | '));
+    const manquantes = [...compte([].concat(...affichees.map((x) => x.lignes.map((l) => serre(l.join(''))))))]
+      .filter(([l, n]) => (lignesPdf.get(l) || 0) < n).map(([l]) => l);
+    ok('Aperçu : chaque montant affiché est dans le PDF', affichees.length > 1 && manquantes.length === 0,
+      affichees.length + ' cartes, manquantes : ' + JSON.stringify(manquantes));
     await apercu.close();
 
     /* retour au tableau de bord par l'icone de l'en-tete (video du 25/10 : il restait sur un tiers de la largeur) */
