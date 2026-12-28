@@ -800,16 +800,18 @@ public class SuggestionImpl implements SuggestionService {
 
     /**
      * Le produit attend deja dans une suggestion creee par « Sous seuil, a decider » (28/12) : une vente ne l'ajoute
-     * pas en plus a la suggestion automatique, il serait commande deux fois. Au-dela de 15 jours sans etre traitee,
-     * cette suggestion ne retient plus le produit.
+     * pas en plus a la suggestion automatique, il serait commande deux fois. Au-dela du nombre de jours choisi
+     * (KEY_SOUS_SEUIL_JOURS, 15 par defaut) sans etre traitee, cette suggestion ne retient plus le produit.
      */
     private boolean remisDepuisSousSeuil(String familleId) {
-        return ((Number) getEmg()
+        TParameters p = getEmg().find(TParameters.class,
+                rest.service.suggestion.SousSeuilADecider.CLE_JOURS_SANS_DOUBLON);
+        int jours = rest.service.suggestion.SousSeuilADecider.joursSansDoublon(p == null ? null : p.getStrVALUE());
+        return jours > 0 && ((Number) getEmg()
                 .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d JOIN t_suggestion_order so"
                         + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_FAMILLE_ID = ?1"
                         + " AND so.str_ORIGINE = ?2 AND so.str_STATUT IN ('is_Process', 'pending')"
-                        + " AND so.dt_CREATED >= NOW() - INTERVAL "
-                        + rest.service.suggestion.SousSeuilADecider.JOURS_COMMANDEE + " DAY")
+                        + " AND so.dt_CREATED >= NOW() - INTERVAL " + jours + " DAY")
                 .setParameter(1, familleId).setParameter(2, rest.service.suggestion.SousSeuilADecider.ORIGINE)
                 .getSingleResult()).intValue() > 0;
     }

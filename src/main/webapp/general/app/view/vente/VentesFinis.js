@@ -338,7 +338,9 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             menuDisabled: true,
                             header: 'Reference',
                             dataIndex: 'strREF',
+                            itemId: 'colReference',
                             flex: 0.8,
+                            minWidth: 128,
                             /* Plan du 08/11, point 4 : vente scindee (assurance + comptant) : repere « ⇄ » sur les deux
                                ventes du couple ; info-bulle = l'autre vente ; clic = son detail */
                             renderer: function (v, m, rec) {
@@ -349,7 +351,8 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                                 var autre = Ext.String.htmlEncode(rec.get('venteLieeRef') || liee);
                                 /* retour du 25/11 : le numero de l'autre vente du couple est ecrit a cote du repere
                                    (il n'etait que dans l'info-bulle) ; le clic sur l'un ou l'autre ouvre son detail */
-                                return ref + ' <span class="vente-liee" data-vente-liee="' + Ext.String.htmlEncode(liee) + '"'
+                                /* retour du 28/12 : sous la reference ; a cote, il sortait de la colonne et ne se voyait plus */
+                                return ref + '<br><span class="vente-liee" data-vente-liee="' + Ext.String.htmlEncode(liee) + '"'
                                         + ' data-qtip="Vente scindée (assurance + comptant) : vente liée n° ' + autre + '.<br>Clic : voir son détail."'
                                         + ' style="cursor:pointer;display:inline-block;padding:0 5px;border-radius:8px;background:#e3eefc;'
                                         + 'color:#1f5fae;font-weight:bold;font-size:11px;line-height:15px">&#8644; ' + autre + '</span>';

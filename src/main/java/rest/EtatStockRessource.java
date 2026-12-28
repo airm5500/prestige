@@ -67,6 +67,8 @@ public class EtatStockRessource {
     private rest.service.impl.StockReserveEditionService stockReserveEditionService;
     @EJB
     private ReportExcelExportService reportExcelExportService;
+    @EJB
+    private rest.service.impl.EditionsService editionsService;
 
     private TUser currentUser() {
         return (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
@@ -308,6 +310,31 @@ public class EtatStockRessource {
             LOG.log(Level.SEVERE, "edition etat de stock avec reserve", e);
             return Response.serverError().build();
         }
+    }
+
+    /** Edition sans aucune quantite, imprimee quand le stock est masque a l'ecran (28/12, point 5). */
+    @GET
+    @Path("pdf-masque")
+    public Response pdfMasque(@QueryParam("search_value") String searchValue,
+            @DefaultValue("") @QueryParam("str_TYPE_TRANSACTION") String typeTransaction,
+            @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
+            @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
+            @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
+            @DefaultValue("") @QueryParam("int_NUMBER") String nombreStock,
+            @DefaultValue("") @QueryParam("stock_cible") String cibleStock) {
+        TUser sessionUser = currentUser();
+        if (sessionUser == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        String url = editionsService.etatStockMasque(sessionUser,
+                criteresEtatStock(searchValue, familleArticleId, zoneGeoId, grossisteId, cibleStock),
+                lignesRecherche(sessionUser, searchValue, typeTransaction, familleArticleId, zoneGeoId, grossisteId,
+                        nombreStock, cibleStock));
+        if (StringUtils.isBlank(url)) {
+            return Response.serverError().build();
+        }
+        return Response.seeOther(java.net.URI.create(servletRequest.getContextPath() + url))
+                .header("Cache-Control", "no-store").build();
     }
 
     /**

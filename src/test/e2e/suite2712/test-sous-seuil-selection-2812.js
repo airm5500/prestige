@@ -152,6 +152,26 @@ const somme = (r) => Object.values(r).reduce((a, b) => a + b, 0);
     ok('Produit déjà remis : la règle de la vente ne l\'ajoute pas une seconde fois', sansDouble === 'is_Process', sansDouble + ' ' + rep1);
     ok('Suggestion oubliée depuis plus de 15 jours : le produit redevient suggérable', apres16 === 'auto,is_Process', apres16 + ' ' + rep2);
 
+    /* 4 ter. nombre de jours reglable (KEY_SOUS_SEUIL_JOURS) : 0, 1, 15, 30, vide ; l'ecran annonce la valeur */
+    const CLE = 'KEY_SOUS_SEUIL_JOURS', reglage = q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + CLE + "'");
+    ok('Réglage livré à 15 jours', reglage === '15', reglage);
+    const vieillir = (j) => exec("UPDATE t_suggestion_order so JOIN t_suggestion_order_details d ON d.lg_SUGGESTION_ORDER_ID = so.lg_SUGGESTION_ORDER_ID SET so.dt_CREATED = NOW() - INTERVAL " + (j * 1440 + 5) + " MINUTE WHERE so.str_STATUT = 'is_Process' AND d.lg_FAMILLE_ID = '" + P[3].id + "'");
+    const vus = [];
+    try {
+      /* [reglage, age de la suggestion en jours, entre dans l'automatique] */
+      for (const [v, age, attendu] of [['0', 0, true], ['1', 0, false], ['1', 1, true], ['15', 14, false], ['15', 15, true], ['30', 29, false], ['30', 30, true], ['', 14, false]]) {
+        exec("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = '" + CLE + "'"); vieillir(age);
+        await vente([P[3].id]);
+        const entre = lignes(P[3].id).indexOf('auto') >= 0;
+        vus.push([v || 'vide', age, entre, entre === attendu]);
+        exec("DELETE d FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE so.str_STATUT = 'auto' AND d.dt_CREATED >= '" + debut + "' AND d.lg_FAMILLE_ID = '" + P[3].id + "'");
+      }
+      ok('Réglage 0, 1, 15, 30 ou vide : le produit revient dans l\'automatique au bon jour, jamais avant', vus.every((x) => x[3]), JSON.stringify(vus));
+      const annonce = async (v) => { exec("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = '" + CLE + "'"); return p.evaluate(() => fetch('../api/v1/sous-seuil/compteur').then((x) => x.json())); };
+      const a30 = await annonce('30'), a0 = await annonce('0');
+      ok('Le serveur annonce à l\'écran la valeur réglée', a30.joursSansDoublon === 30 && a0.joursSansDoublon === 0, a30.joursSansDoublon + ' ' + a0.joursSansDoublon);
+    } finally { exec("UPDATE t_parameters SET str_VALUE = '" + (reglage || '15') + "' WHERE str_KEY = '" + CLE + "'"); vieillir(0); }
+
     /* 5. pied : message long (une vingtaine de grossistes), rien ne se chevauche */
     let z = await pied();
     ok('Pied : le message ne passe ni sous les boutons ni hors de la fenêtre', z.n > 0 && !z.touche && !z.dehors && z.bas, JSON.stringify(z));

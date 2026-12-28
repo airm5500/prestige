@@ -20,6 +20,23 @@ public final class SousSeuilADecider {
     /** Une suggestion marquee « commandee » couvre ses produits pendant ce delai, le temps que la commande arrive. */
     public static final int JOURS_COMMANDEE = 15;
 
+    /**
+     * Jours pendant lesquels une vente n'ajoute pas a la suggestion automatique un produit deja remis par cette fenetre
+     * (28/12) ; 0 : une vente l'ajoute aussitot.
+     */
+    public static final String CLE_JOURS_SANS_DOUBLON = "KEY_SOUS_SEUIL_JOURS";
+    public static final int JOURS_SANS_DOUBLON = 15;
+    public static final int JOURS_SANS_DOUBLON_MAX = 365;
+
+    /** Valeur du parametre : absente ou illisible = 15 jours ; bornee de 0 a 365. */
+    public static int joursSansDoublon(String valeur) {
+        try {
+            return (int) Math.max(0, Math.min(JOURS_SANS_DOUBLON_MAX, Long.parseLong(valeur.trim())));
+        } catch (RuntimeException e) {
+            return JOURS_SANS_DOUBLON;
+        }
+    }
+
     /** Origine (t_suggestion_order.str_ORIGINE, 10 caracteres) des suggestions creees par cette fenetre. */
     public static final String ORIGINE = "SOUS_SEUIL";
 

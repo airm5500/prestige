@@ -223,6 +223,64 @@ public class EditionsService {
         return editer(p, "rp_suggestion_reappro_2", l, "suggestion");
     }
 
+    /** Etat de reapprovisionnement d'un bon entre en stock ; {@code parEmplacement} : feuille de rangement. */
+    public String entreeStock(TUser user, String id, boolean parEmplacement) {
+        dal.TBonLivraison b = StringUtils.isBlank(id) ? null : em.find(dal.TBonLivraison.class, id);
+        if (b == null) {
+            return null;
+        }
+        List<Map<String, Object>> l = lignes("SELECT z.str_CODE, z.str_LIBELLEE, f.int_CIP, f.str_DESCRIPTION,"
+                + " d.int_QTE_CMDE, d.int_QTE_RECUE - IFNULL(d.int_QTE_UG, 0), IFNULL(d.int_QTE_UG, 0),"
+                + " IFNULL(m.qteDebut, d.int_INITSTOCK), IFNULL(m.qteFinale, d.int_INITSTOCK + d.int_QTE_RECUE),"
+                + " d.int_PAF, d.int_PRIX_VENTE,"
+                + " (d.int_QTE_RECUE - IFNULL(d.int_QTE_UG, 0)) * d.int_PAF, d.dt_UPDATED"
+                + " FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                /*
+                 * stock avant et apres : ceux du mouvement ; int_INITSTOCK date de la creation du bon, pas de l'entree
+                 */
+                + " LEFT JOIN hmvtproduit m ON m.pkey = d.lg_BON_LIVRAISON_DETAIL AND m.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                + " AND m.typeMvt = '01'" + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+                + " WHERE d.lg_BON_LIVRAISON_ID = ?1 ORDER BY "
+                + (parEmplacement ? "IFNULL(z.str_CODE, '') = '', z.str_CODE, " : "") + "f.str_DESCRIPTION, f.int_CIP",
+                "emplacement emplacementNom cip designation commande:n recue:n ug:n avant:n apres:n prixAchat:n"
+                        + " prixVente:n montant:n entree:n",
+                id);
+        Map<String, Object> p = enteteEmplacement(user, "ÉTAT DE RÉAPPROVISIONNEMENT", "");
+        p.put("P_REFERENCE", StringUtils.defaultString(b.getStrREFLIVRAISON()));
+        p.put("P_COMMANDE", b.getLgORDERID() == null ? "" : b.getLgORDERID().getStrREFORDER());
+        p.put("P_REPARTITEUR", b.getLgORDERID() == null || b.getLgORDERID().getLgGROSSISTEID() == null ? ""
+                : b.getLgORDERID().getLgGROSSISTEID().getStrLIBELLE());
+        p.put("P_DATE_BL", b.getDtDATELIVRAISON() == null ? "-"
+                : new SimpleDateFormat("dd/MM/yyyy").format(b.getDtDATELIVRAISON()));
+        p.put("P_DATE_ENTREE", l.isEmpty() || !"is_Closed".equals(b.getStrSTATUT()) ? "Pas encore entré en stock"
+                : dateTexte((Date) l.get(0).get("entree")));
+        p.put("P_OPERATEUR", utilisateur(b.getLgUSERID()));
+        p.put("P_HT", montant(b.getIntMHT() == null ? 0 : b.getIntMHT()));
+        p.put("P_TVA", montant(b.getIntTVA() == null ? 0 : b.getIntTVA()));
+        p.put("P_TTC", montant(b.getIntHTTC() == null ? 0 : b.getIntHTTC()));
+        return editer(p, parEmplacement ? "rp_entree_stock_b_2" : "rp_entree_stock_a_2", l, "bon_livraison");
+    }
+
+    /** Etat de stock quand le stock est masque a l'ecran (28/12, point 5) : les memes articles, aucune quantite. */
+    public String etatStockMasque(TUser user, String criteres, org.json.JSONArray articles) {
+        List<Map<String, Object>> l = new ArrayList<>();
+        for (int i = 0; i < articles.length(); i++) {
+            org.json.JSONObject o = articles.getJSONObject(i);
+            Map<String, Object> m = new java.util.HashMap<>();
+            m.put("cip", o.optString("int_CIP", ""));
+            m.put("designation", o.optString("str_NAME", ""));
+            m.put("grossiste", o.optString("lg_GROSSISTE_ID", ""));
+            m.put("emplacement", o.optString("CODEEMPLACEMENT", ""));
+            m.put("tva", o.optString("str_CODE_TVA", ""));
+            m.put("seuil", o.optInt("int_STOCK_REAPROVISONEMENT", 0));
+            m.put("prixAchat", o.optInt("int_NUMBER_ENTREE", 0));
+            m.put("prixVente", o.optInt("int_PRICE", 0));
+            l.add(m);
+        }
+        return editer(enteteEmplacement(user, "LISTE DES ARTICLES (STOCK MASQUÉ)", criteres), "rp_etat_stock_masque_2",
+                l, "etat_stock_masque");
+    }
+
     public String retourFournisseur(TUser user, String id) {
         TRetourFournisseur r = StringUtils.isBlank(id) ? null : em.find(TRetourFournisseur.class, id);
         if (r == null) {

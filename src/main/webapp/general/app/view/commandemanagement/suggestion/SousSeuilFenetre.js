@@ -201,8 +201,15 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
 
     phraseCompte: function () {
         var n = this.ids().length;
-        return n ? n + ' produit(s) coché(s)' + (this.toutesPages ? ', toutes les pages' : '') + '. ' + this.self.AIDE
+        return n ? n + ' produit(s) coché(s)' + (this.toutesPages ? ', toutes les pages' : '') + '. ' + this.self.AIDE + this.aideJours()
                 : 'Cochez les produits à traiter ; la case de l\'en-tête coche toutes les pages.';
+    },
+
+    /* 28/12 : duree reglable (parametre KEY_SOUS_SEUIL_JOURS) */
+    aideJours: function () {
+        var j = (this.compteur || {}).joursSansDoublon;
+        return j === undefined ? '' : j > 0 ? ' Une vente ne les y ajoute pas en double pendant ' + j + ' jour' + (j > 1 ? 's' : '') + '.'
+                : ' Une vente peut aussi les ajouter à l\'automatique.';
     },
 
     surChangement: function (e) {

@@ -455,6 +455,10 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                     with : 100,
                     scope: this,
                     handler: function () {
+                        if (Me.stockMasque) {
+                            window.open(url_services_rest_etat_stock + 'pdf-masque?' + Me.filtresQueryString());
+                            return;
+                        }
                         var val = Ext.getCmp('rechecher').getValue();
                         var lg_FAMILLEARTICLE_ID = "";
                         var lg_ZONE_GEO_ID = "";
@@ -507,6 +511,16 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
                             int_NUMBER: valeur('int_NUMBER'),
                             stock_cible: Me.stockCible()
                         }));
+                    }
+                }, {
+                    // 28/12, point 5 : le stock se masque a l'ecran et sur le PDF ; affiche a chaque ouverture
+                    text: 'Masquer le stock',
+                    tooltip: 'Afficher ou masquer le stock, dans la liste et sur le PDF',
+                    itemId: 'basculeStock',
+                    iconCls: 'fa fa-eye-slash',
+                    enableToggle: true,
+                    toggleHandler: function (bouton, masque) {
+                        Me.masquerStock(bouton, masque);
                     }
                 }, '-', {
                     text: 'Cr&eacute;er inventaire',
@@ -580,6 +594,13 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
             }
         });
         this.callParent();
+        // stock deja cache par le parametre AFFICHER_STOCK : la bascule n'a rien a montrer
+        store.on('load', function (st) {
+            var b = Me.rendered && !Me.isDestroyed ? Me.down('#basculeStock') : null;
+            if (b && st.getCount() > 0) {
+                b.setVisible(st.getAt(0).data.afficherStock !== false);
+            }
+        });
         this.on('afterlayout', this.loadStore, this, {
             delay: 1,
             single: true
@@ -691,6 +712,21 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
     stockCible: function () {
         var c = this.down('#stockCible');
         return c && c.getValue() ? c.getValue() : 'RAYON';
+    },
+    stockMasque: false,
+    masquerStock: function (bouton, masque) {
+        var me = this;
+        me.stockMasque = masque;
+        Ext.suspendLayouts();
+        Ext.Array.each(me.query('gridcolumn'), function (c) {
+            if (Ext.Array.contains(['int_NUMBER', 'int_NUMBER_RESERVE', 'int_NUMBER_TOTAL'], c.dataIndex)) {
+                c.setVisible(!masque);
+            }
+        });
+        me.down('#imprimerReserve').setVisible(!masque);
+        bouton.setText(masque ? 'Afficher le stock' : 'Masquer le stock');
+        bouton.setIconCls(masque ? 'fa fa-eye' : 'fa fa-eye-slash');
+        Ext.resumeLayouts(true);
     },
     filtresQueryString: function () {
         return Ext.Object.toQueryString(this.filtresCourants());

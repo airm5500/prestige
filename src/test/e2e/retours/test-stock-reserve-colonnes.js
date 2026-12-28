@@ -31,7 +31,7 @@ function poser() {
   const lignes = q("SELECT GROUP_CONCAT(CONCAT(id, ':', dispo) SEPARATOR '|') FROM ("
     + " SELECT f.lg_FAMILLE_ID id, s.int_NUMBER_AVAILABLE dispo FROM t_famille f"
     + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID=f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID='1'"
-    + " WHERE f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE>5 ORDER BY f.str_NAME LIMIT 4) x")
+    + " WHERE f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE>5 AND NOT EXISTS (SELECT 1 FROM t_type_stock_famille r WHERE r.lg_FAMILLE_ID=f.lg_FAMILLE_ID AND r.lg_TYPE_STOCK_ID='2') ORDER BY f.str_NAME LIMIT 4) x")
     .split('|').map((x) => ({ id: x.split(':')[0], rayon: parseInt(x.split(':')[1], 10) }));
   const reserves = [7, 13, 25];
   lignes.slice(0, 3).forEach((a, i) => {

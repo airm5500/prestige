@@ -90,7 +90,9 @@ public class SousSeuilADeciderService {
                         + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS + " v ON v.famille = f.lg_FAMILLE_ID WHERE"
                         + SousSeuilADecider.conditions(option()))
                 .setParameter("emplacement", emplacementId).getSingleResult();
-        return new JSONObject().put("success", true).put("total", entier(r[0])).put("vendus30", entier(r[1]));
+        TParameters p = em.find(TParameters.class, SousSeuilADecider.CLE_JOURS_SANS_DOUBLON);
+        return new JSONObject().put("success", true).put("total", entier(r[0])).put("vendus30", entier(r[1]))
+                .put("joursSansDoublon", SousSeuilADecider.joursSansDoublon(p == null ? null : p.getStrVALUE()));
     }
 
     /** Seulement le nombre de produits vendus depuis 30 jours (alerte du pilotage). */
