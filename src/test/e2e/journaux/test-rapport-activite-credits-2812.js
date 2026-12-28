@@ -1,13 +1,15 @@
 /* APPAUL, 28/12 : MENU « RAPPORT ACTIVITE », ONGLET « CREDITS ACCORDES » A 0 POUR UN JOUR QUI A DES VENTES A CREDIT.
  * Le dernier jour de la periode etait exclu en entier. Par l'ecran, a 1280x600 : un seul jour, plusieurs jours, un jour
- * sans credit, recherche d'un organisme. Rapprochement : titre de l'onglet = lignes de la grille = totaux du bas = PDF =
+ * sans credit (chaque recherche part de la derniere page de la precedente), recherche d'un organisme. Rapprochement : titre de l'onglet = lignes de la grille = totaux du bas = PDF =
  * base, organisme par organisme (une vente a deux organismes compte pour chacun avec sa part, avant : tout au premier).
- * Coherence : somme des jours = periode. Lecture seule, aucune donnee creee. */
+ * Coherence : somme des jours = periode. Lecture seule ; le droit du menu est prete au compte d'essai puis repris. */
 const A = require('../audits/commun');
 const vues = require('../outils/vues');
+const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { ok, q } = A;
+const droit = require('../support/privilege-essai')(q, A.exec, ENV_E2E.LOGIN, 'P_SM_RECAP');
 const lignes = (s) => (s ? s.split(/\r?\n/).filter(Boolean) : []);
 const DE = ` FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID AND m.typeTransaction = 1 AND m.lg_EMPLACEMENT_ID = '1'
   JOIN t_preenregistrement_compte_client_tiers_payent c ON c.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID JOIN t_compte_client_tiers_payant l ON l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = c.lg_COMPTE_CLIENT_TIERS_PAYANT_ID
@@ -19,6 +21,7 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
 (async () => {
   let sess;
   try {
+    droit.remettre(); droit.accorder();
     /* le jour recent qui a des ventes a deux organismes, et le jour a credit qui le precede */
     const jour = q(`SELECT DATE(x.d) FROM (SELECT p.dt_UPDATED d, COUNT(DISTINCT t.lg_TIERS_PAYANT_ID) n${DE} GROUP BY p.lg_PREENREGISTREMENT_ID HAVING n > 1 ORDER BY d DESC LIMIT 1) x`);
     const avant = q(`SELECT MAX(DATE(p.dt_UPDATED))${DE} AND p.dt_UPDATED < '${jour}'`);
@@ -27,6 +30,7 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
     sess = await A.connecter();
     const { p, api } = sess;
     await p.setViewportSize({ width: 1280, height: 600 });
+    await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().findChild('id', 'recap', true); }, null, { timeout: 60000 });
     const menu = await p.evaluate(() => { const r = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'recap', true); return r ? [r.parentNode.get('text'), r.get('text')] : null; });
     await vues.ouvrirMenu(p, menu[0], menu[1]);
     const calme = async () => { await p.waitForTimeout(700); await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('recap #creditaccorde')[0]; return g && !g.getStore().isLoading() && !Ext.Ajax.isLoading() && !Ext.MessageBox.isVisible(); }, null, { timeout: 90000 }); await p.waitForTimeout(400); };
@@ -38,7 +42,8 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
       await vues.cliquer(p, 'recap #rechercher');
       await calme();
       return p.evaluate(async () => { const c = testextjs.app.getController('RecapCtr'), s = Ext.ComponentQuery.query('recap #creditaccorde')[0].getStore(), l = s.getRange().map((r) => r.data);
-        for (let n = 2; l.length < s.getTotalCount() && n < 60; n++) { await new Promise((r) => s.loadPage(n, { callback: r })); s.getRange().forEach((r) => l.push(r.data)); }
+        const b = Ext.ComponentQuery.query('recap #creditaccorde pagingtoolbar')[0]; /* bouton « page suivante » ; reste sur la derniere page */
+        for (let n = 2; l.length < s.getTotalCount() && n < 60; n++) { await new Promise((r) => { s.on('load', r, null, { single: true }); b.moveNext(); }); s.getRange().forEach((r) => l.push(r.data)); }
         return { titre: c.getOngletCredits().tab.getEl().dom.innerText.replace(/\s+/g, ' ').trim(), nb: c.getTotalnb().getValue(), montant: c.getTotalmontant().getValue(), lignes: l.map((x) => [String(x.libelleTiersPayant).trim(), x.nbreBons, x.montant].join('|')).sort() }; });
     };
     const chiffres = (e) => (e.titre.replace(/[.\s](?=\d{3})/g, '').match(/-?\d+/g) || []).join('|');
@@ -105,6 +110,7 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
     ok('Parcours sans exception', false, e.stack);
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
+    droit.reprendre();
     process.exit(A.bilan() ? 1 : 0);
   }
 })();

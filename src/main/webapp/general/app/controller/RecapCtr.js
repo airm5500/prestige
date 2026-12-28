@@ -176,7 +176,8 @@ Ext.define('testextjs.controller.RecapCtr', {
     },
     doSearchRecgl: function () {
         const me = this;
-        me.getReglementGrid().getStore().load({
+        /* une recherche repart de la premiere page : depuis la page 3, une liste courte s'affichait vide */
+        me.getReglementGrid().getStore().loadPage(1, {
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),
@@ -191,7 +192,7 @@ Ext.define('testextjs.controller.RecapCtr', {
     },
     doSearchCredit: function () {
         const me = this;
-        me.getCreditaccorde().getStore().load({
+        me.getCreditaccorde().getStore().loadPage(1, {
             params: {
                 dtStart: me.getDtStart().getSubmitValue(),
                 dtEnd: me.getDtEnd().getSubmitValue(),

@@ -71,14 +71,15 @@ const retirer = () => exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGG
     /* 2. interblocage : la seconde connexion lit une ligne (verrou partage), puis modifie une autre ligne que la
        suppression a deja lue. Elle a ecrit 4 000 lignes : MariaDB annule la transaction la plus legere, la suppression. */
     await chercher();
-    const familles = "(SELECT lg_FAMILLE_ID FROM t_famille ORDER BY lg_FAMILLE_ID LIMIT 4000)";
+    const familles = "(SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID NOT LIKE '" + M + "%' ORDER BY lg_FAMILLE_ID LIMIT 4000)";
     const seconde = spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN', '--unbuffered'], { stdio: ['pipe', 'pipe', 'pipe'] });
     let sortie = ''; seconde.stdout.on('data', (d) => { sortie += d; }); seconde.stderr.on('data', (d) => { sortie += d; });
     const finie = new Promise((r) => seconde.on('close', r));
-    seconde.stdin.end(`BEGIN; INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_FAMILLE_ID, int_NUMBER, str_STATUT) SELECT CONCAT('${M}', f.lg_FAMILLE_ID), '${LOURDE}', f.lg_FAMILLE_ID, 1, 'is_Process' FROM ${familles} f;`
+    /* un declencheur modifie t_famille a chaque ligne : la liste des produits passe par une table temporaire */
+    seconde.stdin.end(`CREATE TEMPORARY TABLE zz AS SELECT x.lg_FAMILLE_ID FROM ${familles} x; BEGIN; INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_FAMILLE_ID, int_NUMBER, str_STATUT) SELECT CONCAT('${M}', f.lg_FAMILLE_ID), '${LOURDE}', f.lg_FAMILLE_ID, 1, 'is_Process' FROM zz f;`
       + ` SELECT lg_SUGGESTION_ORDER_DETAILS_ID FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID IN ('${M}D1', '${M}D2', '${M}D3', '${M}D4', '${M}D5') LOCK IN SHARE MODE; SELECT 'PRET'; SELECT SLEEP(5);`
       + ` UPDATE t_suggestion_order_details SET int_NUMBER = int_NUMBER WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '${M}D3'; SELECT 'MODIFIE'; ROLLBACK;`);
-    for (let i = 0; i < 60 && !/PRET/.test(sortie); i++) { await p.waitForTimeout(100); }
+    for (let i = 0; i < 300 && !/PRET/.test(sortie); i++) { await p.waitForTimeout(100); }
     const dead0 = Number(q("SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'INNODB_DEADLOCKS'") || 0);
     const rep = p.waitForResponse((r) => r.request().method() === 'DELETE' && /suggestion\/suggestion\//.test(r.url()), { timeout: 60000 });
     const poubelle = await p.evaluate((r) => { const g = Ext.ComponentQuery.query('i_sugg_manager')[0]; const n = g.getView().getNode(g.getStore().findExact('str_REF', r));

@@ -88,8 +88,18 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
             autoLoad: false, pageSize: T.PAR_PAGE, remoteSort: true,
             listeners: {
-                beforeload: function () {
+                beforeload: function (s, op) {
                     me.retirerConfirmation();
+                    /* un nouveau tri montre le debut de la liste, pas la page ou l'on etait */
+                    var tri = Ext.encode(Ext.Array.map(op.sorters || [], function (t) {
+                        return [t.property, t.direction];
+                    }));
+                    if (s.triLu !== undefined && s.triLu !== tri) {
+                        s.currentPage = 1;
+                        op.page = 1;
+                        op.start = 0;
+                    }
+                    s.triLu = tri;
                 },
                 load: function (s, recs, ok) {
                     var brut = s.getProxy().getReader().rawData || {};

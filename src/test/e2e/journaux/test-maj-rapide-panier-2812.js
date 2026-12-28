@@ -27,10 +27,10 @@ const jeu = Array.from({ length: N }, (_, i) => { const n = i + 1, rayon = 3 + n
     const modele = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'enable' AND IFNULL(f.bool_DECONDITIONNE, 0) = 0 AND IFNULL(f.bool_DECONDITIONNE_EXIST, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
     exec(`CREATE TEMPORARY TABLE tf SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${modele}'; CREATE TEMPORARY TABLE ts SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${modele}' AND lg_EMPLACEMENT_ID = '1' LIMIT 1;`
       + ` INSERT INTO maj_rapide_reserve (lg_EMPLACEMENT_ID, lg_USER_ID, statut, dt_CREATED, dt_UPDATED) VALUES ('1', '${moi}', 'EN_COURS', NOW(), NOW()); SET @maj := LAST_INSERT_ID();`
-      + jeu.map((x) => ` UPDATE tf SET lg_FAMILLE_ID = '${id(x.n)}', int_CIP = 'ZZMRP${x.n}', int_EAN13 = NULL, str_NAME = 'ZZE2E MRP ${x.n}', str_DESCRIPTION = 'ZZE2E MRP ${x.n}', bool_RESERVE = 1, int_SEUIL_RESERVE = 20, int_SEUIL_MINI_RAYON = 3, lg_FAMILLE_PARENT_ID = NULL; INSERT INTO t_famille SELECT * FROM tf;`
+      + jeu.map((x) => ` UPDATE tf SET lg_FAMILLE_ID = '${id(x.n)}', int_CIP = 'ZZMRP${x.n}', int_EAN13 = NULL, str_NAME = 'ZZE2E MRP ${x.n}', str_DESCRIPTION = 'ZZE2E MRP ${x.n}', bool_RESERVE = 1, int_SEUIL_RESERVE = 20, int_SEUIL_MINI_RAYON = 3; INSERT INTO t_famille SELECT * FROM tf;`
         + ` UPDATE ts SET lg_FAMILLE_STOCK_ID = '${id(x.n)}', lg_FAMILLE_ID = '${id(x.n)}', int_NUMBER = ${x.rayon}, int_NUMBER_AVAILABLE = ${x.rayon}, str_STATUT = 'enable'; INSERT INTO t_famille_stock SELECT * FROM ts;`
         + ` INSERT INTO t_type_stock_famille (lg_TYPE_STOCK_FAMILLE_ID, lg_FAMILLE_ID, lg_TYPE_STOCK_ID, lg_EMPLACEMENT_ID, str_NAME, str_DESCRIPTION, dt_CREATED, dt_UPDATED, str_STATUT, int_NUMBER) VALUES ('${id(x.n)}-Y', '${id(x.n)}', '1', '1', 'ESSAI', 'ESSAI', NOW(), NOW(), 'enable', ${x.rayon}), ('${id(x.n)}-R', '${id(x.n)}', '2', '1', 'ESSAI', 'ESSAI', NOW(), NOW(), 'enable', ${x.reserve});`
-        + ` INSERT INTO maj_rapide_reserve_ligne (maj_id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU, int_RAYON, int_RESERVE, statut, dt_CREATED, dt_UPDATED) VALUES (@maj, '${id(x.n)}', ${x.rayon}, ${x.reserve}, ${x.rayon + x.reserve - x.nouvelle}, ${x.nouvelle}, 'A_VALIDER', NOW(), NOW());`).join('')
+        + ` INSERT INTO maj_rapide_reserve_ligne (maj_id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU, int_RAYON, int_RESERVE, int_MOTIF_ID, statut, dt_CREATED, dt_UPDATED) VALUES (@maj, '${id(x.n)}', ${x.rayon}, ${x.reserve}, ${x.rayon + x.reserve - x.nouvelle}, ${x.nouvelle}, (SELECT MIN(id) FROM motif_maj_rapide_reserve WHERE actif = 1), 'A_VALIDER', NOW(), NOW());`).join('')
       + ' DROP TEMPORARY TABLE tf; DROP TEMPORARY TABLE ts;');
     const maj = Number(q(`SELECT MAX(maj_id) FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID LIKE '${M}%'`));
     ok(`Précondition : MAJ en cours de ${N} produits`, q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${maj}`) === String(N), maj);
@@ -59,9 +59,9 @@ const jeu = Array.from({ length: N }, (_, i) => { const n = i + 1, rayon = 3 + n
     await V.cliquer(p, G + ' #mrValider');
     await p.waitForFunction((s) => /validé|Échec|refus/i.test(Ext.ComponentQuery.query(s)[0].down('#mrValider').getText()) || Ext.ComponentQuery.query(s)[0].getStore().getCount() < 10, G, { timeout: 60000 });
     await p.waitForTimeout(1500);
-    const mes = await p.evaluate((s) => { clearTimeout(window.zzBoucle); return { pages: window.zzPages, gel: Math.round(window.zzGel), reste: Ext.ComponentQuery.query(s)[0].getStore().getRange().map((r) => r.get('id')).sort() }; }, G);
+    const mes = await p.evaluate((s) => { clearTimeout(window.zzBoucle); return { pages: window.zzPages, gel: Math.round(window.zzGel), bouton: Ext.ComponentQuery.query(s)[0].down('#mrValider').getText(), reste: Ext.ComponentQuery.query(s)[0].getStore().getRange().map((r) => r.get('id')).sort() }; }, G);
     ok(`Moins de 40 mises en page pour ${N} lignes (avant : au moins une par ligne)`, mes.pages < 40, mes.pages);
-    ok('Plus long gel sous 2 s', mes.gel < 2000, mes.gel + ' ms');
+    ok('Plus long gel sous 2 s', mes.gel < 2000, mes.gel + ' ms, bouton : ' + mes.bouton);
     const refuses = jeu.filter((x) => x.bouge).map((x) => id(x.n));
     ok('Restent à l\'écran les 3 lignes refusées, et elles seules', JSON.stringify(mes.reste) === JSON.stringify(refuses), mes.reste.join(' '));
     const base = lignes(q(`SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, s.int_NUMBER, y.int_NUMBER, r.int_NUMBER, (SELECT COUNT(*) FROM t_mouvement_reserve m WHERE m.lg_FAMILLE_ID = f.lg_FAMILLE_ID)) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID`

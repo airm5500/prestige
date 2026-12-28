@@ -57,8 +57,8 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
       if (col) {
         await p.click('#' + col, { position: { x: 12, y: 8 } }); await charge();
         const tri = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange().map((x) => String(x.get('libelle'))), G);
-        const premier = q("SELECT MIN(UPPER(t.libelle))" + DE + " AND t.libelle <> ''");
-        ok('Tri par produit : sur toute la liste, pas sur la page', tri.some((x) => x.toUpperCase() === premier.toUpperCase()), tri[0] + ' / ' + premier);
+        const premier = q("SELECT TRIM(MIN(UPPER(t.libelle)))" + DE + " AND t.libelle <> ''");
+        ok('Tri par produit : sur toute la liste, pas sur la page', tri.some((x) => x.trim().toUpperCase() === premier.toUpperCase()) && (await lus()).page === 1, tri[0] + ' / ' + premier);
       }
       /* toutes les pages : ecran = base, sans trou ni doublon (route de l'ecran, memes parametres) */
       const tout = await p.evaluate(async ([g, taille]) => { const s = Ext.ComponentQuery.query(g)[0].getStore(), ids = []; const ep = Ext.Object.toQueryString(s.getProxy().extraParams);
@@ -70,7 +70,7 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
       ok('Dernière page : le reste des tâches', der.page === Math.ceil(total / PAR_PAGE) && der.ids.length === (total % PAR_PAGE || PAR_PAGE), der.page + ' : ' + der.ids.length);
       /* tache ciblee : au milieu de la liste */
       const cible = M + '0777';
-      await p.evaluate((id) => testextjs.app.getController('App').onLoadNewComponent('tachesinternes', '', { tacheId: id }), cible).catch(() => {});
+      await p.evaluate((id) => prestigeOuvrirTaches({ tacheId: id }), cible);
       await p.waitForFunction(([g, id]) => { const e = Ext.ComponentQuery.query(g)[0]; return e && !e.getStore().isLoading() && e.getSelectionModel().getSelection().some((r) => r.get('id') === id); }, [G, cible], { timeout: 20000 }).catch(() => {});
       const c = await p.evaluate((g) => { const e = Ext.ComponentQuery.query(g)[0], r = e.getSelectionModel().getSelection()[0]; return r ? { id: r.get('id'), page: e.getStore().currentPage, saisie: e.down('pagingtoolbar #inputItem').getValue() } : null; }, G);
       ok('Tâche ciblée : sa page est affichée, la ligne sélectionnée, le numéro de page juste', !!c && c.id === cible && c.page > 1 && Number(c.saisie) === c.page, JSON.stringify(c));
