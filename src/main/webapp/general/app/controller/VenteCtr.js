@@ -4863,7 +4863,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             caseUtiliser.setValue(false); /* retire la part ticket engagee pour l'ancien client */
         }
         if (!clientId || me.ticketMonnaieUtilisationActif !== true) {
-            zone.hide();
+            me.montrerBandeauMonnaie(zone, false);
             return;
         }
         Ext.Ajax.request({
@@ -4875,7 +4875,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     return; /* un autre client a ete choisi entre-temps */
                 }
                 if (!o.success || !(o.total > 0)) {
-                    zone.hide();
+                    me.montrerBandeauMonnaie(zone, false);
                     return;
                 }
                 me.ticketsMonnaieDispo = o;
@@ -4888,9 +4888,38 @@ Ext.define('testextjs.controller.VenteCtr', {
                 caseUtiliser.setDisabled(!o.utilisable);
                 zone.getEl() && zone.getEl().set({'data-qtip': o.utilisable ? 'Régler une partie de la vente avec la monnaie due au client'
                             : Ext.String.htmlEncode(o.motif || '')});
-                zone.show();
+                me.montrerBandeauMonnaie(zone, true);
             }
         });
+    },
+    /* La grille se rajuste quand le bandeau apparait ou disparait : l'encaissement ne defile pas. */
+    montrerBandeauMonnaie: function (zone, oui) {
+        const me = this, change = zone.isHidden() === oui;
+        zone.setVisible(oui);
+        me.majBandeauMonnaie();
+        if (change && me._gridFillMode && !me._remiseAZeroEnCours) {
+            Ext.defer(function () {
+                const grille = me.getVnogrid && me.getVnogrid();
+                if (grille && !grille.isDestroyed) {
+                    me.fitGridToPanel(grille);
+                }
+            }, 1);
+        }
+    },
+    /* Retour du 28/12 : le ticket ne complete qu'un paiement en especes. Mobile money, carte ou second mode engage : le
+     * solde reste affiche avec « en especes seulement », sans la case « Utiliser » qui serait refusee. */
+    majBandeauMonnaie: function () {
+        const me = this, zone = me.tmCmp('ticketMonnaieDispo');
+        if (!zone || zone.isDestroyed || zone.isHidden()) {
+            return;
+        }
+        const extra = me.getExtraModeReglementId(), caseUtiliser = zone.down('#utiliserTicketMonnaie');
+        const possible = caseUtiliser.getValue() || (me.getSafeComboValue('getVnotypeReglement', '1') === '1'
+                && (!extra || extra === me.MODE_TICKET_MONNAIE));
+        if (caseUtiliser.isHidden() === possible) {
+            caseUtiliser.setVisible(possible);
+            zone.down('#tmDispoEspeces').setVisible(!possible);
+        }
     },
     onUtiliserTicketMonnaieChange: function (cb, coche) {
         const me = this;
@@ -5578,6 +5607,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     refreshBtnClientComptant: function () {
         const me = this;
         me.majCodesMobile();
+        me.majBandeauMonnaie();
         const btn = me.getBtnClientComptant();
         if (!btn) {
             return;

@@ -1355,6 +1355,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     margin: '0 0 8 0',
                                                     items: [
                                                         {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+                                                        {xtype: 'component', itemId: 'tmDispoEspeces', hidden: true, html: 'en espèces seulement', margin: '0 0 0 8', style: 'white-space:nowrap;color:#7a5a12'},
                                                         {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
                                                     ]
                                                 },
