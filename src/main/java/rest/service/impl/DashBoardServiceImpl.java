@@ -403,10 +403,10 @@ public class DashBoardServiceImpl implements DashBoardService {
                     Double.valueOf(recapActivite.getMontantEsp()) * 100 / Math.abs(recapActivite.getMontantNet()));
 
             recapActivite.setPourcentageEsp(pourEp);
-            recapActivite.setPourcentageCredit(100 - pourEp);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
+        recapActivite.repartirComptantCredit();
 
         return recapActivite;
 
@@ -491,10 +491,10 @@ public class DashBoardServiceImpl implements DashBoardService {
                     Double.valueOf(recapActivite.getMontantEsp()) * 100 / Math.abs(recapActivite.getMontantNet()));
 
             recapActivite.setPourcentageEsp(pourEp);
-            recapActivite.setPourcentageCredit(100 - pourEp);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
+        recapActivite.repartirComptantCredit();
 
         return recapActivite;
 

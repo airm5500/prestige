@@ -305,7 +305,7 @@ const MODULES = [
       t('journaux/test-maj-rapide-panier-2812.js', 'ecran', ['bilan', 'delai', 'non-regression']),
       t('journaux/test-client-tardif-sonde-2812.js', 'ecran', ['rapprochement', 'non-regression'], false),
       t('journaux/test-rapport-activite-credits-2812.js', 'ecran', ['rapprochement', 'coherence', 'non-regression'])],
-    ['PageTachesCoherenceTest', 'HorlogeSansBaseTest', 'ModelesPdfEmbarquesTest', 'RepriseInterblocageCoherenceTest']),
+    ['PageTachesCoherenceTest', 'HorlogeSansBaseTest', 'ModelesPdfEmbarquesTest', 'RepriseInterblocageCoherenceTest', 'RecapComptantCreditCoherenceTest']),
   M('activite', 'Transverse', 'Activite globale d\'une officine (plusieurs postes en meme temps)',
     'Erreur serveur ou blocage quand plusieurs caisses vendent les memes articles, ventes perdues.',
     [t('validateur/test-activite-officine.js', 'ecran', ['rude', 'delai'], true, { PALIERS: '1,4', DUREE_PALIER: '240' })]),

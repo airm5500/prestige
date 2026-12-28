@@ -68,6 +68,15 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
     /* carte du haut : « Total crédit » = organismes + differes ; ici, jamais moins que l'onglet */
     const carte = await api('GET', `../api/v1/recap/dashboard?dtStart=${jour}&dtEnd=${jour}`);
     ok('« Total crédit » de la carte au moins égal à l\'onglet (il ajoute les différés)', Number(carte.data.montantCredit) >= Number(e1.montant) && Number(e1.montant) > 0, carte.data.montantCredit + ' / ' + e1.montant);
+    /* decision du 28/12 : comptant = tous les encaissements ; ecran (carte), service, impression du rapport */
+    const d = carte.data;
+    ok('Comptant + crédit = montant net, parts = 100 %', d.montantComptant + d.montantCredit === d.montantNet && d.pourcentageComptant + d.pourcentageCredit === 100 && d.pourcentageCredit === Math.round(d.montantCredit * 100 / d.montantNet), [d.montantComptant, d.montantCredit, d.montantNet, d.pourcentageComptant, d.pourcentageCredit].join(' | '));
+    const encaisse = (d.reglements || []).filter((x) => x.libelle !== 'Différé').reduce((t, x) => t + Number(x.montant), 0);
+    ok('Comptant = somme des modes de règlement (arrondis de caisse près)', Math.abs(encaisse - d.montantComptant) <= 500, encaisse + ' / ' + d.montantComptant);
+    await lire(jour, jour);
+    const affiche = await p.evaluate(() => Array.from(document.querySelectorAll('#panelCa tr')).map((t) => t.innerText.replace(/[.\s\u00a0](?=\d{3})/g, '').replace(/\s+/g, ' ').trim()));
+    const ligne = (n) => ((affiche.filter((x) => x.startsWith(n))[0] || '').slice(n.length).match(/-?\d+/g) || []).join('|');
+    ok('Carte à l\'écran = service', ligne('Total comptant') === d.montantComptant + '|' + d.pourcentageComptant && ligne('Total crédit') === d.montantCredit + '|' + d.pourcentageCredit, affiche.slice(-2).join(' / '));
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' ; '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

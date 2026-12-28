@@ -751,7 +751,8 @@ public class Balance {
                 .showAllAmount(true).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build());
         List<Params> ratios = Arrays.asList(
                 new Params("Total comptant",
-                        NumberUtils.formatLongToString(o.getMontantEsp()) + "(" + o.getPourcentageEsp() + "%)"),
+                        NumberUtils.formatLongToString(o.getMontantComptant()) + "(" + o.getPourcentageComptant()
+                                + "%)"),
                 new Params("Total crédit",
                         NumberUtils.formatLongToString(o.getMontantCredit()) + " (" + o.getPourcentageCredit() + "%)"),
                 new Params("Ratio V/A", o.getRatio() + ""));

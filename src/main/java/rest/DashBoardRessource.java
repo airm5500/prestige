@@ -259,7 +259,7 @@ public class DashBoardRessource {
                 .put("montHT", f.apply(r.getMontantHT())).put("remiseHT", f.apply(r.getMontantRemise()))
                 .put("montantHTCNET", f.apply(r.getMontantNet()))
                 .put("VO", f.apply(r.getMontantCredit()) + " (" + r.getPourcentageCredit() + "%)")
-                .put("VNO", f.apply(r.getMontantEsp()) + " (" + r.getPourcentageEsp() + "%)")
+                .put("VNO", f.apply(r.getMontantComptant()) + " (" + r.getPourcentageComptant() + "%)")
                 .put("datatva",
                         new JSONArray().put(new JSONObject().put("name", "TVA")
                                 .put("montant", f.apply(r.getMontantTVA())).put("value", 18)))

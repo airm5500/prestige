@@ -192,7 +192,7 @@ Ext.define('testextjs.view.Dashboard.Recap', {
                         '<tr><td class="vb-lib">Montant net</td><td class="vb-n">{[this.n(values.montantNet)]}</td><td class="vb-p"></td></tr>',
                         '<tr><td class="vb-lib">Montant TVA</td><td class="vb-n">{[this.n(values.montantTVA)]}</td><td class="vb-p"></td></tr>',
                         '<tr><td class="vb-lib">Montant HT</td><td class="vb-n">{[this.n(values.montantHT)]}</td><td class="vb-p"></td></tr>',
-                        '<tr><td class="vb-lib">Total comptant</td><td class="vb-n">{[this.n(values.montantEsp)]}</td><td class="vb-p">{[this.p(values.pourcentageEsp)]}</td></tr>',
+                        '<tr><td class="vb-lib">Total comptant</td><td class="vb-n">{[this.n(values.montantComptant)]}</td><td class="vb-p">{[this.p(values.pourcentageComptant)]}</td></tr>',
                         '<tr class="vb-total"><td class="vb-lib">Total crédit</td><td class="vb-n">{[this.n(values.montantCredit)]}</td><td class="vb-p">{[this.p(values.pourcentageCredit)]}</td></tr>',
                         '</table>',
                         '</div>',
@@ -248,8 +248,8 @@ Ext.define('testextjs.view.Dashboard.Recap', {
                             }
                         }
                     ),
-                    data: {montantTTC: 0, montantRemise: 0, montantNet: 0, montantTVA: 0, montantHT: 0, montantEsp: 0, montantCredit: 0,
-                        pourcentageEsp: 0, pourcentageCredit: 0, montantTotalHT: 0, montantTotalTVA: 0, montantTotalTTC: 0, marge: 0, ratio: 0,
+                    data: {montantTTC: 0, montantRemise: 0, montantNet: 0, montantTVA: 0, montantHT: 0, montantComptant: 0, montantCredit: 0,
+                        pourcentageComptant: 0, pourcentageCredit: 0, montantTotalHT: 0, montantTotalTVA: 0, montantTotalTTC: 0, marge: 0, ratio: 0,
                         reglements: [], totalRecettes: 0, mvtsCaisse: [], montantTotalMvt: 0}
                 },
                 {

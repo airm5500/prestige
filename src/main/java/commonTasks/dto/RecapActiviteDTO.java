@@ -21,6 +21,8 @@ public class RecapActiviteDTO implements Serializable {
     private long montantTVA = 0;
     int pourcentageEsp = 0;
     int pourcentageCredit = 0;
+    private long montantComptant = 0;
+    int pourcentageComptant = 0;
     private long montantNet = 0;
     private long marge = 0;
     private long montantRemise = 0;
@@ -36,6 +38,24 @@ public class RecapActiviteDTO implements Serializable {
     private List<RecapActiviteReglementDTO> reglements = new ArrayList<>();
     private List<RecapActiviteReglementDTO> mvtsCaisse = new ArrayList<>();
     private List<AchatDTO> achats = new ArrayList<>();
+
+    /**
+     * Demande du 28/12 : « Total comptant » = tous les encaissements (especes, mobile money, carte, cheque...), et plus
+     * les seules especes ; comptant + credit = montant net, et les deux parts font 100 %.
+     */
+    public void repartirComptantCredit() {
+        montantComptant = montantNet - montantCredit;
+        pourcentageCredit = montantNet == 0 ? 0 : (int) Math.round(montantCredit * 100d / montantNet);
+        pourcentageComptant = montantNet == 0 ? 0 : 100 - pourcentageCredit;
+    }
+
+    public long getMontantComptant() {
+        return montantComptant;
+    }
+
+    public int getPourcentageComptant() {
+        return pourcentageComptant;
+    }
 
     public long getMarge() {
         return marge;
