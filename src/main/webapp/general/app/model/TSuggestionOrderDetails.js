@@ -39,6 +39,11 @@ Ext.define('testextjs.model.TSuggestionOrderDetails', {
             name: 'int_STOCK',
             type: 'string'
         },
+        /* journaux d'appaul du 22/12 : produit desactive, sans stock actif ; la ligne etait cachee */
+        {
+            name: 'sansStockActif',
+            type: 'boolean'
+        },
         /* plan du 06/11, point 12 : stock du magasin de reserve (colonne RES) */
         {
             name: 'int_STOCK_RESERVE',

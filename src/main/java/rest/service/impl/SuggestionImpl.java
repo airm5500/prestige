@@ -2372,10 +2372,11 @@ public class SuggestionImpl implements SuggestionService {
         TFamilleStock productItemStock = null;
 
         try {
+            /* un produit desactive n'a pas de stock actif : cas normal, pas une erreur (appaul, 68 piles le 22/12) */
             productItemStock = em.createQuery(
                     "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT='enable'",
                     TFamilleStock.class).setParameter(1, lgId).setParameter(2, lgEMPLACEMENTID).setFirstResult(0)
-                    .setMaxResults(1).getSingleResult();
+                    .setMaxResults(1).getResultList().stream().findFirst().orElse(null);
 
         } catch (Exception e) {
 
@@ -2596,10 +2597,13 @@ public class SuggestionImpl implements SuggestionService {
                 LOG.fine(() -> "SUGGESTION PERF - stock produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - stockStart) + " ms");
 
-                if (oTFamillestock == null) {
-                    LOG.fine(() -> "SUGGESTION PERF - produit ignore sans stock : " + famille.getLgFAMILLEID());
-                    continue;
-                }
+                /*
+                 * journaux d'appaul du 22/12 : la ligne etait retiree de la liste sans rien dire (23 lignes de 6
+                 * suggestions), mais restait dans la suggestion. Elle est montree, stock 0, marquee « sans stock actif
+                 * ».
+                 */
+                int stockProduit = oTFamillestock == null ? 0 : oTFamillestock.getIntNUMBERAVAILABLE();
+                json.put("sansStockActif", oTFamillestock == null);
 
                 long fgStart = System.currentTimeMillis();
                 TFamilleGrossiste familleGrossiste = findFamilleGrossiste(famille.getLgFAMILLEID(),
@@ -2629,7 +2633,7 @@ public class SuggestionImpl implements SuggestionService {
                 json.put("int_DATE_BUTOIR_ARTICLE", famille.getLgCODEGESTIONID() != null
                         ? famille.getLgCODEGESTIONID().getIntDATEBUTOIRARTICLE() : 0);
 
-                json.put("int_STOCK", oTFamillestock.getIntNUMBERAVAILABLE());
+                json.put("int_STOCK", stockProduit);
                 // plan du 06/11, point 12 : colonne RES = « Stock Res » de la barre d'information (meme source)
                 json.put("int_STOCK_RESERVE", reserves.getOrDefault(famille.getLgFAMILLEID(), 0));
                 json.put("int_NUMBER", order.getIntNUMBER());
@@ -2649,7 +2653,7 @@ public class SuggestionImpl implements SuggestionService {
 
                 int intQTEREASSORT = 0;
                 try {
-                    intQTEREASSORT = oTFamillestock.getIntNUMBERAVAILABLE() - famille.getIntSEUILMIN();
+                    intQTEREASSORT = stockProduit - famille.getIntSEUILMIN();
 
                     if (intQTEREASSORT < 0) {
                         intQTEREASSORT = -1 * intQTEREASSORT;

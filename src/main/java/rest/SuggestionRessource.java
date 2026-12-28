@@ -375,7 +375,8 @@ public class SuggestionRessource {
     @Path("suggestion/{id}")
     public Response deleteSuggestion(@PathParam("id") String id) throws JSONException {
 
-        this.suggestionService.deleteSuggestion(id);
+        rest.service.impl.RepriseInterblocage.executer("Suppression d'une suggestion",
+                () -> this.suggestionService.deleteSuggestion(id));
         return Response.ok().build();
     }
 

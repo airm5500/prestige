@@ -107,8 +107,7 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
         parametres.put("P_ENTETES", AnalyseInventaireSynthese.entetes());
         try {
             JasperReport jasperReport = reportUtil.getReport(modele, toolkits.utils.jdom.scr_report_file);
-            JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport,
-                    rest.report.FormatsEditions.avec(parametres), new JRBeanCollectionDataSource(lignes));
+            JasperPrint jasperPrint = remplir(reportUtil, modele, jasperReport, parametres, lignes);
             try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
                 JRPdfExporter exporter = new JRPdfExporter();
                 exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
@@ -120,6 +119,27 @@ public class AnalyseInvExportServiceImpl implements AnalyseInvExportService {
             throw e;
         } catch (Exception e) {
             throw new JRException("Echec de l'edition " + modele, e);
+        }
+    }
+
+    /**
+     * Remplit l'etat. Journaux d'appaul du 27/12 : le modele pose sur le serveur etait ancien (champ « emplacement »
+     * inconnu des donnees) et passe avant celui de l'application ; l'edition reprend alors avec ce dernier.
+     */
+    static JasperPrint remplir(rest.report.ReportUtil util, String modele, JasperReport rapport,
+            Map<String, Object> parametres, List<?> lignes) throws JRException {
+        try {
+            return JasperFillManager.fillReport(rapport, rest.report.FormatsEditions.avec(parametres),
+                    new JRBeanCollectionDataSource(lignes));
+        } catch (JRException ancien) {
+            JasperReport embarque = util.compileFromClasspath(modele);
+            if (embarque == null) {
+                throw ancien;
+            }
+            LOG.log(Level.WARNING, "Edition {0} : le modele du dossier des etats ne convient plus ({1}), modele de"
+                    + " l''application utilise", new Object[] { modele, ancien.getMessage() });
+            return JasperFillManager.fillReport(embarque, rest.report.FormatsEditions.avec(parametres),
+                    new JRBeanCollectionDataSource(lignes));
         }
     }
 

@@ -1799,8 +1799,6 @@ public class InventaireManager extends bllBase {
     public List<TInventaireFamille> listTFamilleByInventaire(String search_value, String lg_INVENTAIRE_ID,
             String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, boolean boolINVENTAIRE,
             int start, int limit, String lg_USER_ID) {
-        System.err.println(
-                "(******************************************************************************************)");
         List<TInventaireFamille> lstTInventaireFamille = new ArrayList<>();
         TInventaire OInventaire = null;
         try {

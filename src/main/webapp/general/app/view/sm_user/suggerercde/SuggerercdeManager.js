@@ -1995,10 +1995,16 @@ onRemoveClick: function (grid, rowIndex) {
                 + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>'
                 /* plan du 08/12, point 6 : evolution de la classe (signe seul, detail en info-bulle) */
                 + (window.PrestigeAbc ? ' ' + window.PrestigeAbc.marque(store, r.get('lg_FAMILLE_ID'), true) : '') : t;
-        var badge = Me_Window.badgeReserve(r);
+        var badge = Me_Window.badgeSansStock(r) + Me_Window.badgeReserve(r);
         /* nom long : il se coupe (« … »), le badge reste entier et visible au bout de la cellule */
         return badge ? '<div style="display:flex;align-items:center;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;'
                 + 'white-space:nowrap;min-width:0">' + t + '</span>' + badge + '</div>' : t;
+    },
+
+    /** Journaux d'appaul du 22/12 : ces lignes etaient cachees alors qu'elles restaient dans la suggestion. */
+    badgeSansStock: function (r) {
+        return r.get('sansStockActif') ? '<span class="badge-sans-stock" data-qtip="Produit désactivé, sans stock actif : à retirer de la suggestion, ou à réactiver"'
+                + ' style="flex:none;margin-left:6px;padding:0 6px;border-radius:8px;background:#fde8e8;color:#b42318;font-size:11px;font-weight:600">Désactivé</span>' : '';
     },
 
     /** Demande du 09/12, point 2 : badge « Réserve » apres le nom (et la classe) d'un produit qui a du stock en

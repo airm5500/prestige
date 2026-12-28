@@ -1267,13 +1267,31 @@ public class OrderServiceImpl implements OrderService {
                 return q.getResultList().stream().filter(FunctionUtils.ECART_PRIX_VENTE_30)
                         .map(CommandeEncourDetailDTO::new).collect(Collectors.toList());
             }
-            return q.getResultList().stream().map(
-                    e -> new CommandeEncourDetailDTO(e, this.getTProductItemStock(e.getLgFAMILLEID().getLgFAMILLEID())))
+            List<TOrderDetail> lignes = q.getResultList();
+            Map<String, TFamilleStock> stocks = stocksDesLignes(lignes);
+            return lignes.stream()
+                    .map(e -> new CommandeEncourDetailDTO(e, stocks.get(e.getLgFAMILLEID().getLgFAMILLEID())))
                     .collect(Collectors.toList());
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return Collections.emptyList();
         }
+    }
+
+    /** Journaux d'appaul du 24/12 : le stock etait relu produit par produit ; une seule lecture pour la page. */
+    private Map<String, TFamilleStock> stocksDesLignes(List<TOrderDetail> lignes) {
+        Map<String, TFamilleStock> stocks = new HashMap<>();
+        List<String> produits = lignes.stream().map(e -> e.getLgFAMILLEID().getLgFAMILLEID()).distinct()
+                .collect(Collectors.toList());
+        for (int i = 0; i < produits.size(); i += 500) {
+            getEmg().createQuery(
+                    "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID IN ?1"
+                            + " AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT ='enable'",
+                    TFamilleStock.class).setParameter(1, produits.subList(i, Math.min(produits.size(), i + 500)))
+                    .setParameter(2, "1").getResultList()
+                    .forEach(s -> stocks.putIfAbsent(s.getLgFAMILLEID().getLgFAMILLEID(), s));
+        }
+        return stocks;
     }
 
     private List<Predicate> fetchOrderItemsPredicats(CriteriaBuilder cb, Root<TOrderDetail> root, String orderId,

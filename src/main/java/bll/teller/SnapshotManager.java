@@ -1420,12 +1420,14 @@ public class SnapshotManager extends bll.bllBase {
              * setParameter(5, commonparameter.statut_enable). setParameter(6, OTFamille.getLgFAMILLEID()).
              * setParameter(7, this.getOTUser().getLgUSERID()). setParameter(8, str_ACTION). getSingleResult();
              */
-            OTMouvementprice = (TMouvementprice) this.getOdataManager().getEm().createQuery(
+            /* aucun mouvement de prix ce jour : cas normal, il etait ecrit comme une erreur (capitale) */
+            java.util.List<?> trouves = this.getOdataManager().getEm().createQuery(
                     "SELECT t FROM TMouvementprice t WHERE (t.dtCREATED >= ?3  AND t.dtCREATED < ?4) AND t.strSTATUT LIKE ?5 AND t.lgFAMILLEID.lgFAMILLEID LIKE ?6 AND t.strACTION LIKE ?8")
                     . // a decommenter en cas de probleme
                     setParameter(3, dt_Date_debut).setParameter(4, dt_Date_Fin)
                     .setParameter(5, commonparameter.statut_enable).setParameter(6, OTFamille.getLgFAMILLEID())
-                    .setParameter(8, str_ACTION).setMaxResults(1).getSingleResult();
+                    .setParameter(8, str_ACTION).setMaxResults(1).getResultList();
+            OTMouvementprice = trouves.isEmpty() ? null : (TMouvementprice) trouves.get(0);
 
         } catch (Exception e) {
             e.printStackTrace();

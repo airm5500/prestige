@@ -7308,11 +7308,11 @@ public class SalesServiceImpl implements SalesService {
             String idVente) {
 
         try {
-            TPreenregistrementCompteClientTiersPayent list = (TPreenregistrementCompteClientTiersPayent) getEm()
-                    .createQuery(
-                            "SELECT p FROM TPreenregistrementCompteClientTiersPayent p WHERE p.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID=?1 AND p.strSTATUTFACTURE <> 'unpaid'")
-                    .setParameter(1, idVente).setMaxResults(1).getSingleResult();
-            return Optional.ofNullable(list);
+            /* vente non facturee : cas normal, il etait ecrit comme une erreur grave (capitale, 51 fois en 4 jours) */
+            return getEm().createQuery(
+                    "SELECT p FROM TPreenregistrementCompteClientTiersPayent p WHERE p.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID=?1 AND p.strSTATUTFACTURE <> 'unpaid'",
+                    TPreenregistrementCompteClientTiersPayent.class).setParameter(1, idVente).setMaxResults(1)
+                    .getResultList().stream().findFirst();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return Optional.empty();
