@@ -288,7 +288,7 @@ AND t.int_NUMBER - t.int_NUMBER_INIT <> 0 ORDER BY z.str_LIBELLEE, f.str_DESCRIP
 					<rightPen lineWidth="0.0" lineStyle="Solid" lineColor="#000000"/>
 				</box>
 				<textElement verticalAlignment="Bottom">
-					<font fontName="Gill Sans Ultra Bold" size="13" isBold="true" isItalic="true" isUnderline="false"/>
+					<font fontName="Century Gothic" size="13" isBold="true" isItalic="true" isUnderline="false"/>
 				</textElement>
 				<textFieldExpression><![CDATA["RESERVE"]]></textFieldExpression>
 			</textField>
