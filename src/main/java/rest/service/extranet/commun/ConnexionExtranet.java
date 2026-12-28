@@ -247,6 +247,17 @@ public final class ConnexionExtranet {
      * TEDIS (27/12) : la page donne le programme public, qui donne le serveur de donnees ; celui-ci verifie les
      * identifiants et rend un jeton. Aucun message du serveur n'est recopie ni journalise.
      */
+    /**
+     * Connexion par jeton demandee par une lecture qui n'a plus {@code ancien} : rien a faire si une autre lecture
+     * vient d'ouvrir la session (TEDIS limite les essais de connexion).
+     */
+    synchronized void reconnecter(SessionExtranet.Jeton ancien) throws ExtranetException {
+        SessionExtranet.Jeton actuel = session.jeton();
+        if (actuel == null || actuel == ancien || !session.utilisable()) {
+            connecter();
+        }
+    }
+
     private void connecterParJeton(Identifiants id) throws ExtranetException {
         Bocal pot = new Bocal();
         String chemin = ConnexionTedis.programme(suivre(get(origine, null, pot), pot).corps);

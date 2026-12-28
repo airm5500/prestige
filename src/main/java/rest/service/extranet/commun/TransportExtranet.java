@@ -146,27 +146,28 @@ public final class TransportExtranet {
         Avancement.appel();
         ConnexionExtranet c = connexion;
         boolean peutConnecter = c != null && c.disponible();
-        if (session.jeton() == null || !session.utilisable()) {
+        SessionExtranet.Jeton j = session.jeton();
+        if (j == null || !session.utilisable()) {
             if (!peutConnecter) {
                 throw new ExtranetException(ExtranetException.Nature.SESSION_ABSENTE, "Aucune session valide pour "
                         + session.source() + " : un administrateur doit renseigner les identifiants");
             }
-            c.connecter();
-            return appelerOperation(nom, parametres);
+            c.reconnecter(j);
+            return appelerOperation(nom, parametres, session.jeton());
         }
         try {
-            return appelerOperation(nom, parametres);
+            return appelerOperation(nom, parametres, j);
         } catch (ExtranetException e) {
             if (e.nature() != ExtranetException.Nature.SESSION_EXPIREE || !peutConnecter) {
                 throw e;
             }
-            c.connecter();
-            return appelerOperation(nom, parametres);
+            c.reconnecter(j);
+            return appelerOperation(nom, parametres, session.jeton());
         }
     }
 
-    private String appelerOperation(String nom, org.json.JSONObject parametres) throws ExtranetException {
-        SessionExtranet.Jeton j = session.jeton();
+    private String appelerOperation(String nom, org.json.JSONObject parametres, SessionExtranet.Jeton j)
+            throws ExtranetException {
         if (j == null) {
             throw new ExtranetException(ExtranetException.Nature.SESSION_EXPIREE,
                     "Session " + session.source() + " expirée");
@@ -181,7 +182,7 @@ public final class TransportExtranet {
         int st = rep.statut();
         char d = rep.premierCaractere();
         if (st == 200 && rep.typeJson() && (d == '{' || d == '[' || "null".equals(rep.texte().trim()))) {
-            session.reussite();
+            session.reussite(j);
             return rep.texte();
         }
         String code = "", indice = "";
@@ -194,7 +195,7 @@ public final class TransportExtranet {
         }
         if (st == 401 || "PGRST301".equals(code) || "PGRST303".equals(code) || "session_expiree".equals(indice)
                 || "compte_en_ligne".equals(indice)) {
-            session.expiree();
+            session.expiree(j);
             throw new ExtranetException(ExtranetException.Nature.SESSION_EXPIREE,
                     "Session " + session.source() + " expirée (statut " + st + ")");
         }

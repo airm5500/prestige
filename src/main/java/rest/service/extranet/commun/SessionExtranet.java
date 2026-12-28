@@ -217,6 +217,20 @@ public final class SessionExtranet {
         derniereReussite = LocalDateTime.now();
     }
 
+    /** Reponse recue avec ce jeton : sans effet si la session a ete effacee ou rouverte entre-temps. */
+    synchronized void reussite(Jeton utilise) {
+        if (jeton == utilise) {
+            reussite();
+        }
+    }
+
+    /** Jeton refuse par l'extranet : un jeton plus recent n'est pas efface. */
+    synchronized void expiree(Jeton utilise) {
+        if (jeton == utilise) {
+            expiree();
+        }
+    }
+
     /** Page de connexion detectee : la session est perdue, sa valeur est effacee. */
     public synchronized void expiree() {
         cookies.clear();

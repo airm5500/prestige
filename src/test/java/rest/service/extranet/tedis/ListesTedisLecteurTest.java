@@ -252,6 +252,21 @@ class ListesTedisLecteurTest {
         }
     }
 
+    /** Un BL sans identifiant ne pourrait plus donner son fichier : liste refusee, jamais gardee ainsi. */
+    @Test
+    void blSansIdentifiantRefuse() throws Exception {
+        for (Object id : new Object[] { JSONObject.NULL, "", "a b" }) {
+            try (FauxTedis f = site()) {
+                f.operation("en_ligne_quinzaines",
+                        p -> json(new JSONArray().put(new JSONObject().put("id", "Q1").put("libelle", "Q1"))));
+                f.operation("en_ligne_bl_quinzaine", p -> json(
+                        new JSONObject().put("bons", new JSONArray().put(document(1)).put(document(2).put("id", id)))));
+                assertTrue(assertThrows(ExtranetException.class, () -> lire(f, ListeTedis.TEDIS_BL_QUINZAINE), "" + id)
+                        .getMessage().contains("« id »"));
+            }
+        }
+    }
+
     @Test
     void champObligatoireAbsentNomme() throws Exception {
         try (FauxTedis f = site()) {

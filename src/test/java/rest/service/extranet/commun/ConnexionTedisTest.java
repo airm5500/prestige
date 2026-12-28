@@ -145,4 +145,53 @@ class ConnexionTedisTest {
         assertFalse(s.utilisable());
         assertNull(new SessionExtranet(SourceExtranet.DPCI).definir("a=b", "test"));
     }
+
+    /** Retour de Codex (28/12) : lectures simultanees, une seule connexion ; jamais le jeton d'une autre efface. */
+    @Test
+    void lecturesSimultaneesUneSeuleConnexion() throws Exception {
+        for (boolean perdue : new boolean[] { false, true }) {
+            try (FauxTedis f = new FauxTedis()) {
+                f.operation("en_ligne_quinzaines", p -> FauxExtranet.Reponse.json("[]"));
+                TransportExtranet t = f.transport();
+                if (perdue) {
+                    t.operation("en_ligne_quinzaines", new org.json.JSONObject());
+                    f.jetons.incrementAndGet();
+                }
+                int avant = f.appels("/auth/").size();
+                java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(8);
+                try {
+                    java.util.concurrent.CyclicBarrier depart = new java.util.concurrent.CyclicBarrier(8);
+                    java.util.List<java.util.concurrent.Future<String>> l = new java.util.ArrayList<>();
+                    for (int i = 0; i < 8; i++) {
+                        l.add(ex.submit(() -> {
+                            depart.await();
+                            return t.operation("en_ligne_quinzaines", new org.json.JSONObject());
+                        }));
+                    }
+                    for (java.util.concurrent.Future<String> x : l) {
+                        assertEquals("[]", x.get());
+                    }
+                } finally {
+                    ex.shutdownNow();
+                }
+                assertEquals(1, f.appels("/auth/").size() - avant, "session perdue : " + perdue);
+                assertTrue(t.session().utilisable());
+            }
+        }
+    }
+
+    /** Session effacee pendant une lecture : la reponse tardive ne la dit pas « valide ». */
+    @Test
+    void sessionEffaceePendantLaLecture() throws Exception {
+        try (FauxTedis f = new FauxTedis()) {
+            TransportExtranet[] t = new TransportExtranet[1];
+            f.operation("en_ligne_quinzaines", p -> {
+                t[0].session().effacer();
+                return FauxExtranet.Reponse.json("[]");
+            });
+            t[0] = f.transport();
+            assertEquals("[]", t[0].operation("en_ligne_quinzaines", new org.json.JSONObject()));
+            assertEquals("NON_CONFIGUREE", t[0].session().publique().getString("etat"));
+        }
+    }
 }

@@ -276,13 +276,17 @@ public final class ListesTedisLecteur {
         return r;
     }
 
-    /** BL de quinzaine : identifiant attendu pour fabriquer les fichiers TXT et CSV ; null sinon. */
-    static java.util.Map<String, String> document(ListeTedis l, JSONObject o) {
+    /** BL de quinzaine : identifiant obligatoire pour fabriquer les fichiers TXT et CSV ; autres listes : null. */
+    static java.util.Map<String, String> document(ListeTedis l, JSONObject o) throws ExtranetException {
         if (l.mode != ListeTedis.Mode.BL_QUINZAINE) {
             return null;
         }
         String s = FichiersExtranet.reference(texte(o.opt("id")));
-        return s == null ? null : Collections.singletonMap("IDFACTURECLIENT", s);
+        if (s == null) {
+            throw new ExtranetException(ExtranetException.Nature.REPONSE_INATTENDUE,
+                    "TEDIS, " + l.libelle + " : « id » absent ou illisible, liste non gardée");
+        }
+        return Collections.singletonMap("IDFACTURECLIENT", s);
     }
 
     /**
