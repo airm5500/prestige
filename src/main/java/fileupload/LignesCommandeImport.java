@@ -199,7 +199,7 @@ public class LignesCommandeImport {
         TraceImportGrossiste.tracer(em, order.getLgORDERID(),
                 order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(), code,
                 designation, famille == null ? null : famille.getLgFAMILLEID(),
-                detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat);
+                detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat, tauxTva);
         /* demande du 16/12 (suivi, point 2) : la ligne non reconnue est designee par sa trace dans la reconciliation */
         DERNIERE_TRACE.set(famille != null ? null : ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()")
                 .setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult()).longValue());
@@ -286,6 +286,15 @@ public class LignesCommandeImport {
             String numeroLot, String datePeremption, String designation, String codeFichier) {
         return createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
                 designation, codeFichier, java.util.Collections.emptyList());
+    }
+
+    /** Taux de TVA de la ligne en cours, garde dans sa trace ; null si le fichier ne le donne pas. */
+    private Integer tauxTva;
+
+    /** Demande du 28/12 : taux de TVA lu sur la ligne, a donner avant chaque creation de ligne. */
+    public LignesCommandeImport taux(String brut, int quantite, Integer prixAchat) {
+        tauxTva = TauxTvaBl.aGarder(brut, quantite, prixAchat);
+        return this;
     }
 
     /** Derniere ligne refusee pour codes contradictoires (voir {@link #aVerifier()}), null sinon. */
@@ -412,7 +421,7 @@ public class LignesCommandeImport {
                             codeCip, designation, candidats);
                     long traceId = TraceImportGrossiste.tracerAVerifier(em, order.getLgORDERID(),
                             order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
-                            codeFichier, designation, qty, ug, intPafDetail, candidats);
+                            codeFichier, designation, qty, ug, intPafDetail, candidats, tauxTva);
                     aVerifier = ligneAVerifier(candidats).put("traceId", traceId);
                     DERNIERE_TRACE.set(traceId);
                     return 0;

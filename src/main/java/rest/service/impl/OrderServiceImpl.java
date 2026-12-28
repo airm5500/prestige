@@ -65,6 +65,8 @@ public class OrderServiceImpl implements OrderService {
     private HorlogeVeille horlogeVeille;
     @EJB
     private ControleTvaBlService controleTvaBl;
+    @EJB
+    private rest.service.FicheArticleService ficheArticleService;
 
     private static final String QUERY = "SELECT g.`str_TELEPHONE` AS telephone,g.`str_MOBILE` AS mobile,g.str_URL_PHARMAML AS urlPharma,g.str_URL_EXTRANET AS urlExtranet, o.`lg_ORDER_ID` AS orderId, u.`str_FIRST_NAME` AS userName,u.`str_LAST_NAME` AS userLastName, SUM(d.`int_PRICE_DETAIL` * d.`int_NUMBER`) AS montantVente, SUM(d.`int_PRICE`) AS montantAchat, o.`str_REF_ORDER` AS refernceOrder, o.`str_REF_BL_IMPORT` AS numeroBl, o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateCreation,\n"
             + " DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureCreation, o.`lg_ORDER_ID`, o.`str_STATUT` AS status,COUNT(d.`lg_ORDERDETAIL_ID`) AS itemCount,SUM(d.`int_NUMBER`)AS productCount  FROM  t_order o JOIN t_grossiste g ON g.`lg_GROSSISTE_ID`=o.`lg_GROSSISTE_ID` JOIN t_user u ON u.`lg_USER_ID`=o.`lg_USER_ID`  JOIN t_order_detail d ON o.`lg_ORDER_ID`=d.`lg_ORDER_ID`\n"
@@ -244,6 +246,13 @@ public class OrderServiceImpl implements OrderService {
          * celles que la lecture ligne par ligne rendait.
          */
         Map<String, TFamilleStock> stocks = stocksDesProduits(listTOrderDetail, emp);
+        /* demande du 28/12 : taux du fichier importe mis sur la fiche des produits du bon, s'il en differe */
+        Map<String, Integer> tauxFichier = fileupload.TauxTvaBl.aCorriger(getEmg(), order.getLgORDERID());
+        Set<String> duBon = new HashSet<>();
+        listTOrderDetail.forEach(d -> duBon.add(d.getLgFAMILLEID().getLgFAMILLEID()));
+        duBon.retainAll(stocks.keySet());
+        tauxFichier.keySet().retainAll(duBon);
+        JSONArray fichesTva = ficheArticleService.appliquerTvaDuBl(tauxFichier, params.getRef(), params.getOperateur());
         for (TOrderDetail d : listTOrderDetail) {
             TFamille famille = d.getLgFAMILLEID();
             TFamilleStock stock = stocks.get(famille.getLgFAMILLEID());
@@ -287,7 +296,7 @@ public class OrderServiceImpl implements OrderService {
         rest.service.presaisie.PresaisieBlService.marquerTraite(getEmg(), grossiste.getLgGROSSISTEID(), params.getRef(),
                 oBonLivraison.getLgBONLIVRAISONID(), params.getOperateur().getLgUSERID());
         return json.put("success", true).put("count", count).put("nb", count2).put("data", new JSONArray(erro))
-                .put("msg", "Opération effectuée avec success" + remarque);
+                .put("fichesTva", fichesTva).put("msg", "Opération effectuée avec success" + remarque);
     }
 
     private TBonLivraisonDetail createBLDetail(TBonLivraison oTBonLivraison, TGrossiste oTGrossiste, TFamille oTFamille,

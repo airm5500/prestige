@@ -676,15 +676,19 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                 /* demande du 27/12 : TVA de la fiche du produit, pour reperer une erreur des la saisie */
                                 {
                                     text: 'TVA', itemId: 'colTva', width: 58, align: 'right', sortable: true, dataIndex: 'int_TVA',
-                                    renderer: function (v, meta) {
+                                    renderer: function (v, meta, rec) {
+                                        var fichier = rec ? rec.get('tvaFichier') : null, change = fichier !== null && fichier !== undefined, fiche = v;
+                                        if (change) {
+                                            v = fichier;
+                                        }
                                         var vide = v === null || v === undefined || v === '', brut = store_details_order.getProxy().getReader().rawData;
                                         var clic = !!(brut && brut.tvaModifiable);
-                                        if (vide || clic) {
-                                            meta.tdAttr = 'data-qtip="' + (vide ? 'Aucun taux de TVA sur la fiche du produit.' : 'TVA de la fiche du produit.')
+                                        if (vide || clic || change) {
+                                            meta.tdAttr = 'data-qtip="' + (change ? 'Fichier du grossiste : ' + fichier + ' % ; fiche du produit : ' + (fiche === null || fiche === undefined || fiche === '' ? 'aucun taux' : fiche + ' %') + '. La fiche prendra le taux du fichier à la création du BL.' : vide ? 'Aucun taux de TVA sur la fiche du produit.' : 'TVA de la fiche du produit.')
                                                     + (clic ? ' Cliquez pour la corriger.' : '') + '"';
                                         }
                                         return '<span' + (clic ? ' data-corriger-tva="1"' : '') + ' style="' + (vide ? 'color:#b42318;font-weight:600' : (v > 0 ? 'color:#8a5a00;font-weight:600' : 'color:#5a6b7d'))
-                                                + (clic ? ';cursor:pointer;border-bottom:1px dashed' : '') + '">' + (vide ? '?' : v + ' %') + '</span>';
+                                                + (clic ? ';cursor:pointer;border-bottom:1px dashed' : '') + '">' + (vide ? '?' : v + ' %') + (change ? ' <b data-tva-fichier="1">↻</b>' : '') + '</span>';
                                     }
                                 },
                                 {
@@ -1202,7 +1206,9 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
     },
 
     choisirTva: function (cible, record) {
-        var me = this, avant = record.get('int_TVA');
+        var me = this, avant = record.get('int_TVA'), fichier = record.get('tvaFichier');
+        /* taux du fichier affiche : celui de la fiche devient un choix, pour le garder */
+        var affiche = fichier === null || fichier === undefined ? avant : fichier;
         me.oublierConfirmationTva();
         /* deux clics rapproches : seule la reponse du dernier ouvre son menu */
         var demande = me.demandeTva = (me.demandeTva || 0) + 1;
@@ -1214,7 +1220,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 }
                 var o = Ext.decode(ok && rep.responseText || '', true) || {}, choix = [];
                 Ext.each(o.results || o.data || [], function (t) {
-                    if (Number(t.int_VALUE) !== avant) {
+                    if (Number(t.int_VALUE) !== affiche) {
                         choix.push({text: t.int_VALUE + ' %', itemId: 'tva' + t.int_VALUE, handler: function () {
                                 Ext.defer(function () {
                                     /* liste rechargee entre-temps : le taux clique n'est plus a l'ecran */
@@ -1263,6 +1269,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                     grille.getStore().each(function (r) {
                         if (r.get('lg_FAMILLE_ID') === id) {
                             r.set('int_TVA', o.tva);
+                            r.set('tvaFichier', null);
                             r.commit();
                         }
                     });

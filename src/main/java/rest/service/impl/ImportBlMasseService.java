@@ -232,6 +232,7 @@ public class ImportBlMasseService {
                             fileupload.CodesContradictoires.PREMIERE_COLONNE_LABOREX,
                             fileupload.CodesContradictoires.NB_COLONNES_LABOREX, l.getCode())
                     : java.util.Collections.emptyList();
+            lignes.taux(l.getTaux(), l.getQuantite(), l.getPrixAchat());
             int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
                     l.getUg(), l.getLot(), l.getPeremption(), l.getDesignation(), l.getCode(), autres);
             reconnues += ok;

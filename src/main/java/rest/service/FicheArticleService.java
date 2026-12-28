@@ -79,6 +79,18 @@ public interface FicheArticleService {
      */
     JSONObject corrigerTva(String lgFAMILLEID, String codeTvaId, Integer affiche, TUser user) throws JSONException;
 
+    /**
+     * Demande du 28/12 : taux de TVA du BL importe mis sur les fiches qui en different (et sur leurs produits au detail
+     * qui avaient le meme taux), avec leur trace dans l'historique. Dans la transaction de la creation du BL.
+     *
+     * @param taux
+     *            taux du fichier par produit
+     *
+     * @return une ligne par produit corrige : nom, avant (null sans taux), apres
+     */
+    org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, String numeroBl, TUser user)
+            throws JSONException;
+
     /** Code EAN fabricant d'un article : vide, il est efface. */
     JSONObject modifierCodeEanFabricant(String lgFAMILLEID, String code) throws JSONException;
 

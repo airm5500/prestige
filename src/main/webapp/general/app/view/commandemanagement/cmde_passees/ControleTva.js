@@ -77,6 +77,9 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.ControleTva', {
                 }
                 me.attendue = r.tvaAttendue;
                 me.taxable = r.taxable;
+                me.fiches = r.fiches || [];
+                me.absentes = r.lignesNonReprises || 0;
+                me.tvaAbsente = r.tvaNonReprise || 0;
                 me.afficher();
             }
         });
@@ -97,13 +100,29 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.ControleTva', {
         me.down('#tvaInfo').update((me.refus ? '<span class="tva-refus" style="color:#b45309;font-weight:bold">' + Ext.String.htmlEncode(me.refus) + '</span><br>' : '')
                 + 'TVA des produits du bon : <b' + (loin ? ' style="color:#b45309"' : '') + '>' + M.formater(a) + ' F</b>'
                 + (me.taxable === 0 ? ' (aucun produit taxable)' : '')
-                + (tva !== a ? ' · <a href="#" data-tva-utiliser="1" style="color:#1E5FA8;font-weight:bold">Utiliser ce montant</a>' : ''));
+                + (tva !== a ? ' · <a href="#" data-tva-utiliser="1" style="color:#1E5FA8;font-weight:bold">Utiliser ce montant</a>' : '') + me.duFichier());
         me.montrer();
+    },
+
+    /** Demande du 28/12 : fiches que le BL va corriger, et TVA des lignes du fichier absentes de la commande. */
+    duFichier: function () {
+        var me = this, M = testextjs.view.commandemanagement.cmde_passees.MontantBl, n = (me.fiches || []).length, t = '';
+        if (n) {
+            var noms = Ext.Array.map(me.fiches, function (f) {
+                return Ext.String.htmlEncode(f.nom) + ' : ' + (f.avant === null ? 'aucun taux' : f.avant + ' %') + ' → ' + f.apres + ' %';
+            });
+            t += '<br><span class="tva-fiches" style="cursor:help" data-qtip="' + Ext.String.htmlEncode(noms.slice(0, 25).join('<br>') + (n > 25 ? '<br>et ' + (n - 25) + ' autres' : ''))
+                    + '"><b>' + n + ' fiche' + (n > 1 ? 's prendront' : ' prendra') + '</b> le taux du fichier : <u>' + (n > 1 ? 'voir lesquelles' : 'voir laquelle') + '</u></span>';
+        }
+        if (me.absentes) {
+            t += '<br><span class="tva-absentes">' + me.absentes + ' ligne' + (me.absentes > 1 ? 's' : '') + ' du fichier hors commande : TVA <b>' + M.formater(me.tvaAbsente) + ' F</b> en plus</span>';
+        }
+        return t;
     },
 
     /** La fenetre s'agrandit de ce qui s'affiche, sans jamais depasser l'ecran. */
     montrer: function () {
-        var me = this, voulu = 22 + (me.refus ? 32 : 0) + (me.down('#tvaMotif').isHidden() ? 0 : 30), win = me.up('window');
+        var me = this, voulu = 22 + ((me.fiches || []).length ? 15 : 0) + (me.absentes ? 15 : 0) + (me.refus ? 32 : 0) + (me.down('#tvaMotif').isHidden() ? 0 : 30), win = me.up('window');
         me.show();
         if (!win || voulu === (me.ajout || 0)) {
             return;

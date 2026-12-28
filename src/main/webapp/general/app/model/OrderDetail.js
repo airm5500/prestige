@@ -68,6 +68,12 @@ Ext.define('testextjs.model.OrderDetail', {
             name: 'int_TVA',
             type: 'int',
             useNull: true
+        },
+        /* demande du 28/12 : taux du fichier importe, s'il differe de la fiche */
+        {
+            name: 'tvaFichier',
+            type: 'int',
+            useNull: true
         }
         ,
         {

@@ -4,9 +4,11 @@ import dal.TUser;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -98,7 +100,13 @@ public class ControleTvaBlService {
     /** TVA attendue d'une commande pas encore livree ; ht : HT saisi, frais compris (null : pas encore saisi). */
     public JSONObject attendueCommande(String orderId, String blvId, Long ht, Long frais, TUser user)
             throws JSONException {
-        return actif() ? reponse(baseCommande(orderId, blvId, sansFrais(ht, frais), user), user) : inactif();
+        if (!actif()) {
+            return inactif();
+        }
+        JSONArray fiches = new JSONArray();
+        JSONObject r = reponse(baseCommande(orderId, blvId, sansFrais(ht, frais), user, fiches), user);
+        long[] absentes = fileupload.TauxTvaBl.nonReprises(em, orderId);
+        return r.put("fiches", fiches).put("lignesNonReprises", absentes[0]).put("tvaNonReprise", absentes[1]);
     }
 
     /** TVA attendue d'un bon existant. */
@@ -108,6 +116,21 @@ public class ControleTvaBlService {
         }
         Object[] bon = bon(bonId);
         return bon == null ? inactif() : reponse(baseBon(bon, ht), user);
+    }
+
+    /** Lignes d'une commande en cours : {@code tvaFichier} si le fichier importe donne un autre taux que la fiche. */
+    public JSONObject avecTauxFichier(JSONObject lignes, String orderId) throws JSONException {
+        JSONArray data = lignes.optJSONArray("data");
+        Map<String, Integer> taux = data == null || data.length() == 0 ? new HashMap<>()
+                : fileupload.TauxTvaBl.deLaCommande(em, orderId);
+        for (int i = 0; !taux.isEmpty() && i < data.length(); i++) {
+            JSONObject l = data.optJSONObject(i);
+            Integer t = l == null ? null : taux.get(l.optString("lg_FAMILLE_ID"));
+            if (t != null && (l.isNull("int_TVA") || l.optInt("int_TVA") != t)) {
+                l.put("tvaFichier", t);
+            }
+        }
+        return lignes;
     }
 
     private static JSONObject inactif() throws JSONException {
@@ -126,10 +149,9 @@ public class ControleTvaBlService {
     /** Controle d'une creation ; null si l'appel ne l'annonce pas ou si le parametre est a 0. */
     public Verification verifierCommande(boolean annonce, String orderId, String blvId, Integer ht, Long frais, int tva,
             String motif, TUser user) {
-        return annonce && actif()
-                ? verifier(baseCommande(orderId, blvId, sansFrais(ht == null ? null : ht.longValue(), frais), user),
-                        tva, motif, user)
-                : null;
+        return annonce && actif() ? verifier(
+                baseCommande(orderId, blvId, sansFrais(ht == null ? null : ht.longValue(), frais), user, null), tva,
+                motif, user) : null;
     }
 
     /**
@@ -277,7 +299,10 @@ public class ControleTvaBlService {
 
     /** Memes produits que le bon a creer : produit actif, stock actif dans l'emplacement de l'operateur. */
     @SuppressWarnings("unchecked")
-    private ControleTvaBl.Base baseCommande(String orderId, String blvId, Long htProduits, TUser user) {
+    private ControleTvaBl.Base baseCommande(String orderId, String blvId, Long htProduits, TUser user, JSONArray fiches)
+            throws JSONException {
+        Map<String, Integer> duFichier = fileupload.TauxTvaBl.deLaCommande(em, orderId);
+        Set<String> vues = new HashSet<>();
         Map<String, Integer> facturees = new HashMap<>();
         Map<String, Integer> livrees = new HashMap<>();
         if (StringUtils.isNotBlank(blvId)) {
@@ -294,7 +319,7 @@ public class ControleTvaBlService {
         ControleTvaBl.Base recue = new ControleTvaBl.Base();
         List<Ligne> lignes = new ArrayList<>();
         for (Object[] l : (List<Object[]>) em.createNativeQuery("SELECT d.lg_FAMILLE_ID, COALESCE(d.int_NUMBER, 0),"
-                + " COALESCE(d.int_QTE_REP_GROSSISTE, 0), COALESCE(d.int_PAF_DETAIL, 0), COALESCE(t.int_VALUE, 0)"
+                + " COALESCE(d.int_QTE_REP_GROSSISTE, 0), COALESCE(d.int_PAF_DETAIL, 0), t.int_VALUE, f.str_NAME"
                 + " FROM t_order_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
                 + " LEFT JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID WHERE d.lg_ORDER_ID = ?1"
                 + " AND f.str_STATUT = 'enable' AND EXISTS (SELECT 1 FROM t_famille_stock s"
@@ -304,7 +329,15 @@ public class ControleTvaBlService {
                         : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
                 .getResultList()) {
             Integer livree = livrees.get((String) l[0]);
-            Ligne ligne = new Ligne(l[0], livree == null ? l[2] : livree, l[3], l[4], 0, l[1]);
+            /* demande du 28/12 : le taux du fichier du grossiste prime sur celui de la fiche, qu'il va corriger */
+            Integer fichier = duFichier.get((String) l[0]);
+            boolean differe = fichier != null && (l[4] == null || entier(l[4]) != fichier);
+            if (differe && fiches != null && vues.add((String) l[0])) {
+                fiches.put(new JSONObject().put("nom", l[5]).put("avant", l[4] == null ? JSONObject.NULL : entier(l[4]))
+                        .put("apres", fichier));
+            }
+            Ligne ligne = new Ligne(l[0], livree == null ? l[2] : livree, l[3], fichier == null ? l[4] : fichier, 0,
+                    l[1]);
             lignes.add(ligne);
             commandee.ajouter((int) entier(l[1]), ligne.prix, ligne.taux);
             recue.ajouter(ligne.quantite, ligne.prix, ligne.taux);

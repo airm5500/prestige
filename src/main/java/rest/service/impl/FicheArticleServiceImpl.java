@@ -494,6 +494,13 @@ public class FicheArticleServiceImpl implements FicheArticleService {
             return new JSONObject().put("success", false).put("msg", "La TVA de ce produit a changé entre-temps : "
                     + (actuel == null ? "aucun taux" : actuel + " %") + ". Vérifiez avant de la corriger.");
         }
+        /* demande du 28/12 : la correction faite a la main prime sur le taux du fichier importe */
+        fileupload.TauxTvaBl.oublier(em, famille.getLgFAMILLEID());
+        changerTva(famille, nouveau, null, user);
+        return new JSONObject().put("success", true).put("tva", nouveau.getIntVALUE());
+    }
+
+    private void changerTva(TFamille famille, dal.TCodeTva nouveau, String origine, TUser user) {
         java.util.Map<String, String> avant = rest.service.impl.journal.ModificationFiche.photo(famille);
         famille.setLgCODETVAID(nouveau);
         famille.setDtUPDATED(new java.util.Date());
@@ -502,11 +509,57 @@ public class FicheArticleServiceImpl implements FicheArticleService {
         if (user != null && !champs.isEmpty()) {
             logService.journaliser(user, famille.getLgFAMILLEID(),
                     rest.service.impl.journal.ModificationFiche.description(famille.getIntCIP(), famille.getStrNAME(),
-                            user.getStrFIRSTNAME() + " " + user.getStrLASTNAME(), champs),
+                            user.getStrFIRSTNAME() + " " + user.getStrLASTNAME()
+                                    + (origine == null ? "" : " (" + origine + ")"),
+                            champs),
                     TypeLog.MODIFICATION_FICHE_PRODUIT, famille,
                     rest.service.impl.achats.ModificationBl.detail(champs));
         }
-        return new JSONObject().put("success", true).put("tva", nouveau.getIntVALUE());
+    }
+
+    @Override
+    public org.json.JSONArray appliquerTvaDuBl(java.util.Map<String, Integer> taux, String numeroBl, TUser user)
+            throws JSONException {
+        org.json.JSONArray faits = new org.json.JSONArray();
+        if (taux.isEmpty()) {
+            return faits;
+        }
+        java.util.Map<Integer, String> codes = fileupload.TvaImport.table(em);
+        /* fiches verrouillees dans l'ordre des identifiants : deux BL crees ensemble ne s'interbloquent pas */
+        for (java.util.Map.Entry<String, Integer> t : new java.util.TreeMap<>(taux).entrySet()) {
+            TFamille famille = em.find(TFamille.class, t.getKey());
+            if (famille == null || !codes.containsKey(t.getValue())) {
+                continue;
+            }
+            em.refresh(famille, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (memeTva(famille, t.getValue())) {
+                continue;
+            }
+            dal.TCodeTva nouveau = em.find(dal.TCodeTva.class, codes.get(t.getValue()));
+            Integer avant = valeurTva(famille);
+            changerTva(famille, nouveau, "BL " + numeroBl, user);
+            /* le detail de la meme boite garde le meme taux qu'elle */
+            for (TFamille detail : em
+                    .createQuery("SELECT f FROM TFamille f WHERE f.lgFAMILLEPARENTID = ?1 AND f.lgFAMILLEID <> ?1"
+                            + " ORDER BY f.lgFAMILLEID", TFamille.class)
+                    .setParameter(1, famille.getLgFAMILLEID()).getResultList()) {
+                em.refresh(detail, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+                if (java.util.Objects.equals(valeurTva(detail), avant)) {
+                    changerTva(detail, nouveau, "BL " + numeroBl, user);
+                }
+            }
+            faits.put(new JSONObject().put("nom", famille.getStrNAME())
+                    .put("avant", avant == null ? JSONObject.NULL : avant).put("apres", t.getValue()));
+        }
+        return faits;
+    }
+
+    private static Integer valeurTva(TFamille f) {
+        return f.getLgCODETVAID() == null ? null : f.getLgCODETVAID().getIntVALUE();
+    }
+
+    private static boolean memeTva(TFamille f, Integer taux) {
+        return java.util.Objects.equals(valeurTva(f), taux);
     }
 
     @Override
