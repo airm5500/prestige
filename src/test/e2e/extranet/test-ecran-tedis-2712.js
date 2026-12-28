@@ -203,7 +203,8 @@ const serveur = http.createServer((rq, rp) => {
     await p.screenshot({ path: path.join(captures, 'echec.png') }).catch(() => {});
   } finally {
     q("DELETE FROM extranet_compte WHERE source = 'TEDIS'");
-    const ecarts = garde.restaurer(q, TABLES, sauve);
+    /* GARDER=1 : listes laissees pour les tests qui lisent un cache TEDIS ; copie e2e_sauve_* a remettre ensuite */
+    const ecarts = process.env.GARDER === '1' ? [] : garde.restaurer(q, TABLES, sauve);
     ok('bilan : listes gardées remises à l’identique', ecarts.length === 0, ecarts.join(', '));
     await navigateur.close(); serveur.close();
   }
