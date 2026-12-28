@@ -49,7 +49,8 @@ const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-cip2812-'));
     await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
     const messages = async () => { for (let i = 0; i < 3; i++) { const m = p.locator('.x-message-box .x-btn').filter({ visible: true }).first(); if (!await m.count()) { return; } await m.click(); await p.waitForTimeout(400); } };
     const chercher = async (cip, id) => {
-      await p.click('#rechecher-inputEl'); await p.keyboard.press('Control+A'); await p.keyboard.type(cip, { delay: 15 }); await p.keyboard.press('Enter');
+      await p.click('#rechecher-inputEl'); await p.waitForTimeout(300); await p.keyboard.press('Control+A'); await p.keyboard.type(cip, { delay: 15 });
+      const tape = await p.inputValue('#rechecher-inputEl'); if (tape !== cip) { console.log('INFO  recherche tapee « ' + tape + ' » au lieu de « ' + cip + ' »'); } await p.keyboard.press('Enter');
       return p.waitForFunction((x) => { const g = Ext.ComponentQuery.query('famillemanager')[0], n = g.getStore().findExact('lg_FAMILLE_ID', x); if (g.getStore().isLoading() || n < 0) { return false; } document.querySelectorAll('[data-e2e]').forEach((e) => e.removeAttribute('data-e2e')); g.getView().getNode(n).setAttribute('data-e2e', 'ligne'); return true; }, id, { timeout: 15000 }).then(() => true, () => false);
     };
     const verifier = async (etape, attendu) => {
@@ -62,7 +63,8 @@ const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-cip2812-'));
     await fiches(); if (!await chercher(CIP0, ID)) { throw new Error('boîte introuvable'); }
     await p.locator('[data-e2e=ligne] img[data-qtip^="Modifier"]').first().click();
     await p.waitForFunction(() => { const w = window.winModifArticleOuverte; return w && !w.isDestroyed && w.isVisible() && w.down('#int_CIP') && w.down('#int_CIP').getValue(); }, null, { timeout: 30000 }); await p.waitForTimeout(1500);
-    await p.click('#' + await p.evaluate(() => window.winModifArticleOuverte.down('#int_CIP').inputEl.dom.id)); await p.keyboard.press('Control+A'); await p.keyboard.type(N1, { delay: 15 });
+    await p.click('#' + await p.evaluate(() => window.winModifArticleOuverte.down('#int_CIP').inputEl.dom.id)); await p.waitForTimeout(300); /* ExtJS selectionne le contenu 30 ms apres le clic : sinon le 1er chiffre est efface */ await p.keyboard.press('Control+A'); await p.keyboard.type(N1, { delay: 15 });
+    const saisi = await p.evaluate(() => window.winModifArticleOuverte.down('#int_CIP').getValue()); if (saisi !== N1) { throw new Error('code saisi ' + saisi + ' au lieu de ' + N1); }
     for (let i = 0; i < 2; i++) {
       const id = await p.evaluate(() => { const w = window.winModifArticleOuverte; return !w || w.isDestroyed || !w.isVisible() ? null : (w.down('#btnEnregistrerFiche') || w.query('button').filter((x) => /Enregistrer|quand même/.test(x.text))[0]).btnEl.dom.id; });
       if (!id) { break; } await p.click('#' + id); await p.waitForTimeout(2500);
@@ -70,7 +72,7 @@ const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-cip2812-'));
     await messages(); await verifier('1. Fiche', N1);
     ok('1. Fiche : le détail se retrouve par son nouveau code', await chercher(N1 + 'D', DET));
     /* 2. grossistes de la fiche */
-    if (!await chercher(N1, ID)) { throw new Error('boîte introuvable au nouveau code'); }
+    if (!await chercher(N1, ID)) { throw new Error('boîte introuvable au nouveau code ' + N1 + ' ; liste : ' + await p.evaluate(() => { const st = Ext.ComponentQuery.query('famillemanager')[0].getStore(); return st.getCount() + ' ligne(s), chargement ' + st.isLoading() + ', ' + st.getRange(0, 4).map((r) => r.get('int_CIP') + '/' + r.get('lg_FAMILLE_ID')).join(' '); })); }
     const icone = p.locator('[data-e2e=ligne] img[data-qtip="Gérer grossiste"]');
     if (await icone.count()) { await icone.first().click(); } else { await p.locator('[data-e2e=ligne] img[data-qtip="Autres actions"]').first().click(); await p.locator('.x-menu-item').filter({ visible: true, hasText: 'Gérer grossiste' }).first().click(); }
     await p.waitForFunction(() => Ext.getCmp('gridpanelGrossisteID') && Ext.getCmp('gridpanelGrossisteID').getStore().getCount() > 0, null, { timeout: 30000 }); await p.waitForTimeout(600);

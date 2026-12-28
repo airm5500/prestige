@@ -30,8 +30,9 @@ const choisir = (taux, n, plus) => q(`SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.i
   AND EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.str_STATUT = 'enable')
   AND EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.str_STATUT = 'enable')
   AND NOT EXISTS (SELECT 1 FROM correspondance_grossiste c WHERE c.code_grossiste = f.int_CIP)
-  AND (SELECT COUNT(*) FROM t_famille y WHERE y.int_CIP LIKE CONCAT(f.int_CIP, '%') OR y.int_EAN13 LIKE CONCAT(f.int_CIP, '%')) = 1
-  AND NOT EXISTS (SELECT 1 FROM t_famille_grossiste z WHERE z.str_CODE_ARTICLE LIKE CONCAT(f.int_CIP, '%') AND z.lg_FAMILLE_ID <> f.lg_FAMILLE_ID)
+  AND NOT EXISTS (SELECT 1 FROM t_famille y WHERE (y.int_CIP LIKE CONCAT(f.int_CIP, '%') OR y.int_EAN13 LIKE CONCAT(f.int_CIP, '%')) AND y.lg_FAMILLE_ID <> f.lg_FAMILLE_ID AND IFNULL(y.lg_FAMILLE_PARENT_ID, '') <> f.lg_FAMILLE_ID)
+  AND NOT EXISTS (SELECT 1 FROM t_famille_grossiste z WHERE z.str_CODE_ARTICLE LIKE CONCAT(f.int_CIP, '%') AND z.lg_FAMILLE_ID <> f.lg_FAMILLE_ID
+    AND z.lg_FAMILLE_ID NOT IN (SELECT y.lg_FAMILLE_ID FROM t_famille y WHERE y.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID))
   ORDER BY f.lg_FAMILLE_ID DESC LIMIT ${n}`).split('\n').filter(Boolean).map((l) => { const [id, cip, paf, prix, code] = l.split('|'); return { id, cip, paf: +paf, prix: +prix, code }; });
 const [A] = choisir(0, 1, "AND EXISTS (SELECT 1 FROM t_famille d WHERE d.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID AND d.lg_FAMILLE_ID <> f.lg_FAMILLE_ID AND d.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID)");
 const DETAIL = A ? q(`SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_PARENT_ID = '${A.id}' AND lg_FAMILLE_ID <> '${A.id}' AND lg_CODE_TVA_ID = '${A.code}' LIMIT 1`) : '';
