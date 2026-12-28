@@ -1,5 +1,7 @@
 # Prestige : 2e version d'essai du 28/12/2026
 
+**Remplacée par `prestige-officine-2026-12-28-essai3.war` : ne plus utiliser celle-ci.**
+
 **État : version d'essai, tests d'écran en cours. Pas encore fusionnée dans integration, pas de campagne complète sur
 cette version : ne pas installer en production.**
 
