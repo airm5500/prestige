@@ -265,7 +265,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
             return '<span class="eq-niv ' + (l.motif === 'SANS_GROSSISTE' ? 'eq-adapter' : 'eq-hors') + '">' + enc(motifs[l.motif]) + '</span>'
                     + (l.motifDate ? '<div class="eq-dci">le ' + enc(l.motifDate) + (l.motifPar ? ' par ' + enc(l.motifPar) : '') + '</div>' : '');
         }
-        return '<span class="eq-niv eq-hors">' + (l.stock <= 0 ? 'En rupture : aucune vente ne peut le resuggérer' : 'Dans aucune suggestion') + '</span>'
+        return '<span class="eq-niv eq-hors">' + (l.stock <= 0 ? 'En rupture, hors suggestion : à ajouter à la main' : 'Dans aucune suggestion') + '</span>'
+                + (l.stock <= 0 ? '<div class="eq-dci">stock à 0 : sans vente, il ne reviendra pas seul en suggestion</div>' : '')
                 + (l.derniereVente ? '<div class="eq-dci">dernière vente le ' + enc(l.derniereVente) + '</div>' : '');
     },
 

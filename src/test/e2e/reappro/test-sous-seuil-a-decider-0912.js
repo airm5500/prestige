@@ -125,6 +125,10 @@ function poser() {
       return { dans: z.left >= 0 && z.top >= 0 && z.right <= innerWidth && z.bottom <= innerHeight, pied: pied.bottom <= innerHeight && pied.height > 0, defile: corps.scrollHeight > corps.clientHeight,
         boutons: Array.from(d.querySelectorAll('.vc-pied button')).every((x) => { const c = x.getBoundingClientRect(); return c.left >= z.left && c.right <= z.right && x.scrollWidth <= x.clientWidth + 1; }) }; });
     ok('Ergonomie : fenêtre entière dans l\'écran, pied et boutons visibles, la liste défile dans son cadre', zone.dans && zone.pied && zone.boutons && (zone.defile || r.lignes.length < 8), JSON.stringify(zone));
+    /* 28/12 : un produit en rupture hors suggestion dit quoi faire, et pourquoi il ne reviendra pas seul */
+    const ruptures = r.lignes.filter((l) => /hors suggestion|aucune vente|Dans aucune suggestion/.test(l.c[7]) && Number(l.c[3]) <= 0), servis = r.lignes.filter((l) => Number(l.c[3]) > 0);
+    ok('Rupture hors suggestion : « à ajouter à la main », avec la raison ; jamais sur un produit en stock', ruptures.length > 0 && ruptures.every((l) => /En rupture, hors suggestion : à ajouter à la main/.test(l.c[7]) && /stock à 0 : sans vente, il ne reviendra pas seul en suggestion/.test(l.c[7]) && !/aucune vente/.test(l.c[7])) && servis.every((l) => !/rupture|stock à 0/.test(l.c[7])), ruptures.length + ' ruptures ; ' + (ruptures[0] || { c: [] }).c[7]);
+    ok('Rupture hors suggestion : texte entier dans la colonne à 1280 × 600', await p.evaluate(() => Array.from(document.querySelectorAll('.ss-fenetre tr[data-ligne] td:last-child')).every((td) => { const z = td.getBoundingClientRect(); return Array.from(td.children).every((x) => { const c = x.getBoundingClientRect(); return c.right <= z.right + 1 && x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === 'inline' && c.right <= z.right + 1; }); })));
     if (a.vendus30 > 50) {
       const r2 = await apres(() => bouton('suivant').click());
       ok('« Suivant » : page 2, d\'autres produits', /^Page 2 /.test(r2.page) && r2.lignes.length > 0 && r2.lignes[0].id !== r.lignes[0].id, r2.page);

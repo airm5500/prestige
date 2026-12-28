@@ -2875,6 +2875,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 return false;
             }
             int_CIP = this.generateCIP(int_CIP);
+            String ancienCip = OTFamille.getIntCIP();
             OTFamille.setIntCIP(int_CIP);
             OParameters = OTparameterManager.getParameter(Parameter.KEY_TAUX_CODE_TABLEAU);
             if (OParameters != null) {
@@ -2911,6 +2912,10 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
             }
 
             if (this.persiste(OTFamille)) {
+                for (java.io.Serializable o : rest.service.impl.DetailDeLaBoite
+                        .suivreCip(this.getOdataManager().getEm(), OTFamille.getLgFAMILLEID(), ancienCip, int_CIP)) {
+                    this.merge(o);
+                }
                 this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
                 result = true;
             } else {

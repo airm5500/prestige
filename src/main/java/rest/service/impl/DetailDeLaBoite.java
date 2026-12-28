@@ -44,7 +44,12 @@ public final class DetailDeLaBoite {
             if (code == null || em
                     .createQuery("SELECT COUNT(f) FROM TFamille f WHERE f.intCIP = ?1 AND f.lgFAMILLEID <> ?2",
                             Long.class)
-                    .setParameter(1, code).setParameter(2, detail.getLgFAMILLEID()).getSingleResult() > 0) {
+                    .setParameter(1, code).setParameter(2, detail.getLgFAMILLEID()).getSingleResult() > 0 || em
+                            .createQuery(
+                                    "SELECT COUNT(g) FROM TFamilleGrossiste g WHERE g.strCODEARTICLE = ?1"
+                                            + " AND g.strSTATUT = 'enable' AND g.lgFAMILLEID.lgFAMILLEID <> ?2",
+                                    Long.class)
+                            .setParameter(1, code).setParameter(2, detail.getLgFAMILLEID()).getSingleResult() > 0) {
                 continue;
             }
             List<TFamilleGrossiste> lignes = em

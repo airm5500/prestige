@@ -85,8 +85,9 @@ public final class TauxTvaBl {
 
     /** Taux corrige a la main pendant la saisie d'une commande : il y prime sur celui de son fichier. */
     public static void oublier(EntityManager em, String orderId, String familleId) {
-        em.createNativeQuery("UPDATE ligne_import_grossiste SET taux_tva = NULL WHERE lg_ORDER_ID = ?1"
-                + " AND lg_FAMILLE_ID = ?2 AND taux_tva IS NOT NULL").setParameter(1, orderId)
+        em.createNativeQuery("UPDATE ligne_import_grossiste l JOIN t_order o ON o.lg_ORDER_ID = l.lg_ORDER_ID"
+                + " SET l.taux_tva = NULL WHERE l.lg_ORDER_ID = ?1 AND o.str_STATUT = 'is_Process'"
+                + " AND l.lg_FAMILLE_ID = ?2 AND l.taux_tva IS NOT NULL").setParameter(1, orderId)
                 .setParameter(2, familleId).executeUpdate();
     }
 }
