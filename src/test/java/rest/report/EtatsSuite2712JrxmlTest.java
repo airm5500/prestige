@@ -226,6 +226,55 @@ class EtatsSuite2712JrxmlTest {
     }
 
     /**
+     * Chaque montant est sur la ligne de son libelle, dans la colonne et sous le nom de son caissier, page comprise.
+     */
+    @Test
+    void ticketZChaqueMontantSousSonCaissier() throws Exception {
+        Random alea = new Random(2812);
+        for (int essai = 0; essai < 60; essai++) {
+            List<List<LigneTicketZDTO>> caissiers = new ArrayList<>();
+            int n = 1 + alea.nextInt(14);
+            for (int o = 0; o < n; o++) {
+                List<LigneTicketZDTO> carte = new ArrayList<>();
+                /* memes libelles d'un caissier a l'autre, comme en vrai : seule la place les distingue */
+                for (int k = 0; k < 1 + alea.nextInt(20); k++) {
+                    carte.add(new LigneTicketZDTO("C.CAISSIER" + o, "Mode " + k, "#" + (essai * 1000 + o * 50 + k),
+                            alea.nextBoolean()));
+                }
+                caissiers.add(carte);
+            }
+            JasperPrint j;
+            try (InputStream in = getClass().getResourceAsStream("/reports/rp_ticketz_apercu.jrxml")) {
+                j = JasperFillManager.fillReport(JasperCompileManager.compileReport(in), params(),
+                        new JRBeanCollectionDataSource(PaireTicketZDTO.deuxParRang(caissiers)));
+            }
+            Map<String, String> lu = new HashMap<>();
+            j.getPages().forEach(page -> {
+                List<JRPrintText> textes = new ArrayList<>();
+                page.getElements().forEach((JRPrintElement e) -> {
+                    if (e instanceof JRPrintText) {
+                        textes.add((JRPrintText) e);
+                    }
+                });
+                textes.stream().filter(m -> m.getFullText().startsWith("#")).forEach(m -> {
+                    boolean droite = m.getX() > 595 / 2;
+                    JRPrintText libelle = textes.stream().filter(x -> x.getFullText().startsWith("Mode ")
+                            && x.getY() == m.getY() && x.getX() > 595 / 2 == droite).findFirst().orElseThrow();
+                    JRPrintText nom = textes.stream()
+                            .filter(x -> x.getFullText().startsWith("C.CAISSIER") && x.getY() < m.getY()
+                                    && x.getX() > 595 / 2 - 15 == droite)
+                            .max(java.util.Comparator.comparingInt(JRPrintText::getY)).orElseThrow();
+                    lu.put(m.getFullText(), nom.getFullText() + "/" + libelle.getFullText());
+                });
+            });
+            Map<String, String> attendu = new HashMap<>();
+            caissiers
+                    .forEach(c -> c.forEach(x -> attendu.put(x.getMontant(), x.getOperateur() + "/" + x.getLibelle())));
+            assertEquals(attendu, lu, "essai " + essai);
+        }
+    }
+
+    /**
      * 28/12 : « CHIFFRE D'AFFAIRES TOTAL GLOBAL » passait sur deux lignes, et chaque montant suivant se lisait en face
      * du libelle precedent. Libelles et montants sont deux textes paralleles : meme hauteur, donc meme nombre de
      * lignes.
