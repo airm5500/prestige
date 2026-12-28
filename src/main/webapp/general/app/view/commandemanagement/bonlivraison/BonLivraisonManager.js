@@ -1,5 +1,4 @@
 
-var url_services_pdf_bonlivraison = '../webservices/commandemanagement/bonlivraison/ws_generate_pdf.jsp';
 var Me;
 var store_bl;
 var myAppController;

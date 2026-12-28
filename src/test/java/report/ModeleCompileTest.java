@@ -61,9 +61,8 @@ class ModeleCompileTest {
     }
 
     @Test
-    void lesDeuxEtatsDeReapproSeCompilent() throws Exception {
-        for (String m : new String[] { "rp_entree_stock_a_2", "rp_entree_stock_b_2" }) {
-            assertEquals(m, reportManager.modeleCompile("dossier-absent/" + m + ".jrxml").getName());
-        }
+    void letatDeReapproSeCompile() throws Exception {
+        String m = "rp_entree_stock_2";
+        assertEquals(m, reportManager.modeleCompile("dossier-absent/" + m + ".jrxml").getName());
     }
 }

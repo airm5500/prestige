@@ -2,7 +2,6 @@
 
 
 
-var url_services_pdf_bonlivraison = '../webservices/commandemanagement/bonlivraison/ws_generate_pdf.jsp';
 
 /* journal du 12/10 : nom propre a cet ecran. Il s'appelait « Me », comme dans 220 autres fichiers : la fenetre de mise
    a jour d'un BL (cmde_passees/action/edit.js) le reprenait, et les filtres appelaient ensuite onRechClick sur elle. */
@@ -1069,8 +1068,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     },
     onPdfDetailClick: function (grid, rowIndex) {
         const rec = grid.getStore().getAt(rowIndex);
-        let linkUrl = url_services_pdf_bonlivraison + '?lg_BON_LIVRAISON_ID=' + rec.get('strREFLIVRAISON');
-        window.open(linkUrl);
+        /* par l'identifiant du bon : deux grossistes peuvent avoir le meme numero de bon */
+        window.open('../api/v1/editions/entree-stock/' + encodeURIComponent(rec.get('lgBONLIVRAISONID')));
 
     },
     onPdfEtiquetteClick: function (grid, rowIndex) {

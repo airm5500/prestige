@@ -175,6 +175,8 @@ const MODULES = [
   M('reception', 'Commandes', 'Reception (bon de livraison) et entree en stock',
     'Stock entre deux fois, lots cumules, montant TTC du BL faux, double clic qui cree deux BL.',
     [t('achats/test-entree-stock-bilan-1311.js', 'ecran', ['bilan']),
+      t('suite2712/test-etat-reappro-boutons-2812.js', 'ecran', ['rapprochement', 'non-regression']),
+      t('suite2712/test-etat-reappro-2812.js', 'ecran', ['rapprochement', 'non-regression']),
       t('audits/test-ecran-stock-entree-bl.js', 'ecran', ['bilan', 'non-regression']),
       t('commande/test-creation-bl-0312.js', 'ecran', ['rapprochement']),
       t('commande/test-coherence-ttc-bl-0312.js', 'unite', ['coherence']),

@@ -1,7 +1,6 @@
 /* global Ext */
 
 var url_services_transaction_order = '../webservices/commandemanagement/order/ws_transaction.jsp?mode=';
-var url_services_pdf_bonlivraison = '../webservices/commandemanagement/bonlivraison/ws_generate_pdf.jsp';
 var url_services_pdf_fiche_etiquette = '../Etiquete';
 var Me_Workflow;
 var Omode;
@@ -1033,7 +1032,7 @@ function doEntreeStock(lg_BON_LIVRAISON_ID) {
                                 cls: 'custom-messagebox',
                                 fn: function (btn) {
                                     if (btn === 'yes') {
-                                        onPdfBLClick(url_services_pdf_bonlivraison + '?lg_BON_LIVRAISON_ID=' + lg_BON_LIVRAISON_ID);
+                                        onPdfBLClick('../api/v1/editions/entree-stock/' + encodeURIComponent(lg_BON_LIVRAISON_ID));
                                         proposerEtiquettes(function () {
                                             testextjs.app.getController('App').onLoadNewComponentWithDataSource("bonlivraisonmanager", "", "", "");
                                         });
