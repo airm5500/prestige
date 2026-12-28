@@ -209,6 +209,7 @@ public final class LigneComptant {
         VenteReglementDTO c = new VenteReglementDTO();
         c.setTypeReglement(r.getTypeReglement());
         c.setTypeReglementId(r.getTypeReglementId());
+        c.setCodeTransaction(r.getCodeTransaction());
         c.setMontant(montant);
         c.setMontantAttentu(montant);
         c.setMontantVerse(Math.max(montant, verse));

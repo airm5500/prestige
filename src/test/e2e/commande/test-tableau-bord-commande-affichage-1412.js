@@ -41,7 +41,7 @@ const prefs = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(p.str_CLE, ':', MD5(IFN
 async function accueil(p) {
   if (await p.locator('#mainmenumanager .prestige-metro .mt-tuile').count() === 0) { await p.click('.hdr-brand'); }
   await p.waitForFunction(() => document.querySelectorAll('#mainmenumanager .prestige-metro .mt-tuile').length > 0, null, { timeout: 60000 });
-  await p.waitForFunction(() => { const b = document.querySelector('.prestige-metro .mt-bulle'); return b && !b.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
+  await p.waitForFunction(() => { const b = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)'); return b && !b.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
   await p.waitForTimeout(800);
 }
 
@@ -116,8 +116,8 @@ async function attendreTableau(p, xtype) {
       await accueil(p);
 
       /* 1. bulle de l'accueil */
-      const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
-      const composant = await p.evaluate(() => document.querySelector('.prestige-metro .mt-bulle').getAttribute('data-composant'));
+      const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+      const composant = await p.evaluate(() => document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)').getAttribute('data-composant'));
       ok(`${T} Bulle de l'accueil : elle ouvre le tableau de bord commande (profil ${COMPTE.role})`, composant === 'tableaubordcommande', composant);
       await p.mouse.click(r.x, r.y);
       await attendreTableau(p, 'tableaubordcommande');
@@ -145,7 +145,7 @@ async function attendreTableau(p, xtype) {
     p.on('pageerror', (e) => erreurs.push('accueil ' + e.message));
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await accueil(p);
-    const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
+    const r = await p.evaluate(() => { const x = document.querySelector('.prestige-metro .mt-bulle:not(.mt-bulle-vente)').getBoundingClientRect(); return { x: x.left + x.width / 2, y: x.top + x.height / 2 }; });
     await p.mouse.click(r.x, r.y);
     await attendreTableau(p, 'tableaubord');
     await p.waitForTimeout(1500);

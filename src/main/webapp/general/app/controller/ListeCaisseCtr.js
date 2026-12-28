@@ -92,7 +92,7 @@ Ext.define('testextjs.controller.ListeCaisseCtr', {
         }
         
 //        const linkUrl = '../BalancePdfServlet?mode=LISTECAISSE&user=' + user + '&startDate=' + startDate + '&endDate=' + endDate + '&startH=' + startH + '&endH=' + endH + '&reglement=' + reglement;
-        const linkUrl = '../BalancePdfServlet?mode=LISTECAISSE_V2&user=' + user + '&startDate=' + startDate + '&endDate=' + endDate + '&startH=' + startH + '&endH=' + endH + '&reglement=' + reglement;
+        const linkUrl = '../api/v1/editions/caisse?user=' + user + '&startDate=' + startDate + '&endDate=' + endDate + '&startH=' + startH + '&endH=' + endH + '&reglement=' + reglement;
         window.open(linkUrl);
     },
     doMetachange: function (store, meta) {

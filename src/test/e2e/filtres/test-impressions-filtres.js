@@ -15,10 +15,10 @@ const L = encodeURIComponent(R.join(','));
 const D = 'dtStart=2026-08-01&dtEnd=2026-10-06';
 const IMPRESSIONS = [
   ['Marge sur produits vendus', '../DataReportingServlet?mode=MARGE_PRODUITS&' + D + '&codeGrossiste=&codeRayon=' + L + '&codeFamile=&query=&critere=&filtre=ALL'],
-  ['Articles invendus', '../DataReportingServlet?mode=ARTICLES_NON_VENDUES&' + D + '&codeGrossiste=&codeRayon=' + L + '&query=&codeFamile=&stock=0&stockFiltre=ALL&nombreMois=3'],
+  ['Articles invendus', '../api/v1/editions/invendus?' + D + '&codeGrossiste=&codeRayon=' + L + '&query=&codeFamile=&stock=0&stockFiltre=ALL&nombreMois=3'],
   ['Comparaison de stock', '../DataReportingServlet?mode=COMPARAISON_STOCK&codeGrossiste=&codeRayon=' + L + '&query=&codeFamile=&stock=0&seuil=0&filtreStock=ALL&filtreSeuil=ALL'],
   ['Comparaison de stock (réserve)', '../api/v1/fichearticle/comparaison/pdf-reserve?codeGrossiste=&codeRayon=' + L + '&query=&codeFamile=&stock=0&seuil=0&filtreStock=ALL&filtreSeuil=ALL'],
-  ['Saisie des périmés', '../BalancePdfServlet?mode=SAISIE_PERIMES&query=&codeGrossiste=&codeRayon=' + L + '&codeFamile=&' + D + '&groupby=0'],
+  ['Saisie des périmés', '../api/v1/editions/perimes?query=&codeGrossiste=&codeRayon=' + L + '&codeFamile=&' + D + '&groupby=0'],
   ['Surstocks', '../api/v1/surstock/pdf?moisHistorique=3&moisProjection=3&query=&codeRayon=' + L + '&codeGrossiste=&codeFamille='],
   ['Articles dormants', '../api/v1/articles-dormants/pdf?jours=30&query=&rayon=' + L + '&grossiste=&famille='],
   ['État de stock', '../webservices/stockmanagement/stock/ws_etatstock_pdf.jsp?lg_FAMILLEARTICLE_ID=&lg_GROSSISTE_ID=&lg_ZONE_GEO_ID=' + L + '&search_value=&int_NUMBER=0&str_TYPE_TRANSACTION=ALL'],
@@ -30,7 +30,7 @@ const IMPRESSIONS = [
   ['Feuille de match simple', '../api/v1/articles/abc/feuille-match/simple/pdf?' + D + '&type=CA&classe=ALL&search=&codeFamille=&codeRayon=' + L + '&codeGrossiste=&stockFilter=ALL&topN=50'],
   /* fiche article : le titre vient de l'ecran (noms des rayons coches) ; on verifie surtout que la liste des rayons
      filtre les donnees sans erreur (avant : egalite sur un seul rayon) */
-  ['Fiche article (liste)', '../webservices/sm_user/famille/ws_generate_pdf.jsp?str_TYPE_TRANSACTION=ALL&lg_DCI_ID=&lg_ZONE_GEO_ID=' + L
+  ['Fiche article (liste)', '../api/v1/editions/articles?str_TYPE_TRANSACTION=ALL&lg_DCI_ID=&lg_ZONE_GEO_ID=' + L
     + '&stock_operator=&stock_value=&lg_CODE_TVA_ID=&titre_filtre=' + encodeURIComponent('rayons ' + NOMS.join(', ')) + '&search_value='],
   ['Analyse article', '../api/v1/analyse-article/matrice/pdf?typePeriode=TROIS_MOIS&rayon=' + L + '&famille=&grossiste=']
 ];

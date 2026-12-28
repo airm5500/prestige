@@ -673,6 +673,24 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                                         + '" style="flex:0 0 auto;font-size:11px;font-weight:600;color:#b42318">Retirer</a>' : '') + '</span>';
                                     }
                                 },
+                                /* demande du 27/12 : TVA de la fiche du produit, pour reperer une erreur des la saisie */
+                                {
+                                    text: 'TVA', itemId: 'colTva', width: 58, align: 'right', sortable: true, dataIndex: 'int_TVA',
+                                    renderer: function (v, meta, rec) {
+                                        var fichier = rec ? rec.get('tvaFichier') : null, change = fichier !== null && fichier !== undefined, fiche = v;
+                                        if (change) {
+                                            v = fichier;
+                                        }
+                                        var vide = v === null || v === undefined || v === '', brut = store_details_order.getProxy().getReader().rawData;
+                                        var clic = !!(brut && brut.tvaModifiable);
+                                        if (vide || clic || change) {
+                                            meta.tdAttr = 'data-qtip="' + (change ? 'Fichier du grossiste : ' + fichier + ' % ; fiche du produit : ' + (fiche === null || fiche === undefined || fiche === '' ? 'aucun taux' : fiche + ' %') + '. La fiche prendra le taux du fichier à la création du BL.' : vide ? 'Aucun taux de TVA sur la fiche du produit.' : 'TVA de la fiche du produit.')
+                                                    + (clic ? ' Cliquez pour la corriger.' : '') + '"';
+                                        }
+                                        return '<span' + (clic ? ' data-corriger-tva="1"' : '') + ' style="' + (vide ? 'color:#b42318;font-weight:600' : (v > 0 ? 'color:#8a5a00;font-weight:600' : 'color:#5a6b7d'))
+                                                + (clic ? ';cursor:pointer;border-bottom:1px dashed' : '') + '">' + (vide ? '?' : v + ' %') + (change ? ' <b data-tva-fichier="1">↻</b>' : '') + '</span>';
+                                    }
+                                },
                                 {
                                     text: 'STOCK',
                                     flex: 0.5,
@@ -1097,11 +1115,19 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 ecranCommande().retirerSubstitution(retrait.getAttribute('data-retirer-substitution'), record.get('lg_FAMILLE_NAME'));
                 return false;
             }
+            var tva = e && e.getTarget && e.getTarget('[data-corriger-tva]');
+            if (tva) {
+                ecranCommande().choisirTva(tva, record);
+                return false;
+            }
             if (e && e.getTarget && e.getTarget('[data-verif-dispo]')) {
                 ecranCommande().verifierDispoProduit(record.get('lg_FAMILLE_ID'));
                 return false;
             }
         });
+        Ext.getCmp('gridpanelID').getStore().on('beforeload', this.oublierConfirmationTva, this);
+        Ext.getCmp('gridpanelID').getView().on('refresh', this.oublierConfirmationTva, this);
+        this.on('destroy', this.oublierConfirmationTva, this);
         Ext.getCmp('gridpanelID').on('edit', function (editor, e) {
             let qte = Number(e.record.data.int_NUMBER);
             let url = '../api/v1/commande/updateorderitem';
@@ -1163,6 +1189,99 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
      * onLoadNewComponentWithDataSource ne transmet que nameintern, titre et odatasource - « mode »
      * resterait vide et l'ecran croirait etre en creation.
      */
+    /*
+     * Demande du 27/12 : corriger la TVA d'un produit depuis sa ligne. Clic sur le taux : les autres taux ; choix :
+     * confirmation posee sur la cellule. La fiche du produit est corrigee, avec sa trace dans l'historique.
+     */
+    /* la confirmation ne survit ni au rechargement de la liste ni a la fermeture de l'ecran */
+    oublierConfirmationTva: function () {
+        if (this.menuTva) {
+            this.menuTva.destroy();
+            this.menuTva = null;
+        }
+        if (this.retirerConfirmationTva) {
+            this.retirerConfirmationTva();
+            this.retirerConfirmationTva = null;
+        }
+    },
+
+    choisirTva: function (cible, record) {
+        var me = this, avant = record.get('int_TVA'), fichier = record.get('tvaFichier');
+        /* taux du fichier affiche : celui de la fiche devient un choix, pour le garder */
+        var affiche = fichier === null || fichier === undefined ? avant : fichier;
+        me.oublierConfirmationTva();
+        /* deux clics rapproches : seule la reponse du dernier ouvre son menu */
+        var demande = me.demandeTva = (me.demandeTva || 0) + 1;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/common/tvas',
+            callback: function (opts, ok, rep) {
+                if (demande !== me.demandeTva) {
+                    return;
+                }
+                var o = Ext.decode(ok && rep.responseText || '', true) || {}, choix = [];
+                Ext.each(o.results || o.data || [], function (t) {
+                    if (Number(t.int_VALUE) !== affiche) {
+                        choix.push({text: t.int_VALUE + ' %', itemId: 'tva' + t.int_VALUE, handler: function () {
+                                Ext.defer(function () {
+                                    /* liste rechargee entre-temps : le taux clique n'est plus a l'ecran */
+                                    if (me.isDestroyed || !document.body.contains(cible)) {
+                                        return;
+                                    }
+                                    me.retirerConfirmationTva = PrestigeConfirmation.icone(cible, 'Mettre ' + t.int_VALUE + ' % ?', function () {
+                                        me.corrigerTva(record, t, avant);
+                                    });
+                                }, 1);
+                            }});
+                    }
+                });
+                if (me.isDestroyed) {
+                    return;
+                }
+                if (!choix.length) {
+                    PrestigeToast.afficher('Les taux de TVA n\'ont pas pu être lus. Réessayez.', {niveau: 'erreur'});
+                    return;
+                }
+                if (document.body.contains(cible)) {
+                    me.menuTva = Ext.create('Ext.menu.Menu', {itemId: 'menuTva', plain: true, minWidth: 70, items: choix});
+                    me.menuTva.showBy(cible, 'tr-br?');
+                }
+            }
+        });
+    },
+
+    corrigerTva: function (record, taux, avant) {
+        var me = this, id = record.get('lg_FAMILLE_ID');
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/fichearticle/' + encodeURIComponent(id) + '/tva', timeout: 60000,
+            jsonData: {codeTvaId: taux.lg_CODE_TVA_ID, affiche: avant, commande: me.getNameintern()},
+            callback: function (opts, ok, rep) {
+                var o = Ext.decode(rep && rep.responseText || '', true) || {}, grille = me.isDestroyed ? null : me.down('#gridpanelID');
+                if (o.success === true) {
+                    PrestigeToast.afficher(record.get('lg_FAMILLE_NAME') + ' : ' + (avant === null ? 'aucun taux' : avant + ' %') + ' → ' + o.tva + ' %',
+                            {niveau: 'ok', titre: 'TVA corrigée sur la fiche'});
+                } else {
+                    PrestigeToast.afficher(o.msg || 'Le serveur n\'a pas répondu. La TVA n\'est peut-être pas corrigée.', {niveau: 'erreur', titre: 'TVA du produit'});
+                }
+                if (!grille || grille.isDestroyed) {
+                    return;
+                }
+                if (o.success === true) {
+                    grille.getStore().each(function (r) {
+                        if (r.get('lg_FAMILLE_ID') === id) {
+                            r.set('int_TVA', o.tva);
+                            r.set('tvaFichier', null);
+                            r.commit();
+                        }
+                    });
+                } else {
+                    grille.getStore().reload();
+                }
+                /* la douchette reste prete */
+                Ext.getCmp('str_NAME').focus(true, 100);
+            }
+        });
+    },
+
     /* Plan d'octobre 1.2 : disponibilite PharmaML (information seulement). */
     verifierDispo: function (indisponibles) {
         var me = this;

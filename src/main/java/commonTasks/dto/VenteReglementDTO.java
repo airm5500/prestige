@@ -17,6 +17,17 @@ public class VenteReglementDTO {
     // quand une monnaie est rendue). 0 si le front ne l'envoie pas.
     private int montantVerse;
 
+    /** 4 derniers caracteres du numero de transaction mobile money (suite du plan du 27/12, point 3). */
+    private String codeTransaction;
+
+    public String getCodeTransaction() {
+        return codeTransaction;
+    }
+
+    public void setCodeTransaction(String codeTransaction) {
+        this.codeTransaction = codeTransaction;
+    }
+
     public String getTypeReglement() {
         return typeReglement;
     }

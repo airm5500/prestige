@@ -737,6 +737,13 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                     return;
                 }
                 button.up('window').close();
+                /* demande du 28/12 : fiches mises au taux de TVA du fichier importe */
+                var fiches = result.fichesTva || [];
+                if (fiches.length) {
+                    PrestigeToast.afficher(Ext.Array.map(fiches.slice(0, 3), function (f) {
+                        return f.nom + ' : ' + (f.avant === null ? 'aucun taux' : f.avant + ' %') + ' → ' + f.apres + ' %';
+                    }).join(' ; ') + (fiches.length > 3 ? ' ; et ' + (fiches.length - 3) + ' autres' : ''), {niveau: 'ok', titre: 'TVA mise à jour sur ' + fiches.length + ' fiche' + (fiches.length > 1 ? 's' : '')});
+                }
 
                 testextjs.app.getController('App').onLoadNewComponentWithDataSource("bonlivraisonmanager", "", "", "");
 

@@ -49,11 +49,18 @@ public class MessagesInternesRessource {
         return s == null ? null : (TUser) s.getAttribute(Constant.AIRTIME_USER);
     }
 
-    @SuppressWarnings("unchecked")
+    /** Suite du plan du 27/12, point 5 : droit d'afficher les notifications (toasts) des taches en attente. */
+    static final String P_NOTIFICATION_TACHES = "P_NOTIFICATION_TACHES";
+
     private boolean droitTaches() {
+        return droit(TachesInternesRessource.P_MENU);
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean droit(String nom) {
         HttpSession s = servletRequest.getSession(false);
-        return s != null && CommonUtils.hasAuthorityByName(
-                (List<TPrivilege>) s.getAttribute(Constant.USER_LIST_PRIVILEGE), TachesInternesRessource.P_MENU);
+        return s != null
+                && CommonUtils.hasAuthorityByName((List<TPrivilege>) s.getAttribute(Constant.USER_LIST_PRIVILEGE), nom);
     }
 
     private static boolean voitTout(TUser u) {
@@ -232,9 +239,18 @@ public class MessagesInternesRessource {
         try {
             boolean taches = droitTaches();
             JSONArray t = taches ? service.tachesASignaler(u.getLgUSERID()) : new JSONArray();
+            /*
+             * suite du plan du 27/12, point 5 : sans le droit des notifications, aucune tache n'est affichee ; elles
+             * restent notees comme signalees (pas d'avalanche si le droit est rendu) et la pastille se met a jour
+             */
+            int nouvelles = t.length();
+            if (!droit(P_NOTIFICATION_TACHES)) {
+                t = new JSONArray();
+            }
             return json(new JSONObject().put("success", true).put("duree", service.duree())
                     .put("messages", service.messagesASignaler(u.getLgUSERID())).put("taches", t)
-                    .put("tachesDroit", taches).put("nonLus", service.nonLus(u.getLgUSERID())));
+                    .put("tachesNouvelles", nouvelles).put("tachesDroit", taches)
+                    .put("nonLus", service.nonLus(u.getLgUSERID())));
         } catch (Exception e) {
             return erreur("signalement", e);
         }

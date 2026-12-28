@@ -67,25 +67,109 @@ public class ProduitRessource {
     ReserveService reserveService;
     @EJB
     StockSnapshotBackfillService backfillService;
+    @EJB
+    rest.service.impl.PointageBLService pointage;
 
     @GET
     @Path("produit-desactives")
     public Response produitDesactives(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
-            @QueryParam(value = "query") String query) throws JSONException {
+            @QueryParam(value = "query") String query, @QueryParam("stock") String stock) throws JSONException {
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        QueryDTO body = new QueryDTO();
+        QueryDTO body = criteresDesactives(tu, query, stock);
         body.setLimit(limit);
         body.setStart(start);
-        body.setQuery(query);
-        body.setStatut(Constant.STATUT_DISABLE);
-        body.setEmplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
         JSONObject jsono = produitService.produitDesactives(body, false);
         return Response.ok().entity(jsono.toString()).build();
+    }
+
+    private static QueryDTO criteresDesactives(TUser tu, String query, String stock) {
+        QueryDTO body = new QueryDTO();
+        body.setQuery(query);
+        body.setStock(stock);
+        body.setStatut(Constant.STATUT_DISABLE);
+        body.setEmplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        return body;
+    }
+
+    /** Toute la liste (pas la seule page affichee), aux memes criteres que l'ecran. */
+    private java.util.List<JSONObject> tousDesactives(TUser tu, String query, String stock) {
+        org.json.JSONArray a = produitService.produitDesactives(criteresDesactives(tu, query, stock), true)
+                .getJSONArray("data");
+        java.util.List<JSONObject> l = new java.util.ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            l.add(a.getJSONObject(i));
+        }
+        return l;
+    }
+
+    private static String critereDesactives(String query, String stock) {
+        String s = "POSITIF".equals(stock) ? "en stock"
+                : "ZERO".equals(stock) ? "stock à zéro" : "NEGATIF".equals(stock) ? "stock négatif" : "tous les stocks";
+        return "Filtre : " + s + (StringUtils.isBlank(query) ? "" : " - Recherche : " + query.trim());
+    }
+
+    private TUser connecte() {
+        HttpSession hs = servletRequest.getSession(false);
+        return hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+    }
+
+    /** Suite du plan du 27/12, point 4 : impression de la liste des articles desactives. */
+    @GET
+    @Path("produit-desactives/pdf")
+    @Produces("application/pdf")
+    public Response produitDesactivesPdf(@QueryParam("query") String query, @QueryParam("stock") String stock) {
+        TUser tu = connecte();
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        java.util.List<String[]> lignes = new java.util.ArrayList<>();
+        for (JSONObject o : tousDesactives(tu, query, stock)) {
+            lignes.add(new String[] { o.optString("intCIP"), o.optString("strNAME"), nombre(o.optInt("intPRICE")),
+                    nombre(o.optInt("intPAF")), nombre(o.optInt("intNUMBERAVAILABLE")), o.optString("displayDate"),
+                    o.optString("desactivation") });
+        }
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        e.officine = pointage.officine();
+        e.titre = "Liste des articles désactivés";
+        e.sousTitre = critereDesactives(query, stock) + " - " + lignes.size() + " article(s)";
+        e.imprimePar = (StringUtils.defaultString(tu.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(tu.getStrLASTNAME())).trim();
+        e.entetes = new String[] { "CIP", "Désignation", "Prix de vente", "Prix d'achat", "Stock", "Date",
+                "Désactivé le · par · poste" };
+        e.largeurs = new float[] { 10f, 32f, 9f, 9f, 7f, 11f, 22f };
+        e.droite = new boolean[] { false, false, true, true, true, false, false };
+        return Response.ok(rest.report.pdf.TableauPdf.generer(e, lignes))
+                .header("Content-Disposition", "inline; filename=\"articles-desactives.pdf\"").build();
+    }
+
+    /** Suite du plan du 27/12, point 4 : export Excel de la meme liste. */
+    @GET
+    @Path("produit-desactives/excel")
+    @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public Response produitDesactivesExcel(@QueryParam("query") String query, @QueryParam("stock") String stock)
+            throws java.io.IOException {
+        TUser tu = connecte();
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        byte[] data = new rest.report.excel.ClasseurExcel<JSONObject>("Articles désactivés")
+                .titre("Liste des articles désactivés").critere(critereDesactives(query, stock))
+                .texte("CIP", o -> o.optString("intCIP")).texte("Désignation", o -> o.optString("strNAME"))
+                .nombre("Prix de vente", o -> o.optInt("intPRICE")).nombre("Prix d'achat", o -> o.optInt("intPAF"))
+                .nombre("Stock", o -> o.optInt("intNUMBERAVAILABLE")).texte("Date", o -> o.optString("displayDate"))
+                .texte("Désactivé le · par · poste", o -> o.optString("desactivation"))
+                .construire(tousDesactives(tu, query, stock));
+        return Response.ok(data).header("Content-Disposition", "attachment; filename=\"articles-desactives.xlsx\"")
+                .build();
+    }
+
+    private static String nombre(int v) {
+        return String.format(java.util.Locale.FRANCE, "%,d", v).replace('\u202f', ' ').replace('\u00a0', ' ');
     }
 
     @POST

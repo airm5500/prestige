@@ -5,7 +5,7 @@
  * Chaque poste connecte interroge le serveur toutes les 10 s (GET v1/messages-internes/a-signaler) :
  *  - message recu : un toast « Message de … » avec un extrait ; un clic le marque lu et ouvre l'onglet « Messages » de
  *    « Tâches en attente » sur le fil de l'expediteur ; la croix le ferme sans le marquer lu ;
- *  - tache en attente (pour qui a le droit du menu « Tâches en attente ») : un toast par tache, une seule fois par tache
+ *  - tache en attente (droits du menu « Tâches en attente » et des notifications de taches) : un toast par tache, une seule fois par tache
  *    et par personne (le serveur le note) ; un clic ouvre « Tâches en attente » sur la tache ; la pastille de l'icone
  *    des taches est mise a jour en meme temps ;
  *  - un poste deconnecte recoit, a sa prochaine connexion, ce qui ne lui a pas encore ete signale.
@@ -150,7 +150,8 @@
                 prestigeOuvrirTaches({});
             });
         }
-        if (taches.length && typeof prestigeTachesBadge === 'function') {
+        /* suite du plan du 27/12, point 5 : la pastille suit meme sans le droit des notifications */
+        if ((taches.length || r.tachesNouvelles) && typeof prestigeTachesBadge === 'function') {
             prestigeTachesBadge();
         }
         if (typeof prestigeMessagesBadge === 'function') {

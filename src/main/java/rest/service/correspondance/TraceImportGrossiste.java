@@ -112,8 +112,9 @@ public final class TraceImportGrossiste {
      * choix.
      */
     public static long tracerAVerifier(EntityManager em, String commandeId, String grossisteId, String code,
-            String designation, Integer quantite, Integer ug, Integer prixAchat, java.util.List<String> candidats) {
-        tracer(em, commandeId, grossisteId, code, designation, null, null, quantite, prixAchat);
+            String designation, Integer quantite, Integer ug, Integer prixAchat, java.util.List<String> candidats,
+            Integer tauxTva) {
+        tracer(em, commandeId, grossisteId, code, designation, null, null, quantite, prixAchat, tauxTva);
         long id = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()")
                 .setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult()).longValue();
         em.createNativeQuery("UPDATE ligne_import_grossiste SET candidats = ?1, ug = ?2 WHERE id = ?3")
@@ -127,9 +128,11 @@ public final class TraceImportGrossiste {
      *            fiche retenue par l'import, ou null si la ligne n'a pas ete reconnue
      * @param detailId
      *            ligne de commande creee ou completee, ou null
+     * @param tauxTva
+     *            taux de TVA du fichier, ou null ({@link fileupload.TauxTvaBl})
      */
     public static void tracer(EntityManager em, String commandeId, String grossisteId, String code, String designation,
-            String familleId, String detailId, Integer quantite, Integer prixAchat) {
+            String familleId, String detailId, Integer quantite, Integer prixAchat, Integer tauxTva) {
         String normalise = CorrespondanceRegles.normaliser(code);
         /*
          * imports simultanes du 09/12 : « INSERT ... SELECT MAX(rang) » posait des verrous de lecture sur l'index des
@@ -142,13 +145,13 @@ public final class TraceImportGrossiste {
                 .setParameter(1, commandeId).setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult();
         em.createNativeQuery(
                 "INSERT INTO ligne_import_grossiste (lg_ORDER_ID, lg_ORDERDETAIL_ID, lg_GROSSISTE_ID, rang,"
-                        + " code_brut, code_normalise, designation_brute, lg_FAMILLE_ID, quantite, prix_achat, dt_import)"
-                        + " VALUES (?1, ?2, ?3, ?10, ?4, ?5, ?6, ?7, ?8, ?9, NOW(3))")
+                        + " code_brut, code_normalise, designation_brute, lg_FAMILLE_ID, quantite, prix_achat, taux_tva,"
+                        + " dt_import)" + " VALUES (?1, ?2, ?3, ?10, ?4, ?5, ?6, ?7, ?8, ?9, ?11, NOW(3))")
                 .setParameter(1, commandeId).setParameter(10, (dernier == null ? 0 : dernier.intValue()) + 1)
                 .setParameter(2, detailId).setParameter(3, grossisteId).setParameter(4, couper(code, 60))
                 .setParameter(5, normalise.isEmpty() ? null : couper(normalise, 60))
                 .setParameter(6, couper(designation, 200)).setParameter(7, familleId).setParameter(8, quantite)
-                .setParameter(9, prixAchat)
+                .setParameter(9, prixAchat).setParameter(11, tauxTva)
                 /*
                  * mesure du 02/12 : la trace ne lit que ses propres lignes (inserees aussitot, sans cle etrangere vers
                  * la ligne de commande) : pas de vidage de la session avant l'insertion

@@ -75,7 +75,7 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     p.on('pageerror', (e) => err.push(e.message));
     /* relectures de la grille et impressions demandees par l'ecran */
     const lectures = [], impressions = [];
-    ctx.on('request', (r) => { const u = r.url(); if (/api\/v1\/inventaire\/detail\?/.test(u)) { lectures.push(u); } if (/ws_generate_pdf\.jsp\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
+    ctx.on('request', (r) => { const u = r.url(); if (/api\/v1\/inventaire\/detail\?/.test(u)) { lectures.push(u); } if (/ws_generate_pdf\.jsp\?|editions\/inventaire\?|inventaire\/ecarts\/pdf\?/.test(u)) { impressions.push(u); } });
     ctx.on('page', (pg) => { pg.close().catch(() => {}); });
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     const menu = await p.evaluate(() => { const r = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'inventaire', true); return r ? [r.parentNode.get('text'), r.get('text')] : null; });
@@ -222,7 +222,7 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     const param = (u, n) => { const m = new RegExp('[?&]' + n + '=([^&]*)').exec(u || ''); return m ? decodeURIComponent(m[1]) : null; };
     const zoneGrille = param(lectures[lectures.length - 1], 'lg_ZONE_GEO_ID');
     ok('F4 : une impression des écarts, même lien qu\'un clic sur le bouton ; emplacement imprimé = emplacement de la grille', parF4.length === 1 && parClic.length === 1 && parF4[0] === parClic[0]
-      && /str_NAME_FILE=ecart/.test(parF4[0]) && !!zoneGrille && param(parF4[0], 'P_ZONE_ID') === zoneGrille, JSON.stringify({ parF4, parClic, zoneGrille }));
+      && /inventaire\/ecarts\/pdf\?|str_NAME_FILE=ecart/.test(parF4[0]) && !!zoneGrille && param(parF4[0], 'P_ZONE_ID') === zoneGrille, JSON.stringify({ parF4, parClic, zoneGrille }));
     ok('F4 n\'ouvre plus « Check emplacement »', fenetreCheck === 0, fenetreCheck);
 
     /* ----- texte tape sans rien choisir dans la liste : la grille ne change pas, l'impression la suit ----- */

@@ -320,7 +320,7 @@ public class LivreNonFactureService {
                 + " DATEDIFF(CURDATE(), b.dt_DATE_LIVRAISON), g.lg_GROSSISTE_ID, g.str_LIBELLE, f.int_CIP, f.str_NAME,"
                 + " n.quantite_entree, IFNULL(c.facturee, 0), IFNULL(c.reprise, 0), " + RESTE + ", n.prix_prevu,"
                 + " IFNULL(t.int_VALUE, 0), IFNULL((SELECT SUM(x.int_NUMBER_AVAILABLE) FROM t_famille_stock x"
-                + " WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = :e AND x.str_STATUT = 'enable'), 0)"
+                + " WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = :e AND x.str_STATUT = 'enable'), 0), f.lg_FAMILLE_ID"
                 + FROM + ou + " ORDER BY b.dt_DATE_LIVRAISON, g.str_LIBELLE, f.str_NAME, n.id");
         parametrer(q, grossisteId, recherche);
         q.setParameter("e", emplacementId);
@@ -329,9 +329,10 @@ public class LivreNonFactureService {
             Object[] r = (Object[]) o;
             data.put(new JSONObject().put("id", r[0]).put("refBl", r[1]).put("dateBl", r[2]).put("jours", entier(r[3]))
                     .put("grossisteId", r[4]).put("grossiste", r[5]).put("cip", r[6]).put("nom", r[7])
-                    .put("quantite", entier(r[8])).put("facturee", entier(r[9])).put("reprise", entier(r[10]))
-                    .put("reste", entier(r[11])).put("prixPrevu", entier(r[12])).put("tauxTva", entier(r[13]))
-                    .put("stock", entier(r[14])).put("valeur", (long) entier(r[11]) * entier(r[12])));
+                    .put("produitId", r[15]).put("quantite", entier(r[8])).put("facturee", entier(r[9]))
+                    .put("reprise", entier(r[10])).put("reste", entier(r[11])).put("prixPrevu", entier(r[12]))
+                    .put("tauxTva", entier(r[13])).put("stock", entier(r[14]))
+                    .put("valeur", (long) entier(r[11]) * entier(r[12])));
         }
         return new JSONObject().put("success", true).put("total", entier(s[0]))
                 .put("boites", ((Number) s[1]).longValue()).put("valeur", ((Number) s[2]).longValue())

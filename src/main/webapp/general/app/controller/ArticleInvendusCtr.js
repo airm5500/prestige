@@ -186,9 +186,9 @@ Ext.define('testextjs.controller.ArticleInvendusCtr', {
         // Le nombre de mois accompagne l'impression : sans lui le document ne porterait pas la
         // meme selection que la liste affichee.
         var nombreMois = me.getNombreMois().getValue() || 0;
-        var linkUrl = '../DataReportingServlet?mode=ARTICLES_NON_VENDUES&dtStart=' + dtStart + '&dtEnd=' + dtEnd
-                + '&codeGrossiste=' + codeGrossiste + '&codeRayon=' + codeRayon + '&query=' + query
-                + '&codeFamile=' + codeFamile + '&query=' + query + '&stock=' + stock + '&stockFiltre=' + stockFiltre
+        var linkUrl = '../api/v1/editions/invendus?dtStart=' + dtStart + '&dtEnd=' + dtEnd
+                + '&codeGrossiste=' + codeGrossiste + '&codeRayon=' + codeRayon + '&query=' + encodeURIComponent(query || '')
+                + '&codeFamile=' + codeFamile + '&stock=' + stock + '&stockFiltre=' + stockFiltre
                 + '&nombreMois=' + nombreMois;
         window.open(linkUrl);
     },

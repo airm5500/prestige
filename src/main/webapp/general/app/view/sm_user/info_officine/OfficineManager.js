@@ -72,6 +72,18 @@ Ext.define('testextjs.view.sm_user.info_officine.OfficineManager', {
                     emptyText: 'Telephone'
                 });
 
+        /* suite du plan du 27/12, point 10 : numeros du titulaire, destinataires du ticket Z par WhatsApp */
+        var str_PHONES_TITULAIRE = new Ext.form.field.Text(
+                {
+                    fieldLabel: 'WhatsApp du titulaire',
+                    name: 'str_PHONES_TITULAIRE',
+                    id: 'str_PHONES_TITULAIRE',
+                    maxLength: 200,
+                    emptyText: 'Un ou plusieurs numéros, séparés par ;',
+                    afterSubTpl: '<div style="color:#475569;font-size:11px;padding:2px 0 4px">Reçoivent le ticket Z. '
+                            + 'Vide : numéro d\'administration des SMS.</div>'
+                });
+
         var str_NOM_ABREGE = new Ext.form.field.Text(
                 {
                     xtype: 'textfield',
@@ -124,6 +136,7 @@ Ext.define('testextjs.view.sm_user.info_officine.OfficineManager', {
                 str_LAST_NAME.setValue(OFFICINE.get('str_LAST_NAME'));
                 str_ADRESSSE_POSTALE.setValue(OFFICINE.get('str_ADRESSSE_POSTALE'));
                 str_STATUT.setValue(OFFICINE.get('str_STATUT'));
+                str_PHONES_TITULAIRE.setValue(OFFICINE.get('str_PHONES_TITULAIRE'));
                 str_PHONE.setValue(OFFICINE.get('str_PHONE'));   
                 str_NOM_ABREGE.setValue(OFFICINE.get('str_NOM_ABREGE'));
                 Ext.getCmp('str_COMMENTAIRE1').setValue(OFFICINE.get('str_COMMENTAIRE1'));
@@ -152,7 +165,8 @@ Ext.define('testextjs.view.sm_user.info_officine.OfficineManager', {
                 items: [
                     str_FIRST_NAME,
                     str_LAST_NAME,
-                    str_PHONE
+                    str_PHONE,
+                    str_PHONES_TITULAIRE
 
                 ]
             },
@@ -320,6 +334,7 @@ Ext.define('testextjs.view.sm_user.info_officine.OfficineManager', {
                 str_FIRST_NAME: str_FIRST_NAME,
                 str_NOM_ABREGE: str_NOM_ABREGE,
                 str_PHONE: str_PHONE,
+                str_PHONES_TITULAIRE: Ext.getCmp('str_PHONES_TITULAIRE').getValue(),
                 str_NOM_COMPLET: str_NOM_COMPLET,
                 str_ADRESSSE_POSTALE: str_ADRESSSE_POSTALE,
                 lg_OFFICINE_ID: lg_OFFICINE_ID,

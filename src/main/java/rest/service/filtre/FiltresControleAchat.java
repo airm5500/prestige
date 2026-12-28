@@ -32,14 +32,21 @@ public final class FiltresControleAchat {
 
     private final Statut statut;
     private final Ecart ecart;
+    /** Demande du 28/12, point 6 : bons a TVA incoherente (null : pas de filtre). */
+    private final java.util.Set<String> bonsTva;
 
     public FiltresControleAchat(String statut, String ecart) {
+        this(statut, ecart, null);
+    }
+
+    public FiltresControleAchat(String statut, String ecart, java.util.Set<String> bonsTva) {
         this.statut = lire(Statut.class, statut, Statut.TOUS);
         this.ecart = lire(Ecart.class, ecart, Ecart.TOUS);
+        this.bonsTva = bonsTva;
     }
 
     public boolean inactif() {
-        return statut == Statut.TOUS && ecart == Ecart.TOUS;
+        return statut == Statut.TOUS && ecart == Ecart.TOUS && bonsTva == null;
     }
 
     public List<EtatControlBon> appliquer(List<EtatControlBon> bons) {
@@ -51,7 +58,8 @@ public final class FiltresControleAchat {
         }
         List<EtatControlBon> retenus = new ArrayList<>();
         for (EtatControlBon bon : bons) {
-            if (accepteStatut(bon) && accepteEcart(bon)) {
+            if (accepteStatut(bon) && accepteEcart(bon)
+                    && (bonsTva == null || bonsTva.contains(bon.getLgBONLIVRAISONID()))) {
                 retenus.add(bon);
             }
         }
@@ -113,6 +121,9 @@ public final class FiltresControleAchat {
         }
         if (ecart != Ecart.TOUS) {
             criteres.add("Écarts : " + (ecart == Ecart.AVEC_ECART ? "avec écarts" : "sans écart"));
+        }
+        if (bonsTva != null) {
+            criteres.add("TVA incohérente");
         }
         return criteres;
     }

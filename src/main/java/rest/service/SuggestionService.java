@@ -58,6 +58,15 @@ public interface SuggestionService {
      */
     int quantiteProposee(String familleId, TEmplacement emplacement);
 
+    /**
+     * Fenetre « Sous seuil, a decider » (28/12) : met les produits dans une nouvelle suggestion manuelle par grossiste,
+     * ou dans celle de {@code suite} qui a le meme grossiste. Un produit sans grossiste est ignore.
+     *
+     * @return les produits ajoutes, par identifiant de suggestion
+     */
+    java.util.Map<String, List<String>> creerDepuisSousSeuil(List<String> famillesIds, TEmplacement emplacement,
+            String commentaire, List<String> suite);
+
     /** Motifs des produits retires d'une suggestion (t_suggestion_ligne_retiree). */
     String MOTIF_SUPPRESSION_USER = "SUPPRESSION_USER";
 

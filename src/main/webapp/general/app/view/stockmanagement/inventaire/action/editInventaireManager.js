@@ -4,7 +4,7 @@ var url_services_transaction_inventaire = '../webservices/stockmanagement/invent
 var url_services_data_zonegeo_inventaire = '../webservices/configmanagement/zonegeographique/ws_data_inventaire.jsp';
 var url_services_data_famillearticle_inventaire = '../webservices/configmanagement/famillearticle/ws_data_inventaire.jsp';
 var url_services_data_grossiste_inventaire = '../webservices/configmanagement/grossiste/ws_data_inventaire.jsp';
-var url_services_pdf_fiche_inventaire = '../webservices/stockmanagement/inventaire/ws_generate_pdf.jsp';
+var url_services_pdf_fiche_inventaire = '../api/v1/editions/inventaire';
 var url_services_data_parameter = '../webservices/sm_user/parameter/ws_data.jsp';
 var url_services_data_utilisateur = '../webservices/sm_user/utilisateur/ws_data.jsp';
 
@@ -1862,7 +1862,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 }});
             return;
         }
-        var linkUrl = '../webservices/stockmanagement/inventaire/ws_generate_pdf_filtre.jsp?'
+        var linkUrl = '../api/v1/editions/inventaire-filtre?'
                 + Ext.Object.toQueryString(p);
         window.open(linkUrl);
     },

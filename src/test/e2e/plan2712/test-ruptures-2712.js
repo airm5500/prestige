@@ -8,7 +8,7 @@
  *    quantite de reappro ou code gestion : route de reference quantiteProposee) ; relus, ils sont signales ;
  *  - bilan : stock, commandes et ventes inchanges ; serveur : aucun produit coche refuse, sans session refuse.
  * Point 8 (« Commandes en cours », bouton « Saisir une rupture ») :
- *  - le bouton ouvre l'onglet Ruptures, panneau deplie, main au produit ; choix du produit, quantite proposee ;
+ *  - le bouton ouvre l'onglet Ruptures et la fenetre de saisie, main au grossiste ; produit, quantite proposee ;
  *  - enregistrement : base = ecran (reference M..., « saisie manuelle », commentaire, auteur, date) ; meme produit le
  *    meme jour : ligne mise a jour, jamais doublee ; second produit : meme rupture ;
  *  - commentaire avec balises : affiche tel quel, rien n'est execute ;
@@ -168,12 +168,24 @@ const FEN = 'rupturesasuggerer';
     await p.waitForFunction(() => { const h = Ext.ComponentQuery.query('commandesencours')[0]; return h && h.down('#cecSaisirRupture') && h.down('#cecSaisirRupture').isVisible(true); }, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
     await V.cliquer(p, 'commandesencours #cecSaisirRupture');
-    const S = '#saisieRupture';
-    await p.waitForFunction((s) => { const f = Ext.ComponentQuery.query(s)[0]; return f && !f.collapsed && !f.el.hasActiveFx && f.isVisible(true); }, S, { timeout: 20000 }).catch(() => {});
-    await p.waitForTimeout(1500);
-    const g8 = await p.evaluate((s) => { const f = Ext.ComponentQuery.query(s)[0]; const c = ['srProduit', 'srGrossiste', 'srDate', 'srQuantite', 'srCommentaire', 'srEnregistrer'].map((i) => { const r = f.down('#' + i).el.dom.getBoundingClientRect(); return [i, Math.round(r.left), Math.round(r.right), Math.round(r.bottom)]; });
-      const gr = Ext.ComponentQuery.query('#grilleRuptures')[0].el.dom.getBoundingClientRect(); return { ouvert: !f.collapsed, c, bas: Math.round(f.el.dom.getBoundingClientRect().bottom), grille: Math.round(gr.height), focus: document.activeElement === f.down('#srProduit').inputEl.dom, l: innerWidth }; }, S);
-    ok('8. « Saisir une rupture » : panneau déplié, champs entiers à 1280×600, main au produit, liste visible dessous', g8.ouvert && g8.focus && g8.grille > 120 && g8.c.every((x, i) => x[2] <= g8.l && x[3] <= g8.bas && (!i || x[1] >= g8.c[i - 1][2])), JSON.stringify(g8));
+    /* demande du 28/12 : la saisie est une fenetre, le grossiste d'abord */
+    const S = 'saisierupture';
+    await p.waitForFunction((s) => { const f = Ext.ComponentQuery.query(s)[0]; return f && f.isVisible(true); }, S, { timeout: 20000 });
+    await p.waitForTimeout(900);
+    const choisirGrossiste = async (id) => {
+      await p.waitForFunction((s) => document.activeElement === Ext.ComponentQuery.query(s + ' #srGrossiste')[0].inputEl.dom, S, { timeout: 5000 }).catch(() => {});
+      const nom = q(`SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '${id}'`);
+      await p.click('#' + await p.evaluate((s) => Ext.ComponentQuery.query(s + ' #srGrossiste')[0].inputEl.id, S));
+      await p.keyboard.press('Control+A'); await p.keyboard.type(nom, { delay: 30 });
+      await p.locator('.x-boundlist-item').filter({ visible: true }).filter({ hasText: nom }).first().click({ timeout: 20000 });
+      await p.waitForFunction((s) => { const f = Ext.ComponentQuery.query(s)[0]; return !f.down('#srLigne').disabled || f.down('#srChoix').isVisible(); }, S, { timeout: 20000 });
+      if (await p.evaluate((s) => Ext.ComponentQuery.query(s + ' #srChoix')[0].isVisible(), S)) { await V.cliquer(p, S + ' #srNouvelle'); }
+      await p.waitForTimeout(500);
+    };
+    const g8 = await p.evaluate((s) => { const f = Ext.ComponentQuery.query(s)[0]; const w = f.el.dom.getBoundingClientRect(); const c = ['srGrossiste', 'srDate', 'srProduit', 'srQuantite', 'srCommentaire', 'srEnregistrer', 'srLignes', 'srFermer'].map((i) => { const r = f.down('#' + i).el.dom.getBoundingClientRect(); return [i, r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom]; });
+      return { c, dans: w.left >= 0 && w.top >= 0 && w.right <= innerWidth && w.bottom <= innerHeight, grille: Math.round(f.down('#srLignes').getHeight()), focus: document.activeElement === f.down('#srGrossiste').inputEl.dom, bloque: f.down('#srLigne').disabled }; }, S);
+    ok('8. « Saisir une rupture » : fenêtre entière à 1280×600, main au grossiste, produits bloqués avant son choix', g8.dans && g8.focus && g8.bloque && g8.grille > 120 && g8.c.every((x) => x[1]), JSON.stringify(g8));
+    await choisirGrossiste(libres[0][2]);
     const saisir = async (cip, commentaire, qte) => {
       await p.click('#' + await p.evaluate((s) => Ext.ComponentQuery.query(s + ' #srProduit')[0].inputEl.id, S));
       const prop = p.waitForResponse((r) => /manuelle\/proposition/.test(r.url()), { timeout: 20000 });
@@ -192,7 +204,7 @@ const FEN = 'rupturesasuggerer';
     const enr = () => lignes(`SELECT r.reference, r.grossisteId, r.dtCreated, d.produitId, d.qty, IFNULL(d.motif, ''), d.saisiPar, r.id, d.id FROM rupture r JOIN rupture_detail d ON d.ruptureId = r.id WHERE r.origine = 'MANUELLE' AND d.dtSaisie >= '${T0}' ORDER BY d.dtSaisie`);
     const s1 = await saisir(libres[0][4], 'grossiste <b>en rupture</b> & "attente"', 7);
     const e1 = enr();
-    ok('8. Produit choisi : quantité habituelle et grossiste principal proposés', s1.vu.q === prevues[choisis[0]] || s1.vu.q === s1.pr.quantite, JSON.stringify(s1.vu) + ' ' + JSON.stringify(s1.pr));
+    ok('8. Produit choisi : quantité habituelle et grossiste gardé', s1.vu.q === prevues[choisis[0]] || s1.vu.q === s1.pr.quantite, JSON.stringify(s1.vu) + ' ' + JSON.stringify(s1.pr));
     ok('8. Enregistrée : une ligne en base, quantité, commentaire, grossiste, jour et auteur exacts', s1.o.success && e1.length === 1 && e1[0][1] === libres[0][2] && e1[0][2] === q('SELECT CURDATE()') && e1[0][3] === choisis[0] && e1[0][4] === '7' && e1[0][5] === 'grossiste <b>en rupture</b> & "attente"' && e1[0][6] === ADMIN && /^M\d{6}-\d\d$/.test(e1[0][0]), JSON.stringify(e1) + JSON.stringify(s1.o));
     ok('8. Après l\'enregistrement : produit vidé sans rouge, main au produit, grossiste gardé', await p.evaluate((s) => { const f = Ext.ComponentQuery.query(s)[0], x = f.down('#srProduit'); return !x.getValue() && !x.el.dom.querySelector('.x-form-invalid-field') && document.activeElement === x.inputEl.dom && !!f.down('#srGrossiste').getValue(); }, S));
     /* meme produit : mise a jour ; second produit, meme grossiste choisi : meme rupture */
@@ -207,6 +219,7 @@ const FEN = 'rupturesasuggerer';
       const x = await p.evaluate((r) => { const g = Ext.ComponentQuery.query('#grilleRuptures')[0]; const n = g.getView().getNode(g.getStore().findExact('reference', r)); const e = n.querySelector('.x-grid-row-expander') || document.querySelectorAll('#' + g.id + ' .x-grid-row-expander')[g.getStore().findExact('reference', r)]; if (!e) { return null; } e.id = 'e2e-exp'; const tr = n.matches('.x-grid-row-collapsed') || n.querySelector('.x-grid-row-collapsed') || /collapsed/.test(n.className); return tr ? 1 : 0; }, ref);
       if (x) { await p.click('#e2e-exp'); await p.waitForTimeout(500); }
       return p.evaluate((r) => { document.querySelectorAll('#e2e-exp').forEach((e) => e.removeAttribute('id')); const g = Ext.ComponentQuery.query('#grilleRuptures')[0]; const n = g.getView().getNode(g.getStore().findExact('reference', r)); return n.textContent.replace(/\s+/g, ' '); }, ref); };
+    await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].close(), S); await p.waitForTimeout(400);
     const txt = await deplier(e3[0][0]);
     ok('8. À l\'écran : « saisie manuelle », commentaires tels quels (aucune balise exécutée), « saisi le … par … »', /saisie manuelle/.test(txt) && txt.includes('Commentaire : deuxième note') && txt.includes('Commentaire : <img src=x onerror=alert(1)>') && /saisi le \d\d\/\d\d\/\d{4} \d\d:\d\d par \S/.test(txt) && dialogues.length === 0, txt.slice(0, 500));
     await p.screenshot({ path: (process.env.TEMP || '.') + '/rupture-manuelle-2712.png' });
@@ -232,6 +245,7 @@ const FEN = 'rupturesasuggerer';
     const e4 = enr().filter((x) => x[2] === j4);
     ok('8. Six grossistes au même moment : six références différentes', ens.every((x) => x.success) && e4.length === tous.length && new Set(e4.map((x) => x[0])).size === tous.length, e4.map((x) => x[0]).join());
     for (const x of enr().filter((y) => y[2] === j3 || y[2] === j4)) { await api('DELETE', '../api/v1/rupture/manuelle/ligne/' + x[8]); }
+    await V.cliquer(p, 'rupturepharma #saisirRupture'); await p.waitForTimeout(900); await choisirGrossiste(libres[0][2]);
     await p.route('**/manuelle/proposition**', async (r) => { await new Promise((f) => setTimeout(f, 2500)); await r.continue(); });
     await p.click('#' + await p.evaluate((s) => Ext.ComponentQuery.query(s + ' #srProduit')[0].inputEl.id, S));
     const tard = p.waitForResponse((r) => /manuelle\/proposition/.test(r.url()), { timeout: 20000 });
@@ -241,6 +255,7 @@ const FEN = 'rupturesasuggerer';
     const garde = await p.evaluate((s) => Ext.ComponentQuery.query(s + ' #srQuantite')[0].getValue(), S);
     await p.unroute('**/manuelle/proposition**');
     ok('8. Quantité tapée avant la réponse du serveur : gardée, même remise à 1 (le serveur proposait ' + (await (await tard).json()).quantite + ')', garde === 1, garde);
+    await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].close(), S); await p.waitForTimeout(400);
     /* retrait : premier clic arme, second retire */
     const retirer = async (ligne) => {
       await deplier(e3[0][0]);

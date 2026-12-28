@@ -36,8 +36,18 @@ Ext.define('testextjs.controller.ProduitDesactivesCtr', {
             'familledisablemanager #rechercher': {
                 click: this.doSearch
             },
-            'familledisablemanager #typeVente': {
+            'familledisablemanager #stock': {
                 select: this.doSearch
+            },
+            'familledisablemanager #imprimer': {
+                click: function () {
+                    window.open('../api/v1/produit/produit-desactives/pdf?' + Ext.Object.toQueryString(this.criteres()));
+                }
+            },
+            'familledisablemanager #exporter': {
+                click: function () {
+                    window.location = '../api/v1/produit/produit-desactives/excel?' + Ext.Object.toQueryString(this.criteres());
+                }
             },
 
             'familledisablemanager gridpanel': {
@@ -134,6 +144,7 @@ Ext.define('testextjs.controller.ProduitDesactivesCtr', {
             query: null
         };
         myProxy.setExtraParam('query', me.getQueryField().getValue());
+        myProxy.setExtraParam('stock', me.criteres().stock);
     },
 
     doInitStore: function () {
@@ -143,19 +154,21 @@ Ext.define('testextjs.controller.ProduitDesactivesCtr', {
     },
     onSpecialKey: function (field, e, options) {
         if (e.getKey() === e.ENTER) {
-            if (field.getValue() && field.getValue().trim() !== "") {
-                var me = this;
-                me.doSearch();
-
-            }
+            /* champ vide : retour a toute la liste (avant, la touche Entree ne faisait rien) */
+            this.doSearch();
         }
     },
     doSearch: function () {
         var me = this;
-        me.getDesactivesGrid().getStore().load({
-            params: {
-                "query": me.getQueryField().getValue()
-            }
-        });
+        /* nouvelle recherche ou nouveau filtre : on repart de la premiere page */
+        const store = me.getDesactivesGrid().getStore();
+        store.getProxy().extraParams = me.criteres();
+        store.loadPage(1);
+    },
+
+    /** Criteres de la liste, de l'impression et de l'export. */
+    criteres: function () {
+        const vue = this.getProduitDesactives();
+        return {query: Ext.String.trim(this.getQueryField().getValue() || ''), stock: vue.down('#stock').getValue()};
     }
 });

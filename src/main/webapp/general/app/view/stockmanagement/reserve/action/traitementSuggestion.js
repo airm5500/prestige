@@ -645,8 +645,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     }, {
                         text: 'Imprimer',
                         handler: function () {
-                            window.open('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode='
-                                    + 'compte_rendu&id=' + encodeURIComponent(id), '_blank');
+                            window.open('../api/v1/editions/suggestion-reserve/' + encodeURIComponent(id)
+                                    + '?mode=compte_rendu', '_blank');
                         }
                     }, {
                         text: 'Fermer',
@@ -990,9 +990,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
         me.btnImprimer = Ext.create('Ext.button.Button', {
             text: 'Imprimer la suggestion',
             handler: function () {
-                window.open('../webservices/stockmanagement/reserve/ws_generate_pdf_suggestion.jsp?mode='
-                        + (me.imprimerCompteRendu ? 'compte_rendu' : 'suggestion')
-                        + '&id=' + encodeURIComponent(id), '_blank');
+                window.open('../api/v1/editions/suggestion-reserve/' + encodeURIComponent(id) + '?mode='
+                        + (me.imprimerCompteRendu ? 'compte_rendu' : 'suggestion'), '_blank');
             }
         });
 

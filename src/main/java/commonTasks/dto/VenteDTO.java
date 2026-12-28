@@ -316,6 +316,21 @@ public class VenteDTO implements Serializable {
         return adresse.trim();
     }
 
+    /**
+     * Le numero imprime sur la liste des avoirs : telephone de la fiche, sinon celui note sur la vente, sinon l'adresse
+     * de la fiche seulement si c'est un numero (retour du 27/12 : jamais une adresse postale apres « Tel. »).
+     */
+    public static String numeroAvoir(String typeClientId, String telephone, String adresse, String telephoneVente) {
+        if (telephone != null && !telephone.trim().isEmpty()) {
+            return telephone.trim();
+        }
+        if (telephoneVente != null && !telephoneVente.trim().isEmpty()) {
+            return telephoneVente.trim();
+        }
+        String a = numeroClient(typeClientId, null, adresse);
+        return a.matches("\\+?[\\d .\\-/]{8,}") ? a : "";
+    }
+
     public String getClientFullName() {
         return clientFullName;
     }
@@ -1310,8 +1325,21 @@ public class VenteDTO implements Serializable {
         this.mvdate = DateConverter.convertDateToYYYY_MM_DD(tp.getDtUPDATED());
         TClient cl = tp.getClient();
 
+        /* liste des avoirs : le client a prevenir ; a defaut de fiche, le nom et le numero notes sur la vente */
         if (cl != null) {
-            this.clientFullName = cl.getStrFIRSTNAME() + " " + cl.getStrLASTNAME();
+            this.clientFullName = org.apache.commons.lang3.StringUtils
+                    .normalizeSpace(org.apache.commons.lang3.StringUtils.defaultString(cl.getStrFIRSTNAME()) + " "
+                            + org.apache.commons.lang3.StringUtils.defaultString(cl.getStrLASTNAME()));
+            this.clientNumero = numeroAvoir(
+                    cl.getLgTYPECLIENTID() == null ? null : cl.getLgTYPECLIENTID().getLgTYPECLIENTID(),
+                    cl.getStrTELEPHONE(), cl.getStrADRESSE(), tp.getStrPHONECUSTOME());
+        } else {
+            this.clientFullName = org.apache.commons.lang3.StringUtils
+                    .normalizeSpace(org.apache.commons.lang3.StringUtils.defaultString(tp.getStrFIRSTNAMECUSTOMER())
+                            + " " + org.apache.commons.lang3.StringUtils.defaultString(tp.getStrLASTNAMECUSTOMER()));
+        }
+        if (cl == null) {
+            this.clientNumero = org.apache.commons.lang3.StringUtils.trimToNull(tp.getStrPHONECUSTOME());
         }
 
         try {

@@ -1,7 +1,7 @@
 /* global Ext, currentMonth */
 
 var url_services_transaction_suggerercde = '../webservices/sm_user/suggerercde/ws_transaction.jsp?mode=';
-var url_services_pdf_liste_suggerercde = '../webservices/sm_user/suggerercde/ws_generate_pdf.jsp';
+var url_services_pdf_liste_suggerercde = '../api/v1/editions/suggestion/';
 
 var Me_Window;
 var Omode;
@@ -1230,7 +1230,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
     },
 
     onPdfClick: function (lg_SUGGESTION_ORDER_ID) {
-        var linkUrl = url_services_pdf_liste_suggerercde + "?lg_SUGGESTION_ORDER_ID=" + lg_SUGGESTION_ORDER_ID;
+        var linkUrl = url_services_pdf_liste_suggerercde + encodeURIComponent(lg_SUGGESTION_ORDER_ID);
         window.open(linkUrl);
     },
 

@@ -58,6 +58,37 @@ public class reportManager {
         throw new JRException("Modele d'edition introuvable : " + fichier.getName());
     }
 
+    /** Modele compile et etat du fichier au moment de la compilation. */
+    private static final class Compile {
+        final long date;
+        final long taille;
+        final JasperReport etat;
+
+        Compile(long date, long taille, JasperReport etat) {
+            this.date = date;
+            this.taille = taille;
+            this.etat = etat;
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentMap<String, Compile> COMPILES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 28/12 : le modele etait recompile a chaque impression. Il est garde en memoire et recompile seulement si le
+     * fichier du dossier REPORTS change (date ou taille), apparait ou disparait. Un JasperReport compile est immuable :
+     * le partager entre impressions est sur.
+     */
+    public static JasperReport modeleCompile(String chemin) throws JRException {
+        File fichier = new File(chemin);
+        long date = fichier.lastModified(), taille = fichier.length();
+        Compile c = COMPILES.get(chemin);
+        if (c == null || c.date != date || c.taille != taille) {
+            c = new Compile(date, taille, JasperCompileManager.compileReport(chargerModele(chemin)));
+            COMPILES.put(chemin, c);
+        }
+        return c.etat;
+    }
+
     public reportManager() {
         if (ojconnexion == null) {
             ojconnexion = new jconnexion();
@@ -70,8 +101,7 @@ public class reportManager {
             getOjconnexion().initConnexion();
             getOjconnexion().OpenConnexion();
 
-            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
-            JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
+            JasperReport jasperReport = modeleCompile(this.getPath_report_src());
             //
 
             // - Execution du rapport
@@ -91,8 +121,7 @@ public class reportManager {
     public void BuildReport(Map parameters, jconnexion Ojconnexion) {
         try {
 
-            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
-            JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
+            JasperReport jasperReport = modeleCompile(this.getPath_report_src());
             // - Paramètres à envoyer au rapport
 
             // - Execution du rapport
@@ -136,8 +165,7 @@ public class reportManager {
             getOjconnexion().initConnexion();
             getOjconnexion().OpenConnexion();
 
-            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
-            JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
+            JasperReport jasperReport = modeleCompile(this.getPath_report_src());
             // - Paramètres à envoyer au rapport
 
             // - Execution du rapport
@@ -157,8 +185,7 @@ public class reportManager {
     public void BuildReportPDF(Map parameters, jconnexion Ojconnexion) {
         try {
 
-            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
-            JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
+            JasperReport jasperReport = modeleCompile(this.getPath_report_src());
             // - Paramètres à envoyer au rapport
 
             // - Execution du rapport
@@ -308,7 +335,7 @@ public class reportManager {
             File sourceFile = new File(this.getPath_report_src());
             // JasperDesign jasperDesign = JRXmlLoader.load(this.getPath_report_src());
             // JasperReport jasperDesign = (JasperReport) JRLoader.loadObject(sourceFile);
-            JasperReport jasperReport = JasperCompileManager.compileReport(this.getPath_report_src());
+            JasperReport jasperReport = modeleCompile(this.getPath_report_src());
             // - Paramètres à envoyer au rapport
             // JasperReport jasperReport = (JasperReport) JRLoader.loadObject(sourceFile);
             JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport,

@@ -6,7 +6,7 @@
  *  - filtres : type (tous les mouvements / ventes uniquement), utilisateur, date et heure de debut et de fin ;
  *  - « Afficher » : un recapitulatif par caissier et le total general (POST caisse/fetch-tickez), charge a l'ouverture ;
  *  - « Envoyer SMS » (POST caisse/send-sms) et « Imprimer » (POST caisse/tickez), etat affiche dans le bouton ;
- *  - « Aperçu » : la page imprimable dans un nouvel onglet, avec l'officine, la periode et les filtres.
+ *  - « Aperçu » : un PDF (rp_ticketz_apercu) dans un nouvel onglet, avec l'officine, la periode et les filtres.
  * Declare dans correctifs-affichage.js (ECRANS_COLLES).
  */
 Ext.define('testextjs.view.ticketzrecap', {
@@ -49,8 +49,9 @@ Ext.define('testextjs.view.ticketzrecap', {
                     {xtype: 'button', itemId: 'sms', text: 'Envoyer SMS', handler: function (b) {
                             me.action(b, '../api/v1/caisse/send-sms', 'Envoi…', 'SMS envoyé');
                         }},
-                    /* plan du 08/11, point 19 : meme texte que le SMS, au meme numero, par WhatsApp */
-                    {xtype: 'button', itemId: 'whatsapp', text: 'Envoyer WhatsApp', handler: function (b) {
+                    /* plan du 08/11, point 19 : meme texte que le SMS, aux numeros du titulaire (27/12), par WhatsApp */
+                    {xtype: 'button', itemId: 'whatsapp', text: 'Envoyer WhatsApp',
+                        tooltip: 'Données affichées, envoyées aux numéros du titulaire (Informations Officine)', handler: function (b) {
                             me.envoyerWhatsApp(b);
                         }},
                     {xtype: 'button', itemId: 'imprimer', text: 'Imprimer', iconCls: 'printable', handler: function (b) {
@@ -245,51 +246,42 @@ Ext.define('testextjs.view.ticketzrecap', {
         });
     },
 
-    /* page imprimable dans un nouvel onglet : officine, date d'impression, periode, filtres et recapitulatif */
+    /* suite du plan du 27/12, point 10 : aperçu en PDF, son propre etat (rp_ticketz_apercu), dans un nouvel onglet */
     apercu: function () {
-        var me = this, p = me.params();
+        var me = this, p = me.params(), b = me.down('#apercu');
         if (!p) {
             return;
         }
-        var w = window.open('', 'PRINT_PREVIEW', 'width=1024,height=768');
+        var u = me.down('#userId'), enr = u.getStore().findRecord('v', p.userId, 0, false, true, true);
+        var filtres = (p.description === 'ALL' ? 'Tous les mouvements' : 'Ventes uniquement') + ' · '
+                + (p.userId === 'ALL' ? 'Tous les utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId));
+        /* l'onglet s'ouvre au clic (sinon le navigateur le bloque), puis recoit le PDF */
+        var w = window.open('', '_blank');
+        var dire = function (message) {
+            if (w) {
+                w.close();
+            }
+            PrestigeToast.afficher(message, {niveau: 'erreur', titre: 'Aperçu du ticket Z'});
+        };
         if (!w) {
-            me.down('#apercu').setText('Autorisez les pop-ups');
+            dire('Autorisez l\'ouverture des onglets pour ce site.');
             return;
         }
-        var ecrire = function (officine) {
-            var fr = function (d) {
-                return d.split('-').reverse().join('/');
-            };
-            var u = me.down('#userId'), enr = u.getStore().findRecord('v', p.userId, 0, false, true, true);
-            var filtres = (p.description === 'ALL' ? 'Tous les mouvements' : 'Ventes uniquement') + ' · '
-                    + (p.userId === 'ALL' ? 'Tous utilisateurs' : 'Utilisateur : ' + (enr ? enr.get('t') : p.userId));
-            var styles = Ext.Array.map(['ticketz-styles'], function (id) {
-                var s = document.getElementById(id);
-                return s ? s.innerHTML : '';
-            }).join('');
-            w.document.open();
-            w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Aperçu - Ticket Z</title>'
-                    + '<style>@page{size:A4 portrait;margin:12mm}body{margin:0;padding:1rem;font:13px Arial,sans-serif}'
-                    + '.entete{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding-bottom:6px;margin-bottom:10px}'
-                    + '.nom{font-weight:bold;font-size:16px}.meta{font-size:12px;color:#555;text-align:right}'
-                    + '.boutons{margin-bottom:8px}@media print{.boutons{display:none}body{padding:0}}' + styles + '</style></head><body>'
-                    + '<div class="boutons"><button onclick="window.print()">Imprimer</button> <button onclick="window.close()">Fermer</button></div>'
-                    + '<div class="entete"><div><div class="nom">' + me.esc(officine.nom || 'Pharmacie') + '</div>'
-                    + '<div class="meta" style="text-align:left">' + (officine.responsable ? 'Resp. : ' + me.esc(officine.responsable) : 'Ticket Z — Récapitulatif') + '</div></div>'
-                    + '<div class="meta">Imprimé le ' + me.esc(new Date().toLocaleString('fr-FR')) + '<br><b>Période : du '
-                    + fr(p.dtStart) + ' ' + p.hrStart + ' au ' + fr(p.dtEnd) + ' ' + p.hrEnd + '</b><br>' + me.esc(filtres) + '</div></div>'
-                    + me.down('#recap').getEl().dom.innerHTML + '</body></html>');
-            w.document.close();
-            w.focus();
-        };
+        w.document.write('<p style="font:14px Arial,sans-serif;padding:20px">Édition en cours…</p>');
+        b.disable();
         Ext.Ajax.request({
-            url: '../api/v1/officine', method: 'GET',
-            success: function (r) {
-                var o = Ext.decode(r.responseText, true), off = Ext.isArray(o) && o.length ? o[0] : {};
-                ecrire({nom: off.nomComplet || off.fullName, responsable: off.fullName});
-            },
-            failure: function () {
-                ecrire({});
+            url: '../api/v1/caisse/ticketz/apercu?' + Ext.Object.toQueryString({filtres: filtres}), method: 'POST',
+            jsonData: p,
+            callback: function (o, ok, rep) {
+                if (!b.isDestroyed) {
+                    b.enable();
+                }
+                var r = ok ? Ext.decode(rep.responseText, true) || {} : {};
+                if (r.success && r.url) {
+                    w.location = '..' + r.url;
+                } else {
+                    dire(r.msg || 'L\'aperçu n\'a pas pu être généré. Réessayez.');
+                }
             }
         });
     }

@@ -19,6 +19,10 @@ public final class TachesInternes {
     public static final String DECONDITIONNEMENT = "DECONDITIONNEMENT";
     public static final String PRIX_MODIFIE = "PRIX_MODIFIE";
     public static final String VENTE_STOCK_NUL = "VENTE_STOCK_NUL";
+    /** Demande du 28/12, point 6 : bon de livraison dont la TVA ne correspond pas a ses produits. */
+    public static final String BL_TVA = "BL_TVA";
+    /** Identifiant d'une tache BL : ce prefixe puis celui du bon ; elle se lit sur le bon, rien n'est duplique. */
+    public static final String PREFIXE_BL_TVA = "TVA:";
     public static final String EN_ATTENTE = "EN_ATTENTE";
     public static final String FAITE = "FAITE";
     public static final String ANNULEE = "ANNULEE";
@@ -31,7 +35,8 @@ public final class TachesInternes {
     }
 
     public static boolean typeConnu(String type) {
-        return DECONDITIONNEMENT.equals(type) || PRIX_MODIFIE.equals(type) || VENTE_STOCK_NUL.equals(type);
+        return DECONDITIONNEMENT.equals(type) || PRIX_MODIFIE.equals(type) || VENTE_STOCK_NUL.equals(type)
+                || BL_TVA.equals(type);
     }
 
     /** Reference d'unicite d'une tache de vente : un seul signalement par type, vente et produit. */
@@ -116,6 +121,20 @@ public final class TachesInternes {
             return statut;
         }
         return TOUTES;
+    }
+
+    /** Bon vise par l'identifiant d'une tache BL ; null pour une tache de vente. */
+    public static String bonVise(String id) {
+        return id != null && id.startsWith(PREFIXE_BL_TVA) && id.length() > PREFIXE_BL_TVA.length()
+                ? id.substring(PREFIXE_BL_TVA.length()) : null;
+    }
+
+    /** Message d'une tache BL ; motif vide : encore a traiter. */
+    public static String messageTva(String numero, String grossiste, long tva, long attendue, String motif) {
+        String s = "TVA du BL " + numero + " (" + grossiste + ") : " + tva + " F saisis, " + attendue
+                + " F d'après ses produits";
+        return motif == null || motif.trim().isEmpty() ? s + " ; corriger le bon, ou garder cette TVA"
+                : s + " ; TVA gardée : " + motif.trim();
     }
 
     /** Message redige par le systeme pour les charges de commande. */

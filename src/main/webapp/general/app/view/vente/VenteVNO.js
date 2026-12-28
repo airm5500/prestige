@@ -1355,6 +1355,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     margin: '0 0 8 0',
                                                     items: [
                                                         {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+                                                        {xtype: 'component', itemId: 'tmDispoEspeces', hidden: true, html: 'en espèces seulement', margin: '0 0 0 8', style: 'white-space:nowrap;color:#7a5a12'},
                                                         {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
                                                     ]
                                                 },
@@ -1452,6 +1453,22 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                             }, 1);
                                                         }
                                                     }
+                                                },
+                                                {
+                                                    /* suite du plan du 27/12, point 3 (KEY_CODE_TRANSACTION_MOBILE) : 4 derniers
+                                                     * caracteres du numero de transaction, un champ par part mobile money */
+                                                    xtype: 'container',
+                                                    itemId: 'codesMobile',
+                                                    hidden: true,
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    margin: 0,
+                                                    defaults: {xtype: 'textfield', flex: 1, hidden: true, height: 28,
+                                                        /* 88 : a deux operateurs, chaque champ garde de quoi lire ses 4 caracteres */
+                                                        labelWidth: 88, labelStyle: 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis',
+                                                        enableKeyEvents: true, selectOnFocus: true,
+                                                        emptyText: '4 derniers', msgTarget: 'side',
+                                                        fieldStyle: 'text-transform:uppercase;font-weight:700;letter-spacing:2px;height:28px'},
+                                                    items: [{itemId: 'codeMobile'}, {itemId: 'codeMobileExtra', margin: '0 0 0 8'}]
                                                 },
                                                 {
                                                     xtype: 'displayfield',

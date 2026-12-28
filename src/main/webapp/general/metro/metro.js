@@ -432,6 +432,21 @@
            range en pilule dans l'en-tete, a cote du titre : jamais devant une tuile. Sans aucun des deux tableaux, rien.
            Les chiffres sont lus par la classe du tableau elle-meme (TableauBord.resumeBulle) : ce sont les siens. */
         var bulle = null, resume = null;
+        /* demande du 28/12, point 1 : bulle verte « Nouvelle vente », pour qui a le menu « Ventes » ; memes regles de place
+           que la bulle du tableau de bord, au-dessus d'elle quand les deux sont la. Elle a quitte l'en-tete de Prestige. */
+        var bulleVente = null;
+        function chargerBulleVente() {
+            var permis = etat.menus.some(function (m) { return m.sm.some(function (s) { return s.composant === 'cloturerventemanager'; }); });
+            if (!permis || !window.PrestigeAccesRapides) { return; }
+            bulleVente = document.createElement('button');
+            bulleVente.type = 'button';
+            bulleVente.className = 'mt-bulle mt-bulle-vente';
+            bulleVente.title = 'Ouvrir l\'écran de vente';
+            bulleVente.innerHTML = '<span class="mt-bulle-ico">' + svg('shopping-cart') + '</span><span class="mt-bulle-v">Nouvelle vente</span>';
+            bulleVente.onclick = function () { appui(bulleVente, function () { window.PrestigeAccesRapides.nouvelleVente(); }); };
+            racine.appendChild(bulleVente);
+            placerBulle();
+        }
         function cibleBulle() {
             if (window.PRESTIGE_RETOUR_TB === true) {
                 return {composant: 'dashboard', libelle: 'Tableau de bord', classe: 'testextjs.view.tableaubord.TableauBord', chiffre: 'ca', texte: 'CA du jour'};
@@ -469,6 +484,7 @@
                 var p = bulle.querySelector('.mt-bulle-pastille');
                 if (n > 0 && !p) { bulle.insertAdjacentHTML('beforeend', '<span class="mt-bulle-pastille"></span>'); p = bulle.querySelector('.mt-bulle-pastille'); }
                 if (p) { if (n > 0) { p.textContent = n > 99 ? '99+' : String(n); } else { p.remove(); } }
+                placerBulle();
                 var titreB = 'Ouvrir le ' + c.libelle.toLowerCase() + (r.ok ? ' · ' + c.texte + ' : ' + Math.round(Number(v) || 0).toLocaleString('fr-FR') : '')
                     + (n ? ' · ' + n + (n > 1 ? ' alertes' : ' alerte') : '');
                 bulle.title = titreB;
@@ -484,9 +500,10 @@
             return {left: x, top: y, right: x + t.offsetWidth, bottom: y + t.offsetHeight};
         }
         function placerBulle() {
-            if (!bulle) { return; }
+            var bulles = [bulleVente, bulle].filter(function (b) { return !!b; });
+            if (!bulles.length) { return; }
             var accueil = !etat.module && !etat.q && !!etat.menus.length;
-            bulle.classList.toggle('mt-bulle-cachee', !accueil);
+            bulles.forEach(function (b) { b.classList.toggle('mt-bulle-cachee', !accueil); });
             if (!accueil || !visible()) { return; }
             var rz = zone.getBoundingClientRect(), rr = racine.getBoundingClientRect(), tuiles = grille.querySelectorAll('.mt-tuile');
             if (!tuiles.length) { return; }
@@ -494,18 +511,28 @@
             Array.prototype.forEach.call(tuiles, function (t) { var r = placeFinale(t); gauche = Math.min(gauche, r.left); haut = Math.min(haut, r.top); bas = Math.max(bas, r.bottom); });
             var libre = gauche - rz.left - 12;
             if (libre >= 132) {
-                var d = Math.max(104, Math.min(140, libre - 28));
-                bulle.classList.remove('mt-bulle-pilule');
-                bulle.style.width = bulle.style.height = d + 'px';
-                bulle.style.left = Math.round(rz.left - rr.left + (libre - d) / 2 + 4) + 'px';
-                bulle.style.top = Math.round(Math.max(haut, Math.min(bas - d, (haut + bas - d) / 2)) - rr.top) + 'px';
+                var d = Math.max(104, Math.min(140, libre - 28)), n = bulles.length, ecart = 32;
+                /* deux bulles : la hauteur visible les contient toutes les deux, meme sur un ecran bas */
+                if (n > 1) { d = Math.max(104, Math.min(d, (rz.height - ecart - 24) / 2)); }
+                var total = n * d + (n - 1) * ecart, y = n > 1 ? (rz.top + rz.bottom - total) / 2
+                    : Math.max(haut, Math.min(bas - d, (haut + bas - d) / 2));
+                bulles.forEach(function (b, i) {
+                    b.classList.remove('mt-bulle-pilule');
+                    b.style.width = b.style.height = d + 'px';
+                    b.style.left = Math.round(rz.left - rr.left + (libre - d) / 2 + 4) + 'px';
+                    b.style.top = Math.round(y + i * (d + ecart) - rr.top) + 'px';
+                });
             } else {
                 /* pilule dans l'en-tete, juste apres le titre (entre le titre et la recherche) */
                 var rt = racine.querySelector('.mt-titre').getBoundingClientRect();
-                bulle.classList.add('mt-bulle-pilule');
-                bulle.style.width = bulle.style.height = '';
-                bulle.style.left = Math.round(rt.right - rr.left + 18) + 'px';
-                bulle.style.top = Math.round(rt.top - rr.top + (rt.height - 40) / 2) + 'px';
+                var x = rt.right - rr.left + 18;
+                bulles.forEach(function (b) {
+                    b.classList.add('mt-bulle-pilule');
+                    b.style.width = b.style.height = '';
+                    b.style.left = Math.round(x) + 'px';
+                    b.style.top = Math.round(rt.top - rr.top + (rt.height - 40) / 2) + 'px';
+                    x += b.offsetWidth + 14;
+                });
             }
         }
 
@@ -546,6 +573,7 @@
                     if (detruit) { return; }
                     rendre(pourLeMetro());
                     chargerBadges();
+                    chargerBulleVente();
                     chargerBulle();
                 });
             })['catch'](function (e) {

@@ -17,6 +17,18 @@ public class VenteReglementReportDTO {
     private long ugTtcAmount;
     private long amountNonCa;
     private int montantVerse;
+
+    /** 4 derniers caracteres du numero de transaction mobile money (suite du plan du 27/12, point 3). */
+    private String codeTransaction;
+
+    public String getCodeTransaction() {
+        return codeTransaction;
+    }
+
+    public void setCodeTransaction(String codeTransaction) {
+        this.codeTransaction = codeTransaction;
+    }
+
     /** Nombre de ventes distinctes reglees (au moins en partie) dans ce mode - retour des tests du 09/09. */
     private long ventes;
 

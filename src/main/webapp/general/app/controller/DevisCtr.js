@@ -1738,7 +1738,7 @@ Ext.define('testextjs.controller.DevisCtr', {
             fn: function (button) {
                 if (button === 'yes' && venteId) {
                     // Même action que le bouton "Re-imprimer la proforma" de la liste.
-                    window.open('../FacturePdfServlet?mode=DEVIS&venteId=' + venteId);
+                    window.open('../api/v1/editions/proforma/' + venteId);
                 }
                 me.goBack();
             }

@@ -5536,17 +5536,19 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     }
 
     /**
-     * Plan du 08/11, point 19 : le ticket Z par WhatsApp, au numero d'administration du SMS, texte seul (le meme que le
-     * SMS). Le texte n'est jamais journalise ; le jeton reste dans le service WhatsApp.
+     * Plan du 08/11, point 19 : le ticket Z par WhatsApp, texte seul (le meme que le SMS). Suite du plan du 27/12,
+     * point 10 : aux numeros du titulaire (« Informations Officine »), a defaut au numero d'administration du SMS. Le
+     * texte n'est jamais journalise ; le jeton reste dans le service WhatsApp.
      */
     @Override
     public JSONObject sendToWhatsApp(Params params) {
-        String numero = util.AppParameters.getInstance().mobile;
-        if (StringUtils.isBlank(numero)) {
+        List<String> numeros = NumerosTitulaireService.destinataires(numerosTitulaire.lire(),
+                util.AppParameters.getInstance().mobile);
+        if (numeros.isEmpty()) {
             tracerTicketZ(this.sessionHelperService.getCurrentUser(), "WhatsApp",
-                    "Non envoyé : aucun numéro d'administration");
+                    "Non envoyé : aucun numéro du titulaire ni d'administration");
             return new JSONObject().put("success", false).put("statut", "ECHEC").put("message",
-                    "Aucun numéro d'administration (celui du SMS) n'est réglé.");
+                    "Aucun numéro : renseignez celui du titulaire dans « Informations Officine ».");
         }
         TUser u = this.sessionHelperService.getCurrentUser();
         params.setOperateur(u);
@@ -5555,11 +5557,53 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         if (recap == null) {
             return new JSONObject().put("success", false).put("statut", "ECHEC").put("message", SANS_MOUVEMENT);
         }
-        JSONObject r = whatsAppService.envoyerTexte(numero, texteTicketZ(recap),
-                rest.service.impl.whatsapp.OrigineEnvoi.TICKET_Z, u == null ? null : u.getLgUSERID());
-        tracerTicketZ(u, "WhatsApp", rest.service.impl.whatsapp.OrigineEnvoi.etat(r.optString("statut", "ECHEC")));
-        return r;
+        /* suite du plan du 27/12, point 10 : un envoi par numero ; l'echec de l'un n'empeche pas les autres */
+        String texte = texteTicketZ(recap);
+        List<JSONObject> envois = new ArrayList<>();
+        for (String numero : numeros) {
+            JSONObject r;
+            try {
+                r = whatsAppService.envoyerTexte(numero, texte, rest.service.impl.whatsapp.OrigineEnvoi.TICKET_Z,
+                        u == null ? null : u.getLgUSERID());
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "ticket Z par WhatsApp ({0})", e.getClass().getSimpleName());
+                r = new JSONObject().put("success", false).put("statut", "ECHEC").put("message",
+                        "Envoi impossible pour le moment.");
+            }
+            envois.add(r);
+            tracerTicketZ(u, "WhatsApp", rest.service.impl.whatsapp.OrigineEnvoi.etat(r.optString("statut", "ECHEC")));
+        }
+        return bilanEnvois(envois);
     }
+
+    /** Reponse unique de plusieurs envois : reussie si tous sont partis, sinon combien et le premier motif. */
+    static JSONObject bilanEnvois(List<JSONObject> envois) {
+        if (envois.size() == 1) {
+            return envois.get(0);
+        }
+        int partis = 0;
+        boolean simule = false;
+        JSONObject echec = null;
+        for (JSONObject r : envois) {
+            if (r.optBoolean("success")) {
+                partis++;
+                simule |= r.optBoolean("simule");
+            } else if (echec == null) {
+                echec = r;
+            }
+        }
+        JSONObject bilan = new JSONObject().put("success", echec == null).put("simule", simule).put("envoyes", partis)
+                .put("destinataires", envois.size());
+        if (echec == null) {
+            return bilan.put("statut", envois.get(0).optString("statut")).put("message",
+                    "Envoyé à " + partis + " numéros.");
+        }
+        return bilan.put("statut", "ECHEC").put("message", "Envoyé à " + partis + " numéro(s) sur " + envois.size()
+                + ". " + echec.optString("message", "Envoi refusé."));
+    }
+
+    @EJB
+    private NumerosTitulaireService numerosTitulaire;
 
     /** Texte du ticket Z envoye au numero d'administration (SMS et WhatsApp) : par caissier, puis total general. */
     static String texteTicketZ(TicketRecapWrapper recapWrapper) {

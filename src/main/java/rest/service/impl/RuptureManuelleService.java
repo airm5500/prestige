@@ -23,6 +23,9 @@ import rest.service.SuggestionService;
  * commentaire). Ranges dans la « Liste des ruptures », avec celles de PharmaML : impression, export, renvoi et risque
  * de rupture les lisent donc sans rien changer. Une rupture par grossiste et par jour ; un produit saisi deux fois le
  * meme jour chez le meme grossiste met sa ligne a jour.
+ * <p>
+ * Demande du 28/12, point 4 : la fenetre de saisie choisit sa liste : {@code ruptureId} continue une liste existante,
+ * {@code nouvelleListe} en cree une autre, meme le meme jour. Sans l'un ni l'autre, la regle d'avant.
  */
 @Stateless
 public class RuptureManuelleService {
@@ -120,7 +123,21 @@ public class RuptureManuelleService {
         if (produit == null || grossiste == null) {
             return echec(produit == null ? "Produit introuvable." : "Grossiste introuvable.");
         }
-        Rupture rupture = duJour(grossisteId, date);
+        String ruptureId = saisie.optString("ruptureId", "");
+        Rupture rupture;
+        if (!ruptureId.isEmpty()) {
+            rupture = em.find(Rupture.class, ruptureId);
+            if (rupture == null) {
+                return echec("Cette liste n'existe plus : choisissez de nouveau le grossiste.").put("listeAbsente",
+                        true);
+            }
+            if (!MANUELLE.equals(rupture.getOrigine())
+                    || !grossisteId.equals(rupture.getGrossiste().getLgGROSSISTEID())) {
+                return echec("Cette liste n'est pas une saisie manuelle de ce grossiste.");
+            }
+        } else {
+            rupture = saisie.optBoolean("nouvelleListe", false) ? null : duJour(grossisteId, date);
+        }
         RuptureDetail ligne = rupture == null ? null : ligne(rupture, produitId);
         boolean nouvelle = ligne == null;
         if (rupture == null) {
@@ -151,7 +168,8 @@ public class RuptureManuelleService {
                 .put("reference", rupture.getReference()).put("nouvelle", nouvelle).put("msg",
                         produit.getStrNAME()
                                 + (nouvelle ? " : rupture enregistrée chez "
-                                        : " : déjà noté ce jour-là, ligne mise à jour chez ")
+                                        : ruptureId.isEmpty() ? " : déjà noté ce jour-là, ligne mise à jour chez "
+                                                : " : déjà dans la liste, ligne mise à jour chez ")
                                 + grossiste.getStrLIBELLE() + ".");
     }
 
@@ -172,7 +190,61 @@ public class RuptureManuelleService {
         if (reste == 0) {
             em.remove(r);
         }
-        return new JSONObject().put("success", true).put("msg", "Rupture retirée.");
+        return new JSONObject().put("success", true).put("listeVide", reste == 0).put("msg", "Rupture retirée.");
+    }
+
+    static final int LISTES_MAX = 30;
+
+    /** Listes saisies a la main chez un grossiste, la plus recente d'abord : la fenetre propose de les continuer. */
+    @SuppressWarnings("unchecked")
+    public JSONObject listes(String grossisteId) {
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (Object[] r : (List<Object[]>) em
+                .createQuery("SELECT o.id, o.reference, o.dtCreated, COUNT(d) FROM RuptureDetail d JOIN d.rupture o"
+                        + " WHERE o.origine = ?1 AND o.grossiste.lgGROSSISTEID = ?2"
+                        + " GROUP BY o.id, o.reference, o.dtCreated ORDER BY o.dtCreated DESC, o.reference DESC")
+                .setParameter(1, MANUELLE).setParameter(2, grossisteId).setMaxResults(LISTES_MAX).getResultList()) {
+            a.put(new JSONObject().put("id", r[0]).put("reference", r[1]).put("date", String.valueOf(r[2]))
+                    .put("produits", ((Number) r[3]).longValue()));
+        }
+        return new JSONObject().put("success", true).put("data", a);
+    }
+
+    private static int n(Integer v) {
+        return v == null ? 0 : v;
+    }
+
+    /** Une rupture et ses produits, dans l'ordre alphabetique : contenu de la fenetre et de l'impression. */
+    public JSONObject contenu(String ruptureId) {
+        Rupture r = StringUtils.isBlank(ruptureId) ? null : em.find(Rupture.class, ruptureId);
+        if (r == null) {
+            return echec("Cette liste n'existe plus.").put("listeAbsente", true);
+        }
+        org.json.JSONArray a = new org.json.JSONArray();
+        long quantite = 0, achat = 0;
+        for (RuptureDetail d : em.createQuery(
+                "SELECT o FROM RuptureDetail o WHERE o.rupture.id = ?1" + " ORDER BY o.produit.strNAME, o.id",
+                RuptureDetail.class).setParameter(1, ruptureId).getResultList()) {
+            TFamille f = d.getProduit();
+            int qte = n(d.getQty());
+            long montant = (long) qte * n(d.getPrixAchat());
+            quantite += qte;
+            achat += montant;
+            a.put(new JSONObject().put("id", d.getId()).put("produitId", f.getLgFAMILLEID())
+                    .put("cip", StringUtils.defaultString(f.getIntCIP()))
+                    .put("ean13", StringUtils.defaultString(f.getIntEAN13()))
+                    .put("produit", StringUtils.defaultString(f.getStrNAME())).put("quantite", qte)
+                    .put("prixAchat", n(d.getPrixAchat())).put("prixVente", n(d.getPrixVente())).put("montant", montant)
+                    .put("commentaire",
+                            StringUtils.defaultString(d.getMotif()))
+                    .put("saisiPar",
+                            d.getSaisiPar() == null ? "" : (StringUtils.defaultString(d.getSaisiPar().getStrFIRSTNAME())
+                                    + " " + StringUtils.defaultString(d.getSaisiPar().getStrLASTNAME())).trim()));
+        }
+        return new JSONObject().put("success", true).put("id", r.getId()).put("reference", r.getReference())
+                .put("manuelle", MANUELLE.equals(r.getOrigine())).put("date", String.valueOf(r.getDtCreated()))
+                .put("grossiste", r.getGrossiste() == null ? "" : r.getGrossiste().getStrLIBELLE())
+                .put("quantite", quantite).put("montant", achat).put("data", a);
     }
 
     private Rupture duJour(String grossisteId, LocalDate date) {

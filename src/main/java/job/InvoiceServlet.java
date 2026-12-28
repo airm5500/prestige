@@ -541,7 +541,7 @@ public class InvoiceServlet extends HttpServlet {
             params.put(JRParameter.REPORT_LOCALE, Locale.FRANCE);
             InputStream iostream = new ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8));
             params.put(JsonQueryExecuterFactory.JSON_INPUT_STREAM, iostream);
-            JasperReport jasperReport = JasperCompileManager.compileReport(scr_report_file);
+            JasperReport jasperReport = report.reportManager.modeleCompile(scr_report_file);
             // pathName = jdom.scr_report_pdf + fileName;
             jasperPrint = JasperFillManager.fillReport(jasperReport, rest.report.FormatsEditions.avec(params));
             // JasperExportManager.exportReportToPdfFile(jasperPrint, pathName);
@@ -833,7 +833,7 @@ public class InvoiceServlet extends HttpServlet {
             long start = System.currentTimeMillis();
 
             params.put(JRParameter.REPORT_LOCALE, Locale.FRANCE);
-            JasperReport jasperReport = JasperCompileManager.compileReport(scr_report_file);
+            JasperReport jasperReport = report.reportManager.modeleCompile(scr_report_file);
             // pathName = jdom.scr_report_pdf + fileName;
             jasperPrint = JasperFillManager.fillReport(jasperReport, rest.report.FormatsEditions.avec(params),
                     Ojconnexion);
@@ -866,7 +866,7 @@ public class InvoiceServlet extends HttpServlet {
             params.put("seconLabel", seconLabel);
 
             // jdom.scr_report_file + "rp_complementaire.jrxml"
-            JasperReport jasperReport = JasperCompileManager.compileReport(scr_report_file);
+            JasperReport jasperReport = report.reportManager.modeleCompile(scr_report_file);
             jasperPrint = JasperFillManager.fillReport(jasperReport, rest.report.FormatsEditions.avec(params));
         } catch (JSONException ex) {
             Logger.getLogger(InvoiceServlet.class.getName()).log(Level.SEVERE, null, ex);

@@ -44,8 +44,10 @@ public class VenteReglementServiceImpl implements VenteReglementService {
     }
 
     @Override
-    public void createNew(TPreenregistrement preenregistrement, TTypeReglement typeReglement, MvtTransaction mt) {
+    public void createNew(TPreenregistrement preenregistrement, TTypeReglement typeReglement, MvtTransaction mt,
+            String codeTransaction) {
         VenteReglement venteReglement = new VenteReglement();
+        venteReglement.setCodeTransaction(codeTransaction);
         venteReglement.setMontant(mt.getMontantPaye());
         venteReglement.setTypeReglement(typeReglement);
         venteReglement.setPreenregistrement(preenregistrement);
@@ -69,6 +71,7 @@ public class VenteReglementServiceImpl implements VenteReglementService {
         copy.setMontant(venteReglement.getMontant() * (-1));
         copy.setTypeReglement(venteReglement.getTypeReglement());
         copy.setPreenregistrement(tp);
+        copy.setCodeTransaction(venteReglement.getCodeTransaction());
         copy.setMvtDate(DateCommonUtils.convertDateToLocalDateTime(tp.getDtUPDATED()));
         copy.setMontantAttentu(venteReglement.getMontantAttentu() * (-1));
         copy.setUgAmount(venteReglement.getUgAmount() * (-1));
@@ -83,6 +86,7 @@ public class VenteReglementServiceImpl implements VenteReglementService {
             LocalDateTime mvtDate) {
         VenteReglement venteReglement = new VenteReglement();
         venteReglement.setMontant(p.getMontant());
+        venteReglement.setCodeTransaction(rest.service.vente.CodeTransactionMobile.aEnregistrer(p));
         venteReglement.setAmountNonCa(p.getAmountNonCa());
         venteReglement.setTypeReglement(typeReglement);
         venteReglement.setPreenregistrement(tp);
@@ -112,6 +116,7 @@ public class VenteReglementServiceImpl implements VenteReglementService {
                 o.setTypeReglement(tTypeReglement.getLgTYPEREGLEMENTID());
                 o.setLibelle(o.getTypeReglementLibelle());
                 o.setMontant(e.getMontant());
+                o.setCodeTransaction(e.getCodeTransaction());
                 o.setMontantAttentu(e.getMontantAttentu());
                 o.setMontantVerse(Objects.requireNonNullElse(e.getMontantVerse(), 0));
                 return o;

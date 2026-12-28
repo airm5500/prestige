@@ -2,7 +2,6 @@
 
 
 
-var url_services_pdf_bonlivraison = '../webservices/commandemanagement/bonlivraison/ws_generate_pdf.jsp';
 
 /* journal du 12/10 : nom propre a cet ecran. Il s'appelait « Me », comme dans 220 autres fichiers : la fenetre de mise
    a jour d'un BL (cmde_passees/action/edit.js) le reprenait, et les filtres appelaient ensuite onRechClick sur elle. */
@@ -46,6 +45,8 @@ function criteresControleAchat() {
         dateType: lu('dateType'),
         statutControle: lu('filtreStatutControle'),
         ecart: lu('filtreEcartControle'),
+        /* demande du 28/12, point 6 : BL dont la TVA ne correspond pas aux produits */
+        tvaIncoherente: Ext.getCmp('btnTvaIncoherente') && Ext.getCmp('btnTvaIncoherente').pressed ? '1' : '0',
         /* retours du 10/10 : groupe de grossistes (remplace le grossiste, grise quand un groupe est choisi) */
         groupeId: lu('lg_GROUPE_GROSSISTE_ID')
     };
@@ -716,6 +717,14 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                             MeControleAchats.onRechClick();
                         }
                     }
+                },
+                {
+                    /* cache si le controle de la TVA des BL est desactive */
+                    xtype: 'button', id: 'btnTvaIncoherente', text: 'TVA incohérente', enableToggle: true, hidden: true, iconCls: 'fa fa-percent',
+                    tooltip: 'Ne montrer que les BL dont la TVA ne correspond pas à leurs produits, et pas encore gardée avec une raison',
+                    toggleHandler: function () {
+                        MeControleAchats.onRechClick();
+                    }
                 }, '-',
                 {
                     text: 'Imprimer',
@@ -815,8 +824,35 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
 
     },
     loadStore: function () {
+        var cible = window.prestigeCibleControleTva;
+        window.prestigeCibleControleTva = null;
+        if (cible) {
+            MeControleAchats.viserTva(cible);
+        }
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/etat-control-bon/tva-incoherente/actif',
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {}, b = Ext.getCmp('btnTvaIncoherente');
+                if (o.actif && b && !b.isDestroyed) {
+                    b.show();
+                }
+            }
+        });
         MeControleAchats.onRechClick();
 
+    },
+    /** Ouverture depuis l'alerte ou une tache : memes bons, par date d'entree. */
+    viserTva: function (cible) {
+        var fin = cible.jour ? Ext.Date.parse(cible.jour, 'Y-m-d') : Ext.Date.clearTime(new Date());
+        var debut = cible.jour ? fin : Ext.Date.add(fin, Ext.Date.DAY, 1 - (cible.jours || 30));
+        Ext.getCmp('dateType').setValue('ENTREE');
+        Ext.getCmp('datefin').setMinValue(null);
+        Ext.getCmp('datedebut').setValue(debut);
+        Ext.getCmp('datefin').setValue(fin);
+        if (cible.numero) {
+            Ext.getCmp('rechecher').setValue(cible.numero);
+        }
+        Ext.getCmp('btnTvaIncoherente').toggle(true, true);
     },
     onStoreLoad: function () {
 
@@ -1032,8 +1068,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     },
     onPdfDetailClick: function (grid, rowIndex) {
         const rec = grid.getStore().getAt(rowIndex);
-        let linkUrl = url_services_pdf_bonlivraison + '?lg_BON_LIVRAISON_ID=' + rec.get('strREFLIVRAISON');
-        window.open(linkUrl);
+        /* par l'identifiant du bon : deux grossistes peuvent avoir le meme numero de bon */
+        window.open('../api/v1/editions/entree-stock/' + encodeURIComponent(rec.get('lgBONLIVRAISONID')));
 
     },
     onPdfEtiquetteClick: function (grid, rowIndex) {
@@ -1082,7 +1118,9 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
 
         window.location = '../api/v1/etat-control-bon/export-excel?dtStart=' + dtStart + '&dtEnd=' + dtEnd
                 + '&grossisteId=' + lg_GROSSISTE_ID + '&search=' + encodeURIComponent(valeur || '') + '&fileType=excel'
-                + '&dateType=' + Ext.getCmp('dateType').getValue() + '&groupeId=' + encodeURIComponent(criteresControleAchat().groupeId);
+                + '&dateType=' + Ext.getCmp('dateType').getValue() + '&groupeId=' + encodeURIComponent(criteresControleAchat().groupeId)
+                + '&statutControle=' + encodeURIComponent(criteresControleAchat().statutControle) + '&ecart=' + encodeURIComponent(criteresControleAchat().ecart)
+                + '&tvaIncoherente=' + criteresControleAchat().tvaIncoherente;
       
 
     },

@@ -234,7 +234,8 @@ public class FileFormaManager extends HttpServlet {
                 if (modele.avecPrixAchat() && frais.prendre(l.getCode(), l.getQuantite(), l.getPrixAchat())) {
                     continue;
                 }
-                LignesCommandeImport lignes = lignes();
+                LignesCommandeImport lignes = lignes().taux(l.getTaux(), l.getQuantite(),
+                        modele.avecPrixAchat() ? l.getPrixAchat() : null);
                 /* sans les deux prix : ceux de la fiche completent, comme les modeles « CIP-QTE » */
                 int ok = modele.avecPrix() ? lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(),
                         l.getPrixAchat(), l.getPrixVente(), l.getUg(), l.getLot(), l.getPeremption(),
@@ -482,10 +483,13 @@ public class FileFormaManager extends HttpServlet {
                         String tauxCopharmed = cSVRecord.size() > 12 ? TvaImport.sansPourcent(cSVRecord.get(12)) : null;
                         String codeCopharmed = lignes().codeReconnu(order, cSVRecord.get(4),
                                 CodesAlternatifs.lire(cSVRecord.get(5), cSVRecord.get(4)));
-                        int ligne = createOrderDetailViaCsv(order, codeCopharmed, Integer.parseInt(cSVRecord.get(9)),
-                                Double.valueOf(cSVRecord.get(11)).intValue(),
-                                Double.valueOf(cSVRecord.get(13)).intValue(), Integer.parseInt(cSVRecord.get(10)), null,
-                                null, cSVRecord.get(6), cSVRecord.get(4));
+                        int ligne = lignes().taux(tauxCopharmed, Integer.parseInt(cSVRecord.get(9)),
+                                Double.valueOf(cSVRecord.get(11)).intValue()).createOrderDetailViaCsv(order,
+                                        codeCopharmed, Integer.parseInt(cSVRecord.get(9)),
+                                        Double.valueOf(cSVRecord.get(11)).intValue(),
+                                        Double.valueOf(cSVRecord.get(13)).intValue(),
+                                        Integer.parseInt(cSVRecord.get(10)), null, null, cSVRecord.get(6),
+                                        cSVRecord.get(4));
                         i += ligne;
                         if (ligne == 0) {
                             OrderItem orderItem = new OrderItem().dateBl(cSVRecord.get(0))
@@ -578,8 +582,9 @@ public class FileFormaManager extends HttpServlet {
                     double pvDpci = Double.parseDouble(cSVRecord.get(4));
                     int qteDpci = Integer.parseInt(cSVRecord.get(6));
                     boolean ligneUg = CumulLigneImport.estLigneUgDpci(paDpci, pvDpci);
-                    int ligne = createOrderDetailViaCsv(order, cSVRecord.get(2), ligneUg ? 0 : qteDpci, (int) paDpci,
-                            (int) pvDpci, ligneUg ? qteDpci : 0, null, null, cSVRecord.get(1));
+                    int ligne = lignes().taux(cSVRecord.get(5), ligneUg ? 0 : qteDpci, null).createOrderDetailViaCsv(
+                            order, cSVRecord.get(2), ligneUg ? 0 : qteDpci, (int) paDpci, (int) pvDpci,
+                            ligneUg ? qteDpci : 0, null, null, cSVRecord.get(1));
                     i += ligne;
                     if (ligne == 0) {
                         OrderItem orderItem = new OrderItem().refBl(cSVRecord.get(8)).cip(cSVRecord.get(2))
@@ -795,17 +800,19 @@ public class FileFormaManager extends HttpServlet {
 
     private int buildOrderDetailTedisRecord(TOrder order, CSVRecord cSVRecord) {
 
-        return createOrderDetailViaCsv(order, cSVRecord.get(1), new BigDecimal(cSVRecord.get(3)).intValue(),
-                new BigDecimal(cSVRecord.get(2)).intValue(), new BigDecimal(cSVRecord.get(5)).intValue(), 0, null,
-                null);
+        return lignes().taux(cSVRecord.get(4), new BigDecimal(cSVRecord.get(3)).intValue(),
+                new BigDecimal(cSVRecord.get(2)).intValue()).createOrderDetailViaCsv(order, cSVRecord.get(1),
+                        new BigDecimal(cSVRecord.get(3)).intValue(), new BigDecimal(cSVRecord.get(2)).intValue(),
+                        new BigDecimal(cSVRecord.get(5)).intValue(), 0, null, null);
     }
 
     private int buildOrderDetailTedis2Record(TOrder order, CSVRecord cSVRecord) {
         String datePeremption = DateUtil.convert(DateUtil.convertStringToDate(cSVRecord.get(7)));
 
-        return createOrderDetailViaCsv(order, cSVRecord.get(1), Integer.parseInt(cSVRecord.get(3)),
-                Integer.parseInt(cSVRecord.get(2)), Integer.parseInt(cSVRecord.get(5)), 0, cSVRecord.get(6),
-                datePeremption, DesignationTedis.lire(cSVRecord));
+        return lignes().taux(cSVRecord.get(4), Integer.parseInt(cSVRecord.get(3)), Integer.valueOf(cSVRecord.get(2)))
+                .createOrderDetailViaCsv(order, cSVRecord.get(1), Integer.parseInt(cSVRecord.get(3)),
+                        Integer.parseInt(cSVRecord.get(2)), Integer.parseInt(cSVRecord.get(5)), 0, cSVRecord.get(6),
+                        datePeremption, DesignationTedis.lire(cSVRecord));
     }
 
     public TOrderDetail findFamilleInTOrderDetail(String lgOrderId, String lgFAMILLEID) {
@@ -951,6 +958,8 @@ public class FileFormaManager extends HttpServlet {
     private int buildOrderDetailFromLaborexRecord(LignesCommandeImport lignesLaborex, TOrder order,
             List<String> cSVRecord) {
         /* demande du 16/12 : autres codes du produit (colonnes M a Q), controles contre le code principal */
+        lignesLaborex.taux(cSVRecord.size() > 11 ? cSVRecord.get(11) : null, Integer.parseInt(cSVRecord.get(7)),
+                Double.valueOf(cSVRecord.get(8)).intValue());
         return lignesLaborex.createOrderDetailViaCsv(order, cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7)),
                 Double.valueOf(cSVRecord.get(8)).intValue(), Double.valueOf(cSVRecord.get(9)).intValue(),
                 Integer.parseInt(cSVRecord.get(6)), null, null, cSVRecord.get(4), cSVRecord.get(3),

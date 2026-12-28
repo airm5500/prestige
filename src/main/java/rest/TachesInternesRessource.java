@@ -54,24 +54,30 @@ public class TachesInternesRessource {
         return u;
     }
 
+    private static String emplacement(TUser u) {
+        return u.getLgEMPLACEMENTID() == null ? null : u.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+    }
+
     @GET
     public Response liste(@QueryParam("statut") String statut, @QueryParam("type") String type,
             @QueryParam("du") String du, @QueryParam("au") String au) {
         JSONObject[] refus = new JSONObject[1];
-        if (autorise(refus) == null) {
+        TUser u = autorise(refus);
+        if (u == null) {
             return Response.ok(refus[0].toString()).build();
         }
-        return Response.ok(service.liste(statut, type, du, au).toString()).build();
+        return Response.ok(service.liste(statut, type, du, au, emplacement(u)).toString()).build();
     }
 
     @GET
     @Path("compteur")
     public Response compteur() {
         JSONObject[] refus = new JSONObject[1];
-        if (autorise(refus) == null) {
+        TUser u = autorise(refus);
+        if (u == null) {
             return Response.ok(refus[0].toString()).build();
         }
-        return Response.ok(service.compteur().toString()).build();
+        return Response.ok(service.compteur(emplacement(u)).toString()).build();
     }
 
     @GET
@@ -134,17 +140,27 @@ public class TachesInternesRessource {
         }
         boolean reporter = true;
         Integer prixFicheVu = null;
+        Long tvaVue = null;
         try {
             JSONObject c = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
             reporter = c.optBoolean("reporterPrix", true);
             if (c.has("prixFicheVu") && !c.isNull("prixFicheVu")) {
                 prixFicheVu = c.getInt("prixFicheVu");
             }
+            if (c.has("tvaVue") && !c.isNull("tvaVue")) {
+                tvaVue = c.getLong("tvaVue");
+            }
         } catch (Exception e) {
             return Response.ok(new JSONObject().put("success", false).put("message", "Demande illisible.").toString())
                     .build();
         }
         try {
+            String bon = rest.service.impl.taches.TachesInternes.bonVise(id);
+            if (bon != null) {
+                JSONObject r = service.garderTva(bon, tvaVue, u);
+                TacheInterneService.oublierCompteTva();
+                return Response.ok(r.toString()).build();
+            }
             return Response.ok(service.faite(id, reporter, prixFicheVu, u).toString()).build();
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Tache interne " + id + " non traitee", e);

@@ -32,7 +32,7 @@ const VCTR = "testextjs.app.getController('VenteCtr')";
 
 function preparer() {
   q("INSERT INTO t_role (lg_ROLE_ID, str_NAME, str_DESIGNATION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('" + ROLE + "', '" + ROLE + "', '" + ROLE + "', 'CUSTOMER', 'enable', NOW(), NOW());"
-    + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT '" + ROLE + "', '" + ROLE + "', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege WHERE str_NAME = 'P_TICKET_MONNAIE_UTILISER';"
+    + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT CONCAT('" + ROLE + "', IF(str_NAME = 'P_TICKET_MONNAIE_UTILISER', '', '-2')), '" + ROLE + "', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege WHERE str_NAME IN ('P_TICKET_MONNAIE_UTILISER', 'P_SM_RECAP_CAISSE_RECETTE');"
     + " INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) VALUES ('" + ROLE + "', '" + ROLE + "', '" + U + "', NOW(), NOW())");
   for (const [id, prenom] of [[X, NOM + 'X'], [Y, NOM + 'Y']]) {
     q("INSERT INTO t_client (lg_CLIENT_ID, str_CODE_INTERNE, str_FIRST_NAME, str_LAST_NAME, str_ADRESSE, lg_TYPE_CLIENT_ID, str_STATUT, dt_CREATED, dt_UPDATED)"
@@ -150,7 +150,9 @@ async function corpsCloture(p, venteId, clientId, ticket, modifier) {
     montantPaye: net, totalRecap: data.montant, partTP: 0, typeRegleId: '1', clientId, nom: '', commentaire: '', banque: '', lieux: '', marge: data.marge || 0, data,
     reglements: [{ typeReglement: '21', montant: ticket, montantAttentu: ticket, montantVerse: ticket }, { typeReglement: '1', montant: net - ticket, montantAttentu: net - ticket, montantVerse: net - ticket }],
     ticketsMonnaie: [NUM + 'T4'] };
-  return Object.assign(c, modifier(net, c));
+  Object.assign(c, modifier(net, c));
+  c.montantPaye = c.montantRecu; /* comme l'ecran : paye = recu - monnaie ; sinon refus du 20/12 avant celui qu'on verifie */
+  return c;
 }
 
 (async () => {

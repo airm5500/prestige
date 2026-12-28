@@ -1165,6 +1165,15 @@ function prestigeOuvrirTaches(cible) {
     testextjs.app.getController('App').onRedirectTo('tachesinternes', cible || {});
 }
 
+/**
+ * Demande du 28/12, point 6 : etat de controle des achats, filtre sur les BL a TVA incoherente. cible : {jours} (bons
+ * entres ces N derniers jours, l'alerte des tableaux de bord) ou {numero, jour} (un bon, depuis les taches).
+ */
+function prestigeOuvrirControleTva(cible) {
+    window.prestigeCibleControleTva = cible;
+    testextjs.app.getController('App').onLoadNewComponent('etatscontrolemanager', 'Etat de controle des achats', '');
+}
+
 /** 15/12 : icone des messages : onglet « Messages » de « Tâches en attente ». */
 function prestigeOuvrirMessages(avec) {
     prestigeOuvrirTaches({onglet: 'messages', avec: avec || null});

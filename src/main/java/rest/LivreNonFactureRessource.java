@@ -83,6 +83,123 @@ public class LivreNonFactureRessource {
         return refus != null ? refus : ok(service.grossistes());
     }
 
+    /* ---------------------------------------------- constats remis au grossiste (suite du plan du 27/12, point 6) */
+
+    @EJB
+    private rest.service.impl.achats.ConstatLivraisonService constats;
+    @EJB
+    private rest.report.ReportUtil reportUtil;
+
+    private String emplacement() {
+        return Droits.utilisateur(servletRequest).getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+    }
+
+    @GET
+    @Path("constats")
+    public Response constats(@QueryParam("grossisteId") String grossisteId, @QueryParam("query") String recherche,
+            @QueryParam("etat") String etat, @DefaultValue("0") @QueryParam("start") int start,
+            @DefaultValue("20") @QueryParam("limit") int limit) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus : ok(constats.lister(emplacement(), grossisteId, recherche, etat, start, limit));
+    }
+
+    /** Listes de la saisie : grossistes actifs et motifs. */
+    @GET
+    @Path("constats/listes")
+    public Response listesConstat() {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        if (refus != null) {
+            return refus;
+        }
+        org.json.JSONArray motifs = new org.json.JSONArray();
+        rest.service.impl.achats.ConstatLivraisonService.MOTIFS
+                .forEach((k, v) -> motifs.put(new JSONObject().put("id", k).put("libelle", v)));
+        return ok(new JSONObject().put("success", true).put("grossistes", constats.grossistes()).put("motifs", motifs));
+    }
+
+    @GET
+    @Path("constats/produits")
+    public Response produitsConstat(@QueryParam("query") String recherche) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus
+                : ok(new JSONObject().put("success", true).put("data", constats.produits(recherche)));
+    }
+
+    @GET
+    @Path("constats/{id}")
+    public Response constat(@PathParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject c = constats.lire(id, emplacement());
+        return ok(c == null ? refus("Constat introuvable.") : new JSONObject().put("success", true).put("data", c));
+    }
+
+    @POST
+    @Path("constats")
+    public Response enregistrerConstat(String corps) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus : ok(constats.enregistrer(corps(corps), Droits.utilisateur(servletRequest)));
+    }
+
+    @POST
+    @Path("constats/{id}/annuler")
+    public Response annulerConstat(@PathParam("id") String id, String corps) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus : ok(constats.annuler(id, versionLue(corps), Droits.utilisateur(servletRequest)));
+    }
+
+    /** Demande du 28/12, point 5 : marque ce qui a ete retourne au grossiste. */
+    @POST
+    @Path("constats/{id}/retours")
+    public Response marquerRetour(@PathParam("id") String id, String corps) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        return refus != null ? refus : ok(constats.marquerRetour(id, corps(corps), Droits.utilisateur(servletRequest)));
+    }
+
+    /** Version affichee par l'ecran ; corps absent ou illisible : 0, donc refus. */
+    private static int versionLue(String corps) {
+        try {
+            return new JSONObject(corps).optInt("version", 0);
+        } catch (org.json.JSONException | NullPointerException e) {
+            return 0;
+        }
+    }
+
+    /** PDF a remettre au grossiste (rp_constat_livraison). Rend {success, url}. */
+    @GET
+    @Path("constats/{id}/pdf")
+    public Response pdfConstat(@PathParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, LIBELLE, DROIT);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject c = constats.lire(id, emplacement());
+        if (c == null) {
+            return ok(refus("Constat introuvable."));
+        }
+        java.util.Map<String, Object> p = reportUtil.officineData(Droits.utilisateur(servletRequest));
+        p.put("P_NUMERO", c.getString("numero"));
+        p.put("P_GROSSISTE", c.optString("grossiste"));
+        p.put("P_TRANSMIS_LE", c.getString("transmisLe"));
+        p.put("P_LIVREUR", c.optString("livreur"));
+        p.put("P_BL", c.optString("bl"));
+        p.put("P_COMMENTAIRE", c.optString("commentaire"));
+        p.put("P_AUTEUR", c.optString("auteur"));
+        p.put("P_ANNULE", c.optString("annule"));
+        p.put("P_TOTAL", c.getInt("produits") + " produit(s), " + c.getInt("boites") + " boîte(s)");
+        java.util.List<commonTasks.dto.LigneConstatDTO> lignes = new java.util.ArrayList<>();
+        for (int i = 0; i < c.getJSONArray("lignes").length(); i++) {
+            JSONObject l = c.getJSONArray("lignes").getJSONObject(i);
+            lignes.add(new commonTasks.dto.LigneConstatDTO(i + 1, l.getString("cip"), l.getString("nom"),
+                    l.getInt("quantite"), l.getString("motifLibelle")));
+        }
+        String url = reportUtil.buildReport(p, "rp_constat_livraison", lignes);
+        return ok(reportUtil.editionEcrite(url) ? new JSONObject().put("success", true).put("url", url)
+                : refus("Le PDF n'a pas pu être généré."));
+    }
+
     @POST
     @Path("factures")
     public Response facturer(String corps) {

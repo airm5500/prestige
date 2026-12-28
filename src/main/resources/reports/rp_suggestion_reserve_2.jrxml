@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Suite du plan du 27/12, point 2 : suggestion de reappro de la reserve ou du rayon. Nouvel etat, l'ancien reste en place. Fonds tres pales (economie
+  d'encre). Embarque dans le war. -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="rp_suggestion_reserve_2" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="782" leftMargin="30" rightMargin="30" topMargin="24" bottomMargin="22"
+              whenNoDataType="AllSectionsNoDetail">
+    <style name="entete" mode="Opaque" backcolor="#EEF3F9" forecolor="#1F3A5F" fontSize="8" isBold="true" vAlign="Middle"/>
+    <style name="cellule" fontSize="8" vAlign="Middle"/>
+    <style name="titre" forecolor="#1F3A5F" isBold="true"/>
+    <style name="petit" fontSize="7" forecolor="#5B6673"/>
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_AUTRE_DESC" class="java.lang.String"/>
+    <parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+    <parameter name="P_FOOTER_RC" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_TITRE" class="java.lang.String"/>
+    <parameter name="P_CRITERES" class="java.lang.String"/>
+    <parameter name="P_REF" class="java.lang.String"/>
+    <parameter name="P_STATUT" class="java.lang.String"/>
+    <parameter name="P_MOTIF" class="java.lang.String"/>
+    <parameter name="P_SENS" class="java.lang.String"/>
+    <parameter name="P_CREATEUR" class="java.lang.String"/>
+    <parameter name="P_DATES" class="java.lang.String"/>
+    <parameter name="P_VISA_MAGASINIER" class="java.lang.String"/>
+    <field name="cip" class="java.lang.String"/>
+    <field name="libelle" class="java.lang.String"/>
+    <field name="formule" class="java.lang.String"/>
+    <field name="stockRayon" class="java.lang.Number"/>
+    <field name="cible" class="java.lang.Number"/>
+    <field name="disponible" class="java.lang.Number"/>
+    <field name="proposee" class="java.lang.Number"/>
+    <field name="retenue" class="java.lang.Number"/>
+    <variable name="v_prop" class="java.lang.Long" calculation="Sum"><variableExpression><![CDATA[($F{proposee} == null ? 0L : $F{proposee}.longValue())]]></variableExpression><initialValueExpression><![CDATA[0L]]></initialValueExpression></variable>
+    <variable name="v_ret" class="java.lang.Long" calculation="Sum"><variableExpression><![CDATA[($F{retenue} == null ? 0L : $F{retenue}.longValue())]]></variableExpression><initialValueExpression><![CDATA[0L]]></initialValueExpression></variable>
+    <title><band height="152">
+<textField isBlankWhenNull="true"><reportElement style="titre" x="0" y="0" width="577" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="15" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="0" y="20" width="577" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_AUTRE_DESC}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="0" y="32" width="577" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$P{P_INSTITUTION_ADRESSE}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="582" y="0" width="200" height="14"/><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()) + ($P{P_PRINTED_BY} == null ? "" : " par" + $P{P_PRINTED_BY})]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="titre" x="0" y="56" width="782" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="15" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TITRE}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement x="0" y="77" width="782" height="20"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_CRITERES}]]></textFieldExpression></textField>
+<rectangle radius="5"><reportElement mode="Opaque" x="0" y="98" width="782" height="46" forecolor="#F3F6FA" backcolor="#F3F6FA"/><graphicElement><pen lineWidth="0.0"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true"><reportElement style="titre" x="8" y="101" width="380" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA["Référence : " + $P{P_REF}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="394" y="101" width="380" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA["Sens : " + $P{P_SENS}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="8" y="115" width="380" height="13"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA["Statut : " + $P{P_STATUT} + "     Motif : " + $P{P_MOTIF}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="394" y="115" width="380" height="13"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA["Créée par : " + $P{P_CREATEUR}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="8" y="128" width="766" height="13"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_DATES}]]></textFieldExpression></textField>
+    </band></title>
+    <columnHeader><band height="25">
+<textField isBlankWhenNull="true"><reportElement style="entete" x="0" y="0" width="70" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["CIP"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="70" y="0" width="180" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Désignation"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="250" y="0" width="232" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Règle appliquée"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="482" y="0" width="60" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Stock rayon"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="542" y="0" width="55" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Cible"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="597" y="0" width="60" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Disponible"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="657" y="0" width="60" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Proposée"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="entete" x="717" y="0" width="65" height="22"/><box leftPadding="3" rightPadding="3"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Retenue"]]></textFieldExpression></textField>
+    </band></columnHeader>
+    <detail><band height="16" splitType="Prevent">
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement style="cellule" x="0" y="0" width="70" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{cip}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement style="cellule" x="70" y="0" width="180" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{libelle}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement style="cellule" x="250" y="0" width="232" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{formule}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="482" y="0" width="60" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{stockRayon}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="542" y="0" width="55" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{cible}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="597" y="0" width="60" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{disponible}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="657" y="0" width="60" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$F{proposee}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="717" y="0" width="65" height="16" stretchType="RelativeToTallestObject"/><box leftPadding="3" rightPadding="3"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$F{retenue}]]></textFieldExpression></textField>
+    </band></detail>
+    <pageFooter><band height="24">
+<line><reportElement x="0" y="2" width="782" height="1" forecolor="#D3DAE1"/></line>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="0" y="5" width="687" height="18"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[($P{P_FOOTER_RC} == null ? "" : $P{P_FOOTER_RC} + "\n") + "Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()) + ($P{P_PRINTED_BY} == null ? "" : " par" + $P{P_PRINTED_BY})]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="687" y="5" width="75" height="10"/><textElement textAlignment="Right" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER} + " / "]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" evaluationTime="Report"><reportElement style="petit" x="762" y="5" width="20" height="10"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression></textField>
+    </band></pageFooter>
+    <summary><band height="130" splitType="Prevent">
+<rectangle radius="5"><reportElement mode="Opaque" x="492" y="8" width="290" height="38" forecolor="#A9BCD3" backcolor="#EEF3F9"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true"><reportElement x="500" y="11" width="165" height="16" forecolor="#1F3A5F"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA["Total proposé"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement x="660" y="11" width="114" height="16"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$V{v_prop}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement x="500" y="27" width="165" height="16" forecolor="#1F3A5F"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="10" isBold="true"/></textElement><textFieldExpression><![CDATA["Total retenu"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement x="660" y="27" width="114" height="16" forecolor="#1F3A5F"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$V{v_ret}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="titre" x="0" y="56" width="200" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA["VISAS"]]></textFieldExpression></textField>
+<rectangle radius="5"><reportElement mode="Opaque" x="0" y="70" width="250" height="54" forecolor="#A9BCD3" backcolor="#FFFFFF"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="8" y="73" width="234" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Éditeur"]]></textFieldExpression></textField>
+<rectangle radius="5"><reportElement mode="Opaque" x="265" y="70" width="250" height="54" forecolor="#A9BCD3" backcolor="#FFFFFF"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="273" y="73" width="234" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA[$P{P_VISA_MAGASINIER}]]></textFieldExpression></textField>
+<rectangle radius="5"><reportElement mode="Opaque" x="530" y="70" width="250" height="54" forecolor="#A9BCD3" backcolor="#FFFFFF"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="538" y="73" width="234" height="12"/><textElement textAlignment="Left" verticalAlignment="Middle"></textElement><textFieldExpression><![CDATA["Responsable"]]></textFieldExpression></textField>
+    </band></summary>
+</jasperReport>

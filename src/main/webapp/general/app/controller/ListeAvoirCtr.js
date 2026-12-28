@@ -210,8 +210,8 @@ Ext.define('testextjs.controller.ListeAvoirCtr', {
         if (caissierId == null) {
             caissierId = '';
         }
-        var linkUrl = '../BalancePdfServlet?mode=UNITES_AVOIRS&dtStart=' + dtStart + '&dtEnd=' + dtEnd
-                + '&hEnd=' + hEnd + '&hStart=' + hStart + '&query=' + query
+        var linkUrl = '../api/v1/editions/avoirs?dtStart=' + dtStart + '&dtEnd=' + dtEnd
+                + '&hEnd=' + hEnd + '&hStart=' + hStart + '&query=' + encodeURIComponent(query || '')
                 + '&typeVenteId=' + typeVenteId + '&caissierId=' + caissierId + '&statutAvoir=' + statut;
 
         window.open(linkUrl);

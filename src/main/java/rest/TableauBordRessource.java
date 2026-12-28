@@ -41,6 +41,10 @@ public class TableauBordRessource {
 
     @EJB
     private TableauBordService service;
+    @EJB
+    private rest.service.impl.DuplicatasService duplicatas;
+    @EJB
+    private rest.service.impl.ControleTvaBlService controleTvaBl;
     /* demande 68 : memes services que api/v3/tvas */
     @EJB
     private rest.service.BalanceService balanceService;
@@ -308,6 +312,26 @@ public class TableauBordRessource {
                             .getEntity());
             o.put("crees",
                     new JSONObject().put("produits", c.optLong("nombre", 0)).put("jours", c.optInt("jours", cr)));
+        }
+        /*
+         * demande du 28/12, points 2 et 6 : tickets reimprimes aujourd'hui (droit du controle des reimpressions) et BL
+         * a TVA incoherente (controle actif) ; memes lectures que les listes qui s'ouvrent au clic
+         */
+        if (o.optBoolean("success", false) && !d.contains("reimpressions")
+                && Droits.a(servletRequest, DuplicatasRessource.P_CONTROLE)) {
+            JSONObject x = new JSONObject(
+                    (String) cache("alertes-reimpressions|" + LocalDate.now() + "|" + emplacement(u), COURT, frais == 1,
+                            () -> duplicatas.duJour(LocalDate.now(), emplacement(u))).getEntity());
+            if (x.has("nombre")) {
+                o.put("reimpressions", x);
+            }
+        }
+        if (o.optBoolean("success", false) && !d.contains("tvabl")) {
+            JSONObject x = new JSONObject((String) cache("alertes-tvabl|" + LocalDate.now() + "|" + emplacement(u),
+                    COURT, frais == 1, () -> controleTvaBl.alerte(emplacement(u))).getEntity());
+            if (x.optBoolean("actif", false)) {
+                o.put("tvaBl", x);
+            }
         }
         if (!privilegesEnBase.voitSuggestionsReserve(servletRequest)) {
             /*

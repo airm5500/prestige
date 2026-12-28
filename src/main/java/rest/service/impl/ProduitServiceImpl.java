@@ -131,6 +131,21 @@ public class ProduitServiceImpl implements ProduitService {
         return em;
     }
 
+    /** Suite du plan du 27/12, point 4 : le filtre du stock, le meme pour la liste, son total, le PDF et l'Excel. */
+    private static Predicate filtreStock(CriteriaBuilder cb, javax.persistence.criteria.Expression<Integer> stock,
+            String filtre) {
+        switch (StringUtils.defaultString(filtre)) {
+        case "POSITIF":
+            return cb.greaterThan(stock, 0);
+        case "ZERO":
+            return cb.equal(stock, 0);
+        case "NEGATIF":
+            return cb.lessThan(stock, 0);
+        default:
+            return cb.conjunction();
+        }
+    }
+
     @Override
     public JSONObject produitDesactives(QueryDTO params, boolean all) throws JSONException {
         JSONObject json = new JSONObject();
@@ -162,6 +177,7 @@ public class ProduitServiceImpl implements ProduitService {
             predicate = cb.and(predicate, cb.equal(root.get(TFamille_.strSTATUT), params.getStatut()));
             predicate = cb.and(predicate,
                     cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), params.getEmplacementId()));
+            predicate = cb.and(predicate, filtreStock(cb, fa.get("intNUMBERAVAILABLE"), params.getStock()));
             cq.select(cb.construct(SearchDTO.class, root.get(TFamille_.lgFAMILLEID), root.get(TFamille_.intCIP),
                     root.get(TFamille_.strNAME), root.get(TFamille_.intPRICE),
                     fa.get(TFamilleStock_.intNUMBERAVAILABLE), root.get(TFamille_.intPAF),
@@ -242,6 +258,7 @@ public class ProduitServiceImpl implements ProduitService {
             predicate = cb.and(predicate, cb.equal(root.get(TFamille_.strSTATUT), params.getStatut()));
             predicate = cb.and(predicate,
                     cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), params.getEmplacementId()));
+            predicate = cb.and(predicate, filtreStock(cb, fa.get("intNUMBERAVAILABLE"), params.getStock()));
 
             cq.select(cb.countDistinct(root));
 
@@ -4155,8 +4172,10 @@ public class ProduitServiceImpl implements ProduitService {
                         "Ce code est déjà utilisé par : " + existProduct.getStrDESCRIPTION());
             }
 
+            String ancien = famille.getIntCIP();
             famille.setIntCIP(code);
             em.merge(famille);
+            DetailDeLaBoite.suivreCip(em, familleId, ancien, code);
 
             try {
                 TypedQuery<TFamilleGrossiste> q = em.createQuery(

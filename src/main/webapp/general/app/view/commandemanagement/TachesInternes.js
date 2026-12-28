@@ -6,7 +6,9 @@
  *  - boîte ouverte (déconditionnement) : apporter une boîte de la réserve au rayon si besoin ;
  *  - prix modifié à la vente : deux boutons côte à côte, « Vente 1 503 » (garde le prix de la vente ; report sur la fiche
  *    article en option, cochée par défaut) et « Fiche 1 003 » (garde le prix de la fiche article) ;
- *  - vente à stock nul (vente forcée) : vérifier le stock et la commande.
+ *  - vente à stock nul (vente forcée) : vérifier le stock et la commande ;
+ *  - BL à TVA incohérente (28/12), lu sur les bons entrés : la loupe ouvre le bon dans l'état de contrôle des achats pour
+ *    le corriger (la tâche disparaît) ; la coche garde la TVA. « Vider les tâches » ne les touche pas.
  * Confirmation dans l'icône, aucune fenêtre ; messages dans la page. Onglet « Rapport » : tâches par caissière.
  * 15/12 : onglet « Messages » (messages entre collègues, MessagesInternes.js), ouvert à tout utilisateur connecté ; sans
  * le droit des tâches, seul cet onglet est montré. Ouverture ciblée (toasts, icônes de l'en-tête) : allerA(cible).
@@ -18,7 +20,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
     requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commandemanagement.MessagesInternes'],
 
     statics: {
-        TYPES: {DECONDITIONNEMENT: 'Boîte ouverte', PRIX_MODIFIE: 'Prix modifié', VENTE_STOCK_NUL: 'Vente à stock nul'},
+        TYPES: {DECONDITIONNEMENT: 'Boîte ouverte', PRIX_MODIFIE: 'Prix modifié', VENTE_STOCK_NUL: 'Vente à stock nul', BL_TVA: 'BL TVA incohérente'},
         ETATS: {EN_ATTENTE: 'En attente', FAITE: 'Faite', ANNULEE: 'Annulée (vente annulée)'},
         enAttente: function (r, type) {
             return r.get('statut') === 'EN_ATTENTE' && (!type || type === r.get('type'));
@@ -69,7 +71,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                     if (!condition(r)) {
                         return;
                     }
-                    PrestigeConfirmation.icone(e.getTarget(), 'Confirmer ?', function () {
+                    PrestigeConfirmation.icone(e.getTarget(), r.get('type') === 'BL_TVA' ? 'Garder cette TVA ?' : 'Confirmer ?', function () {
                         me.faite(r, action(r));
                     });
                 }};
@@ -80,7 +82,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                 {name: 'stockAvant', useNull: true}, 'venteId', 'venteRef', 'auteurId', 'auteur', 'creeLe', 'statut',
                 'traiteePar', 'traiteeLe', {name: 'reportPrix', useNull: true}, {name: 'prixFiche', useNull: true},
                 {name: 'stockRayon', useNull: true}, {name: 'stockDetail', useNull: true}, 'nomsDetail',
-                {name: 'enRetard', type: 'boolean'}, 'message'],
+                {name: 'enRetard', type: 'boolean'}, 'message', 'blNumero', 'blEntree', {name: 'tva', useNull: true}],
             proxy: {type: 'ajax', url: '../api/v1/taches-internes', reader: {type: 'json', root: 'data'}},
             autoLoad: false,
             listeners: {
@@ -123,7 +125,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                             {xtype: 'combobox', itemId: 'type', fieldLabel: 'Type', labelWidth: 32, width: 210,
                                 editable: false, queryMode: 'local', value: '',
                                 store: [['', 'Tous'], ['DECONDITIONNEMENT', 'Boîtes ouvertes'],
-                                    ['PRIX_MODIFIE', 'Prix modifiés'], ['VENTE_STOCK_NUL', 'Ventes à stock nul']]}
+                                    ['PRIX_MODIFIE', 'Prix modifiés'], ['VENTE_STOCK_NUL', 'Ventes à stock nul'],
+                                    ['BL_TVA', 'BL TVA incohérente']]}
                         ].concat(periode('t', 'btnRechercher')).concat([
                             {xtype: 'button', itemId: 'btnRechercher', text: 'Rechercher', iconCls: 'fa fa-search',
                                 handler: function () {
@@ -194,7 +197,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                             {text: 'Article', dataIndex: 'libelle', width: 170, renderer: function (v, m, r) {
                                     return T.texte((r.get('cip') ? r.get('cip') + ' ' : '') + (v || ''), m);
                                 }},
-                            {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right'},
+                            {text: 'Qté', dataIndex: 'quantite', width: 50, align: 'right', renderer: function (v, m, r) {
+                                    return r.get('type') === 'BL_TVA' ? '' : v;
+                                }},
                             {text: 'Tâche', dataIndex: 'message', flex: 1, minWidth: 220, renderer: function (v, m) {
                                     T.survol(m, v, 'white-space:normal');
                                     return Ext.String.htmlEncode(v || '');
@@ -209,7 +214,7 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                             + (r.get('nomsDetail') || ''))) + '"';
                                     return v;
                                 }},
-                            {text: 'Caissière', dataIndex: 'auteur', width: 105, renderer: T.texte},
+                            {text: 'Par', dataIndex: 'auteur', width: 105, tooltip: 'Caissière de la vente, ou saisie du BL', renderer: T.texte},
                             {text: 'État', dataIndex: 'statut', width: 110, renderer: function (v, m, r) {
                                     var t = T.ETATS[v] || v, faite = v === 'FAITE' && r.get('traiteePar');
                                     /* qui a decide, quand, et ce que la fiche article est devenue */
@@ -231,6 +236,16 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
                                     return T.boutonsPrix(r);
                                 },
                                 items: [
+                                    {iconCls: 'act-ico act-voir', tooltip: 'Ouvrir ce BL dans l\'état de contrôle des achats',
+                                        getClass: function (v, m, r) {
+                                            return T.enAttente(r, 'BL_TVA') ? 'act-ico act-voir' : 'x-hide-display';
+                                        },
+                                        handler: function (grid, i) {
+                                            var r = grid.getStore().getAt(i);
+                                            if (T.enAttente(r, 'BL_TVA')) {
+                                                prestigeOuvrirControleTva({numero: r.get('blNumero'), jour: String(r.get('blEntree')).substring(0, 10)});
+                                            }
+                                        }},
                                     icone('Fait', 'act-ico act-valider', function (r) {
                                         return T.enAttente(r) && r.get('type') !== 'PRIX_MODIFIE';
                                     }, function () {
@@ -385,7 +400,8 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
     idsAVider: function () {
         var ids = [];
         this.down('#grille').getStore().each(function (r) {
-            if (r.get('statut') === 'EN_ATTENTE') {
+            /* un BL se verifie un par un : corrige, ou garde avec la coche */
+            if (r.get('statut') === 'EN_ATTENTE' && r.get('type') !== 'BL_TVA') {
                 ids.push(r.get('id'));
             }
         });
@@ -434,6 +450,9 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
         /* le prix de la fiche lu sur le bouton : s'il a change entre-temps, le serveur ne fait rien et le dit */
         if ((prixFiche || reporterPrix) && vu !== null && vu !== undefined && vu !== '') {
             envoi.prixFicheVu = vu;
+        }
+        if (r.get('type') === 'BL_TVA') {
+            envoi.tvaVue = r.get('tva');
         }
         Ext.Ajax.request({
             url: '../api/v1/taches-internes/' + encodeURIComponent(r.get('id')) + '/faite', method: 'POST',

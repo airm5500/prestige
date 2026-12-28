@@ -477,7 +477,7 @@ public class JsonDataSourceApp extends AbstractSampleApp {
             params.put(JRParameter.REPORT_LOCALE, Locale.FRANCE);
             InputStream iostream = new ByteArrayInputStream(json.toString().getBytes(StandardCharsets.UTF_8));
             params.put(JsonQueryExecuterFactory.JSON_INPUT_STREAM, iostream);
-            JasperReport jasperReport = JasperCompileManager.compileReport(scr_report_file);
+            JasperReport jasperReport = report.reportManager.modeleCompile(scr_report_file);
             pathName = jdom.scr_report_pdf + fileName;
             JasperPrint jasperPrint = JasperFillManager.fillReport(jasperReport,
                     rest.report.FormatsEditions.avec(params));

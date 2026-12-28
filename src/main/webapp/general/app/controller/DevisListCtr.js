@@ -96,7 +96,7 @@ Ext.define('testextjs.controller.DevisListCtr', {
     },
 
     onPrintTicket: function (view, rowIndex, colIndex, item, e, rec, row) {
-        const linkUrl = "../FacturePdfServlet?mode=DEVIS&venteId="
+        const linkUrl = "../api/v1/editions/proforma/"
             + rec.get('lgPREENREGISTREMENTID');
         window.open(linkUrl);
     },
@@ -114,8 +114,7 @@ Ext.define('testextjs.controller.DevisListCtr', {
     },
 
     onExportPdf: function (view, rowIndex, colIndex, item, e, rec, row) {
-        const linkUrl = "../FacturePdfServlet?mode=DEVIS_FACTURE&venteId="
-            + rec.get('lgPREENREGISTREMENTID') + "&format=PDF";
+        const linkUrl = "../api/v1/editions/proforma-facture/" + rec.get('lgPREENREGISTREMENTID');
         window.open(linkUrl);
     },
 
@@ -136,7 +135,7 @@ Ext.define('testextjs.controller.DevisListCtr', {
         } else if (parseInt(item) === 6) {
             me.transformIntoVente(rec);
         } else if (parseInt(item) === 9) {
-            var linkUrl = "../FacturePdfServlet?mode=DEVIS&venteId="
+            var linkUrl = "../api/v1/editions/proforma/"
                 + rec.get('lgPREENREGISTREMENTID');
             window.open(linkUrl);
         }

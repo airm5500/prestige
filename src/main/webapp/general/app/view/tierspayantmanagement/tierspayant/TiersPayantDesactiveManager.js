@@ -3,7 +3,7 @@ var url_services_transaction_tierspayant = '../webservices/tierspayantmanagement
 // REST dedie (memes methodes metier et memes messages que la JSP ci-dessus)
 var url_rest_tierspayant = '../api/v1/tierspayant/gestion/';
 var url_services_data_typetierspayant = '../webservices/tierspayantmanagement/typetierspayant/ws_data.jsp';
-var url_services_pdf_tierspayant = '../webservices/tierspayantmanagement/tierspayant/ws_generate_pdf.jsp';
+var url_services_pdf_tierspayant = '../api/v1/editions/tiers-payants';
 
 var Me_Workflow;
 var lg_TYPE_TIERS_PAYANT_ID = "";
@@ -48,7 +48,7 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.TiersPayantDesactiv
         lg_TYPE_TIERS_PAYANT_ID = "";
         /* journal du 18/10 : la page ws_data.jsp n'existe pas, la liste restait vide ; liste REST des tiers payants */
         url_services_data_tierspayant = '../api/v1/tierspayant/list?str_STATUT=disable';
- url_services_pdf_tierspayant = '../webservices/tierspayantmanagement/tierspayant/ws_generate_pdf.jsp?str_STATUT=disable';
+ url_services_pdf_tierspayant = '../api/v1/editions/tiers-payants?str_STATUT=disable';
         var itemsPerPage = 20;
         var store = new Ext.data.Store({
             model: 'testextjs.model.TiersPayant',
@@ -384,7 +384,7 @@ Ext.define('testextjs.view.tierspayantmanagement.tierspayant.TiersPayantDesactiv
         var reg = new RegExp("[/]+", "g");
         var tableau = chaine.split(reg);
         var sitename = tableau[1];
-        var linkUrl = url_services_pdf_tierspayant + '&search_value=' + Ext.getCmp('rechecher').getValue() + "&lg_TYPE_TIERS_PAYANT_ID=" + lg_TYPE_TIERS_PAYANT_ID;
+        var linkUrl = url_services_pdf_tierspayant + '&search_value=' + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '') + "&lg_TYPE_TIERS_PAYANT_ID=" + lg_TYPE_TIERS_PAYANT_ID;
         testextjs.app.getController('App').onGeneratePdfFile(linkUrl);
     },
     onRemoveClick: function(grid, rowIndex) {

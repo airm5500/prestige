@@ -229,4 +229,15 @@ class AnalyseOrdonnancierTest {
         assertEquals("RUE D", VenteDTO.numeroClient("1", "", "RUE D"));
         assertEquals("", VenteDTO.numeroClient("1", null, null));
     }
+
+    @Test
+    @DisplayName("Liste des avoirs : le numero de la vente avant l'adresse, jamais une adresse postale")
+    void numeroDeLaListeDesAvoirs() {
+        assertEquals("0700000101", VenteDTO.numeroAvoir("1", " 0700000101 ", "RUE A", "0500000000"));
+        assertEquals("0500000000", VenteDTO.numeroAvoir("1", "", "RUE A", " 0500000000 "));
+        assertEquals("", VenteDTO.numeroAvoir("1", null, "RUE A 12", null));
+        assertEquals("07 00 00 03 03", VenteDTO.numeroAvoir("1", null, "07 00 00 03 03", ""));
+        assertEquals("", VenteDTO.numeroAvoir("6", null, "0700000303", null), "client standard : jamais l'adresse");
+        assertEquals("", VenteDTO.numeroAvoir("1", null, null, null));
+    }
 }

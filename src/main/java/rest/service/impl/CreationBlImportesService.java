@@ -191,6 +191,13 @@ public class CreationBlImportesService {
             if (e.optBoolean("fraisASaisir")) {
                 r.put("raison", fileupload.FraisExpedition.A_SAISIR);
             }
+            /* demande du 28/12 : fiches mises au taux de TVA du fichier */
+            JSONArray fiches = res.optJSONArray("fichesTva");
+            if (fiches != null && fiches.length() > 0) {
+                String tva = fiches.length() == 1 ? "TVA d'une fiche mise au taux du fichier"
+                        : "TVA de " + fiches.length() + " fiches mise au taux du fichier";
+                r.put("raison", r.has("raison") ? r.getString("raison") + " ; " + tva : tva).put("fichesTva", fiches);
+            }
             if (!bl.isEmpty()) {
                 r.put("blId", bl.get(0)[0]).put("reference", bl.get(0)[1]);
             }

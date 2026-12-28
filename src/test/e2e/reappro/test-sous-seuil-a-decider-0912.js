@@ -43,8 +43,9 @@ const VENDU = " AND f.lg_FAMILLE_ID IN (SELECT pd.lg_FAMILLE_ID FROM t_preenregi
   + " WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND p.dt_UPDATED >= NOW() - INTERVAL 30 DAY GROUP BY pd.lg_FAMILLE_ID HAVING SUM(pd.int_QUANTITY) > 0)";
 const attendu = () => ({ total: Number(q('SELECT COUNT(*) ' + REGLE)), vendus30: Number(q('SELECT COUNT(*) ' + REGLE + VENDU)) });
 const dansListe = (id) => q("SELECT COUNT(*) " + REGLE + " AND f.lg_FAMILLE_ID = '" + id + "'") === '1';
-const ligneAuto = (id) => q("SELECT IFNULL(MAX(CONCAT(d.lg_SUGGESTION_ORDER_DETAILS_ID, '|', d.int_NUMBER)), '') FROM t_suggestion_order_details d JOIN t_suggestion_order so"
-  + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID = '" + id + "'");
+/* 28/12 : les produits remis vont dans une nouvelle suggestion manuelle, plus dans la suggestion automatique */
+const ligneRemise = (id) => q("SELECT IFNULL(MAX(CONCAT(d.lg_SUGGESTION_ORDER_DETAILS_ID, '|', d.int_NUMBER)), '') FROM t_suggestion_order_details d JOIN t_suggestion_order so"
+  + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE so.str_STATUT IN ('auto', 'is_Process') AND d.lg_FAMILLE_ID = '" + id + "'");
 
 function restaurer(etat) {
   const ids = etat.produits.map((x) => "'" + x.id + "'").join(',');
@@ -55,8 +56,8 @@ function restaurer(etat) {
   exec('DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (' + ids + ") OR (dt_CREATED >= '" + etat.debut + "' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e'));"
     + ' DELETE FROM t_suggestion_ligne_retiree WHERE lg_FAMILLE_ID IN (' + ids + ") AND dt_RETRAIT >= '" + etat.debut + "';"
     + ' DELETE d FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID'
-    + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (" + ids + ") AND d.dt_CREATED >= '" + etat.debut + "';"
-    + " DELETE so FROM t_suggestion_order so WHERE so.str_STATUT = 'auto' AND so.dt_CREATED >= '" + etat.debut + "'"
+    + " WHERE (so.str_STATUT = 'auto' OR so.str_COMMENTAIRE LIKE 'Sous seuil, à décider du %') AND d.lg_FAMILLE_ID IN (" + ids + ") AND d.dt_CREATED >= '" + etat.debut + "';"
+    + " DELETE so FROM t_suggestion_order so WHERE (so.str_STATUT = 'auto' OR so.str_COMMENTAIRE LIKE 'Sous seuil, à décider du %') AND so.dt_CREATED >= '" + etat.debut + "'"
     + ' AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d WHERE d.lg_SUGGESTION_ORDER_ID = so.lg_SUGGESTION_ORDER_ID);');
   etat.produits.forEach((x) => exec('UPDATE t_famille SET int_SEUIL_MIN = ' + x.seuil + ', bool_SUGGERABLE = ' + x.suggerable + " WHERE lg_FAMILLE_ID = '" + x.id + "'"));
 }
@@ -125,6 +126,10 @@ function poser() {
       return { dans: z.left >= 0 && z.top >= 0 && z.right <= innerWidth && z.bottom <= innerHeight, pied: pied.bottom <= innerHeight && pied.height > 0, defile: corps.scrollHeight > corps.clientHeight,
         boutons: Array.from(d.querySelectorAll('.vc-pied button')).every((x) => { const c = x.getBoundingClientRect(); return c.left >= z.left && c.right <= z.right && x.scrollWidth <= x.clientWidth + 1; }) }; });
     ok('Ergonomie : fenêtre entière dans l\'écran, pied et boutons visibles, la liste défile dans son cadre', zone.dans && zone.pied && zone.boutons && (zone.defile || r.lignes.length < 8), JSON.stringify(zone));
+    /* 28/12 : un produit en rupture hors suggestion dit quoi faire, et pourquoi il ne reviendra pas seul */
+    const ruptures = r.lignes.filter((l) => /hors suggestion|aucune vente|Dans aucune suggestion/.test(l.c[7]) && Number(l.c[3]) <= 0), servis = r.lignes.filter((l) => Number(l.c[3]) > 0);
+    ok('Rupture hors suggestion : « à ajouter à la main », avec la raison ; jamais sur un produit en stock', ruptures.length > 0 && ruptures.every((l) => /En rupture, hors suggestion : à ajouter à la main/.test(l.c[7]) && /stock à 0 : sans vente, il ne reviendra pas seul en suggestion/.test(l.c[7]) && !/aucune vente/.test(l.c[7])) && servis.every((l) => !/rupture|stock à 0/.test(l.c[7])), ruptures.length + ' ruptures ; ' + (ruptures[0] || { c: [] }).c[7]);
+    ok('Rupture hors suggestion : texte entier dans la colonne à 1280 × 600', await p.evaluate(() => Array.from(document.querySelectorAll('.ss-fenetre tr[data-ligne] td:last-child')).every((td) => { const z = td.getBoundingClientRect(); return Array.from(td.children).every((x) => { const c = x.getBoundingClientRect(); return c.right <= z.right + 1 && x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === 'inline' && c.right <= z.right + 1; }); })));
     if (a.vendus30 > 50) {
       const r2 = await apres(() => bouton('suivant').click());
       ok('« Suivant » : page 2, d\'autres produits', /^Page 2 /.test(r2.page) && r2.lignes.length > 0 && r2.lignes[0].id !== r.lignes[0].id, r2.page);
@@ -138,16 +143,16 @@ function poser() {
     ok('Recherche par CIP + Entrée : le produit du jeu d\'essai, stock et seuil de la base, raison « Dans aucune suggestion »', r.lignes.length === 1 && l1.id === P[0].id && l1.c[3] === String(P[0].stock) && l1.c[4] === String(P[0].stock + 5) && /Dans aucune suggestion/.test(l1.c[7]), JSON.stringify(l1.c));
     ok('Après la recherche, le curseur reste dans le champ', await p.evaluate(() => document.activeElement === document.querySelector('.ss-fenetre input[data-recherche]')));
     await bouton('remettre').click();
-    ok('Rien de coché : le bouton ne fait rien et le dit au pied', (await lu()).message === 'Cochez au moins un produit.' && ligneAuto(P[0].id) === '', (await lu()).message);
+    ok('Rien de coché : le bouton ne fait rien et le dit au pied', (await lu()).message === 'Cochez au moins un produit.' && ligneRemise(P[0].id) === '', (await lu()).message);
     await cocher(P[0].id);
     let d = await deuxClics('remettre');
-    const cree = ligneAuto(P[0].id).split('|');
+    const cree = ligneRemise(P[0].id).split('|');
     const GROSSISTE1 = q("SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '" + P[0].grossiste + "'");
     const destination = q("SELECT CONCAT_WS('|', so.str_REF, so.str_STATUT, so.lg_GROSSISTE_ID) FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_SUGGESTION_ORDER_DETAILS_ID = '" + cree[0] + "'").split('|');
     ok('Premier clic : le bouton demande « Remettre 1 produit(s) ? »', d.question === 'Remettre 1 produit(s) ?', d.question);
-    ok('Second clic : résultat écrit au pied avec la suggestion de destination, produit sorti de la liste', ['', 'nouvelle '].some((n) => d.r.message === '1 produit(s) remis en suggestion automatique : ' + GROSSISTE1 + ' (' + n + 'suggestion ' + destination[0] + ').') && d.r.lignes.length === 0, d.r.message + ' / ' + d.r.lignes.length + ' ligne(s)');
-    ok('Le pied nomme la suggestion où le produit est allé : celle, automatique, du grossiste de sa fiche', destination[1] === 'auto' && destination[2] === P[0].grossiste, destination.join(' | '));
-    ok('En base : une ligne en suggestion automatique, quantité = « Qté proposée » affichée (seuil − stock + réappro)', cree.length === 2 && cree[1] === l1.c[6], 'ligne ' + cree[1] + ', écran ' + l1.c[6]);
+    ok('Second clic : résultat écrit au pied avec la suggestion de destination, produit sorti de la liste', d.r.message === '1 produit(s) remis en suggestion, dans une nouvelle suggestion : ' + GROSSISTE1 + ' (' + destination[0] + ').' && d.r.lignes.length === 0, d.r.message + ' / ' + d.r.lignes.length + ' ligne(s)');
+    ok('Le pied nomme la suggestion où le produit est allé : une suggestion manuelle, au grossiste de sa fiche', destination[1] === 'is_Process' && destination[2] === P[0].grossiste, destination.join(' | '));
+    ok('En base : une ligne en suggestion, quantité = « Qté proposée » affichée (seuil − stock + réappro)', cree.length === 2 && cree[1] === l1.c[6], 'ligne ' + cree[1] + ', écran ' + l1.c[6]);
 
     /* ----- 4. reporter ----- */
     r = await chercher(P[1].cip);
@@ -167,7 +172,7 @@ function poser() {
     const DEBUT = JSON.parse(fs.readFileSync(ETAT, 'utf8')).debut;
     const journal = (mot, cip) => q("SELECT COUNT(*) FROM t_event_log e JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE u.str_LOGIN = 'e2e' AND e.dt_CREATED >= '" + DEBUT + "' AND e.typeLog = 51 AND e.str_TABLE_CONCERN = 't_famille' AND e.str_DETAIL LIKE '%(" + cip + ")'"
       + " AND e.str_DESCRIPTION LIKE 'Sous seuil, à décider : 1 produit(s) " + mot + " : %(" + cip + ") référence%'");
-    const jl = [journal('remis en suggestion automatique', P[0].cip), journal('reporté(s) de 7 jours', P[1].cip), journal('marqué(s) « ne plus suggérer »', P[2].cip)];
+    const jl = [journal('remis dans une nouvelle suggestion', P[0].cip), journal('reporté(s) de 7 jours', P[1].cip), journal('marqué(s) « ne plus suggérer »', P[2].cip)];
     ok('Journal : chaque décision (remettre, reporter, ne plus suggérer) laisse une ligne au nom de l\'utilisateur, avec le produit', jl.join('') === '111', jl.join(' / '));
 
     /* ----- 6. produits couverts, puis decouverts ----- */
@@ -191,10 +196,10 @@ function poser() {
     const sup = p.waitForResponse((x) => /suggestion\/suggestion\//.test(x.url()), { timeout: 30000 });
     await confirmer.click();
     await sup;
-    /* l'écran existant annonce « Opération terminée » : on valide, puis on ne compte plus que les fenêtres des décisions */
-    await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click({ timeout: 15000 });
+    /* plan du 15/12 : plus de message « Opération terminée », la liste se recharge ; on ne compte plus que les fenêtres des décisions */
+    await p.waitForTimeout(1500);
     await p.evaluate(() => { window.e2eFenetres = []; });
-    ok('Préparation : ligne retirée, commande et suggestion supprimées', rl.http < 300 && rc.http < 300 && ligneAuto(P[0].id) === '' && q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'") === '0' && q("SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '" + CMD + "'") === '0', rl.http + ' / ' + rc.http);
+    ok('Préparation : ligne retirée, commande et suggestion supprimées', rl.http < 300 && rc.http < 300 && ligneRemise(P[0].id) === '' && q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'") === '0' && q("SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '" + CMD + "'") === '0', rl.http + ' / ' + rc.http);
     a = attendu();
     await p.waitForFunction((n) => { const x = Ext.ComponentQuery.query('#btnSousSeuil')[0]; return x && x.getText() === 'Sous seuil, à décider' + (n ? ' (' + n + ')' : ''); }, a.vendus30, { timeout: 30000 }).catch(() => null);
     await p.click('#rechecher-inputEl'); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete'); await p.keyboard.press('Enter');
@@ -230,17 +235,23 @@ function poser() {
     r = await lu();
     await p.unroute(/sous-seuil\/liste\?.*query=ZZLENT/);
     ok('Deux recherches de suite : la fenêtre montre la dernière, même si la première répond après', r.lignes.length === 1 && r.lignes[0].id === P[0].id, r.lignes.length + ' ligne(s) ' + r.vide);
-    /* 8d. plus de 200 produits cochés : 200 traités, les autres restent cochés */
-    a = attendu();
-    if (a.total >= 260) {
-      await chercher('');
-      for (let i = 0; i < 5; i++) { await p.locator(F + ' input[data-action="tout"]').click(); if (i < 4) { await apres(() => bouton('suivant').click()); } }
+    /* 8d (28/12). toutes les pages cochées d'un clic : tous traités, par envois successifs. Une recherche d'une centaine
+     * de produits et 20 par envoi : la base est partagée, on ne reporte pas toute la liste. */
+    const nb = (t) => Number(q('SELECT COUNT(*) ' + REGLE + " AND (f.int_CIP LIKE '%" + t + "%' OR f.str_NAME LIKE '%" + t + "%')"));
+    const T = ['417', '825', '333', '34', '27', '80', '341', '26', '84', '12', '3'].map((t) => ({ t, n: nb(t) })).find((x) => x.n > 50 && x.n <= 200);
+    ok('Jeu d\'essai : une recherche de 51 à 200 produits existe', !!T, T && T.t + ' : ' + T.n);
+    if (T) {
+      await chercher(T.t);
+      const ids = p.waitForResponse((x) => /sous-seuil\/produits/.test(x.url()), { timeout: 60000 });
+      await p.locator(F + ' input[data-action="tout"]').click(); await ids; await p.waitForTimeout(300);
       const coches = (await lu()).compte;
+      await p.evaluate(() => { testextjs.view.commandemanagement.suggestion.SousSeuilFenetre.MAX = 20; });
       await p.selectOption(F + ' select[data-report]', '7');
-      const reportsAvant = Number(q('SELECT COUNT(*) FROM t_sous_seuil_report'));
+      const actifs = () => Number(q('SELECT COUNT(*) FROM t_sous_seuil_report WHERE dt_JUSQUAU > CURDATE()')), reportsAvant = actifs();
       d = await deuxClics('reporter');
-      ok('250 produits cochés sur cinq pages : 200 sont reportés, les 50 autres restent cochés et le pied le dit', /^250 produit/.test(coches) && /^200 produit\(s\) reporté\(s\) de 7 jours/.test(d.r.message) && /50/.test(d.r.message) && /^50 produit/.test(d.r.compte)
-        && Number(q('SELECT COUNT(*) FROM t_sous_seuil_report')) - reportsAvant === 200, coches + ' / ' + d.r.message + ' / ' + d.r.compte);
+      await p.evaluate(() => { testextjs.view.commandemanagement.suggestion.SousSeuilFenetre.MAX = 200; });
+      ok('Case de l\'en-tête : les produits de toutes les pages sont cochés, puis tous reportés en plusieurs envois', coches.indexOf(T.n + ' produit(s) coché(s), toutes les pages') === 0 && d.r.message === T.n + ' produit(s) reporté(s) de 7 jours.' && /^Cochez/.test(d.r.compte) && d.r.lignes.length === 0
+        && actifs() - reportsAvant === T.n, coches + ' / ' + d.r.message + ' / ' + d.r.compte);
     }
     await p.keyboard.press('Escape');
     ok('Échap ferme la fenêtre', await p.waitForFunction(() => !document.querySelector('.ss-fenetre'), null, { timeout: 5000 }).then(() => true, () => false));

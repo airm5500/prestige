@@ -1,6 +1,6 @@
 var url_services_data_client = '../webservices/configmanagement/client/ws_data.jsp';
 var url_services_transaction_client = '../webservices/configmanagement/client/ws_transaction.jsp?mode=';
-var url_services_pdf_client = '../webservices/configmanagement/client/ws_generate_pdf.jsp';
+var url_services_pdf_client = '../api/v1/editions/clients';
 var url_services_data_typetierspayant = '../webservices/tierspayantmanagement/typetierspayant/ws_data.jsp';
 
 var Me_Workflow;
@@ -36,7 +36,7 @@ Ext.define('testextjs.view.configmanagement.client.ClientDesactiveManager', {
         /* plan « clients assures » (02/11), etape 3 : liste, activation, desactivation et suppression par l'API REST
            (memes methodes metier que la JSP) ; la reactivation d'un client assure exige un tiers-payant actif */
         url_services_data_client = '../api/v1/client/gestion?actifs=false';
-        url_services_pdf_client = '../webservices/configmanagement/client/ws_generate_pdf.jsp?str_STATUT=disable';
+        url_services_pdf_client = '../api/v1/editions/clients?str_STATUT=disable';
 
         var itemsPerPage = 20;
         var store = new Ext.data.Store({
@@ -348,7 +348,7 @@ Ext.define('testextjs.view.configmanagement.client.ClientDesactiveManager', {
         var tableau = chaine.split(reg);
         var sitename = tableau[1];
 
-        var linkUrl = url_services_pdf_client + '&search_value=' + Ext.getCmp('rechecher').getValue() + "&lg_TYPE_CLIENT_ID=" + lg_TYPE_CLIENT_ID;
+        var linkUrl = url_services_pdf_client + '&search_value=' + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '') + "&lg_TYPE_CLIENT_ID=" + lg_TYPE_CLIENT_ID;
         testextjs.app.getController('App').onGeneratePdfFile(linkUrl);
     },
     onbtnexportCsv: function() {

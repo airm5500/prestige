@@ -99,6 +99,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             'ventemanager #exporterExcel': {
                 click: this.onExporterExcel
             },
+            'ventemanager #controleReimpressions': {
+                click: this.ouvrirReimpressions
+            },
             'ventemanager #imprimerPdf': {
                 click: this.onImprimerPdf
             },
@@ -345,7 +348,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
     onFacture: function (view, rowIndex, colIndex, item, e, rec, row) {
         const me = this;
         const client = rec.get('clientFullName');
-        const linkUrl = '../webservices/sm_user/detailsvente/ws_generate_facture_pdf.jsp?lg_PREENREGISTREMENT_ID=' + rec.get('lgPREENREGISTREMENTID');
+        const linkUrl = '../api/v1/editions/facture-vente/' + rec.get('lgPREENREGISTREMENTID');
         if (client !== '') {
             window.open(linkUrl);
         } else {
@@ -667,6 +670,50 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         });
         me.getVentemanagerGrid().getStore().currentPage = etat.page;
     },
+    /* suite du plan du 27/12, point 9 : controle des reimpressions, sur la periode affichee */
+    montrerReimpressions: function (vue) {
+        const bouton = vue && vue.down('#controleReimpressions');
+        if (!bouton) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/duplicatas/droit',
+            success: function (r) {
+                const o = Ext.JSON.decode(r.responseText, true) || {};
+                if (o.autorise && !bouton.isDestroyed) {
+                    bouton.show();
+                    bouton.compte = true;
+                    testextjs.app.getController('VenteFinisCtr').compterReimpressions(bouton);
+                }
+            }
+        });
+    },
+    /** Demande du 28/12, point 2 : nombre de reimpressions de la periode affichee, sur le bouton. */
+    compterReimpressions: function (bouton) {
+        const vue = bouton.up('ventemanager'), du = vue && vue.down('#dtStart').getSubmitValue(), au = vue && vue.down('#dtEnd').getSubmitValue();
+        if (!du || !au) {
+            return;
+        }
+        const demande = bouton.demande = (bouton.demande || 0) + 1;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/duplicatas/utilisateurs', params: {du: du, au: au},
+            callback: function (opt, ok, r) {
+                if (bouton.isDestroyed || demande !== bouton.demande) {
+                    return;
+                }
+                const o = ok ? Ext.JSON.decode(r.responseText, true) || {} : {};
+                bouton.setText('Réimpressions' + (o.data ? ' (<b>' + Ext.util.Format.number(Ext.Array.sum(Ext.Array.map(o.data, function (l) {
+                    return l.reimpressions;
+                })), '0,000') + '</b>)' : ''));
+            }
+        });
+    },
+    ouvrirReimpressions: function (bouton) {
+        const vue = bouton.up('ventemanager');
+        Ext.create('testextjs.view.vente.ControleReimpressions', {
+            du: vue.down('#dtStart').getValue(), au: vue.down('#dtEnd').getValue()
+        }).show();
+    },
     /* demande du 16/12 : droit et recul de l'annulation datee, lus une fois a l'ouverture de l'ecran */
     annulationDatee: null,
     chargerDroitAnnulationDatee: function (fin) {
@@ -755,6 +802,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             });
         }
         const vue = me.getVentemanager();
+        me.montrerReimpressions(vue);
         /* retour d'une modification refusee (aucun changement) : memes criteres, meme page */
         if (me.filtresRetour && vue && vue.data && vue.data.retourModification) {
             me.restaurerFiltres(me.filtresRetour);
@@ -776,6 +824,10 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
     doSearch: function () {
         const me = this;
         me.getVentemanagerGrid().getStore().load({params: me.criteres()});
+        const reimpressions = me.getVentemanagerGrid().down('#controleReimpressions') || Ext.ComponentQuery.query('ventemanager #controleReimpressions')[0];
+        if (reimpressions && reimpressions.compte) {
+            me.compterReimpressions(reimpressions);
+        }
     },
     /* Le fichier est produit par le serveur avec les criteres affiches. On passe par window.location et
      * non par Ext.Ajax : la reponse est un fichier, c'est au navigateur de le prendre en charge. */

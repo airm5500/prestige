@@ -41,6 +41,7 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
 const T = String(Date.now()).slice(-6);
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
+require('../outils/grossistes-essai'); /* noms DPCI et COPHARMED, le temps du test */
 const DPCI = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = 'DPCI' AND str_STATUT = 'enable' LIMIT 1");
 const UBI = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE LIKE 'LABOREX-CI YOP%' AND str_STATUT = 'enable' LIMIT 1");
 const COPH = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = 'COPHARMED' AND str_STATUT = 'enable' LIMIT 1");

@@ -6,6 +6,7 @@
  *  - « À régulariser » : cocher les lignes, corriger la quantite ou le prix dans la grille, puis soit enregistrer la
  *    facture recue (comptee a sa date), soit indiquer que le grossiste reprend les boites encore en stock.
  *  - « Factures et reprises » : ce qui a ete fait ; une facture saisie par erreur s'y annule.
+ *  - « Constats » (27/12) : trace remise au grossiste, voir ConstatsLivraison.js.
  * Confirmation dans les boutons, messages dans l'ecran : aucune fenetre.
  */
 Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
@@ -14,6 +15,7 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
     cls: 'livrenonfacture',
     title: 'Livré non facturé',
     layout: 'fit',
+    requires: ['testextjs.view.commandemanagement.ConstatsLivraison'],
 
     initComponent: function () {
         var me = this;
@@ -38,7 +40,7 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
                 }
             });
         };
-        me.store = magasin('a-regulariser', ['id', 'refBl', 'dateBl', {name: 'jours', type: 'int'}, 'grossisteId', 'grossiste', 'cip', 'nom',
+        me.store = magasin('a-regulariser', ['id', 'refBl', 'dateBl', {name: 'jours', type: 'int'}, 'grossisteId', 'grossiste', 'produitId', 'cip', 'nom',
             {name: 'quantite', type: 'int'}, {name: 'facturee', type: 'int'}, {name: 'reprise', type: 'int'}, {name: 'reste', type: 'int'},
             {name: 'prixPrevu', type: 'int'}, {name: 'tauxTva', type: 'int'}, {name: 'stock', type: 'int'},
             {name: 'aTraiter', type: 'int', mapping: 'reste'}, {name: 'prixFacture', type: 'int', mapping: 'prixPrevu'}], function (o, ok) {
@@ -151,6 +153,10 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
                                             }},
                                         {xtype: 'button', itemId: 'lnfReprendre', text: 'Repris par le grossiste', cls: 'ordo-btn', disabled: true, handler: function (b) {
                                                 me.reprendre(b);
+                                            }},
+                                        {xtype: 'button', itemId: 'lnfConstat', text: 'Constat', cls: 'ordo-btn', disabled: true,
+                                            tooltip: 'Préparer un constat avec les lignes cochées', handler: function () {
+                                                me.constater();
                                             }}
                                     ]},
                                 {xtype: 'toolbar', dock: 'bottom', items: [{xtype: 'component', itemId: 'lnfRetour', minHeight: 18, html: ''}]}]
@@ -195,7 +201,11 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
                                             }},
                                         {xtype: 'component', itemId: 'lnfRetourFaits', margin: '0 0 0 12', html: ''}
                                     ]}]
-                        }
+                        },
+                        {xtype: 'constatslivraison', filtres: function () {
+                                return {grossisteId: me.down('#lnfGrossiste').getValue() || '',
+                                    query: Ext.String.trim(me.down('#lnfRecherche').getValue() || '')};
+                            }}
                     ]}]
         });
         me.callParent(arguments);
@@ -217,6 +227,10 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
     },
 
     charger: function () {
+        if (this.down('#lnfOnglets').getActiveTab().itemId === 'lnfConstats') {
+            this.down('#lnfConstats').charger();
+            return;
+        }
         (this.surRegulariser() ? this.store : this.faits).loadPage(1);
     },
 
@@ -246,6 +260,25 @@ Ext.define('testextjs.view.commandemanagement.LivreNonFacture', {
         me.down('#lnfTtc').update(l.length ? 'TTC <b>' + me.f(ht + Number(champ.getValue() || 0)) + '</b>' : '');
         me.down('#lnfFacturer').setDisabled(!l.length || me.envoi);
         me.down('#lnfReprendre').setDisabled(!l.length || me.envoi);
+        me.down('#lnfConstat').setDisabled(!l.length || me.envoi);
+    },
+
+    /** Lignes cochees -> onglet « Constats », pre-rempli (rien n'est enregistre). */
+    constater: function () {
+        var me = this, l = me.cochees(), unique = function (champ) {
+            return Ext.Array.unique(Ext.Array.map(l, function (r) {
+                return r.get(champ);
+            }));
+        };
+        if (unique('grossisteId').length > 1) {
+            me.dire('Un constat ne concerne qu\'un seul grossiste : choisissez-le en haut de l\'écran.', false);
+            return;
+        }
+        var constats = me.down('#lnfConstats'), bl = unique('refBl');
+        me.down('#lnfOnglets').setActiveTab(constats);
+        constats.preparer(l[0].get('grossisteId'), bl.length === 1 ? bl[0] : '', Ext.Array.map(l, function (r) {
+            return {produitId: r.get('produitId'), cip: r.get('cip'), nom: r.get('nom'), quantite: r.get('aTraiter'), motif: 'LIVRE_NON_FACTURE'};
+        }));
     },
 
     facturer: function (b) {

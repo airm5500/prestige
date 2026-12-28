@@ -1049,3 +1049,21 @@
 .x-grid-row.msg-non-lu .x-grid-cell {
     font-weight: bold;
 }
+
+/* suite du plan du 27/12, point 8 : bulle d'acces rapide de l'ecran de vente ; elle grossit au survol (28/12) */
+.par-bulle { position: fixed; z-index: 9000; width: 46px; height: 46px; }
+.par-bouton { width: 46px; height: 46px; border: 0; border-radius: 50%; background: #1e3a5f; color: #fff; font-size: 19px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, .35); cursor: pointer; transition: transform .18s ease-out; }
+.par-bouton:hover, .par-bouton:focus-visible, .par-ouverte .par-bouton { background: #2b5288; transform: scale(1.22); }
+.par-menu button { transition: transform .15s ease-out; transform-origin: left center; }
+.par-menu button:hover { transform: scale(1.05); }
+@media (prefers-reduced-motion: reduce) { .par-bouton, .par-menu button { transition: none; } }
+.par-menu { display: none; position: absolute; left: 0; bottom: 54px; min-width: 200px; padding: 6px; border-radius: 10px;
+    background: #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
+.par-ouverte .par-menu { display: block; }
+.par-bas .par-menu { top: 54px; bottom: auto; }
+.par-gauche .par-menu { left: auto; right: 0; }
+.par-menu button { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 6px; background: none;
+    color: #1e2a36; font: 600 13px Arial, sans-serif; text-align: left; white-space: nowrap; cursor: pointer; }
+.par-menu button i { width: 24px; color: #1e3a5f; }
+.par-menu button:hover, .par-menu button:focus { background: #e8eef6; }

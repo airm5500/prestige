@@ -33,9 +33,9 @@ public final class AlertesEvenements {
     }
 
     /** Les alertes que l'utilisateur peut cocher ou decocher (cle de preference, dans l'ordre de la carte). */
-    public static final List<String> CLES = Collections.unmodifiableList(
-            Arrays.asList("ruptures", "peremptions", "reserve", "rayon", "commande", "renouvellements", "avoirs",
-                    "negatifs", "nonvendus", "crees", "retours", "annulees", "ajustements", "prix", "impayes"));
+    public static final List<String> CLES = Collections.unmodifiableList(Arrays.asList("ruptures", "peremptions",
+            "reserve", "rayon", "commande", "renouvellements", "avoirs", "negatifs", "nonvendus", "crees", "retours",
+            "annulees", "ajustements", "prix", "impayes", "reimpressions", "tvabl"));
 
     /** Les alertes decochees, lues de « a,b,c » : seules les cles connues sont gardees. */
     public static Set<String> decochees(String liste) {

@@ -680,7 +680,7 @@ onCreateInventaireClick: function () {
         }
         let _groupby = parseInt(groupby);
 
-        var linkUrl = '../BalancePdfServlet?mode=SAISIE_PERIMES&query=' + query
+        var linkUrl = '../api/v1/editions/perimes?query=' + encodeURIComponent(query || '')
                 + '&codeGrossiste=' + codeGrossiste + '&codeRayon=' + codeRayon +
                 '&codeFamile=' + codeFamile + '&dtEnd=' + dtEnd + '&dtStart=' + dtStart
                 + '&groupby=' + _groupby;

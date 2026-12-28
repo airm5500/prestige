@@ -4,7 +4,7 @@
  * difference voulue : UNE notification « Entrée quantité UG » par bon (avant : une par ligne a partir de la premiere
  * ligne avec UG, chacune avec la liste cumulee).
  * Vrai chemin : menu > Bon de livraison, icone « Detail livraison », « ENTREE EN STOCK », « Oui » aux UG, « Oui » a la
- * confirmation, « Non » a l'impression, « Non » aux etiquettes.
+ * confirmation, « Oui » a l'impression (feuille de rangement, 28/12), « Non » aux etiquettes.
  *
  * Bon d'essai de 6 lignes, 5 produits (hors reserve, sans controle de peremption, hors prix tableau) :
  *   D1 A : commande 4, UG 1, deux lots (3 et 2 dont 1 gratuite)    -> entree 5, UG 1
@@ -126,9 +126,24 @@ const fiche = (f) => q(`SELECT CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMB
     }
     if (!await attendreMessage(p, 'impression des entrées', 60000)) { throw new Error('pas de question d\'impression après l\'entrée : '
       + await p.evaluate(() => Ext.ComponentQuery.query('messagebox{isVisible()}').map((m) => m.el.dom.textContent).join(' | '))); }
-    await repondre(p, 'no');
+    const demandes = [], reponses = [];
+    /* la reponse recue par l'onglet ouvert, jamais une seconde demande */
+    p.context().on('response', (r) => { if (/ws_generate_pdf|editions\/entree-stock/.test(r.url())) { demandes.push(r.url()); reponses.push({ s: r.status(), u: r.headers().location || r.url() }); } });
+    const onglet = p.waitForEvent('popup', { timeout: 20000 });
+    await repondre(p, 'yes');
+    const o = await onglet;
+    for (let i = 0; i < 100 && !demandes.length; i++) { await p.waitForTimeout(100); }
+    await o.close().catch(() => {});
     if (await attendreMessage(p, 'imprimer les étiquettes', 20000)) { await repondre(p, 'no'); }
     await p.waitForTimeout(1500);
+    /* feuille de rangement : CE bon, chaque ligne avec le stock avant / apres de son mouvement */
+    const rep = reponses[0];
+    const fichier = /\.pdf$/.test(rep.u) ? require('../support/editions').fichierEdition(rep.u) : '';
+    const feuille = fichier && require('fs').existsSync(fichier) ? execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', fichier, '-'], { encoding: 'utf8' }).replace(/[\u00a0\u202f]/g, ' ') : '';
+    const mvts = q(`SELECT CONCAT_WS('|', f.int_CIP, m.qteDebut, m.qteFinale) FROM HMvtProduit m JOIN t_famille f ON f.lg_FAMILLE_ID = m.lg_FAMILLE_ID WHERE m.pkey LIKE '${BL}-D%'`).split('\n').map((l) => l.split('|'));
+    ok('« Oui » à l\'impression : feuille de rangement du bon', demandes[0].includes('editions/entree-stock/' + BL) && feuille.includes(REF), demandes[0].split('/prestige')[1] + ' ' + rep.s);
+    ok('Feuille : chaque ligne avec le stock avant / après de son mouvement', mvts.length === LIGNES.length
+      && mvts.every(([c, d, f]) => feuille.split(/(?=CIP \d)/).some((x) => x.startsWith('CIP ' + c) && new RegExp('\\s' + d + ' / ' + f + '\\s').test(x))), mvts.map((m) => m.join(':')).join(' '));
 
     /* ---- bilan ---- */
     ok('Bon clôturé', q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BL}'`) === 'is_Closed');

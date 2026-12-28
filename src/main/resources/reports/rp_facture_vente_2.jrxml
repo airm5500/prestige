@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Suite du plan du 27/12, point 2 : facture de vente (remplace rp_facture_vente a l'impression ; l'ancien etat reste en place).
+  Lignes : commonTasks.dto.LigneFactureVenteDTO, triees par designation. Embarque dans le war. -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="rp_facture_vente_2" pageWidth="595" pageHeight="842" columnWidth="535" leftMargin="30" rightMargin="30" topMargin="24" bottomMargin="22"
+              whenNoDataType="AllSectionsNoDetail">
+    <style name="entete" mode="Opaque" backcolor="#EEF3F9" forecolor="#1F3A5F" fontSize="8" isBold="true" vAlign="Middle"/>
+    <style name="cellule" fontSize="8" vAlign="Middle"/>
+    <style name="titre" forecolor="#1F3A5F" isBold="true"/>
+    <style name="petit" fontSize="7" forecolor="#5B6673"/>
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_AUTRE_DESC" class="java.lang.String"/>
+    <parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+    <parameter name="P_FOOTER_RC" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_REFERENCE" class="java.lang.String"/>
+    <parameter name="P_DATE" class="java.lang.String"/>
+    <parameter name="P_CLIENT" class="java.lang.String"/>
+    <parameter name="P_TELEPHONE" class="java.lang.String"/>
+    <parameter name="P_TVA_TAUX" class="java.lang.String"/>
+    <parameter name="P_TVA_HT" class="java.lang.String"/>
+    <parameter name="P_TVA_MONTANT" class="java.lang.String"/>
+    <parameter name="P_TVA_TTC" class="java.lang.String"/>
+    <parameter name="P_TOTAL_HT" class="java.lang.String"/>
+    <parameter name="P_TOTAL_TVA" class="java.lang.String"/>
+    <parameter name="P_TOTAL_REMISE" class="java.lang.String"/>
+    <parameter name="P_TOTAL_NET" class="java.lang.String"/>
+    <field name="code" class="java.lang.String"/>
+    <field name="designation" class="java.lang.String"/>
+    <field name="quantite" class="java.lang.Integer"/>
+    <field name="prixUnitaire" class="java.lang.Integer"/>
+    <field name="tauxTva" class="java.lang.Integer"/>
+    <field name="montantHt" class="java.lang.Integer"/>
+    <field name="montantTtc" class="java.lang.Integer"/>
+    <title><band height="142">
+<textField isBlankWhenNull="true"><reportElement style="titre" x="0" y="0" width="330" height="20"/><textElement textAlignment="Left"><font size="15" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="0" y="20" width="330" height="12"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_AUTRE_DESC}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="0" y="32" width="330" height="22"/><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[$P{P_INSTITUTION_ADRESSE}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="titre" x="335" y="0" width="200" height="28"/><textElement textAlignment="Right"><font size="20" isBold="true"/></textElement><textFieldExpression><![CDATA["FACTURE"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="335" y="29" width="200" height="14"/><textElement textAlignment="Right"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA["N° " + $P{P_REFERENCE}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="335" y="45" width="200" height="12"/><textElement textAlignment="Right"><font size="9"/></textElement><textFieldExpression><![CDATA["Date : " + $P{P_DATE}]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="280" y="66" width="255" height="58" forecolor="#FFFFFF" backcolor="#F6F8FB"/></rectangle>
+<staticText><reportElement style="petit" x="292" y="72" width="230" height="10"/><textElement textAlignment="Left"></textElement><text><![CDATA[CLIENT]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement  x="292" y="84" width="232" height="18"/><textElement textAlignment="Left"><font size="11" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_CLIENT}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement  x="292" y="103" width="232" height="12"/><textElement textAlignment="Left"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_TELEPHONE} == null || $P{P_TELEPHONE}.trim().isEmpty() ? "" : "Tél. : " + $P{P_TELEPHONE}]]></textFieldExpression></textField>
+    </band></title>
+    <columnHeader><band height="22">
+<staticText><reportElement style="entete" x="0" y="0" width="72" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Code]]></text></staticText>
+<staticText><reportElement style="entete" x="72" y="0" width="199" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Left"></textElement><text><![CDATA[Désignation]]></text></staticText>
+<staticText><reportElement style="entete" x="271" y="0" width="32" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Qté]]></text></staticText>
+<staticText><reportElement style="entete" x="303" y="0" width="54" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[P.U. TTC]]></text></staticText>
+<staticText><reportElement style="entete" x="357" y="0" width="34" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[TVA]]></text></staticText>
+<staticText><reportElement style="entete" x="391" y="0" width="70" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Montant HT]]></text></staticText>
+<staticText><reportElement style="entete" x="461" y="0" width="74" height="20"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Montant TTC]]></text></staticText>
+    </band></columnHeader>
+    <detail><band height="18" splitType="Prevent">
+<textField isBlankWhenNull="true"><reportElement style="cellule" x="0" y="0" width="72" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[$F{code}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement style="cellule" x="72" y="0" width="199" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[$F{designation}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="271" y="0" width="32" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right"></textElement><textFieldExpression><![CDATA[$F{quantite}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="303" y="0" width="54" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right"></textElement><textFieldExpression><![CDATA[$F{prixUnitaire}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="cellule" x="357" y="0" width="34" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right"></textElement><textFieldExpression><![CDATA[$F{tauxTva} + " %"]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="391" y="0" width="70" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right"></textElement><textFieldExpression><![CDATA[$F{montantHt}]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" pattern="#,##0"><reportElement style="cellule" x="461" y="0" width="74" height="18" stretchType="RelativeToTallestObject"/><box leftPadding="4" rightPadding="4"><bottomPen lineWidth="0.4" lineColor="#D3DAE1"/></box><textElement textAlignment="Right"><font isBold="true"/></textElement><textFieldExpression><![CDATA[$F{montantTtc}]]></textFieldExpression></textField>
+    </band></detail>
+    <pageFooter><band height="24">
+<line><reportElement x="0" y="2" width="535" height="1" forecolor="#D3DAE1"/></line><textField isBlankWhenNull="true"><reportElement style="petit" x="0" y="5" width="440" height="18"/><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[($P{P_FOOTER_RC} == null ? "" : $P{P_FOOTER_RC} + "\n") + "Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()) + ($P{P_PRINTED_BY} == null ? "" : " par" + $P{P_PRINTED_BY})]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true"><reportElement style="petit" x="440" y="5" width="75" height="10"/><textElement textAlignment="Right"></textElement><textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER} + " / "]]></textFieldExpression></textField>
+<textField isBlankWhenNull="true" evaluationTime="Report"><reportElement style="petit" x="515" y="5" width="20" height="10"/><textElement textAlignment="Left"></textElement><textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression></textField>
+    </band></pageFooter>
+    <summary><band height="122" splitType="Prevent">
+<staticText><reportElement style="entete" x="0" y="12" width="48" height="16"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Taux TVA]]></text></staticText>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement  x="0" y="30" width="48" height="14"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_TVA_TAUX}]]></textFieldExpression></textField>
+<staticText><reportElement style="entete" x="48" y="12" width="66" height="16"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[Base HT]]></text></staticText>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement  x="48" y="30" width="66" height="14"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_TVA_HT}]]></textFieldExpression></textField>
+<staticText><reportElement style="entete" x="114" y="12" width="60" height="16"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[TVA]]></text></staticText>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement  x="114" y="30" width="60" height="14"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_TVA_MONTANT}]]></textFieldExpression></textField>
+<staticText><reportElement style="entete" x="174" y="12" width="66" height="16"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"></textElement><text><![CDATA[TTC]]></text></staticText>
+<textField isBlankWhenNull="true" isStretchWithOverflow="true"><reportElement  x="174" y="30" width="66" height="14"/><box leftPadding="4" rightPadding="4"/><textElement textAlignment="Right"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_TVA_TTC}]]></textFieldExpression></textField>
+<staticText><reportElement  x="300" y="12" width="120" height="16"/><textElement textAlignment="Left"><font size="9"/></textElement><text><![CDATA[Total HT]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement  x="420" y="12" width="115" height="16"/><textElement textAlignment="Right"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_HT} + " F"]]></textFieldExpression></textField>
+<staticText><reportElement  x="300" y="28" width="120" height="16"/><textElement textAlignment="Left"><font size="9"/></textElement><text><![CDATA[Total TVA]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement  x="420" y="28" width="115" height="16"/><textElement textAlignment="Right"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_TVA} + " F"]]></textFieldExpression></textField>
+<staticText><reportElement  x="300" y="44" width="120" height="16"/><textElement textAlignment="Left"><font size="9"/></textElement><text><![CDATA[Total remise]]></text></staticText>
+<textField isBlankWhenNull="true"><reportElement  x="420" y="44" width="115" height="16"/><textElement textAlignment="Right"><font size="9" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_REMISE} + " F"]]></textFieldExpression></textField>
+<rectangle radius="6"><reportElement mode="Opaque" x="290" y="64" width="245" height="30" forecolor="#A9BCD3" backcolor="#EEF3F9"/><graphicElement><pen lineWidth="0.6"/></graphicElement></rectangle>
+<staticText><reportElement x="300" y="71" width="110" height="18" forecolor="#1F3A5F"/><textElement><font size="12" isBold="true"/></textElement><text><![CDATA[NET À PAYER]]></text></staticText>
+<textField><reportElement x="400" y="69" width="127" height="20" forecolor="#1F3A5F"/><textElement textAlignment="Right"><font size="14" isBold="true"/></textElement><textFieldExpression><![CDATA[$P{P_TOTAL_NET} + " F CFA"]]></textFieldExpression></textField>
+    </band></summary>
+</jasperReport>

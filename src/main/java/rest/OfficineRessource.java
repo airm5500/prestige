@@ -29,10 +29,15 @@ public class OfficineRessource {
 
     private static final Logger LOG = Logger.getLogger(OfficineRessource.class.getName());
 
+    /** Menu « Identification Pharmacie ». */
+    private static final String DROIT = "P_INFO_OFFICINE";
+
     @Inject
     private OfficineService officineService;
     @Inject
     private HttpServletRequest servletRequest;
+    @javax.ejb.EJB
+    private rest.service.impl.NumerosTitulaireService numerosTitulaire;
 
     @GET
     public Response getAllOfficines() {
@@ -82,6 +87,9 @@ public class OfficineRessource {
             json.put("str_FIRST_NAME", officine.getStrFIRSTNAME());
             json.put("str_PHONE",
                     util.TelephonesOfficine.affiche(officine.getStrPHONE(), officine.getStrAUTRESPHONES()));
+            if (Droits.a(servletRequest, DROIT)) {
+                json.put("str_PHONES_TITULAIRE", numerosTitulaire.lire());
+            }
             json.put("str_NOM_ABREGE", officine.getStrNOMABREGE());
             json.put("str_NOM_COMPLET", officine.getStrNOMCOMPLET());
             json.put("str_COMMENTAIRE2", officine.getStrCOMMENTAIRE2());
@@ -126,9 +134,26 @@ public class OfficineRessource {
             @FormParam("str_CENTRE_IMPOSITION") String centreImposition,
             @FormParam("str_NUM_COMPTABLE") String numComptable,
             @FormParam("str_COMMENTAIREOFFICINE") String commentaireOfficine,
-            @FormParam("str_COMPTE_BANCAIRE") String compteBancaire) {
+            @FormParam("str_COMPTE_BANCAIRE") String compteBancaire,
+            @FormParam("str_PHONES_TITULAIRE") String phonesTitulaire) {
         if (currentUser() == null) {
             return deconnecte();
+        }
+        /* suite du plan du 27/12, point 10 : numero du titulaire invalide -> rien n'est enregistre */
+        String motif = rest.service.impl.NumerosTitulaireService.controler(phonesTitulaire);
+        if (motif != null) {
+            return Response.ok().entity(
+                    new JSONObject().put("success", commonparameter.PROCESS_FAILED).put("errors", motif).toString())
+                    .build();
+        }
+        /*
+         * relecture de Codex : ces numeros recoivent le ticket Z, seul le menu « Identification Pharmacie » les change
+         */
+        if (phonesTitulaire != null && !Droits.a(servletRequest, DROIT)) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
+                            .put("errors", "Vous n'avez pas le droit de modifier les numéros du titulaire.").toString())
+                    .build();
         }
         dataManager odm = new dataManager();
         odm.initEntityManager();
@@ -143,6 +168,10 @@ public class OfficineRessource {
                     StringUtils.defaultString(registreCommerce), StringUtils.defaultString(registreImposition),
                     StringUtils.defaultString(centreImposition), StringUtils.defaultString(numComptable),
                     StringUtils.defaultString(commentaireOfficine), StringUtils.defaultString(compteBancaire));
+            /* champ absent (ancien ecran en cache) : les numeros enregistres restent */
+            if (phonesTitulaire != null && commonparameter.PROCESS_SUCCESS.equals(em.getMessage())) {
+                numerosTitulaire.enregistrer(phonesTitulaire);
+            }
             return Response.ok().entity(new JSONObject().put("success", em.getMessage())
                     .put("errors", StringUtils.defaultString(em.getDetailmessage())).toString()).build();
         } catch (Exception e) {

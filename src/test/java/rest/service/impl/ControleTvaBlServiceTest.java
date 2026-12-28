@@ -27,6 +27,9 @@ class ControleTvaBlServiceTest {
     private String parametre = "1";
     private final List<Object[]> lignes = new ArrayList<>();
     private final List<Object[]> blv = new ArrayList<>();
+    /** Fichier importe : {produit, taux} ; et {lignes non reprises, somme quantite x prix x taux}. */
+    private final List<Object[]> fichier = new ArrayList<>();
+    private final Object[] absentes = { 0, 0 };
     private final List<Object[]> bons = new ArrayList<>();
     private final List<Object[]> facturees = new ArrayList<>();
     private final List<Object[]> lignesBon = new ArrayList<>();
@@ -50,10 +53,14 @@ class ControleTvaBlServiceTest {
 
     private Query requete(String sql) {
         List<?> r = sql.contains("t_parameters") ? Collections.singletonList(parametre)
-                : sql.contains("SELECT motif FROM t_bl_tva_controle") ? motifs
-                        : sql.contains("AS produits") ? bons
-                                : sql.contains("AS bon_facture") ? facturees : sql.contains("AS bon_ligne") ? lignesBon
-                                        : sql.contains("t_pharmaml_blv_ligne") ? blv : lignes;
+                : sql.contains("AS non_reprises") ? Collections.singletonList(absentes)
+                        : sql.contains("ligne_import_grossiste") ? fichier : sql.contains("AND int_VALUE IS NOT NULL")
+                                ? List.of(new Object[] { 0, "1" }, new Object[] { 18, "2" }, new Object[] { 9, "3" })
+                                : sql.contains("SELECT motif FROM t_bl_tva_controle") ? motifs
+                                        : sql.contains("AS produits") ? bons
+                                                : sql.contains("AS bon_facture") ? facturees
+                                                        : sql.contains("AS bon_ligne") ? lignesBon
+                                                                : sql.contains("t_pharmaml_blv_ligne") ? blv : lignes;
         return (Query) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { Query.class },
                 (p, m, a) -> {
                     if ("setParameter".equals(m.getName())) {
@@ -70,6 +77,60 @@ class ControleTvaBlServiceTest {
         TUser u = new TUser("u");
         u.setLgEMPLACEMENTID(new TEmplacement("9"));
         return u;
+    }
+
+    /**
+     * Demande du 28/12 : la TVA attendue suit les taux du fichier, sinon ceux des fiches ; elle est exactement celle du
+     * fichier quand toutes ses lignes sont reprises, et les fiches annoncees sont celles qui different, une fois.
+     */
+    @Test
+    void laTvaDuFichierPrimeSurCelleDesFiches() throws Exception {
+        Random h = new Random(2812L);
+        int[] taux = { 0, 9, 18 };
+        for (int cas = 0; cas < 3000; cas++) {
+            lignes.clear();
+            fichier.clear();
+            long cumul = 0;
+            long ht = 0;
+            int differents = 0;
+            int n = 1 + h.nextInt(8);
+            for (int i = 0; i < n; i++) {
+                int q = 1 + h.nextInt(20);
+                int prix = 100 + h.nextInt(20_000);
+                Integer fiche = h.nextInt(6) == 0 ? null : Integer.valueOf(taux[h.nextInt(3)]);
+                Integer lu = h.nextInt(4) == 0 ? null : Integer.valueOf(taux[h.nextInt(3)]);
+                lignes.add(new Object[] { "p" + i, q, q, prix, fiche, "Produit " + i });
+                if (lu != null) {
+                    fichier.add(new Object[] { "p" + i, lu });
+                    differents += lu.equals(fiche) ? 0 : 1;
+                }
+                ht += (long) q * prix;
+                cumul += (long) q * prix * (lu != null ? lu : fiche == null ? 0 : fiche);
+            }
+            JSONObject r = service().attendueCommande("c", null, ht, 0L, operateur());
+            assertEquals(Math.round(cumul / 100.0), r.getLong("tvaAttendue"), 1.0, "cas " + cas);
+            assertEquals(differents, r.getJSONArray("fiches").length());
+            assertFalse(service()
+                    .verifierCommande(true, "c", null, (int) ht, 0L, (int) r.getLong("tvaAttendue"), null, operateur())
+                    .refusee());
+        }
+    }
+
+    /** Taux contradictoires pour un produit, ou inconnu de Prestige : la fiche fait foi. */
+    @Test
+    void unTauxDouteuxLaisseLaFiche() throws Exception {
+        lignes.add(new Object[] { "p", 10, 10, 1_000, 18, "P" });
+        lignes.add(new Object[] { "q", 10, 10, 1_000, 9, "Q" });
+        fichier.add(new Object[] { "p", 0 });
+        fichier.add(new Object[] { "p", 18 });
+        fichier.add(new Object[] { "q", 7 });
+        absentes[0] = 2;
+        absentes[1] = 90_000;
+        JSONObject r = service().attendueCommande("c", null, 20_000L, 0L, operateur());
+        assertEquals(2_700, r.getLong("tvaAttendue"));
+        assertEquals(0, r.getJSONArray("fiches").length());
+        assertEquals(2, r.getLong("lignesNonReprises"));
+        assertEquals(900, r.getLong("tvaNonReprise"));
     }
 
     /** Un service EJB sans interface n'expose que ses methodes publiques : les autres levent EJBException. */
@@ -112,7 +173,7 @@ class ControleTvaBlServiceTest {
     private Object[] bon(String id, long ht, long tva, long cmd, long recu, int taux, Object motif, Object attendue) {
         return new Object[] { id, "G", "N", "2017-06-15", "C", ht, tva, ht + tva, 0, cmd, taux > 0 ? cmd : 0,
                 cmd * taux, recu, taux > 0 ? recu : 0, recu * taux, motif, motif == null ? null : "26/12/2026 10:00",
-                motif == null ? null : "P", attendue };
+                motif == null ? null : "P", attendue, "2017-06-16 08:30", "S", "u1" };
     }
 
     /** Point A : une TVA conforme a la creation avec un BLV l'est aussi au recap et a la modification. */
@@ -210,9 +271,26 @@ class ControleTvaBlServiceTest {
         List<JSONObject> l = service().bonsAVerifier(2017, "9");
         assertEquals("", l.get(0).optString("tvaAttendueSaisie"));
         assertEquals(15_000, l.get(1).optLong("tvaAttendueSaisie"));
+        assertEquals("2017-06-16 08:30|S|u1", l.get(0).optString("entreLe") + "|" + l.get(0).optString("entrePar") + "|"
+                + l.get(0).optString("entreParId"), "entree du bon, lue par les taches");
         rest.service.dto.GenericExcelDTO x = service().classeur(2017, "9");
         assertTrue(x.getColumns().toString().contains("TVA des produits à la saisie") || java.util.Arrays
                 .deepToString(new Object[] { x.getColumns() }).contains("TVA des produits à la saisie"));
+    }
+
+    /** Tache gardee : seulement un bon entre, de l'emplacement de l'utilisateur, controle actif (comme la liste). */
+    @Test
+    void uneTacheNeGardeQueLesBonsDeLEmplacement() throws Exception {
+        bons.add(bon("a", 100_000, 1_000, 100_000, 0, 18, null, null));
+        JSONObject r = service().garder("a", 1_000L, "Vérifiée", operateur());
+        assertTrue(r.optBoolean("success"), r.toString());
+        assertEquals(18_000, r.optLong("tvaAttendue"));
+        String sql = lues.stream().filter(x -> x.contains("AS produits")).findFirst().get();
+        assertTrue(sql.contains("u.lg_EMPLACEMENT_ID = ?2") && sql.contains("b.str_STATUT = 'is_Closed'"), sql);
+        bons.clear();
+        ecrites.clear();
+        assertEquals("Bon introuvable.", service().garder("a", 1_000L, "Vérifiée", operateur()).optString("message"));
+        assertTrue(ecrites.isEmpty());
     }
 
     /** Avec un BLV, les boites livrees (gratuites comprises) ne remplacent jamais les boites facturees. */

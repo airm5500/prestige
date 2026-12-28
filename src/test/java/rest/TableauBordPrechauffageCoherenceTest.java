@@ -88,6 +88,19 @@ public class TableauBordPrechauffageCoherenceTest {
         }
     }
 
+    /** Alerte « BL TVA incoherente » (28/12) : lue par la carte des alertes, gardee comme elle. */
+    private static final class ControleTva extends rest.service.impl.ControleTvaBlService {
+        int lectures;
+
+        @Override
+        public JSONObject alerte(String emplacementId) {
+            lectures++;
+            return new JSONObject().put("success", true).put("actif", true).put("jours", 30).put("nombre", 3);
+        }
+    }
+
+    private static final ControleTva CONTROLE_TVA = new ControleTva();
+
     private static final class Privileges extends rest.service.impl.PrivilegesEnBase {
         @Override
         public boolean voitSuggestionsReserve(HttpServletRequest requete) {
@@ -110,6 +123,7 @@ public class TableauBordPrechauffageCoherenceTest {
         poser(r, "service", service);
         poser(r, "servletRequest", requete);
         poser(r, "evenements", ev);
+        poser(r, "controleTvaBl", CONTROLE_TVA);
         poser(r, "privilegesEnBase", new Privileges());
         return r;
     }
@@ -163,12 +177,15 @@ public class TableauBordPrechauffageCoherenceTest {
             int lecturesAvance = lus.size();
             int evenementsAvance = ev.lus.size();
             assertTrue(lecturesAvance >= 9, "lectures d'avance : " + lus);
+            int tvaAvant = CONTROLE_TVA.lectures;
             List<String> premiere = demandesDeLEcran(ressource(s, ev, "1"));
             assertEquals(lecturesAvance, lus.size(),
                     "aucune lecture de plus : " + lus.subList(lecturesAvance, lus.size()));
             assertEquals(evenementsAvance, ev.lus.size());
             /* rapprochement : memes corps a la seconde demande (deja en cache des deux cotes) */
             assertEquals(premiere, demandesDeLEcran(ressource(s, ev, "1")));
+            assertEquals(tvaAvant + 1, CONTROLE_TVA.lectures, "alerte TVA lue une fois, puis gardee");
+            assertEquals(3, new JSONObject(premiere.get(3)).getJSONObject("tvaBl").getInt("nombre"));
             for (String corps : premiere) {
                 assertTrue(new JSONObject(corps).optBoolean("success"), corps);
             }

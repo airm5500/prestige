@@ -50,6 +50,7 @@ const lire = (p, ids) => p.evaluate((a) => {
     await C.saisirBon(p, 1, C.MARQUE + '-BON-VS2511');
     await C.taperArticle(p, C.cip(P1));
     await C.taperArticle(p, C.cip(P2));
+    await C.taperArticle(p, C.cip(P2));
     const voId = await C.venteCourante(p);
     C.noterVente(voId);
     await C.cocher(p, C.cip(P2));
@@ -83,7 +84,26 @@ const lire = (p, ids) => p.evaluate((a) => {
     await C.vues.ouvrirMenu(p, m[0], m[1]);
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('ventemanager gridpanel').find((y) => y.isVisible(true)); return g && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 120000 });
     await p.waitForTimeout(1500);
-    const e = await lire(p, [voId, vnoId, seuleId]) || {};
+    /* chaque vente par la recherche : la liste du jour peut depasser une page */
+    const chercher = async (texte) => {
+      const champ = await p.evaluate(() => Ext.ComponentQuery.query('ventemanager #query')[0].inputEl.dom.id);
+      await p.click('#' + champ, { clickCount: 3 }); await p.keyboard.type(texte); await p.keyboard.press('Enter');
+      await p.waitForFunction((t) => { const g = Ext.ComponentQuery.query('ventemanager gridpanel').find((y) => y.isVisible(true)); return !g.getStore().isLoading() && g.getStore().getCount() > 0 && g.getStore().getAt(0).get('strREF') === t; }, texte, { timeout: 30000 });
+      await p.waitForTimeout(500);
+    };
+    const e = {};
+    for (const id of [seuleId, vnoId, voId]) { await chercher(base[id].ref); Object.assign(e, await lire(p, [id])); }
+    /* retour du 28/12 : le repere sortait de la colonne « Référence » et ne se voyait plus */
+    const taille = p.viewportSize();
+    for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(900);
+      const v = await p.evaluate(() => { const b = document.querySelector('.vente-liee'); if (!b) { return null; }
+        const r = b.getBoundingClientRect(), c = b.closest('td').getBoundingClientRect(), x = document.elementFromPoint(r.right - 3, r.top + r.height / 2);
+        return { badge: [r.left, r.right, r.top, r.bottom].map(Math.round), case: [c.left, c.right, c.top, c.bottom].map(Math.round), atteint: x === b }; });
+      ok(w + '×' + h + ' : repère de la vente liée entièrement visible dans sa case', !!v && v.atteint && v.badge[0] >= v.case[0] && v.badge[1] <= v.case[1]
+        && v.badge[2] >= v.case[2] && v.badge[3] <= v.case[3], JSON.stringify(v));
+    }
+    await p.setViewportSize(taille);
     ok('Les trois ventes sont dans la liste', !!(e[voId] && e[vnoId] && e[seuleId]), Object.keys(e).join(', '));
     const chiffres = (t) => Number(String(t || '').replace(/\D/g, ''));
     for (const [id, autre, nom] of [[voId, vnoId, 'vente assurance'], [vnoId, voId, 'vente au comptant liée']]) {
