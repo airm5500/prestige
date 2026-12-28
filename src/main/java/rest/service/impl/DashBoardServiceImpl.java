@@ -76,8 +76,8 @@ public class DashBoardServiceImpl implements DashBoardService {
             + "  sqlQ.tiersPayantId as tiersPayantId ,sqlQ.libelleTiersPayant AS libelleTiersPayant, COUNT(DISTINCT p.`lg_PREENREGISTREMENT_ID`) AS nbreBon FROM t_preenregistrement p,mvttransaction m,"
             + "(SELECT tp.lg_TIERS_PAYANT_ID AS tiersPayantId, tp.str_NAME AS libelleTiersPayant,typeTp.str_LIBELLE_TYPE_TIERS_PAYANT AS typeTiersPayant, "
             + " SUM(cp.int_PRICE) AS cpAmount , cpt.lg_CLIENT_ID AS nbreClient ,cp.lg_PREENREGISTREMENT_ID AS lg_PREENREGISTREMENT_ID FROM  t_preenregistrement_compte_client_tiers_payent cp,t_compte_client_tiers_payant cl, t_tiers_payant tp, t_compte_client cpt,t_type_tiers_payant typeTp WHERE "
-            + "cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` GROUP BY lg_PREENREGISTREMENT_ID )"
-            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` <= ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID` AND  m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} GROUP BY  tiersPayantId ORDER BY libelleTiersPayant ";
+            + "cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` GROUP BY cp.lg_PREENREGISTREMENT_ID, tp.lg_TIERS_PAYANT_ID )"
+            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID` AND  m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} GROUP BY  tiersPayantId ORDER BY libelleTiersPayant ";
     private static final String RAPPORT_SQL_LIKE = " AND (sqlQ.libelleTiersPayant LIKE '%s' OR sqlQ.typeTiersPayant LIKE '%s') ";
 
     private static final String RAPPORT_COUNT_SQL_QUERY = "SELECT count_tmp.tiersPayantId FROM (SELECT COUNT(DISTINCT sqlQ.tiersPayantId) as tiersPayantId,sqlQ.libelleTiersPayant AS libelleTiersPayant,sqlQ.typeTiersPayant,sqlQ.lg_PREENREGISTREMENT_ID"
@@ -85,8 +85,8 @@ public class DashBoardServiceImpl implements DashBoardService {
             + "(SELECT tp.lg_TIERS_PAYANT_ID AS tiersPayantId ,tp.str_NAME AS libelleTiersPayant,typeTp.str_LIBELLE_TYPE_TIERS_PAYANT AS typeTiersPayant, cp.`lg_PREENREGISTREMENT_ID` AS  lg_PREENREGISTREMENT_ID FROM  t_preenregistrement_compte_client_tiers_payent cp, \n"
             + "t_compte_client_tiers_payant cl, t_tiers_payant tp, t_compte_client cpt,t_type_tiers_payant typeTp WHERE \n"
             + "cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND \n"
-            + "cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` GROUP BY lg_PREENREGISTREMENT_ID ) "
-            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` <= ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID`  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} ) AS count_tmp ";
+            + "cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` GROUP BY cp.lg_PREENREGISTREMENT_ID, tp.lg_TIERS_PAYANT_ID ) "
+            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID`  AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} ) AS count_tmp ";
 
     private static final String RAPPORT_TOTAUX_SQL_QUERY = " SELECT SUM(sqlQ.cpAmount) AS amount ,SUM(m.`montantCredit`) AS montantCredit,COUNT(DISTINCT sqlQ.nbreClient) as nbreClient,\n"
             + "COUNT(DISTINCT p.`lg_PREENREGISTREMENT_ID`) AS nbreBon,sqlQ.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p,mvttransaction m,\n"
@@ -96,7 +96,7 @@ public class DashBoardServiceImpl implements DashBoardService {
             + "t_compte_client_tiers_payant cl, t_tiers_payant tp, t_compte_client cpt,t_type_tiers_payant typeTp WHERE \n"
             + "cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID=cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID AND cl.lg_TIERS_PAYANT_ID=tp.lg_TIERS_PAYANT_ID AND \n"
             + "cl.lg_COMPTE_CLIENT_ID=cpt.lg_COMPTE_CLIENT_ID AND tp.lg_TYPE_TIERS_PAYANT_ID=typeTp.`lg_TYPE_TIERS_PAYANT_ID` GROUP BY cp.`lg_PREENREGISTREMENT_ID` )  "
-            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` <= ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} ";
+            + " AS sqlQ WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < ?4 AND sqlQ.lg_PREENREGISTREMENT_ID=p.`lg_PREENREGISTREMENT_ID` AND p.`str_STATUT`='is_Closed' AND m.`typeTransaction`=1 AND m.pkey=p.`lg_PREENREGISTREMENT_ID` AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 AND m.`typeTransaction`=1 %s {excludeStatement} ";
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
 
@@ -500,6 +500,14 @@ public class DashBoardServiceImpl implements DashBoardService {
 
     }
 
+    /**
+     * Appaul, 28/12 : dt_UPDATED porte l'heure ; comparee au dernier jour a minuit, elle l'excluait en entier (0 credit
+     * accorde pour un seul jour, dernier jour perdu pour une periode).
+     */
+    private static java.sql.Date lendemain(String dernierJour) {
+        return java.sql.Date.valueOf(java.sql.Date.valueOf(dernierJour).toLocalDate().plusDays(1));
+    }
+
     private String replacePlaceHolder(String sql, BalanceParamsDTO balanceParams) {
         if (balanceParams.isShowAllAmount()) {
             sql = sql.replace("{excludeStatement}", "");
@@ -526,7 +534,7 @@ public class DashBoardServiceImpl implements DashBoardService {
             Query query = em.createNativeQuery(sql, Tuple.class).setParameter(1, Constant.DEPOT_EXTENSION)
                     .setParameter(2, balanceParams.getEmplacementId())
                     .setParameter(3, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(4, java.sql.Date.valueOf(balanceParams.getDtEnd()));
+                    .setParameter(4, lendemain(balanceParams.getDtEnd()));
             if (!balanceParams.isAll()) {
                 query.setFirstResult(balanceParams.getStart());
                 query.setMaxResults(balanceParams.getLimi());
@@ -547,7 +555,7 @@ public class DashBoardServiceImpl implements DashBoardService {
             Query query = em.createNativeQuery(sql).setParameter(1, Constant.DEPOT_EXTENSION)
                     .setParameter(2, balanceParams.getEmplacementId())
                     .setParameter(3, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(4, java.sql.Date.valueOf(balanceParams.getDtEnd()));
+                    .setParameter(4, lendemain(balanceParams.getDtEnd()));
 
             return ((BigInteger) query.getSingleResult()).intValue();
 
@@ -578,7 +586,7 @@ public class DashBoardServiceImpl implements DashBoardService {
             Query query = em.createNativeQuery(sql, Tuple.class).setParameter(1, Constant.DEPOT_EXTENSION)
                     .setParameter(2, balanceParams.getEmplacementId())
                     .setParameter(3, java.sql.Date.valueOf(balanceParams.getDtStart()))
-                    .setParameter(4, java.sql.Date.valueOf(balanceParams.getDtEnd()));
+                    .setParameter(4, lendemain(balanceParams.getDtEnd()));
 
             return (Tuple) query.getSingleResult();
 
