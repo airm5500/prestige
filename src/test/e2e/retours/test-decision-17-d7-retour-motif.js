@@ -14,6 +14,7 @@ const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { connexion, ouvrirMenu } = require('../outils/vues');
 const { execFileSync } = require('child_process');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -75,37 +76,19 @@ function poser() {
     /* par l'ecran */
     const u = await (await b.newContext({ viewport: { width: 1600, height: 900 } })).newPage();
     const erreurs = []; u.on('pageerror', (e) => erreurs.push(e.message));
-    const liste = async (id, texte, choix) => {
-      await u.click('#' + id + '-inputEl'); await u.keyboard.press('Control+A'); await u.keyboard.type(texte, { delay: 40 });
-      const item = u.locator('.x-boundlist:visible .x-boundlist-item').filter({ hasText: choix || texte }).first();
-      await item.waitFor({ timeout: 20000 }); await item.click(); await u.waitForTimeout(500);
-    };
     await connexion(u, ENV_E2E.LOGIN, 'e2etest');
     await ouvrirMenu(u, 'GESTION DES COMMANDES', 'Retour fournisseur');
     await u.waitForFunction(() => Ext.ComponentQuery.query('retourfrsmanager').some((c) => c.isVisible(true)), null, { timeout: 60000 });
-    const nouveau = u.locator('.x-btn').filter({ visible: true }).filter({ hasText: 'NOUVEAU RETOUR' }).first();
-    await nouveau.waitFor({ timeout: 60000 });
-    await nouveau.click();
-    await u.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
-    await liste('lg_BON_LIVRAISON_ID', REF);
-    const ajouter = async (motif) => {
-      await u.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
-      await liste('str_NAME', CIP);
-      await liste('lg_MOTIF_RETOUR', motif.slice(0, 4), motif);
-      await u.click('#int_QUANTITE-inputEl'); await u.keyboard.press('Control+A'); await u.keyboard.type('1');
-      const rep = u.waitForResponse((r) => /retourfournisseur\/(new|add-item)/.test(r.url()), { timeout: 30000 });
-      await u.keyboard.press('Enter'); /* l'ecran valide la ligne par Entree dans la quantite (bouton masque) */
-      await rep; await u.waitForTimeout(1200);
-    };
-    await ajouter(LIB[0]);
-    await ajouter(LIB[1]);
-    const ecran = await u.evaluate(() => ({ lignes: Ext.getCmp('gridpanelID').getStore().getCount(),
-      bandeau: Array.from(document.querySelectorAll('body *')).filter((e) => e.offsetParent && e.children.length === 0
-        && /motif différent/.test(e.textContent)).map((e) => e.textContent).join(' | '),
-      fenetres: Ext.WindowManager.getActive() ? Ext.WindowManager.getActive().title || '' : '' }));
-    ok('Écran : même produit, deux motifs → deux lignes dans la grille', ecran.lignes === 2, JSON.stringify(ecran));
-    ok('Écran : message « motif différent » en bandeau, aucune fenêtre à fermer', /Vous avez ajouté ce produit avec un motif différent/.test(ecran.bandeau)
-      && !/Error|Message/.test(ecran.fenetres), JSON.stringify(ecran));
+    await V.nouveau(u, REF, M + 'B1');
+    await V.poser(u, CIP, 1, MA);
+    await u.locator(V.bouton('autre')).first().click();
+    await u.waitForFunction(() => document.querySelectorAll('.rf-ligne').length === 2);
+    await u.locator(V.F + ' [data-m]').nth(1).selectOption(MA);
+    let e2 = await V.etat(u);
+    ok('Écran : deux lignes au même motif et au même lot : signalées, validation inactive', e2.lignes.length === 2 && /Même motif/.test(e2.lignes[1].faute) && e2.boutons.valider !== 'actif', JSON.stringify(e2.lignes));
+    await u.locator(V.F + ' [data-m]').nth(1).selectOption(MB);
+    e2 = await V.etat(u);
+    ok('Écran : même produit, deux motifs → deux lignes, sans défaut', e2.lignes.length === 2 && e2.lignes.map((l) => l.motif).join() === LIB.join() && e2.lignes.every((l) => !l.faute), JSON.stringify(e2.lignes));
     ok('Écran : aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

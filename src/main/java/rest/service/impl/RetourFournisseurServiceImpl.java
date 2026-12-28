@@ -39,6 +39,7 @@ import rest.service.RetourFournisseurService;
 import rest.service.SessionHelperService;
 import rest.service.dto.UpdateRetourDTO;
 import rest.service.dto.UpdateRetourItemDTO;
+import rest.service.impl.retour.RepartitionRetour;
 import util.Constant;
 import util.DateConverter;
 
@@ -169,7 +170,8 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         }
         controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID().getLgRETOURFRSID(), total);
         controlerStock(item.getLgFAMILLEID().getLgFAMILLEID(),
-                item.getLgRETOURFRSID().getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID(), total);
+                item.getLgRETOURFRSID().getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
+                total - reservees(item.getLgRETOURFRSID().getLgRETOURFRSID(), item.getLgFAMILLEID().getLgFAMILLEID()));
         item.setIntNUMBERRETURN(item.getIntNUMBERRETURN() + params.getIntNUMBERRETURN());
         item.setDtUPDATED(new Date());
         getEntityManager().merge(item);
@@ -184,10 +186,24 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (params.getIntNUMBERRETURN() > bonLivraisonDetail.getIntQTERECUE()) {
             return null;
         }
-        controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID().getLgRETOURFRSID(), params.getIntNUMBERRETURN());
+        /* 28/12 : un produit peut tenir plusieurs lignes (motif, lot) : la quantite recue plafonne leur total */
+        List<TRetourFournisseurDetail> lignes = lignesDuProduit(item.getLgRETOURFRSID().getLgRETOURFRSID(),
+                item.getLgFAMILLEID().getLgFAMILLEID());
+        int autres = lignes.stream()
+                .filter(l -> !l.equals(item) && bonLivraisonDetail.equals(l.getBonLivraisonDetail()))
+                .mapToInt(l -> Objects.requireNonNullElse(l.getIntNUMBERRETURN(), 0)).sum();
+        if (params.getIntNUMBERRETURN() + autres > bonLivraisonDetail.getIntQTERECUE()) {
+            return null;
+        }
+        controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID().getLgRETOURFRSID(),
+                params.getIntNUMBERRETURN() + autres);
+        /* quantite changee par un appel qui ne connait pas la reserve : les boites du rayon sortent d'abord */
+        int reserve = RepartitionRetour.reserveApresReduction(Objects.requireNonNullElse(item.getIntNUMBERRETURN(), 0),
+                item.getIntQTERESERVE(), params.getIntNUMBERRETURN());
         controlerStock(item.getLgFAMILLEID().getLgFAMILLEID(),
                 item.getLgRETOURFRSID().getLgUSERID().getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
-                params.getIntNUMBERRETURN());
+                params.getIntNUMBERRETURN() - reserve);
+        item.setIntQTERESERVE(reserve);
         item.setIntNUMBERRETURN(params.getIntNUMBERRETURN());
         item.setDtUPDATED(new Date());
         getEntityManager().merge(item);
@@ -338,7 +354,8 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
                     + ") supérieure à la quantité reçue sur ce BL (" + bonLivraisonDetail.getIntQTERECUE() + ").");
         }
         controlerPlafond(bonLivraisonDetail, item.getLgRETOURFRSID(), dejaRetourne + item.getIntNUMBERRETURN());
-        controlerStock(item.getProduitId(), emplacementId, dejaRetourne + item.getIntNUMBERRETURN());
+        controlerStock(item.getProduitId(), emplacementId, dejaRetourne + item.getIntNUMBERRETURN()
+                - (dejaRetourne == 0 ? 0 : reservees(item.getLgRETOURFRSID(), item.getProduitId())));
         TRetourFournisseurDetail oTRetourFournisseurDetail = new TRetourFournisseurDetail(UUID.randomUUID().toString());
         oTRetourFournisseurDetail.setIntNUMBERRETURN(item.getIntNUMBERRETURN());
         oTRetourFournisseurDetail.setIntNUMBERANSWER(0);
@@ -394,6 +411,11 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
                         + " ORDER BY t.dtCREATED",
                 TRetourFournisseurDetail.class).setParameter(1, lgRetourId).setParameter(2, lgFAMILLEID)
                 .getResultList();
+    }
+
+    /** Boites de ce produit que le retour prend deja en reserve : elles ne comptent pas dans le stock du rayon. */
+    private int reservees(String retourId, String produitId) {
+        return lignesDuProduit(retourId, produitId).stream().mapToInt(TRetourFournisseurDetail::getIntQTERESERVE).sum();
     }
 
     private static boolean memeMotif(TRetourFournisseurDetail l, RetourDetailsDTO p) {

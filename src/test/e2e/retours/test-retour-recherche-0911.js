@@ -28,6 +28,7 @@ const contient = (texte) => `(SELECT COUNT(*) FROM t_retour_fournisseur x LEFT J
   OR EXISTS (SELECT 1 FROM t_retour_fournisseur_detail xd JOIN t_famille xf ON xf.lg_FAMILLE_ID = xd.lg_FAMILLE_ID WHERE xd.lg_RETOUR_FRS_ID = x.lg_RETOUR_FRS_ID
     AND (INSTR(xf.str_NAME, '${texte}') > 0 OR INSTR(IFNULL(xf.int_CIP, ''), '${texte}') > 0 OR INSTR(IFNULL(xf.int_EAN13, ''), '${texte}') > 0))))`;
 
+const V = require('../support/fenetre-retour');
 (async () => {
   ok('Jeu d\'essai : un retour (actif) avec son BL et un produit', !!RF && !!REF_BL && MOT.length === 4 && MILIEU_BL.length >= 4,
     [REF_BL, NOM, MOT, MILIEU_BL].join(' / '));
@@ -65,34 +66,15 @@ const contient = (texte) => `(SELECT COUNT(*) FROM t_retour_fournisseur x LEFT J
     ok('Liste : un texte absent ne ramène rien', rien.length === 0, rien.length);
 
     /* nouveau retour : listes BL et article (rien n'est enregistre) */
-    await cliquer(p, 'retourfrsmanager button[text=NOUVEAU RETOUR]');
-    await p.waitForFunction(() => { const c = Ext.getCmp('lg_BON_LIVRAISON_ID'); return c && c.isVisible(true); }, null, { timeout: 30000 });
-    await p.waitForTimeout(800);
-    await cliquer(p, '#lg_BON_LIVRAISON_ID');
-    const repBl = p.waitForResponse((r) => /\/RetourFournisseur\?/.test(r.url()) && /query=/.test(r.url()), { timeout: 20000 });
-    await p.keyboard.type(MILIEU_BL, { delay: 30 });
-    await repBl;
-    await p.waitForTimeout(800);
-    const propBl = await p.evaluate(() => Ext.getCmp('lg_BON_LIVRAISON_ID').getStore().getRange().map((r) => r.get('str_REF_LIVRAISON')));
-    ok('Nouveau retour : la liste des BL propose le BL à partir du milieu de son n°', propBl.indexOf(REF_BL) >= 0, MILIEU_BL + ' -> ' + propBl.slice(0, 6).join(','));
-    ok('Nouveau retour : chaque BL proposé contient le texte tapé', propBl.length > 0 && propBl.every((x) => String(x).indexOf(MILIEU_BL) >= 0), propBl.slice(0, 6).join(','));
-    const item = await p.evaluate((ref) => { const c = Ext.getCmp('lg_BON_LIVRAISON_ID'), picker = c.getPicker(), i = c.getStore().findExact('str_REF_LIVRAISON', ref);
-      const n = i >= 0 ? picker.getNode(i) : null; if (!n) { return null; } n.id = n.id || 'e2e-bl-propose'; return '#' + n.id; }, REF_BL);
-    if (!item) { throw new Error('BL non proposé : ' + REF_BL); }
-    await p.click(item);
-    await p.waitForFunction(() => { const c = Ext.getCmp('str_NAME'); return c && !c.disabled; }, null, { timeout: 20000 });
-    await p.waitForTimeout(800);
-    await cliquer(p, '#str_NAME');
-    const repArt = p.waitForResponse((r) => /\/RetourFourData\?/.test(r.url()) && /query=/.test(r.url()), { timeout: 20000 });
-    await p.keyboard.type(MOT, { delay: 30 });
-    await repArt;
-    await p.waitForTimeout(800);
-    const propArt = await p.evaluate(() => Ext.getCmp('str_NAME').getStore().getRange().map((r) => String(r.get('str_DESCRIPTION') || r.get('str_NAME') || '')));
-    ok('Nouveau retour : la liste des articles du BL propose le produit à partir du milieu de son nom', propArt.some((x) => x.indexOf(NOM) >= 0), MOT + ' -> ' + propArt.slice(0, 6).join(' ; '));
-    const nomsBl = q(`SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ' ', f.str_NAME) SEPARATOR '|') FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID
-      WHERE d.lg_BON_LIVRAISON_ID = '${ID_BL}'`).split('|');
-    ok('Nouveau retour : chaque article proposé est un produit du BL qui contient le texte', propArt.length > 0
-      && propArt.every((x) => x.indexOf(MOT) >= 0 && nomsBl.some((n) => x.indexOf(n.split(' ').slice(1).join(' ')) >= 0 || n.indexOf(x) >= 0)), propArt.slice(0, 6).join(' ; '));
+    await V.nouveau(p);
+    await V.choisirBl(p, MILIEU_BL, ID_BL).catch((x) => { throw new Error('BL non proposé : ' + REF_BL + ' ' + x.message); });
+    ok('Nouveau retour : le BL est proposé à partir du milieu de son n°, et chaque BL proposé contient le texte', (await p.textContent(V.F + ' .rf-bl')).includes(REF_BL), MILIEU_BL);
+    await p.fill(V.F + ' [data-recherche]', MOT);
+    const propArt = (await V.etat(p)).produits.map((x) => x.nom);
+    const nomsBl = q(`SELECT GROUP_CONCAT(f.str_NAME SEPARATOR '|') FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_BON_LIVRAISON_ID = '${ID_BL}'`).split('|');
+    ok('Nouveau retour : le milieu du nom trouve le produit, et rien que les produits du BL qui le contiennent (= base)', propArt.includes(NOM)
+      && propArt.slice().sort().join('|') === nomsBl.filter((n) => n.toLowerCase().includes(MOT.toLowerCase())).sort().join('|'), MOT + ' -> ' + propArt.slice(0, 6).join(' ; '));
+    await V.fermer(p);
     const enBase = q(`SELECT COUNT(*) FROM t_retour_fournisseur WHERE dt_CREATED >= NOW() - INTERVAL 10 MINUTE`);
     ok('Bilan : aucun retour créé par le test', enBase === '0', enBase);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

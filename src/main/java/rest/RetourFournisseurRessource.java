@@ -609,6 +609,54 @@ public class RetourFournisseurRessource {
     @javax.ejb.EJB
     private rest.service.impl.ReceptionMobileService receptionMobile;
 
+    @EJB
+    private rest.service.impl.retour.RetourSaisieService retourSaisie;
+
+    /** Fenetre du retour (28/12) : un retour (id), ou un BL pour un nouveau retour (blId), avec produits et motifs. */
+    @GET
+    @Path("saisie")
+    public Response lireSaisie(@QueryParam("id") String id, @QueryParam("blId") String blId) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        try {
+            return repondre(retourSaisie.lire(id, blId, utilisateur(), peutValider()));
+        } catch (RefusMetier e) {
+            return repondre(new org.json.JSONObject().put("success", false).put("msg", e.getMessage()));
+        }
+    }
+
+    /** Fenetre du retour (28/12) : choix du BL, par une partie de son numero ou du grossiste. */
+    @GET
+    @Path("saisie/bons")
+    public Response bonsSaisie(@QueryParam("query") String query) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        return refus != null ? refus : repondre(retourSaisie.bons(query));
+    }
+
+    /** Fenetre du retour (28/12) : tout le retour enregistre en une fois, tout ou rien ; rien ne sort du stock. */
+    @POST
+    @Path("saisie")
+    public Response enregistrerSaisie(String corps) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        try {
+            org.json.JSONObject c = new org.json.JSONObject(corps == null ? "" : corps);
+            if (c.optString("id", "").isEmpty()) {
+                retourAttente.retirerSaisiesAnciennes();
+            }
+            return repondre(retourSaisie.enregistrer(c, utilisateur(), peutValider()));
+        } catch (RefusMetier e) {
+            return repondre(new org.json.JSONObject().put("success", false).put("msg", e.getMessage()));
+        } catch (org.json.JSONException e) {
+            return repondre(new org.json.JSONObject().put("status", 400).put("success", false).put("msg",
+                    "Demande illisible : rien n'a été enregistré."));
+        }
+    }
+
     /** D15 : retours encore en preparation, sur un BL ou d'un utilisateur. */
     @GET
     @Path("en-preparation")

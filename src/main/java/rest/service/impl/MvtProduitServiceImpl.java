@@ -18,6 +18,8 @@ import dal.enumeration.TypeNotification;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import rest.service.impl.retour.RepartitionRetour;
+import rest.service.impl.retour.RetourSaisieService;
 import rest.service.impl.taches.TachesInternes;
 import java.util.Collection;
 import java.util.Collections;
@@ -1500,6 +1502,12 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                 return json.put("success", false).put("code", "ETAT").put("msg",
                         messageEtat(fournisseur.getStrSTATUT()));
             }
+            /* 28/12 : ce qui sort est ce que l'ecran a montre (les anciens appels n'envoient pas de version) */
+            if (StringUtils.isNotBlank(params.getVersion())
+                    && !params.getVersion().equals(RetourSaisieService.version(emg, fournisseur))) {
+                return json.put("success", false).put("code", "VERSION").put("msg", "Ce retour a été modifié sur un"
+                        + " autre poste : rien n'est sorti du stock. Fermez-le puis rouvrez-le.");
+            }
             List<TRetourFournisseurDetail> details = getTRetourFournisseurDetail(params.getRef());
             if (ManquantsReceptionService.sansSortieStock(emg, fournisseur.getLgRETOURFRSID())) {
                 /*
@@ -1534,20 +1542,32 @@ public class MvtProduitServiceImpl implements MvtProduitService {
              * rendre negatif. Controle de TOUTES les lignes avant d'en sortir une seule : tout ou rien.
              */
             List<String> manques = new ArrayList<>();
+            /*
+             * 28/12 : un produit peut tenir plusieurs lignes (motif, lot) ; le stock se compare a leur total, rayon et
+             * reserve a part. Avant, chaque ligne etait comparee seule et le stock pouvait devenir negatif.
+             */
+            Map<TFamille, int[]> parProduit = new java.util.LinkedHashMap<>();
             for (TRetourFournisseurDetail d : details) {
-                Integer acceptee = acceptees.get(d.getLgRETOURFRSDETAIL());
-                int quantite = acceptee != null && acceptee < d.getIntNUMBERRETURN() ? Math.max(0, acceptee)
-                        : d.getIntNUMBERRETURN();
+                int quantite = RetourEtats.quantiteEngagee(d.getIntNUMBERRETURN(),
+                        acceptees.get(d.getLgRETOURFRSDETAIL()));
                 if (quantite == 0) {
                     continue;
                 }
-                TFamilleStock st = findStockByProduitId(d.getLgFAMILLEID().getLgFAMILLEID(), emplecementId);
-                int dispo = st == null || st.getIntNUMBERAVAILABLE() == null ? 0 : st.getIntNUMBERAVAILABLE();
-                if (quantite > dispo) {
-                    manques.add(
-                            texteCourt(d.getLgFAMILLEID()) + " : " + dispo + " en stock, " + quantite + " à retourner");
-                }
+                int enReserve = RepartitionRetour.reserveApresReduction(d.getIntNUMBERRETURN(), d.getIntQTERESERVE(),
+                        quantite);
+                int[] t = parProduit.computeIfAbsent(d.getLgFAMILLEID(), k -> new int[2]);
+                t[0] += quantite - enReserve;
+                t[1] += enReserve;
             }
+            parProduit.forEach((produit, t) -> {
+                TFamilleStock st = findStockByProduitId(produit.getLgFAMILLEID(), emplecementId);
+                int dispo = st == null || st.getIntNUMBERAVAILABLE() == null ? 0 : st.getIntNUMBERAVAILABLE();
+                String manque = RepartitionRetour.manque(t[0], t[1], dispo,
+                        t[1] == 0 ? 0 : reserveService.stockReserve(params.getOperateur(), produit.getLgFAMILLEID()));
+                if (manque != null) {
+                    manques.add(texteCourt(produit) + " : " + manque);
+                }
+            });
             if (!manques.isEmpty()) {
                 return json.put("success", false).put("code", "STOCK_INSUFFISANT").put("msg",
                         "Stock insuffisant, rien n'est sorti du stock :<br>- " + String.join("<br>- ", manques));
@@ -1556,15 +1576,24 @@ public class MvtProduitServiceImpl implements MvtProduitService {
 
                 TFamille tf = d.getLgFAMILLEID();
                 Integer acceptee = acceptees.get(d.getLgRETOURFRSDETAIL());
-                if (acceptee != null && acceptee < d.getIntNUMBERRETURN()) {
-                    d.setIntNUMBERRETURN(Math.max(0, acceptee));
-                }
+                int engagee = RetourEtats.quantiteEngagee(d.getIntNUMBERRETURN(), acceptee);
+                d.setIntQTERESERVE(
+                        RepartitionRetour.reserveApresReduction(d.getIntNUMBERRETURN(), d.getIntQTERESERVE(), engagee));
+                d.setIntNUMBERRETURN(engagee);
                 if (d.getIntNUMBERRETURN() == 0) {
                     /* ligne refusee par le grossiste : rien ne sort du stock, aucun mouvement */
                     d.setStrSTATUT(STATUT_ENABLE);
                     d.setDtUPDATED(new Date());
                     emg.merge(d);
                     return;
+                }
+                if (d.getIntQTERESERVE() > 0) {
+                    /* part de la reserve : amenee au rayon (mouvement de reserve trace), puis sortie avec le reste */
+                    JSONObject transfert = reserveService.deplacerPourRetour(params.getOperateur(), tf.getLgFAMILLEID(),
+                            d.getIntQTERESERVE(), true, "Retour fournisseur " + fournisseur.getStrREFRETOURFRS());
+                    if (!transfert.optBoolean("success", false)) {
+                        throw new rest.service.RefusMetier(texteCourt(tf) + " : " + transfert.optString("message"));
+                    }
                 }
                 TFamilleStock stock = findStockByProduitId(tf.getLgFAMILLEID(), emplecementId);
                 int sockInit = stock.getIntNUMBERAVAILABLE();
@@ -1596,9 +1625,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                 suggestionService.makeSuggestionAuto(stock, tf);
                 String desc = "Retour fournisseur du  produit " + tf.getIntCIP() + " " + tf.getStrNAME()
                         + "Numéro BL =  " + bonLivraison.getStrREFLIVRAISON() + " stock initial= " + sockInit
-                        + " qté retournée= " + d.getIntNUMBERRETURN() + " qté après retour = " + finalQty
-                        + " . Retour effectué par " + params.getOperateur().getStrFIRSTNAME() + " "
-                        + params.getOperateur().getStrLASTNAME();
+                        + " qté retournée= " + d.getIntNUMBERRETURN()
+                        + (d.getIntQTERESERVE() > 0 ? " dont " + d.getIntQTERESERVE() + " de la réserve" : "")
+                        + " qté après retour = " + finalQty + " . Retour effectué par "
+                        + params.getOperateur().getStrFIRSTNAME() + " " + params.getOperateur().getStrLASTNAME();
                 logService.updateItem(params.getOperateur(), tf.getIntCIP(), desc, TypeLog.RETOUR_FOURNISSEUR, tf);
 
                 JSONObject jsonItemUg = new JSONObject();
@@ -1640,6 +1670,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     params.getOperateur().getLgUSERID());
 
             json.put("success", true).put("msg", "Opération effectuée avec success");
+        } catch (rest.service.RefusMetier e) {
+            contexte.setRollbackOnly();
+            json.put("success", false).put("code", "RESERVE").put("msg",
+                    e.getMessage() + " Rien n'est sorti du stock.");
         } catch (Exception e) {
             contexte.setRollbackOnly();
             json.put("success", false).put("msg", "Echec de la validation");

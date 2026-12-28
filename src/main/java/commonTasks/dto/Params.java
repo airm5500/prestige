@@ -22,6 +22,8 @@ public class Params implements Serializable {
     private String description;
     private String refParent;
     private String refTwo;
+    /** retour fournisseur : empreinte du retour affiche, absente des anciens appels */
+    private String version;
     private Integer value;
     private Integer valueTwo;
     private Integer valueThree;
@@ -180,6 +182,14 @@ public class Params implements Serializable {
 
     public void setSequence(String sequence) {
         this.sequence = sequence;
+    }
+
+    public String getVersion() {
+        return version;
+    }
+
+    public void setVersion(String version) {
+        this.version = version;
     }
 
     public String getRefTwo() {

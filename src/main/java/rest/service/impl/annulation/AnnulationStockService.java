@@ -547,6 +547,13 @@ public class AnnulationStockService {
                 if (l.quantite <= 0) {
                     continue;
                 }
+                if (rest.service.impl.retour.RepartitionRetour.borner(d.getIntQTERESERVE(), l.quantite) > 0
+                        && !l.emplacement.getLgEMPLACEMENTID()
+                                .equals(operateur.getLgEMPLACEMENTID().getLgEMPLACEMENTID())) {
+                    raisons.add(texteCourt(f) + " : des boîtes venaient de la réserve de " + l.emplacement.getStrNAME()
+                            + " ; ce retour s'annule depuis cet emplacement.");
+                    continue;
+                }
                 String inventaire = inventaireApres(f.getLgFAMILLEID(), l.emplacement.getLgEMPLACEMENTID(),
                         mvts.get(0).getCreatedAt());
                 if (inventaire != null) {
@@ -606,6 +613,25 @@ public class AnnulationStockService {
                         TypeLog.RETOUR_FOURNISSEUR, f, "Stock : avant " + l.avant + " → après " + l.apres);
                 quantite += l.quantite;
             }
+            /*
+             * 28/12 : les boites prises en reserve y retournent, une fois tous les stocks rendus (operateur du meme
+             * emplacement : controle plus haut).
+             */
+            int enReserve = 0;
+            for (LigneRetour l : lignes) {
+                int part = rest.service.impl.retour.RepartitionRetour.borner(l.detail.getIntQTERESERVE(), l.quantite);
+                if (part == 0) {
+                    continue;
+                }
+                em.flush();
+                JSONObject transfert = reserveService.deplacerPourRetour(operateur,
+                        l.detail.getLgFAMILLEID().getLgFAMILLEID(), part, false,
+                        "Annulation du retour fournisseur " + retour.getStrREFRETOURFRS());
+                if (!transfert.optBoolean("success", false)) {
+                    throw new IllegalStateException("Reserve non rendue : " + transfert.optString("message"));
+                }
+                enReserve += part;
+            }
             for (TRetourFournisseurDetail d : details) {
                 d.setStrSTATUT(STATUT_ANNULE);
                 d.setDtUPDATED(maintenant);
@@ -620,9 +646,11 @@ public class AnnulationStockService {
                     operateur.getLgUSERID());
             tracer(RegleAnnulationStock.RETOUR_FRS, retourId, null, motif, commentaire, lignes.size(), quantite,
                     operateur);
-            return new JSONObject().put("success", true).put("lignes", lignes.size()).put("quantite", quantite)
-                    .put("msg", sansSortie ? "Retour annulé (retour des manquants : aucun stock à rendre)."
-                            : "Retour annulé : " + quantite + " boîte(s) rendue(s) au stock.");
+            return new JSONObject().put("success", true).put("lignes", lignes.size()).put("quantite", quantite).put(
+                    "msg",
+                    sansSortie ? "Retour annulé (retour des manquants : aucun stock à rendre)."
+                            : "Retour annulé : " + quantite + " boîte(s) rendue(s) au stock"
+                                    + (enReserve > 0 ? ", dont " + enReserve + " en réserve" : "") + ".");
         } catch (RuntimeException ex) {
             LOG.log(Level.SEVERE, "Annulation du retour " + retourId, ex);
             contexte.setRollbackOnly();

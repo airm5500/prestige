@@ -8,6 +8,7 @@
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -79,47 +80,17 @@ function poser() {
     await p.waitForTimeout(1500);
     const m = p.locator('text=Masquer').filter({ visible: true }).first();
     if (await m.count()) { await m.click().catch(() => {}); }
-    const fleche = async (id) => {
-      const t = await p.evaluate((x) => Ext.getCmp(x).getEl().down('.x-form-trigger').id, id);
-      await p.locator('#' + t).click();
-    };
-
     /* nouveau retour sur le BL */
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('retourfrsmanager', 'Retours fournisseurs', ''));
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('retourfrsmanager')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
     await p.waitForTimeout(800);
-    await p.getByText('NOUVEAU RETOUR', { exact: true }).first().click();
-    await p.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
-    await p.waitForTimeout(800);
-    await p.locator('#lg_BON_LIVRAISON_ID-inputEl').click();
-    await p.keyboard.type(REF, { delay: 40 });
-    await p.locator('.x-boundlist-item').filter({ visible: true, hasText: REF }).first().click({ timeout: 30000 });
-
-    /* article, motif, 4, Entree */
-    await p.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
-    await p.waitForTimeout(800);
-    await p.locator('#str_NAME-inputEl').click();
-    await p.keyboard.type(CIP, { delay: 40 });
-    await p.locator('.x-boundlist-item').filter({ visible: true, hasText: CIP }).first().click({ timeout: 15000 });
-    await fleche('lg_MOTIF_RETOUR');
-    await p.locator('.x-boundlist-item').filter({ visible: true }).first().click();
-    await p.locator('#int_QUANTITE-inputEl').fill('4');
-    const rep = p.waitForResponse((r) => /retourfournisseur\/(new|add-item)/.test(r.url()), { timeout: 30000 });
-    await p.locator('#int_QUANTITE-inputEl').press('Enter');
-    const r1 = await (await rep).json().catch(() => ({}));
-    await p.waitForTimeout(800);
-    if (await p.evaluate(() => Ext.Msg.isVisible())) { await p.evaluate(() => { const x = Ext.Msg.down('button[itemId=ok]'); if (x) { x.btnEl.dom.click(); } }); }
-    ok('Retour de 4 créé, sans lot sur la ligne', r1.success === true
-      && q(`SELECT COUNT(*) FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${retours()}) AND lg_LOT_ID IS NULL AND int_NUMBER_RETURN = 4`) === '1',
-    JSON.stringify(r1).slice(0, 200));
-
-    /* « Valider le retour », confirme dans le bouton */
-    await p.locator('#btn_save').click();
-    await p.waitForTimeout(400);
+    await V.nouveau(p, REF, BL);
+    await V.poser(p, CIP, 4);
     const rep2 = p.waitForResponse((r) => r.url().includes('validerretourfour'), { timeout: 60000 });
-    await p.locator('#btn_save').click();
+    await V.confirmer(p, 'valider');
     const r2 = await (await rep2).json().catch(() => ({}));
-    await p.waitForTimeout(1500);
+    await V.fermee(p);
+    ok('Retour de 4 enregistré, sans lot sur la ligne', q(`SELECT COUNT(*) FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${retours()}) AND lg_LOT_ID IS NULL AND int_NUMBER_RETURN = 4`) === '1');
     ok('Retour validé', r2.success === true, JSON.stringify(r2).slice(0, 200));
     ok('Stock : 4 boîtes sorties', stock() === Number(STOCK0[0]) - 4, stock() + ' / ' + STOCK0[0]);
     ok('RF-05 : les lots perdent les 4 boîtes, d\'abord le lot reçu avec ce BL (E2ERL1 3 → 0), puis le suivant (E2ERL2 10 → 9)',

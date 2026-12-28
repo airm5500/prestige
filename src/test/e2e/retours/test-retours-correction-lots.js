@@ -18,6 +18,7 @@ const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const { connexion, ouvrirMenu, cliquer, choisir } = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -74,6 +75,7 @@ function remettreStock() {
   }
 }
 
+const CIP2_NOM = q(`SELECT str_NAME FROM t_famille WHERE lg_FAMILLE_ID = '${P2}'`);
 (async () => {
   droit.remettre();
   retirer();
@@ -103,17 +105,10 @@ function remettreStock() {
       return id; };
     const attendreEtat = async (id, s) => { for (let i = 0; i < 40 && etat(id) !== s; i++) { await p.waitForTimeout(500); } return etat(id); };
     const boite = () => p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible()));
-    const deuxClics = async (sel) => {
-      await cliquer(p, sel);
-      await p.waitForTimeout(300);
-      const arme = await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].getText(), sel);
-      const b1 = await boite();
-      await cliquer(p, sel);
-      return { arme, boite: b1 };
-    };
+    const deuxClics = async (action) => ({ arme: await V.confirmer(p, action), boite: await boite() });
     /* liste des retours (tous les etats), puis ouverture du retour par l'icone de sa ligne */
     const ouvrirRetour = async (id) => {
-      await p.waitForFunction(() => { const s = Ext.getCmp('btn_save'); return !s || s.isDestroyed || !s.isVisible(true); }, null, { timeout: 8000 }).catch(() => {});
+      await V.fermee(p, 8000);
       if (!(await p.evaluate(() => Ext.ComponentQuery.query('retourfrsmanager').some((g) => g.isVisible(true))))) {
         await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Retour fournisseur');
       }
@@ -128,68 +123,33 @@ function remettreStock() {
         if (img) { img.id = 'e2e-ouvrir-retour'; } return !!img; }, id);
       if (!icone) { return false; }
       await p.click('#e2e-ouvrir-retour');
-      await p.waitForFunction(() => { const s = Ext.getCmp('btn_save'); return s && !s.isDestroyed && Ext.getCmp('btn_attente'); }, null, { timeout: 30000 });
-      await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelID'); return g && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
-      await p.waitForTimeout(1500);
+      await V.attendre(p);
       return true;
     };
-    const grille = () => p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((r) => r.get('intCIP') + ':' + r.get('intNUMBERRETURN')).sort().join(','));
-    const attendreGrille = async (n) => { for (let i = 0; i < 30; i++) { const g = await grille(); if (g.split(',').filter(Boolean).length === n) { return g; } await p.waitForTimeout(500); } return grille(); };
-
     /* ===== 1. web : correction par les clics ===== */
     ids.RW = await creer([{ produitId: P1, lgMOTIFRETOUR: M2, intNUMBERRETURN: 3 }, { produitId: P2, lgMOTIFRETOUR: M2, intNUMBERRETURN: 2 }]);
     await api('POST', '../api/v1/retourfournisseur/mettre-en-attente', { description: NOTE, ref: ids.RW });
     const rf = await api('POST', '../api/v1/retourfournisseur/refuser/' + ids.RW, { motif: MOTIF_REFUS });
     ok('Web : retour refusé (2 lignes : 3 et 2 boîtes)', rf.j && rf.j.success && etat(ids.RW) === 'is_Refused' && lignes(ids.RW) === 'P1:M2:-:3,P2:M2:-:2', lignes(ids.RW));
     const ouvert = await ouvrirRetour(ids.RW);
-    const info = await p.evaluate(() => { const c = Ext.getCmp('retourRefusInfo'); return c && c.isVisible() ? c.getEl().dom.textContent : ''; });
+    const info = (await V.etat(p)).avis;
     ok('Web : retour refusé rouvert depuis la liste, motif du refus affiché pendant la correction', ouvert && info.includes(MOTIF_REFUS), info);
-    /* quantite corrigee dans la grille : 3 -> 2 sur la ligne du premier produit */
-    const cellule = await p.evaluate((p1) => { const g = Ext.getCmp('gridpanelID'), st = g.getStore(), r = st.getAt(st.findBy((x) => x.get('intNUMBERRETURN') === 3 || x.get('intNUMBERRETURN') === '3'));
-      const col = g.columns.find((c) => c.dataIndex === 'intNUMBERRETURN'); const td = g.getView().getCell(r, col); td.dom.id = 'e2e-cellule-qte'; return !!td; }, P1);
-    await p.click('#e2e-cellule-qte');
-    await p.waitForTimeout(400);
-    await p.keyboard.press('Control+A');
-    await p.keyboard.type('2', { delay: 30 });
-    await p.keyboard.press('Enter');
-    for (let i = 0; i < 20 && lignes(ids.RW) !== 'P1:M2:-:2,P2:M2:-:2'; i++) { await p.waitForTimeout(500); }
-    ok('Web : quantité corrigée dans la grille (3 → 2), toujours refusé', cellule && lignes(ids.RW) === 'P1:M2:-:2,P2:M2:-:2' && etat(ids.RW) === 'is_Refused', lignes(ids.RW));
-    await attendreGrille(2);
-    /* ligne du second produit supprimee : icone, puis confirmation sur l'icone */
-    await p.evaluate((cip) => { const g = Ext.getCmp('gridpanelID'), st = g.getStore(), r = st.getAt(st.findExact('intCIP', cip));
-      const n = g.getView().getNode(r); n.querySelector('img[src*="delete.png"], .x-action-col-icon').id = 'e2e-supprimer-ligne'; }, CIP2);
-    await p.click('#e2e-supprimer-ligne');
-    await p.waitForTimeout(600);
-    const conf = await p.evaluate(() => { const c = document.querySelector('.prestige-confirmer-icone'); return c ? c.textContent : ''; });
-    await p.click('.prestige-confirmer-icone');
-    for (let i = 0; i < 20 && lignes(ids.RW) !== 'P1:M2:-:2'; i++) { await p.waitForTimeout(500); }
-    ok('Web : ligne supprimée (confirmation sur l\'icône, aucune fenêtre)', /Confirmer/.test(conf) && !(await boite()) && lignes(ids.RW) === 'P1:M2:-:2', conf + ' ' + lignes(ids.RW));
-    await attendreGrille(1);
-    /* ligne reprise avec un autre motif : article, motif, quantite, Entree */
-    await cliquer(p, '#str_NAME');
-    await p.keyboard.type(CIP2, { delay: 40 });
-    const article = p.locator('.x-boundlist-item:visible').filter({ hasText: CIP2 }).first();
-    await article.waitFor({ timeout: 20000 });
-    await article.click();
-    await p.waitForTimeout(500);
-    await choisir(p, '#lg_MOTIF_RETOUR', LIB1);
-    await cliquer(p, '#int_QUANTITE');
-    await p.keyboard.press('Control+A');
-    await p.keyboard.type('1', { delay: 30 });
-    await p.keyboard.press('Enter');
-    for (let i = 0; i < 20 && lignes(ids.RW) !== 'P1:M2:-:2,P2:M1:-:1'; i++) { await p.waitForTimeout(500); }
-    ok('Web : ligne ajoutée avec un autre motif (motif 1, 1 boîte)', lignes(ids.RW) === 'P1:M2:-:2,P2:M1:-:1' && etat(ids.RW) === 'is_Refused', lignes(ids.RW));
-    await attendreGrille(2);
+    /* tout se corrige dans la fenetre, puis s'enregistre en une fois : 3 -> 2, seconde ligne retiree puis reprise avec un autre motif */
+    const rang = (n) => p.evaluate((q3) => [...document.querySelectorAll('.rf-ligne [data-q]')].findIndex((x) => x.value === q3), n);
+    await p.locator(V.F + ' .rf-ligne [data-q]').nth(await rang('3')).fill('2');
+    await p.locator(V.F + ' .rf-ligne').filter({ hasText: CIP2_NOM }).locator('[data-action="retirer"]').click();
+    ok('Web : ligne retirée sans fenêtre, rien en base avant l\'enregistrement', (await V.etat(p)).lignes.length === 1 && !(await boite()) && lignes(ids.RW) === 'P1:M2:-:3,P2:M2:-:2', lignes(ids.RW));
+    await V.poser(p, CIP2, 1, M1);
     const s1 = stockDe(P1), s2 = stockDe(P2), m1 = mvtsDe(P1), m2 = mvtsDe(P2);
     ok('Web : correction sans sortie de stock ni mouvement', s1 === STOCK1 && s2 === STOCK2 && m1 === MVT1 && m2 === MVT2, [s1, s2, m1, m2].join(' '));
-    const am = await deuxClics('#btn_attente');
+    const am = await deuxClics('remettre');
     ok('Web : « Remettre en attente » (confirmation dans le bouton), motif effacé', am.arme === 'Confirmer la remise en attente' && !am.boite && (await attendreEtat(ids.RW, 'is_Waiting')) === 'is_Waiting'
       && q(`SELECT IFNULL(str_MOTIF_REFUS, '-') FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${ids.RW}'`) === '-', JSON.stringify(am));
-    await p.waitForTimeout(1500);
+    ok('Web : corrections enregistrées avec la remise en attente (3 → 2, second produit repris avec le motif 1)', lignes(ids.RW) === 'P1:M2:-:2,P2:M1:-:1', lignes(ids.RW));
     const rouvert = await ouvrirRetour(ids.RW);
-    const v = await deuxClics('#btn_save');
+    const v = await deuxClics('valider');
     const ev = await attendreEtat(ids.RW, 'enable');
-    ok('Web : « Valider le retour » (confirmation dans le bouton) : validé', rouvert && /sortent du stock/.test(v.arme) && !v.boite && ev === 'enable', JSON.stringify(v) + ' ' + ev);
+    ok('Web : « Valider le retour » (confirmation dans le bouton) : validé', rouvert && /sortir 3 boîtes/.test(v.arme) && !v.boite && ev === 'enable', JSON.stringify(v) + ' ' + ev);
     ok('Web : bilan, une sortie par ligne (2 et 1 boîtes), un mouvement par ligne', stockDe(P1) === STOCK1 - 2 && stockDe(P2) === STOCK2 - 1 && mvtsDe(P1) === MVT1 + 1 && mvtsDe(P2) === MVT2 + 1
       && Number(q(`SELECT COUNT(*) FROM HMvtProduit m JOIN t_retour_fournisseur_detail d ON d.lg_RETOUR_FRS_DETAIL = m.pkey WHERE d.lg_RETOUR_FRS_ID = '${ids.RW}'`)) === 2,
     [stockDe(P1), STOCK1, stockDe(P2), STOCK2, mvtsDe(P1), MVT1, mvtsDe(P2), MVT2].join(' '));

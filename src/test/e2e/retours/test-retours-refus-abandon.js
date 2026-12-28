@@ -16,7 +16,8 @@ const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const privilegeEssai = require('../support/privilege-essai');
-const { connexion, ouvrirMenu, cliquer, choisir, saisir } = require('../outils/vues');
+const { connexion, ouvrirMenu, choisir } = require('../outils/vues');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -118,24 +119,20 @@ function retirer() {
     if (img) { img.id = 'e2e-ouvrir-retour'; }
     const tip = [...n.querySelectorAll('[data-qtip]')].map((x) => x.getAttribute('data-qtip')).join(' ');
     return { present: true, statuts, total: st.getCount(), texte: n.textContent.replace(/\s+/g, ' '), tip, icone: !!img }; }, id);
-  const boutons = () => p.evaluate(() => { const v = (id) => { const c = Ext.getCmp(id); return c && !c.isDestroyed && c.isVisible() ? c.getText ? c.getText() : (c.getEl() ? c.getEl().dom.textContent : 'oui') : null; };
-    return { valider: v('btn_save'), attente: v('btn_attente'), refuser: v('btn_refuser'), abandonner: v('btn_abandonner'), motif: !!(Ext.getCmp('retourMotifRefus') && Ext.getCmp('retourMotifRefus').isVisible()), info: v('retourRefusInfo') }; });
+  const boutons = async () => { const e = await V.etat(p); return { valider: await V.texte(p, 'valider'), attente: (await V.texte(p, 'attente')) || (await V.texte(p, 'remettre')),
+    refuser: await V.texte(p, 'refuser'), abandonner: await V.texte(p, 'abandonner'), motif: (await p.locator(V.F + ' [data-refus]').count()) === 1, info: e.avis }; };
   const ouvrirRetour = async (id) => {
     await liste('Tous les états');
     const l = await ligne(id);
     if (!l.icone) { return l; }
     await p.click('#e2e-ouvrir-retour');
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return b && !b.isDestroyed && Ext.getCmp('btn_attente'); }, null, { timeout: 30000 });
-    await p.waitForTimeout(1500); // droits charges, boutons poses
+    await V.attendre(p);
     return l;
   };
   /* clic, puis lecture du bouton arme, puis second clic */
-  const deuxClics = async (sel) => {
-    await cliquer(p, sel);
-    await p.waitForTimeout(300);
-    const arme = await p.evaluate((s) => ({ texte: Ext.ComponentQuery.query(s)[0].getText(), boite: Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible()) }), sel);
-    await cliquer(p, sel);
-    return arme;
+  const deuxClics = async (action) => {
+    const texte = await V.confirmer(p, action);
+    return { texte, boite: await p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible())) };
   };
   try {
     ok('Précondition : une ligne de BL en stock, un motif, un autre utilisateur', !!BL && !!PRODUIT && !!MOTIF && !!TIERS && Number(STOCK0) > 3, BL + ' ' + PRODUIT + ' ' + STOCK0);
@@ -149,12 +146,11 @@ function retirer() {
     /* rapport du 13/11, point 8 : sans le droit, {autorise:false} et non 403 (chaque 403 devenait un evenement FRONTEND) */
     ok('Sans le droit : compteur non autorisé (200, autorise=false, sans nombre), ni pastille ni avis', n403.status === 200 && n403.j && n403.j.autorise === false && n403.j.nombre === 0
       && (await pastille()) === 0 && (await avis()) === '', JSON.stringify(n403));
-    await p.evaluate(([id, note]) => testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfournisseurmanagerlist', 'Modification fiche retour fournisseur', id,
-      { lg_RETOUR_FRS_ID: id, str_REF_LIVRAISON: '', str_REPONSE_FRS: '', str_COMMENTAIRE: note, str_GROSSISTE_LIBELLE: '' }), [R1, NOTE]);
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return b && /attente/i.test(b.getText()); }, null, { timeout: 15000 });
+    await V.ouvrir(p, R1);
     const bt0 = await boutons();
-    ok('Sans le droit : « Mettre en attente de validation » seul, ni Refuser ni Abandonner', /Mettre en attente de validation/.test(bt0.valider) && !bt0.refuser && !bt0.abandonner && !bt0.attente, JSON.stringify(bt0));
-    await deuxClics('#btn_save');
+    ok('Sans le droit : « Mettre en attente de validation » seul, ni Refuser ni Abandonner', /Mettre en attente de validation/.test(bt0.attente) && !bt0.refuser && !bt0.abandonner && !bt0.valider, JSON.stringify(bt0));
+    await deuxClics('attente');
+    await V.fermee(p);
     ok('Mise en attente (confirmation dans le bouton)', (await attendreEtat(R1, 'is_Waiting')) === 'is_Waiting' && /^MISE_EN_ATTENTE::1$/.test(historique(R1)), historique(R1));
     const refusSansDroit = await api('POST', '../api/v1/retourfournisseur/refuser/' + R1, { motif: 'x' });
     ok('Sans le droit : refus interdit (403), retour toujours en attente', refusSansDroit.status === 403 && etat(R1) === 'is_Waiting', JSON.stringify(refusSansDroit));
@@ -181,25 +177,24 @@ function retirer() {
     ok('Avis discret à la connexion, avec le nombre, sans fenêtre', a1.includes(n1 + ' retour') && !(await p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible()))), a1);
     /* point 4 : un valideur voit les deux boutons sur un retour en saisie (« Valider le retour » et « Mettre en attente ») */
     const R3 = await creer();
-    await p.evaluate(([id, note]) => testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfournisseurmanagerlist', 'Modification fiche retour fournisseur', id,
-      { lg_RETOUR_FRS_ID: id, str_REF_LIVRAISON: '', str_REPONSE_FRS: '', str_COMMENTAIRE: note, str_GROSSISTE_LIBELLE: '' }), [R3, NOTE]);
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return b && /Valider/.test(b.getText()); }, null, { timeout: 15000 }).catch(() => {});
-    await p.waitForTimeout(1500);
+    await V.ouvrir(p, R3);
     const bt3 = await boutons();
     ok('Valideur, retour en saisie : « Valider le retour » et « Mettre en attente », ni Refuser ni Abandonner', /Valider le retour/.test(bt3.valider) && bt3.attente === 'Mettre en attente' && !bt3.refuser && !bt3.abandonner, JSON.stringify(bt3));
+    await p.keyboard.press('Escape');
+    await V.fermee(p);
     await liste('En attente de validation');
     let l = await ligne(R1);
     ok('Filtre « En attente » : le retour y est, rien d\'autre que des retours en attente', l.present && l.statuts.every((s) => s === 'is_Waiting'), JSON.stringify(l.statuts.slice(0, 10)));
     l = await ouvrirRetour(R1);
     let bt = await boutons();
     ok('Retour en attente, valideur : « Valider le retour », « Refuser » et le champ du motif', l.icone && /Valider le retour/.test(bt.valider) && bt.refuser === 'Refuser' && bt.motif && !bt.abandonner, JSON.stringify(bt));
-    await cliquer(p, '#btn_refuser');
+    await p.click(V.bouton('refuser'));
     await p.waitForTimeout(300);
-    const sansMotif = await p.evaluate(() => Ext.getCmp('btn_refuser').getText());
+    const sansMotif = await V.message(p);
     await p.waitForTimeout(800);
-    ok('Refus sans motif : « Motif obligatoire » dans le bouton, rien n\'est envoyé', sansMotif === 'Motif obligatoire' && etat(R1) === 'is_Waiting', sansMotif);
-    await saisir(p, '#retourMotifRefus', MOTIF1);
-    const ar = await deuxClics('#btn_refuser');
+    ok('Refus sans motif : il est demandé dans la fenêtre, rien n\'est envoyé', /motif du refus/.test(sansMotif) && etat(R1) === 'is_Waiting', sansMotif);
+    await p.fill(V.F + ' [data-refus]', MOTIF1);
+    const ar = await deuxClics('refuser');
     ok('Refus avec motif : confirmation dans le bouton, aucune fenêtre', ar.texte === 'Confirmer le refus' && !ar.boite, JSON.stringify(ar));
     const r1 = await attendreEtat(R1, 'is_Refused');
     const col = q(`SELECT CONCAT_WS('|', str_MOTIF_REFUS, lg_USER_REFUS = '${ADMIN}', IF(dt_REFUS IS NULL, '-', 'date')) FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${R1}'`);
@@ -216,7 +211,7 @@ function retirer() {
     bt = await boutons();
     ok('Retour refusé rouvert : motif visible, pas de « Valider », « Remettre en attente » et « Abandonner »', !bt.valider && bt.attente === 'Remettre en attente' && bt.abandonner === 'Abandonner'
       && (bt.info || '').includes(MOTIF1) && !bt.refuser, JSON.stringify(bt));
-    const am = await deuxClics('#btn_attente');
+    const am = await deuxClics('remettre');
     const r2 = await attendreEtat(R1, 'is_Waiting');
     const efface = q(`SELECT CONCAT_WS('|', IFNULL(str_MOTIF_REFUS, '-'), IFNULL(dt_REFUS, '-')) FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${R1}'`);
     ok('Remise en attente : confirmation dans le bouton, motif effacé, historique', am.texte === 'Confirmer la remise en attente' && !am.boite && r2 === 'is_Waiting' && efface === '-|-'
@@ -225,6 +220,9 @@ function retirer() {
     /* point 3 : la pastille suit la remise en attente ; un clic sur elle ouvre la liste filtrée sur « En attente » */
     ok('Pastille après la remise en attente : un de plus (= base)', (await pastille()) === enAttente() && enAttente() === n1, (await pastille()) + ' / ' + enAttente() + ' / ' + n1);
     await ouvrirMenuParent();
+    /* survol d'abord, comme a la main : le texte survole s'elargit et decale la pastille */
+    await p.locator('.prestige-flyout-menu .pastille-retours').filter({ visible: true }).first().hover();
+    await p.waitForTimeout(300);
     await p.locator('.prestige-flyout-menu .pastille-retours').filter({ visible: true }).first().click();
     await p.waitForFunction(() => { const c = Ext.getCmp('retourFrsEtat'), g = Ext.ComponentQuery.query('retourfrsmanager').filter((x) => !x.isDestroyed && x.isVisible(true)).pop();
       /* liste rechargee avec le filtre (et non l'ancienne liste lue avant le rechargement) */
@@ -236,8 +234,8 @@ function retirer() {
       && (await p.evaluate(() => Ext.getCmp('retourFrsEtat').getValue())) === 'ATTENTE', JSON.stringify({ present: lp.present, total: lp.total, statuts: lp.statuts.slice(0, 5), etat: await p.evaluate(() => Ext.getCmp('retourFrsEtat').getValue()),
         listes: await p.evaluate(() => Ext.ComponentQuery.query('retourfrsmanager').map((x) => (x.isDestroyed ? 'd' : '') + (x.isVisible(true) ? 'v' : 'c')).join(',')) }));
     await ouvrirRetour(R1);
-    await saisir(p, '#retourMotifRefus', MOTIF2);
-    await deuxClics('#btn_refuser');
+    await p.fill(V.F + ' [data-refus]', MOTIF2);
+    await deuxClics('refuser');
     const r3 = await attendreEtat(R1, 'is_Refused');
     ok('Second refus de suite : refusé, nouveau motif, deux refus à l\'historique', r3 === 'is_Refused' && q(`SELECT str_MOTIF_REFUS FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${R1}'`) === MOTIF2
       && (historique(R1).match(/REFUS:/g) || []).length === 2, historique(R1));
@@ -245,7 +243,7 @@ function retirer() {
     ok('Route de l\'historique = base (4 actions dans l\'ordre)', h.j && JSON.stringify(h.j).includes(MOTIF2) && (h.j.historique || h.j.data || []).length === 4, JSON.stringify(h.j).slice(0, 300));
     await p.waitForTimeout(2000);
     await ouvrirRetour(R1);
-    const ab = await deuxClics('#btn_abandonner');
+    const ab = await deuxClics('abandonner');
     const r4 = await attendreEtat(R1, 'is_Abandoned');
     ok('Abandon : confirmation dans le bouton, abandonné, historique', ab.texte === 'Confirmer l\'abandon' && !ab.boite && r4 === 'is_Abandoned' && /\|ABANDON::1$/.test(historique(R1)), ab.texte + ' / ' + historique(R1));
     await p.waitForTimeout(2000);

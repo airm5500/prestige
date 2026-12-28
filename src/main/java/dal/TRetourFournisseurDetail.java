@@ -68,6 +68,17 @@ public class TRetourFournisseurDetail implements Serializable {
     private String numLot;
     @Column(name = "lg_LOT_ID", length = 40)
     private String lgLOTID;
+    /** 28/12 : boites de cette ligne prises dans la reserve (0 : toutes du rayon). */
+    @Column(name = "int_QTE_RESERVE", nullable = false)
+    private Integer intQTERESERVE = 0;
+
+    public Integer getIntQTERESERVE() {
+        return intQTERESERVE == null ? 0 : intQTERESERVE;
+    }
+
+    public void setIntQTERESERVE(Integer intQTERESERVE) {
+        this.intQTERESERVE = intQTERESERVE == null ? 0 : intQTERESERVE;
+    }
 
     public String getNumLot() {
         return numLot;

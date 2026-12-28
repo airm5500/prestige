@@ -2,14 +2,15 @@
  *
  * Par les vues (admin), GESTION DES COMMANDES > Retour fournisseur :
  *  - a l'ouverture, la barre du panneau central affiche « Retour fournisseur » ;
- *  - « NOUVEAU RETOUR » : la barre change (« Ajouter detail retour fournisseur ») ;
- *  - « Retour » : la liste revient et la barre affiche de nouveau « Retour fournisseur » (elle restait vide) ;
+ *  - « NOUVEAU RETOUR » : une fenetre s'ouvre au-dessus de la liste, la barre garde son titre ;
+ *  - fenetre fermee : la barre affiche toujours « Retour fournisseur » ;
  *  - le Metro (ouvert sans titre, hors menu) n'herite pas du titre d'un autre ecran ;
  *  - aucune erreur JavaScript, aucune fenetre. Rien n'est ecrit en base.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { connexion, ouvrirMenu } = require('../outils/vues');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 
@@ -32,14 +33,11 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
     await p.waitForTimeout(1200);
     ok('Ouverture : la barre affiche « Retour fournisseur »', await titre() === 'Retour fournisseur', await titre());
     await cliquerTexte('NOUVEAU RETOUR');
-    await p.waitForFunction(() => Ext.getCmp('btn_cancel') && Ext.getCmp('btn_cancel').isVisible(true), null, { timeout: 60000 });
-    await p.waitForTimeout(1000);
-    const nouveau = await titre();
-    ok('« NOUVEAU RETOUR » : la barre change', nouveau !== '' && nouveau !== 'Retour fournisseur', nouveau);
-    await p.click('#' + await p.evaluate(() => Ext.getCmp('btn_cancel').btnEl.dom.id));
-    await p.waitForFunction(() => Ext.ComponentQuery.query('retourfrsmanager').some((x) => x.isVisible(true)), null, { timeout: 60000 });
-    await p.waitForTimeout(1000);
-    ok('« Retour » : la barre affiche de nouveau « Retour fournisseur »', await titre() === 'Retour fournisseur', await titre());
+    await V.attendre(p);
+    ok('« NOUVEAU RETOUR » : fenêtre au-dessus de la liste, la barre garde son titre', (await titre()) === 'Retour fournisseur' && (await p.textContent(V.F + ' .vc-nom')) === 'Nouveau retour fournisseur', await titre());
+    await p.click(V.F + ' .vc-croix');
+    await V.fermee(p);
+    ok('Fenêtre fermée : la barre affiche toujours « Retour fournisseur »', await titre() === 'Retour fournisseur', await titre());
     /* le Metro (ecran sans titre, hors menu) garde son comportement : pas de titre d'un autre ecran */
     await p.evaluate(() => { loadMainMenu(); });
     await p.waitForTimeout(2500);

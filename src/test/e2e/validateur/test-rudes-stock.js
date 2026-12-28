@@ -115,6 +115,8 @@ function poserBl() {
     + ligne(PR, 1) + ligne(PS, 2));
 }
 
+const V = require('../support/fenetre-retour');
+
 (async () => {
   retirer();
   ok('Précondition : huit produits distincts sans lot ni saisie en cours, un grossiste', TOUS.every((p) => p.id && p.cip) && new Set(TOUS.map((p) => p.id)).size === TOUS.length && !!G1,
@@ -250,50 +252,35 @@ function poserBl() {
       q(`SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', str_STATUT, IFNULL(str_COMMENTAIRE, '')) SEPARATOR ' ; '), '') FROM t_ajustement WHERE lg_AJUSTEMENT_ID IN (${ajustements()})`));
 
     /* ======================= B. RETOUR FOURNISSEUR ======================= */
-    const fleche = async (cid) => { const t = await p.evaluate((x) => Ext.getCmp(x).getEl().down('.x-form-trigger').id, cid); await p.locator('#' + t).click(); };
     const nouveauRetour = async () => {
+      await V.fermer(p);
       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('retourfrsmanager', 'Retours fournisseurs', ''));
       await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('retourfrsmanager')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
       await p.waitForTimeout(800);
-      await p.getByText('NOUVEAU RETOUR', { exact: true }).first().click();
-      await p.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
-      await p.waitForTimeout(800);
-      await p.locator('#lg_BON_LIVRAISON_ID-inputEl').click();
-      await p.keyboard.type(REF_BL, { delay: 40 });
-      await p.waitForFunction(() => { const s = Ext.getCmp('lg_BON_LIVRAISON_ID').getStore(); return !s.isLoading() && s.getCount() >= 1; }, null, { timeout: 30000 });
-      const i = await p.evaluate((x) => Ext.getCmp('lg_BON_LIVRAISON_ID').getStore().findExact('lg_BON_LIVRAISON_ID', x), BL);
-      await p.locator('.x-boundlist-item').filter({ visible: true }).nth(Math.max(i, 0)).click();
+      await V.nouveau(p, REF_BL, BL);
     };
+    /* la fenetre refuse avant tout envoi ; le serveur recoit la meme demande (poste a l'ancien ecran) */
     const ajouterRetour = async (P, qte) => {
-      await p.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
-      await p.waitForTimeout(800);
-      await p.locator('#str_NAME-inputEl').click();
-      await p.keyboard.type(P.cip, { delay: 40 });
-      await p.locator('.x-boundlist-item').filter({ visible: true, hasText: P.cip }).first().click({ timeout: 15000 });
-      await fleche('lg_MOTIF_RETOUR');
-      await p.locator('.x-boundlist-item').filter({ visible: true }).first().click();
-      await p.locator('#int_QUANTITE-inputEl').fill(String(qte));
-      const rep = p.waitForResponse((r) => /retourfournisseur\/(new|add-item)/.test(r.url()), { timeout: 30000 });
-      await p.locator('#int_QUANTITE-inputEl').press('Enter');
-      const r = await (await rep).json().catch(() => ({}));
-      await sansAttente();
-      await p.waitForTimeout(800);
-      const msg = await messages();
-      await fermerMessages();
-      return { r, msg };
+      await V.poser(p, P.cip, qte);
+      const e = await V.etat(p), w = await p.evaluate(() => { const x = Ext.ComponentQuery.query('retourfournisseurfenetre')[0]; return { bl: x.bl.id, l: x.lignes[0] }; });
+      const r = await p.evaluate(async (x) => (await fetch('../api/v1/retourfournisseur/saisie', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ blId: x.bl, commentaire: '', reponse: '', lignes: [{ ligneBlId: x.l.ligneBlId, quantite: x.l.quantite, reserve: 0, motif: x.l.motif, lotId: '' }] }) })).json(), w);
+      return { r, msg: r.msg + ' / écran : ' + e.lignes[0].faute, bloque: e.boutons.valider !== 'actif' && !!e.lignes[0].faute };
     };
     const avR = { r: stock(PR), s: stock(PS) };
     await nouveauRetour();
     const rr = await ajouterRetour(PR, 5);
-    ok('B1. Retour PR ×5 pour 3 en stock (6 reçues au BL) : refusé, message clair', rr.r.success === false && /stock/i.test(rr.msg) && /3/.test(rr.msg),
+    ok('B1. Retour PR ×5 pour 3 en stock (6 reçues au BL) : refusé, message clair', rr.bloque && rr.r.success === false && /stock/i.test(rr.msg) && /3/.test(rr.msg),
       JSON.stringify(rr.r).slice(0, 160) + ' ; « ' + rr.msg + ' »');
     await nouveauRetour();
     const rs = await ajouterRetour(PS, 8);
-    ok('B2. Retour PS ×8 pour 6 reçues au BL (20 en stock) : refusé, message clair', rs.r.success === false && /quantit|reçu|recu|BL/i.test(rs.msg),
+    ok('B2. Retour PS ×8 pour 6 reçues au BL (20 en stock) : refusé, message clair', rs.bloque && rs.r.success === false && /quantit|reçu|recu|BL/i.test(rs.msg),
       JSON.stringify(rs.r).slice(0, 160) + ' ; « ' + rs.msg + ' »');
     ok('B3. BILAN retours : aucun retour écrit, stocks inchangés (PR 3, PS 20), aucun mouvement',
       retours() === '0' && stock(PR) === avR.r && stock(PS) === avR.s && mvts(PR) === 'aucun' && mvts(PS) === 'aucun',
       'retours ' + retours() + ' ; stocks ' + stock(PR) + '/' + stock(PS) + ' ; ' + mvts(PR) + ' ; ' + mvts(PS));
+
+    await V.fermer(p);
 
     /* ======================= C. SAISIE DES PERIMES ======================= */
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('addPerimer', 'Saisie des périmés', ''));

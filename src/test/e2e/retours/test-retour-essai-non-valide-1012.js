@@ -1,21 +1,21 @@
 /* Retour fournisseur du 10/12 (providence, BL R40243437) : un retour seulement commence, jamais valide ni mis en
- * attente, reservait les boites du BL (« 3 recue(s), 3 deja retournee(s) par d'autres retours ») et restait en base.
- * Par l'ecran « Retours fournisseurs » (clics de l'utilisateur) :
- *  - « Retour » sur un retour qui porte un produit demande « Abandonner ce retour ? » dans la barre, sans fenetre :
- *    Non : on reste sur la vue ; Oui : on quitte et rien n'est garde en base ; quitter par un autre menu le retire aussi ;
+ * attente, reservait les boites du BL et restait en base. Depuis la fenetre du 28/12, rien n'est ecrit avant la mise en
+ * attente ou la validation. Par l'ecran « Retours fournisseurs » (clics de l'utilisateur) :
+ *  - fermer un retour qui porte un produit demande dans la fenetre : continuer garde la saisie, abandonner ne laisse
+ *    rien en base ; page rechargee en pleine saisie : rien non plus ;
  *  - le bouton « Valider le retour » est vert ;
- *  - un retour en saisie laisse par un autre poste ne compte plus dans le plafond de la ligne de BL ;
- *  - seuls les retours valides ou en attente de validation comptent ; un retour abandonne ne compte pas ;
- *  - le plafond est reverifie a la mise en attente et a la validation ;
+ *  - un retour en saisie laisse par un autre poste et un retour des manquants ne comptent pas dans le plafond du BL ;
+ *  - le plafond est reverifie a la mise en attente et a la validation ; un retour abandonne ne compte pas ;
  *  - le message ne dit plus « deja retournee(s) » ;
  *  - une saisie sans activite depuis 24 h est retiree a la creation d'un retour ; une saisie plus recente et un retour
- *    envoye au grossiste sont gardes ; un retour des manquants (boites jamais recues) ne compte pas dans le plafond.
+ *    envoye au grossiste sont gardes.
  * Donnees d'essai (prefixe E2E-RN-) retirees a la fin ; aucun retour n'est valide, le stock ne bouge pas.
  * Lancement seul : node src/test/e2e/retours/test-retour-essai-non-valide-1012.js
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -100,149 +100,86 @@ const lignesOrphelines = () => q(`SELECT COUNT(*) FROM t_retour_fournisseur_deta
       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('retourfrsmanager', 'Retours fournisseurs', ''));
       await listeVisible();
     };
-    const fleche = async (id) => {
-      const t = await p.evaluate((x) => Ext.getCmp(x).getEl().down('.x-form-trigger').id, id);
-      await p.locator('#' + t).click();
-    };
-    const fenetre = () => p.evaluate(() => Ext.Msg.isVisible() || Ext.ComponentQuery.query('window').some((w) => w.isVisible() && w.modal));
-    /* produit, motif, quantite, Entree ; rend la reponse du serveur */
-    const ajouter = async (qte) => {
-      await p.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
-      await p.waitForTimeout(800);
-      await p.locator('#str_NAME-inputEl').click();
-      await p.keyboard.type(CIP, { delay: 40 });
-      await p.locator('.x-boundlist-item').filter({ visible: true, hasText: CIP }).first().click({ timeout: 15000 });
-      await fleche('lg_MOTIF_RETOUR');
-      await p.locator('.x-boundlist-item').filter({ visible: true }).first().click();
-      await p.locator('#int_QUANTITE-inputEl').fill(String(qte));
-      const rep = p.waitForResponse((r) => /retourfournisseur\/(new|add-item)/.test(r.url()), { timeout: 30000 });
-      await p.locator('#int_QUANTITE-inputEl').press('Enter');
-      const r = await (await rep).json().catch(() => ({}));
-      await p.waitForTimeout(800);
-      if (await p.evaluate(() => Ext.Msg.isVisible())) { await p.evaluate(() => { const x = Ext.Msg.down('button[itemId=ok]'); if (x) { x.btnEl.dom.click(); } }); }
-      return r;
-    };
-    const nouveauRetour = async () => {
-      await listeRetours();
-      await p.getByText('NOUVEAU RETOUR', { exact: true }).first().click();
-      await p.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
-      await p.waitForTimeout(800);
-      await p.locator('#lg_BON_LIVRAISON_ID-inputEl').click();
-      await p.keyboard.type(REF, { delay: 40 });
-      await p.waitForFunction(() => { const s = Ext.getCmp('lg_BON_LIVRAISON_ID').getStore(); return !s.isLoading() && s.getCount() >= 1; }, null, { timeout: 30000 });
-      const i = await p.evaluate((x) => Ext.getCmp('lg_BON_LIVRAISON_ID').getStore().findExact('lg_BON_LIVRAISON_ID', x), BL);
-      await p.locator('.x-boundlist-item').filter({ visible: true }).nth(i).click();
-    };
-    /* clic sur un bouton d'etat, puis second clic (confirmation dans le bouton) ; rend la reponse du serveur */
-    const confirmer = async (id, route) => {
-      await p.locator('#' + id).click();
-      await p.waitForTimeout(400);
-      const arme = await p.evaluate((x) => Ext.getCmp(x).getText(), id);
-      const rep = p.waitForResponse((r) => r.url().includes(route), { timeout: 30000 });
-      await p.locator('#' + id).click();
-      const r = await (await rep).json().catch(() => ({}));
-      await p.waitForTimeout(600);
-      return { arme, r, texte: await p.evaluate((x) => { const c = Ext.getCmp(x); return c && !c.isDestroyed ? c.getText() : ''; }, id) };
-    };
+    const fenetre = () => p.evaluate(() => Ext.Msg.isVisible() || Ext.ComponentQuery.query('window').some((w) => w.isVisible() && w.modal && w.xtype !== 'retourfournisseurfenetre'));
+    const nouveauRetour = async () => { await V.fermer(p); await listeRetours(); await V.nouveau(p, REF, BL); };
+    const vide = () => ecran().startsWith('0 retour') && lignesOrphelines() === '0';
 
-    /* 0. aucun retour commence : « Retour » revient a la liste au premier clic, comme avant */
+    /* 0. aucun produit : la fenetre se ferme au premier clic */
     await nouveauRetour();
-    await p.locator('#btn_cancel').click();
-    await listeVisible();
-    ok('Sans retour commencé : « Retour » revient à la liste au premier clic', ecran().startsWith('0 retour'), ecran());
+    await p.click(V.F + ' .vc-croix');
+    await V.fermee(p, 5000).catch(() => {});
+    ok('Sans produit : la fenêtre se ferme au premier clic', !(await p.locator(V.F).count()) && vide(), ecran());
 
     /* 1. le cas du 10/12 : 3 boites sur 3 recues, puis on quitte sans valider ni mettre en attente */
     await nouveauRetour();
-    const r1 = await ajouter(RECU);
-    ok('Retour commencé : 3 boîtes sur 3 reçues', r1 && r1.success && ecran() === '1 retour(s) is_Process 3 boite(s)', ecran() + ' ' + JSON.stringify(r1).slice(0, 150));
-    const vert = await p.evaluate(() => getComputedStyle(Ext.getCmp('btn_save').getEl().dom).backgroundColor);
+    await V.poser(p, CIP, RECU);
+    let e = await V.etat(p);
+    ok('Retour commencé : 3 boîtes sur 3 reçues, rien en base', e.lignes[0].quantite === '3' && !e.lignes[0].faute && e.boutons.valider === 'actif' && vide(), ecran() + ' ' + JSON.stringify(e.lignes));
+    const vert = await p.evaluate((x) => getComputedStyle(document.querySelector(x)).backgroundColor, V.bouton('valider'));
     ok('Le bouton « Valider le retour » est vert', vert === 'rgb(46, 125, 50)', vert);
-    const question = () => p.evaluate(() => ['retourAbandonQuestion', 'btn_abandon_oui', 'btn_abandon_non', 'btn_cancel'].map((id) => { const c = Ext.getCmp(id); return c && !c.isDestroyed && c.isVisible(true) ? 1 : 0; }).join(''));
-    const dansEcran = (id) => p.evaluate((x) => { const c = Ext.getCmp(x); if (!c || c.isDestroyed) { return false; } const r = c.getEl().dom.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight; }, id);
-    await p.locator('#btn_cancel').click();
-    await p.waitForTimeout(500);
-    const texteQuestion = await p.evaluate(() => { const c = Ext.getCmp('retourAbandonQuestion'); return c && !c.isDestroyed ? c.getEl().dom.innerText : '(écran quitté)'; });
-    ok('« Retour » sur un retour qui porte un produit : question « Abandonner ce retour ? », Oui et Non, sans fenêtre',
-      /Abandonner ce retour/.test(texteQuestion) && (await question()) === '1110' && !(await fenetre()), texteQuestion + ' ' + (await question()));
-    ok('La question et ses deux boutons tiennent dans l\'écran', (await dansEcran('btn_abandon_oui')) && (await dansEcran('btn_abandon_non')) && (await dansEcran('retourAbandonQuestion')));
-    /* petit ecran (1280x600) : la barre du bas de cet ecran est sous la zone visible (deja avant le 10/12, « Valider »
-       et « Retour » compris) et s'atteint en faisant defiler ; apres defilement, la question et ses deux boutons sont
-       visibles ensemble et cliquables, sans infobulle par-dessus */
     await p.setViewportSize({ width: 1280, height: 600 });
-    await p.waitForTimeout(1200);
-    await p.locator('#btn_abandon_non').scrollIntoViewIfNeeded();
     await p.waitForTimeout(400);
-    const petit = (await dansEcran('btn_abandon_oui')) && (await dansEcran('btn_abandon_non')) && (await dansEcran('retourAbandonQuestion'));
-    await p.locator('#btn_abandon_non').hover();
-    await p.waitForTimeout(1500);
-    const cliquable = await p.locator('#btn_abandon_non').click({ trial: true, timeout: 5000 }).then(() => true).catch(() => false);
-    ok('Petit ecran 1280x600 : apres defilement, la question et ses boutons sont visibles ensemble et cliquables au survol', petit && cliquable, petit + ' ' + cliquable);
+    await p.click(V.F + ' .vc-croix');
+    await p.waitForTimeout(300);
+    const question = await p.textContent(V.F + ' .rf-question').catch(() => '');
+    const cliquables = await Promise.all(['continuer', 'quitter'].map((a) => p.locator(V.bouton(a)).click({ trial: true, timeout: 5000 }).then(() => true).catch(() => false)));
+    ok('Fermer un retour qui porte un produit : la question et ses deux boutons sont dans la fenêtre, cliquables en 1280 × 600', /ni validé ni mis en attente/.test(question) && cliquables.every(Boolean) && !(await fenetre()), question + ' ' + cliquables);
+    await p.click(V.bouton('continuer'));
+    e = await V.etat(p);
+    ok('« Continuer la saisie » : la ligne est toujours là', e.lignes.length === 1 && e.lignes[0].quantite === '3', JSON.stringify(e.lignes));
+    await p.click(V.F + ' .vc-croix');
+    await p.click(V.bouton('quitter'));
+    await V.fermee(p, 5000);
     await p.setViewportSize({ width: 1600, height: 950 });
-    await p.waitForTimeout(1200);
-    ok('Tant qu\'on n\'a pas répondu, le retour commencé est toujours là', ecran() === '1 retour(s) is_Process 3 boite(s)', ecran());
-    if ((await question()) === '1110') { await p.locator('#btn_abandon_non').click(); }
-    await p.waitForTimeout(600);
-    const resteSurVue = await p.evaluate(() => { const g = Ext.getCmp('gridpanelID'); return !!g && !g.isDestroyed && g.isVisible(true) ? g.getStore().getCount() : -1; });
-    ok('Non : on reste sur la vue, la ligne est toujours là, « Retour » revient', resteSurVue === 1 && (await question()) === '0001' && ecran() === '1 retour(s) is_Process 3 boite(s)', resteSurVue + ' ligne(s) ' + (await question()) + ' ' + ecran());
-    if (resteSurVue === 1) {
-      await p.locator('#btn_cancel').click();
-      await p.waitForTimeout(500);
-      await p.locator('#btn_abandon_oui').click();
-    }
-    await listeVisible();
-    await p.waitForTimeout(1200);
-    ok('Oui : retour à la liste, rien n\'est gardé en base, lignes comprises', ecran().startsWith('0 retour') && lignesOrphelines() === '0', ecran() + ', ' + lignesOrphelines() + ' ligne(s) sans en-tête');
+    ok('« Abandonner ce retour » : retour à la liste, rien en base', vide(), ecran());
 
-    /* 2. un nouveau retour des 3 boites est accepte (avant : « 3 recue(s), 3 deja retournee(s) par d'autres retours ») */
+    /* 2. page rechargee en pleine saisie (navigateur ferme, coupure) : rien ne reste, les 3 boites sont libres */
     await nouveauRetour();
-    const r2 = await ajouter(RECU);
-    ok('Après un essai non validé, le retour des 3 boîtes est accepté', r2 && r2.success, JSON.stringify(r2).slice(0, 250));
+    await V.poser(p, CIP, RECU);
+    await p.reload({ waitUntil: 'domcontentloaded' });
+    await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && Ext.ComponentQuery.query('navigation').length, null, { timeout: 90000 });
+    await p.waitForTimeout(1500);
+    ok('Page rechargée en pleine saisie : rien en base', vide(), ecran());
 
-    /* 3. quitter par un autre menu retire aussi le retour commence */
-    await listeRetours();
-    await p.waitForTimeout(1200);
-    ok('Retour quitté par le menu : retiré de la base', ecran().startsWith('0 retour') && lignesOrphelines() === '0', ecran());
-
-    /* 4. saisie laissee par un autre poste (navigateur ferme) : elle ne compte pas dans le plafond */
-    /* un retour des manquants en attente (boites jamais recues, sans sortie de stock) ne prend rien non plus */
+    /* 4. saisie laissee par un autre poste et retour des manquants : ils ne prennent rien */
     const manquants = retourAutrePoste('M', 'is_Waiting', 5, 'NOW()', null, true);
     const autre = retourAutrePoste('A', 'is_Process', RECU, 'NOW()');
     await nouveauRetour();
-    const r4 = await ajouter(RECU);
-    ok('Une saisie en cours sur un autre poste et un retour des manquants ne réservent pas les boîtes', r4 && r4.success && etat(autre) === 'is_Process' && etat(manquants) === 'is_Waiting', JSON.stringify(r4).slice(0, 250));
+    await V.poser(p, CIP, RECU);
+    e = await V.etat(p);
+    ok('Une saisie en cours sur un autre poste et un retour des manquants ne réservent pas les boîtes', !e.lignes[0].faute && e.lignes[0].max === '3' && etat(autre) === 'is_Process' && etat(manquants) === 'is_Waiting', JSON.stringify(e.lignes));
 
     /* 5. l'autre poste met son retour en attente entre-temps : le plafond est reverifie a la mise en attente */
     exec(`UPDATE t_retour_fournisseur SET str_STATUT = 'is_Waiting', dt_ATTENTE = NOW(), lg_USER_ATTENTE = '${ADMIN}' WHERE lg_RETOUR_FRS_ID = '${autre}'`);
-    const a5 = await confirmer('btn_attente', 'retourfournisseur/mettre-en-attente');
-    ok('Mise en attente : confirmation dans le bouton', /Confirmer/.test(a5.arme), a5.arme);
-    ok('Mise en attente refusée : les 3 boîtes sont déjà sur un retour en attente', a5.r && a5.r.success === false && ecran() === '1 retour(s) is_Process 3 boite(s)', ecran() + ' ' + JSON.stringify(a5.r).slice(0, 250));
-    ok('Le refus est dit dans le bouton, sans fenêtre, et ne parle pas de boîtes « déjà retournées »',
-      /en attente de validation/.test(String(a5.r.msg)) && !/déjà retournée/.test(String(a5.r.msg)) && !(await fenetre()), a5.texte + ' | ' + a5.r.msg);
-    await p.waitForTimeout(3000);
+    const a5 = await V.confirmer(p, 'attente');
+    const m5 = await V.refus(p);
+    ok('Mise en attente : confirmation dans le bouton', /Confirmer/.test(a5), a5);
+    ok('Mise en attente refusée : les 3 boîtes sont déjà sur un retour en attente, rien n\'est écrit', vide() && !!m5, ecran() + ' ' + m5);
+    ok('Le refus est dit dans la fenêtre, la saisie est gardée, et il ne parle pas de boîtes « déjà retournées »', /en attente de validation/.test(m5) && !/déjà retournée/.test(m5) && !(await fenetre()) && (await V.etat(p)).lignes.length === 1, m5);
 
     /* 6. meme controle a la validation : rien ne sort du stock */
-    const a6 = await confirmer('btn_save', 'validerretourfour');
-    ok('Validation refusée pour la même raison, rien ne sort du stock', a6.r && a6.r.success === false && ecran() === '1 retour(s) is_Process 3 boite(s)' && stock() === stockAvant,
-      ecran() + ' stock ' + stock() + '/' + stockAvant + ' ' + JSON.stringify(a6.r).slice(0, 250));
-    await p.waitForTimeout(3000);
+    await V.confirmer(p, 'valider');
+    const m6 = await V.refus(p);
+    ok('Validation refusée pour la même raison, rien ne sort du stock', /en attente de validation/.test(m6) && vide() && stock() === stockAvant, ecran() + ' stock ' + stock() + '/' + stockAvant + ' ' + m6);
 
     /* 7. un retour abandonne ne compte pas : la mise en attente passe */
     exec(`UPDATE t_retour_fournisseur SET str_STATUT = 'is_Abandoned' WHERE lg_RETOUR_FRS_ID = '${autre}'`);
-    const a7 = await confirmer('btn_attente', 'retourfournisseur/mettre-en-attente');
-    ok('Un retour abandonné ne compte pas : mise en attente acceptée', a7.r && a7.r.success === true && ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran() + ' ' + JSON.stringify(a7.r).slice(0, 250));
-    await listeVisible();
-    await p.waitForTimeout(1500);
-    ok('Un retour mis en attente reste en base quand on quitte l\'écran', ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran());
+    await V.confirmer(p, 'attente');
+    const ferme7 = await V.fermee(p, 15000).then(() => true).catch(() => false);
+    ok('Un retour abandonné ne compte pas : mise en attente acceptée', ferme7 && ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran() + ' ' + (ferme7 ? '' : await V.message(p)));
 
     /* 8. saisies de la veille : retirees a la creation d'un retour ; un retour envoye au grossiste est garde.
-          Les 3 boites sont en attente : un autre retour d'une boite est refuse, avec le nouveau message. */
+          Les 3 boites sont en attente : un autre retour d'une boite est refuse. */
     const veille = retourAutrePoste('V', 'is_Process', 1, 'NOW() - INTERVAL 2 DAY');
     const recente = retourAutrePoste('H', 'is_Process', 1, 'NOW() - INTERVAL 13 HOUR');
     const envoye = retourAutrePoste('E', 'is_Process', 1, 'NOW() - INTERVAL 2 DAY', 'ENVOYE');
     const attenteVeille = retourAutrePoste('W', 'is_Refused', 1, 'NOW() - INTERVAL 2 DAY');
     await nouveauRetour();
-    const r8 = await ajouter(1);
-    ok('Boîtes déjà sur un retour en attente : un autre retour est refusé, rien n\'est créé', r8 && r8.success === false && ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran() + ' ' + JSON.stringify(r8).slice(0, 250));
+    e = await V.etat(p);
+    ok('Boîtes déjà sur un retour en attente : le produit le dit et ne s\'ajoute pas', e.produits.length === 1 && e.produits[0].inactif && e.produits[0].marque === 'Déjà retourné', JSON.stringify(e.produits));
+    const r8 = await p.evaluate(async ([bl, l, m]) => (await fetch('../api/v1/retourfournisseur/saisie', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blId: bl, lignes: [{ ligneBlId: l, quantite: 1, reserve: 0, motif: m }] }) })).json(), [BL, LIGNE, MOTIF]);
+    ok('… et le serveur le refuse, rien n\'est créé', r8.success === false && ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran() + ' ' + JSON.stringify(r8).slice(0, 250));
     ok('Le message dit où sont les boîtes (retours validés ou en attente), plus « déjà retournée(s) »',
       /3 reçue\(s\), 3 déjà sur d'autres retours validés ou en attente de validation/.test(String(r8.msg)) && !/déjà retournée/.test(String(r8.msg)), r8.msg);
     ok('Saisie sans activité depuis plus de 24 h : retirée de la base', etat(veille) === 'absent' && lignesOrphelines() === '0', etat(veille));

@@ -13,6 +13,7 @@ const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const privilegeEssai = require('../support/privilege-essai');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -64,9 +65,7 @@ function retirer() {
   const boite = (p) => p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible()));
   /* liste des retours, puis ouverture du retour d'essai par l'icone de la ligne */
   const ouvrirDepuisListe = async (p) => {
-    /* l'ecran revient de lui-meme a la liste 1,2 s apres l'enregistrement : on l'attend, sinon ce retour remplace la
-       liste ouverte ici pendant qu'on la lit */
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return !b || b.isDestroyed || !b.isVisible(true); }, null, { timeout: 8000 }).catch(() => {});
+    await V.fermee(p, 8000);
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('retourfrsmanager', {}));
     await p.waitForFunction((id) => { const g = Ext.ComponentQuery.query('retourfrsmanager')[0]; return g && !g.getStore().isLoading() && g.getStore().findExact('lg_RETOUR_FRS_ID', id) >= 0; }, retourId, { timeout: 30000 });
     await p.waitForTimeout(800);
@@ -77,11 +76,9 @@ function retirer() {
     return ligne;
   };
   const enregistrer = async (p) => {
-    const b1 = await p.evaluate(() => { const b = Ext.getCmp('btn_save'), t = b.getText(); b.btnEl.dom.click(); return t; });
-    await p.waitForTimeout(300);
-    const arme = await p.evaluate(() => Ext.getCmp('btn_save').getText());
+    const action = (await V.texte(p, 'valider')) ? 'valider' : 'attente', b1 = await V.texte(p, action);
+    const arme = await V.confirmer(p, action);
     const boiteApres1 = await boite(p);
-    await p.evaluate(() => Ext.getCmp('btn_save').btnEl.dom.click());
     return { b1, arme, boiteApres1 };
   };
   try {
@@ -94,9 +91,7 @@ function retirer() {
       body: JSON.stringify({ lgBONLIVRAISONID: bl, strCOMMENTAIRE: note, items: [{ produitId: f, lgMOTIFRETOUR: m, intNUMBERRETURN: 1 }] }) })).json(), [BL, PRODUIT, MOTIF, NOTE]);
     retourId = cree.data && cree.data.lgRETOURFRSID;
     ok('Retour créé en saisie (une ligne)', !!retourId && q(`SELECT str_STATUT FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${retourId}'`) === 'is_Process', JSON.stringify(cree).slice(0, 200));
-    await p.evaluate(([id, note]) => testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfournisseurmanagerlist', 'Modification fiche retour fournisseur', id,
-      { lg_RETOUR_FRS_ID: id, str_REF_LIVRAISON: '', str_REPONSE_FRS: '', str_COMMENTAIRE: note, str_GROSSISTE_LIBELLE: '' }), [retourId, NOTE]);
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return b && /attente/i.test(b.getText()); }, null, { timeout: 15000 }).catch(() => {});
+    await V.ouvrir(p, retourId);
     const stockA = stock(), mvtA = mvts();
     const e1 = await enregistrer(p);
     ok('Sans le droit : le bouton dit « Mettre en attente de validation »', /Mettre en attente de validation/.test(e1.b1), e1.b1);
@@ -105,8 +100,7 @@ function retirer() {
     const attente = q(`SELECT CONCAT_WS('|', str_STATUT, IF(dt_ATTENTE IS NULL, 'sans date', 'date'), IF(lg_USER_ATTENTE IS NULL, 'sans auteur', 'auteur')) FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${retourId}'`);
     ok('Le retour est en attente (date et auteur notés)', attente === 'is_Waiting|date|auteur', attente);
     ok('Rien ne sort du stock tant qu\'il attend (stock et mouvements inchangés)', stock() === stockA && mvts() === mvtA, stockA + '->' + stock() + ' mvt ' + mvtA + '->' + mvts());
-    const msg1 = await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return !b || b.isDestroyed || /attente de validation/.test(b.getText()) && /✓/.test(b.getText()); }, null, { timeout: 5000 }).then(() => true).catch(() => false);
-    ok('Le bouton annonce la mise en attente, puis on revient à la liste', msg1);
+    ok('La fenêtre se ferme après la mise en attente', await V.fermee(p, 5000).then(() => true).catch(() => false));
     const l1 = await ouvrirDepuisListe(p);
     ok('La liste montre le retour « En attente de validation » et l\'icône pour l\'ouvrir', /En attente de validation/.test(l1.etat) && l1.icone, JSON.stringify(l1));
     const direct = await p.evaluate(async (id) => (await fetch('../api/v1/produit/validerretourfour', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -122,11 +116,11 @@ function retirer() {
     p = await connecter();
     const l2 = await ouvrirDepuisListe(p);
     await p.click('#e2e-ouvrir-retour');
-    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return b && /Valider le retour/.test(b.getText()); }, null, { timeout: 15000 }).catch(() => {});
+    await V.attendre(p);
     const stockB = stock(), mvtB = mvts();
     const e2 = await enregistrer(p);
     ok('Avec le droit : retour ouvert depuis la liste, le bouton dit « Valider le retour »', l2.icone && /Valider le retour/.test(e2.b1), e2.b1);
-    ok('Avec le droit : confirmation dans le bouton (« les quantités sortent du stock »), aucune fenêtre', /sortent du stock/.test(e2.arme) && !e2.boiteApres1, JSON.stringify(e2));
+    ok('Avec le droit : confirmation dans le bouton (nombre de boîtes à sortir), aucune fenêtre', /sortir 1 boîte$/.test(e2.arme) && !e2.boiteApres1, JSON.stringify(e2));
     for (let i = 0; i < 30 && q(`SELECT str_STATUT FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${retourId}'`) !== 'enable'; i++) { await p.waitForTimeout(500); }
     ok('Validé : la quantité sort du stock, un mouvement', q(`SELECT str_STATUT FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = '${retourId}'`) === 'enable'
       && Number(stock()) === Number(stockB) - 1 && Number(mvts()) === Number(mvtB) + 1, stockB + '->' + stock() + ' mvt ' + mvtB + '->' + mvts());

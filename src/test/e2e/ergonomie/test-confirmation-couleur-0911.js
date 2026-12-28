@@ -30,6 +30,7 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
   + " (SELECT COUNT(*) FROM t_badge_pin), (SELECT COUNT(*) FROM t_retour_fournisseur),"
   + " (SELECT CONCAT(COUNT(*), ':', IFNULL(GROUP_CONCAT(source ORDER BY source), '')) FROM extranet_compte))");
 
+const V = require('../support/fenetre-retour');
 (async () => {
   const { b, p, erreurs } = await C.connecter();
   const BADGE = MARQUE + '-BADGE-' + String(process.pid).slice(-4);
@@ -152,10 +153,25 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
     await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Retour fournisseur');
     await p.waitForFunction(() => Ext.ComponentQuery.query('retourfrsmanager button').some((x) => x.text === 'NOUVEAU RETOUR' && x.isVisible(true)), null, { timeout: 60000 });
     await p.waitForTimeout(800);
-    await p.locator('.x-btn').filter({ visible: true, hasText: 'NOUVEAU RETOUR' }).first().click();
-    await p.waitForFunction(() => { const x = Ext.getCmp('btn_save'); return x && x.isVisible(true) && !x.isDisabled(); }, null, { timeout: 60000 });
-    await p.waitForTimeout(1200);
-    await verifier('Retour fournisseur, « Valider le retour »', '#btn_save', 6800);
+    await V.nouveau(p);
+    await p.locator(V.F + ' [data-bons] button').first().click();
+    await p.locator(V.F + ' .rf-produit').first().waitFor({ timeout: 60000 });
+    /* premier BL de la liste dont un produit est encore a retourner */
+    const libres = p.locator(V.F + ' .rf-produit:not([disabled])');
+    ok('Retour fournisseur : un produit à retourner sur le BL le plus récent', (await libres.count()) > 0);
+    await libres.first().click();
+    await p.locator(V.F + ' [data-m]').selectOption({ index: 1 });
+    const etatBouton = () => p.evaluate((x) => { const e = document.querySelector(x), s = getComputedStyle(e); return { texte: e.textContent, fond: s.backgroundColor, encre: s.color }; }, V.bouton('valider'));
+    const rRepos = await etatBouton();
+    await p.click(V.bouton('valider'));
+    await p.waitForTimeout(500);
+    const rArme = await etatBouton();
+    ok('Retour fournisseur, « Valider le retour » : armé en rouge, texte blanc', rArme.texte !== rRepos.texte && rArme.fond === ROUGE && rArme.encre === BLANC, JSON.stringify({ rRepos, rArme }));
+    await p.mouse.move(5, 5);
+    await p.waitForTimeout(6800);
+    const rApres = await etatBouton();
+    ok('Retour fournisseur, « Valider le retour » : sans second clic, revient à son texte et à sa couleur (vert)', JSON.stringify(rApres) === JSON.stringify(rRepos) && rRepos.fond === 'rgb(46, 125, 50)', JSON.stringify({ rRepos, rApres }));
+    await V.fermer(p);
 
     ok('Bilan : rien n\'est écrit (badges, PIN, retours, comptes d\'extranet)', traces() === avant, JSON.stringify({ avant, apres: traces() }));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

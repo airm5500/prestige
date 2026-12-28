@@ -60,6 +60,7 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     id: 'etatscontrolemanagerID',
     frame: true,
     requires: ['testextjs.view.commandemanagement.cmde_passees.action.edit', 'testextjs.view.commandemanagement.AvoirsBonFenetre',
+        'testextjs.view.commandemanagement.retourfournisseur.RetourFournisseurFenetre',
         'testextjs.view.commun.ChampPeriode'],
 
     title: 'Etat de controle des achats',
@@ -1366,9 +1367,9 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
         });
     },
     retourFournisseurBL: function (view, rowIndex, colIndex, item, e, record) {
-        testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfournisseurmanagerlist',
-                'Ajouter detail retour fournisseur', '0',
-                {blPreselection: {id: record.get('lgBONLIVRAISONID'), ref: record.get('strREFLIVRAISON'), grossiste: (record.get('fournisseur') || {}).fournisseurLibelle || ''}});
+        Ext.create('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseurFenetre', {
+            blId: record.get('lgBONLIVRAISONID')
+        }).show();
     },
 
     retourCompletBL: function (view, rowIndex, colIndex, item, e, record, row) {

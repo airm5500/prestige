@@ -209,6 +209,13 @@ public interface ReserveService {
     JSONObject deplacer(TUser user, String familleId, int qte, String categorie);
 
     /**
+     * Retour fournisseur (28/12) : boites de la reserve amenees au rayon avant leur sortie, ou rendues a la reserve
+     * quand le retour est annule. Rejoint la transaction de l'appelant ; le compteur de ventes n'est pas touche ; le
+     * mouvement de reserve porte l'origine RETOUR_FRS et le commentaire.
+     */
+    JSONObject deplacerPourRetour(TUser user, String familleId, int qte, boolean versRayon, String commentaire);
+
+    /**
      * Proposition de mouvement pour UN produit et un sens donne, accompagnee de son explication.
      *
      * <p>

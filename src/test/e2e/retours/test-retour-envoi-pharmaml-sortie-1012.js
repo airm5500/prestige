@@ -11,6 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const archives = require('./archives-pharmaml');
+const V = require('../support/fenetre-retour');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 600) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -65,38 +66,14 @@ function nettoyer() {
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
-  const fermer = async () => { await p.evaluate(() => { if (Ext.MessageBox.isVisible()) { Ext.MessageBox.hide(); } }); };
   const ajouterLigne = async (familleId, motifId) => {
-    await p.evaluate(async ([f, m]) => {
-      const c = Ext.getCmp('str_NAME');
-      await new Promise((r) => c.getStore().load({ callback: r }));
-      const rec = c.getStore().findRecord('lg_FAMILLE_ID', f, 0, false, false, true);
-      c.select(rec); c.fireEvent('select', c, [rec]);
-      const mo = Ext.getCmp('lg_MOTIF_RETOUR');
-      await new Promise((r) => mo.getStore().load({ callback: r }));
-      const mr = mo.getStore().findRecord('lgMOTIFRETOUR', m, 0, false, false, true);
-      mo.select(mr); mo.fireEvent('select', mo, [mr]);
-      Ext.getCmp('int_QUANTITE').setValue(1);
-    }, [familleId, motifId]);
-    const n = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getCount());
-    await p.focus('#' + await p.evaluate(() => Ext.getCmp('int_QUANTITE').inputEl.dom.id));
-    await p.keyboard.press('Enter');
-    try {
-      await p.waitForFunction((k) => Ext.getCmp('gridpanelID').getStore().getCount() === k + 1 && !Ext.getCmp('gridpanelID').getStore().isLoading(), n, { timeout: 30000 });
-    } catch (x) {
-      throw new Error('ligne non ajoutee : ' + JSON.stringify(await p.evaluate(() => ({ boite: Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : '',
-        famille: Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(), nom: Ext.getCmp('str_NAME').getValue(), motif: Ext.getCmp('lg_MOTIF_RETOUR').getValue(),
-        n: Ext.getCmp('gridpanelID').getStore().getCount(), courant: Ext.ComponentQuery.query('retourfournisseurmanagerlist')[0].idRetour() }))));
-    }
-    await p.waitForTimeout(800);
+    const cip = q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + familleId + "'"), n = await p.locator(V.F + ' .rf-ligne').count();
+    await V.ajouter(p, cip);
+    await p.waitForFunction((k) => document.querySelectorAll('.rf-ligne').length === k + 1, n, { timeout: 10000 });
+    await p.locator(V.F + ' [data-m]').nth(n).selectOption(motifId);
   };
-  const etatEcran = () => p.evaluate(() => {
-    const g = Ext.getCmp('gridpanelID'), bt = Ext.getCmp('btn_retour_pml'), col = g.down('#colRetourPml');
-    return { etat: Ext.getCmp('retourPmlEtat').getEl().dom.textContent, bouton: bt.getText(), actif: !bt.isDisabled(),
-      lignes: g.getStore().getRange().map((r) => { const n = g.getView().getNode(r), c = n && n.querySelector('.x-grid-cell-colRetourPml .x-grid-cell-inner');
-        return { id: r.get('lgRETOURFRSDETAIL'), pml: c ? c.textContent : '', coupe: c ? c.scrollWidth > c.clientWidth + 1 : true }; }),
-      tronques: [...g.getEl().dom.querySelectorAll('.x-column-header-inner')].filter((h) => h.textContent.trim() && h.scrollWidth > h.clientWidth + 1).map((h) => h.textContent) };
-  });
+  const etatEcran = () => p.evaluate(() => { const f = document.querySelector('.rf-fenetre'), bt = f.querySelector('[data-action="pharmaml"]');
+    return { etat: f.querySelector('[data-total]').textContent, bouton: bt.textContent, actif: !bt.disabled, lignes: [...f.querySelectorAll('.rf-ligne')].map((l) => ({ pml: (l.textContent.match(/PharmaML : .*$/) || [''])[0] })) }; });
   try {
     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
@@ -118,45 +95,34 @@ function nettoyer() {
       g.getView().getNode(r).querySelector('img.retour-frs-ligne').id = 'e2e-retour-frs'; }, BL);
     const bulle = await p.evaluate(() => document.getElementById('e2e-retour-frs').getAttribute('data-qtip'));
     await p.click('#e2e-retour-frs');
-    await p.waitForFunction((bl) => { const c = Ext.getCmp('lg_BON_LIVRAISON_ID'); return c && c.getValue() === bl && !Ext.getCmp('str_NAME').isDisabled(); }, BL, { timeout: 30000 });
-    const ouvert = await p.evaluate(() => ({ g: Ext.getCmp('str_GROSSISTE_LIBELLE').getValue(), titre: testextjs.app.getController('App').getContentPanel().title }));
-    ok('État de contrôle : icône « Retour fournisseur » sur la ligne -> écran de retour, bon et grossiste déjà choisis',
-      /Retour fournisseur/.test(bulle) && ouvert.g && !/object/.test(ouvert.g), JSON.stringify(ouvert) + ' ' + bulle);
+    await V.attendre(p);
+    await p.locator(V.F + ' .rf-produit').first().waitFor();
+    const ouvert = await p.textContent(V.F + ' .rf-bl');
+    const lib = q("SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '" + G + "'");
+    ok('État de contrôle : icône « Retour fournisseur » sur la ligne -> fenêtre de retour, bon et grossiste déjà choisis', /Retour fournisseur/.test(bulle) && ouvert.includes(BL) && ouvert.includes(lib), ouvert + ' ' + bulle);
 
     /* deux lignes : produit casse (retour) et erreur de livraison (reclamation) */
-    await p.evaluate(() => { Ext.getCmp('str_COMMENTAIRE').setValue('E2E-RETOUR-PML'); });
+    await p.fill(V.F + ' [data-commentaire]', 'E2E-RETOUR-PML');
     await ajouterLigne(produits[0][0], motif('PC'));
     await ajouterLigne(produits[1][0], motif('EL'));
-    retourId = q("SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE str_COMMENTAIRE = 'E2E-RETOUR-PML' LIMIT 1");
-    await p.waitForFunction(() => !Ext.getCmp('btn_retour_pml').isDisabled(), null, { timeout: 20000 });
     let e = await etatEcran();
-    ok('Écran de retour : colonne PharmaML (destination de chaque ligne selon son motif), bouton « Envoyer par PharmaML » actif',
-      retourId && e.actif && e.lignes.length === 2 && e.lignes.some((l) => /Demande de retour 0104/.test(l.pml)) && e.lignes.some((l) => /Réclamation 0102/.test(l.pml))
-      && e.lignes.every((l) => !l.coupe) && e.tronques.length === 0, JSON.stringify(e));
+    ok('Fenêtre de retour : PharmaML (destination de chaque ligne selon son motif), bouton « Envoyer par PharmaML » actif',
+      e.actif && e.lignes.length === 2 && e.lignes.some((l) => /Demande de retour 0104/.test(l.pml)) && e.lignes.some((l) => /Réclamation 0102/.test(l.pml)), JSON.stringify(e));
     await p.screenshot({ path: SORTIE + '/retour-pml-avant.png' });
 
     /* envoi */
     recus.length = 0;
-    await p.evaluate(() => { Ext.getCmp('btn_retour_pml').getEl().dom.id = 'e2e-envoyer'; });
-    try { await p.click('#e2e-envoyer', { timeout: 8000 }); console.log('INFO  clic reel sur « Envoyer par PharmaML » : passe'); } catch (x) {
-      console.log('INFO  clic reel sur « Envoyer par PharmaML » refuse : ' + String(x.message).replace(/\u001b\[\d+m/g, '').slice(0, 2500));
-      await p.mouse.move(5, 5); await p.waitForTimeout(1200);
-      await p.click('#e2e-envoyer', { timeout: 8000 });
-      console.log('INFO  second clic reel, souris ecartee : passe');
-    }
-    await p.waitForFunction(() => Ext.MessageBox.isVisible() && Ext.MessageBox.title === 'Envoyer par PharmaML', null, { timeout: 10000 });
-    await p.evaluate(() => { Ext.MessageBox.down('button[itemId=yes]').getEl().dom.id = 'e2e-oui'; });
-    await p.click('#e2e-oui');
-    await p.waitForFunction(() => Ext.MessageBox.isVisible() && /Envoi PharmaML/.test(Ext.MessageBox.title || ''), null, { timeout: 60000 });
-    const resume = await p.evaluate(() => Ext.MessageBox.msg.getEl().dom.textContent);
-    await fermer();
+    const armePml = await V.confirmer(p, 'pharmaml');
+    ok('Envoi confirmé dans le bouton, sans fenêtre', /Confirmer/.test(armePml) && !(await p.evaluate(() => Ext.MessageBox.isVisible())), armePml);
+    await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('retourfournisseurfenetre')[0]; return w && !w.enCours && w.pml.statut; }, null, { timeout: 60000 });
+    const resume = await V.message(p);
+    retourId = q("SELECT lg_RETOUR_FRS_ID FROM t_retour_fournisseur WHERE str_COMMENTAIRE = 'E2E-RETOUR-PML' LIMIT 1");
     const demande = recus.find((x) => /REQ_RETOUR/.test(x)) || '', reclam = recus.find((x) => /RECLAMATIONS/.test(x)) || '';
     ok('Demande de retour : référence, bon de livraison d\'origine, 1 ligne motif 0104',
       /Ref_Demande_Retour="RT/.test(demande) && new RegExp('<DOCUMENT Nature_Document="0002" Ref_Document="' + BL + '"/>').test(demande)
       && (demande.match(/<LIGNE /g) || []).length === 1 && /Motif="0104"/.test(demande), resume + ' ' + demande.slice(0, 600));
     ok('Réclamation : sur le bon de livraison, 1 ligne motif 0102, action 0004 (reprise avec re-livraison)',
       new RegExp('Ref_Reclamation="RC[^"]*" Nature_Document="0002" Ref_Document="' + BL + '"').test(reclam) && /Motif="0102" Action="0004"/.test(reclam) && /<PRODUIT_FACTURE /.test(reclam), reclam.slice(0, 600));
-    await p.waitForFunction(() => /réponse du grossiste attendue/.test(Ext.getCmp('retourPmlEtat').getEl().dom.textContent), null, { timeout: 20000 });
     e = await etatEcran();
     ok('Fin de service : « en attente de réponse », bouton bloqué (pas de double envoi)', /réponse sera récupérée/.test(resume) && !e.actif && /réponse attendue/.test(e.bouton)
       && q("SELECT COUNT(*) FROM t_pharmaml_attente WHERE lg_SOURCE_ID = '" + retourId + "' AND str_STATUT = 'EN_ATTENTE'") === '2', resume + ' ' + JSON.stringify(e));
@@ -165,14 +131,10 @@ function nettoyer() {
     const enBase = () => q("SELECT CONCAT(COUNT(DISTINCT r.lg_RETOUR_FRS_ID), '|', COUNT(d.lg_RETOUR_FRS_DETAIL), '|', IFNULL(MAX(r.str_STATUT), ''), '|', IFNULL(MAX(r.str_PML_STATUT), '')) FROM t_retour_fournisseur r"
       + " LEFT JOIN t_retour_fournisseur_detail d ON d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID WHERE r.lg_RETOUR_FRS_ID = '" + retourId + "'");
     const avantSortie = enBase();
-    await p.evaluate(() => { const c = Ext.getCmp('btn_cancel'); c.getEl().dom.scrollIntoView({ block: 'center' }); });
-    await p.mouse.move(5, 5);
-    await p.locator('#btn_cancel').click();
-    await p.waitForTimeout(2500);
-    const vue = await p.evaluate(() => ({ ecran: Ext.ComponentQuery.query('retourfournisseurmanagerlist').length,
-      question: ['retourAbandonQuestion', 'btn_abandon_oui', 'btn_abandon_non'].filter((id) => { const c = Ext.getCmp(id); return c && !c.isDestroyed && c.isVisible(true); }),
-      boite: Ext.MessageBox.isVisible() }));
-    ok('Bouton « Retour » après un envoi PharmaML : aucune question d\'abandon, aucune fenêtre, retour à la liste', vue.ecran === 0 && vue.question.length === 0 && !vue.boite, JSON.stringify(vue));
+    await p.click(V.F + ' .vc-croix');
+    await p.waitForTimeout(800);
+    const vue = await p.evaluate(() => ({ fenetres: Ext.ComponentQuery.query('retourfournisseurfenetre').length, boite: Ext.MessageBox.isVisible() }));
+    ok('Fermeture après un envoi PharmaML : aucune question d\'abandon, aucune fenêtre', vue.fenetres === 0 && !vue.boite, JSON.stringify(vue));
     await p.waitForTimeout(1500);
     const apresSortie = enBase();
     ok('Le retour envoyé reste en base : en-tête, 2 lignes, envoi en attente de réponse', apresSortie === avantSortie && /^1\|2\|is_Process\|EN_ATTENTE$/.test(apresSortie), avantSortie + ' -> ' + apresSortie);

@@ -21,6 +21,7 @@ function amountformat(val) {
 Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager', {
     extend: 'Ext.grid.Panel',
     xtype: 'retourfrsmanager',
+    requires: ['testextjs.view.commandemanagement.retourfournisseur.RetourFournisseurFenetre'],
     id: 'retourfrsmanagerID',
     frame: true,
 //    collapsible: true,
@@ -548,16 +549,22 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
 
     onManageDetailsClick: function (grid, rowIndex) {
         var rec = grid.getStore().getAt(rowIndex);
-        var xtype = "retourfournisseurmanagerlist";
- 
-        testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "Modification fiche retour fournisseur", rec.get('lg_RETOUR_FRS_ID'), rec.data);
-        //alert("test"+rec.get('lg_RETOUR_FRS_ID'));
+        this.ouvrirRetour(rec.get('lg_RETOUR_FRS_ID'));
+    },
+    /* 28/12 : le retour se prepare dans une fenetre au-dessus de la liste (demande) ; la liste garde ses criteres */
+    ouvrirRetour: function (id) {
+        var liste = this;
+        Ext.create('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseurFenetre', {
+            retourId: id || null,
+            apres: function () {
+                if (!liste.isDestroyed) {
+                    liste.onRechClick();
+                }
+            }
+        }).show();
     },
     onAddClick: function () {
-        var xtype = "retourfournisseurmanagerlist";
-    
-        testextjs.app.getController('App').onLoadNewComponent(xtype, "Ajouter detail retour fournisseur", "0");
-
+        this.ouvrirRetour(null);
     },
     onPrintClick: function (grid, rowIndex) {
 

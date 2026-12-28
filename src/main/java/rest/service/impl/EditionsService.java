@@ -287,7 +287,9 @@ public class EditionsService {
             return null;
         }
         List<Map<String, Object>> l = lignes(
-                "SELECT f.int_CIP, f.str_DESCRIPTION, f.int_PAF, f.int_PRICE, d.int_NUMBER_RETURN, m.str_LIBELLE"
+                "SELECT f.int_CIP, f.str_DESCRIPTION, f.int_PAF, f.int_PRICE, d.int_NUMBER_RETURN,"
+                        + " CONCAT(m.str_LIBELLE, IF(d.int_QTE_RESERVE > 0,"
+                        + " CONCAT(' (dont ', d.int_QTE_RESERVE, ' de la réserve)'), ''))"
                         + " FROM t_retour_fournisseur_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
                         + " JOIN t_motif_retour m ON m.lg_MOTIF_RETOUR = d.lg_MOTIF_RETOUR"
                         + " WHERE d.lg_RETOUR_FRS_ID = ?1 AND d.str_STATUT = 'enable' ORDER BY f.str_DESCRIPTION",

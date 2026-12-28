@@ -591,6 +591,20 @@ public class ReserveServiceImpl implements ReserveService {
         return doMove(user, familleId, qte, type);
     }
 
+    @Override
+    public JSONObject deplacerPourRetour(TUser user, String familleId, int qte, boolean versRayon, String commentaire) {
+        JSONObject r = doMove(user, familleId, qte,
+                versRayon ? TMouvementReserve.TYPE_REASSORT : TMouvementReserve.TYPE_ASSORT, false);
+        if (r.optBoolean("success", false)) {
+            em.flush();
+            em.createNativeQuery("UPDATE t_mouvement_reserve SET str_ORIGINE = 'RETOUR_FRS', str_COMMENTAIRE = ?1"
+                    + " WHERE lg_MOUVEMENT_ID = ?2")
+                    .setParameter(1, org.apache.commons.lang3.StringUtils.left(commentaire, 255))
+                    .setParameter(2, r.getString("lg_MOUVEMENT_ID")).executeUpdate();
+        }
+        return r;
+    }
+
     // ------------------------------------------------------------ PROPOSITION
 
     @Override

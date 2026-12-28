@@ -59,6 +59,7 @@ function bon(i) {
     + ` VALUES ('${b}-D', '${P[2]}', '${P[0]}', '${b}', 6, 0, 6, ${prix}, ${prix}, ${paf}, ${paf}, ${zone ? `'${zone}'` : 'NULL'}, 'is_Closed', NOW() - INTERVAL 2 HOUR, NOW() - INTERVAL 2 HOUR, 0);`);
 }
 
+const V = require('../support/fenetre-retour');
 (async () => {
   retirer();
   ok('Précondition : six produits en stock', PRODUITS.length === 6, PRODUITS.length);
@@ -81,35 +82,19 @@ function bon(i) {
       await p.waitForTimeout(800);
       await p.waitForFunction(() => Ext.ComponentQuery.query('retourfrsmanager').some((x) => x.isVisible(true)), null, { timeout: 60000 });
       await p.waitForTimeout(600);
-      await p.locator('.x-btn-inner:visible').filter({ hasText: /^\s*NOUVEAU RETOUR\s*$/i }).first().click();
-      await p.waitForFunction(() => Ext.getCmp('lg_BON_LIVRAISON_ID') && Ext.getCmp('lg_BON_LIVRAISON_ID').isVisible(true), null, { timeout: 30000 });
-      await p.waitForTimeout(800);
-      await p.locator('#lg_BON_LIVRAISON_ID-inputEl').click();
+      await V.nouveau(p);
       /* fin du numero tapee (chiffres) pour les BL pairs, debut (caractere special compris) pour les impairs : la liste
          cherche « contient » */
-      await p.keyboard.type(i % 2 ? ref.slice(0, 4) : ref.slice(-6), { delay: 40 });
-      const item = p.locator('.x-boundlist-item').filter({ visible: true, hasText: ref }).first();
-      const trouve = await item.waitFor({ timeout: 20000 }).then(() => true).catch(() => false);
-      ok(`A. « ${ref} » : le BL est retrouvé dans la liste « N° BL » (${i % 2 ? 'début' : 'fin'} du numéro tapé)`, trouve);
-      if (!trouve) { await p.keyboard.press('Escape'); continue; }
-      const rep = p.waitForResponse((r) => r.url().includes('RetourFourData'), { timeout: 30000 });
-      rep.catch(() => {});
-      await item.click();
-      const r0 = await rep.catch(() => null);
-      const j0 = r0 ? await r0.json().catch(() => ({})) : {};
-      ok(`A. « ${ref} » : produits du BL chargés au choix du BL (1 ligne = base)`, j0.total === 1 && (j0.results || [])[0] && j0.results[0].lg_FAMILLE_ID === P[0], JSON.stringify(j0).slice(0, 200));
-      await p.waitForFunction(() => !Ext.getCmp('str_NAME').isDisabled(), null, { timeout: 20000 });
-      await p.waitForTimeout(800);
-      await p.locator('#str_NAME-inputEl').click();
-      await p.keyboard.type(P[1], { delay: 40 });
-      const prod = await p.locator('.x-boundlist-item').filter({ visible: true, hasText: P[1] }).first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-      ok(`A. « ${ref} »${special ? ' (caractère spécial)' : ''} : le CIP tapé propose le produit du BL`, prod);
-      await p.keyboard.press('Control+A');
-      const nom = P[3].slice(0, 6);
-      await p.keyboard.type(nom, { delay: 40 });
-      const prod2 = await p.locator('.x-boundlist-item').filter({ visible: true, hasText: P[1] }).first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-      ok(`A. « ${ref} » : une partie du nom propose le produit du BL`, prod2);
-      await p.keyboard.press('Escape');
+      const trouve = await V.choisirBl(p, i % 2 ? ref.slice(0, 4) : ref.slice(-6), ids[i]).then(() => true).catch(() => false);
+      ok(`A. « ${ref} » : le BL est retrouvé (${i % 2 ? 'début' : 'fin'} du numéro tapé)`, trouve);
+      if (!trouve) { await V.fermer(p); continue; }
+      let e = await V.etat(p);
+      ok(`A. « ${ref} » : produits du BL chargés au choix du BL (1 ligne = base)`, e.produits.length === 1 && e.produits[0].nom.trim() === P[3].trim(), JSON.stringify(e.produits));
+      const chercher = async (t) => { await p.fill(V.F + ' [data-recherche]', t); return (await V.etat(p)).produits.length; };
+      ok(`A. « ${ref} »${special ? ' (caractère spécial)' : ''} : le CIP tapé propose le produit du BL`, (await chercher(P[1])) === 1);
+      ok(`A. « ${ref} » : une partie du nom propose le produit du BL`, (await chercher(P[3].slice(0, 6))) === 1);
+      ok(`A. « ${ref} » : un code absent ne propose rien`, (await chercher('ZZQXW9')) === 0);
+      await V.fermer(p);
     }
     ok('A. Aucun retour enregistré par le parcours', q(`SELECT COUNT(*) FROM t_retour_fournisseur WHERE lg_BON_LIVRAISON_ID IN (${liste(ids)})`) === '0');
 
