@@ -165,9 +165,25 @@ const somme = (r) => Object.values(r).reduce((a, b) => a + b, 0);
     const deux = await p.evaluate((ids) => Promise.all([0, 1].map(() => fetch('../api/v1/sous-seuil/remettre', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) }).then((x) => x.json()))), P.map((x) => x.id));
     ok('Deux postes en même temps : chaque produit n\'est remis qu\'une fois', q('SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN (' + liste(P.map((x) => x.id)) + ')') === '5' && deux[0].ajoutes + deux[1].ajoutes === 5, deux.map((x) => x.ajoutes + ' ajoutés, ' + x.ecartes + ' écartés').join(' / '));
 
+    /* 6 bis. fenetre fermee pendant le traitement : tous les lots partent, le resultat arrive en notification */
+    exec("DELETE d FROM t_suggestion_order_details d WHERE d.lg_FAMILLE_ID IN (" + liste(P.map((x) => x.id)) + ") AND d.dt_CREATED >= '" + debut + "'");
+    await p.evaluate(() => { testextjs.view.commandemanagement.suggestion.SousSeuilFenetre.MAX = 2; });
+    for (const x of P) { await chercher(x.cip); const c = p.locator(F + ' input[data-produit="' + x.id + '"]'); if (!(await c.isChecked())) { await c.click(); } }
+    await p.route(/sous-seuil\/remettre/, async (route) => { await new Promise((f) => setTimeout(f, 700)); await route.continue(); });
+    const lots = envois.length;
+    await bouton('remettre').click(); await p.waitForTimeout(600);
+    const parti = p.waitForRequest((x) => /sous-seuil\/remettre/.test(x.url()), { timeout: 15000 });
+    await bouton('remettre').click(); await parti;
+    await bouton('fermer').click();
+    const fermee = await p.locator(F).count() === 0;
+    const avis = await p.waitForFunction(() => { const t = Array.from(document.querySelectorAll('body *')).filter((e) => e.children.length === 0 && /^5 produit\(s\) remis en suggestion/.test(e.textContent.trim())); return t.length ? t[0].textContent.trim() : null; }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => '');
+    await p.unroute(/sous-seuil\/remettre/);
+    await p.evaluate(() => { testextjs.view.commandemanagement.suggestion.SousSeuilFenetre.MAX = 200; });
+    ok('Fenêtre fermée pendant le traitement : les cinq produits sont remis, le résultat s\'affiche en notification', fermee && envois.length - lots === 3 && !!avis
+      && q('SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN (' + liste(P.map((x) => x.id)) + ')') === '5', (envois.length - lots) + ' envois ; ' + avis);
+
     /* 7. la suggestion se retrouve dans la liste de l'ecran, avec son commentaire */
     const ref = q("SELECT so.str_REF FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_FAMILLE_ID = '" + P[0].id + "'");
-    await bouton('fermer').click();
     await p.click('#rechecher-inputEl'); await p.keyboard.press('Control+A'); await p.keyboard.type(ref, { delay: 20 }); await p.keyboard.press('Enter');
     const rangee = p.locator('.x-grid-row').filter({ visible: true, hasText: ref }).first();
     await rangee.waitFor({ timeout: 30000 });
