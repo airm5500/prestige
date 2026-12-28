@@ -99,7 +99,6 @@ const DECLENCHEUR = 'zze2e_tache_echec_cloture';
       + `FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${v2}'`);
     await T.ouvrirMenu(p);
     /* la liste vient par pages (28/12) : toutes les pages sont lues */
-    await T.lireTva(p);
     const g = await T.lignesGrille(p);
     for (let i = await p.evaluate(() => { const s = Ext.ComponentQuery.query('tachesinternes #grille')[0].getStore(); return Math.ceil(s.getTotalCount() / s.pageSize); }); i > 1; i--) {
       await p.evaluate((n) => new Promise((f) => Ext.ComponentQuery.query('tachesinternes #grille')[0].getStore().loadPage(n, { callback: f })).then(() => true), i);
@@ -108,7 +107,7 @@ const DECLENCHEUR = 'zze2e_tache_echec_cloture';
     const cpt = await api('GET', '../api/v1/taches-internes/compteur');
     const enAttente = g.filter((x) => x.statut === 'EN_ATTENTE').length;
     ok('C. Tâche en attente depuis 45 jours : visible à l\'ouverture du menu, et la liste compte autant de tâches que la pastille',
-      g.some((x) => x.id === 'ZZE2E-ancienne') && enAttente + T.tva.n === cpt.enAttente, JSON.stringify({ visible: g.some((x) => x.id === 'ZZE2E-ancienne'), enAttente, cpt }));
+      g.some((x) => x.id === 'ZZE2E-ancienne') && enAttente === cpt.enAttente, JSON.stringify({ visible: g.some((x) => x.id === 'ZZE2E-ancienne'), enAttente, cpt }));
     ok('Aucune fenêtre surgissante du navigateur', dialogues.length === 0, dialogues.join(' | '));
   } catch (e) {
     ok('Déroulé sans exception', false, e.stack || String(e));
