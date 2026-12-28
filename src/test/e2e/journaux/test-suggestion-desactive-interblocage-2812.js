@@ -23,20 +23,20 @@ const retirer = () => exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGG
     const G = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 1");
     const modeles = lignes(q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
       + " WHERE f.str_STATUT = 'enable' AND IFNULL(f.bool_DECONDITIONNE, 0) = 0 AND IFNULL(f.bool_DECONDITIONNE_EXIST, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 5 OFFSET 60"));
-    /* [n, stock, quantite, desactive] */
-    const jeu = [[1, 0, 2, false], [2, 7, 5, true], [3, 12, 1, false], [4, 0, 9, true], [5, 3, 4, false]];
+    /* [n, stock, quantite, produit desactive, stock actif] ; 5 : produit actif sans fiche de stock active */
+    const jeu = [[1, 0, 2, false, true], [2, 7, 5, true, false], [3, 12, 1, false, true], [4, 0, 9, true, false], [5, 3, 4, false, false]];
     exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${S}', '${S}', '${G}', 'is_Process', NOW(), NOW()), ('${LOURDE}', '${LOURDE}', '${G}', 'is_Process', NOW(), NOW());`
-      + jeu.map(([n, stock, qte, off]) => {
+      + jeu.map(([n, stock, qte, off, actif]) => {
         const st = off ? 'disable' : 'enable', id = M + n;
         return ` CREATE TEMPORARY TABLE tf SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${modeles[n - 1]}'; UPDATE tf SET lg_FAMILLE_ID = '${id}', int_CIP = 'ZZSDI${n}', int_EAN13 = NULL, str_NAME = 'ZZE2E SDI PRODUIT ${n}', str_DESCRIPTION = 'ZZE2E SDI PRODUIT ${n}', int_SEUIL_MIN = 50, str_STATUT = '${st}';`
           + ` INSERT INTO t_famille SELECT * FROM tf; DROP TEMPORARY TABLE tf; CREATE TEMPORARY TABLE ts SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${modeles[n - 1]}' AND lg_EMPLACEMENT_ID = '1' LIMIT 1;`
-          + ` UPDATE ts SET lg_FAMILLE_STOCK_ID = '${id}', lg_FAMILLE_ID = '${id}', int_NUMBER = ${stock}, int_NUMBER_AVAILABLE = ${stock}, str_STATUT = '${st}'; INSERT INTO t_famille_stock SELECT * FROM ts; DROP TEMPORARY TABLE ts;`
+          + ` UPDATE ts SET lg_FAMILLE_STOCK_ID = '${id}', lg_FAMILLE_ID = '${id}', int_NUMBER = ${stock}, int_NUMBER_AVAILABLE = ${stock}, str_STATUT = '${actif ? 'enable' : 'disable'}'; INSERT INTO t_famille_stock SELECT * FROM ts; DROP TEMPORARY TABLE ts;`
           + ` INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE, int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg)`
           + ` VALUES ('${M}D${n}', '${S}', '${G}', '${id}', ${qte}, ${qte * 100}, 150, 100, NOW(), NOW(), 'is_Process', 0);`;
       }).join(''));
-    const base = lignes(q(`SELECT CONCAT_WS('|', d.lg_FAMILLE_ID, d.int_NUMBER, IFNULL((SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'), 0), f.str_STATUT = 'disable')`
+    const base = lignes(q(`SELECT CONCAT_WS('|', d.lg_FAMILLE_ID, d.int_NUMBER, IFNULL((SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'), 0), IF(EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'), '-', IF(f.str_STATUT = 'enable', 'Sans stock', 'Désactivé')))`
       + ` FROM t_suggestion_order_details d JOIN t_famille f USING (lg_FAMILLE_ID) WHERE d.lg_SUGGESTION_ORDER_ID = '${S}' ORDER BY 1`));
-    ok('Précondition : suggestion de 5 lignes, 2 produits désactivés, stocks et quantités variés', base.length === 5 && base.filter((x) => /\|1$/.test(x)).length === 2, base.join(' '));
+    ok('Précondition : suggestion de 5 lignes, 2 produits désactivés, 1 actif sans stock, valeurs variées', base.length === 5 && base.filter((x) => /Désactivé$/.test(x)).length === 2 && base.filter((x) => /Sans stock$/.test(x)).length === 1, base.join(' '));
 
     sess = await A.connecter();
     const { p } = sess;
@@ -56,7 +56,7 @@ const retirer = () => exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGG
     await p.waitForTimeout(500);
     const vue = await p.evaluate(() => { const w = Ext.ComponentQuery.query('window{isVisible()}').filter((x) => /consultation seule/.test(x.title || ''))[0];
       const t = Array.from(w.down('grid').getView().getEl().dom.querySelectorAll('.x-grid-row')).map((x) => x.innerText.replace(/\s+/g, ' ')); w.close(); return t; });
-    ok('1. Consultation : les 5 lignes, « (désactivé) » sur les 2 produits désactivés seulement', vue.length === 5 && vue.filter((x) => /\(désactivé\)/.test(x)).length === 2 && vue.filter((x) => /PRODUIT [24] \(désactivé\)/.test(x)).length === 2, vue.join(' / '));
+    ok('1. Consultation : les 5 lignes, « (désactivé) » sur les 2 produits désactivés seulement', vue.length === 5 && vue.filter((x) => /\(désactivé\)/.test(x)).length === 2 && vue.filter((x) => /PRODUIT 5 \(sans stock\)/.test(x)).length === 1 && vue.filter((x) => /PRODUIT [24] \(désactivé\)/.test(x)).length === 2, vue.join(' / '));
     await p.evaluate((r) => { const g = Ext.ComponentQuery.query('i_sugg_manager')[0]; g.onManageDetailsClick(g, g.getStore().findExact('str_REF', r)); }, S);
     await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && !g.getStore().isLoading() && g.getStore().getCount() > 0; }, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
@@ -64,7 +64,7 @@ const retirer = () => exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGG
     await nettoyage.repondre(p);
     const ecran = await p.evaluate(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g.getStore().getRange().map((r) => { const n = g.getView().getNode(r), b = n && n.querySelector('.badge-sans-stock');
       let entier = true; if (b) { const x = b.getBoundingClientRect(), c = b.closest('td').getBoundingClientRect(); entier = x.width > 0 && x.right <= c.right + 1; }
-      return { l: [r.get('lg_FAMILLE_ID'), r.get('int_NUMBER'), r.get('int_STOCK'), b ? 1 : 0].join('|'), entier }; }); });
+      return { l: [r.get('lg_FAMILLE_ID'), r.get('int_NUMBER'), r.get('int_STOCK'), b ? b.innerText.trim() : '-'].join('|'), entier }; }); });
     ok('1. Rapprochement : écran = base, ligne par ligne (produit, quantité, stock, désactivé)', JSON.stringify(ecran.map((x) => x.l).sort()) === JSON.stringify(base), ecran.map((x) => x.l).sort().join(' '));
     ok('1. 1280×600 : le badge « Désactivé » est entier dans sa cellule', ecran.length > 0 && ecran.every((x) => x.entier));
 

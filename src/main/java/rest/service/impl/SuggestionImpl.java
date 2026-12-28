@@ -2602,8 +2602,10 @@ public class SuggestionImpl implements SuggestionService {
                  * suggestions), mais restait dans la suggestion. Elle est montree, stock 0, marquee « sans stock actif
                  * ».
                  */
-                int stockProduit = oTFamillestock == null ? 0 : oTFamillestock.getIntNUMBERAVAILABLE();
+                Integer disponible = oTFamillestock == null ? null : oTFamillestock.getIntNUMBERAVAILABLE();
+                int stockProduit = disponible == null ? 0 : disponible;
                 json.put("sansStockActif", oTFamillestock == null);
+                json.put("produitDesactive", !"enable".equals(famille.getStrSTATUT()));
 
                 long fgStart = System.currentTimeMillis();
                 TFamilleGrossiste familleGrossiste = findFamilleGrossiste(famille.getLgFAMILLEID(),

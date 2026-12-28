@@ -140,6 +140,13 @@ public class TacheInterneService {
      * Liste filtree : statut (EN_ATTENTE, FAITE, ANNULEE, TOUTES), type facultatif, periode facultative (AAAA-MM-JJ).
      */
     public JSONObject liste(String statut, String type, String du, String au, String emplacementId) {
+        return liste(statut, type, du, au, emplacementId, 2000);
+    }
+
+    /**
+     * « maximum » : l'ecran, qui affiche par pages, les veut toutes (appaul : 2 032, les 32 plus anciennes cachees).
+     */
+    public JSONObject liste(String statut, String type, String du, String au, String emplacementId, int maximum) {
         String filtre = TachesInternes.filtreStatut(statut);
         if (TachesInternes.BL_TVA.equals(type)) {
             List<JSONObject> bons = tachesTva(filtre, du, au, emplacementId);
@@ -173,7 +180,7 @@ public class TacheInterneService {
             p.add(filtre);
             sql.append(" AND x.montre = ?").append(p.size());
         }
-        sql.append(" ORDER BY x.cree_le DESC LIMIT 2000");
+        sql.append(" ORDER BY x.cree_le DESC, x.id LIMIT ").append(maximum);
         javax.persistence.Query q = em.createNativeQuery(sql.toString());
         for (int i = 0; i < p.size(); i++) {
             q.setParameter(i + 1, p.get(i));
@@ -331,9 +338,14 @@ public class TacheInterneService {
         if (valides.isEmpty()) {
             return echec("Aucune tâche en attente à vider.");
         }
-        if (valides.size() > 2000) {
-            return echec("Trop de tâches à la fois (2000 au plus) : réduisez la période.");
+        int n = 0;
+        for (int i = 0; i < valides.size(); i += 1000) {
+            n += viderLot(valides.subList(i, Math.min(valides.size(), i + 1000)), user);
         }
+        return new JSONObject().put("success", true).put("videes", n).put("demandees", valides.size());
+    }
+
+    private int viderLot(List<String> valides, TUser user) {
         StringBuilder in = new StringBuilder();
         for (int i = 0; i < valides.size(); i++) {
             in.append(i == 0 ? "?" : ", ?").append(i + 2);
@@ -346,8 +358,7 @@ public class TacheInterneService {
         for (int i = 0; i < valides.size(); i++) {
             q.setParameter(i + 2, valides.get(i));
         }
-        int n = q.executeUpdate();
-        return new JSONObject().put("success", true).put("videes", n).put("demandees", valides.size());
+        return q.executeUpdate();
     }
 
     /** Bons a TVA incoherente, gardes une minute : la pastille est relue souvent, par tous les postes. */

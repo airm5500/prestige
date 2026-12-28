@@ -1283,13 +1283,18 @@ public class OrderServiceImpl implements OrderService {
         Map<String, TFamilleStock> stocks = new HashMap<>();
         List<String> produits = lignes.stream().map(e -> e.getLgFAMILLEID().getLgFAMILLEID()).distinct()
                 .collect(Collectors.toList());
-        for (int i = 0; i < produits.size(); i += 500) {
-            getEmg().createQuery(
-                    "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID IN ?1"
-                            + " AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT ='enable'",
-                    TFamilleStock.class).setParameter(1, produits.subList(i, Math.min(produits.size(), i + 500)))
-                    .setParameter(2, "1").getResultList()
-                    .forEach(s -> stocks.putIfAbsent(s.getLgFAMILLEID().getLgFAMILLEID(), s));
+        try {
+            for (int i = 0; i < produits.size(); i += 500) {
+                getEmg().createQuery(
+                        "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID IN ?1"
+                                + " AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT ='enable'",
+                        TFamilleStock.class).setParameter(1, produits.subList(i, Math.min(produits.size(), i + 500)))
+                        .setParameter(2, "1").getResultList()
+                        .forEach(s -> stocks.putIfAbsent(s.getLgFAMILLEID().getLgFAMILLEID(), s));
+            }
+        } catch (RuntimeException e) {
+            /* comme avant : stock illisible, la ligne reste affichee avec un stock a 0 */
+            LOG.log(Level.SEVERE, "stock des lignes de la commande", e);
         }
         return stocks;
     }

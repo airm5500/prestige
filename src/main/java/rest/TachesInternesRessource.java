@@ -68,9 +68,10 @@ public class TachesInternesRessource {
         if (u == null) {
             return Response.ok(refus[0].toString()).build();
         }
-        JSONObject liste = service.liste(statut, type, du, au, emplacement(u));
-        /* sans « limit » : la liste entiere, comme avant */
-        return Response.ok((limit == null || limit <= 0 ? liste
+        /* sans « limit » : la liste d'avant (2 000 au plus) ; par pages : toutes */
+        boolean entiere = limit == null || limit <= 0;
+        JSONObject liste = service.liste(statut, type, du, au, emplacement(u), entiere ? 2000 : 50000);
+        return Response.ok((entiere ? liste
                 : rest.service.impl.taches.PageTaches.page(liste, start == null ? 0 : start, limit, sort, chercher))
                         .toString())
                 .build();

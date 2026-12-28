@@ -44,6 +44,10 @@ Ext.define('testextjs.model.TSuggestionOrderDetails', {
             name: 'sansStockActif',
             type: 'boolean'
         },
+        {
+            name: 'produitDesactive',
+            type: 'boolean'
+        },
         /* plan du 06/11, point 12 : stock du magasin de reserve (colonne RES) */
         {
             name: 'int_STOCK_RESERVE',

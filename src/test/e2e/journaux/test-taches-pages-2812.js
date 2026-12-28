@@ -1,5 +1,5 @@
 /* JOURNAUX D'APPAUL (26/12) : MENU TACHES, 2 000 TACHES AFFICHEES D'UN COUP, ECRAN FIGE 7,3 s.
- * 2 000 taches d'essai (types et dates varies). Par l'ecran, a 1280x600 : ouverture par le menu (delai et plus long
+ * 2 100 taches d'essai (appaul en avait 2 032 : les 32 plus anciennes n'etaient jamais montrees) (types et dates varies). Par l'ecran, a 1280x600 : ouverture par le menu (delai et plus long
  * gel), 50 lignes au plus ; page suivante, derniere page ; tri sur toute la liste ; rapprochement ecran = base page par
  * page ; barre de pages visible ; « Fait » sur la derniere tache de la derniere page ; tache ciblee d'une notification,
  * quelle que soit sa page ; « Vider les taches » porte sur toutes les pages, pas sur la seule page affichee.
@@ -9,7 +9,7 @@ const vues = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
 const ENV_E2E = require('../outils/poste');
 const { ok, q, exec } = A;
-const M = 'ZZE2E-TPG-', N = 2000, PAR_PAGE = 50;
+const M = 'ZZE2E-TPG-', N = 2100, PAR_PAGE = 50;
 const G = 'tachesinternes #grille';
 const lignes = (s) => (s ? s.split(/\r?\n/).map((x) => x.trim()).filter(Boolean) : []);
 const nettoyer = () => exec(`DELETE FROM t_tache_interne_signal WHERE tache_id LIKE '${M}%'; DELETE FROM t_tache_interne WHERE id LIKE '${M}%'`);
@@ -21,14 +21,19 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
   try {
     nettoyer(); droit.remettre(); droit.accorder();
     const avant = autres();
+    const vente = q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 0 ORDER BY dt_UPDATED DESC LIMIT 1");
     const auteur = q("SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' AND lg_USER_ID <> '00' ORDER BY lg_USER_ID LIMIT 1");
-    exec(`SET @n := 0; INSERT INTO t_tache_interne (id, type, reference, produit_id, cip, libelle, quantite, auteur_id, cree_le, statut)`
-      + ` SELECT CONCAT('${M}', LPAD(@n := @n + 1, 4, '0')), IF(@n % 3 = 0, 'DECONDITIONNEMENT', 'VENTE_STOCK_NUL'), CONCAT('${M}', @n), f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, 1 + @n % 9, '${auteur}', '2001-01-01 08:00:00' + INTERVAL @n * 7 MINUTE, 'EN_ATTENTE'`
+    exec(`SET @n := 0; INSERT INTO t_tache_interne (id, type, reference, produit_id, cip, libelle, quantite, vente_id, vente_ref, auteur_id, cree_le, statut)`
+      + ` SELECT CONCAT('${M}', LPAD(@n := @n + 1, 4, '0')), IF(@n % 3 = 0, 'DECONDITIONNEMENT', 'VENTE_STOCK_NUL'), CONCAT('${M}', @n), f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, 1 + @n % 9, '${vente}', 'ZZE2E', '${auteur}', '2001-01-01 08:00:00' + INTERVAL @n * 7 MINUTE, 'EN_ATTENTE'`
       + ` FROM (SELECT * FROM t_famille WHERE str_STATUT = 'enable' ORDER BY lg_FAMILLE_ID LIMIT ${N}) f`);
-    const total = Number(q("SELECT COUNT(*) FROM t_tache_interne WHERE statut = 'EN_ATTENTE'"));
-    ok(`Précondition : ${N} tâches d'essai en attente`, q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${M}%'`) === String(N), total + ' en attente en tout');
+    const DE = " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0";
+    ok(`Précondition : ${N} tâches d'essai en attente`, q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${M}%'`) === String(N));
     sess = await A.connecter();
-    const { p } = sess;
+    const { p, api } = sess;
+    /* les BL a TVA incoherente s'ajoutent aux taches de vente dans la liste */
+    const bl = (await api('GET', '../api/v1/taches-internes?statut=EN_ATTENTE&type=BL_TVA')).total || 0;
+    const total = Number(q('SELECT COUNT(*)' + DE)) + bl;
+    ok('Précondition : plus de 2 000 tâches, comme à appaul', total > 2000, total + ' dont ' + bl + ' BL');
     await p.setViewportSize({ width: 1280, height: 600 });
     const charge = () => p.waitForFunction((g) => { const e = Ext.ComponentQuery.query(g)[0]; return e && e.isVisible(true) && !e.getStore().isLoading() && e.getStore().getTotalCount() > 0; }, G, { timeout: 60000 }).then(() => p.waitForTimeout(400));
     await p.evaluate(() => { window.zzGels = []; new PerformanceObserver((l) => l.getEntries().forEach((e) => window.zzGels.push(Math.round(e.duration)))).observe({ entryTypes: ['longtask'] }); }).catch(() => {});
@@ -52,14 +57,14 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
       if (col) {
         await p.click('#' + col, { position: { x: 12, y: 8 } }); await charge();
         const tri = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange().map((x) => String(x.get('libelle'))), G);
-        const premier = q("SELECT MIN(UPPER(libelle)) FROM t_tache_interne WHERE statut = 'EN_ATTENTE' AND libelle <> ''");
+        const premier = q("SELECT MIN(UPPER(t.libelle))" + DE + " AND t.libelle <> ''");
         ok('Tri par produit : sur toute la liste, pas sur la page', tri.some((x) => x.toUpperCase() === premier.toUpperCase()), tri[0] + ' / ' + premier);
       }
       /* toutes les pages : ecran = base, sans trou ni doublon (route de l'ecran, memes parametres) */
       const tout = await p.evaluate(async ([g, taille]) => { const s = Ext.ComponentQuery.query(g)[0].getStore(), ids = []; const ep = Ext.Object.toQueryString(s.getProxy().extraParams);
         for (let d = 0; d < s.getTotalCount(); d += taille) { const r = await (await fetch('../api/v1/taches-internes?' + ep + '&start=' + d + '&limit=' + taille)).json(); r.data.forEach((x) => ids.push(x.id)); } return ids; }, [G, 500]);
-      const base = lignes(q("SELECT id FROM t_tache_interne WHERE statut = 'EN_ATTENTE' ORDER BY id"));
-      ok('Rapprochement : toutes les pages réunies = base, sans trou ni doublon', JSON.stringify(tout.slice().sort()) === JSON.stringify(base.slice().sort()), tout.length + ' / ' + base.length);
+      const base = lignes(q('SELECT t.id' + DE));
+      ok('Rapprochement : toutes les pages réunies = base, sans trou ni doublon', tout.length === base.length + bl && new Set(tout).size === tout.length && base.every((x) => tout.includes(x)), tout.length + ' / ' + base.length);
       await barre('last');
       const der = await lus();
       ok('Dernière page : le reste des tâches', der.page === Math.ceil(total / PAR_PAGE) && der.ids.length === (total % PAR_PAGE || PAR_PAGE), der.page + ' : ' + der.ids.length);
@@ -80,6 +85,16 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
     ok('Filtre janvier 2001 : les tâches d\'essai seulement', filtre.total === N || filtre.ids.length === N, filtre.total);
     const annonce = await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes')[0].idsAVider().length);
     ok('« Vider les tâches » porte sur toutes les pages', annonce === N, annonce);
+    const btn = '#' + await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes')[0].down('#btnVider').getEl().dom.id);
+    await p.click(btn);
+    await p.waitForTimeout(900);
+    const vidage = p.waitForResponse((r) => /taches-internes\/vider/.test(r.url()), { timeout: 60000 });
+    const t1 = Date.now();
+    await p.click(btn);
+    const rv = await (await vidage).json();
+    await p.waitForTimeout(1500);
+    ok('« Vider » confirmé : toutes les pages passent « Faite », en moins de 10 s', rv.success === true && rv.videes === N && Date.now() - t1 < 11500
+      && q(`SELECT COUNT(*) FROM t_tache_interne WHERE id LIKE '${M}%' AND statut = 'FAITE'`) === String(N), JSON.stringify(rv));
     ok('Les autres tâches de la base sont intactes', autres() === avant);
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' ; '));
   } catch (e) {

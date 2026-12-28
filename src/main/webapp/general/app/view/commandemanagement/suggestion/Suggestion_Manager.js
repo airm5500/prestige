@@ -1292,7 +1292,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         const suggestionId = rec.get('lg_SUGGESTION_ORDER_ID');
         const itemsStore = new Ext.data.Store({
             fields: ['str_FAMILLE_CIP', 'str_FAMILLE_NAME', 'int_STOCK', 'int_SEUIL', 'int_NUMBER',
-                'int_PAF_SUGG', 'lg_FAMILLE_PRIX_VENTE', 'sansStockActif'],
+                'int_PAF_SUGG', 'lg_FAMILLE_PRIX_VENTE', 'sansStockActif', 'produitDesactive'],
             pageSize: 20,
             autoLoad: true,
             proxy: {
@@ -1330,7 +1330,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     columns: [
                         {header: 'CIP', dataIndex: 'str_FAMILLE_CIP', width: 110},
                         {header: 'Article', dataIndex: 'str_FAMILLE_NAME', flex: 2, renderer: function (v, m, r) {
-                                return Ext.String.htmlEncode(v || '') + (r.get('sansStockActif') ? ' <span style="color:#b42318;font-weight:600">(désactivé)</span>' : '');
+                                return Ext.String.htmlEncode(v || '') + (r.get('sansStockActif') ? ' <span style="color:#b42318;font-weight:600">(' + (r.get('produitDesactive') ? 'désactivé' : 'sans stock') + ')</span>' : '');
                             }},
                         {header: 'Stock', dataIndex: 'int_STOCK', width: 70, align: 'right'},
                         {header: 'Seuil', dataIndex: 'int_SEUIL', width: 70, align: 'right'},

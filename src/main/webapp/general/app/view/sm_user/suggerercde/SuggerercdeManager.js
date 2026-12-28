@@ -2003,8 +2003,14 @@ onRemoveClick: function (grid, rowIndex) {
 
     /** Journaux d'appaul du 22/12 : ces lignes etaient cachees alors qu'elles restaient dans la suggestion. */
     badgeSansStock: function (r) {
-        return r.get('sansStockActif') ? '<span class="badge-sans-stock" data-qtip="Produit désactivé, sans stock actif : à retirer de la suggestion, ou à réactiver"'
-                + ' style="flex:none;margin-left:6px;padding:0 6px;border-radius:8px;background:#fde8e8;color:#b42318;font-size:11px;font-weight:600">Désactivé</span>' : '';
+        if (!r.get('sansStockActif')) {
+            return '';
+        }
+        /* un produit actif peut manquer de ligne de stock : il n'est pas dit « desactive » */
+        var off = r.get('produitDesactive');
+        return '<span class="badge-sans-stock" data-qtip="' + (off ? 'Produit désactivé : à retirer de la suggestion, ou à réactiver'
+                : 'Produit actif, mais sans fiche de stock active : stock affiché à 0') + '"'
+                + ' style="flex:none;margin-left:6px;padding:0 6px;border-radius:8px;background:#fde8e8;color:#b42318;font-size:11px;font-weight:600">' + (off ? 'Désactivé' : 'Sans stock') + '</span>';
     },
 
     /** Demande du 09/12, point 2 : badge « Réserve » apres le nom (et la classe) d'un produit qui a du stock en
