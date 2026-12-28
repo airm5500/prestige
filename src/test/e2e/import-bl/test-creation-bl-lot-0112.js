@@ -39,6 +39,7 @@ const T = String(Date.now()).slice(-6);
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 const ID_SA = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN_SUPPORT}'`);
 const COMPTEUR = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_LAST_ORDER_COMMAND_NUMBER'");
+require('../outils/grossistes-essai'); /* noms DPCI et COPHARMED, le temps du test */
 const DPCI = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = 'DPCI' AND str_STATUT = 'enable' LIMIT 1");
 const DPCI_EXTRANET = q(`SELECT COUNT(*) FROM extranet_grossiste WHERE lg_GROSSISTE_ID = '${DPCI}' AND source = 'DPCI'`) === '1';
 const COLLECTE_BL = q("SELECT IFNULL(MAX(id), '') FROM extranet_collecte WHERE source = 'DPCI' AND module = 'LISTE_DPCI_BL' AND statut = 'COMPLETE'");
