@@ -78,8 +78,10 @@ const MODULES = [
       t('balance/test-balance-tous-depots-2012.js', 'ecran', ['rapprochement', 'bilan']),
       /* 25/12 : dette de -1 F sur une vente differee arrondie */
       t('caisse/test-dette-arrondi-differe-2012.js', 'ecran', ['rapprochement', 'coherence', 'bilan']),
-      t('caisse/test-liste-caisse-export-1911.js', 'ecran', ['rapprochement'], false)],
-    ['BilletageCoherenceTest', 'CorrectionBilletageCoherenceTest', 'TicketZCalculsCoherenceTest', 'SoldeCaisseRecetteTest', 'BalanceTotalEspecesCoherenceTest', 'BalanceTousDepotsCoherenceTest', 'DetteDiffereArrondiTest']),
+      t('caisse/test-liste-caisse-export-1911.js', 'ecran', ['rapprochement'], false),
+      /* 28/12 : une recherche sans mouvement gardait les totaux de la recherche precedente */
+      t('caisse/test-total-perime-caisse-2812.js', 'ecran', ['rapprochement', 'bilan', 'non-regression'])],
+    ['TotauxListeCaisseCoherenceTest', 'BilletageCoherenceTest', 'CorrectionBilletageCoherenceTest', 'TicketZCalculsCoherenceTest', 'SoldeCaisseRecetteTest', 'BalanceTotalEspecesCoherenceTest', 'BalanceTousDepotsCoherenceTest', 'DetteDiffereArrondiTest']),
   M('remise', 'Ventes', 'Remise a la caisse et promotions',
     'Remise appliquee deux fois, remise en assurance, mouvement de caisse sans la remise.',
     [t('audits/repro-remise-caisse.js', 'api', ['non-regression', 'bilan']),

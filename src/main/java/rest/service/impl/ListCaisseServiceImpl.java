@@ -544,16 +544,20 @@ public class ListCaisseServiceImpl implements ListCaisseService {
 
     @Override
     public JSONObject donneeCaisses(CaisseParamsDTO caisseParams) {
-        JSONObject json = new JSONObject();
         long total = findAllsTransaction(caisseParams);
         if (total == 0) {
-            return json.put("total", 0).put("data", new JSONArray());
+            return reponse(0, List.of(), List.of());
         }
+        return reponse(total, fetchAll(caisseParams), fetchSummary(caisseParams));
+    }
 
-        List<VisualisationCaisseDTO> data = fetchAll(caisseParams);
-        List<SumCaisseDTO> sumCaisses = fetchSummary(caisseParams);
-        json.put("total", total).put("data", new JSONArray(data)).put("metaData", new JSONArray(sumCaisses));
-        return json;
+    /**
+     * Reponse lue par « Liste de caisse » et « Visualisation de la caisse ». Les totaux (metaData) y sont toujours,
+     * meme vides : sans eux, l'ecran ne redessine pas sa barre et garde les totaux de la recherche precedente.
+     */
+    static JSONObject reponse(long total, List<VisualisationCaisseDTO> mouvements, List<SumCaisseDTO> totaux) {
+        return new JSONObject().put("total", total).put("data", new JSONArray(mouvements)).put("metaData",
+                new JSONArray(totaux));
     }
 
     /**
