@@ -335,6 +335,7 @@ public class TacheInterneService {
             }
         }
         List<String> valides = new ArrayList<>(uniques);
+        java.util.Collections.sort(valides); // meme ordre de verrouillage pour deux postes
         if (valides.isEmpty()) {
             return echec("Aucune tâche en attente à vider.");
         }

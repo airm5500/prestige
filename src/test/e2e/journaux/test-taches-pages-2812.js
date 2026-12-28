@@ -85,6 +85,11 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), ':', IFNULL(SUM(CRC32(CONCAT_WS(
     ok('Filtre janvier 2001 : les tâches d\'essai seulement', filtre.total === N || filtre.ids.length === N, filtre.total);
     const annonce = await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes')[0].idsAVider().length);
     ok('« Vider les tâches » porte sur toutes les pages', annonce === N, annonce);
+    /* garde : jamais de vidage si une seule tache n'est pas a ce test */
+    const aVider = await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes')[0].idsAVider());
+    if (aVider.length !== N || new Set(aVider).size !== N || aVider.some((id) => !String(id).startsWith(M))) {
+      throw new Error('Vidage refuse par le test : des taches ne sont pas a lui, ou le jeu est incomplet (' + aVider.length + ')');
+    }
     const btn = '#' + await p.evaluate(() => Ext.ComponentQuery.query('tachesinternes')[0].down('#btnVider').getEl().dom.id);
     await p.click(btn);
     await p.waitForTimeout(900);

@@ -29,6 +29,9 @@
     <parameter name="P_ENT_5" class="java.lang.String"/>
     <parameter name="P_ENT_6" class="java.lang.String"/>
     <parameter name="P_RESUME" class="java.lang.String"/>
+    <!-- totaux distincts (credits : une vente a deux organismes compte une seule fois), sinon la somme des lignes -->
+    <parameter name="P_TOTAL_1" class="java.lang.Long"/>
+    <parameter name="P_TOTAL_3" class="java.lang.Long"/>
     <field name="texte1" class="java.lang.String"/>
     <field name="texte2" class="java.lang.String"/>
     <field name="texte3" class="java.lang.String"/>
@@ -204,7 +207,7 @@
                 <textField pattern="#,##0">
                     <reportElement x="496" y="0" width="100" height="18" forecolor="#FFFFFF"/>
                     <textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement>
-                    <textFieldExpression><![CDATA[$V{total1} == null ? 0L : $V{total1}]]></textFieldExpression>
+                    <textFieldExpression><![CDATA[$P{P_TOTAL_1} != null ? $P{P_TOTAL_1} : $V{total1} == null ? 0L : $V{total1}]]></textFieldExpression>
                 </textField>
                 <textField pattern="#,##0">
                     <reportElement x="598" y="0" width="100" height="18" forecolor="#FFFFFF"/>
@@ -214,7 +217,7 @@
                 <textField pattern="#,##0">
                     <reportElement x="700" y="0" width="96" height="18" forecolor="#FFFFFF"/>
                     <textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement>
-                    <textFieldExpression><![CDATA[$V{total3} == null ? 0L : $V{total3}]]></textFieldExpression>
+                    <textFieldExpression><![CDATA[$P{P_TOTAL_3} != null ? $P{P_TOTAL_3} : $V{total3} == null ? 0L : $V{total3}]]></textFieldExpression>
                 </textField>
             </frame>
             <textField isBlankWhenNull="true" isStretchWithOverflow="true">

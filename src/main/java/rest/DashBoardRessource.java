@@ -208,11 +208,15 @@ public class DashBoardRessource {
         if (tu == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        return pdfTableau(tu, dtStart, dtEnd, query, p -> EditionRecapActivite.lignesCredits(p,
-                dashBoardService.donneesCreditAccordes(BalanceParamsDTO.builder().dtStart(jour(dtStart).toString())
-                        .dtEnd(jour(dtEnd).toString()).query(query).all(true).showAllAmount(true)
-                        .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build())),
-                "recap_credits");
+        BalanceParamsDTO b = BalanceParamsDTO.builder().dtStart(jour(dtStart).toString()).dtEnd(jour(dtEnd).toString())
+                .query(query).all(true).showAllAmount(true).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                .build();
+        return pdfTableau(tu, dtStart, dtEnd, query, p -> {
+            commonTasks.dto.RecapActiviteCreditDTO total = dashBoardService.donneesRecapTotaux(b);
+            p.put("P_TOTAL_1", total.getNbreBons());
+            p.put("P_TOTAL_3", total.getNbreClient());
+            return EditionRecapActivite.lignesCredits(p, dashBoardService.donneesCreditAccordes(b));
+        }, "recap_credits");
     }
 
     @GET

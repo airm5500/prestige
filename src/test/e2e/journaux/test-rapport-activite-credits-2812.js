@@ -53,15 +53,38 @@ const base = (a, b) => ({ parTp: lignes(q(`SELECT CONCAT_WS('|', TRIM(t.str_NAME
     const e1 = await lire(jour, jour);
     verifier('Un seul jour (' + jour + ')', e1, b1);
     const jours = [avant, jour].map((d) => Number(base(d, d).total.split('|')[1]));
-    ok('Cohérence : somme des jours = période', jours[0] + jours[1] === Number(e2.montant) || avant !== q(`SELECT '${jour}' - INTERVAL 1 DAY`).slice(0, 10), jours.join(' + ') + ' / ' + e2.montant);
-    /* PDF de l'onglet */
-    const pdf = await p.evaluate(async (u) => { const r = await fetch(u); const t = new Uint8Array(await r.arrayBuffer()); let s = ''; t.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); }, `../api/v1/recap/credits/pdf?dtStart=${jour}&dtEnd=${jour}&query=`);
-    const f = path.join(os.tmpdir(), 'recap-credits-' + process.pid + '.pdf');
-    fs.writeFileSync(f, Buffer.from(pdf, 'base64'));
-    const texte = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).replace(/(\d)[\s.\u00a0\u202f](?=\d{3}(\D|$))/g, '$1');
-    fs.unlinkSync(f);
-    const absents = b1.parTp.filter((x) => { const [n, , m] = x.split('|'); return !texte.split('\n').some((l) => l.includes(n.slice(0, 12)) && l.replace(/[.\s\u00a0\u202f](?=\d{3})/g, '').includes(m)); });
-    ok('PDF des crédits : chaque organisme avec son montant = base', texte.length > 100 && absents.length === 0, absents.slice(0, 3).join(' ; '));
+    /* aucun credit entre ces deux jours : la periode ne contient qu'eux */
+    ok('Cohérence : somme des jours = période', jours[0] + jours[1] === Number(e2.montant), jours.join(' + ') + ' / ' + e2.montant);
+    /* PDF de l'onglet : chaque ligne (bons, montant, clients) et le total (bons et clients distincts) */
+    const pdf = async (recherche) => {
+      const b64 = await p.evaluate(async (u) => { const r = await fetch(u); const t = new Uint8Array(await r.arrayBuffer()); let s = ''; t.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); }, `../api/v1/recap/credits/pdf?dtStart=${jour}&dtEnd=${jour}&query=${encodeURIComponent(recherche)}`);
+      const f = path.join(os.tmpdir(), 'recap-credits-' + process.pid + '.pdf');
+      fs.writeFileSync(f, Buffer.from(b64, 'base64'));
+      const l = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).split('\n');
+      fs.unlinkSync(f);
+      const nombres = l.map((x) => x.trimEnd().match(/^(.*?)\s{2,}(-?[\d.,\s\u00a0\u202f]*\d)$/)).filter(Boolean)
+        .map((m) => ({ nom: m[1].trim(), n: m[2].split(/\s{2,}/).map((v) => v.replace(/[^\d-]/g, '')) })).filter((x) => x.n.length === 3);
+      return { total: nombres.filter((x) => /^TOTAL/.test(x.nom)).map((x) => x.n.join('|')).pop(), lignes: nombres.filter((x) => !/^TOTAL/.test(x.nom)).map((x) => x.n.slice(0, 2).join('|')).sort() };
+    };
+    const clients = (f) => q(`SELECT COUNT(DISTINCT k.lg_CLIENT_ID)${DE.replace(' WHERE ', ' JOIN t_compte_client k ON k.lg_COMPTE_CLIENT_ID = l.lg_COMPTE_CLIENT_ID WHERE ')}${bornes(jour, jour)}${f}`);
+    const p1 = await pdf('');
+    const attendu = b1.parTp.map((x) => x.split('|').slice(-2).join('|')).sort();
+    ok('PDF des crédits : chaque ligne (bons, montant) = base, aucune en trop', JSON.stringify(p1.lignes) === JSON.stringify(attendu), p1.lignes.length + ' / ' + attendu.length);
+    ok('PDF des crédits : total = base (une vente à deux organismes compte une fois)', p1.total === b1.total + '|' + clients(''), p1.total + ' / ' + b1.total + '|' + clients(''));
+    /* recherche de chacun des organismes d'une vente partagee : lignes, titre, totaux, PDF */
+    const vente = q(`SELECT p.lg_PREENREGISTREMENT_ID${DE}${bornes(jour, jour)} GROUP BY 1 HAVING COUNT(DISTINCT t.lg_TIERS_PAYANT_ID) > 1 LIMIT 1`);
+    for (const nom of lignes(q(`SELECT DISTINCT TRIM(t.str_NAME)${DE} AND p.lg_PREENREGISTREMENT_ID = '${vente}'`))) {
+      const filtre = ` AND (t.str_NAME LIKE '${nom.replace(/'/g, "''")}%' OR t.lg_TYPE_TIERS_PAYANT_ID IN (SELECT y.lg_TYPE_TIERS_PAYANT_ID FROM t_type_tiers_payant y WHERE y.str_LIBELLE_TYPE_TIERS_PAYANT LIKE '${nom.replace(/'/g, "''")}%'))`;
+      const bf = q(`SELECT CONCAT_WS('|', COUNT(DISTINCT p.lg_PREENREGISTREMENT_ID), IFNULL(SUM(c.int_PRICE), 0))${DE}${bornes(jour, jour)}${filtre}`);
+      await p.evaluate(() => { const o = testextjs.app.getController('RecapCtr').getOngletCredits(); o.up('tabpanel').setActiveTab(o); });
+      await p.waitForTimeout(500);
+      await saisir('#query', nom);
+      const e = await lire(jour, jour);
+      ok('Recherche d\'un organisme d\'une vente partagée : titre, totaux et lignes = sa part en base', chiffres(e) === bf && [e.nb, e.montant].join('|') === bf && e.lignes.reduce((t, x) => t + Number(x.split('|').pop()), 0) === Number(bf.split('|')[1]), [e.titre, e.nb, e.montant].join(' | ') + ' / ' + bf);
+      const pf = await pdf(nom);
+      ok('Même recherche : total du PDF = base', pf.total === bf + '|' + clients(filtre), pf.total + ' / ' + bf + '|' + clients(filtre));
+    }
+    await vues.cliquer(p, 'recap #query'); await p.waitForTimeout(300); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete');
     /* jour sans credit : tout a 0, rien de la recherche precedente */
     const vide = await lire('2001-01-02', '2001-01-02');
     ok('Jour sans crédit : 0 bon, aucune ligne', chiffres(vide) === '0|0' && vide.lignes.length === 0, vide.titre);
