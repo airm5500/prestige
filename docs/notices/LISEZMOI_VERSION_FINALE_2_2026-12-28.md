@@ -2,8 +2,8 @@
 
 - Fichier : `prestige-officine-2026-12-28-finale2.war`, dans `D:\projet\p3\wars-session-principale\`.
 - sha256 : `fa0c0d5a6b6092169afbe30da45917384db09e1a0946ff53fc42365a5bba97a1`
-- Code : branche `PRES-/total-caisse-2812`, `4bc4d83eb` : la version finale du 28/12 plus une correction. Pas encore dans
-  `integration/recette-2026-10-29`.
+- Code : branche `PRES-/total-caisse-2812`, `4bc4d83eb` : la version finale du 28/12 plus une correction. Dans
+  `integration/recette-2026-10-29` depuis le 28/12 au soir.
 - Remplace la première version finale du 28/12, la version du 27/12 et les versions d'essai du 28/12 (essai, essai2, essai3, essai4).
 
 ## Installation
@@ -72,6 +72,7 @@
 | Campagne 55, sur la première version finale (base plaque) | 136 tests réussis, 16 en échec |
 | dont 4 échecs nouveaux | 3 défauts des tests eux-mêmes et 1 connexion à la base refusée par le poste ; les 4 passent une fois rejoués |
 | dont 12 échecs anciens | déjà présents dans la campagne 54 |
+| Campagne 56, sur cette version (base plaque) | 141 tests réussis, 12 en échec : les 12 anciens, aucun nouveau |
 | Relectures par Codex | la fusion : aucune anomalie ; les tests corrigés : 2 remarques, non retenues |
 
 La campagne couvre environ 150 tests sur les quelque 1 300 existants. L'écran Tedis a été testé dans sa branche, contre un
