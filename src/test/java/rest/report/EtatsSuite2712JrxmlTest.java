@@ -30,6 +30,9 @@ import org.junit.jupiter.api.Test;
  */
 class EtatsSuite2712JrxmlTest {
 
+    /** Nom de 72 caracteres en capitales : le plus long trouve sur trois bases. */
+    private static final String NOM_LONG = "MADAME KOUAMENAN NEE MOHAMMED WOROKIATOU MARIE-EMMANUELLE GWENDOLYNE MMA";
+
     private static final String LONG = "GEL HYDROALCOOLIQUE FLACON POMPE 500 ML USAGE EXTERIEUR PEAUX SENSIBLES";
 
     private static Map<String, Object> params(String... kv) {
@@ -112,8 +115,9 @@ class EtatsSuite2712JrxmlTest {
             for (int k = 0; k <= v % 4; k++) {
                 l.add(new LigneListeAvoirDTO("v" + v, "261227_" + (1000 + v), 1000005 + v, "27/12/2026",
                         "10:" + (10 + v), v % 2 == 0 ? "Au comptant" : "Assurance", "Caissier" + v, "Vendeur" + v,
-                        v % 5 == 0 ? "" : "Client" + v + " Exemple - Tél. 07000000" + (10 + v), "C" + v + "-" + k,
-                        k == 0 ? LONG + v : "PRODUIT " + v + "-" + k, 2500 + v, 3 + k, 1 + k));
+                        v % 5 == 0 ? ""
+                                : (v % 5 == 1 ? NOM_LONG : "Client" + v + " Exemple") + " - Tél. 07000000" + (10 + v),
+                        "C" + v + "-" + k, k == 0 ? LONG + v : "PRODUIT " + v + "-" + k, 2500 + v, 3 + k, 1 + k));
             }
         }
         List<String> t = textes("rp_liste_avoirs_2",
