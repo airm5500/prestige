@@ -59,6 +59,12 @@ const bons = (s) => q(`SELECT b.str_REF_LIVRAISON FROM t_bon_livraison b JOIN t_
     const parGros = (l) => { const m = {}; l.forEach((r) => { (m[gros[r]] = m[gros[r]] || []).push(r); }); return JSON.stringify(Object.keys(m).sort().map((k) => m[k])); };
     const seuls = (l) => l.filter((r, i) => l.indexOf(r) === i && /^\S+$/.test(r));
     const pa = await imprimer(), la = lire(pa.txt, anciens);
+    /* un seul bloc par grossiste, dont le sous-total est celui de la base (retour du 28/12, base appaul) */
+    const noms = q(`SELECT g.str_LIBELLE, COUNT(*), SUM(b.int_MHT), SUM(b.int_HTTC) FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE b.str_STATUT = 'is_Closed' AND b.dt_DATE_LIVRAISON >= '${DU}' AND b.dt_DATE_LIVRAISON < '${AU}' + INTERVAL 1 DAY GROUP BY 1`).split('\n').map((x) => x.split('\t'));
+    const blocs = (txt, quoi) => { const l = txt.replace(/\s+/g, ' '), fr2 = (v) => Number(v).toString().replace(/\B(?=(\d{3})+$)/g, ' '),
+      d = noms.map(([g, n, ht, ttc]) => [g, l.split('Grossiste : ' + g + ' ').length - 1, l.split(`Sous-total ${g} (${n} bon(s)) ${fr2(ht)} ${fr2(ttc)}`).length - 1, fr2(ht), fr2(ttc)]);
+      ok(quoi + ' : un seul bloc par grossiste, bons et sous-totaux HT / TTC = base', noms.length > 1 && d.every((x) => x[1] === 1 && x[2] === 1), JSON.stringify(d)); };
+    blocs(pa.txt, 'PDF, anciens d\'abord');
     ok('PDF, anciens d\'abord : ordre par grossiste = base', parGros(la) === parGros(seuls(anciens)), la.length + ' BL, ' + pa.ms + ' ms');
     ok('PDF : l\'ordre est rappelé en tête', /plus ancien au plus r/.test(pa.txt.replace(/\s+/g, ' ')));
     ok('PDF affiché en moins de 20 s', pa.ms < 20000, pa.ms);
@@ -81,6 +87,7 @@ const bons = (s) => q(`SELECT b.str_REF_LIVRAISON FROM t_bon_livraison b JOIN t_
     const xr = lire(await exporter(), recents);
     ok('Excel, récents d\'abord = base', JSON.stringify(xr) === JSON.stringify(seuls(recents)), xr.length);
     const pr = await imprimer();
+    blocs(pr.txt, 'PDF, récents d\'abord');
     ok('PDF, récents d\'abord = base, sans rappel', parGros(lire(pr.txt, recents)) === parGros(seuls(recents)) && !/plus ancien au plus/.test(pr.txt.replace(/\s+/g, ' ')));
 
     /* deux clics rapproches, la premiere reponse arrive en dernier ; puis des dates a l'envers */

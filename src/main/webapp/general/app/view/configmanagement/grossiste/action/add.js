@@ -246,7 +246,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                                 {
                                     name: 'int_DATE_BUTOIR_ARTICLE',
                                     id: 'int_DATE_BUTOIR_ARTICLE',
-                                    fieldLabel: 'Date butoire',
+                                    fieldLabel: 'Date butoir',
                                     emptyText: 'Date butoire',
                                     flex: 1,
                                     maskRe: /[0-9.]/,
@@ -686,7 +686,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                 internal_url = url_services_rest_grossiste + 'update';
             }
             if (Ext.getCmp('int_DATE_BUTOIR_ARTICLE').getValue() < 15) {
-                Ext.MessageBox.alert('Impossible', 'La date butoire ne doit pas etre inferieure a 15');
+                Ext.MessageBox.alert('Date butoir à corriger', 'La « Date butoir » doit être de 15 ou plus. Vous avez saisi '
+                        + Ext.getCmp('int_DATE_BUTOIR_ARTICLE').getValue() + '.');
                 return;
             }
 
@@ -726,7 +727,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                     testextjs.app.getController('App').StopWaitingProcess();
                     var object = Ext.JSON.decode(response.responseText, false);
                     if (object.success == "0") {
-                        Ext.MessageBox.alert('Error Message', object.errors);
+                        Ext.MessageBox.alert('Grossiste non enregistré', object.errors);
                         return;
                     } else {
 
@@ -777,11 +778,23 @@ Ext.define('testextjs.view.configmanagement.grossiste.action.add', {
                 }
             });
         } else {
+            /* retour du 28/12 : le message nomme les champs a corriger, dans l'ordre de l'ecran */
+            var vides = [], fautifs = [];
+            formulaire.getForm().getFields().each(function (c) {
+                if (c.isValid()) {
+                    return;
+                }
+                var nom = '« ' + Ext.String.trim(c.fieldLabel || c.name) + ' »', v = c.getRawValue ? c.getRawValue() : c.getValue();
+                if (v === null || v === undefined || String(v).trim() === '') {
+                    vides.push(nom);
+                } else {
+                    fautifs.push(nom + ' : ' + Ext.String.htmlEncode(c.getErrors().join(', ')));
+                }
+            });
             Ext.MessageBox.show({
-                title: 'Echec',
-                msg: 'Veuillez renseignez les champs obligatoires',
-                // width: 300,
-                height: 150,
+                title: 'Champs à compléter',
+                msg: (vides.length ? (vides.length > 1 ? 'Champs obligatoires vides : ' : 'Champ obligatoire vide : ') + vides.join(', ') + '.' : '')
+                        + (vides.length && fautifs.length ? '<br>' : '') + (fautifs.length ? 'À corriger : ' + fautifs.join(' ; ') + '.' : ''),
                 buttons: Ext.MessageBox.OK,
                 icon: Ext.MessageBox.WARNING
             });

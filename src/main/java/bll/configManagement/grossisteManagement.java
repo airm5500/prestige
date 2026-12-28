@@ -82,6 +82,14 @@ public class grossisteManagement extends bllBase {
             OTGrossiste.setStrCODERECEPTEURPHARMA(str_CODE_RECEPTEUR_PHARMA);
             OTGrossiste.setStrIDRECEPTEURPHARMA(str_ID_RECEPTEUR_PHARMA);
             OTGrossiste.setStrOFFICINEID(str_OFFICINE_ID);
+            /*
+             * Retour du 28/12 : colonnes obligatoires sur les bases anciennes (appaul), absentes de l'ecran ; memes
+             * valeurs que les grossistes deja en base. Sans elles, la creation echouait.
+             */
+            OTGrossiste.setBoolUSEPHARMA(false);
+            OTGrossiste.setStrEMETTEURID("");
+            OTGrossiste.setStrCLERECEPTEUR("");
+            OTGrossiste.setStrURLRECEPTEUR("");
 
             // lg_VILLE_ID
             TVille OTVille = getOdataManager().getEm().find(TVille.class, lg_VILLE_ID);
@@ -105,7 +113,7 @@ public class grossisteManagement extends bllBase {
             this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
         } catch (Exception e) {
             e.printStackTrace();
-            this.buildErrorTraceMessage("Impossible de creer le grossiste");
+            this.buildErrorTraceMessage(MessageEchecGrossiste.de("Impossible de créer le grossiste", e));
         }
 
     }
@@ -173,7 +181,7 @@ public class grossisteManagement extends bllBase {
             this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
         } catch (Exception e) {
             e.printStackTrace();
-            this.buildErrorTraceMessage("Echec de mise à jour du grossiste");
+            this.buildErrorTraceMessage(MessageEchecGrossiste.de("Echec de mise à jour du grossiste", e));
         }
 
     }

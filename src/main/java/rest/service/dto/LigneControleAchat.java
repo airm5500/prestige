@@ -50,6 +50,15 @@ public final class LigneControleAchat {
         return "EN_COURS".equals(checked) ? "En cours" : "À faire";
     }
 
+    /**
+     * Retour du 28/12 : le modele ouvre un bloc a chaque changement de grossiste ; les bons d'un meme grossiste doivent
+     * donc se suivre. Tri stable : dans un bloc, l'ordre des dates demande a l'ecran est garde.
+     */
+    public static void grouper(java.util.List<LigneControleAchat> lignes) {
+        lignes.sort(java.util.Comparator.comparing(LigneControleAchat::getGrossiste, java.util.Comparator
+                .nullsFirst(String.CASE_INSENSITIVE_ORDER.thenComparing(java.util.Comparator.naturalOrder()))));
+    }
+
     public String getGrossiste() {
         return grossiste;
     }

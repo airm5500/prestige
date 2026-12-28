@@ -184,6 +184,7 @@ public class EtatControlBonResource {
                     dtEnd, grossisteId, dateType, filtres);
             java.util.List<rest.service.dto.LigneControleAchat> lignes = new java.util.ArrayList<>();
             bons.forEach(b -> lignes.add(rest.service.dto.LigneControleAchat.de(b)));
+            rest.service.dto.LigneControleAchat.grouper(lignes);
 
             java.util.Map<String, Object> parametres = reportUtil.officineData(user);
             parametres.put("P_H_CLT_INFOS", "ÉTAT DE CONTRÔLE DES ACHATS");
