@@ -8,6 +8,7 @@ import commonTasks.dto.LigneConstatDTO;
 import commonTasks.dto.LigneFactureVenteDTO;
 import commonTasks.dto.LigneListeAvoirDTO;
 import commonTasks.dto.LigneTicketZDTO;
+import commonTasks.dto.PaireTicketZDTO;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -173,18 +174,82 @@ class EtatsSuite2712JrxmlTest {
 
     @Test
     void apercuDuTicketZ() throws Exception {
-        List<LigneTicketZDTO> l = new ArrayList<>();
-        for (int o = 1; o <= 12; o++) {
-            for (int k = 0; k < 5; k++) {
-                l.add(new LigneTicketZDTO("Operateur " + o, "Mode " + o + "-" + k, f(100000L * o + k), k == 4));
+        for (int n : new int[] { 1, 2, 3, 12, 31 }) {
+            List<List<LigneTicketZDTO>> caissiers = new ArrayList<>();
+            List<LigneTicketZDTO> l = new ArrayList<>();
+            for (int o = 1; o <= n; o++) {
+                List<LigneTicketZDTO> carte = new ArrayList<>();
+                /* cartes de longueurs differentes : la plus courte laisse des cases vides */
+                for (int k = 0; k < 2 + (o * 3) % 7; k++) {
+                    carte.add(new LigneTicketZDTO("Operateur " + o, "Mode " + o + "-" + k, f(100000L * o + k), k == 1));
+                }
+                caissiers.add(carte);
+                l.addAll(carte);
             }
+            List<String> t = textes(
+                    "rp_ticketz_apercu", params("P_PERIODE", "Du 27/12/2026 au 27/12/2026", "P_FILTRES", "",
+                            "P_TOTAL_LIBELLES", "Total especes", "P_TOTAL_MONTANTS", "12 345 678"),
+                    PaireTicketZDTO.deuxParRang(caissiers));
+            present(t, "Du 27/12/2026", "Total especes", "12 345 678");
+            for (LigneTicketZDTO x : l) {
+                assertEquals(1, nb(t, x.getLibelle()), n + " caissiers : " + x.getLibelle());
+                present(t, x.getMontant(), x.getOperateur());
+            }
+            assertTrue(t.stream().noneMatch(x -> x.contains("null")), n + " caissiers");
         }
-        List<String> t = textes("rp_ticketz_apercu", params("P_PERIODE", "Du 27/12/2026 au 27/12/2026", "P_FILTRES", "",
-                "P_TOTAL_LIBELLES", "Total especes", "P_TOTAL_MONTANTS", "12 345 678"), l);
-        present(t, "Du 27/12/2026", "Total especes", "12 345 678");
-        for (LigneTicketZDTO x : l) {
-            assertEquals(1, nb(t, x.getLibelle()));
-            present(t, x.getMontant(), x.getOperateur());
+    }
+
+    /** 28/12 (demande de l'officine) : deux caissiers par rang, a la meme hauteur, sur toute la largeur de la page. */
+    @Test
+    void ticketZDeuxCaissiersParRang() throws Exception {
+        List<List<LigneTicketZDTO>> caissiers = new ArrayList<>();
+        for (int o = 1; o <= 3; o++) {
+            caissiers.add(java.util.Collections
+                    .singletonList(new LigneTicketZDTO("Operateur " + o, "Mode " + o, f(1000L * o), false)));
+        }
+        try (InputStream in = getClass().getResourceAsStream("/reports/rp_ticketz_apercu.jrxml")) {
+            JasperPrint j = JasperFillManager.fillReport(JasperCompileManager.compileReport(in), params(),
+                    new JRBeanCollectionDataSource(PaireTicketZDTO.deuxParRang(caissiers)));
+            Map<String, JRPrintElement> e = new HashMap<>();
+            j.getPages().get(0).getElements().forEach((JRPrintElement x) -> {
+                if (x instanceof JRPrintText) {
+                    e.put(((JRPrintText) x).getFullText(), x);
+                }
+            });
+            assertEquals(e.get("Operateur 1").getY(), e.get("Operateur 2").getY());
+            assertEquals(e.get("Mode 1").getY(), e.get("Mode 2").getY());
+            assertTrue(e.get("Operateur 2").getX() >= e.get("Operateur 1").getX() + 267);
+            assertEquals(595 - 23, e.get(f(2000)).getX() + e.get(f(2000)).getWidth());
+            assertEquals(e.get("Operateur 1").getX(), e.get("Operateur 3").getX());
+            assertTrue(e.get("Operateur 3").getY() > e.get("Mode 1").getY());
+        }
+    }
+
+    /**
+     * 28/12 : « CHIFFRE D'AFFAIRES TOTAL GLOBAL » passait sur deux lignes, et chaque montant suivant se lisait en face
+     * du libelle precedent. Libelles et montants sont deux textes paralleles : meme hauteur, donc meme nombre de
+     * lignes.
+     */
+    @Test
+    void totauxDuTicketZEnFaceDeLeurMontant() throws Exception {
+        String[] libelles = { "CHIFFRE D'AFFAIRES TOTAL GLOBAL", "TOTAL ESP", "TOTAL CRÉDIT(ASS/CARN)",
+                "TOTAL MONNAIES DUES (TICKET)", "TOTAL MONNAIES REMBOURSÉES", "VENTES HORS CHIFFRE D'AFFAIRES",
+                "Total espèce hors ticket monnaie", "TOTAL DIFFERE" };
+        for (String libelle : libelles) {
+            try (InputStream in = getClass().getResourceAsStream("/reports/rp_ticketz_apercu.jrxml")) {
+                JasperPrint j = JasperFillManager.fillReport(
+                        JasperCompileManager.compileReport(in), params("P_TOTAL_LIBELLES", libelle + "\nTOTAL OM",
+                                "P_TOTAL_MONTANTS", "-1 234 567 890\n12 345 678"),
+                        new JRBeanCollectionDataSource(new ArrayList<>()));
+                List<Float> hauteurs = new ArrayList<>();
+                j.getPages().forEach(page -> page.getElements().forEach((JRPrintElement e) -> {
+                    if (e instanceof JRPrintText && ((JRPrintText) e).getFullText().contains("\n")) {
+                        hauteurs.add(((JRPrintText) e).getTextHeight());
+                    }
+                }));
+                assertEquals(2, hauteurs.size(), libelle);
+                assertEquals(hauteurs.get(0), hauteurs.get(1), 0.01f, libelle);
+            }
         }
     }
 }

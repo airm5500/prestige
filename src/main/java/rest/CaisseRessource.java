@@ -734,14 +734,17 @@ public class CaisseRessource {
                 .collect(java.util.stream.Collectors.joining("\n")));
         p.put("P_TOTAL_MONTANTS", recap.getTotaux().stream().map(m -> String.valueOf(m.getMontant()))
                 .collect(java.util.stream.Collectors.joining("\n")));
-        List<commonTasks.dto.LigneTicketZDTO> lignes = new java.util.ArrayList<>();
+        List<List<commonTasks.dto.LigneTicketZDTO>> caissiers = new java.util.ArrayList<>();
         recap.getDatas().forEach(o -> {
+            List<commonTasks.dto.LigneTicketZDTO> lignes = new java.util.ArrayList<>();
             o.getModePaymentAmounts().forEach(m -> lignes.add(new commonTasks.dto.LigneTicketZDTO(o.getUser(),
                     m.getModeLibelle(), String.valueOf(m.getMontant()), false)));
             o.getTotaux().forEach(m -> lignes.add(new commonTasks.dto.LigneTicketZDTO(o.getUser(), m.getModeLibelle(),
                     String.valueOf(m.getMontant()), true)));
+            caissiers.add(lignes);
         });
-        String url = reportUtil.buildReport(p, "rp_ticketz_apercu", lignes);
+        String url = reportUtil.buildReport(p, "rp_ticketz_apercu",
+                commonTasks.dto.PaireTicketZDTO.deuxParRang(caissiers));
         if (!reportUtil.editionEcrite(url)) {
             return Response.ok(
                     new JSONObject().put("success", false).put("msg", "L'aperçu n'a pas pu être généré.").toString())
