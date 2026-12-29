@@ -66,7 +66,9 @@ const arrondi5 = (v) => (v <= 0 ? 0 : (v % 5 === 0 ? v : v + (5 - (v % 5))));
     const remise1 = Math.floor((P1.pu - partTp) * 5 / 100);
     const remise2 = Math.floor(P2.pu * 5 / 100);
     const custPart = P1.pu + P2.pu - partTp - remise1 - remise2;
-    const net = arrondi5(custPart);
+    /* 29/12 : le net de la caisse est arrondi au plus proche (le comptant, au multiple superieur) ; l'attente au multiple
+       superieur echouait selon les prix de la base (part client 340 affichee, 345 attendue) */
+    const net = Math.round(custPart / 5) * 5;
     const comptant = arrondi5(P2.pu - remise2);
     ok('Net recalculé : net = part client + comptant, remise des deux lignes',
       r1.net.valeur === net && r1.remise === remise1 + remise2, JSON.stringify(r1) + ' attendu tp ' + partTp + ' net ' + net);

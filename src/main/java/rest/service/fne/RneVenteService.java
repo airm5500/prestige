@@ -132,7 +132,7 @@ public class RneVenteService {
                     "Vente déjà certifiée : elle n'est pas renvoyée.");
         }
         MvtTransaction mvt = mouvement(venteId);
-        int paye = montantPaye(montantClient(vente, mvt));
+        int paye = montantPaye(montantClient(em, vente, mvt));
         boolean differe = Constant.DIFFERE.equalsIgnoreCase(vente.getStrSTATUTVENTE());
         String moyen = RneCalcul.moyenPaiement(
                 mvt == null || mvt.getReglement() == null ? null : mvt.getReglement().getLgTYPEREGLEMENTID(), differe);
@@ -180,15 +180,17 @@ public class RneVenteService {
 
     /**
      * Montant du par le client : vente au comptant, le net du mouvement ; vente avec assurance, la part client
-     * (intCUSTPART), jamais la part des organismes.
+     * (intCUSTPART), jamais la part des organismes ; vente liee a une vente comptant : la part encaissee et imprimee
+     * ({@link rest.service.ticket.TicketCombine#partClientImprimee}), sinon les deux recus depassaient l'encaisse de 5
+     * F.
      */
-    static Integer montantClient(TPreenregistrement vente, MvtTransaction mvt) {
+    static Integer montantClient(EntityManager em, TPreenregistrement vente, MvtTransaction mvt) {
         boolean comptant = vente.getLgTYPEVENTEID() == null
                 || Constant.VENTE_COMPTANT_ID.equals(vente.getLgTYPEVENTEID().getLgTYPEVENTEID());
         if (comptant) {
             return mvt == null ? Integer.valueOf(0) : mvt.getMontantNet();
         }
-        return vente.getIntCUSTPART() == null ? Integer.valueOf(0) : Math.max(0, vente.getIntCUSTPART());
+        return Math.max(0, rest.service.ticket.TicketCombine.partClientImprimee(em, vente));
     }
 
     /** Montant paye par le client : le « Net a payer » du ticket (net arrondi a 5 F). */

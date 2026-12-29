@@ -47,6 +47,44 @@ public final class TicketCombine {
         return new int[] { Math.max(0, net - netComptant), netComptant };
     }
 
+    /**
+     * Defaut du 29/12 (rapprochement ligne comptant sur clementine) : part du client a imprimer pour une vente
+     * assurance ou carnet, sur tous ses tickets. Vente liee a une vente comptant : celle de l'ecran, de la caisse et du
+     * ticket combine ({@link #montantsArrondis}) ; le ticket assurance l'arrondissait seule (4928 imprime 4930 quand la
+     * caisse encaissait 4925 + 2695 = 7620). Sans vente liee : la part arrondie au plus proche, comme avant. Une
+     * contre-ecriture d'annulation (part negative) suit la vente qu'elle annule.
+     *
+     * @param partExacte
+     *            part du client enregistree (int_CUST_PART), negative sur une contre-ecriture
+     * @param comptantLie
+     *            vente comptant liee, ou null
+     */
+    public static int partClientImprimee(int partExacte, dal.TPreenregistrement comptantLie) {
+        int part = Math.abs(partExacte);
+        int arrondie = comptantLie == null ? util.NumberUtils.arrondiModuloOfNumber(part, 5) : montantsArrondis(part,
+                valeur(comptantLie.getIntPRICE()) - valeur(comptantLie.getIntPRICEREMISE()))[0];
+        return partExacte < 0 ? -arrondie : arrondie;
+    }
+
+    /** {@link #partClientImprimee(int, dal.TPreenregistrement)}, la vente comptant liee etant lue en base. */
+    public static int partClientImprimee(javax.persistence.EntityManager em, dal.TPreenregistrement vente) {
+        int part = vente.getIntCUSTPART() == null ? 0 : vente.getIntCUSTPART();
+        dal.TPreenregistrement origine = vente;
+        if (part < 0 && vente.getLgPARENTID() != null) {
+            origine = em.find(dal.TPreenregistrement.class, vente.getLgPARENTID());
+        }
+        if (origine == null || origine.getLgVENTELIEEID() == null || origine.getLgVENTELIEEID().trim().isEmpty()) {
+            return partClientImprimee(part, null);
+        }
+        dal.TPreenregistrement liee = em.find(dal.TPreenregistrement.class, origine.getLgVENTELIEEID());
+        boolean reciproque = liee != null && origine.getLgPREENREGISTREMENTID().equals(liee.getLgVENTELIEEID());
+        return partClientImprimee(part, reciproque ? liee : null);
+    }
+
+    private static int valeur(Integer v) {
+        return v == null ? 0 : v;
+    }
+
     public static boolean libelleEnGras(String libelle) {
         return CREDIT.equals(libelle) || COMPTANT.equals(libelle);
     }
