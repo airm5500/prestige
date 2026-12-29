@@ -376,21 +376,30 @@ public class PilotageService {
 
     /** Import de la reprise : enregistre les lignes confirmees, toutes ou aucune. Rend {success, message, nombre}. */
     @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
-    public JSONObject repriseImporter(org.json.JSONArray lignes, String userId) {
+    public JSONObject repriseImporter(org.json.JSONArray lignes, String saisie, String userId) {
         boolean detaillee = repriseDetaillee();
+        /* l'apercu montre a l'utilisateur ne vaut que pour le reglage sous lequel il a ete lu */
+        if (!(detaillee ? RepriseSurPeriode.DETAILLEE : RepriseSurPeriode.SIMPLE).equals(saisie)) {
+            return new JSONObject().put("success", false).put("message",
+                    "Le réglage de la saisie a changé depuis la lecture. Relisez le fichier. Rien n'a été enregistré.");
+        }
+        java.util.Set<String> existants = PilotageHistoriqueExterne.montants(em).keySet();
         java.util.List<RepriseImport.Ligne> l;
         try {
-            l = RepriseImport.confirmees(lignes, PilotageHistoriqueExterne.montants(em).keySet(), detaillee,
-                    java.time.YearMonth.now(), PilotageHistoriqueExterne.basculement(em));
+            l = RepriseImport.confirmees(lignes, existants, detaillee, java.time.YearMonth.now(),
+                    PilotageHistoriqueExterne.basculement(em));
         } catch (IllegalArgumentException e) {
             return new JSONObject().put("success", false).put("message", e.getMessage());
         }
         for (RepriseImport.Ligne x : l) {
-            PilotageHistoriqueExterne.enregistrer(em,
-                    new PilotageHistoriqueExterne.Mois(x.mois, x.v[0], x.v[1], x.v[2],
-                            x.v[3] == null ? null : x.v[3].intValue(),
-                            detaillee ? java.util.Arrays.copyOfRange(x.v, 4, 8) : null),
-                    userId, "IMPORT");
+            PilotageHistoriqueExterne.Mois m = new PilotageHistoriqueExterne.Mois(x.mois, x.v[0], x.v[1], x.v[2],
+                    x.v[3] == null ? null : x.v[3].intValue(),
+                    detaillee ? java.util.Arrays.copyOfRange(x.v, 4, 8) : null);
+            if (existants.contains(x.mois)) {
+                PilotageHistoriqueExterne.enregistrer(em, m, userId, "IMPORT");
+            } else {
+                PilotageHistoriqueExterne.creer(em, m, userId, "IMPORT");
+            }
         }
         CACHE.clear();
         return new JSONObject().put("success", true).put("nombre", l.size()).put("message",

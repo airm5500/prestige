@@ -74,7 +74,8 @@ async function ouvrir(p) {
 /* vrai bouton de choix de fichier ; rend la reponse du serveur et ce que montre l'ecran */
 async function choisirFichier(p, f) {
   const c = await p.evaluate((e) => { const r = Ext.ComponentQuery.query(e + ' #fichierImport')[0].button.getEl().dom.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, ECRAN);
-  const [choix] = await Promise.all([p.waitForEvent('filechooser', { timeout: 10000 }), p.mouse.click(c.x, c.y)]);
+  const sous = await p.evaluate((x) => { const e = document.elementFromPoint(x.x, x.y); return e ? e.tagName + '#' + e.id + '.' + e.className : 'rien'; }, c);
+  const [choix] = await Promise.all([p.waitForEvent('filechooser', { timeout: 10000 }).catch(async (x) => { const recu = await p.evaluate(() => window.zzClic); throw new Error('clic sans effet sur ' + sous + ' ' + JSON.stringify(c) + ' clic reçu ' + JSON.stringify(recu) + ' ' + x.message); }), p.mouse.click(c.x, c.y)]);
   const rep = p.waitForResponse((r) => r.url().includes('/import/lecture'), { timeout: 30000 });
   await choix.setFiles(f);
   const json = await (await rep).json();
@@ -121,6 +122,9 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     exec("UPDATE t_parameters SET str_VALUE = 'SIMPLE' WHERE str_KEY = 'KEY_REPRISE_SAISIE'");
     sess = await A.connecter();
     const { p, api } = sess, dialogues = [];
+    /* ecoute permanente : posee au moment du clic, elle arrive parfois apres lui et le choix du fichier est perdu */
+    p.on('filechooser', () => {});
+    await p.evaluate(() => document.addEventListener('click', (e) => { window.zzClic = { sur: e.target.id, bloque: null }; setTimeout(() => { window.zzClic.bloque = e.defaultPrevented; }, 0); }, true));
     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
     await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
     await p.setViewportSize({ width: 1280, height: 600 });
@@ -131,7 +135,7 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     const f1 = csv('reprise.csv', C.concat([['2099-01', [5, 5, null, null]]]), 4, 'Commentaire libre;;;;\r\n');
     let e = await choisirFichier(p, f1);
     ok('1. CSV : aperçu = fichier (réponse et cases affichées), deux nouveaux cochés, mois futur refusé et non coché', e.vu && C.every(([x, v], i) => memes(e.json.lignes[i], v, 4) && affiche(e.textes, x, v, 4) && e.lignes[i].coche)
-      && e.lignes[2].etat === 'ERREUR' && !e.lignes[2].coche && e.bouton === 'Importer 2 mois', JSON.stringify([e.message, e.textes]));
+      && e.lignes[2].etat === 'ERREUR' && e.textes[2].some((t) => /^Refusé.*futur/.test(t)) && !e.lignes[2].coche && e.bouton === 'Importer 2 mois', JSON.stringify([e.message, e.textes]));
     ok('1. CSV : la ligne non lue est montrée ; bouton visible à 1280×600', /Commentaire libre/.test(e.resume) && e.dansEcran, e.resume);
     ok('1. CSV : rien d\'écrit par la lecture', empreinte() === avant);
     await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(500);
@@ -166,6 +170,7 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     e = await choisirFichier(p, await pdf(p, 'reprise.pdf', D));
     ok('3. PDF : aperçu = document, huit colonnes, cases vides comprises ; invitation à comparer', D.every(([x, v], i) => e.json.lignes[i] && memes(e.json.lignes[i], v, 8) && affiche(e.textes, x, v, 8)) && /comparez/.test(e.resume), JSON.stringify([e.message, e.json]));
     ok('3. PDF : boutons visibles à 1280×600 en saisie détaillée', e.dansEcran);
+    ok('3. PDF : marge négative écrite « -120.000 » ; toutes les colonnes tiennent à 1280 px', e.textes[0].some((t) => /^-120\D000/.test(t)) && await p.evaluate((c) => { const v = Ext.ComponentQuery.query(c + ' #grilleImport')[0].getView().getEl().dom; return v.scrollWidth <= v.clientWidth + 1; }, ECRAN), JSON.stringify(e.textes[0]));
     if (process.env.E2E_CAPTURE) { await p.screenshot({ path: process.env.E2E_CAPTURE }); }
     await vues.cliquer(p, ECRAN + ' #btnToutCocher'); await p.waitForTimeout(300);
     e = await importer(p);
@@ -189,7 +194,26 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     e = await importer(p);
     ok('5. Mois repris entre-temps : tout l\'import est refusé, rien d\'écrit, le mois de l\'autre reste', e.json.success === false && /entre-temps/.test(e.message) && base(m(1)) === '' && /^77\|7\|/.test(base(m(2))), e.message);
     await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(400);
-    let r = await api('POST', '../api/v1/reprise-historique/import', { lignes: [{ mois: m(1), caTtc: 5, achatsTtc: 5 }, { mois: '2099-01', caTtc: 5, achatsTtc: 5 }] });
+    /* 5b. retours Codex : ecriture simultanee, bouton reste arme, reglage change entre la lecture et l'import */
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(2)}'`);
+    const autre = new Promise((fin) => require('child_process').execFile('mariadb', [`--defaults-extra-file=${path.join(process.env.USERPROFILE, '.prestige-e2e.cnf')}`, process.env.DB_TEST, '-e',
+      `BEGIN; INSERT INTO t_historique_externe (mois, ca_ttc, achats_ttc, source, cree_le) VALUES ('${m(2)}', 77, 7, 'SAISIE', NOW()); SELECT SLEEP(4); COMMIT;`], (x) => fin(x)));
+    await p.waitForTimeout(1500);
+    let r = await api('POST', '../api/v1/reprise-historique/import', { saisie: 'DETAILLEE', lignes: [{ mois: m(2), caTtc: 5, achatsTtc: 5 }] });
+    const errAutre = await autre;
+    ok('5b. Deux enregistrements au même instant : le second est refusé, le premier reste', !errAutre && r.success === false && /^77\|7\|/.test(base(m(2))), `${errAutre || ''} ${r.message} ${base(m(2))}`);
+    await choisirFichier(p, csv('a.csv', [[m(1), [1, 1]]], 2));
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await p.waitForTimeout(500);
+    await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(300);
+    await choisirFichier(p, csv('b.csv', [[m(1), [9, 9]]], 2));
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await p.waitForTimeout(1500);
+    ok('5b. Bouton armé puis annulé : le fichier suivant demande sa propre confirmation', base(m(1)) === '' && (await ecran(p)).vu, base(m(1)));
+    if ((await ecran(p)).vu) { await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); }
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(1)}'`);
+    r = await api('POST', '../api/v1/reprise-historique/import', { saisie: 'SIMPLE', lignes: [{ mois: m(1), caTtc: 5, achatsTtc: 5 }] });
+    ok('5b. Réglage de saisie changé depuis la lecture : import refusé', r.success === false && /réglage/.test(r.message) && base(m(1)) === '', r.message);
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(1)}'`);
+    r = await api('POST', '../api/v1/reprise-historique/import', { saisie: 'DETAILLEE', lignes: [{ mois: m(1), caTtc: 5, achatsTtc: 5 }, { mois: '2099-01', caTtc: 5, achatsTtc: 5 }] });
     ok('5. API : une ligne invalide refuse tout', r.success === false && base(m(1)) === '', r.message);
     r = await p.evaluate(async (corps) => (await fetch('../api/v1/reprise-historique/import', { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: corps })).text(), JSON.stringify({ lignes: [{ mois: m(1), caTtc: 5, achatsTtc: 5 }] }));
     ok('5. Sans session : refusé, rien d\'écrit', !/"success":true/.test(r) && base(m(1)) === '', r.slice(0, 120));

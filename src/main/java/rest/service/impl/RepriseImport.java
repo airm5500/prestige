@@ -95,7 +95,12 @@ public final class RepriseImport {
                     b.cellules.forEach(c -> r.add(new Case(c.texte, c.x0, c.x1)));
                     rangs.add(r);
                 }
-                if (rangs.isEmpty()) {
+                if (new com.itextpdf.text.pdf.PdfReader(f).getNumberOfPages() > ReleveGrossistePdf.PAGES_MAX
+                        || rangs.size() >= ReleveGrossistePdf.LIGNES_MAX) {
+                    /* le lecteur s'arrete a cette limite : le reste serait perdu sans le dire */
+                    l.erreur = "Ce PDF est trop long pour un tableau mensuel (" + ReleveGrossistePdf.PAGES_MAX
+                            + " pages au plus).";
+                } else if (rangs.isEmpty()) {
                     l.erreur = "Ce PDF ne contient pas de texte (document scanné ou image) : il ne peut pas être lu."
                             + " Utilisez un fichier Excel ou CSV.";
                 } else {
@@ -170,17 +175,18 @@ public final class RepriseImport {
 
     /** Champ designe par un titre de colonne, ou INCONNU (titre inconnu, ou ambigu : jamais devine). */
     static int champ(String titre) {
-        String n = norme(titre);
+        /* « C.A. T.T.C. » : sigles a points */
+        String n = norme(titre).replaceAll("\\b([a-z])\\.(?=[a-z]\\b)", "$1");
         if (n.contains("%") || n.length() > 60) {
             return INCONNU;
         }
         String s = " " + n.replaceAll("[^a-z0-9]+", " ").trim() + " ";
         Set<String> m = new HashSet<>(Arrays.asList(s.trim().split(" ")));
-        if (s.contains(" n 1 ") || s.contains(" n1 ") || s.matches(".* (taux|cumul\\w*|evol\\w*|ecart\\w*|preced\\w*|"
+        if (s.matches(".* n ?\\d .*") || s.matches(".* (taux|cumul\\w*|evol\\w*|ecart\\w*|preced\\w*|"
                 + "objectif\\w*|moyen\\w*|panier\\w*|budget\\w*|remise\\w*|avoirs?|prevu\\w*|prevision\\w*) .*")) {
             return INCONNU;
         }
-        boolean ht = m.contains("ht") || s.contains(" hors tax"), ttc = m.contains("ttc");
+        boolean ht = m.contains("ht") || m.contains("htva") || s.contains(" hors t"), ttc = m.contains("ttc");
         boolean achat = m.contains("achat") || m.contains("achats");
         boolean vente = m.contains("vente") || m.contains("ventes");
         boolean ca = m.contains("ca") || m.contains("chiffre") && (m.contains("affaires") || m.contains("affaire"));
@@ -317,9 +323,23 @@ public final class RepriseImport {
         }
         ranger(tete, rangs.subList(titres + 1, fin));
         for (int i = titres + 1; i < fin; i++) {
+            int n = l.lignes.size();
             ligne(l, rangs.get(i), i + 1, noms[ANNEE] != null, excel, totaux);
+            if (l.lignes.size() > n) {
+                anneeDuTitre(l.lignes.get(n), noms);
+            }
         }
         return true;
+    }
+
+    /** « CA TTC 2024 » ne vaut que pour un mois de 2024 (tableau comparatif). */
+    private static void anneeDuTitre(Ligne x, String[] noms) {
+        for (int k = 0; k < 8; k++) {
+            Matcher a = Pattern.compile("(?<!\\d)20\\d{2}(?!\\d)").matcher(noms[k] == null ? "" : noms[k]);
+            if (x.v[k] != null && a.find() && !x.mois.startsWith(a.group())) {
+                x.erreur = "La colonne « " + noms[k] + " » ne porte pas l'année de ce mois.";
+            }
+        }
     }
 
     /**
@@ -470,6 +490,9 @@ public final class RepriseImport {
     /** Le total ecrit dans le fichier doit etre la somme des mois lus : controle le plus sur d'un PDF. */
     private static void controlerTotaux(Lecture l, List<Total> totaux) {
         if (l.lignes.stream().anyMatch(x -> x.erreur != null)) {
+            if (!totaux.isEmpty()) {
+                l.alertes.add("Le total du fichier n'a pas pu être vérifié : une ligne au moins est refusée.");
+            }
             return;
         }
         for (Total t : totaux) {
@@ -502,7 +525,7 @@ public final class RepriseImport {
     private static final Pattern MOIS_AN = Pattern.compile("(\\d{1,2})[/.-](\\d{4})");
     private static final Pattern AN_MOIS = Pattern.compile("(\\d{4})[/.-]?(\\d{2})");
     private static final Pattern JOUR = Pattern.compile("(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})");
-    private static final Pattern JOUR_ISO = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})(?:[ t].*)?");
+    private static final Pattern JOUR_ISO = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})(?:[ t]\\d{2}:\\d{2}.*)?");
 
     private static int nom(String t) {
         for (int i = 0; i < 12; i++) {
@@ -580,6 +603,9 @@ public final class RepriseImport {
         String n;
         if (t.matches("\\d{1,15}")) {
             n = t;
+        } else if (virguleDecimale && t.matches("\\d{1,3},\\d{3}")) {
+            /* texte « 1,000 » ou nombre 1,234 : milliers ou decimales, impossible a dire */
+            throw new NumberFormatException(texte);
         } else if (virguleDecimale && t.matches("\\d{1,15},\\d+")) {
             n = t.replace(',', '.');
         } else if (t.matches("\\d{1,3}(( \\d{3})+|(\\.\\d{3})+|(,\\d{3})+)")) {
@@ -621,11 +647,17 @@ public final class RepriseImport {
             }
             String erreur = x.erreur != null ? x.erreur : controler(x.mois, v, detaillee, courant, basculement);
             boolean identique = avant != null && Arrays.equals(Arrays.copyOf(v, champs), Arrays.copyOf(avant, champs));
+            String note = x.arrondi ? "Centimes arrondis à l'unité." : "";
+            if (!detaillee && avant != null && !avant[0].equals(v[0])
+                    && (avant[4] != null || avant[5] != null || avant[6] != null || avant[7] != null)) {
+                note += (note.isEmpty() ? "" : " ")
+                        + "Comptant, crédit, marge et TVA déjà repris seront effacés : le CA TTC change.";
+            }
             lignes.put(valeurs(v).put("mois", x.mois).put("numero", x.numero)
                     .put("etat",
                             erreur != null ? "ERREUR"
                                     : avant == null ? "NOUVEAU" : identique ? "IDENTIQUE" : "REMPLACE")
-                    .put("message", erreur != null ? erreur : x.arrondi ? "Centimes arrondis à l'unité." : "")
+                    .put("message", erreur != null ? erreur : note)
                     .put("avant", avant == null ? JSONObject.NULL : valeurs(avant)));
         }
         JSONArray colonnes = new JSONArray(), sansSuite = new JSONArray();
@@ -636,6 +668,7 @@ public final class RepriseImport {
             }
         }
         return new JSONObject().put("success", true).put("format", l.format).put("lignes", lignes)
+                .put("saisie", detaillee ? RepriseSurPeriode.DETAILLEE : RepriseSurPeriode.SIMPLE)
                 .put("colonnes", colonnes).put("colonnesNonImportees", sansSuite)
                 .put("ignorees", new JSONArray(l.ignorees)).put("alertes", new JSONArray(l.alertes));
     }

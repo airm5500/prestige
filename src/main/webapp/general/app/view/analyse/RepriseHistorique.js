@@ -37,7 +37,9 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
             return testextjs.view.analyse.RepriseHistorique.MOIS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4);
         },
         fmt: function (v) {
-            return v === null || v === undefined || v === '' ? '' : Ext.util.Format.number(Number(v), '0,000');
+            /* Ext ne separe pas les milliers d'un nombre negatif : signe pose a part */
+            return v === null || v === undefined || v === '' ? ''
+                    : (Number(v) < 0 ? '-' : '') + Ext.util.Format.number(Math.abs(Number(v)), '0,000');
         }
     },
 
@@ -236,21 +238,18 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                                     me.majImport();
                                 }
                             }},
-                        {text: 'Mois', dataIndex: 'mois', width: 125, sortable: false, renderer: R.libelleMois},
-                        {text: 'État', dataIndex: 'etat', width: 145, sortable: false, renderer: function (v) {
-                                return {NOUVEAU: '<span style="color:#15803d">Nouveau</span>',
+                        {text: 'Mois', dataIndex: 'mois', width: 115, sortable: false, renderer: R.libelleMois},
+                        {text: 'État', dataIndex: 'etat', flex: 1, minWidth: 190, sortable: false, renderer: function (v, m, r) {
+                                m.style = 'white-space:normal';
+                                return ({NOUVEAU: '<span style="color:#15803d">Nouveau</span>',
                                     REMPLACE: '<span style="color:#b45309">Remplace l\'existant</span>',
                                     IDENTIQUE: '<span style="color:#64748b">Déjà repris</span>'}[v]
-                                        || '<span style="color:#b91c1c">Refusé</span>';
+                                        || '<span style="color:#b91c1c">Refusé</span>')
+                                        + (r.get('message') ? '<div>' + Ext.String.htmlEncode(r.get('message')) + '</div>' : '');
                             }},
-                        col('CA TTC', 'caTtc', 125), col('Achats TTC', 'achatsTtc', 125), col('CA HT', 'caHt', 115),
-                        col('Ventes', 'nbVentes', 85), col('Comptant', 'comptant', 110, true),
-                        col('Crédit', 'credit', 110, true), col('Marge', 'marge', 110, true), col('TVA', 'tva', 100, true),
-                        {text: 'Remarque', dataIndex: 'message', flex: 1, minWidth: 200, sortable: false,
-                            renderer: function (v, m) {
-                                m.style = 'white-space:normal';
-                                return Ext.String.htmlEncode(v || '');
-                            }}]
+                        col('CA TTC', 'caTtc', 112), col('Achats TTC', 'achatsTtc', 112), col('CA HT', 'caHt', 108),
+                        col('Ventes', 'nbVentes', 80), col('Comptant', 'comptant', 105, true),
+                        col('Crédit', 'credit', 105, true), col('Marge', 'marge', 105, true), col('TVA', 'tva', 100, true)]
                 }]
         };
     },
@@ -261,6 +260,8 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
 
     montrerApercu: function (oui) {
         var me = this;
+        /* un bouton arme pour un autre fichier demande une nouvelle confirmation */
+        PrestigeConfirmation.rendre(me.down('#btnImporter'));
         Ext.suspendLayouts();
         Ext.each(['#reglages', '#aide', '#ligneImport', '#ligneSaisie', '#grille'], function (c) {
             me.down(c).setVisible(!oui);
@@ -343,11 +344,12 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
         var g = me.down('#grilleImport');
         Ext.each(g.columns, function (c) {
             if (c.detailImport) {
-                c.setVisible(me.saisie === 'DETAILLEE');
+                c.setVisible(o.saisie === 'DETAILLEE');
             }
         });
         me.down('#resumeImport').update(h);
         g.getStore().loadData(lignes);
+        me.saisieLue = o.saisie;
         me.montrerApercu(true);
         me.majImport();
     },
@@ -369,7 +371,7 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
             b.disable();
             Ext.Ajax.request({
                 url: '../api/v1/reprise-historique/import', method: 'POST',
-                headers: {'Content-Type': 'application/json'}, params: Ext.JSON.encode({lignes: lignes}),
+                headers: {'Content-Type': 'application/json'}, params: Ext.JSON.encode({saisie: me.saisieLue, lignes: lignes}),
                 callback: function (opt, ok, rep) {
                     me.importEnCours = false;
                     if (me.isDestroyed) {

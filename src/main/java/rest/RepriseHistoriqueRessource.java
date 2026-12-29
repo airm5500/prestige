@@ -175,13 +175,14 @@ public class RepriseHistoriqueRessource {
         }
         try {
             JSONObject c = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
-            return Response.ok(service.repriseImporter(c.optJSONArray("lignes"), u.getLgUSERID()).toString()).build();
+            return Response.ok(service.repriseImporter(c.optJSONArray("lignes"), c.optString("saisie"), u.getLgUSERID())
+                    .toString()).build();
         } catch (org.json.JSONException e) {
             return refus("Import illisible.");
         } catch (javax.ejb.EJBException e) {
             java.util.logging.Logger.getLogger(RepriseHistoriqueRessource.class.getName())
-                    .log(java.util.logging.Level.WARNING, "import de la reprise", e);
-            return refus("L'import n'a pas pu être enregistré : aucun mois n'a été modifié.");
+                    .log(java.util.logging.Level.WARNING, "import de la reprise non enregistre", e);
+            return refus("L'import n'a pas pu être enregistré : aucun mois n'a été modifié. Relisez le fichier.");
         }
     }
 

@@ -294,7 +294,9 @@ class RepriseImportCoherenceTest {
             assertEquals(0, new java.math.BigDecimal(x[1]).compareTo(RepriseImport.montant(x[0], false)), x[0]);
         }
         /* Excel : une virgule vient toujours d'un nombre decimal */
-        assertEquals(0, new java.math.BigDecimal("123.456").compareTo(RepriseImport.montant("123,456", true)));
+        assertEquals(0, new java.math.BigDecimal("1234.567").compareTo(RepriseImport.montant("1234,567", true)));
+        /* ... sauf un texte « 1,000 » : milliers ou decimales, on ne sait pas ; refuse */
+        assertThrows(NumberFormatException.class, () -> RepriseImport.montant("1,000", true));
         assertNull(RepriseImport.montant("", false));
         assertNull(RepriseImport.montant(" - ", false));
         for (String x : new String[] { "12 34 567", "1.23.456", "abc", "1e3", "12-5", "1 234 56", "1.234,567.890",
@@ -422,6 +424,85 @@ class RepriseImportCoherenceTest {
         assertTrue(ligne(s, 0).isNull("comptant"));
         assertEquals(2, s.getJSONArray("colonnesNonImportees").length());
         assertEquals("ERREUR", ligne(RepriseImport.apercu(csv(f), base, true, COURANT, BASC), 0).getString("etat"));
+    }
+
+    /* ---------------- retour Codex du 29/12 (import) : un test par point */
+
+    @Test
+    void codexTitresTrompeurs() {
+        assertNotNull(csv("Mois;CA TTC N-2;Achats TTC\n2025-01;80000;50000\n").erreur, "annee N-2");
+        assertNotNull(csv("Mois;CA TTC;Achats nets HTVA\n2025-01;100000;50000\n").erreur, "achats HTVA");
+        RepriseImport.Lecture l = csv("Mois;C.A. T.T.C.;Achats T.T.C.;C.A. H.T.\n01/2025;100000;60000;90000\n");
+        assertNull(l.erreur, "sigles a points : " + l.erreur);
+        assertEquals(90000L, l.lignes.get(0).v[2]);
+        /* titre qui porte une annee : elle doit etre celle du mois */
+        l = csv("Mois;CA TTC 2024;Achats TTC\n2024-01;1;2\n2025-01;1;2\n");
+        assertNull(l.lignes.get(0).erreur);
+        assertNotNull(l.lignes.get(1).erreur);
+    }
+
+    @Test
+    void codexPeriodeDePlusieursMois() {
+        assertNull(RepriseImport.mois("2025-01-01 au 2025-03-31"));
+        assertEquals(YearMonth.of(2025, 1), RepriseImport.mois("2025-01-31 00:00:00"));
+    }
+
+    @Test
+    void codexErreurExcel() throws Exception {
+        try (Workbook w = new XSSFWorkbook()) {
+            Sheet f = w.createSheet();
+            String[] h = { "Mois", "CA TTC", "Achats TTC", "CA HT" };
+            Row t = f.createRow(0), x = f.createRow(1);
+            for (int k = 0; k < 4; k++) {
+                t.createCell(k).setCellValue(h[k]);
+            }
+            x.createCell(0).setCellValue("2025-01");
+            x.createCell(1).setCellValue(100000);
+            x.createCell(2).setCellValue(60000);
+            x.createCell(3).setCellErrorValue(org.apache.poi.ss.usermodel.FormulaError.DIV0.getCode());
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            w.write(o);
+            assertNotNull(RepriseImport.lire(o.toByteArray()).lignes.get(0).erreur, "#DIV/0! pris pour une case vide");
+        }
+    }
+
+    @Test
+    void codexPdfTropLong() throws Exception {
+        Document d = new Document(PageSize.A4);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        PdfWriter.getInstance(d, o);
+        d.open();
+        for (int i = 0; i < 201; i++) {
+            PdfPTable t = new PdfPTable(3);
+            for (String x : new String[] { "Mois", "CA TTC", "Achats TTC",
+                    YearMonth.of(2000, 1).plusMonths(i).toString(), "100000", "60000" }) {
+                t.addCell(x);
+            }
+            d.add(t);
+            d.newPage();
+        }
+        d.close();
+        assertNotNull(RepriseImport.lire(o.toByteArray()).erreur, "pages perdues sans le dire");
+    }
+
+    @Test
+    void codexTotalInverifiable() {
+        RepriseImport.Lecture l = csv(
+                "Mois;CA TTC;Achats TTC\n2025-01;100000;60000\n2025-02;illisible;50000\nTotal;900000;110000\n");
+        assertEquals(1, l.alertes.size());
+    }
+
+    @Test
+    void codexDetailEffaceAnnonce() {
+        java.util.Map<String, Long[]> base = new java.util.HashMap<>();
+        base.put("2025-01", new Long[] { 100L, 50L, null, null, 60L, 40L, 10L, 5L });
+        String m = ligne(
+                RepriseImport.apercu(csv("Mois;CA TTC;Achats TTC\n2025-01;120;50\n"), base, false, COURANT, BASC), 0)
+                        .getString("message");
+        assertTrue(m.contains("effacé"), m);
+        m = ligne(RepriseImport.apercu(csv("Mois;CA TTC;Achats TTC\n2025-01;100;55\n"), base, false, COURANT, BASC), 0)
+                .getString("message");
+        assertEquals("", m, "CA inchange : rien d'efface");
     }
 
     @Test

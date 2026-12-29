@@ -280,13 +280,19 @@ public final class PilotageHistoriqueExterne {
             }
         }
         if (u.executeUpdate() == 0) {
-            em.createNativeQuery("INSERT INTO t_historique_externe (mois, ca_ttc, achats_ttc, ca_ht, nb_ventes, source,"
-                    + " lg_USER_ID, cree_le, comptant_ttc, credit_ttc, marge, tva)"
-                    + " VALUES (?1, ?2, ?3, ?4, ?5, ?11, ?6, NOW(), ?7, ?8, ?9, ?10)").setParameter(1, m.mois)
-                    .setParameter(2, m.caTtc).setParameter(3, m.achatsTtc).setParameter(4, m.caHt)
-                    .setParameter(5, m.nbVentes).setParameter(6, userId).setParameter(7, d[0]).setParameter(8, d[1])
-                    .setParameter(9, d[2]).setParameter(10, d[3]).setParameter(11, source).executeUpdate();
+            creer(em, m, userId, source);
         }
+    }
+
+    /** Mois jamais repris : creation seule. S'il vient d'etre repris par un autre, l'ecriture echoue (cle unique). */
+    static void creer(EntityManager em, Mois m, String userId, String source) {
+        Long[] d = m.detail == null ? new Long[4] : m.detail;
+        em.createNativeQuery("INSERT INTO t_historique_externe (mois, ca_ttc, achats_ttc, ca_ht, nb_ventes, source,"
+                + " lg_USER_ID, cree_le, comptant_ttc, credit_ttc, marge, tva)"
+                + " VALUES (?1, ?2, ?3, ?4, ?5, ?11, ?6, NOW(), ?7, ?8, ?9, ?10)").setParameter(1, m.mois)
+                .setParameter(2, m.caTtc).setParameter(3, m.achatsTtc).setParameter(4, m.caHt)
+                .setParameter(5, m.nbVentes).setParameter(6, userId).setParameter(7, d[0]).setParameter(8, d[1])
+                .setParameter(9, d[2]).setParameter(10, d[3]).setParameter(11, source).executeUpdate();
     }
 
     /** Les huit montants deja repris, par mois (import, 29/12) ; ordre de {@link RepriseImport#CLES}. */
