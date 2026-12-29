@@ -111,7 +111,10 @@ function controlerEnvironnement() {
   }
   try { env.commit = execFileSync('git', ['-C', RACINE, 'log', '-1', '--format=%h %s'], { encoding: 'utf8' }).trim(); } catch (e) { env.commit = '?'; }
   try { env.branche = execFileSync('git', ['-C', RACINE, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (e) { env.branche = '?'; }
-  env.ok = code !== '000' && code !== '404' && env.flywayBase === env.flywayDepot && env.flywayManquantes.length === 0 && (!env.basePayara || env.basePayara === env.base);
+  /* campagne du 29/12 sur clementine : KEY_RNE_TICKET y valait 1, 266 ventes d'essai ont ete proposees a la FNE (toutes
+     refusees). Une campagne ne demarre plus sur une base qui certifie ses tickets ; les tests rne posent leur simulation. */
+  env.ticketFneActif = q("SELECT COUNT(*) FROM t_parameters WHERE str_KEY = 'KEY_RNE_TICKET' AND TRIM(str_VALUE) = '1'") !== '0';
+  env.ok = !env.ticketFneActif && code !== '000' && code !== '404' && env.flywayBase === env.flywayDepot && env.flywayManquantes.length === 0 && (!env.basePayara || env.basePayara === env.base);
   return env;
 }
 
@@ -187,8 +190,9 @@ function jouer(t, k) {
   try {
     R.environnement = controlerEnvironnement();
     log('environnement : ' + JSON.stringify(R.environnement));
-    if (!R.environnement.ok && process.env.FORCER !== '1') {
-      R.arret = 'environnement non conforme (Prestige ne repond pas, base differente de celle de Payara, ou version Flyway differente du depot)';
+    if (!R.environnement.ok && (process.env.FORCER !== '1' || R.environnement.ticketFneActif)) {
+      R.arret = R.environnement.ticketFneActif ? 'la base certifie ses tickets a la FNE (KEY_RNE_TICKET = 1) : mettre 0 dans cette base d essai avant la campagne'
+        : 'environnement non conforme (Prestige ne repond pas, base differente de celle de Payara, ou version Flyway differente du depot)';
       sauver();
       log('ARRET : ' + R.arret);
       return;
