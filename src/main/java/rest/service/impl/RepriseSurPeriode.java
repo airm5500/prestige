@@ -31,6 +31,7 @@ public final class RepriseSurPeriode {
 
     /** Champs facultatifs, dans l'ordre des colonnes de t_historique_externe. */
     public static final String[] FACULTATIFS = { "caHt", "nbVentes", "comptant", "credit", "marge", "tva" };
+    private static final int I_COMPTANT = 2, I_CREDIT = 3;
 
     private RepriseSurPeriode() {
     }
@@ -112,14 +113,19 @@ public final class RepriseSurPeriode {
             } else {
                 r.comptes.add(l.mois);
             }
-            r.caTtc += part(l.caTtc, jours, joursMois);
+            long ca = part(l.caTtc, jours, joursMois);
+            r.caTtc += ca;
             r.achatsTtc += part(l.achatsTtc, jours, joursMois);
+            /* retour Codex du 29/12 : comptant + credit = CA saisi reste vrai au prorata (credit = CA - comptant) */
+            Long comptant = l.facultatifs[I_COMPTANT], credit = l.facultatifs[I_CREDIT];
+            boolean ventile = comptant != null && credit != null && comptant + credit == l.caTtc;
             for (int i = 0; i < FACULTATIFS.length; i++) {
                 if (l.facultatifs[i] == null) {
                     manque[i] = true;
                 } else {
                     present[i] = true;
-                    somme[i] += part(l.facultatifs[i], jours, joursMois);
+                    somme[i] += ventile && i == I_CREDIT ? ca - part(comptant, jours, joursMois)
+                            : part(l.facultatifs[i], jours, joursMois);
                 }
             }
         }
@@ -129,10 +135,16 @@ public final class RepriseSurPeriode {
         return r;
     }
 
-    /** Part d'un montant pour {@code jours} jours sur {@code joursMois} : arrondi a l'unite, demi vers le haut. */
+    /**
+     * Part d'un montant pour {@code jours} jours sur {@code joursMois} : arrondi a l'unite, demi-unite eloignee de zero
+     * (comme HALF_UP), pour une marge negative comme pour un montant positif.
+     */
     static long part(long montant, long jours, long joursMois) {
         if (jours >= joursMois) {
             return montant;
+        }
+        if (montant < 0) {
+            return -part(-montant, jours, joursMois);
         }
         /* montants bornes a 1e11 et jours <= 31 : le produit tient dans un long */
         long p = montant * jours;

@@ -54,7 +54,13 @@ public class TableauBoardRessource {
         JSONObject json = this.balanceService
                 .tableauBoardDatas(BalanceParamsDTO.builder().dtStart(dtStart).dtEnd(dtEnd).byMonth(monthly)
                         .showAllAmount(false).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build());
-
+        /*
+         * demande du 28/12 : part reprise d'un autre logiciel, sous les totaux Prestige (CA NET, ACHAT NET) ; seulement
+         * ce tableau de l'officine, pas celui du carnet
+         */
+        JSONObject m = json.optJSONObject("metaData");
+        json.put("reprise", balanceService.reprise(dtStart, dtEnd, m == null ? 0 : m.optLong("montantNet"),
+                m == null ? 0 : m.optLong("montantAchat")));
         return Response.ok().entity(json.toString()).build();
     }
 

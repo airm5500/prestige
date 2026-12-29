@@ -426,9 +426,10 @@ public class BalanceServiceImpl implements BalanceService {
             ventilation.put("tva", VentilationBalance.tva(statistiqueTvaPeriodique(balanceParams)));
         }
         json.put("ventilation", ventilation);
-        /* demande du 28/12 : la part reprise d'un autre logiciel, a part ; les totaux Prestige ne changent pas */
-        json.put("reprise", reprise(balanceParams.getDtStart(), balanceParams.getDtEnd(),
-                summary == null ? 0 : summary.getMontantNet(), summary == null ? 0 : summary.getMontantAchat()));
+        /*
+         * la part reprise (demande du 28/12) n'est pas ajoutee ici : methode commune aux depots, au carnet, a la caisse
+         * et a l'analyse ; seuls les ecrans de l'officine l'ajoutent (retour Codex du 29/12)
+         */
         return json;
     }
 
@@ -650,16 +651,11 @@ public class BalanceServiceImpl implements BalanceService {
 
         }
         long tJson = System.currentTimeMillis();
-        long[] prestige = new long[2];
         map.forEach((k, v) -> {
             json.put("total", v.size());
             json.put("data", new JSONArray(v));
             json.put("metaData", new JSONObject(k));
-            prestige[0] = k.getMontantNet();
-            prestige[1] = k.getMontantAchat();
         });
-        /* demande du 28/12 : part reprise d'un autre logiciel, sous les totaux Prestige (CA NET, ACHAT NET) */
-        json.put("reprise", reprise(balanceParams.getDtStart(), balanceParams.getDtEnd(), prestige[0], prestige[1]));
         LOG.log(Level.INFO, "[PERF] Serialisation JSON tableau board: {0} ms", System.currentTimeMillis() - tJson);
         return json;
 
