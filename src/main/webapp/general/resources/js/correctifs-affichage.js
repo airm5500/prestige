@@ -3167,6 +3167,8 @@ window.PrestigeConfirmation = (function () {
             return;
         }
         btn.prestigeConfirmation = null;
+        /* sinon le delai d'une confirmation abandonnee efface la confirmation suivante du meme bouton */
+        clearTimeout(etat.minuterie);
         if (etat.infobulle && btn.setTooltip) {
             btn.setTooltip(etat.infobulle);
         }

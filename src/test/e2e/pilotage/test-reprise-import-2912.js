@@ -242,6 +242,28 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(1500);
     e = await ecran(p);
     ok('5c. Réponse perdue : « Annuler » ne dit pas que rien n\'est enregistré, la liste est relue', /^1300\|/.test(base(m(1))) && !e.vu && !/rien n'a été/.test(e.message) && /vérifiez la liste/.test(e.message) && e.liste.some((l) => l.mois === m(1) && l.caTtc === 1300), e.message);
+    /* reponse perdue, puis seconde tentative refusee : l'incertitude reste */
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(1)}'`);
+    await choisirFichier(p, csv('perdue2.csv', [[m(1), [1400, 500]]], 2));
+    const fini2 = new Promise((fin) => p.route(/\/reprise-historique\/import$/, async (route) => { await route.fetch(); await route.abort(); fin(); }));
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await p.waitForTimeout(600);
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await fini2; await p.waitForTimeout(800);
+    await p.unroute(/\/reprise-historique\/import$/);
+    e = await importer(p);
+    const refuse2 = e.json.success === false;
+    await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(1500);
+    e = await ecran(p);
+    ok('5c. Réponse perdue puis nouvelle tentative refusée : « Annuler » relit la liste sans dire que rien n\'est enregistré', refuse2 && /vérifiez la liste/.test(e.message) && e.liste.some((l) => l.mois === m(1) && l.caTtc === 1400), e.message);
+    /* un collegue modifie un autre mois au meme instant : l'import n'attend pas */
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(2)}'`);
+    const lent = new Promise((fin) => require('child_process').execFile('mariadb', [`--defaults-extra-file=${path.join(process.env.USERPROFILE, '.prestige-e2e.cnf')}`, process.env.DB_TEST, '-e',
+      `BEGIN; UPDATE t_historique_externe SET achats_ttc = 501 WHERE mois = '${m(1)}'; SELECT SLEEP(6); COMMIT;`], (x) => fin(x)));
+    await p.waitForTimeout(1500);
+    const t0 = Date.now();
+    r = await api('POST', '../api/v1/reprise-historique/import', { saisie: 'DETAILLEE', lignes: [{ mois: m(2), caTtc: 5, achatsTtc: 5 }] });
+    const duree = Date.now() - t0;
+    ok('5c. Un autre mois modifié au même instant : l\'import passe sans attendre', r.success === true && duree < 3000 && /^5\|5\|/.test(base(m(2))), `${duree} ms ${r.message}`);
+    await lent;
     const deux = [[m(1), [10, 5, 9, 1, 4, 6, 2, 1]], [m(2), [10, 5, 9, 1, 4, 6, 2, 1]]];
     e = await choisirFichier(p, csv('alertes.csv', deux, 8, [AV, AV, AV].map((a) => `Total ${a};90;91;92;93;94;95;96;97\r\n`).join('')));
     ok('5c. Beaucoup d\'alertes : les boutons restent à l\'écran à 1280×600, la grille garde sa place', e.vu && e.json.alertes.length >= 16 && e.dansEcran && await p.evaluate((c) => { const g = Ext.ComponentQuery.query(c + ' #grilleImport')[0].getEl().dom.getBoundingClientRect(); return g.top + 100 <= window.innerHeight; }, ECRAN), `${e.json.alertes && e.json.alertes.length} alertes`);

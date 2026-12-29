@@ -389,7 +389,8 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                         return;
                     }
                     var r = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
-                    me.resultatInconnu = r.success === undefined;
+                    /* une tentative refusee ensuite ne dit rien de celle dont la reponse s'est perdue */
+                    me.resultatInconnu = !r.success && (me.resultatInconnu || r.success === undefined);
                     me.dire(r.message || (ok ? 'L\'import n\'a pas pu être enregistré.'
                             : 'Le serveur n\'a pas répondu. Vérifiez la liste avant de recommencer.'), !r.success);
                     if (r.success) {

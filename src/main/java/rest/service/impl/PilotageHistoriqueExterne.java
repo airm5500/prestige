@@ -298,23 +298,38 @@ public final class PilotageHistoriqueExterne {
     /** Les huit montants deja repris, par mois (import, 29/12) ; ordre de {@link RepriseImport#CLES}. */
     @SuppressWarnings("unchecked")
     static Map<String, Long[]> montants(EntityManager em) {
-        return montants(em, false);
+        Map<String, Long[]> m = new LinkedHashMap<>();
+        ((List<Object[]>) em.createNativeQuery(MONTANTS).getResultList())
+                .forEach(o -> m.put(String.valueOf(o[0]), huit(o)));
+        return m;
     }
 
-    /** {@code verrou} : les mois lus ne changent plus jusqu'a la fin de la transaction (import confirme). */
+    /**
+     * Relit les mois a remplacer et les garde jusqu'a la fin de la transaction : l'apercu confirme est compare a la
+     * derniere valeur ecrite. Ces mois seulement, toujours dans le meme ordre : la saisie des autres n'attend pas.
+     */
     @SuppressWarnings("unchecked")
-    static Map<String, Long[]> montants(EntityManager em, boolean verrou) {
-        Map<String, Long[]> m = new LinkedHashMap<>();
-        for (Object[] o : (List<Object[]>) em.createNativeQuery("SELECT mois, ca_ttc, achats_ttc, ca_ht, nb_ventes,"
-                + " comptant_ttc, credit_ttc, marge, tva FROM t_historique_externe" + (verrou ? " FOR UPDATE" : ""))
-                .getResultList()) {
-            Long[] v = new Long[8];
-            for (int k = 0; k < 8; k++) {
-                v[k] = o[k + 1] == null ? null : ((Number) o[k + 1]).longValue();
+    static void verrouiller(EntityManager em, Map<String, Long[]> montants, Collection<String> mois) {
+        for (String x : new java.util.TreeSet<>(mois)) {
+            List<Object[]> l = em.createNativeQuery(MONTANTS + " WHERE mois = ?1 FOR UPDATE").setParameter(1, x)
+                    .getResultList();
+            if (l.isEmpty()) {
+                montants.remove(x);
+            } else {
+                montants.put(x, huit(l.get(0)));
             }
-            m.put(String.valueOf(o[0]), v);
         }
-        return m;
+    }
+
+    private static final String MONTANTS = "SELECT mois, ca_ttc, achats_ttc, ca_ht, nb_ventes, comptant_ttc, credit_ttc,"
+            + " marge, tva FROM t_historique_externe";
+
+    private static Long[] huit(Object[] o) {
+        Long[] v = new Long[8];
+        for (int k = 0; k < 8; k++) {
+            v[k] = o[k + 1] == null ? null : ((Number) o[k + 1]).longValue();
+        }
+        return v;
     }
 
     /** Demande du 28/12 : change un reglage de la reprise (valeur deja controlee). A appeler en transaction. */

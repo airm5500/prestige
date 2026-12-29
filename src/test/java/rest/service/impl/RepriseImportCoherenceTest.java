@@ -563,18 +563,36 @@ class RepriseImportCoherenceTest {
     @Test
     void codexMontantsEnMilliers() {
         for (String u : new String[] { "(milliers de FCFA)", "(kFCFA)", "en milliers", "(K FCFA)", "(millions)", "KF",
-                "(en milliers F CFA)" }) {
+                "(en milliers F CFA)", "(en K)", "(K F)", "(×1000)", "(x 1 000)" }) {
             RepriseImport.Lecture l = csv("Mois;CA TTC " + u + ";Achats TTC " + u + "\n2025-01;12500;8700\n");
             assertNotNull(l.erreur, u);
             assertTrue(l.erreur.contains("milliers"), l.erreur);
         }
-        for (String u : new String[] { "", " (FCFA)", " F CFA", " en francs" }) {
+        for (String u : new String[] { "", " (FCFA)", " F CFA", " en francs", " (FCFA avec séparateur de milliers)" }) {
             assertNull(csv("Mois;CA TTC" + u + ";Achats TTC" + u + "\n2025-01;12500;8700\n").erreur, u);
         }
         assertEquals(1,
                 csv("Montants en milliers de FCFA\nMois;CA TTC;Achats TTC\n2025-01;12500;8700\n").alertes.size());
         assertEquals(1,
                 csv("Mois;CA TTC;Achats TTC\n2025-01;12500;8700\nMontants en milliers de FCFA\n").alertes.size());
+        assertEquals(1, csv("Mois;CA TTC;Achats TTC;Unité\n2025-01;12500;8700;milliers de FCFA\n").alertes.size());
+        assertEquals(0, csv("Mois;CA TTC;Achats TTC;Unité\n2025-01;12500;8700;FCFA\n").alertes.size());
+    }
+
+    /** Une colonne que la saisie simple n'importe pas ne bloque pas le fichier ; en saisie detaillee, elle refuse. */
+    @Test
+    void codexColonneNonImportee() {
+        java.util.Map<String, Long[]> vide = java.util.Collections.emptyMap();
+        for (String x : new String[] {
+                "Mois;CA TTC;Achats TTC;Marge (milliers de FCFA)\n2025-01;12500000;8700000;3800\n",
+                "Mois;CA TTC;Achats TTC;TVA\n2025-01;100000;60000;-0,49\n",
+                "Mois;CA TTC;Achats TTC;TVA\n2025-01;100000;60000;illisible\n" }) {
+            org.json.JSONObject simple = RepriseImport.apercu(csv(x), vide, false, COURANT, BASC);
+            assertTrue(simple.getBoolean("success"), x);
+            assertEquals("NOUVEAU", ligne(simple, 0).getString("etat"), x);
+            org.json.JSONObject detail = RepriseImport.apercu(csv(x), vide, true, COURANT, BASC);
+            assertTrue(!detail.getBoolean("success") || "ERREUR".equals(ligne(detail, 0).getString("etat")), x);
+        }
     }
 
     @Test

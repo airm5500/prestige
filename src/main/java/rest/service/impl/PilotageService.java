@@ -383,7 +383,8 @@ public class PilotageService {
             return new JSONObject().put("success", false).put("message",
                     "Le réglage de la saisie a changé depuis la lecture. Relisez le fichier. Rien n'a été enregistré.");
         }
-        java.util.Map<String, Long[]> existants = PilotageHistoriqueExterne.montants(em, true);
+        java.util.Map<String, Long[]> existants = PilotageHistoriqueExterne.montants(em);
+        PilotageHistoriqueExterne.verrouiller(em, existants, RepriseImport.aRemplacer(lignes, existants));
         java.util.List<RepriseImport.Ligne> l;
         try {
             l = RepriseImport.confirmees(lignes, existants, detaillee, java.time.YearMonth.now(),

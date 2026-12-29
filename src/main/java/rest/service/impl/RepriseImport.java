@@ -49,13 +49,25 @@ public final class RepriseImport {
         public String mois;
         public final Long[] v = new Long[8];
         public String erreur;
+        /** Comme {@code erreur}, pour les colonnes de la saisie detaillee : sans effet en saisie simple. */
+        public String erreurDetail;
         public boolean arrondi;
+
+        private void refuser(int champ, String motif) {
+            if (champ < 4) {
+                erreur = motif;
+            } else {
+                erreurDetail = motif;
+            }
+        }
     }
 
     public static final class Lecture {
         public String format = "";
         /** Le fichier entier est refuse. */
         public String erreur;
+        /** Le fichier entier est refuse en saisie detaillee seulement. */
+        public String erreurDetail;
         /** Titre lu dans le fichier pour chaque champ, null si la colonne manque. */
         public final String[] colonnes = new String[8];
         public final List<Ligne> lignes = new ArrayList<>();
@@ -228,10 +240,12 @@ public final class RepriseImport {
 
     /** « milliers de FCFA », « kFCFA », « millions » : les montants lus seraient mille fois trop petits. */
     private static final Pattern ECHELLE = Pattern
-            .compile("\\b(milliers?|millions?|en mille|kf|mf|[km] ?f? ?cfa|[km] ?xof)\\b");
+            .compile("\\b(milliers?|millions?|en (mille|k)|kf|mf|k f|[km] ?f? ?cfa|" + "[km] ?xof|1 ?000)\\b");
 
     private static boolean echelle(String t) {
-        return ECHELLE.matcher(norme(t).replaceAll("[^a-z0-9]+", " ")).find();
+        /* « separateur de milliers » decrit l'ecriture des nombres, pas leur unite */
+        return ECHELLE.matcher(norme(t).replaceAll("[^a-z0-9]+", " ").replaceAll("separateurs? (de|des) milliers?", ""))
+                .find();
     }
 
     private static int reconnus(List<Case> r) {
@@ -329,9 +343,13 @@ public final class RepriseImport {
             }
             noms[c.champ] = c.texte;
             if (c.champ < 8 && echelle(c.texte)) {
-                l.erreur = "« " + court(c.texte, 60) + " » : les montants doivent être en francs, pas en milliers ni en"
+                String e = "« " + court(c.texte, 60) + " » : les montants doivent être en francs, pas en milliers ni en"
                         + " millions. Convertissez-les dans le fichier, puis changez le titre.";
-                return false;
+                if (c.champ < 4) {
+                    l.erreur = e;
+                    return false;
+                }
+                l.erreurDetail = e;
             }
         }
         for (int k = 0; k < 2; k++) {
@@ -369,7 +387,7 @@ public final class RepriseImport {
         for (int k = 0; k < 8; k++) {
             Matcher a = Pattern.compile("(?<!\\d)20\\d{2}(?!\\d)").matcher(noms[k] == null ? "" : noms[k]);
             if (x.v[k] != null && a.find() && !x.mois.startsWith(a.group())) {
-                x.erreur = "La colonne « " + noms[k] + " » ne porte pas l'année de ce mois.";
+                x.refuser(k, "La colonne « " + noms[k] + " » ne porte pas l'année de ce mois.");
             }
         }
     }
@@ -468,10 +486,13 @@ public final class RepriseImport {
                 continue;
             }
             if (c.champ < 0 || c.champ > 7) {
+                if (c.champ == INCONNU) {
+                    unite(l, Collections.singletonList(c)); // colonne « Unité »
+                }
                 continue;
             }
             if (vu[c.champ]) {
-                x.erreur = "Deux montants dans la colonne " + TITRES[c.champ] + ".";
+                x.refuser(c.champ, "Deux montants dans la colonne " + TITRES[c.champ] + ".");
                 continue;
             }
             vu[c.champ] = true;
@@ -485,14 +506,14 @@ public final class RepriseImport {
                         throw new NumberFormatException(c.texte);
                     }
                     if (c.champ != 6 && v.signum() < 0 && e.signum() == 0) {
-                        x.erreur = TITRES[c.champ] + " négatif : « " + court(c.texte, 40) + " ».";
+                        x.refuser(c.champ, TITRES[c.champ] + " négatif : « " + court(c.texte, 40) + " ».");
                     }
                     x.arrondi |= e.compareTo(v) != 0;
                     x.v[c.champ] = e.longValueExact();
                 }
             } catch (NumberFormatException | ArithmeticException e) {
                 montant = true;
-                x.erreur = TITRES[c.champ] + " illisible : « " + court(c.texte, 40) + " ».";
+                x.refuser(c.champ, TITRES[c.champ] + " illisible : « " + court(c.texte, 40) + " ».");
             }
         }
         if (montant) {
@@ -544,8 +565,9 @@ public final class RepriseImport {
             }
             return;
         }
+        int champs = l.lignes.stream().anyMatch(x -> x.erreurDetail != null) ? 4 : 8;
         for (Total t : totaux) {
-            for (int k = 0; k < 8; k++) {
+            for (int k = 0; k < champs; k++) {
                 if (t.v[k] == null) {
                     continue;
                 }
@@ -679,8 +701,9 @@ public final class RepriseImport {
      */
     static JSONObject apercu(Lecture l, Map<String, Long[]> existants, boolean detaillee, YearMonth courant,
             YearMonth basculement) {
-        if (l.erreur != null) {
-            return new JSONObject().put("success", false).put("message", l.erreur);
+        String refus = l.erreur != null || !detaillee ? l.erreur : l.erreurDetail;
+        if (refus != null) {
+            return new JSONObject().put("success", false).put("message", refus);
         }
         JSONArray lignes = new JSONArray();
         int champs = detaillee ? 8 : 4;
@@ -694,7 +717,8 @@ public final class RepriseImport {
                     v[k] = avant[k];
                 }
             }
-            String erreur = x.erreur != null ? x.erreur : controler(x.mois, v, detaillee, courant, basculement);
+            String erreur = x.erreur != null ? x.erreur : detaillee && x.erreurDetail != null ? x.erreurDetail
+                    : controler(x.mois, v, detaillee, courant, basculement);
             boolean identique = avant != null && Arrays.equals(Arrays.copyOf(v, champs), Arrays.copyOf(avant, champs));
             String note = x.arrondi ? "Centimes arrondis à l'unité." : "";
             if (!detaillee && avant != null && !avant[0].equals(v[0])
@@ -781,6 +805,18 @@ public final class RepriseImport {
                 throw new IllegalArgumentException(x.mois + " : " + e + " Rien n'a été enregistré.");
             }
             r.add(x);
+        }
+        return r;
+    }
+
+    /** Mois deja repris que l'import va remplacer. */
+    static Set<String> aRemplacer(JSONArray a, Map<String, Long[]> existants) {
+        Set<String> r = new HashSet<>();
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && existants.containsKey(o.optString("mois").trim())) {
+                r.add(o.optString("mois").trim());
+            }
         }
         return r;
     }
