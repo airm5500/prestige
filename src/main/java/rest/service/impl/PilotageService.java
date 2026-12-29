@@ -383,7 +383,7 @@ public class PilotageService {
             return new JSONObject().put("success", false).put("message",
                     "Le réglage de la saisie a changé depuis la lecture. Relisez le fichier. Rien n'a été enregistré.");
         }
-        java.util.Set<String> existants = PilotageHistoriqueExterne.montants(em).keySet();
+        java.util.Map<String, Long[]> existants = PilotageHistoriqueExterne.montants(em, true);
         java.util.List<RepriseImport.Ligne> l;
         try {
             l = RepriseImport.confirmees(lignes, existants, detaillee, java.time.YearMonth.now(),
@@ -395,7 +395,7 @@ public class PilotageService {
             PilotageHistoriqueExterne.Mois m = new PilotageHistoriqueExterne.Mois(x.mois, x.v[0], x.v[1], x.v[2],
                     x.v[3] == null ? null : x.v[3].intValue(),
                     detaillee ? java.util.Arrays.copyOfRange(x.v, 4, 8) : null);
-            if (existants.contains(x.mois)) {
+            if (existants.containsKey(x.mois)) {
                 PilotageHistoriqueExterne.enregistrer(em, m, userId, "IMPORT");
             } else {
                 PilotageHistoriqueExterne.creer(em, m, userId, "IMPORT");

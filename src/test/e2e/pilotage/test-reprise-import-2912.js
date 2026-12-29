@@ -218,6 +218,40 @@ const affiche = (textes, x, v, n) => { const t = textes.find((r) => r.includes(l
     r = await p.evaluate(async (corps) => (await fetch('../api/v1/reprise-historique/import', { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: corps })).text(), JSON.stringify({ lignes: [{ mois: m(1), caTtc: 5, achatsTtc: 5 }] }));
     ok('5. Sans session : refusé, rien d\'écrit', !/"success":true/.test(r) && base(m(1)) === '', r.slice(0, 120));
 
+    /* 5c. relecture du 29/12 : apercu perime, reponse perdue, alertes nombreuses, unite */
+    exec(`DELETE FROM t_historique_externe WHERE mois = '${m(1)}'`);
+    exec(`INSERT INTO t_historique_externe (mois, ca_ttc, achats_ttc, source, cree_le) VALUES ('${m(1)}', 1000, 500, 'SAISIE', NOW())`);
+    const R1 = csv('perime.csv', [[m(1), [1100, 500]]], 2);
+    await choisirFichier(p, R1);
+    await vues.cliquer(p, ECRAN + ' #btnToutCocher'); await p.waitForTimeout(300);
+    exec(`UPDATE t_historique_externe SET ca_ttc = 1200 WHERE mois = '${m(1)}'`);
+    e = await importer(p);
+    ok('5c. Mois corrigé par un collègue après l\'aperçu : import refusé, sa valeur reste', e.json.success === false && /entre-temps/.test(e.message) && /^1200\|500\|/.test(base(m(1))), `${e.message} ${base(m(1))}`);
+    await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(400);
+    await choisirFichier(p, R1);
+    await vues.cliquer(p, ECRAN + ' #btnToutCocher'); await p.waitForTimeout(300);
+    e = await importer(p);
+    ok('5c. Fichier relu : le remplacement passe', e.json.success === true && /^1100\|500\|/.test(base(m(1))), e.message);
+    /* le serveur enregistre, la reponse n'arrive pas */
+    await choisirFichier(p, csv('perdue.csv', [[m(1), [1300, 500]]], 2));
+    await vues.cliquer(p, ECRAN + ' #btnToutCocher'); await p.waitForTimeout(300);
+    const fini = new Promise((fin) => p.route(/\/reprise-historique\/import$/, async (route) => { await route.fetch(); await route.abort(); fin(); }));
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await p.waitForTimeout(600);
+    await vues.cliquer(p, ECRAN + ' #btnImporter'); await fini; await p.waitForTimeout(800);
+    await p.unroute(/\/reprise-historique\/import$/);
+    await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(1500);
+    e = await ecran(p);
+    ok('5c. Réponse perdue : « Annuler » ne dit pas que rien n\'est enregistré, la liste est relue', /^1300\|/.test(base(m(1))) && !e.vu && !/rien n'a été/.test(e.message) && /vérifiez la liste/.test(e.message) && e.liste.some((l) => l.mois === m(1) && l.caTtc === 1300), e.message);
+    const deux = [[m(1), [10, 5, 9, 1, 4, 6, 2, 1]], [m(2), [10, 5, 9, 1, 4, 6, 2, 1]]];
+    e = await choisirFichier(p, csv('alertes.csv', deux, 8, [AV, AV, AV].map((a) => `Total ${a};90;91;92;93;94;95;96;97\r\n`).join('')));
+    ok('5c. Beaucoup d\'alertes : les boutons restent à l\'écran à 1280×600, la grille garde sa place', e.vu && e.json.alertes.length >= 16 && e.dansEcran && await p.evaluate((c) => { const g = Ext.ComponentQuery.query(c + ' #grilleImport')[0].getEl().dom.getBoundingClientRect(); return g.top + 100 <= window.innerHeight; }, ECRAN), `${e.json.alertes && e.json.alertes.length} alertes`);
+    if (process.env.E2E_CAPTURE) { await p.screenshot({ path: process.env.E2E_CAPTURE.replace('.png', '-alertes.png') }); }
+    await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(400);
+    const mil = chemin('milliers.csv'); fs.writeFileSync(mil, `Mois;CA TTC (milliers de FCFA);Achats TTC (milliers de FCFA)\r\n01/${AV};12500;8700\r\n`);
+    e = await choisirFichier(p, mil);
+    ok('5c. Montants en milliers : refus expliqué', !e.vu && /milliers/.test(e.message), e.message);
+    if (e.vu) { await vues.cliquer(p, ECRAN + ' #btnAnnulerImport'); await p.waitForTimeout(400); }
+
     /* 6. modele */
     const [tele] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), vues.cliquer(p, ECRAN + ' #btnModele')]);
     const mod = chemin('modele.csv'); await tele.saveAs(mod);

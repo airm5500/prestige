@@ -507,11 +507,12 @@ class RepriseImportCoherenceTest {
 
     @Test
     void confirmationToutOuRien() {
-        java.util.Set<String> base = java.util.Collections.singleton("2025-03");
+        java.util.Map<String, Long[]> base = java.util.Collections.singletonMap("2025-03",
+                new Long[] { 7L, 3L, null, null, null, null, null, null });
         String ok = "{mois:'2025-05',caTtc:10,achatsTtc:5,comptant:4}";
-        List<RepriseImport.Ligne> l = RepriseImport.confirmees(
-                new org.json.JSONArray("[" + ok + ",{mois:'2025-03',caTtc:10,achatsTtc:5,remplace:true}]"), base, false,
-                COURANT, BASC);
+        List<RepriseImport.Ligne> l = RepriseImport.confirmees(new org.json.JSONArray(
+                "[" + ok + ",{mois:'2025-03',caTtc:10,achatsTtc:5,remplace:true," + "avant:{caTtc:7,achatsTtc:3}}]"),
+                base, false, COURANT, BASC);
         assertEquals(2, l.size());
         assertNull(l.get(0).v[4], "saisie simple : detail jamais pris");
         for (String x : new String[] { "[]", "[1]", "[" + ok + "," + ok + "]",
@@ -522,6 +523,130 @@ class RepriseImportCoherenceTest {
                     () -> RepriseImport.confirmees(new org.json.JSONArray(x), base, false, COURANT, BASC), x);
         }
         assertThrows(IllegalArgumentException.class, () -> RepriseImport.confirmees(null, base, false, COURANT, BASC));
+    }
+
+    /** Relecture du 29/12 : l'apercu confirme doit etre celui de la base ; sinon la saisie d'un collegue est perdue. */
+    @Test
+    void codexMoisChangeDepuisLApercu() {
+        Random r = new Random(2912);
+        for (int i = 0; i < 3000; i++) {
+            Long[] vu = new Long[8];
+            for (int k = 0; k < 8; k++) {
+                vu[k] = k > 1 && r.nextInt(3) == 0 ? null : (long) r.nextInt(1000);
+            }
+            Long[] base = vu.clone();
+            boolean change = r.nextBoolean();
+            if (change) {
+                int k = r.nextInt(8);
+                base[k] = k > 1 && base[k] != null && r.nextBoolean() ? null : (base[k] == null ? 0 : base[k] + 1);
+            }
+            org.json.JSONObject avant = new org.json.JSONObject();
+            for (int k = 0; k < 8; k++) {
+                avant.put(RepriseImport.CLES[k], vu[k] == null ? org.json.JSONObject.NULL : vu[k]);
+            }
+            org.json.JSONArray a = new org.json.JSONArray().put(new org.json.JSONObject().put("mois", "2025-03")
+                    .put("caTtc", 5000).put("achatsTtc", 10).put("remplace", true).put("avant", avant));
+            java.util.Map<String, Long[]> m = java.util.Collections.singletonMap("2025-03", base);
+            if (change) {
+                String e = assertThrows(IllegalArgumentException.class,
+                        () -> RepriseImport.confirmees(a, m, false, COURANT, BASC)).getMessage();
+                assertTrue(e.contains("entre-temps"), e);
+            } else {
+                assertEquals(1, RepriseImport.confirmees(a, m, false, COURANT, BASC).size());
+            }
+            assertThrows(IllegalArgumentException.class,
+                    () -> RepriseImport.confirmees(a, java.util.Collections.emptyMap(), false, COURANT, BASC),
+                    "mois retire entre-temps");
+        }
+    }
+
+    @Test
+    void codexMontantsEnMilliers() {
+        for (String u : new String[] { "(milliers de FCFA)", "(kFCFA)", "en milliers", "(K FCFA)", "(millions)", "KF",
+                "(en milliers F CFA)" }) {
+            RepriseImport.Lecture l = csv("Mois;CA TTC " + u + ";Achats TTC " + u + "\n2025-01;12500;8700\n");
+            assertNotNull(l.erreur, u);
+            assertTrue(l.erreur.contains("milliers"), l.erreur);
+        }
+        for (String u : new String[] { "", " (FCFA)", " F CFA", " en francs" }) {
+            assertNull(csv("Mois;CA TTC" + u + ";Achats TTC" + u + "\n2025-01;12500;8700\n").erreur, u);
+        }
+        assertEquals(1,
+                csv("Montants en milliers de FCFA\nMois;CA TTC;Achats TTC\n2025-01;12500;8700\n").alertes.size());
+        assertEquals(1,
+                csv("Mois;CA TTC;Achats TTC\n2025-01;12500;8700\nMontants en milliers de FCFA\n").alertes.size());
+    }
+
+    @Test
+    void codexValeurSousAucunTitre() throws Exception {
+        assertNotNull(csv("Mois;CA TTC;Achats TTC\n01/2025;100000;;60000\n").lignes.get(0).erreur);
+        try (Workbook w = new XSSFWorkbook()) {
+            Sheet s = w.createSheet();
+            Row t = s.createRow(0);
+            t.createCell(0).setCellValue("Mois");
+            t.createCell(1).setCellValue("CA TTC");
+            t.createCell(2).setCellValue("Achats TTC");
+            Row x = s.createRow(1);
+            x.createCell(0).setCellValue("2025-01");
+            x.createCell(1).setCellValue(100000);
+            x.createCell(3).setCellValue(60000);
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            w.write(o);
+            assertNotNull(RepriseImport.lire(o.toByteArray()).lignes.get(0).erreur);
+        }
+    }
+
+    @Test
+    void codexControleAvantArrondi() {
+        String t = "Mois;CA TTC;Achats TTC;CA HT;Nombre de ventes;Marge\n2025-01;";
+        for (String x : new String[] { "100000;-0,49;;;", "100000;(0,49);;;", "-0,2;5;;;", "100000;5;-0,1;;",
+                "100000;5;;12,75;", "100000;5;;-0,3;" }) {
+            assertNotNull(csv(t + x + "\n").lignes.get(0).erreur, x);
+        }
+        for (String x : new String[] { "100000;0,49;;;", "100000;5;;12,00;", "100000;5;;;-0,4" }) {
+            assertNull(csv(t + x + "\n").lignes.get(0).erreur, x);
+        }
+    }
+
+    /** Un classeur fabrique par un logiciel peut porter une formule jamais calculee : ce n'est pas un zero. */
+    @Test
+    void codexFormuleJamaisCalculee() throws Exception {
+        try (Workbook w = new XSSFWorkbook()) {
+            Sheet s = w.createSheet();
+            Row t = s.createRow(0);
+            t.createCell(0).setCellValue("Mois");
+            t.createCell(1).setCellValue("CA TTC");
+            t.createCell(2).setCellValue("Achats TTC");
+            for (int i = 1; i < 4; i++) {
+                Row x = s.createRow(i);
+                x.createCell(0).setCellValue("2025-0" + i);
+                x.createCell(1).setCellValue(100000);
+                x.createCell(2).setCellFormula("30000+30000");
+            }
+            w.getCreationHelper().createFormulaEvaluator().evaluateFormulaCell(s.getRow(1).getCell(2));
+            /* resultat absent, puis vide (openpyxl) */
+            ((org.apache.poi.xssf.usermodel.XSSFCell) s.getRow(2).getCell(2)).getCTCell().unsetV();
+            ((org.apache.poi.xssf.usermodel.XSSFCell) s.getRow(3).getCell(2)).getCTCell().setV("");
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            w.write(o);
+            RepriseImport.Lecture l = RepriseImport.lire(o.toByteArray());
+            assertNull(l.lignes.get(0).erreur);
+            assertEquals(60000L, l.lignes.get(0).v[1]);
+            for (int i = 1; i < 3; i++) {
+                assertNotNull(l.lignes.get(i).erreur, "formule jamais calculee lue " + l.lignes.get(i).v[1]);
+            }
+        }
+    }
+
+    @Test
+    void codexExcelTropLourd() {
+        byte[] f = new byte[5 * 1024 * 1024 + 1];
+        f[0] = 0x50;
+        f[1] = 0x4b;
+        f[2] = 3;
+        f[3] = 4;
+        String e = RepriseImport.lire(f).erreur;
+        assertTrue(e.contains("5 Mo") && e.contains("CSV"), e);
     }
 
     @Test

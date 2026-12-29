@@ -131,7 +131,9 @@ public final class RepriseImport {
                 analyser(l, choix == null ? Collections.emptyList() : choix, false);
             }
         } catch (FichierRefuse e) {
-            l.erreur = "Le fichier est trop grand pour un tableau mensuel (une ligne par mois attendue).";
+            /* seule la limite de poids d'un classeur (5 Mo) dit quoi faire */
+            l.erreur = e.getMessage().contains("5 Mo") ? e.getMessage() + "."
+                    : "Le fichier est trop grand pour un tableau mensuel (une ligne par mois attendue).";
         } catch (IOException | RuntimeException e) {
             l.erreur = "Le fichier n'a pas pu être lu : il est abîmé, protégé, ou n'est ni un CSV, ni un Excel, ni un PDF.";
         }
@@ -224,6 +226,14 @@ public final class RepriseImport {
         return ht ? 2 : ttc || ca ? 0 : INCONNU;
     }
 
+    /** « milliers de FCFA », « kFCFA », « millions » : les montants lus seraient mille fois trop petits. */
+    private static final Pattern ECHELLE = Pattern
+            .compile("\\b(milliers?|millions?|en mille|kf|mf|[km] ?f? ?cfa|[km] ?xof)\\b");
+
+    private static boolean echelle(String t) {
+        return ECHELLE.matcher(norme(t).replaceAll("[^a-z0-9]+", " ")).find();
+    }
+
     private static int reconnus(List<Case> r) {
         int n = 0;
         for (Case c : r) {
@@ -260,6 +270,9 @@ public final class RepriseImport {
                     + " les titres « Mois », « CA TTC » et « Achats TTC ».";
             return;
         }
+        for (int k = 0; k < i; k++) {
+            unite(l, rangs.get(k));
+        }
         List<Total> totaux = new ArrayList<>();
         boolean premier = true;
         while (i < rangs.size()) {
@@ -289,6 +302,16 @@ public final class RepriseImport {
         }
     }
 
+    /**
+     * Une mention hors du tableau (« Montants en milliers de FCFA ») : signalee une fois, rien n'est coche d'avance.
+     */
+    private static void unite(Lecture l, List<Case> r) {
+        String m = "Le fichier parle de milliers ou de millions : vérifiez que les montants lus sont bien en francs.";
+        if (!l.alertes.contains(m) && r.stream().anyMatch(c -> echelle(c.texte))) {
+            l.alertes.add(m);
+        }
+    }
+
     /** Une ligne de titres et ses lignes (un PDF repete ses titres a chaque page). Faux si le fichier est refuse. */
     private static boolean tableau(Lecture l, List<List<Case>> rangs, int titres, int fin, boolean excel,
             boolean premier, List<Total> totaux) {
@@ -305,6 +328,11 @@ public final class RepriseImport {
                 return false;
             }
             noms[c.champ] = c.texte;
+            if (c.champ < 8 && echelle(c.texte)) {
+                l.erreur = "« " + court(c.texte, 60) + " » : les montants doivent être en francs, pas en milliers ni en"
+                        + " millions. Convertissez-les dans le fichier, puis changez le titre.";
+                return false;
+            }
         }
         for (int k = 0; k < 2; k++) {
             if (noms[k] == null) {
@@ -321,7 +349,11 @@ public final class RepriseImport {
             }
             l.colonnes[k] = noms[k];
         }
-        ranger(tete, rangs.subList(titres + 1, fin));
+        if ("PDF".equals(l.format)) {
+            ranger(tete, rangs.subList(titres + 1, fin));
+        } else {
+            rangerExact(tete, rangs.subList(titres + 1, fin));
+        }
         for (int i = titres + 1; i < fin; i++) {
             int n = l.lignes.size();
             ligne(l, rangs.get(i), i + 1, noms[ANNEE] != null, excel, totaux);
@@ -343,8 +375,17 @@ public final class RepriseImport {
     }
 
     /**
-     * Donne a chaque case la colonne de son titre. Les cases qui se chevauchent forment une colonne ; elle va au seul
-     * titre qu'elle chevauche ou, si le compte y est, au titre de meme rang. Sinon la colonne est incertaine.
+     * CSV et Excel : la colonne est connue ; une valeur sous aucun titre est incertaine, jamais rapprochee par rang.
+     */
+    private static void rangerExact(List<Case> tete, List<List<Case>> rangs) {
+        Map<Float, Integer> champs = new HashMap<>();
+        tete.forEach(c -> champs.put(c.x0, c.champ));
+        rangs.forEach(r -> r.forEach(c -> c.champ = champs.getOrDefault(c.x0, INCERTAIN)));
+    }
+
+    /**
+     * Donne a chaque case la colonne de son titre (PDF). Les cases qui se chevauchent forment une colonne ; elle va au
+     * seul titre qu'elle chevauche ou, si le compte y est, au titre de meme rang. Sinon la colonne est incertaine.
      */
     private static void ranger(List<Case> tete, List<List<Case>> rangs) {
         List<Case> toutes = new ArrayList<>();
@@ -411,6 +452,7 @@ public final class RepriseImport {
                 total(r, excel, tout.toString(), totaux);
             } else {
                 ignorer(l, numero, tout.toString());
+                unite(l, r);
             }
             return;
         }
@@ -438,6 +480,13 @@ public final class RepriseImport {
                 if (v != null) {
                     montant = true;
                     BigDecimal e = v.setScale(0, RoundingMode.HALF_UP);
+                    /* controles avant l'arrondi : « -0,49 » deviendrait 0, « 12,75 ventes » deviendrait 13 */
+                    if (c.champ == 3 && e.compareTo(v) != 0) {
+                        throw new NumberFormatException(c.texte);
+                    }
+                    if (c.champ != 6 && v.signum() < 0 && e.signum() == 0) {
+                        x.erreur = TITRES[c.champ] + " négatif : « " + court(c.texte, 40) + " ».";
+                    }
                     x.arrondi |= e.compareTo(v) != 0;
                     x.v[c.champ] = e.longValueExact();
                 }
@@ -688,10 +737,11 @@ public final class RepriseImport {
     }
 
     /**
-     * Relit les lignes confirmees a l'ecran ({mois, montants, remplace}) et les controle toutes, avant toute ecriture.
+     * Relit les lignes confirmees a l'ecran ({mois, montants, remplace, avant}) et les controle toutes, avant toute
+     * ecriture. {@code avant} : montants montres dans l'apercu ; s'ils ne sont plus ceux de la base, l'import s'arrete.
      * Exception avec un message affichable au premier probleme.
      */
-    static List<Ligne> confirmees(JSONArray a, Set<String> existants, boolean detaillee, YearMonth courant,
+    static List<Ligne> confirmees(JSONArray a, Map<String, Long[]> existants, boolean detaillee, YearMonth courant,
             YearMonth basculement) {
         if (a == null || a.length() == 0) {
             throw new IllegalArgumentException("Aucun mois à importer.");
@@ -721,8 +771,11 @@ public final class RepriseImport {
             if (e == null && !vus.add(x.mois)) {
                 e = "mois présent deux fois.";
             }
-            if (e == null && existants.contains(x.mois) && !o.optBoolean("remplace")) {
+            if (e == null && existants.containsKey(x.mois) && !o.optBoolean("remplace")) {
                 e = "ce mois a été repris entre-temps. Relisez le fichier.";
+            }
+            if (e == null && o.optBoolean("remplace") && !memes(o.optJSONObject("avant"), existants.get(x.mois))) {
+                e = "ce mois a été modifié ou retiré entre-temps. Relisez le fichier.";
             }
             if (e != null) {
                 throw new IllegalArgumentException(x.mois + " : " + e + " Rien n'a été enregistré.");
@@ -730,6 +783,18 @@ public final class RepriseImport {
             r.add(x);
         }
         return r;
+    }
+
+    private static boolean memes(JSONObject vu, Long[] base) {
+        if (vu == null || base == null) {
+            return false;
+        }
+        for (int k = 0; k < 8; k++) {
+            if (!String.valueOf(base[k]).equals(vu.isNull(CLES[k]) ? "null" : String.valueOf(vu.opt(CLES[k])))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Modele CSV a remplir : les titres, puis les douze mois qui finissent a {@code dernier}. */

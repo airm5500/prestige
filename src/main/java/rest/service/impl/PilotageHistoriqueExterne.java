@@ -298,9 +298,16 @@ public final class PilotageHistoriqueExterne {
     /** Les huit montants deja repris, par mois (import, 29/12) ; ordre de {@link RepriseImport#CLES}. */
     @SuppressWarnings("unchecked")
     static Map<String, Long[]> montants(EntityManager em) {
+        return montants(em, false);
+    }
+
+    /** {@code verrou} : les mois lus ne changent plus jusqu'a la fin de la transaction (import confirme). */
+    @SuppressWarnings("unchecked")
+    static Map<String, Long[]> montants(EntityManager em, boolean verrou) {
         Map<String, Long[]> m = new LinkedHashMap<>();
         for (Object[] o : (List<Object[]>) em.createNativeQuery("SELECT mois, ca_ttc, achats_ttc, ca_ht, nb_ventes,"
-                + " comptant_ttc, credit_ttc, marge, tva FROM t_historique_externe").getResultList()) {
+                + " comptant_ttc, credit_ttc, marge, tva FROM t_historique_externe" + (verrou ? " FOR UPDATE" : ""))
+                .getResultList()) {
             Long[] v = new Long[8];
             for (int k = 0; k < 8; k++) {
                 v[k] = o[k + 1] == null ? null : ((Number) o[k + 1]).longValue();

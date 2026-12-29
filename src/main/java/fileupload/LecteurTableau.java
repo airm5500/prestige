@@ -22,6 +22,7 @@ import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 
 /**
  * Configuration des fichiers grossiste (demande du 23/12) : lignes d'un fichier CSV, texte ou Excel, en valeurs brutes.
@@ -133,7 +134,10 @@ final class LecteurTableau {
         return l;
     }
 
-    /** {@code erreur} : texte rendu pour une case en erreur (« #DIV/0! », « #REF! ») ; vide pour les BL. */
+    /**
+     * {@code erreur} : texte rendu pour une case en erreur (« #DIV/0! », « #REF! ») ou une formule jamais calculee ;
+     * vide pour les BL, dont la lecture ne change pas.
+     */
     static List<List<String>> excel(byte[] contenu, char decimale, String erreur) throws IOException {
         if (contenu.length > EXCEL_MAX) {
             throw new FichierRefuse("Le fichier Excel dépasse 5 Mo : enregistrez-le en CSV");
@@ -147,7 +151,8 @@ final class LecteurTableau {
                 List<String> c = new ArrayList<>();
                 controlerColonnes(r == null ? 0 : r.getLastCellNum());
                 for (int k = 0; r != null && k < r.getLastCellNum(); k++) {
-                    c.add(enErreur(r.getCell(k)) ? erreur : cellule(r.getCell(k), decimale));
+                    c.add(enErreur(r.getCell(k)) || !erreur.isEmpty() && jamaisCalculee(r.getCell(k)) ? erreur
+                            : cellule(r.getCell(k), decimale));
                 }
                 l.add(c);
             }
@@ -167,6 +172,15 @@ final class LecteurTableau {
     private static boolean enErreur(Cell c) {
         return c != null && (c.getCellType() == CellType.FORMULA ? c.getCachedFormulaResultType()
                 : c.getCellType()) == CellType.ERROR;
+    }
+
+    /** Formule ecrite par un logiciel qui ne l'a pas calculee : POI la rendrait 0. */
+    private static boolean jamaisCalculee(Cell c) {
+        if (!(c instanceof XSSFCell) || c.getCellType() != CellType.FORMULA) {
+            return false;
+        }
+        String v = ((XSSFCell) c).getRawValue();
+        return v == null || v.isEmpty() && c.getCachedFormulaResultType() == CellType.NUMERIC;
     }
 
     private static String cellule(Cell c, char decimale) {

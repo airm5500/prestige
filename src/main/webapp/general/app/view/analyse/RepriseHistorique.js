@@ -217,6 +217,13 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                         {xtype: 'button', itemId: 'btnAnnulerImport', text: 'Annuler', handler: function () {
                                 if (!me.importEnCours) {
                                     me.montrerApercu(false);
+                                    if (me.resultatInconnu) {
+                                        /* reponse perdue : l'import a pu etre enregistre */
+                                        me.resultatInconnu = false;
+                                        me.recharger();
+                                        me.dire('Le résultat du dernier import est inconnu : vérifiez la liste.', true);
+                                        return;
+                                    }
                                     me.dire('Import annulé : rien n\'a été enregistré.');
                                 }
                             }}]
@@ -331,9 +338,12 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
             h += '<div style="color:#b45309">Non importé en saisie simple : ' + paires(o.colonnesNonImportees)
                     + '. Choisissez la saisie « Détaillée » pour le reprendre.</div>';
         }
-        Ext.each(o.alertes || [], function (a) {
-            h += '<div data-import="alerte" style="color:#b91c1c"><b>' + e(a) + '</b></div>';
-        });
+        if (alerte) {
+            /* hauteur bornee : les boutons restent a l'ecran */
+            h += '<div style="max-height:64px;overflow:auto">' + Ext.Array.map(o.alertes, function (a) {
+                return '<div data-import="alerte" style="color:#b91c1c"><b>' + e(a) + '</b></div>';
+            }).join('') + '</div>';
+        }
         if (o.format === 'PDF') {
             h += '<div style="color:#b45309">Lecture d\'un PDF : comparez les montants avec le document avant d\'importer.</div>';
         }
@@ -350,6 +360,7 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
         me.down('#resumeImport').update(h);
         g.getStore().loadData(lignes);
         me.saisieLue = o.saisie;
+        me.resultatInconnu = false;
         me.montrerApercu(true);
         me.majImport();
     },
@@ -359,7 +370,7 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
         var me = this, lignes = [];
         me.down('#grilleImport').getStore().each(function (r) {
             if (r.get('coche')) {
-                var l = {mois: r.get('mois'), remplace: r.get('etat') === 'REMPLACE'};
+                var l = {mois: r.get('mois'), remplace: r.get('etat') === 'REMPLACE', avant: r.get('avant')};
                 Ext.each(['caTtc', 'achatsTtc', 'caHt', 'nbVentes', 'comptant', 'credit', 'marge', 'tva'], function (k) {
                     l[k] = r.get(k);
                 });
@@ -378,6 +389,7 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                         return;
                     }
                     var r = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
+                    me.resultatInconnu = r.success === undefined;
                     me.dire(r.message || (ok ? 'L\'import n\'a pas pu être enregistré.'
                             : 'Le serveur n\'a pas répondu. Vérifiez la liste avant de recommencer.'), !r.success);
                     if (r.success) {
