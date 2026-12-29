@@ -190,6 +190,8 @@ async function appliquer(p, fenetre, confirmation, url) {
 
     /* ---------- 1. « Mise à jour des articles » : grossiste ---------- */
     etape = 'MAJ sélective';
+    /* heure a la seconde : on laisse passer celle de l'etape precedente, sinon ses lignes seraient recomptees */
+    await p.waitForTimeout(1100);
     let t0 = q('SELECT NOW()');
     await C.vues.cliquer(p, 'famillemanager #btn_maj_selective');
     await fenetreVisible(p, 'winMajSelectiveOuverte');
@@ -208,6 +210,8 @@ async function appliquer(p, fenetre, confirmation, url) {
 
     /* ---------- 2. « MAJ seuil » : Q1 et Q2 ---------- */
     etape = 'MAJ seuil';
+    /* heure a la seconde : on laisse passer celle de l'etape precedente, sinon ses lignes seraient recomptees */
+    await p.waitForTimeout(1100);
     t0 = q('SELECT NOW()');
     await C.vues.cliquer(p, 'famillemanager #btn_maj_seuil');
     await fenetreVisible(p, 'winMajSeuilOuverte');
@@ -229,6 +233,8 @@ async function appliquer(p, fenetre, confirmation, url) {
 
     /* ---------- 3. Ordonnancier, « Produits sensibles », « Cocher tout le résultat » ---------- */
     etape = 'sensibles en lot';
+    /* heure a la seconde : on laisse passer celle de l'etape precedente, sinon ses lignes seraient recomptees */
+    await p.waitForTimeout(1100);
     t0 = q('SELECT NOW()');
     await C.ouvrirOnglet(p, 'Produits sensibles', 'ongletSensibles');
     const vus = await C.chercherProduits(p, 'ongletSensibles', RECHERCHE, 'Tous');
@@ -248,6 +254,8 @@ async function appliquer(p, fenetre, confirmation, url) {
 
     /* ---------- 4. Produits, « Cocher tout le résultat » ---------- */
     etape = 'gestion des articles';
+    /* heure a la seconde : on laisse passer celle de l'etape precedente, sinon ses lignes seraient recomptees */
+    await p.waitForTimeout(1100);
     t0 = q('SELECT NOW()');
     await C.ouvrirEcran(p, 'produitsxx');
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('produitsxx')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
