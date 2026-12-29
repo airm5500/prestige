@@ -98,6 +98,9 @@ public final class EditionBalance {
         l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "TOTAL", true, false, n(resume.optLong("nbreVente")),
                 n(resume.optLong("montantTTC")), n(resume.optLong("montantRemise")), n(resume.optLong("montantNet")),
                 n(resume.optLong("montantEsp")), n(resume.optLong("montantMobilePayment"))));
+        // Demande du 28/12 : les mois repris d'un autre logiciel, sous le TOTAL Prestige (inchange), comme a l'ecran
+        JSONObject reprise = vue.optJSONObject("reprise");
+        l.addAll(lignesReprise(reprise, resume));
 
         // 2. le resume
         String[][] kpis = { { "Montant vente", "montantTTC" }, { "Montant achat", "montantAchat" },
@@ -117,6 +120,16 @@ public final class EditionBalance {
             String[] droite = i + moitie < elements.size() ? elements.get(i + moitie) : null;
             l.add(new BalanceEditionLigneDTO(S_RESUME, 2, gauche[0], false, false, valeurResume(resume, gauche), "",
                     droite == null ? "" : droite[0], droite == null ? "" : valeurResume(resume, droite)));
+        }
+
+        if (reprise != null && reprise.optBoolean("present")) {
+            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, "Achats repris", false, false,
+                    n(reprise.optLong("achatsTtc")), "", "Achats Prestige + repris",
+                    n(reprise.optLong("totalAchats"))));
+            if (RepriseSurPeriode.DETAILLEE.equals(reprise.optString("saisie"))) {
+                l.add(new BalanceEditionLigneDTO(S_RESUME, 2, "Marge reprise", false, false, nv(reprise, "marge"), "",
+                        "TVA reprise", nv(reprise, "tva")));
+            }
         }
 
         // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques.
@@ -232,6 +245,53 @@ public final class EditionBalance {
             return "CRÉDIT";
         }
         return v == null ? "" : v;
+    }
+
+    public static final String LIBELLE_REPRIS = "Repris d'un autre logiciel";
+    public static final String LIBELLE_TOTAL_REPRIS = "PRESTIGE + REPRIS";
+
+    /**
+     * Demande du 28/12 : lignes de la balance pour les mois repris d'un autre logiciel (bloc « reprise » de la vue) :
+     * ligne reprise (net = brut = CA TTC repris), detail comptant / credit en saisie detaillee, total « Prestige +
+     * repris », mention des mois couverts en partie. Rien si la periode n'a pas de mois repris.
+     */
+    static List<BalanceEditionLigneDTO> lignesReprise(JSONObject r, JSONObject resume) {
+        List<BalanceEditionLigneDTO> l = new ArrayList<>();
+        if (r == null) {
+            return l;
+        }
+        if (r.optBoolean("present")) {
+            long ca = r.optLong("caTtc");
+            l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, LIBELLE_REPRIS + (r.optBoolean("estime") ? " (estimé)" : ""),
+                    false, false, nv(r, "nbVentes"), n(ca), "", n(ca), "", ""));
+            if (RepriseSurPeriode.DETAILLEE.equals(r.optString("saisie"))) {
+                l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "    dont comptant", false, true, "", "", "",
+                        nv(r, "comptant"), "", ""));
+                l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, "    dont crédit", false, true, "", "", "",
+                        nv(r, "credit"), "", ""));
+            }
+            String ventes = r.isNull("nbVentes") ? "" : n(resume.optLong("nbreVente") + r.optLong("nbVentes"));
+            l.add(new BalanceEditionLigneDTO(S_BALANCE, 1, LIBELLE_TOTAL_REPRIS, true, false, ventes,
+                    n(resume.optLong("montantTTC") + ca), n(resume.optLong("montantRemise")), n(r.optLong("totalCa")),
+                    "", ""));
+        }
+        JSONArray partiels = r.optJSONArray("moisPartiels");
+        if (partiels != null && partiels.length() > 0) {
+            List<String> m = new ArrayList<>();
+            for (int i = 0; i < partiels.length(); i++) {
+                m.add(partiels.optString(i));
+            }
+            l.add(new BalanceEditionLigneDTO(S_BALANCE, 1,
+                    (RepriseSurPeriode.PRORATA.equals(r.optString("periodePartielle")) ? "    Estimé au prorata : "
+                            : "    Non compté (mois partiel) : ") + String.join(", ", m),
+                    false, true, "", "", "", "", "", ""));
+        }
+        return l;
+    }
+
+    /** Montant facultatif : vide s'il est absent ou nul (null). */
+    private static String nv(JSONObject o, String cle) {
+        return o == null || !o.has(cle) || o.isNull(cle) ? "" : n(o.optLong(cle));
     }
 
     /** Nombre entier avec separateur de milliers (espace), quelle que soit la locale de la machine. */

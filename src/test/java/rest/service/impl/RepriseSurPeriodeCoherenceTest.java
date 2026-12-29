@@ -256,6 +256,42 @@ class RepriseSurPeriodeCoherenceTest {
                 "zero accepte");
     }
 
+    /** PDF de la balance : les lignes reprise reprennent le bloc de la vue, a l'unite pres, et rien sans reprise. */
+    @Test
+    void lignesDuPdfDeLaBalance() {
+        Random r = new Random(20261232L);
+        for (int c = 0; c < CAS / 5; c++) {
+            List<RepriseSurPeriode.Ligne> lignes = tirerLignes(r);
+            LocalDate a = jour(r), b = jour(r);
+            boolean prorata = r.nextBoolean();
+            RepriseSurPeriode.Resultat x = RepriseSurPeriode.calculer(a.isBefore(b) ? a : b, a.isBefore(b) ? b : a,
+                    lignes, prorata);
+            String saisie = r.nextBoolean() ? RepriseSurPeriode.SIMPLE : RepriseSurPeriode.DETAILLEE;
+            long ttc = r.nextInt(900_000_000), net = ttc - r.nextInt(1000), ventes = r.nextInt(20000);
+            JSONObject resume = new JSONObject().put("montantTTC", ttc).put("montantNet", net)
+                    .put("montantRemise", ttc - net).put("nbreVente", ventes);
+            JSONObject o = RepriseSurPeriode.json(x, saisie,
+                    prorata ? RepriseSurPeriode.PRORATA : RepriseSurPeriode.NON_COMPTE, net, 0);
+            List<rest.service.dto.BalanceEditionLigneDTO> l = EditionBalance.lignesReprise(o, resume);
+            int attendu = (x.vide() ? 0 : (RepriseSurPeriode.DETAILLEE.equals(saisie) ? 4 : 2))
+                    + (x.partiels.isEmpty() ? 0 : 1);
+            assertEquals(attendu, l.size(), "nombre de lignes " + c);
+            if (!x.vide()) {
+                String texte = l.toString();
+                assertNotNull(texte);
+                rest.service.dto.BalanceEditionLigneDTO total = l.stream()
+                        .filter(d -> EditionBalance.LIBELLE_TOTAL_REPRIS.equals(d.getLibelle())).findFirst().get();
+                assertEquals(EditionBalance.n(net + x.caTtc), total.getC4(), "net Prestige + repris " + c);
+                assertEquals(EditionBalance.n(ttc + x.caTtc), total.getC2(), "brut Prestige + repris " + c);
+                assertEquals(x.facultatifs[1] == null ? "" : EditionBalance.n(ventes + x.facultatifs[1]), total.getC1(),
+                        "ventes Prestige + repris " + c);
+                assertEquals(EditionBalance.n(x.caTtc), l.get(0).getC4(), "ligne reprise " + c);
+                assertEquals(x.estime, l.get(0).getLibelle().contains("estimé"), "estime " + c);
+            }
+        }
+        assertTrue(EditionBalance.lignesReprise(null, new JSONObject()).isEmpty(), "sans bloc : rien");
+    }
+
     @Test
     void partArrondieAuPlusPres() {
         assertEquals(0, RepriseSurPeriode.part(0, 15, 31));
