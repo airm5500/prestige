@@ -15,6 +15,10 @@ import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.Response;
+import org.apache.commons.fileupload.FileItem;
+import org.apache.commons.fileupload.FileUploadException;
+import org.apache.commons.fileupload.disk.DiskFileItemFactory;
+import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.json.JSONObject;
 import rest.service.impl.PilotageHistoriqueExterne;
 import rest.service.impl.PilotageService;
@@ -30,6 +34,7 @@ import util.Constant;
 public class RepriseHistoriqueRessource {
 
     public static final String P_MENU = "P_SM_REPRISE_HISTORIQUE";
+    private static final long TAILLE_MAX = 10L * 1024 * 1024;
 
     @Inject
     private HttpServletRequest servletRequest;
@@ -122,6 +127,76 @@ public class RepriseHistoriqueRessource {
                 c.has("periodePartielle") ? c.optString("periodePartielle") : null);
         return Response.ok(new JSONObject().put("success", erreur == null)
                 .put("message", erreur == null ? "Réglage enregistré." : erreur).toString()).build();
+    }
+
+    private static Response refus(String message) {
+        return Response.ok(new JSONObject().put("success", false).put("message", message).toString()).build();
+    }
+
+    /** Import (29/12), etape 1 : multipart, champ « fichier » (CSV, Excel ou PDF). Rend l'apercu, n'ecrit rien. */
+    @POST
+    @Path("import/lecture")
+    @Consumes("multipart/form-data")
+    public Response lireFichier() {
+        JSONObject[] refus = new JSONObject[1];
+        if (autorise(refus) == null) {
+            return Response.ok(refus[0].toString()).build();
+        }
+        byte[] f = null;
+        try {
+            ServletFileUpload envoi = new ServletFileUpload(new DiskFileItemFactory());
+            envoi.setFileSizeMax(TAILLE_MAX);
+            envoi.setSizeMax(TAILLE_MAX + 100_000);
+            for (FileItem i : envoi.parseRequest(servletRequest)) {
+                if (!i.isFormField() && "fichier".equals(i.getFieldName())) {
+                    f = i.get();
+                }
+            }
+        } catch (FileUploadException e) {
+            return refus("Fichier trop volumineux ou mal reçu (10 Mo au plus).");
+        }
+        if (f == null || f.length == 0) {
+            return refus("Choisissez un fichier non vide.");
+        }
+        return Response.ok(service.repriseImportLire(f).toString()).build();
+    }
+
+    /**
+     * Import, etape 2 : {lignes: [{mois, caTtc, achatsTtc, ..., remplace}]} confirmees a l'ecran ; toutes ou aucune.
+     */
+    @POST
+    @Path("import")
+    @Consumes("application/json")
+    public Response importer(String corps) {
+        JSONObject[] refus = new JSONObject[1];
+        TUser u = autorise(refus);
+        if (u == null) {
+            return Response.ok(refus[0].toString()).build();
+        }
+        try {
+            JSONObject c = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
+            return Response.ok(service.repriseImporter(c.optJSONArray("lignes"), u.getLgUSERID()).toString()).build();
+        } catch (org.json.JSONException e) {
+            return refus("Import illisible.");
+        } catch (javax.ejb.EJBException e) {
+            java.util.logging.Logger.getLogger(RepriseHistoriqueRessource.class.getName())
+                    .log(java.util.logging.Level.WARNING, "import de la reprise", e);
+            return refus("L'import n'a pas pu être enregistré : aucun mois n'a été modifié.");
+        }
+    }
+
+    /** Modele CSV a remplir dans Excel. */
+    @GET
+    @Path("import/modele")
+    @Produces("text/csv")
+    public Response modele() {
+        JSONObject[] refus = new JSONObject[1];
+        if (autorise(refus) == null) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
+        return Response.ok(service.repriseModele().getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .type("text/csv;charset=UTF-8")
+                .header("Content-Disposition", "attachment; filename=\"modele-reprise-historique.csv\"").build();
     }
 
     @DELETE

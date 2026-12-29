@@ -250,34 +250,58 @@ public final class PilotageHistoriqueExterne {
      * saisie et pose l'auteur et la date de la modification. A appeler en transaction.
      */
     public static void enregistrer(EntityManager em, Mois m, String userId) {
+        enregistrer(em, m, userId, "SAISIE");
+    }
+
+    /** {@code source} : SAISIE, ou IMPORT (fichier, 29/12) ; affichee dans la colonne « Origine » de l'ecran. */
+    static void enregistrer(EntityManager em, Mois m, String userId, String source) {
         /*
          * Demande du 28/12 : en saisie simple, les colonnes detaillees ne sont pas saisies ; elles restent si le CA TTC
          * ne change pas, et sont videes sinon (un comptant + credit d'un ancien CA serait faux). Elles sont placees
          * avant ca_ttc dans le SET : MariaDB applique les affectations dans l'ordre, ca_ttc y vaut encore l'ancien CA.
          */
+        /*
+         * parametres sans trou (?1 a ?7, puis ?8 a ?11 en saisie detaillee) : Hibernate refuse une numerotation a trous
+         */
         String detail = m.detail == null
                 ? " comptant_ttc = IF(ca_ttc = ?2, comptant_ttc, NULL), credit_ttc = IF(ca_ttc = ?2, credit_ttc, NULL),"
                         + " marge = IF(ca_ttc = ?2, marge, NULL), tva = IF(ca_ttc = ?2, tva, NULL),"
-                : " comptant_ttc = ?7, credit_ttc = ?8, marge = ?9, tva = ?10,";
-        javax.persistence.Query u = em.createNativeQuery("UPDATE t_historique_externe SET" + detail
-                + " ca_ttc = ?2, achats_ttc = ?3, ca_ht = ?4, nb_ventes = ?5, source = 'SAISIE', modifie_par = ?6,"
-                + " modifie_le = NOW() WHERE mois = ?1").setParameter(1, m.mois).setParameter(2, m.caTtc)
-                .setParameter(3, m.achatsTtc).setParameter(4, m.caHt).setParameter(5, m.nbVentes)
-                .setParameter(6, userId);
+                : " comptant_ttc = ?8, credit_ttc = ?9, marge = ?10, tva = ?11,";
+        javax.persistence.Query u = em
+                .createNativeQuery("UPDATE t_historique_externe SET" + detail
+                        + " ca_ttc = ?2, achats_ttc = ?3, ca_ht = ?4, nb_ventes = ?5, source = ?7, modifie_par = ?6,"
+                        + " modifie_le = NOW() WHERE mois = ?1")
+                .setParameter(1, m.mois).setParameter(2, m.caTtc).setParameter(3, m.achatsTtc).setParameter(4, m.caHt)
+                .setParameter(5, m.nbVentes).setParameter(6, userId).setParameter(7, source);
         Long[] d = m.detail == null ? new Long[4] : m.detail;
         if (m.detail != null) {
             for (int i = 0; i < 4; i++) {
-                u.setParameter(7 + i, d[i]);
+                u.setParameter(8 + i, d[i]);
             }
         }
         if (u.executeUpdate() == 0) {
             em.createNativeQuery("INSERT INTO t_historique_externe (mois, ca_ttc, achats_ttc, ca_ht, nb_ventes, source,"
                     + " lg_USER_ID, cree_le, comptant_ttc, credit_ttc, marge, tva)"
-                    + " VALUES (?1, ?2, ?3, ?4, ?5, 'SAISIE', ?6, NOW(), ?7, ?8, ?9, ?10)").setParameter(1, m.mois)
+                    + " VALUES (?1, ?2, ?3, ?4, ?5, ?11, ?6, NOW(), ?7, ?8, ?9, ?10)").setParameter(1, m.mois)
                     .setParameter(2, m.caTtc).setParameter(3, m.achatsTtc).setParameter(4, m.caHt)
                     .setParameter(5, m.nbVentes).setParameter(6, userId).setParameter(7, d[0]).setParameter(8, d[1])
-                    .setParameter(9, d[2]).setParameter(10, d[3]).executeUpdate();
+                    .setParameter(9, d[2]).setParameter(10, d[3]).setParameter(11, source).executeUpdate();
         }
+    }
+
+    /** Les huit montants deja repris, par mois (import, 29/12) ; ordre de {@link RepriseImport#CLES}. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Long[]> montants(EntityManager em) {
+        Map<String, Long[]> m = new LinkedHashMap<>();
+        for (Object[] o : (List<Object[]>) em.createNativeQuery("SELECT mois, ca_ttc, achats_ttc, ca_ht, nb_ventes,"
+                + " comptant_ttc, credit_ttc, marge, tva FROM t_historique_externe").getResultList()) {
+            Long[] v = new Long[8];
+            for (int k = 0; k < 8; k++) {
+                v[k] = o[k + 1] == null ? null : ((Number) o[k + 1]).longValue();
+            }
+            m.put(String.valueOf(o[0]), v);
+        }
+        return m;
     }
 
     /** Demande du 28/12 : change un reglage de la reprise (valeur deja controlee). A appeler en transaction. */

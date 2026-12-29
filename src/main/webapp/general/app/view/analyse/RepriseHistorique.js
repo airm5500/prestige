@@ -13,11 +13,16 @@
  *  - mois couvert en partie par la période d'un écran : « non compté » (signalé, par défaut) ou « prorata » (estimé).
  * Les mois repris apparaissent aussi dans la balance vente / caisse, le récapitulatif d'activité et les tableaux de
  * bord, sur une ligne à part (« Repris d'un autre logiciel ») suivie du total « Prestige + repris ».
+ *
+ * Décision du 29/12 : import d'un fichier CSV, Excel ou PDF. Le fichier est lu par le serveur et montré à la place de
+ * la saisie ; rien n'est enregistré avant la confirmation. Un mois déjà repris n'est remplacé que s'il est coché ; une
+ * ligne douteuse est refusée avec son motif.
  */
 Ext.define('testextjs.view.analyse.RepriseHistorique', {
     extend: 'Ext.panel.Panel',
     xtype: 'reprisehistorique',
     title: 'Reprise de l\'historique',
+    requires: ['Ext.grid.column.CheckColumn', 'Ext.form.field.File'],
     layout: {type: 'vbox', align: 'stretch'},
     bodyPadding: 10,
 
@@ -51,6 +56,16 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                 labelAlign: 'top', width: 170, margin: '0 10 0 0', minValue: negatif ? undefined : 0, allowDecimals: false,
                 hideTrigger: true, keyNavEnabled: false, mouseWheelEnabled: false, allowBlank: true};
         };
+        /* montant lu dans le fichier ; en dessous, celui deja repris s'il va changer */
+        var montantImport = function (cle) {
+            return function (v, m, r) {
+                var a = r.get('avant'), h = R.fmt(v);
+                if (r.get('etat') === 'REMPLACE' && a && a[cle] !== v) {
+                    h += '<div style="color:#b45309">avant : ' + (R.fmt(a[cle]) || 'vide') + '</div>';
+                }
+                return h;
+            };
+        };
         var choix = function (itemId, texte, reglage, valeur) {
             return {xtype: 'button', itemId: itemId, text: texte, reglage: reglage, valeur: valeur, margin: '0 4 0 0', enableToggle: true,
                 handler: function (b) {
@@ -72,7 +87,23 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
             }, {
                 xtype: 'component', itemId: 'basculement', margin: '0 0 8 0', html: ''
             }, {
-                xtype: 'container', layout: {type: 'hbox', align: 'end'}, margin: '0 0 6 0',
+                xtype: 'container', itemId: 'ligneImport', layout: {type: 'hbox', align: 'middle'}, margin: '0 0 8 0',
+                items: [{xtype: 'filefield', itemId: 'fichierImport', name: 'fichier', buttonOnly: true, hideLabel: true,
+                        width: 230, margin: '0 6 0 0', buttonText: 'Importer un fichier (CSV, Excel, PDF)',
+                        listeners: {change: function (f, v) {
+                                if (v) {
+                                    me.lireFichier();
+                                }
+                            }}
+                    }, {xtype: 'button', itemId: 'btnModele', text: 'Modèle à remplir', margin: '0 10 0 0',
+                        tooltip: 'Fichier CSV avec les titres attendus, à compléter dans Excel',
+                        handler: function () {
+                            window.location.href = '../api/v1/reprise-historique/import/modele';
+                        }
+                    }, {xtype: 'component', html: '<span style="color:#475569">Une ligne par mois, avec les titres Mois, '
+                                + 'CA TTC et Achats TTC. Rien n\'est enregistré avant votre confirmation.</span>'}]
+            }, {
+                xtype: 'container', itemId: 'ligneSaisie', layout: {type: 'hbox', align: 'end'}, margin: '0 0 6 0',
                 items: [{
                         xtype: 'combobox', itemId: 'annee', fieldLabel: 'Année', labelAlign: 'top', width: 100,
                         margin: '0 10 0 0', editable: false, queryMode: 'local', valueField: 'v', displayField: 'v',
@@ -117,6 +148,9 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                     {text: 'Crédit', dataIndex: 'credit', itemId: 'colCredit', width: 115, align: 'right', renderer: R.fmt, hidden: true},
                     {text: 'Marge', dataIndex: 'marge', itemId: 'colMarge', width: 115, align: 'right', renderer: R.fmt, hidden: true},
                     {text: 'TVA', dataIndex: 'tva', itemId: 'colTva', width: 105, align: 'right', renderer: R.fmt, hidden: true},
+                    {text: 'Origine', dataIndex: 'source', width: 80, renderer: function (v) {
+                            return v === 'IMPORT' ? 'Import' : 'Saisie';
+                        }},
                     {text: 'Saisi par', dataIndex: 'auteur', flex: 1, minWidth: 150, renderer: function (v, m, r) {
                             return Ext.String.htmlEncode(v || '') + (r.get('creeLe') ? ' <span style="color:#64748b">le '
                                     + r.get('creeLe') + '</span>' : '');
@@ -142,9 +176,217 @@ Ext.define('testextjs.view.analyse.RepriseHistorique', {
                         me.charger(r);
                     }
                 }
-            }];
+            }, me.creerApercu(montantImport)];
         me.callParent(arguments);
         me.on('afterrender', me.recharger, me);
+    },
+
+    /** Aperçu du fichier lu ; il prend la place de la saisie et de la liste jusqu'à l'import ou l'annulation. */
+    creerApercu: function (montantImport) {
+        var me = this, R = testextjs.view.analyse.RepriseHistorique;
+        var col = function (texte, cle, largeur, detail) {
+            return {text: texte, dataIndex: cle, width: largeur, align: 'right', hidden: !!detail, detailImport: !!detail,
+                sortable: false, renderer: montantImport(cle)};
+        };
+        var nul = function (n) {
+            return {name: n, useNull: true};
+        };
+        return {
+            xtype: 'container', itemId: 'apercu', hidden: true, flex: 1, layout: {type: 'vbox', align: 'stretch'},
+            items: [{xtype: 'component', itemId: 'resumeImport', margin: '0 0 6 0', html: ''}, {
+                    xtype: 'container', layout: {type: 'hbox', align: 'middle'}, margin: '0 0 8 0',
+                    items: [{xtype: 'button', itemId: 'btnImporter', text: 'Importer', iconCls: 'fa fa-save', disabled: true,
+                            margin: '0 8 0 0', handler: function (b) {
+                                me.importer(b);
+                            }},
+                        {xtype: 'button', itemId: 'btnToutCocher', text: 'Tout cocher', margin: '0 8 0 0',
+                            tooltip: 'Coche les mois nouveaux et ceux qui remplacent l\'existant',
+                            handler: function () {
+                                if (me.importEnCours || me.down('#btnImporter').prestigeConfirmation) {
+                                    return;
+                                }
+                                me.down('#grilleImport').getStore().each(function (r) {
+                                    if (me.importable(r)) {
+                                        r.set('coche', true);
+                                    }
+                                });
+                                me.majImport();
+                            }},
+                        {xtype: 'button', itemId: 'btnAnnulerImport', text: 'Annuler', handler: function () {
+                                if (!me.importEnCours) {
+                                    me.montrerApercu(false);
+                                    me.dire('Import annulé : rien n\'a été enregistré.');
+                                }
+                            }}]
+                }, {
+                    xtype: 'grid', itemId: 'grilleImport', flex: 1, minHeight: 140,
+                    store: Ext.create('Ext.data.Store', {
+                        fields: [{name: 'coche', type: 'boolean'}, 'mois', 'etat', 'message', 'avant', nul('caTtc'),
+                            nul('achatsTtc'), nul('caHt'), nul('nbVentes'), nul('comptant'), nul('credit'), nul('marge'),
+                            nul('tva')], data: []}),
+                    columns: [{xtype: 'checkcolumn', dataIndex: 'coche', width: 36, sortable: false, menuDisabled: true,
+                            listeners: {
+                                beforecheckchange: function (c, i) {
+                                    var r = me.down('#grilleImport').getStore().getAt(i);
+                                    /* bouton arme : la selection confirmee ne change plus */
+                                    return !!r && me.importable(r) && !me.importEnCours
+                                            && !me.down('#btnImporter').prestigeConfirmation;
+                                },
+                                checkchange: function () {
+                                    me.majImport();
+                                }
+                            }},
+                        {text: 'Mois', dataIndex: 'mois', width: 125, sortable: false, renderer: R.libelleMois},
+                        {text: 'État', dataIndex: 'etat', width: 145, sortable: false, renderer: function (v) {
+                                return {NOUVEAU: '<span style="color:#15803d">Nouveau</span>',
+                                    REMPLACE: '<span style="color:#b45309">Remplace l\'existant</span>',
+                                    IDENTIQUE: '<span style="color:#64748b">Déjà repris</span>'}[v]
+                                        || '<span style="color:#b91c1c">Refusé</span>';
+                            }},
+                        col('CA TTC', 'caTtc', 125), col('Achats TTC', 'achatsTtc', 125), col('CA HT', 'caHt', 115),
+                        col('Ventes', 'nbVentes', 85), col('Comptant', 'comptant', 110, true),
+                        col('Crédit', 'credit', 110, true), col('Marge', 'marge', 110, true), col('TVA', 'tva', 100, true),
+                        {text: 'Remarque', dataIndex: 'message', flex: 1, minWidth: 200, sortable: false,
+                            renderer: function (v, m) {
+                                m.style = 'white-space:normal';
+                                return Ext.String.htmlEncode(v || '');
+                            }}]
+                }]
+        };
+    },
+
+    importable: function (r) {
+        return r.get('etat') === 'NOUVEAU' || r.get('etat') === 'REMPLACE';
+    },
+
+    montrerApercu: function (oui) {
+        var me = this;
+        Ext.suspendLayouts();
+        Ext.each(['#reglages', '#aide', '#ligneImport', '#ligneSaisie', '#grille'], function (c) {
+            me.down(c).setVisible(!oui);
+        });
+        me.down('#detail').setVisible(!oui && me.saisie === 'DETAILLEE');
+        me.down('#apercu').setVisible(oui);
+        if (!oui) {
+            me.down('#grilleImport').getStore().removeAll();
+        }
+        Ext.resumeLayouts(true);
+    },
+
+    /** Nombre de mois cochés, dans le bouton. */
+    majImport: function () {
+        var n = 0, b = this.down('#btnImporter');
+        this.down('#grilleImport').getStore().each(function (r) {
+            n += r.get('coche') ? 1 : 0;
+        });
+        b.setText('Importer ' + n + ' mois');
+        b.setDisabled(n === 0);
+    },
+
+    lireFichier: function () {
+        var me = this, champ = me.down('#fichierImport'), dom = champ.fileInputEl && champ.fileInputEl.dom;
+        var f = dom && dom.files && dom.files.length ? dom.files[0] : null;
+        if (!f) {
+            return;
+        }
+        var d = new FormData(), x = new XMLHttpRequest();
+        d.append('fichier', f, f.name);
+        x.open('POST', '../api/v1/reprise-historique/import/lecture');
+        x.onloadend = function () {
+            if (me.isDestroyed) {
+                return;
+            }
+            me.setLoading(false);
+            var o = x.status === 200 ? Ext.JSON.decode(x.responseText, true) || {} : {};
+            if (!o.success) {
+                me.dire(o.message || (x.status ? 'Le fichier n\'a pas pu être lu.' : 'Le serveur n\'a pas répondu.'), true);
+                return;
+            }
+            me.afficherApercu(o, f.name);
+        };
+        me.dire('');
+        me.setLoading('Lecture du fichier…');
+        x.send(d);
+        champ.reset();
+    },
+
+    afficherApercu: function (o, nom) {
+        var me = this, e = Ext.String.htmlEncode, lignes = o.lignes || [], n = {}, alerte = (o.alertes || []).length > 0;
+        Ext.each(lignes, function (l) {
+            n[l.etat] = (n[l.etat] || 0) + 1;
+            /* total du fichier different des mois lus : rien n'est coche d'avance */
+            l.coche = l.etat === 'NOUVEAU' && !alerte;
+        });
+        var paires = function (l) {
+            return Ext.Array.map(l || [], function (c) {
+                return '« ' + e(c.titre) + ' » → ' + e(c.champ);
+            }).join(' ; ');
+        };
+        var h = '<div><b>' + e(nom) + '</b> (' + e(o.format) + ') : ' + (n.NOUVEAU || 0) + ' nouveau(x), '
+                + (n.REMPLACE || 0) + ' qui remplace(nt) un mois déjà repris, ' + (n.IDENTIQUE || 0) + ' déjà repris à '
+                + 'l\'identique, ' + (n.ERREUR || 0) + ' refusé(s).</div><div style="color:#475569">Colonnes lues : '
+                + paires(o.colonnes) + '.</div>';
+        if ((o.colonnesNonImportees || []).length) {
+            h += '<div style="color:#b45309">Non importé en saisie simple : ' + paires(o.colonnesNonImportees)
+                    + '. Choisissez la saisie « Détaillée » pour le reprendre.</div>';
+        }
+        Ext.each(o.alertes || [], function (a) {
+            h += '<div data-import="alerte" style="color:#b91c1c"><b>' + e(a) + '</b></div>';
+        });
+        if (o.format === 'PDF') {
+            h += '<div style="color:#b45309">Lecture d\'un PDF : comparez les montants avec le document avant d\'importer.</div>';
+        }
+        if ((o.ignorees || []).length) {
+            h += '<div data-import="ignorees" style="color:#64748b;max-height:48px;overflow:auto">Lignes non lues : '
+                    + e(o.ignorees.join(' | ')) + '</div>';
+        }
+        var g = me.down('#grilleImport');
+        Ext.each(g.columns, function (c) {
+            if (c.detailImport) {
+                c.setVisible(me.saisie === 'DETAILLEE');
+            }
+        });
+        me.down('#resumeImport').update(h);
+        g.getStore().loadData(lignes);
+        me.montrerApercu(true);
+        me.majImport();
+    },
+
+    /** Import des mois cochés : tous, ou aucun si l'un est refusé par le serveur. */
+    importer: function (b) {
+        var me = this, lignes = [];
+        me.down('#grilleImport').getStore().each(function (r) {
+            if (r.get('coche')) {
+                var l = {mois: r.get('mois'), remplace: r.get('etat') === 'REMPLACE'};
+                Ext.each(['caTtc', 'achatsTtc', 'caHt', 'nbVentes', 'comptant', 'credit', 'marge', 'tva'], function (k) {
+                    l[k] = r.get(k);
+                });
+                lignes.push(l);
+            }
+        });
+        PrestigeConfirmation.bouton(b, 'Confirmer ?', function () {
+            me.importEnCours = true;
+            b.disable();
+            Ext.Ajax.request({
+                url: '../api/v1/reprise-historique/import', method: 'POST',
+                headers: {'Content-Type': 'application/json'}, params: Ext.JSON.encode({lignes: lignes}),
+                callback: function (opt, ok, rep) {
+                    me.importEnCours = false;
+                    if (me.isDestroyed) {
+                        return;
+                    }
+                    var r = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
+                    me.dire(r.message || (ok ? 'L\'import n\'a pas pu être enregistré.'
+                            : 'Le serveur n\'a pas répondu. Vérifiez la liste avant de recommencer.'), !r.success);
+                    if (r.success) {
+                        me.montrerApercu(false);
+                        me.recharger();
+                    } else {
+                        me.majImport();
+                    }
+                }
+            });
+        });
     },
 
     /** Message dans la page (jamais de fenêtre) ; erreur en rouge. */
