@@ -240,12 +240,12 @@ public final class RepriseImport {
 
     /** « milliers de FCFA », « kFCFA », « millions » : les montants lus seraient mille fois trop petits. */
     private static final Pattern ECHELLE = Pattern
-            .compile("\\b(milliers?|millions?|en (mille|k)|kf|mf|k f|[km] ?f? ?cfa|" + "[km] ?xof|1 ?000)\\b");
+            .compile("\\b(milliers?|millions?|en (mille|k)|kf|mf|k f|[km] ?f? ?cfa|" + "[km] ?xof|x ?1 ?000)\\b");
 
     private static boolean echelle(String t) {
         /* « separateur de milliers » decrit l'ecriture des nombres, pas leur unite */
-        return ECHELLE.matcher(norme(t).replaceAll("[^a-z0-9]+", " ").replaceAll("separateurs? (de|des) milliers?", ""))
-                .find();
+        return ECHELLE.matcher(norme(t).replace('\u00d7', 'x').replaceAll("[^a-z0-9]+", " ")
+                .replaceAll("separateurs? (de|des) milliers?", "")).find();
     }
 
     private static int reconnus(List<Case> r) {
@@ -337,9 +337,15 @@ public final class RepriseImport {
                 continue;
             }
             if (noms[c.champ] != null) {
-                l.erreur = "Deux colonnes pour la même donnée : « " + noms[c.champ] + " » et « " + c.texte
+                String e = "Deux colonnes pour la même donnée : « " + noms[c.champ] + " » et « " + c.texte
                         + " ». Gardez-en une seule.";
-                return false;
+                if (c.champ < 4 || c.champ > 7) {
+                    l.erreur = e;
+                    return false;
+                }
+                l.erreurDetail = e;
+                c.champ = INCONNU;
+                continue;
             }
             noms[c.champ] = c.texte;
             if (c.champ < 8 && echelle(c.texte)) {
