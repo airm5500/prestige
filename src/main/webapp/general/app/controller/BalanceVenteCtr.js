@@ -208,11 +208,14 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         }
         const brut = store.getProxy().getReader().rawData || {};
         const ventilation = brut.ventilation;
+        const R = testextjs.view.commun.RepriseAffichage;
         if (!ventilation || !ventilation.comptant) {
-            panneau.update('<div style="padding:10px;color:#7f8c8d;">Aucune vente sur la p&eacute;riode.</div>');
+            /* demande du 28/12 : sans vente Prestige, les mois repris d'un autre logiciel s'affichent seuls */
+            panneau.update(R && R.aMontrer(brut.reprise) ? R.balanceSansVente(brut.reprise)
+                    : '<div style="padding:10px;color:#7f8c8d;">Aucune vente sur la p&eacute;riode.</div>');
             return;
         }
-        panneau.update({lignes: panneau.up('balancesalecahs').lignesTableau(brut.data || [], brut.metaData || {}), resume: brut.metaData || {}, v: ventilation});
+        panneau.update({lignes: panneau.up('balancesalecahs').lignesTableau(brut.data || [], brut.metaData || {}), resume: brut.metaData || {}, v: ventilation, r: brut.reprise || null});
     },
 
     surChangementOnglet: function (onglets, nouvel) {

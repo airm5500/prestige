@@ -348,16 +348,44 @@ public class PilotageService {
 
     /** Controle puis enregistre un mois repris ; message d'erreur, ou null si enregistre. */
     @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
-    public String repriseEnregistrer(String mois, Long caTtc, Long achatsTtc, Long caHt, Long nbVentes, String userId) {
+    public String repriseEnregistrer(String mois, Long caTtc, Long achatsTtc, Long caHt, Long nbVentes, Long[] detail,
+            String userId) {
         String erreur = PilotageHistoriqueExterne.controler(mois, caTtc, achatsTtc, caHt, nbVentes,
                 java.time.YearMonth.now(), PilotageHistoriqueExterne.basculement(em));
+        /* demande du 28/12 : le detail n'est saisi (et controle) qu'en saisie detaillee */
+        Long[] d = RepriseSurPeriode.DETAILLEE.equals(PilotageHistoriqueExterne.saisie(em)) ? detail : null;
+        if (erreur == null && d != null) {
+            erreur = PilotageHistoriqueExterne.controlerDetail(caTtc, d);
+        }
         if (erreur != null) {
             return erreur;
         }
         PilotageHistoriqueExterne.enregistrer(em, new PilotageHistoriqueExterne.Mois(mois.trim(), caTtc, achatsTtc,
-                caHt, nbVentes == null ? null : nbVentes.intValue()), userId);
+                caHt, nbVentes == null ? null : nbVentes.intValue(), d), userId);
         /* les chiffres deja calcules du pilotage ne valent plus */
         CACHE.clear();
+        return null;
+    }
+
+    /**
+     * Demande du 28/12 : change les reglages de la reprise ({@code null} : inchange), en une transaction ; rien n'est
+     * change si l'un est invalide. Message d'erreur, ou null.
+     */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
+    public String repriseReglages(String saisie, String periodePartielle) {
+        String s = saisie == null ? null : saisie.trim().toUpperCase();
+        String p = periodePartielle == null ? null : periodePartielle.trim().toUpperCase();
+        if ((s == null && p == null)
+                || (s != null && !RepriseSurPeriode.SIMPLE.equals(s) && !RepriseSurPeriode.DETAILLEE.equals(s))
+                || (p != null && !RepriseSurPeriode.NON_COMPTE.equals(p) && !RepriseSurPeriode.PRORATA.equals(p))) {
+            return "Réglage invalide.";
+        }
+        if (s != null) {
+            PilotageHistoriqueExterne.changerReglage(em, "KEY_REPRISE_SAISIE", s);
+        }
+        if (p != null) {
+            PilotageHistoriqueExterne.changerReglage(em, "KEY_REPRISE_PERIODE_PARTIELLE", p);
+        }
         return null;
     }
 

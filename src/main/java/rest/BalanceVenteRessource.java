@@ -68,7 +68,19 @@ public class BalanceVenteRessource {
                 hs.getId(), ETAT_BALANCE, () -> balanceService.getBalanceVenteCaisseDataView(BalanceParamsDTO.builder()
                         .dtStart(dtStart).dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).build()),
                 emplacement, dtStart, dtEnd);
-        return Response.ok().entity(json.toString()).build();
+        return Response.ok().entity(avecReprise(json, dtStart, dtEnd).toString()).build();
+    }
+
+    /**
+     * Demande du 28/12 : la part reprise d'un autre logiciel, a part des totaux Prestige (CA net, achats nets), relue a
+     * chaque appel (jamais celle gardee avec la balance). Seulement pour la balance de l'officine : ni depot, ni
+     * carnet.
+     */
+    private JSONObject avecReprise(JSONObject json, String dtStart, String dtEnd) {
+        JSONObject m = json.optJSONObject("metaData");
+        json.put("reprise", balanceService.reprise(dtStart, dtEnd, m == null ? 0 : m.optLong("montantNet"),
+                m == null ? 0 : m.optLong("montantAchat")));
+        return json;
     }
 
     /**
@@ -127,6 +139,7 @@ public class BalanceVenteRessource {
                         .dtStart(dtStart).dtEnd(dtEnd).emplacementId(emplacement).avecTva(true).build()),
                 emplacement, dtStart, dtEnd);
         boolean repris = CacheEtats.repris();
+        avecReprise(vue, dtStart, dtEnd);
         java.util.Map<String, Object> parametres = reportUtil.officineData(tu);
         parametres.put("P_PERIODE", "Du " + dateLisible(dtStart) + " au " + dateLisible(dtEnd));
         parametres.put("P_ENTETES", rest.service.impl.EditionBalance.entetes());

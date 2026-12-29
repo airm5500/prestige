@@ -960,7 +960,18 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var s0 = o.precedente.map(function (v) {
             return v / 1e6;
         });
-        var vals = s1.concat(cmp ? s0 : []).filter(function (v) {
+        /* Demande du 28/12 : mois repris d'un autre logiciel (menu « Reprise de l'historique »). Les series Prestige ne
+           changent pas ; une serie a part, en orange, donne « Prestige + repris » pour les mois repris seulement. */
+        var rep = o.reprisMois || [], repP = o.reprisPrecedente || [];
+        var avecRepris = function (serie, repris) {
+            return serie.map(function (v, i) {
+                return repris[i] > 0 ? ((v || 0) + repris[i] / 1e6) : null;
+            });
+        };
+        var r1 = avecRepris(o.mois.map(function (v) {
+            return v / 1e6;
+        }), rep), r0 = cmp ? avecRepris(s0, repP) : [];
+        var vals = s1.concat(cmp ? s0 : []).concat(r1).concat(r0).filter(function (v) {
             return v !== null;
         });
         if (!vals.length) {
@@ -1008,6 +1019,22 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 return p.join(',');
             }).join(' ') + '"/>';
         }
+        var reprisSvg = function (a, plein) {
+            var q = pts(a), t = '';
+            if (q.length > 1) {
+                t += '<polyline fill="none" stroke="#d97706" stroke-width="2" stroke-dasharray="' + (plein ? '6 3' : '2 4') + '" points="' + q.map(function (p) {
+                    return p.join(',');
+                }).join(' ') + '"/>';
+            }
+            a.forEach(function (v, i) {
+                if (v !== null) {
+                    t += '<circle data-tb="repris" cx="' + X(i) + '" cy="' + Y(v) + '" r="4" fill="#d97706"><title>' + M[i] + ' ' + (plein ? annee : annee - 1)
+                            + ' : Prestige + repris ' + nb(v) + ' M FCFA (repris d\'un autre logiciel : ' + nb((plein ? rep : repP)[i] / 1e6) + ' M)</title></circle>';
+                }
+            });
+            return t;
+        };
+        s += reprisSvg(r1, true) + (cmp ? reprisSvg(r0, false) : '');
         s1.forEach(function (v, i) {
             if (v === null) {
                 return;
@@ -1039,6 +1066,16 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         }
         if (enCours) {
             lg += '<span>' + M[now.getMonth()] + ' en cours : ' + nb(o.mois[now.getMonth()] / 1e6) + ' M (non tracé)</span>';
+        }
+        var nbRepris = rep.filter(function (v) {
+            return v > 0;
+        }).length;
+        if (nbRepris) {
+            var totRepris = rep.reduce(function (x, y) {
+                return x + (y || 0);
+            }, 0);
+            lg += '<span data-tb="legendeRepris"><i style="background:#d97706"></i>Repris d\'un autre logiciel : ' + nbRepris + ' mois, <b data-repris="'
+                    + totRepris + '">' + nb(totRepris / 1e6) + ' M FCFA</b> (points orange : Prestige + repris)</span>';
         }
         lg += '<span>Pastilles : évolution par rapport au mois précédent</span>';
         c.innerHTML = s + '<div class="tb-legende">' + lg + '</div>';

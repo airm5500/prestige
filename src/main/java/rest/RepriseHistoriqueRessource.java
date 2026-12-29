@@ -78,8 +78,9 @@ public class RepriseHistoriqueRessource {
             return Response.ok(new JSONObject().put("success", false).put("message", "Saisie illisible.").toString())
                     .build();
         }
-        Long[] v = new Long[4];
-        String[] cles = { "caTtc", "achatsTtc", "caHt", "nbVentes" };
+        /* demande du 28/12 : comptant, credit, marge et TVA, lus seulement en saisie detaillee */
+        Long[] v = new Long[8];
+        String[] cles = { "caTtc", "achatsTtc", "caHt", "nbVentes", "comptant", "credit", "marge", "tva" };
         for (int i = 0; i < cles.length; i++) {
             Object o = c.opt(cles[i]);
             String t = o == null || JSONObject.NULL.equals(o) ? "" : String.valueOf(o);
@@ -90,11 +91,37 @@ public class RepriseHistoriqueRessource {
                         .put("message", "Montants entiers seulement (" + cles[i] + ").").toString()).build();
             }
         }
-        String erreur = service.repriseEnregistrer(c.optString("mois"), v[0], v[1], v[2], v[3], u.getLgUSERID());
+        String erreur = service.repriseEnregistrer(c.optString("mois"), v[0], v[1], v[2], v[3],
+                new Long[] { v[4], v[5], v[6], v[7] }, u.getLgUSERID());
         if (erreur != null) {
             return Response.ok(new JSONObject().put("success", false).put("message", erreur).toString()).build();
         }
         return Response.ok(new JSONObject().put("success", true).put("message", "Mois enregistré.").toString()).build();
+    }
+
+    /**
+     * Demande du 28/12 : les deux reglages de la reprise, {saisie: SIMPLE | DETAILLEE} et/ou {periodePartielle:
+     * NON_COMPTE | PRORATA}. Meme droit que la saisie.
+     */
+    @POST
+    @Path("reglages")
+    @Consumes("application/json")
+    public Response reglages(String corps) {
+        JSONObject[] refus = new JSONObject[1];
+        if (autorise(refus) == null) {
+            return Response.ok(refus[0].toString()).build();
+        }
+        JSONObject c;
+        try {
+            c = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps);
+        } catch (Exception e) {
+            return Response.ok(new JSONObject().put("success", false).put("message", "Réglage illisible.").toString())
+                    .build();
+        }
+        String erreur = service.repriseReglages(c.has("saisie") ? c.optString("saisie") : null,
+                c.has("periodePartielle") ? c.optString("periodePartielle") : null);
+        return Response.ok(new JSONObject().put("success", erreur == null)
+                .put("message", erreur == null ? "Réglage enregistré." : erreur).toString()).build();
     }
 
     @DELETE

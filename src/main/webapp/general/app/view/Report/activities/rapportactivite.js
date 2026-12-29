@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.Report.activities.rapportactivite', {
     extend: 'Ext.panel.Panel',
     xtype: 'activitiessummary',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.RepriseAffichage'],
     initComponent: function () {
         var me = this;
         var castore = new Ext.data.Store({
@@ -184,6 +184,13 @@ Ext.define('testextjs.view.Report.activities.rapportactivite', {
                     tvaCmt.removeAll();
                     recettes.removeAll();
                     achatsstore.removeAll();
+                    /* demande du 28/12 : les mois repris d'un autre logiciel, sous le chiffre d'affaires Prestige */
+                    var R = testextjs.view.commun.RepriseAffichage, bloc = Ext.getCmp('repriseActivite'),
+                            reprise = records && records.length ? records[0].raw.reprise : null;
+                    if (bloc && R) {
+                        bloc.update(R.blocRecap(reprise));
+                        bloc.up('panel').setVisible(R.aMontrer(reprise));
+                    }
                     Ext.each(records, function (record, index, records) {
                         tvaCmt.add({'VNO': record.get('VNO'), 'VO': record.get('VO')});
                         Ext.each(record.data.datatva, function (r, i) {
@@ -438,6 +445,15 @@ Ext.define('testextjs.view.Report.activities.rapportactivite', {
                         layout: 'hbox',
                         border: true,
                         items: [myCAview, myTVAview, mytplcmt]
+                    }, {
+                        /* demande du 28/12 : part reprise d'un autre logiciel et total « Prestige + repris » */
+                        xtype: 'panel',
+                        title: 'REPRIS D\'UN AUTRE LOGICIEL',
+                        width: '99%',
+                        margin: '5',
+                        hidden: true,
+                        border: true,
+                        items: [{xtype: 'component', id: 'repriseActivite', padding: 5, html: ''}]
                     },
                     {
                         xtype: 'panel',

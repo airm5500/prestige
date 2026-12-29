@@ -194,8 +194,32 @@ public class TableauBordRessource {
         return Response.ok(evolutionCorps(annee, frais == 1)).build();
     }
 
-    /** Corps de la courbe (separe de la reponse HTTP pour le test de coherence). */
+    /**
+     * Corps de la courbe (separe de la reponse HTTP pour le test de coherence). Demande du 28/12 : le CA TTC repris
+     * d'un autre logiciel, mois par mois, voyage a part ({@code reprisMois}, {@code reprisPrecedente}) ; les series
+     * Prestige ({@code mois}, {@code precedente}) ne changent pas. Lu a chaque appel (table de quelques lignes) :
+     * jamais garde en cache, une saisie de la reprise se voit tout de suite.
+     */
     String evolutionCorps(Integer annee, boolean frais) {
+        int courante = LocalDate.now(horloge).getYear();
+        int a = annee == null || annee > courante || annee < courante - 2 ? courante : annee;
+        String prestige = evolutionPrestige(annee, frais);
+        try {
+            JSONObject o = new JSONObject(prestige);
+            if (!o.optBoolean("success", false) || balanceService == null) {
+                return prestige;
+            }
+            o.put("reprisMois", new org.json.JSONArray(balanceService.repriseCaParMois(a)));
+            o.put("reprisPrecedente", new org.json.JSONArray(balanceService.repriseCaParMois(a - 1)));
+            return o.toString();
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(TableauBordRessource.class.getName())
+                    .log(java.util.logging.Level.WARNING, "tableau de bord : reprise de l'historique illisible", e);
+            return prestige;
+        }
+    }
+
+    private String evolutionPrestige(Integer annee, boolean frais) {
         LocalDate aujourdhui = LocalDate.now(horloge);
         int courante = aujourdhui.getYear();
         int a = annee == null || annee > courante || annee < courante - 2 ? courante : annee;

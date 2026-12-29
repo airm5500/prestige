@@ -426,7 +426,28 @@ public class BalanceServiceImpl implements BalanceService {
             ventilation.put("tva", VentilationBalance.tva(statistiqueTvaPeriodique(balanceParams)));
         }
         json.put("ventilation", ventilation);
+        /*
+         * la part reprise (demande du 28/12) n'est pas ajoutee ici : methode commune aux depots, au carnet, a la caisse
+         * et a l'analyse ; seuls les ecrans de l'officine l'ajoutent (retour Codex du 29/12)
+         */
         return json;
+    }
+
+    @Override
+    public JSONObject reprise(String dtStart, String dtEnd, long prestigeCa, long prestigeAchats) {
+        LocalDate du, au;
+        try {
+            du = LocalDate.parse(String.valueOf(dtStart).trim());
+            au = LocalDate.parse(String.valueOf(dtEnd).trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return new JSONObject().put("present", false);
+        }
+        return PilotageHistoriqueExterne.reprise(em, du, au, prestigeCa, prestigeAchats);
+    }
+
+    @Override
+    public long[] repriseCaParMois(int annee) {
+        return PilotageHistoriqueExterne.caParMois(em, annee);
     }
 
     /**
@@ -634,7 +655,6 @@ public class BalanceServiceImpl implements BalanceService {
             json.put("total", v.size());
             json.put("data", new JSONArray(v));
             json.put("metaData", new JSONObject(k));
-
         });
         LOG.log(Level.INFO, "[PERF] Serialisation JSON tableau board: {0} ms", System.currentTimeMillis() - tJson);
         return json;

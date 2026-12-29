@@ -53,6 +53,9 @@ public class DashBoardRessource {
     DashBoardService dashBoardService;
     @EJB
     private ReportUtil reportUtil;
+    /** demande du 28/12 : part reprise d'un autre logiciel dans le recapitulatif d'activite */
+    @EJB
+    private rest.service.BalanceService balanceService;
 
     // Cache memoire court pour les agregats les plus lourds du tableau de bord (scans annuels/mensuels).
     // Les donnees sont globales a l'officine : une entree par endpoint suffit.
@@ -271,6 +274,12 @@ public class DashBoardRessource {
                         new JSONObject().put("th", f.apply(r.getMontantTotalHT()))
                                 .put("ttc", f.apply(r.getMontantTotalTTC())).put("tva", f.apply(r.getMontantTotalTVA()))
                                 .put("marge", f.apply(r.getMarge())).put("ratio", r.getRatio()));
+        /*
+         * demande du 28/12 : les mois repris d'un autre logiciel, a part ; le CA TTC et les achats TTC ci-dessus
+         * restent ceux de Prestige, le total « Prestige + repris » les ajoute
+         */
+        o.put("reprise",
+                balanceService.reprise(debut.toString(), fin.toString(), r.getMontantTTC(), r.getMontantTotalTTC()));
         return Response.ok().entity(new JSONObject().put("data", new JSONArray().put(o)).put("total", 1).toString())
                 .build();
     }
