@@ -2,8 +2,8 @@
 
 - Fichier : `prestige-officine-2026-12-29-finale5.war`, dans `D:\projet\p3\wars-session-principale\`.
 - sha256 : `2ca4988c92e0404acae1c2859eb23fcc168e44c41f5e20eb54fa7dbae0006f43`
-- Code : branche `PRES-/retour-deux-volets-2812`, `1159298df` : la version finale 3 plus les changements ci-dessous. Pas
-  encore dans `integration/recette-2026-10-29`.
+- Code : branche `PRES-/retour-deux-volets-2812`, `1159298df` : la version finale 3 plus les changements ci-dessous.
+  Fusionnée dans `integration/recette-2026-10-29` le 29/12 (`ade2affd6`, qui n'ajoute qu'une correction de test).
 - Remplace la version finale 4 du 29/12 : seule la fenêtre de retour fournisseur change. La notice de la finale 3 reste valable.
 - **Campagne complète passée le 29/12** (base clementine) : 35 tests en échec sur environ 150, aucun attribué à cette version. 26 passent une fois rejoués sur une base plus fournie (capitale), 7 étaient déjà connus, 1 venait du test lui-même (corrigé). Le dernier, la proforma en carnet, n'a pas pu être rejoué faute de données d'essai : son code n'a pas changé depuis son dernier passage complet le 28/12.
 - L'essayer sur un poste d'essai avant une officine.
