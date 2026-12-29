@@ -367,6 +367,55 @@ public class PilotageService {
         return null;
     }
 
+    /** Import de la reprise (29/12) : lit un CSV, un Excel ou un PDF et rend l'apercu ; n'ecrit rien. */
+    public JSONObject repriseImportLire(byte[] fichier) {
+        RepriseImport.Lecture l = RepriseImport.lire(fichier);
+        return RepriseImport.apercu(l, PilotageHistoriqueExterne.montants(em), repriseDetaillee(),
+                java.time.YearMonth.now(), PilotageHistoriqueExterne.basculement(em));
+    }
+
+    /** Import de la reprise : enregistre les lignes confirmees, toutes ou aucune. Rend {success, message, nombre}. */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRED)
+    public JSONObject repriseImporter(org.json.JSONArray lignes, String saisie, String userId) {
+        boolean detaillee = repriseDetaillee();
+        /* l'apercu montre a l'utilisateur ne vaut que pour le reglage sous lequel il a ete lu */
+        if (!(detaillee ? RepriseSurPeriode.DETAILLEE : RepriseSurPeriode.SIMPLE).equals(saisie)) {
+            return new JSONObject().put("success", false).put("message",
+                    "Le réglage de la saisie a changé depuis la lecture. Relisez le fichier. Rien n'a été enregistré.");
+        }
+        java.util.Set<String> existants = PilotageHistoriqueExterne.montants(em).keySet();
+        java.util.List<RepriseImport.Ligne> l;
+        try {
+            l = RepriseImport.confirmees(lignes, existants, detaillee, java.time.YearMonth.now(),
+                    PilotageHistoriqueExterne.basculement(em));
+        } catch (IllegalArgumentException e) {
+            return new JSONObject().put("success", false).put("message", e.getMessage());
+        }
+        for (RepriseImport.Ligne x : l) {
+            PilotageHistoriqueExterne.Mois m = new PilotageHistoriqueExterne.Mois(x.mois, x.v[0], x.v[1], x.v[2],
+                    x.v[3] == null ? null : x.v[3].intValue(),
+                    detaillee ? java.util.Arrays.copyOfRange(x.v, 4, 8) : null);
+            if (existants.contains(x.mois)) {
+                PilotageHistoriqueExterne.enregistrer(em, m, userId, "IMPORT");
+            } else {
+                PilotageHistoriqueExterne.creer(em, m, userId, "IMPORT");
+            }
+        }
+        CACHE.clear();
+        return new JSONObject().put("success", true).put("nombre", l.size()).put("message",
+                l.size() == 1 ? "1 mois importé." : l.size() + " mois importés.");
+    }
+
+    /** Modele CSV a remplir : douze mois jusqu'au mois du basculement (ou au mois en cours si aucune vente). */
+    public String repriseModele() {
+        java.time.YearMonth b = PilotageHistoriqueExterne.basculement(em);
+        return RepriseImport.modele(b == null ? java.time.YearMonth.now() : b, repriseDetaillee());
+    }
+
+    private boolean repriseDetaillee() {
+        return RepriseSurPeriode.DETAILLEE.equals(PilotageHistoriqueExterne.saisie(em));
+    }
+
     /**
      * Demande du 28/12 : change les reglages de la reprise ({@code null} : inchange), en une transaction ; rien n'est
      * change si l'un est invalide. Message d'erreur, ou null.

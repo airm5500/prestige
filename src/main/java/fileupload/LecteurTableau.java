@@ -102,7 +102,7 @@ final class LecteurTableau {
 
     static List<List<String>> lire(byte[] contenu, char separateur, char decimale) throws IOException {
         if (estExcel(contenu)) {
-            return excel(contenu, decimale);
+            return excel(contenu, decimale, "");
         }
         String texte = texte(contenu);
         controlerLongueur(texte);
@@ -133,7 +133,8 @@ final class LecteurTableau {
         return l;
     }
 
-    private static List<List<String>> excel(byte[] contenu, char decimale) throws IOException {
+    /** {@code erreur} : texte rendu pour une case en erreur (« #DIV/0! », « #REF! ») ; vide pour les BL. */
+    static List<List<String>> excel(byte[] contenu, char decimale, String erreur) throws IOException {
         if (contenu.length > EXCEL_MAX) {
             throw new FichierRefuse("Le fichier Excel dépasse 5 Mo : enregistrez-le en CSV");
         }
@@ -146,7 +147,7 @@ final class LecteurTableau {
                 List<String> c = new ArrayList<>();
                 controlerColonnes(r == null ? 0 : r.getLastCellNum());
                 for (int k = 0; r != null && k < r.getLastCellNum(); k++) {
-                    c.add(cellule(r.getCell(k), decimale));
+                    c.add(enErreur(r.getCell(k)) ? erreur : cellule(r.getCell(k), decimale));
                 }
                 l.add(c);
             }
@@ -161,6 +162,11 @@ final class LecteurTableau {
             throw new IOException("fichier Excel illisible", e);
         }
         return l;
+    }
+
+    private static boolean enErreur(Cell c) {
+        return c != null && (c.getCellType() == CellType.FORMULA ? c.getCachedFormulaResultType()
+                : c.getCellType()) == CellType.ERROR;
     }
 
     private static String cellule(Cell c, char decimale) {
