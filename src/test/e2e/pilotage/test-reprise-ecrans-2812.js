@@ -28,6 +28,28 @@ const vues = require('../outils/vues');
 const privilegeEssai = require('../support/privilege-essai');
 const ENV_E2E = require('../outils/poste');
 const { ok, q, exec } = A;
+const fs = require('fs'), path = require('path');
+const { execFileSync } = require('child_process');
+/* nombre comme dans le PDF (separateur de milliers : espace) */
+const nfr = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+/* clic sur « imprimer » de la balance : PDF lu avec pdftotext, onglet referme */
+async function pdfBalance(p) {
+  const ctx = p.context();
+  const [rep] = await Promise.all([ctx.waitForEvent('response', { predicate: (r) => r.url().includes('/balancesalecash/pdf'), timeout: 180000 }).catch(() => null),
+    vues.cliquer(p, 'balancesalecahs #imprimer')]);
+  let corps = rep ? await rep.body().catch(() => null) : null;
+  if (rep && (!corps || corps.slice(0, 4).toString() !== '%PDF')) { corps = await (await ctx.request.get(rep.url())).body().catch(() => null); }
+  let texte = '';
+  if (corps && corps.slice(0, 4).toString() === '%PDF') {
+    const f = path.join(ENV_E2E.TMP, 'e2e-reprise-balance.pdf'); fs.writeFileSync(f, corps);
+    texte = execFileSync('pdftotext', ['-raw', f, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    fs.unlinkSync(f);
+  }
+  await p.waitForTimeout(500);
+  for (const pg of ctx.pages()) { if (pg !== p) { await pg.close().catch(() => {}); } }
+  return texte;
+}
 
 /* menu d'un ecran par son composant : le libelle change d'une base a l'autre */
 async function ouvrirParComposant(p, xtype) {
@@ -281,10 +303,20 @@ async function tdb(p, du, au) {
     await verifierBalance('mois entiers sans vente Prestige', P_SANS[0], P_SANS[1], false, prestigeAvant.sans.balance);
     const bB = await verifierBalance('mois du basculement (ventes Prestige + repris)', P_BASC[0], P_BASC[1], false, prestigeAvant.basc.balance);
     ok('2. Balance du mois du basculement : des ventes Prestige existent (jeu varié)', (bB.json.metaData || {}).montantNet > 0, (bB.json.metaData || {}).montantNet);
+    {
+      const t = await pdfBalance(p), m = bB.json.metaData;
+      const attendu = `PRESTIGE + REPRIS ${nfr(m.nbreVente + M3.nbVentes)} ${nfr(m.montantTTC + M3.caTtc)} ${nfr(m.montantRemise)} ${nfr(bB.json.reprise.totalCa)}`;
+      ok('2. PDF de la balance du mois du basculement = écran : ligne reprise, total Prestige + repris, achats', t.includes(`Repris d'un autre logiciel ${M3.nbVentes} ${nfr(M3.caTtc)} ${nfr(M3.caTtc)}`)
+        && t.includes(attendu) && t.includes(`Achats repris ${nfr(M3.achatsTtc)} Achats Prestige + repris ${nfr(bB.json.reprise.totalAchats)}`), attendu + ' | ' + (t.match(/Repris d.un autre logiciel.{0,160}/) || [''])[0]);
+    }
     ok('2. Balance du mois du basculement : nombre de ventes Prestige + repris = ventes Prestige + ventes reprises', nombre(bB.ecran.total && bB.ecran.total[1]) === (bB.json.metaData.nbreVente || 0) + M3.nbVentes, JSON.stringify(bB.ecran.total));
     const bC = await verifierBalance('période qui coupe un mois (non compté)', P_COUPE[0], P_COUPE[1], false);
     ok('2. Balance coupée : seul le mois entier est compté ; le mois coupé est signalé « Non compté »',
       bC.r.caTtc === M2.caTtc && JSON.stringify(bC.r.moisPartiels) === JSON.stringify([M1.mois]) && !!bC.ecran.mention && /Non compt/.test(bC.ecran.mention[0]) && bC.ecran.mention[0].includes(M1.mois), JSON.stringify(bC.ecran.mention));
+    {
+      const t = await pdfBalance(p);
+      ok('2. PDF de la balance coupée = écran : mois de juin seul, mai signalé « Non compté »', t.includes(`Repris d'un autre logiciel ${nfr(M2.caTtc)} ${nfr(M2.caTtc)}`) && t.includes(`Non compté (mois partiel) : ${M1.mois}`), (t.match(/Repris d.un autre logiciel.{0,200}/) || [''])[0]);
+    }
     const bS = await balance(p, P_SANS[0], P_SANS[1]);
     ok('2. Saisie simple : comptant, crédit, marge et TVA vides (API) et absents de l\'écran', ['comptant', 'credit', 'marge', 'tva'].every((k) => bS.json.reprise[k] === null) && !bS.ecran.comptant && bS.ecran.marge === null, JSON.stringify(bS.json.reprise));
     ok('2. Champ facultatif : nombre de ventes vide quand un mois compté ne le porte pas', bS.json.reprise.nbVentes === null && nombre(bS.ecran.repris[1]) === null, JSON.stringify(bS.ecran.repris));
@@ -387,6 +419,11 @@ async function tdb(p, du, au) {
     ok('4. Balance de juin (détaillée) : lignes « dont comptant » et « dont crédit » = API = base', bD.json.reprise.comptant === DET.comptant && bD.json.reprise.credit === DET.credit
       && nombre(bD.ecran.comptant && bD.ecran.comptant[4]) === DET.comptant && nombre(bD.ecran.credit && bD.ecran.credit[4]) === DET.credit, JSON.stringify([bD.ecran.comptant, bD.ecran.credit]));
     ok('4. Balance de juin : marge et TVA reprises à l\'écran = base', nombre(bD.ecran.marge) === DET.marge && nombre(bD.ecran.tva) === DET.tva, bD.ecran.marge + ' / ' + bD.ecran.tva);
+    {
+      const t = await pdfBalance(p);
+      ok('4. PDF de la balance de juin (détaillée) = écran : dont comptant, dont crédit, marge et TVA reprises', t.includes(`dont comptant ${nfr(DET.comptant)}`) && t.includes(`dont crédit ${nfr(DET.credit)}`)
+        && t.includes(`Marge reprise ${nfr(DET.marge)} TVA reprise ${nfr(DET.tva)}`), (t.match(/Repris d.un autre logiciel.{0,200}/) || [''])[0]);
+    }
     const bD2 = await balance(p, P_SANS[0], P_SANS[1]);
     ok('4. Balance mai + juin : mai n\'a pas le détail, comptant / crédit / marge / TVA vides (pas de total faux)', ['comptant', 'credit', 'marge', 'tva'].every((k) => bD2.json.reprise[k] === null)
       && bD2.ecran.comptant && nombre(bD2.ecran.comptant[4]) === null, JSON.stringify(bD2.json.reprise));
