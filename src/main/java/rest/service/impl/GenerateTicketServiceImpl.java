@@ -977,9 +977,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         r.tiersPayants = tps;
         r.total = Math.abs(v.getIntPRICE() == null ? 0 : v.getIntPRICE());
         r.remise = Math.abs(v.getIntPRICEREMISE() == null ? 0 : v.getIntPRICEREMISE());
-        int partClient = "VO".equals(v.getStrTYPEVENTE())
-                ? Math.abs(v.getIntCUSTPART() == null ? 0 : v.getIntCUSTPART()) : r.total - r.remise;
-        r.partClient = DateConverter.arrondiModuloOfNumber(Math.max(0, partClient), 5);
+        r.partClient = "VO".equals(v.getStrTYPEVENTE())
+                ? Math.abs(TicketCombine.partClientImprimee(getEntityManager(), v))
+                : DateConverter.arrondiModuloOfNumber(Math.max(0, r.total - r.remise), 5);
         return r;
     }
 
@@ -2088,12 +2088,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         datas.add("Matricule Assuré:: " + c.getStrNUMEROSECURITESOCIAL());
         datas.add("Bénéficiaire:: " + bb);
-        int partClt = p.getIntCUSTPART();
-        if (partClt < 0) {
-            partClt = (-1) * DateConverter.arrondiModuloOfNumber(Math.abs(partClt), 5);
-        } else {
-            partClt = DateConverter.arrondiModuloOfNumber(partClt, 5);
-        }
+        int partClt = TicketCombine.partClientImprimee(getEntityManager(), p);
         datas.add("Part du Client:: " + DateConverter.amountFormat(partClt) + "  CFA");
         // demande 66 (20/11) : taux imprimes bornes a 100 % au total sur les organismes imprimes (part nulle retiree),
         // dans le meme ordre ; ConversionTicket.clients applique la meme regle (sans effet sur des taux deja bornes),
@@ -2696,12 +2691,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
 
         } else {
-            Integer venteNet = oPreenregistrement.getIntCUSTPART();
-            if (venteNet > 0) {
-                venteNet = DateConverter.arrondiModuloOfNumber(oPreenregistrement.getIntCUSTPART(), 5);
-            } else {
-                venteNet = (-1) * DateConverter.arrondiModuloOfNumber(Math.abs(oPreenregistrement.getIntCUSTPART()), 5);
-            }
+            int venteNet = TicketCombine.partClientImprimee(getEntityManager(), oPreenregistrement);
 
             if (oPreenregistrement.getIntPRICEREMISE() > 0) {
                 datas.add("* ;(-) " + DateConverter.amountFormat(oPreenregistrement.getIntPRICEREMISE()) + "; F CFA;1");
@@ -2730,16 +2720,13 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                                 montantVerseAfficheTicket(venteReglements, clotureVenteParams.getMontantRecu()), 5))
                         + "; F CFA;0");
                 // Meme regle que pour le net : la part client est deja nette de la remise.
-                final Integer change = clotureVenteParams.getMontantRecu()
-                        - DateConverter.arrondiModuloOfNumber(oPreenregistrement.getIntCUSTPART(), 5);
+                final Integer change = clotureVenteParams.getMontantRecu() - venteNet;
                 lignesMonnaieVo(datas, oPreenregistrement, change);
 
             }
         }
         if (estDiffere(oPreenregistrement, clotureVenteParams.getTypeRegleId())) {
-            int du = Math.max(0, DateConverter.arrondiModuloOfNumber(
-                    Math.max(0, oPreenregistrement.getIntCUSTPART() == null ? 0 : oPreenregistrement.getIntCUSTPART()),
-                    5));
+            int du = Math.max(0, TicketCombine.partClientImprimee(getEntityManager(), oPreenregistrement));
             Integer recu = clotureVenteParams.getMontantRecu();
             return ReglementTicket.differe(datas, Math.max(0, Math.min(recu == null ? 0 : recu, du)));
         }
@@ -2775,14 +2762,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
 
         } else {
-            Integer venteNet = oPreenregistrement.getIntCUSTPART();
+            int venteNet = TicketCombine.partClientImprimee(getEntityManager(), oPreenregistrement);
             if (remise > 0) {
                 datas.add("* ;(-) " + DateConverter.amountFormat(remise) + "; F CFA;1");
-            }
-            if (venteNet >= 0) {
-                venteNet = DateConverter.arrondiModuloOfNumber(venteNet, 5);
-            } else {
-                venteNet = (-1) * DateConverter.arrondiModuloOfNumber((-1) * venteNet, 5);
             }
             // La part client (intCUSTPART) est DEJA nette de la remise : le moteur de calcul la
             // deduit (part client = total - part tiers payant - remise). La re-deduire ici
