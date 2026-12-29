@@ -216,10 +216,9 @@ async function tdb(p, du, au) {
 }
 
 (async () => {
-  let sess;
+  let sess, tableRenommee = false;
   /* droits des menus le temps du test (ajoutes seulement s'ils manquent, retires a la fin) */
   const droits = ['P_SM_REPRISE_HISTORIQUE', 'P_SM_ACTIVITIESSUM', 'P_SM_BALANCE_SALECASH', 'P_SM_PHARMDASHBOARD'].map((d) => privilegeEssai(q, exec, ENV_E2E.LOGIN, d));
-  droits.forEach((d) => d.accorder());
   /* preference du tableau de bord (annee de la courbe) : le clic sur une annee l'enregistre ; remise a l'identique */
   const prefSql = "FROM t_preference_utilisateur WHERE lg_USER_ID = '" + A.ADMIN + "' AND str_CLE = 'tableau-bord'";
   const prefAvant = q('SELECT COUNT(*) ' + prefSql) === '1' ? q('SELECT txt_VALEUR ' + prefSql) : null;
@@ -229,6 +228,7 @@ async function tdb(p, du, au) {
   const reglagesAvant = { saisie: parametre('KEY_REPRISE_SAISIE'), partielle: parametre('KEY_REPRISE_PERIODE_PARTIELLE') };
   const tableOk = q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_historique_externe' AND COLUMN_NAME = 'comptant_ttc'") === '1';
   try {
+    droits.forEach((d) => d.accorder());
     const pc = (n, c, d) => { ok(n, c, d); return !!c; };
     const pre = [
       pc('Précondition : migration V9.2.2 passée (colonnes détaillées, deux réglages)', tableOk && !!reglagesAvant.saisie && !!reglagesAvant.partielle, JSON.stringify(reglagesAvant)),
@@ -388,6 +388,38 @@ async function tdb(p, du, au) {
       ok('2. Courbe : la préférence d\'année du tableau de bord est remise comme avant le test', (q('SELECT COUNT(*) ' + prefSql) === '1' ? q('SELECT txt_VALEUR ' + prefSql) : null) === prefAvant);
     }
 
+    /* 2b. retour Codex du 29/12 : la reprise vaut pour l'officine entiere ; ni depot, ni carnet ne la recoivent */
+    {
+      const d = `dtStart=${P_BASC[0]}&dtEnd=${P_BASC[1]}`;
+      const autres = {
+        depot: await api('GET', `../api/v1/balance/balancesalecashdepot?${d}&emplacementId=ZZE2E-DEPOT`),
+        carnet: await api('GET', `../api/v1/balance/balancesalecash/carnet?${d}`),
+        carnetDepot: await api('GET', `../api/v1/balance/balancesalecash/carnet-depot?${d}`),
+        tableauCarnet: await api('GET', `../api/v1/tableau-board/carnet?${d}`)
+      };
+      ok('2b. Balance d\'un dépôt, carnet, carnet-dépôt, tableau carnet : réponse normale, sans part reprise', Object.values(autres).every((j) => j.http === 200 && j.reprise === undefined),
+        JSON.stringify(Object.entries(autres).map(([k, j]) => [k, j.http, j.reprise ? j.reprise.caTtc : 'absente'])));
+    }
+    /* 2c. retour Codex du 29/12 : lecture de la reprise en erreur (table absente) : ecrans Prestige intacts */
+    {
+      const an = Number(BASC.slice(0, 4)), d = `dtStart=${P_BASC[0]}&dtEnd=${P_BASC[1]}`;
+      exec('RENAME TABLE t_historique_externe TO t_historique_externe_zze2e');
+      tableRenommee = true;
+      try {
+        const b = await api('GET', `../api/v1/balance/balancesalecash?${d}`);
+        const r = await api('GET', `../api/v1/recap/activites?dt_start=${P_BASC[0]}&dt_end=${P_BASC[1]}`);
+        const t = await api('GET', `../api/v1/tableau-board/tableau?${d}`);
+        const e = await api('GET', `../api/v1/tableau-bord/evolution?annee=${an}&frais=1`);
+        ok('2c. Reprise illisible : balance HTTP 200, totaux Prestige identiques, reprise signalée en erreur', b.http === 200 && JSON.stringify(b.metaData || {}) === prestigeAvant.basc.balance && b.reprise && b.reprise.erreur === true, JSON.stringify([b.http, b.reprise, b.brut]));
+        ok('2c. Reprise illisible : récapitulatif HTTP 200, chiffres Prestige identiques', r.http === 200 && r.data && JSON.stringify(Object.assign({}, r.data[0], { reprise: undefined })) === prestigeAvant.basc.recap, JSON.stringify([r.http, r.brut]));
+        ok('2c. Reprise illisible : tableau du pharmacien HTTP 200, totaux Prestige identiques', t.http === 200 && JSON.stringify(t.metaData || {}) === prestigeAvant.basc.tdb, JSON.stringify([t.http, t.brut]));
+        ok('2c. Reprise illisible : courbe HTTP 200, série Prestige identique', e.http === 200 && JSON.stringify(e.mois) === JSON.stringify(evoAvant[an].mois), JSON.stringify([e.http, e.brut]));
+      } finally {
+        exec('RENAME TABLE t_historique_externe_zze2e TO t_historique_externe');
+        tableRenommee = false;
+      }
+    }
+
     /* 3. prorata */
     await ouvrirReprise(p);
     let x = await reglage(p, 'partielleProrata');
@@ -467,13 +499,16 @@ async function tdb(p, du, au) {
   } catch (e) {
     if (e.message !== 'PRECONDITION') { ok('Exécution sans exception', false, e.stack); }
   } finally {
-    /* nettoyage : seulement ce que le test a ecrit, et les reglages d'avant */
-    for (const m of [...ecrits]) { exec(`DELETE FROM t_historique_externe WHERE mois = '${m}'`); }
-    if (reglagesAvant.saisie) { exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.saisie}' WHERE str_KEY = 'KEY_REPRISE_SAISIE'`); }
-    if (reglagesAvant.partielle) { exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.partielle}' WHERE str_KEY = 'KEY_REPRISE_PERIODE_PARTIELLE'`); }
-    droits.forEach((d) => d.reprendre());
-    remettrePref();
+    /* nettoyage : seulement ce que le test a ecrit, et les reglages d'avant ; chaque etape protegee des autres */
+    const etape = (f) => { try { f(); } catch (e) { ok('Nettoyage sans erreur', false, e.message); } };
+    if (tableRenommee) { etape(() => exec('RENAME TABLE t_historique_externe_zze2e TO t_historique_externe')); }
+    for (const m of [...ecrits]) { etape(() => exec(`DELETE FROM t_historique_externe WHERE mois = '${m}'`)); }
+    if (reglagesAvant.saisie) { etape(() => exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.saisie}' WHERE str_KEY = 'KEY_REPRISE_SAISIE'`)); }
+    if (reglagesAvant.partielle) { etape(() => exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.partielle}' WHERE str_KEY = 'KEY_REPRISE_PERIODE_PARTIELLE'`)); }
+    droits.forEach((d) => etape(() => d.reprendre()));
+    etape(remettrePref);
     if (sess) { await sess.b.close().catch(() => {}); }
-    A.bilan();
+    /* retour Codex du 29/12 : un FAIL rend le test bloquant (code de sortie non nul) */
+    process.exitCode = A.bilan() ? 1 : 0;
   }
 })();

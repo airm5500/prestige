@@ -292,6 +292,46 @@ class RepriseSurPeriodeCoherenceTest {
         assertTrue(EditionBalance.lignesReprise(null, new JSONObject()).isEmpty(), "sans bloc : rien");
     }
 
+    /**
+     * Retour Codex du 29/12 : au prorata, comptant + credit doit rester egal au CA repris (chaque mois les a saisis
+     * egaux) ; une marge negative s'arrondit comme une positive (demi-unite eloignee de zero, comme HALF_UP).
+     */
+    @Test
+    void prorataGardeComptantPlusCreditEtArrondiSymetrique() {
+        Random r = new Random(20261233L);
+        for (int c = 0; c < CAS; c++) {
+            List<RepriseSurPeriode.Ligne> lignes = new ArrayList<>();
+            for (int m = 1; m <= 12; m++) {
+                long ca = r.nextInt(5) == 0 ? r.nextInt(5) : r.nextInt(80_000_000);
+                long comptant = ca == 0 ? 0 : (long) (r.nextDouble() * (ca + 1));
+                long marge = r.nextInt(3) == 0 ? -r.nextInt(5_000_000) : r.nextInt(5_000_000);
+                lignes.add(new RepriseSurPeriode.Ligne(String.format("2025-%02d", m), ca, r.nextInt(1000), null, null,
+                        comptant, ca - comptant, marge, (long) r.nextInt(1000)));
+            }
+            LocalDate a = LocalDate.of(2025, 1, 1).plusDays(r.nextInt(365)),
+                    b = LocalDate.of(2025, 1, 1).plusDays(r.nextInt(365));
+            LocalDate du = a.isBefore(b) ? a : b, au = a.isBefore(b) ? b : a;
+            RepriseSurPeriode.Resultat x = RepriseSurPeriode.calculer(du, au, lignes, true);
+            assertEquals(x.caTtc,
+                    (long) RepriseSurPeriode.facultatif(x, "comptant") + RepriseSurPeriode.facultatif(x, "credit"),
+                    "comptant + credit = CA repris " + c);
+            long marge = 0;
+            for (RepriseSurPeriode.Ligne l : lignes) {
+                YearMonth m = YearMonth.parse(l.mois);
+                LocalDate d = m.atDay(1).isBefore(du) ? du : m.atDay(1),
+                        f = m.atEndOfMonth().isAfter(au) ? au : m.atEndOfMonth();
+                if (f.isBefore(d)) {
+                    continue;
+                }
+                int jours = (int) (f.toEpochDay() - d.toEpochDay() + 1);
+                marge += arrondi(l.facultatifs[4], jours, m.lengthOfMonth());
+            }
+            assertEquals(marge, (long) RepriseSurPeriode.facultatif(x, "marge"), "marge (negatives comprises) " + c);
+        }
+        assertEquals(-1, RepriseSurPeriode.part(-1, 15, 30), "demi-unite negative : -0,5 -> -1");
+        assertEquals(-484, RepriseSurPeriode.part(-1000, 15, 31));
+    }
+
     @Test
     void partArrondieAuPlusPres() {
         assertEquals(0, RepriseSurPeriode.part(0, 15, 31));
