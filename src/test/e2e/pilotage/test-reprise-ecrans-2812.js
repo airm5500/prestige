@@ -198,6 +198,12 @@ async function tdb(p, du, au) {
   /* droits des menus le temps du test (ajoutes seulement s'ils manquent, retires a la fin) */
   const droits = ['P_SM_REPRISE_HISTORIQUE', 'P_SM_ACTIVITIESSUM', 'P_SM_BALANCE_SALECASH', 'P_SM_PHARMDASHBOARD'].map((d) => privilegeEssai(q, exec, ENV_E2E.LOGIN, d));
   droits.forEach((d) => d.accorder());
+  /* preference du tableau de bord (annee de la courbe) : le clic sur une annee l'enregistre ; remise a l'identique */
+  const prefSql = "FROM t_preference_utilisateur WHERE lg_USER_ID = '" + A.ADMIN + "' AND str_CLE = 'tableau-bord'";
+  const prefAvant = q('SELECT COUNT(*) ' + prefSql) === '1' ? q('SELECT txt_VALEUR ' + prefSql) : null;
+  const remettrePref = () => {
+    if (prefAvant === null) { exec('DELETE ' + prefSql); } else { exec("UPDATE t_preference_utilisateur SET txt_VALEUR = '" + prefAvant.replace(/'/g, "''") + "' WHERE lg_USER_ID = '" + A.ADMIN + "' AND str_CLE = 'tableau-bord'"); }
+  };
   const reglagesAvant = { saisie: parametre('KEY_REPRISE_SAISIE'), partielle: parametre('KEY_REPRISE_PERIODE_PARTIELLE') };
   const tableOk = q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_historique_externe' AND COLUMN_NAME = 'comptant_ttc'") === '1';
   try {
@@ -344,7 +350,10 @@ async function tdb(p, du, au) {
       } else {
         ok('2. Courbe à l\'écran : carte « Évolution du chiffre d\'affaires » affichée pour ce compte', false);
       }
+      await p.waitForTimeout(1000);
       await p.close();
+      remettrePref();
+      ok('2. Courbe : la préférence d\'année du tableau de bord est remise comme avant le test', (q('SELECT COUNT(*) ' + prefSql) === '1' ? q('SELECT txt_VALEUR ' + prefSql) : null) === prefAvant);
     }
 
     /* 3. prorata */
@@ -426,6 +435,7 @@ async function tdb(p, du, au) {
     if (reglagesAvant.saisie) { exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.saisie}' WHERE str_KEY = 'KEY_REPRISE_SAISIE'`); }
     if (reglagesAvant.partielle) { exec(`UPDATE t_parameters SET str_VALUE = '${reglagesAvant.partielle}' WHERE str_KEY = 'KEY_REPRISE_PERIODE_PARTIELLE'`); }
     droits.forEach((d) => d.reprendre());
+    remettrePref();
     if (sess) { await sess.b.close().catch(() => {}); }
     A.bilan();
   }
