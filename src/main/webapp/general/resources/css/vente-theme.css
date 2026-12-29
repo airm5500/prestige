@@ -4182,7 +4182,12 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .rf-champ { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 12px; color: #44566b; }
 .rf-champ > span { white-space: nowrap; }
 .rf-champ i { font-style: normal; }
-.rf-champ-bl { flex: 0 0 330px; }
+.rf-champ-bl { flex: 0 0 480px; }
+.rf-bl-ligne { display: flex; gap: 10px; align-items: center; }
+.rf-bl-ligne .vc-bouton { flex: none; height: 32px; padding: 0 16px; font-size: 13px; }
+.rf-champs > .rf-qte { flex: 0 0 112px; }
+.rf-champs > .rf-info:not(.rf-large) { flex: 0 0 178px; } /* place des champs rayon et reserve : les motifs restent alignes */
+.rf-info > div { height: 30px; line-height: 30px; font-size: 13px; color: #1c2b3a; white-space: nowrap; }
 .rf-large { flex: 1 1 0; }
 .rf-fenetre input[type="text"], .rf-fenetre select, .rf-fenetre output { box-sizing: border-box; width: 100%; height: 30px; border: 1px solid #b8c4d2; border-radius: 5px; padding: 4px 8px; background: #fff; color: #1c2b3a; font: inherit; font-size: 13px; }
 .rf-fenetre input[type="text"]:focus, .rf-fenetre select:focus { outline: 2px solid #3b82c4; outline-offset: 0; }
@@ -4190,10 +4195,10 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .rf-fenetre input:disabled, .rf-fenetre select:disabled, .rf-fenetre output { background: #eef2f6; color: #44566b; }
 .rf-fenetre .rf-nombre.rf-nombre.rf-nombre { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
 .rf-fenetre output { line-height: 21px; }
-.rf-bl { height: 30px; line-height: 30px; font-size: 13px; color: #1c2b3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rf-bl { min-width: 0; height: 30px; line-height: 30px; font-size: 14px; color: #1c2b3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rf-date, .rf-gris { color: #5d6d7e; font-size: 12px; }
-.rf-lien { border: 0; background: none; color: #1e5fa8; cursor: pointer; padding: 2px 4px; font: inherit; font-size: 12px; white-space: nowrap; }
-.rf-lien:hover { text-decoration: underline; }
+.rf-petit { height: 28px; padding: 0 10px; border: 1px solid #c3cfdb; border-radius: 5px; background: #fff; color: #1e3a5f; cursor: pointer; font: inherit; font-size: 12px; white-space: nowrap; }
+.rf-petit:hover { background: #e3edf7; }
 .rf-retirer { color: #a61b1b; }
 .rf-avis { background: #fff6e0; border: 1px solid #e8d39a; border-radius: 6px; padding: 7px 11px; color: #6b4300; }
 .rf-volets { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 14px; }
@@ -4216,7 +4221,7 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .rf-tete > span { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rf-faute { color: #a61b1b; font-size: 12px; margin-top: 4px; }
 .rf-faute:empty, .rf-gris:empty { display: none; }
-.rf-fautive input[data-q] { border-color: #a61b1b !important; }
+.rf-fautive input[data-q], .rf-faute-stock input[data-r], .rf-faute-stock input[data-rayon], .rf-faute-motif select[data-m] { border-color: #a61b1b !important; }
 .rf-aucun { padding: 34px 20px; text-align: center; color: #5d6d7e; }
 .rf-fenetre .vc-pied { flex-wrap: wrap; gap: 6px 12px; padding: 9px 18px 10px; min-height: 34px; }
 .rf-fenetre .vc-pied .vc-message { flex: 0 0 100%; min-height: 0; max-height: 48px; overflow: auto; line-height: 16px; }

@@ -125,7 +125,7 @@ const droits = ['P_VALIDER_RETOUR_FRS', 'P_ANNULER_RETOUR_FRS'].map((d) => privi
     e = await V.etat(p);
     ok('10 à retourner : refusé, avec la raison', !!e.lignes[0].faute && !/motif/.test(e.lignes[0].faute) && e.boutons.valider === 'inactif', e.lignes[0].faute);
     await p.fill(V.F + ' [data-q]', '6');
-    await p.selectOption(V.F + ' [data-motif-tout]', RETRAIT[0]);
+    await p.selectOption(V.F + ' [data-m]', RETRAIT[0]);
     await p.selectOption(V.F + ' [data-lot]', LOT[0]);
     await V.ajouter(p, B.cip);
     await p.waitForFunction(() => document.querySelectorAll('.rf-ligne').length === 2);

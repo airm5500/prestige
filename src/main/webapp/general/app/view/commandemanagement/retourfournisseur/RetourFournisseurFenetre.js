@@ -49,7 +49,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
         me.motifs = [];
         me.bl = null;
         me.retour = null;
-        me.motif = '';
+        me.motif = ''; // dernier motif choisi : propose au produit suivant, chaque ligne garde le sien
         me.commentaire = '';
         me.reponse = '';
         me.recherche = '';
@@ -93,6 +93,16 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
                 me.champ('[data-bl]').focus();
             }
         });
+    },
+
+    /* ExtJS met le curseur sur la fenetre elle-meme : il va au champ a remplir, sans quitter celui ou l'on ecrit */
+    focus: function () {
+        var dom = this.getEl().dom, actif = document.activeElement, c;
+        if (actif === dom || !dom.contains(actif)) {
+            c = this.champ('[data-bl], [data-recherche]:not(:disabled)') || dom;
+            c.focus();
+        }
+        return this;
     },
 
     finir: function () {
@@ -173,7 +183,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
             me.commentaire = me.retour.commentaire;
             me.reponse = me.retour.reponse;
             me.lignes = Ext.Array.map(me.retour.lignes, function (l) {
-                return Ext.apply({cle: ++me.suite}, l);
+                return Ext.apply({cle: ++me.suite, lotLu: l.lotId ? {id: l.lotId, numero: l.numLot} : null}, l);
             });
         }
     },
@@ -252,7 +262,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
             return 'Maximum ' + v.maximum + ' : ' + Math.max(0, v.rayon) + ' au rayon' + (p.reserve ? ', ' + Math.max(0, v.reserve) + ' en réserve' : '') + '.';
         }
         if (l.reserve < 0 || l.reserve > l.quantite) {
-            return 'La part de la réserve va de 0 à ' + l.quantite + '.';
+            return 'Rayon + réserve doivent faire ' + l.quantite + ' en tout.';
         }
         if (l.reserve > Math.max(0, v.reserve)) {
             return 'Réserve : ' + Math.max(0, v.reserve) + ' disponible(s).';
@@ -267,6 +277,11 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
             return x !== l && x.ligneBlId === l.ligneBlId && x.motif === l.motif && (x.lotId || '') === (l.lotId || '');
         });
         return double_ ? 'Même motif et même lot qu\'une autre ligne : changez l\'un des deux ou retirez la ligne.' : '';
+    },
+
+    /* le champ a corriger est celui qui est entoure */
+    classeFaute: function (f) {
+        return !f ? '' : /motif/.test(f) ? 'rf-faute-motif' : /^(Rayon|Réserve)/.test(f) ? 'rf-faute-stock' : 'rf-fautive';
     },
 
     /* boites qui sortiront : la quantite acceptee par le grossiste si elle est moindre (meme regle que le serveur) */
@@ -389,13 +404,25 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
             l = me.ligne(c.getAttribute('data-q'));
             l.quantite = me.entier(c.value);
             v = me.libre(l);
+            l.tape = null;
             l.reserve = me.self.reserveProposee(l.quantite, v.rayon, v.reserve);
-            me.champ('[data-r="' + l.cle + '"]').value = l.reserve;
+            c = me.champ('[data-r="' + l.cle + '"]');
+            if (c) {
+                c.value = l.reserve;
+            }
             me.ligneChangee();
         } else if (c.hasAttribute('data-r')) {
             l = me.ligne(c.getAttribute('data-r'));
-            /* un texte illisible est une faute, pas un zero */
+            /* un texte illisible est une faute, pas un zero ; il reste affiche tel quel */
+            l.tape = {reserve: c.value};
             l.reserve = !c.value.trim() || /^\d{1,6}$/.test(c.value.trim()) ? me.entier(c.value) : -1;
+            me.ligneChangee();
+        } else if (c.hasAttribute('data-rayon')) {
+            /* le rayon se saisit aussi : la reserve prend le reste */
+            l = me.ligne(c.getAttribute('data-rayon'));
+            l.tape = {rayon: c.value};
+            l.reserve = !c.value.trim() || /^\d{1,6}$/.test(c.value.trim()) ? l.quantite - me.entier(c.value) : -1;
+            me.champ('[data-r="' + l.cle + '"]').value = Math.max(0, l.reserve);
             me.ligneChangee();
         }
     },
@@ -405,10 +432,13 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
         var me = this;
         me.sale = true;
         Ext.each(me.lignes, function (l) {
-            var bloc = me.champ('[data-ligne="' + l.cle + '"]');
+            var bloc = me.champ('[data-ligne="' + l.cle + '"]'), r;
             if (bloc && me.parLigneBl[l.ligneBlId]) {
                 bloc.querySelector('[data-valeur]').textContent = me.argent(l.quantite * l.paf);
-                bloc.querySelector('[data-rayon]').textContent = Math.max(0, l.quantite - Math.max(0, l.reserve));
+                r = bloc.querySelector('[data-rayon]');
+                if (r && r !== document.activeElement && !(l.tape && l.tape.rayon !== undefined)) {
+                    r.value = Math.max(0, l.quantite - Math.max(0, l.reserve));
+                }
                 bloc.querySelector('[data-max]').textContent = me.libre(l).maximum;
                 me.dessinerFaute(l);
             }
@@ -422,25 +452,15 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
         if (z) {
             f = this.faute(l);
             z.textContent = f;
-            bloc.classList.toggle('rf-fautive', !!f);
+            bloc.className = 'rf-ligne ' + this.classeFaute(f);
         }
     },
 
     surChoix: function (e) {
         var me = this, c = e.target, l;
-        if (c.hasAttribute('data-motif-tout')) {
-            me.motif = c.value;
-            if (me.motif) {
-                Ext.each(me.lignes, function (x) {
-                    x.motif = me.motif;
-                });
-                me.sale = me.sale || me.lignes.length > 0;
-                me.dessinerLignes();
-                me.dessinerPied();
-            }
-        } else if (c.hasAttribute('data-m')) {
+        if (c.hasAttribute('data-m')) {
             l = me.ligne(c.getAttribute('data-m'));
-            l.motif = c.value;
+            l.motif = me.motif = c.value;
             me.sale = true;
             me.dessinerLignes();
             me.dessinerPied();
@@ -485,11 +505,31 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
                 me.ecrire(visibles.length ? visibles.length + ' produits correspondent : choisissez dans la liste.'
                         : 'Ce produit n\'est pas sur ce BL.', true);
             }
-        } else if (e.key === 'Enter' && (c.hasAttribute('data-q') || c.hasAttribute('data-r'))) {
+        } else if (e.key === 'ArrowDown' && c.hasAttribute('data-recherche') || (e.key === 'ArrowDown' || e.key === 'ArrowUp') && c.classList.contains('rf-produit')) {
             e.preventDefault();
-            me.champ('[data-recherche]').focus();
-            me.champ('[data-recherche]').select();
+            bons = Ext.Array.toArray(me.getEl().dom.querySelectorAll('.rf-produit:not(:disabled)'));
+            t = bons.indexOf(c) + (e.key === 'ArrowDown' ? 1 : -1);
+            t = t < 0 ? me.champ('[data-recherche]') : bons[t];
+            if (t) {
+                t.focus();
+            }
+        } else if (e.key === 'Enter' && (c.hasAttribute('data-q') || c.hasAttribute('data-r') || c.hasAttribute('data-rayon') || c.hasAttribute('data-m'))) {
+            /* quantite, motif s'il manque, puis produit suivant */
+            e.preventDefault();
+            t = me.ligne(c.getAttribute('data-q') || c.getAttribute('data-r') || c.getAttribute('data-rayon') || c.getAttribute('data-m'));
+            if (!t.motif) {
+                me.champ('[data-m="' + t.cle + '"]').focus();
+            } else {
+                me.produitSuivant();
+            }
         }
+    },
+
+    produitSuivant: function () {
+        var c = this.champ('[data-recherche]');
+        this.recherche = c.value = '';
+        this.dessinerProduits();
+        c.focus();
     },
 
     surClic: function (e, cible) {
@@ -774,23 +814,21 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
 
     dessiner: function () {
         var me = this, enc = Ext.String.htmlEncode, r = me.retour, fige = me.modifiable() ? '' : ' disabled', haut;
-        haut = me.bl ? '<div class="rf-champ rf-champ-bl"><span>Bon de livraison'
-                + (r || me.blId ? '' : ' <button type="button" class="rf-lien" data-action="changerBl">Changer</button>') + '</span><div class="rf-bl" title="'
+        haut = me.bl ? '<div class="rf-champ rf-champ-bl"><span>Bon de livraison</span><div class="rf-bl-ligne"><div class="rf-bl" title="'
                 + enc(me.bl.ref + ' ' + me.bl.grossiste) + '"><b>' + enc(me.bl.ref) + '</b> '
-                + enc(me.bl.grossiste) + (me.bl.date ? ' <span class="rf-date">' + enc(me.bl.date) + '</span>' : '') + '</div></div>'
+                + enc(me.bl.grossiste) + (me.bl.date ? ' <span class="rf-date">' + enc(me.bl.date) + '</span>' : '') + '</div>'
+                + (r || me.blId ? '' : '<button type="button" class="vc-bouton vc-bouton-second" data-action="changerBl">Changer de BL</button>') + '</div></div>'
                 : '<label class="rf-champ rf-champ-bl"><span>Bon de livraison</span><input type="text" data-bl autocomplete="off" placeholder="N° de BL ou grossiste">'
                 + '</label>';
         me.update('<div class="vc"><div class="vc-tete"><div class="vc-nom">' + (r ? 'Retour fournisseur ' + enc(r.ref)
                 + ' <span class="rf-etat">' + enc(r.etat) + '</span>' : 'Nouveau retour fournisseur') + '</div>'
                 + '<button type="button" class="vc-croix" data-action="fermer" aria-label="Fermer">&times;</button></div>'
                 + '<div class="rf-corps"><div class="rf-haut">' + haut
-                + '<label class="rf-champ"><span>Motif pour tout le retour</span><select data-motif-tout' + (me.bl ? fige : ' disabled') + '>'
-                + me.options(me.motif, 'Choisir un motif') + '</select></label>'
-                + '<label class="rf-champ rf-large"><span>Commentaire</span><input type="text" data-commentaire maxlength="255" value="' + enc(me.commentaire) + '"></label>'
+                + (me.bl || r ? '<label class="rf-champ rf-large"><span>Commentaire</span><input type="text" data-commentaire maxlength="255" value="' + enc(me.commentaire) + '"></label>' : '')
                 + (r ? '<label class="rf-champ rf-large"><span>Réponse du fournisseur</span><input type="text" data-reponse value="' + enc(me.reponse) + '"></label>' : '')
                 + '</div>' + me.avis()
                 + (me.bl || r ? '<div class="rf-volets"><section><h3>Produits du BL</h3><input type="text" data-recherche autocomplete="off" aria-label="Chercher un produit du BL"'
-                        + ' placeholder="Nom, CIP, code-barres ou lot" value="' + enc(me.recherche) + '"' + fige + '><div class="rf-liste" data-produits></div></section>'
+                        + ' placeholder="Chercher : nom, CIP, code-barres ou lot" value="' + enc(me.recherche) + '"' + fige + '><div class="rf-liste" data-produits></div></section>'
                         + '<section><h3>À retourner</h3><div class="rf-liste" data-lignes></div></section></div>'
                         : '<div class="rf-choix-bl"><div class="rf-bons" data-bons></div></div>')
                 + '</div><div class="vc-pied" data-pied></div></div>');
@@ -846,6 +884,20 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
         zone.scrollTop = haut;
     },
 
+    /* lots du BL ; un lot deja enregistre sur la ligne reste propose, meme retire du stock depuis */
+    lotsDe: function (l, p) {
+        var lu = l.lotLu, connu = !lu || Ext.Array.some(p.lots, function (x) {
+            return x.id === lu.id;
+        });
+        return connu ? p.lots : p.lots.concat([{id: lu.id, numero: (lu.numero || 'Lot enregistré') + ' (plus en stock)'}]);
+    },
+
+    /* part affichee : le texte tape s'il y en a un, sinon la part calculee */
+    part: function (l, champ) {
+        var t = l.tape && l.tape[champ];
+        return Ext.String.htmlEncode(t !== null && t !== undefined ? t : String(Math.max(0, champ === 'reserve' ? l.reserve : l.quantite - Math.max(0, l.reserve))));
+    },
+
     dessinerLignes: function () {
         var me = this, enc = Ext.String.htmlEncode, zone = me.champ('[data-lignes]'), haut;
         if (!zone) {
@@ -853,7 +905,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
         }
         haut = zone.scrollTop;
         zone.innerHTML = me.lignes.length ? Ext.Array.map(me.lignes, function (l) {
-            var p = me.parLigneBl[l.ligneBlId], libre = p && me.modifiable(), v = libre ? me.libre(l) : null, f = me.faute(l), pml = '<div data-pml-ligne="' + l.cle + '">' + me.lignePml(l) + '</div>';
+            var p = me.parLigneBl[l.ligneBlId], libre = p && me.modifiable(), v = libre ? me.libre(l) : null, lots = libre ? me.lotsDe(l, p) : [], f = me.faute(l), pml = '<div data-pml-ligne="' + l.cle + '">' + me.lignePml(l) + '</div>';
             var tete = '<div class="rf-tete"><b title="' + enc(l.nom) + '">' + enc(l.nom) + '</b><span data-valeur>' + me.argent((l.quantite || 0) * l.paf) + '</span>';
             if (!libre) {
                 return '<div class="rf-ligne" data-ligne="' + l.cle + '">' + tete + '</div><div class="rf-gris">' + enc(l.cip) + ' · ' + l.quantite + ' boîte(s)'
@@ -861,18 +913,22 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.RetourFournisseu
                             return m.id === l.motif;
                         }) || {}).libelle || '') + (l.numLot ? ' · lot ' + enc(l.numLot) : '') + '</div>' + pml + '</div>';
             }
-            return '<div class="rf-ligne' + (f ? ' rf-fautive' : '') + '" data-ligne="' + l.cle + '">' + tete
-                    + '<button type="button" class="rf-lien" data-action="autre" data-valeur-action="' + enc(l.ligneBlId) + '" title="Ajouter ce produit avec un autre lot ou un autre motif">Autre lot ou motif</button>'
-                    + '<button type="button" class="rf-lien rf-retirer" data-action="retirer" data-valeur-action="' + l.cle + '">Retirer</button></div>'
+            return '<div class="rf-ligne ' + me.classeFaute(f) + '" data-ligne="' + l.cle + '">' + tete
+                    + '<button type="button" class="rf-petit" data-action="autre" data-valeur-action="' + enc(l.ligneBlId) + '" title="Ajouter ce produit avec un autre lot ou un autre motif">Autre lot ou motif</button>'
+                    + '<button type="button" class="rf-petit rf-retirer" data-action="retirer" data-valeur-action="' + l.cle + '">Retirer</button></div>'
                     + '<div class="rf-champs"><label class="rf-champ rf-qte"><span>Quantité (max. <i data-max>' + v.maximum + '</i>)</span><input type="text" inputmode="numeric" class="rf-nombre" data-q="' + l.cle + '" value="' + (l.quantite || '') + '"></label>'
-                    + '<div class="rf-champ"><span>Du rayon</span><output class="rf-nombre" data-rayon>' + Math.max(0, l.quantite - Math.max(0, l.reserve)) + '</output></div>'
-                    + '<label class="rf-champ"><span>De la réserve</span><input type="text" inputmode="numeric" class="rf-nombre" data-r="' + l.cle + '" value="' + l.reserve + '"' + (p.reserve || l.reserve ? '' : ' disabled') + '></label>'
+                    /* un champ n'existe que s'il y a un choix a faire ; sinon l'information est ecrite */
+                    + (p.reserve || l.reserve ? '<label class="rf-champ"><span>Du rayon</span><input type="text" inputmode="numeric" class="rf-nombre" data-rayon="' + l.cle + '" value="' + me.part(l, 'rayon') + '"></label>'
+                            + '<label class="rf-champ"><span>De la réserve</span><input type="text" inputmode="numeric" class="rf-nombre" data-r="' + l.cle + '" value="' + me.part(l, 'reserve') + '"></label>'
+                            : '<div class="rf-champ rf-info"><span>Sortie</span><div>Du rayon</div></div>')
                     + '<label class="rf-champ rf-large"><span>Motif</span><select data-m="' + l.cle + '">' + me.options(l.motif, 'Choisir') + '</select></label>'
-                    + '<label class="rf-champ rf-large"><span>Lot</span><select data-lot="' + l.cle + '"' + (p.lots.length ? '' : ' disabled') + '><option value="">' + (p.lots.length ? 'Non précisé' : 'Aucun lot saisi') + '</option>'
-                    + Ext.Array.map(p.lots, function (x) {
-                        return '<option value="' + enc(x.id) + '"' + (x.id === l.lotId ? ' selected' : '') + '>' + enc(x.numero) + (x.peremption ? ' (' + enc(x.peremption) + ')' : '') + '</option>';
-                    }).join('') + '</select></label></div><div class="rf-faute" data-faute>' + enc(f) + '</div>' + pml + '</div>';
-        }).join('') : '<div class="rf-aucun">Cliquez sur un produit à gauche pour l\'ajouter.</div>';
+                    + (lots.length ? '<label class="rf-champ rf-large"><span>Lot</span><select data-lot="' + l.cle + '"><option value="">Non précisé</option>'
+                            + Ext.Array.map(lots, function (x) {
+                                return '<option value="' + enc(x.id) + '"' + (x.id === l.lotId ? ' selected' : '') + '>' + enc(x.numero) + (x.peremption ? ' (' + enc(x.peremption) + ')' : '') + '</option>';
+                            }).join('') + '</select></label>'
+                            : '<div class="rf-champ rf-large rf-info"><span>Lot</span><div>Aucun lot saisi sur ce BL</div></div>')
+                    + '</div><div class="rf-faute" data-faute>' + enc(f) + '</div>' + pml + '</div>';
+        }).join('') : '<div class="rf-aucun">Cherchez un produit du BL ou cliquez dessus : il s\'ajoute ici.</div>';
         zone.scrollTop = haut;
     },
 

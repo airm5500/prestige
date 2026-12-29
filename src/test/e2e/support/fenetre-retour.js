@@ -39,7 +39,8 @@ const etat = (p) => p.evaluate(() => { const f = document.querySelector('.rf-fen
   return { titre: f.querySelector('.vc-nom').textContent,
     produits: [...f.querySelectorAll('.rf-produit')].map((x) => ({ id: x.getAttribute('data-valeur-action'), nom: x.querySelector('b').textContent, marque: x.querySelector('.rf-marque').textContent, detail: x.lastElementChild.textContent, inactif: x.disabled })),
     lignes: [...f.querySelectorAll('.rf-ligne')].map((x) => ({ nom: x.querySelector('.rf-tete b').textContent, valeur: Number(x.querySelector('[data-valeur]').textContent.replace(/\D/g, '')), quantite: val(x, '[data-q]'),
-      rayon: x.querySelector('[data-rayon]') && x.querySelector('[data-rayon]').textContent, reserve: val(x, '[data-r]'), max: x.querySelector('[data-max]') && x.querySelector('[data-max]').textContent,
+      rayon: x.querySelector('[data-rayon]') ? val(x, '[data-rayon]') : val(x, '[data-q]'), reserve: x.querySelector('[data-r]') ? val(x, '[data-r]') : '0', // sans reserve : tout sort du rayon
+      max: x.querySelector('[data-max]') && x.querySelector('[data-max]').textContent,
       motif: choisi(x, '[data-m]'), lot: choisi(x, '[data-lot]'), faute: (x.querySelector('[data-faute]') || {}).textContent || '', texte: x.textContent })),
     total: (f.querySelector('[data-total]') || {}).textContent || '', avis: (f.querySelector('.rf-avis') || {}).textContent || '',
     boutons: [...f.querySelectorAll('[data-pied] [data-action]')].reduce((o, x) => { o[x.getAttribute('data-action')] = x.disabled ? 'inactif' : 'actif'; return o; }, {}) }; });

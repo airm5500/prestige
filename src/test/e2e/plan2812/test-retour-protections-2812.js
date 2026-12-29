@@ -103,7 +103,7 @@ const droits = ['P_VALIDER_RETOUR_FRS', 'P_ANNULER_RETOUR_FRS'].map((d) => privi
     let e = await V.etat(p);
     ok('« Changer » avec un produit saisi : le premier clic demande, rien n\'est perdu', e.lignes.length === 1 && e.lignes[0].quantite === '2' && /perdue/.test(await V.texte(p, 'changerBl')), JSON.stringify(e.lignes.length));
     if (e.lignes.length) { await p.click(V.bouton('changerBl')); await p.waitForTimeout(300); }
-    ok('Second clic : retour au choix du BL, le commentaire de l\'ancien BL ne suit pas', (await p.locator(V.F + ' [data-bl]').count()) === 1 && (await p.inputValue(V.F + ' [data-commentaire]')) === '', await p.inputValue(V.F + ' [data-commentaire]'));
+    ok('Second clic : retour au choix du BL, la saisie est vidée', (await p.locator(V.F + ' [data-bl]').count()) === 1 && !(await p.locator(V.F + ' .rf-ligne').count()));
     /* reponse de la premiere recherche encore a l'ecran, nouveau texte, Entree aussitot */
     await p.locator(V.F + ' [data-bons] button').first().waitFor();
     await p.fill(V.F + ' [data-bl]', REF);
@@ -111,6 +111,7 @@ const droits = ['P_VALIDER_RETOUR_FRS', 'P_ANNULER_RETOUR_FRS'].map((d) => privi
     await p.locator(V.F + ' [data-recherche]').waitFor({ timeout: 30000 });
     await p.waitForTimeout(1500);
     ok('Entrée juste après la frappe : le BL du texte tapé, pas le premier de l\'ancienne liste', (await p.textContent(V.F + ' .rf-bl')).includes(REF), await p.textContent(V.F + ' .rf-bl'));
+    ok('Le commentaire de l\'ancien BL ne suit pas', (await p.inputValue(V.F + ' [data-commentaire]')) === '', await p.inputValue(V.F + ' [data-commentaire]'));
     if (!(await p.textContent(V.F + ' .rf-bl')).includes(REF)) { await V.fermer(p); await V.nouveau(p, REF, BL); }
     await V.poser(p, A.cip, 7, RETRAIT[0]);
     await p.fill(V.F + ' [data-r]', '2a');
