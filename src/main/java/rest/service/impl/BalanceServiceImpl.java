@@ -426,7 +426,27 @@ public class BalanceServiceImpl implements BalanceService {
             ventilation.put("tva", VentilationBalance.tva(statistiqueTvaPeriodique(balanceParams)));
         }
         json.put("ventilation", ventilation);
+        /* demande du 28/12 : la part reprise d'un autre logiciel, a part ; les totaux Prestige ne changent pas */
+        json.put("reprise", reprise(balanceParams.getDtStart(), balanceParams.getDtEnd(),
+                summary == null ? 0 : summary.getMontantNet(), summary == null ? 0 : summary.getMontantAchat()));
         return json;
+    }
+
+    @Override
+    public JSONObject reprise(String dtStart, String dtEnd, long prestigeCa, long prestigeAchats) {
+        LocalDate du, au;
+        try {
+            du = LocalDate.parse(String.valueOf(dtStart).trim());
+            au = LocalDate.parse(String.valueOf(dtEnd).trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return new JSONObject().put("present", false);
+        }
+        return PilotageHistoriqueExterne.reprise(em, du, au, prestigeCa, prestigeAchats);
+    }
+
+    @Override
+    public long[] repriseCaParMois(int annee) {
+        return PilotageHistoriqueExterne.caParMois(em, annee);
     }
 
     /**
@@ -630,12 +650,16 @@ public class BalanceServiceImpl implements BalanceService {
 
         }
         long tJson = System.currentTimeMillis();
+        long[] prestige = new long[2];
         map.forEach((k, v) -> {
             json.put("total", v.size());
             json.put("data", new JSONArray(v));
             json.put("metaData", new JSONObject(k));
-
+            prestige[0] = k.getMontantNet();
+            prestige[1] = k.getMontantAchat();
         });
+        /* demande du 28/12 : part reprise d'un autre logiciel, sous les totaux Prestige (CA NET, ACHAT NET) */
+        json.put("reprise", reprise(balanceParams.getDtStart(), balanceParams.getDtEnd(), prestige[0], prestige[1]));
         LOG.log(Level.INFO, "[PERF] Serialisation JSON tableau board: {0} ms", System.currentTimeMillis() - tJson);
         return json;
 

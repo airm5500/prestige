@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.Dashboard.TableauPhama', {
     extend: 'Ext.tab.Panel',
     xtype: 'tableauPhama',
-    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa', 'testextjs.view.commun.RepriseAffichage'],
     frame: true,
     width: '97%',
     height: 'auto',
@@ -94,6 +94,15 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
             }
         });
         const me = this;
+        data.on('load', function (store) {
+            var R = testextjs.view.commun.RepriseAffichage, barre = me.down('#barreReprise'),
+                    brut = store.getProxy().getReader().rawData || {};
+            if (!R || !barre) {
+                return;
+            }
+            barre.down('#reprise').update(R.barreTableau(brut.reprise));
+            barre.setVisible(R.aMontrer(brut.reprise));
+        });
         Ext.applyIf(me, {
             dockedItems: [
                 {
@@ -244,6 +253,14 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
 
                         }
                     ]
+                },
+                {
+                    /* demande du 28/12 : mois repris d'un autre logiciel, sous les totaux Prestige (inchanges) */
+                    xtype: 'toolbar',
+                    dock: 'bottom',
+                    itemId: 'barreReprise',
+                    hidden: true,
+                    items: [{xtype: 'component', itemId: 'reprise', flex: 1, html: ''}]
                 }
 
             ],

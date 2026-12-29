@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
     extend: 'Ext.panel.Panel',
     xtype: 'balancesalecahs',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.RepriseAffichage'],
     frame: true,
     title: 'Balance Vente/Caisse',
     width: '97%',
@@ -634,6 +634,8 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<td class="vb-n">{[this.n(values.resume.montantPointsFidelite)]}</td>',
                 '<td class="vb-n">{[this.n(values.resume.montantTicketMonnaieUtilise)]}</td>',
                 '<td class="vb-n">{[this.n(values.resume.montantTp)]}</td></tr>',
+                /* demande du 28/12 : mois repris d'un autre logiciel, sous le TOTAL Prestige (inchange) */
+                '{[this.reprise(values.r, values.resume)]}',
                 '</table>',
                 '</div>',
                 '<div class="vb-col">',
@@ -731,6 +733,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<div class="vb-kpi" data-vb="differeClients"><span class="vb-kpi-lib">Diff&eacute;r&eacute; clients</span><span class="vb-kpi-val">{[this.n(values.resume.montantDiff)]}</span></div>',
                 '{[this.kpi("R&egrave;gl. tiers payant", values.resume.montantRegleTp)]}{[this.kpi("Esp&egrave;ces", values.resume.montantEsp)]}',
                 '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
+                '{[this.kpisReprise(values.r)]}',
                 /* Demande du 10/12 : total caisse en gras = especes + mobile money + carte bancaire + cheques */
                 '<tpl if="values.v.totalCaisse">',
                 '<div class="vb-kpi vb-kpi-total" data-vb="totalCaisse" title="Esp&egrave;ces {[this.n(values.v.totalCaisse.especes)]} + mobile money {[this.n(values.v.totalCaisse.mobile)]} + carte bancaire {[this.n(values.v.totalCaisse.carte)]} + ch&egrave;ques {[this.n(values.v.totalCaisse.cheques)]}">',
@@ -748,6 +751,12 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                     /* retour du 15/12 : cellule vide (et non 0) la ou la ligne « part client » n'a rien a dire */
                     nv: function (v) {
                         return v === null ? '' : this.n(v);
+                    },
+                    reprise: function (r, resume) {
+                        return testextjs.view.commun.RepriseAffichage.lignesBalance(r, resume);
+                    },
+                    kpisReprise: function (r) {
+                        return testextjs.view.commun.RepriseAffichage.kpisBalance(r);
                     },
                     type: function (v) {
                         if (v === 'VO_CLIENT') {

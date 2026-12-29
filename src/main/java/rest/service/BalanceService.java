@@ -38,6 +38,15 @@ public interface BalanceService {
 
     JSONObject tableauBoardDatas(BalanceParamsDTO balanceParams);
 
+    /**
+     * Demande du 28/12 : part reprise d'un autre logiciel sur la periode (jours AAAA-MM-JJ), a cote des totaux Prestige
+     * de l'ecran, qui ne changent pas.
+     */
+    JSONObject reprise(String dtStart, String dtEnd, long prestigeCa, long prestigeAchats);
+
+    /** Demande du 28/12 : CA TTC repris mois par mois d'une annee (12 valeurs). */
+    long[] repriseCaParMois(int annee);
+
     List<TvaDTO> statistiqueTvaPeriodique(BalanceParamsDTO balanceParams);
 
     /**

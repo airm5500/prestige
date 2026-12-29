@@ -322,8 +322,13 @@ async function tdb(p, du, au) {
         && JSON.stringify(e.mois) === JSON.stringify(evoAvant[an].mois), JSON.stringify(e.reprisMois));
     }
     {
-      await p.goto(p.url());
-      await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
+      /* accueil dans un nouvel onglet du meme navigateur */
+      const p = await sess.p.context().newPage();
+      p.on('pageerror', (e) => sess.erreurs.push(String(e.message)));
+      p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
+      /* session deja ouverte : l'accueil s'ouvre directement, comme un nouvel onglet de l'utilisateur connecte */
+      await p.goto(vues.BASE + '/general/', { waitUntil: 'domcontentloaded' });
+      await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 240000 });
       const carte = await p.waitForFunction(() => { const t = Ext.ComponentQuery.query('tableaubord')[0]; return t && t.donneesEvolution; }, null, { timeout: 120000 }).then(() => true).catch(() => false);
       if (carte) {
         const btn = p.locator(`[data-seg="annee"] button[data-v="${AV}"]`).first();
@@ -339,6 +344,7 @@ async function tdb(p, du, au) {
       } else {
         ok('2. Courbe à l\'écran : carte « Évolution du chiffre d\'affaires » affichée pour ce compte', false);
       }
+      await p.close();
     }
 
     /* 3. prorata */
