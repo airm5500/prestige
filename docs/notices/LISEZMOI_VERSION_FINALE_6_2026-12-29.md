@@ -5,9 +5,14 @@
 - Code : branche `PRES-/lot-import-reprise-2912`, `6ca9969f0`.
 - Remplace la version finale 5. Elle ajoute la reprise de l'historique dans les écrans, l'import des mois repris et la
   correction des 5 F du ticket assurance.
-- **Campagne complète : en cours.** La reprise dans les écrans et les 5 F ont déjà passé la campagne 58 et sont dans
-  `integration/recette-2026-10-29`. L'import attend la campagne 59, puis votre accord pour la fusion.
-- **Ne pas l'installer en officine avant le résultat de la campagne.** L'essayer d'abord sur un poste d'essai.
+- **Fusionnée dans `integration/recette-2026-10-29` le 29/12** (commit `6ca9969f0`), après la campagne 59.
+- **Campagne 59 : 170 tests d'écran, 156 réussis et 14 en échec**, 116 classes de tests unitaires au vert.
+  - 11 échecs sont les mêmes qu'à la campagne 58, avant l'import.
+  - 3 échecs étaient nouveaux (frais d'expédition, détail qui suit le code CIP, fichiers d'export du grossiste). Rejoués
+    un par un juste après, sur la même version : tous au vert (45, 17 et 34 contrôles). Cause de l'échec pendant la
+    campagne non trouvée.
+- **Import testé avec des fichiers fabriqués seulement.** Essayer un vrai export de l'ancien logiciel sur un poste d'essai
+  avant de l'utiliser en officine.
 
 ## Installation
 1. Sauvegarder la base et garder le WAR actuel.
