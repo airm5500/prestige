@@ -353,6 +353,15 @@ Ext.define('testextjs.controller.DevisCtr', {
     showNetPaid: function () {
         var me = this;
         var vente = me.getCurrent(), remiseId = me.getVnoremise().getValue();
+        /* journaux de Tenena du 29/12 : sans aucun produit, la proforma n'existe pas encore et le calcul plantait en
+           silence (bouton « Afficher le net », ou Entree dans le champ produit vide) */
+        if (!vente) {
+            var sansClient = !me.getClient();
+            PrestigeToast.afficher(sansClient ? 'Choisissez un client, puis ajoutez un produit pour afficher le net.'
+                    : 'Ajoutez un produit à la proforma pour afficher le net.', {niveau: 'alerte'});
+            (sansClient ? me.getClientSearchTextField() : me.getVnoproduitCombo()).focus(false, 50);
+            return;
+        }
         var venteId = vente.lgPREENREGISTREMENTID;
         var data = {"remiseId": remiseId, "venteId": venteId};
         var progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');

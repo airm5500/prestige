@@ -316,6 +316,7 @@ const MODULES = [
       t('plan2812/test-retour-cumul-stock-2812.js', 'ecran', ['coherence', 'bilan', 'non-regression']),
       t('grossiste/test-grossiste-colonnes-obligatoires-2812.js', 'ecran', ['bilan', 'non-regression']),
       t('plan2812/test-proforma-quantites-2812.js', 'ecran', ['rapprochement', 'coherence', 'bilan', 'ergonomie']),
+      t('vente/test-proforma-net-sans-vente-2912.js', 'ecran', ['rapprochement', 'bilan', 'ergonomie']),
       t('plan2812/test-controle-achats-ordre-2812.js', 'ecran', ['rapprochement', 'delai', 'ergonomie', 'non-regression'], false)],
     ['FiltresControleAchatTest', 'LigneControleAchatGroupeCoherenceTest', 'RetoursEssai2812CoherenceTest', 'RepartitionRetourCoherenceTest']),
   M('reprise-historique', 'Transverse', 'Mois repris d un autre logiciel (balance, recapitulatif, tableaux de bord)',
