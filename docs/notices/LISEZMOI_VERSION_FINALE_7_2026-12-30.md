@@ -38,5 +38,8 @@
 Les points « À savoir » de la finale 6 restent valables, en particulier :
 - l'import des mois repris n'a été essayé qu'avec des fichiers fabriqués : comparer les montants avec le document avant
   de confirmer ;
-- les espèces du ticket Z et de la balance peuvent différer (défaut ancien, non corrigé) ;
+- les espèces du ticket Z et de la balance peuvent différer pour d'anciennes journées : vente assurance avec un produit
+  coché « comptant », payée en deux modes, enregistrée par une version d'avant le 12/12. Les nouvelles ventes sont justes
+  (corrigé le 12/12, commit `9727cb800`). La finale 6 disait à tort « non corrigé ». Les anciennes ventes ne sont pas
+  rectifiées ;
 - l'écran « Évaluation des Offres de Prix » renvoie une erreur (défaut ancien, non corrigé).
