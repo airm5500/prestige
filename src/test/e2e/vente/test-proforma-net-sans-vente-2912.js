@@ -30,7 +30,7 @@ const visible = (p, r) => p.waitForFunction((x) => Ext.ComponentQuery.query(x).s
   q("INSERT INTO t_client (lg_CLIENT_ID, str_CODE_INTERNE, str_FIRST_NAME, str_LAST_NAME, lg_TYPE_CLIENT_ID, dt_CREATED, dt_UPDATED, str_STATUT) VALUES ('" + CLIENT + "', '" + CLIENT + "', '" + NOM + "', 'E2E', '6', NOW(), NOW(), 'enable');"
     + " INSERT INTO t_compte_client (lg_COMPTE_CLIENT_ID, str_CODE_COMPTE_CLIENT, str_TYPE, P_KEY, dbl_QUOTA_CONSO_MENSUELLE, dbl_CAUTION, dec_Balance, dt_CREATED, dt_UPDATED, str_STATUT, lg_CLIENT_ID, dbl_PLAFOND)"
     + " VALUES ('" + CLIENT + "', '" + CLIENT + "', 'CLIENT', '" + CLIENT + "', 0, 0, 0, NOW(), NOW(), 'enable', '" + CLIENT + "', 0)");
-  const b = await ENV_E2E.lancer(chromium), p = await b.newPage({ viewport: { width: 1280, height: 600 } });
+  const b = await ENV_E2E.lancer(chromium).catch((e) => { nettoyer(); throw e; }), p = await b.newPage({ viewport: { width: 1280, height: 600 } });
   const erreurs = [], nets = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   p.on('request', (r) => { if (/vente\/net\/vno/.test(r.url())) { nets.push(r.postData()); } });
   const stock0 = stock();
@@ -56,10 +56,14 @@ const visible = (p, r) => p.waitForFunction((x) => Ext.ComponentQuery.query(x).s
     const lib = await p.evaluate(() => { let r = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (!r && n.get('id') === 'devismanager' && n.parentNode) { r = [n.parentNode.get('text'), n.get('text')]; } }); return r; });
     await vues.ouvrirMenu(p, lib[0], lib[1]); await p.waitForTimeout(800); await p.mouse.click(1000, 33); await p.waitForTimeout(800);
     await nouvelle();
-    await refus('Sans client ni produit', net, /client/i, 'doDevis #clientSearchTextField');
+    await refus('Sans client ni produit', net, /Choisissez un client, puis ajoutez un produit/, 'doDevis #clientSearchTextField');
+    /* Carnet : meme refus ; retour au comptant pour la suite */
+    await p.getByText('Carnet', { exact: true }).filter({ visible: true }).last().click(); await p.waitForTimeout(1000);
+    await refus('Carnet, sans client ni produit', net, /Choisissez un client, puis ajoutez un produit/, 'doDevis #clientSearchTextField');
+    await p.getByText('Au comptant', { exact: true }).filter({ visible: true }).last().click(); await p.waitForTimeout(1000);
     await client();
-    await refus('Client choisi, aucun produit', net, /produit/i, CHAMP);
-    await refus('Entrée dans le champ produit vide', async () => { await vues.cliquer(p, CHAMP); await p.waitForTimeout(300); await p.keyboard.press('Enter'); }, /produit/i, CHAMP);
+    await refus('Client choisi, aucun produit', net, /Ajoutez un produit à la proforma/, CHAMP);
+    await refus('Entrée dans le champ produit vide', async () => { await vues.cliquer(p, CHAMP); await p.waitForTimeout(300); await p.keyboard.press('Enter'); }, /Ajoutez un produit à la proforma/, CHAMP);
     ok('Rien en base avant le premier produit', proformas().length === 0, proformas().length);
 
     /* avec un produit : le net part comme avant */
@@ -75,7 +79,7 @@ const visible = (p, r) => p.waitForFunction((x) => Ext.ComponentQuery.query(x).s
 
     /* enregistrer, puis une nouvelle proforma : la precedente n'est plus en cours */
     await vues.cliquer(p, 'doDevis #btnCloture'); await p.locator('.x-message-box:visible .x-btn', { hasText: /^\s*(Non|No)\s*$/ }).first().click(); await nouvelle();
-    await refus('Nouvelle proforma après enregistrement', net, /client/i, 'doDevis #clientSearchTextField');
+    await refus('Nouvelle proforma après enregistrement', net, /Choisissez un client, puis ajoutez un produit/, 'doDevis #clientSearchTextField');
     ok('Bilan : une seule proforma, stock inchangé, ni mouvement ni caisse', proformas().length === 1 && stock() === stock0
       && q("SELECT CONCAT((SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '" + devis + "'), '|', (SELECT COUNT(*) FROM hmvtproduit WHERE pkey IN (SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + devis + "')))") === '0|0');
   } catch (e) { ok('Parcours sans exception', false, e.message); } finally { await b.close(); nettoyer(); }
