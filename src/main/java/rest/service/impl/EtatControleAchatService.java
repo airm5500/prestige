@@ -71,11 +71,16 @@ public class EtatControleAchatService {
             List<Object[]> l = q.setFirstResult(Math.max(0, start)).setMaxResults(limit > 0 ? limit : 20)
                     .getResultList();
             Map<String, String> produits = produits(l);
+            /* 30/12 : un BL dont des boites sont en retour fournisseur ne s'annule plus en entier */
+            Map<String, String> refus = !retourComplet ? new LinkedHashMap<>()
+                    : rest.service.impl.retour.RetoursDuBl.refus(em,
+                            l.stream().map(o -> String.valueOf(o[10])).collect(java.util.stream.Collectors.toList()));
             SimpleDateFormat court = new SimpleDateFormat("dd/MM/yyyy");
             for (Object[] o : l) {
                 int ttc = entier(o[4]);
                 JSONObject j = new JSONObject();
-                j.put("RETURN_FULL_BL", retourComplet && !STATUT_SUPPRIME.equals(String.valueOf(o[13])) && ttc >= 0);
+                j.put("RETURN_FULL_BL", retourComplet && !STATUT_SUPPRIME.equals(String.valueOf(o[13])) && ttc >= 0
+                        && !refus.containsKey(String.valueOf(o[10])));
                 j.put("str_ORDER_REF", o[5]);
                 j.put("str_BL_REF", o[0]);
                 j.put("int_ORDER_PRICE", entier(o[2]));

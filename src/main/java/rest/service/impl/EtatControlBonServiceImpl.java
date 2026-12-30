@@ -201,6 +201,17 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                 .filter(Objects::nonNull)
                 .peek(e1 -> e1.setReturnFullBl((!DELETE.equals(e1.getStrSTATUT()) && e1.getIntHTTC() > 0) && fullAuth))
                 .collect(Collectors.toList());
+        /* 30/12 : un BL dont des boites sont en retour fournisseur ne s'annule plus en entier */
+        List<String> annulables = bons.stream().filter(EtatControlBon::isReturnFullBl)
+                .map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList());
+        Map<String, String> refus = rest.service.impl.retour.RetoursDuBl.refus(em, annulables);
+        for (EtatControlBon b : bons) {
+            String r = refus.get(b.getLgBONLIVRAISONID());
+            if (r != null) {
+                b.setReturnFullBl(false);
+                b.setRefusAnnulation(r);
+            }
+        }
         /* retours du 10/10 (Q11) : qui a controle (application mobile), quand, combien d'ecarts */
         Map<String, org.json.JSONObject> controles = rest.service.impl.controle.ControleBl.parBl(em,
                 bons.stream().map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList()));

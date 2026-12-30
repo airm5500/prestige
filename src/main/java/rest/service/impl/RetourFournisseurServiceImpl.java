@@ -445,6 +445,12 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
     @Override
     public void returnFullBonLivraison(String bonId, String motifId) throws CloneNotSupportedException {
 
+        /* 30/12 : en tout premier (verrou), des boites deja en retour fournisseur sortiraient deux fois du stock */
+        String refusRetours = StringUtils.isBlank(bonId) ? null
+                : rest.service.impl.retour.RetoursDuBl.refusAnnulation(this.getEntityManager(), bonId);
+        if (refusRetours != null) {
+            throw new RefusMetier(refusRetours);
+        }
         // journal du support du 03/11 : un BL introuvable (supprime entre-temps) donnait une erreur technique
         TBonLivraison bonLivraison = StringUtils.isBlank(bonId) ? null
                 : this.getEntityManager().find(TBonLivraison.class, bonId);
