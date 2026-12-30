@@ -80,11 +80,12 @@ const lignesBase = (id) => q("SELECT CONCAT_WS('|', f.int_CIP, d.int_QTE_CMDE, d
       for (const m of ['B', 'A']) { const x = serre(pdf[m]), coupes = noms.filter((v) => !x.includes(serre(v)));
         ok(nom + (m === 'A' ? ', ordre alphabétique' : ', feuille de rangement') + ' : aucun nom de produit coupé', !coupes.length, coupes.length + ' coupé(s) : ' + coupes.slice(0, 4).join(' ; ')); }
       ok(nom + ' : colonnes demandées le 30/12, « Pointage » après le stock, ni « À ranger » ni « Écart »', ['A', 'B'].every((m) => /Stock av\.\/ap\.\s+Pointage\s+Achat/.test(pdf[m]) && !/ranger|Écart/.test(pdf[m])) && /Empl\.\s+CIP\s+Produit/.test(pdf.A));
+      ok(nom + ' : ligne de signature imprimée, dernière page numérotée', ['A', 'B'].every((m) => /Rangé par : [\s\S]*Contrôlé par : /.test(pdf[m]) && nPages(pdf[m]) === Number((pdf[m].match(/Page 1 ?\/ ?(\d+)/) || [])[1])), nPages(pdf.A) + ' / ' + nPages(pdf.B));
       const dateDe = (t) => (t.match(/ENTRÉE EN STOCK LE\s+(\S+ \S+)/) || [])[1];
       ok(nom + ' : même date d\'entrée dans les deux classements', !!dateDe(pdf.A) && dateDe(pdf.A) === dateDe(pdf.B), dateDe(pdf.A) + ' / ' + dateDe(pdf.B));
       const somme = L.reduce((s, l) => s + l.v[7], 0);
       for (const m of ['B', 'A']) {
-        const manque = [['HT', tot[0]], ['TVA', tot[1]], ['TTC', tot[2]], ['lignes', somme]].filter(([k, v]) => !new RegExp('(^|\\s)' + nb(v) + '(\\s|$)', 'm').test(pdf[m])).map((x) => x.join(' '));
+        const manque = [['Montant HT (F CFA)', tot[0]], ['TVA (F CFA)', tot[1]], ['Montant TTC (F CFA)', tot[2]], ['Total des lignes', somme]].filter(([k, v]) => !new RegExp(k.replace(/[()]/g, '\\$&') + '\\s+' + nb(v) + '(\\s|$)', 'm').test(pdf[m])).map((x) => x.join(' '));
         ok(nom + (m === 'A' ? ', ordre alphabétique' : ', feuille de rangement') + ' : HT, TVA, TTC, total des lignes et n° du bon = base', !manque.length && pdf[m].includes(tot[3]), manque.join(', '));
       }
     }
