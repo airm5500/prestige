@@ -460,17 +460,30 @@ public class FusionProduitService {
     }
 
     /** Ajustement de reserve d'origine FUSION, avant / apres ; le rayon (officine, deja a jour) ne change pas. */
+    /**
+     * Mouvement de reserve ecrit par la fusion (a la date de la fusion) pour cette fiche, pas encore defait ; ou null.
+     */
+    private String mouvementReserveFusion(String familleId, Timestamp dateFusion) {
+        List<Object[]> l = lignes(
+                "SELECT m.lg_MOUVEMENT_ID, m.dt_CREATED FROM t_mouvement_reserve m"
+                        + " WHERE m.lg_FAMILLE_ID = ?1 AND m.str_ORIGINE = ?2 AND m.dt_CREATED = ?3"
+                        + " AND m.lg_MOUVEMENT_SOURCE_ID IS NULL AND NOT EXISTS (SELECT 1 FROM t_mouvement_reserve a"
+                        + " WHERE a.lg_MOUVEMENT_SOURCE_ID = m.lg_MOUVEMENT_ID) ORDER BY m.lg_MOUVEMENT_ID LIMIT 1",
+                familleId, ORIGINE_RESERVE, dateFusion);
+        return l.isEmpty() ? null : s(l.get(0)[0]);
+    }
+
     private void mouvementReserve(String familleId, String userId, int avant, int apres, Timestamp quand,
-            String commentaire) {
+            String commentaire, String mouvementDefait) {
         int rayon = (int) compte("SELECT COALESCE(SUM(int_NUMBER_AVAILABLE),0) FROM t_famille_stock"
                 + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2", familleId, EMPLACEMENT_OFFICINE);
         executer(
                 "INSERT INTO t_mouvement_reserve (lg_MOUVEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, lg_EMPLACEMENT_ID,"
                         + " str_TYPE, int_QTE, int_STOCK_RAYON_AVANT, int_STOCK_RESERVE_AVANT, int_STOCK_RAYON_APRES,"
-                        + " int_STOCK_RESERVE_APRES, dt_CREATED, str_ORIGINE, str_COMMENTAIRE)"
-                        + " VALUES (?1, ?2, ?3, ?4, 'AJUSTEMENT', ?5, ?6, ?7, ?6, ?8, ?9, ?10, ?11)",
+                        + " int_STOCK_RESERVE_APRES, dt_CREATED, str_ORIGINE, str_COMMENTAIRE, lg_MOUVEMENT_SOURCE_ID)"
+                        + " VALUES (?1, ?2, ?3, ?4, 'AJUSTEMENT', ?5, ?6, ?7, ?6, ?8, ?9, ?10, ?11, ?12)",
                 UUID.randomUUID().toString(), familleId, userId, EMPLACEMENT_OFFICINE, Math.abs(apres - avant), rayon,
-                avant, apres, quand, ORIGINE_RESERVE, StringUtils.left(commentaire, 255));
+                avant, apres, quand, ORIGINE_RESERVE, StringUtils.left(commentaire, 255), mouvementDefait);
     }
 
     private void ajouterUg(String familleId, String emplacement, int delta) {
@@ -574,9 +587,9 @@ public class FusionProduitService {
                 ajouterReserve(sourceId, sourceId, -plan.reserveTransferee, quand);
                 // trace de reserve (point 10) : la reserve a une date se lit dans t_mouvement_reserve
                 mouvementReserve(cibleId, userId, ec.reserve, ec.reserve + plan.reserveTransferee, quand,
-                        "Fusion : réserve reçue de " + src.get("cip"));
+                        "Fusion : réserve reçue de " + src.get("cip"), null);
                 mouvementReserve(sourceId, userId, es.reserve, es.reserve - plan.reserveTransferee, quand,
-                        "Fusion dans " + cib.get("cip") + " : réserve transférée");
+                        "Fusion dans " + cib.get("cip") + " : réserve transférée", null);
                 ligne(fusionId, "RESERVE", EMPLACEMENT_OFFICINE, null, "Réserve", plan.reserveTransferee, es.reserve,
                         ec.reserve, null, null);
             }
@@ -815,10 +828,12 @@ public class FusionProduitService {
                     int resCible = reserve(cibleId), resSource = reserve(sourceId);
                     ajouterReserve(cibleId, cibleId, -q, quand);
                     ajouterReserve(sourceId, cibleId, q, quand);
+                    // chaque mouvement inverse porte le mouvement de fusion qu'il defait (filtre Annule / Annulation)
                     mouvementReserve(cibleId, userId, resCible, resCible - q, quand,
-                            "Annulation de fusion : réserve rendue");
+                            "Annulation de fusion : réserve rendue", mouvementReserveFusion(cibleId, (Timestamp) f[3]));
                     mouvementReserve(sourceId, userId, resSource, resSource + q, quand,
-                            "Annulation de fusion : réserve revenue");
+                            "Annulation de fusion : réserve revenue",
+                            mouvementReserveFusion(sourceId, (Timestamp) f[3]));
                     break;
                 case "LOT":
                     if (refCible != null) {
