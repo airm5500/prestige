@@ -640,11 +640,21 @@ public class LivreNonFactureService {
         if (f.getDblPRIXMOYENPONDERE() == null || ops.stream().noneMatch(o -> factureId.equals(o[9]))) {
             return;
         }
-        List<?> entrees = em
-                .createNativeQuery("SELECT h.createdAt, h.qteDebut, h.qteMvt, IFNULL(d.int_QTE_UG, 0), h.prixAchat"
-                        + " FROM HMvtProduit h LEFT JOIN t_bon_livraison_detail d"
-                        + " ON d.lg_BON_LIVRAISON_DETAIL = h.pkey WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?2"
-                        + " AND h.createdAt >= ?3 ORDER BY h.createdAt, h.qteDebut")
+        /*
+         * UG rattrapees (V9.2.3) : la ligne du BL les compte, l'entree d'origine ne les avait pas ; chaque rattrapage
+         * actif est une entree a cout nul (deja comptees : elles etaient dans le stock) ; le stock d'alors est diminue
+         * des UG rattrapees puis annulees depuis
+         */
+        List<?> entrees = em.createNativeQuery("SELECT z.t, z.s - IFNULL((SELECT SUM(a.quantite) FROM t_ug_rattrapage a"
+                + " WHERE a.famille_id = ?1 AND a.avec_stock = 1 AND a.annule_le >= z.t AND a.created_at < z.t), 0),"
+                + " z.q, z.ug, z.prix FROM (SELECT h.createdAt t, h.qteDebut s, h.qteMvt q,"
+                + " IFNULL(d.int_QTE_UG, 0) - IFNULL((SELECT SUM(x.quantite) FROM t_ug_rattrapage x"
+                + " WHERE x.detail_id = h.pkey AND x.annule_le IS NULL), 0) ug, h.prixAchat prix"
+                + " FROM HMvtProduit h LEFT JOIN t_bon_livraison_detail d"
+                + " ON d.lg_BON_LIVRAISON_DETAIL = h.pkey WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?2"
+                + " AND h.createdAt >= ?3 UNION ALL SELECT r.created_at, r.stock_avant"
+                + " - IF(r.avec_stock, 0, r.quantite), r.quantite, r.quantite, 0 FROM t_ug_rattrapage r"
+                + " WHERE r.famille_id = ?1 AND r.annule_le IS NULL AND r.created_at >= ?3) z ORDER BY z.t, z.s")
                 .setParameter(1, f.getLgFAMILLEID()).setParameter(2, Constant.ENTREE_EN_STOCK)
                 .setParameter(3, ops.get(0)[7]).getResultList();
         double depart = ((Number) ops.get(0)[6]).doubleValue();

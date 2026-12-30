@@ -78,6 +78,8 @@ public final class Constant {
     public static final String VENTE_COMPTANT_ID = "1";
     public static final String VENTE_ASSURANCE_ID = "2";
     public static final String ENTREE_EN_STOCK = "01";
+    /** Unites gratuites rattrapees apres l'entree d'un BL (V9.2.3) ; quantite negative : rattrapage annule. */
+    public static final String UG_RATTRAPEE = "15";
     public static final String VENTE_DEPOT_AGREE = "4";
     public static final String VENTE_DEPOT_EXTENSION = "5";
     public static final String TMVTP_VENTE_DEPOT_EXTENSION = "12";

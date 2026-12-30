@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import rest.service.impl.mouvements.CumulMouvements.Ligne;
 import rest.service.impl.mouvements.CumulMouvements.Stock;
+import util.Constant;
 
 /**
  * Demande mobile 81 : quantites vendue / entree / autres sorties d'une periode. Regles verifiees sur des milliers de
@@ -176,6 +177,17 @@ class MouvementsPointageCoherenceTest {
         assertEquals(0L, allerRetour.variation());
         assertEquals(3, allerRetour.qteEntree());
         assertEquals(3, allerRetour.qteAutresSorties());
+    }
+
+    @Test
+    @DisplayName("UG rattrapees (15) : une entree ; rattrapage annule (15 negatif) : une sortie")
+    void ugRattrapees() {
+        CumulMouvements c = new CumulMouvements().general(Constant.UG_RATTRAPEE, 4, 10, 14);
+        assertEquals(4, c.qteEntree());
+        assertEquals(0, c.qteAutresSorties());
+        assertEquals(4L, c.variation());
+        assertEquals(0L, c.general(Constant.UG_RATTRAPEE, -4, 14, 10).variation());
+        assertEquals(0, c.qteVendue());
     }
 
     @Test

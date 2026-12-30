@@ -47,6 +47,7 @@ const res = [];
 const paire = (s) => { const t = q(s).split('	'); return [t[0], t[1] || '']; };
 function ok(n, c, d) { res.push(c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 900) + ']' : '')); }
 
+/* 15 (UG rattrapees) : quantite signee, negative a l'annulation, jugee a part */
 const HAUSSE = ['01', '03', '05', '08', '14'];
 const BAISSE = ['02', '06', '07', '09', '11', '12'];
 const liste = (t) => t.map((x) => "'" + x + "'").join(',');
@@ -80,6 +81,11 @@ for (const [nom, types, signe] of [['stockage', HAUSSE, '+'], ['destockage', BAI
     ok('Sens ' + nom + ' type ' + ty + ' : fin = debut ' + signe + ' |quantite| sur ' + n + ' mouvement(s)', nbKo === 0,
       nbKo ? (nbKo >= 1000 ? '1000 ou plus' : nbKo) + ' en ecart ; exemples ' + exemples : n + ' conformes');
   }
+}
+
+{
+  const f15 = fen + " AND h.typeMvt = '15'", n15 = Number(q('SELECT COUNT(*) FROM hmvtproduit h WHERE ' + f15));
+  if (n15) { const ko15 = q('SELECT COUNT(*) FROM hmvtproduit h WHERE ' + f15 + ' AND h.qteFinale <> h.qteDebut + h.qteMvt'); ok('Sens type 15 (UG rattrapees) : fin = debut + quantite signee sur ' + n15 + ' mouvement(s)', ko15 === '0', ko15 + ' en ecart'); }
 }
 
 /* 2. chaine des mouvements d'un meme produit et emplacement */
