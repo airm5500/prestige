@@ -1,12 +1,17 @@
 -- Fusion de produits (demande du 13/12/2026, notice docs/notices/NOTICE_FUSION_PRODUITS.md).
 -- Types de mouvement de stock, droit dedie, sous-menu de GESTION DU STOCK, tables de trace. Rejouable.
 
+-- Types 16 a 19 : le 15 est « UG RATTRAPEE » (V9.2.3). Reprise des bases d'essai de la premiere version en fin de fichier.
 -- categorie 8 = CategorieTypeMvt.FUSION (ajoutee en fin d'enumeration : rang)
 INSERT INTO typemvtproduit (ID, description, categorie)
 SELECT v.id, v.libelle, 8
-  FROM (SELECT '15' AS id, 'FUSION SORTIE' AS libelle UNION ALL SELECT '16', 'FUSION ENTREE'
-        UNION ALL SELECT '17', 'ANNULATION FUSION ENTREE' UNION ALL SELECT '18', 'ANNULATION FUSION SORTIE') v
+  FROM (SELECT '16' AS id, 'FUSION SORTIE' AS libelle UNION ALL SELECT '17', 'FUSION ENTREE'
+        UNION ALL SELECT '18', 'ANNULATION FUSION ENTREE' UNION ALL SELECT '19', 'ANNULATION FUSION SORTIE') v
  WHERE NOT EXISTS (SELECT 1 FROM typemvtproduit t WHERE t.ID = v.id);
+UPDATE typemvtproduit t
+  JOIN (SELECT '16' AS id, 'FUSION SORTIE' AS libelle UNION ALL SELECT '17', 'FUSION ENTREE'
+        UNION ALL SELECT '18', 'ANNULATION FUSION ENTREE' UNION ALL SELECT '19', 'ANNULATION FUSION SORTIE') v ON v.id = t.ID
+   SET t.description = v.libelle, t.categorie = 8;
 
 INSERT INTO t_privilege (`lg_PRIVELEGE_ID`, `str_NAME`, `str_TYPE`, `str_DESCRIPTION`, `lg_PRIVELEGE_ID_DEP`, `dt_CREATED`,
                          `lg_CREATED_BY`, `dt_UPDATED`, `lg_UPDATED_BY`, `str_STATUT`)
@@ -84,3 +89,16 @@ CREATE TABLE IF NOT EXISTS t_fusion_produit_ligne (
     KEY idx_fusion_ligne (fusion_id),
     CONSTRAINT fk_fusion_ligne FOREIGN KEY (fusion_id) REFERENCES t_fusion_produit (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb3;
+
+-- Reprise des bases d'essai qui ont recu la premiere version de cette branche (V8.6.1, types 15 a 18, jamais livree) :
+-- leurs mouvements de fusion (pkey = identifiant de t_fusion_produit) passent au type suivant, du plus haut au plus bas,
+-- et le 15 redevient « UG RATTRAPEE » (V9.2.3 l'avait laisse en place par INSERT IGNORE).
+UPDATE hmvtproduit SET typeMvt = '19' WHERE typeMvt = '18' AND pkey IN (SELECT id FROM t_fusion_produit)
+   AND EXISTS (SELECT 1 FROM typemvtproduit a WHERE a.ID = '15' AND a.description = 'FUSION SORTIE');
+UPDATE hmvtproduit SET typeMvt = '18' WHERE typeMvt = '17' AND pkey IN (SELECT id FROM t_fusion_produit)
+   AND EXISTS (SELECT 1 FROM typemvtproduit a WHERE a.ID = '15' AND a.description = 'FUSION SORTIE');
+UPDATE hmvtproduit SET typeMvt = '17' WHERE typeMvt = '16' AND pkey IN (SELECT id FROM t_fusion_produit)
+   AND EXISTS (SELECT 1 FROM typemvtproduit a WHERE a.ID = '15' AND a.description = 'FUSION SORTIE');
+UPDATE hmvtproduit SET typeMvt = '16' WHERE typeMvt = '15' AND pkey IN (SELECT id FROM t_fusion_produit)
+   AND EXISTS (SELECT 1 FROM typemvtproduit a WHERE a.ID = '15' AND a.description = 'FUSION SORTIE');
+UPDATE typemvtproduit SET description = 'UG RATTRAPEE', categorie = 1 WHERE ID = '15' AND description = 'FUSION SORTIE';

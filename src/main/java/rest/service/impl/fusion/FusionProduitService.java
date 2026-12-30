@@ -30,19 +30,19 @@ import rest.service.LogService;
 
 /**
  * Fusion de produits (notice docs/notices/NOTICE_FUSION_PRODUITS.md). Une fiche source est absorbee par une fiche cible
- * : stock par emplacement (mouvements 15 et 16), reserve, lots et codes passent sur la cible ; la source est
- * desactivee, jamais supprimee ; l'historique reste ou il est. Annulation par les mouvements inverses (17 et 18) tant
- * que rien n'a bouge sur la cible. Calcul pur : {@link FusionPlan}.
+ * : stock par emplacement (mouvements 16 et 17 ; le 15 est « UG RATTRAPEE »), reserve, lots et codes passent sur la
+ * cible ; la source est desactivee, jamais supprimee ; l'historique reste ou il est. Annulation par les mouvements
+ * inverses (18 et 19) tant que rien n'a bouge sur la cible. Calcul pur : {@link FusionPlan}.
  */
 @Stateless
 public class FusionProduitService {
 
     private static final Logger LOG = Logger.getLogger(FusionProduitService.class.getName());
 
-    public static final String MVT_FUSION_SORTIE = "15";
-    public static final String MVT_FUSION_ENTREE = "16";
-    public static final String MVT_ANNUL_FUSION_ENTREE = "17";
-    public static final String MVT_ANNUL_FUSION_SORTIE = "18";
+    public static final String MVT_FUSION_SORTIE = "16";
+    public static final String MVT_FUSION_ENTREE = "17";
+    public static final String MVT_ANNUL_FUSION_ENTREE = "18";
+    public static final String MVT_ANNUL_FUSION_SORTIE = "19";
     public static final String ETAT_FAITE = "FAITE";
     public static final String ETAT_ANNULEE = "ANNULEE";
     static final String EMPLACEMENT_OFFICINE = "1";
@@ -294,6 +294,31 @@ public class FusionProduitService {
                         + " WHERE d.lg_FAMILLE_ID = ?1 AND a.str_STATUT = 'is_Process'",
                 sid) > 0) {
             r.add("Un ajustement en cours porte la fiche à absorber.");
+        }
+        /*
+         * tables liees au produit depuis le 13/12 : ce qui reste a faire sur la fiche absorbee (annulation d'un
+         * rattrapage, facture ou reprise d'un livre non facture, validation d'une mise a jour ou d'une suggestion de la
+         * reserve) corrigerait une fiche desactivee dont les boites sont passees sur l'autre. Cote fiche gardee, rien a
+         * refuser : la fusion ne change pas le prix moyen, son rejeu (RattrapageUgService, LivreNonFactureService)
+         * reste juste.
+         */
+        if (compte("SELECT COUNT(*) FROM t_ug_rattrapage WHERE famille_id = ?1 AND annule_le IS NULL", sid) > 0) {
+            r.add("Un rattrapage d'unités gratuites non annulé porte la fiche à absorber : fusionner dans l'autre sens.");
+        }
+        if (compte("SELECT COUNT(*) FROM t_bl_non_facture n JOIN t_bon_livraison_detail d"
+                + " ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id WHERE d.lg_FAMILLE_ID = ?1 AND n.quantite > IFNULL((SELECT"
+                + " SUM(o.quantite) FROM t_bl_non_facture_operation o WHERE o.ligne_id = n.id AND o.annule_le IS NULL), 0)",
+                sid) > 0) {
+            r.add("Des boîtes livrées non facturées de la fiche à absorber attendent leur facture ou leur reprise.");
+        }
+        if (compte("SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE ?1 IN (lg_FAMILLE_ID, lg_FAMILLE_SOURCE_ID)"
+                + " AND statut = 'A_VALIDER'", sid) > 0) {
+            r.add("Une mise à jour rapide de la réserve à valider porte la fiche à absorber.");
+        }
+        if (compte("SELECT COUNT(*) FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
+                + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID WHERE d.lg_FAMILLE_ID = ?1"
+                + " AND s.str_STATUT IN ('A_TRAITER', 'EN_COURS')", sid) > 0) {
+            r.add("Une suggestion de réserve à traiter porte la fiche à absorber.");
         }
         for (FusionPlan.Fiche e : List.of(es, ec)) {
             if (e.stocks.values().stream().anyMatch(q -> q != null && q < 0) || e.reserve < 0) {
@@ -701,7 +726,8 @@ public class FusionProduitService {
             return "Cette fusion est déjà annulée.";
         }
         if (compte("SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (?1, ?2) AND createdAt >= ?3"
-                + " AND NOT (pkey = ?4 AND typeMvt IN ('15','16'))", cibleId, sourceId, quand, id) > 0) {
+                + " AND NOT (pkey = ?4 AND typeMvt IN ('" + MVT_FUSION_SORTIE + "','" + MVT_FUSION_ENTREE + "'))",
+                cibleId, sourceId, quand, id) > 0) {
             return "Le stock de la fiche gardée a bougé depuis la fusion : annulation impossible.";
         }
         if (compte(

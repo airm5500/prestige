@@ -126,7 +126,7 @@ public class MvtProduitDTO implements Serializable {
         this.qtyRetour = qtyRetour;
     }
 
-    /** Fusion de produits (13/12/2026) : entrees (types 16 et 18) et sorties (types 15 et 17). */
+    /** Fusion de produits (13/12/2026) : entrees (types 17 et 19) et sorties (types 16 et 18). */
     int qtyFusionEntree = 0, qtyFusionSortie = 0;
 
     public int getQtyFusionEntree() {

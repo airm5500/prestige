@@ -12,13 +12,13 @@
  *  2. Refus : meme fiche des deux cotes ; valeurs a choisir non choisies (bouton grise) ; inventaire en cours ; stock
  *     negatif ; commande ouverte sur la source. Rien n'est ecrit.
  *  3. Apercu chiffre, puis « Fusionner » : premier clic = « Confirmer la fusion », second clic = fusion. Aucune fenetre.
- *  4. Bilan : exactement 2 mouvements par emplacement (15 sur la source, 16 sur la cible), meme quantite, date,
+ *  4. Bilan : exactement 2 mouvements par emplacement (16 sur la source, 17 sur la cible), meme quantite, date,
  *     utilisateur ; stocks, reserve, lots, codes, prix, statut et mention ; une trace t_fusion_produit et ses 8 lignes ;
  *     2 lignes de journal. Rien d'autre.
  *  5. Rapprochement : ecran de fusion (fiches relues) = suivi des mouvements (monitoringproduct, colonnes Fusion) =
  *     base ; stock initial + entrees - sorties = stock final sur chaque fiche ; historique de la fiche (cible et
  *     source) ; historique des fusions de l'ecran ; deuxieme fusion de la source refusee.
- *  6. Annulation par l'ecran (bouton en deux clics) : mouvements 17 et 18, tout revient a l'etat de depart.
+ *  6. Annulation par l'ecran (bouton en deux clics) : mouvements 18 et 19, tout revient a l'etat de depart.
  *  7. Annulation refusee quand la cible a bouge depuis la fusion (bouton grise, motif affiche).
  *  8. Sans le droit P_FUSION_PRODUIT : ni menu ni action, le serveur refuse (403).
  *  9. Ergonomie a 1280 x 600, 1366 x 768 et 1920 x 1080 : deux fiches cote a cote, boutons atteignables, pas de
@@ -217,8 +217,8 @@ const toutesEcritures = () => Number(q(`SELECT (SELECT COUNT(*) FROM hmvtproduit
 
   /* ---- 4. bilan */
   const mv = lignes(q(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, lg_EMPLACEMENT_ID, typeMvt, qteMvt, qteDebut, qteFinale, lg_USER_ID, createdAt, mvtdate, pkey) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${ids(FICHES)}) ORDER BY typeMvt, lg_EMPLACEMENT_ID`));
-  const attendus = [`${SOURCE}|1|15|3|3|0`, `${SOURCE}|${DEPOT}|15|4|4|0`, `${CIBLE}|1|16|3|2|5`, `${CIBLE}|${DEPOT}|16|4|1|5`];
-  ok('4. Bilan : exactement 4 mouvements (15 sur la source, 16 sur la cible), quantités et stocks justes',
+  const attendus = [`${SOURCE}|1|16|3|3|0`, `${SOURCE}|${DEPOT}|16|4|4|0`, `${CIBLE}|1|17|3|2|5`, `${CIBLE}|${DEPOT}|17|4|1|5`];
+  ok('4. Bilan : exactement 4 mouvements (16 sur la source, 17 sur la cible), quantités et stocks justes',
     mv.length === 4 && attendus.every((a) => mv.some((m) => m.startsWith(a.replace(`${SOURCE}|1|15`, `${SOURCE}|1|15`)) && m.split('|').slice(0, 6).join('|') === a)), mv.join(' ; '));
   ok('4. Bilan : même utilisateur, même date, même heure, référence de la fusion', new Set(mv.map((m) => m.split('|').slice(6, 10).join('|'))).size === 1 && mv[0].split('|')[6] === USER && mv[0].split('|')[9] === FID);
   const ph = photo();
@@ -246,7 +246,7 @@ const toutesEcritures = () => Number(q(`SELECT (SELECT COUNT(*) FROM hmvtproduit
   for (const [f, init, ent, sor, fin] of [[CIBLE, 2, 3, 0, 5], [SOURCE, 3, 0, 3, 0]]) {
     const r = await api('GET', `../api/v1/produit/monitoringproduct?dtStart=${jour}&dtEnd=${jour}&produitId=${f}&start=0&limit=50`);
     const d = (r.data || [])[0] || {};
-    const base = q(`SELECT CONCAT_WS('|', MIN(qteDebut), SUM(CASE WHEN typeMvt IN ('16','18') THEN qteMvt ELSE 0 END), SUM(CASE WHEN typeMvt IN ('15','17') THEN qteMvt ELSE 0 END)) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1'`);
+    const base = q(`SELECT CONCAT_WS('|', MIN(qteDebut), SUM(CASE WHEN typeMvt IN ('17','19') THEN qteMvt ELSE 0 END), SUM(CASE WHEN typeMvt IN ('16','18') THEN qteMvt ELSE 0 END)) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '1'`);
     ok(`5. Suivi des mouvements (${f === CIBLE ? 'cible' : 'source'}) = base : initial ${init}, Fusion + ${ent}, Fusion − ${sor}, final ${fin}`,
       d.stockInit === init && d.qtyFusionEntree === ent && d.qtyFusionSortie === sor && d.stockFinal === fin && base === `${init}|${ent}|${sor}`
       && d.stockInit + d.qtyFusionEntree - d.qtyFusionSortie === d.stockFinal, JSON.stringify(d).slice(0, 300) + ' base ' + base);
@@ -274,9 +274,9 @@ const toutesEcritures = () => Number(q(`SELECT (SELECT COUNT(*) FROM hmvtproduit
   const apres = photo();
   ok('6. Tout revient à l\'état de départ (fiches, stocks, réserve, lots, codes)', JSON.stringify(apres) === JSON.stringify(DEPART),
     Object.keys(DEPART).filter((k) => DEPART[k] !== apres[k]).map((k) => k + ' : ' + apres[k]).join(' / '));
-  const inv = lignes(q(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, lg_EMPLACEMENT_ID, typeMvt, qteMvt, qteDebut, qteFinale) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${ids(FICHES)}) AND typeMvt IN ('17','18') ORDER BY typeMvt, lg_EMPLACEMENT_ID`));
-  ok('6. Mouvements inverses : 17 sur la cible (5 → 2 et 5 → 1), 18 sur la source (0 → 3 et 0 → 4)',
-    inv.join(';') === [`${CIBLE}|1|17|3|5|2`, `${CIBLE}|${DEPOT}|17|4|5|1`, `${SOURCE}|1|18|3|0|3`, `${SOURCE}|${DEPOT}|18|4|0|4`].join(';'), inv.join(' ; '));
+  const inv = lignes(q(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, lg_EMPLACEMENT_ID, typeMvt, qteMvt, qteDebut, qteFinale) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${ids(FICHES)}) AND typeMvt IN ('18','19') ORDER BY typeMvt, lg_EMPLACEMENT_ID`));
+  ok('6. Mouvements inverses : 18 sur la cible (5 → 2 et 5 → 1), 19 sur la source (0 → 3 et 0 → 4)',
+    inv.join(';') === [`${CIBLE}|1|18|3|5|2`, `${CIBLE}|${DEPOT}|18|4|5|1`, `${SOURCE}|1|19|3|0|3`, `${SOURCE}|${DEPOT}|19|4|0|4`].join(';'), inv.join(' ; '));
   ok('6. Trace passée à ANNULEE, avec date et utilisateur', q(`SELECT CONCAT_WS('|', etat, user_annulation_id, date_annulation IS NOT NULL) FROM t_fusion_produit WHERE id = '${FID}'`) === `ANNULEE|${USER}|1`);
   for (const [f, init, fin] of [[CIBLE, 2, 2], [SOURCE, 3, 3]]) {
     const r = await api('GET', `../api/v1/produit/monitoringproduct?dtStart=${jour}&dtEnd=${jour}&produitId=${f}&start=0&limit=50`);

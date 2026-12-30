@@ -945,7 +945,7 @@ window.PrestigeAffichage.masquerMenus = function (racine) {
  * d'oeil lesquels sont concernes. App.onLoadNewComponent la consulte a l'ouverture d'un menu.
  */
 window.PrestigeAffichage.ECRANS_COLLES = [
-    // 13/12/2026 : menu « Fusion de produits » (GESTION DU STOCK, V8.6.1, droit P_FUSION_PRODUIT)
+    // 13/12/2026 : menu « Fusion de produits » (GESTION DU STOCK, V9.2.4, droit P_FUSION_PRODUIT)
     'fusionproduits',
     // retour du 22/11 (lot 9) : menus « Liste des Reglements » (FACTURATION) et « Vente dépôt »
     'reglementmanager', 'ventedepot',

@@ -11,7 +11,7 @@ package dal.enumeration;
  */
 public enum CategorieTypeMvt {
     VENTE, ENTREE, INVENTAIRE, DECONDITIONNEMENT, AJUSTEMENT, RETOUR, PERIME, CREATION_PRODUIT,
-    // fusion de produits (13/12/2026, V8.6.1 : categorie 8) ; persiste en ORDINAL, toujours ajouter en fin
+    // fusion de produits (13/12/2026, V9.2.4 : categorie 8) ; persiste en ORDINAL, toujours ajouter en fin
     FUSION,
 
 }

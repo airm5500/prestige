@@ -3267,7 +3267,7 @@ addPeremptiondate: function (grid, rowIndex) {
                             name: 'qtyRetourDepot',
                             type: 'number'
                         }, {
-                            /* fusion de produits (13/12) : entrees (16, 18) et sorties (15, 17) */
+                            /* fusion de produits (13/12) : entrees (17, 19) et sorties (16, 18) */
                             name: 'qtyFusionEntree',
                             type: 'number'
                         }, {

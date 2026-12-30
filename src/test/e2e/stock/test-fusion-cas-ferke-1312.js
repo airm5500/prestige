@@ -115,7 +115,7 @@ function reproduire(idProd, idEssai) {
   const st = q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE) ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${ids(FICHES)})`);
   ok('Bilan : fiche du 16/11 à 5, fiche du 29/05 à 0', st === `${CIBLE}:5,${SOURCE}:0`, st);
   const mv = q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', typeMvt, ':', qteMvt, ':', qteDebut, '>', qteFinale) ORDER BY typeMvt) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${ids(FICHES)})`);
-  ok('Bilan : exactement deux mouvements (sortie 15 de 3, entrée 16 de 3)', mv === `${SOURCE}:15:3:3>0,${CIBLE}:16:3:2>5`, mv);
+  ok('Bilan : exactement deux mouvements (sortie 16 de 3, entrée 17 de 3)', mv === `${SOURCE}:16:3:3>0,${CIBLE}:17:3:2>5`, mv);
   const fv = q(`SELECT CONCAT_WS('|', CONCAT('[', int_CIP, ']'), str_STATUT, str_DESCRIPTION) FROM t_famille WHERE lg_FAMILLE_ID = '${SOURCE}'`);
   ok('Fiche du 29/05 : désactivée, code sans espace, mention', /^\[9994499\]\|disable\|Fusionnée dans 9994499 le /.test(fv), fv);
   const fr = q(`SELECT CONCAT_WS('|', int_PRICE, int_PAF, str_STATUT) FROM t_famille WHERE lg_FAMILLE_ID = '${CIBLE}'`);
