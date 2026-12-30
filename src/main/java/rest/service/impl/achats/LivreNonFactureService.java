@@ -656,7 +656,7 @@ public class LivreNonFactureService {
                 + " AND h.createdAt >= ?3 UNION ALL SELECT r.created_at, r.stock_avant"
                 + " - IF(r.avec_stock, 0, r.quantite), r.quantite, d.int_QTE_UG - IFNULL((SELECT SUM(y.quantite)"
                 + " FROM t_ug_rattrapage y WHERE y.detail_id = r.detail_id AND y.annule_le IS NULL AND y.ordre > r.ordre),"
-                + " 0), d.int_PAF, r.id, r.stock_avant, r.pmp_apres, d.int_QTE_RECUE - d.int_QTE_UG FROM t_ug_rattrapage r"
+                + " 0), d.int_PAF, r.id, r.stock_avant, IF(r.avec_stock, NULL, r.pmp_apres), d.int_QTE_RECUE - d.int_QTE_UG FROM t_ug_rattrapage r"
                 + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = r.detail_id WHERE r.famille_id = ?1 AND r.annule_le IS NULL AND r.created_at >= ?3) z ORDER BY z.t, z.depart")
                 .setParameter(1, f.getLgFAMILLEID()).setParameter(2, Constant.ENTREE_EN_STOCK)
                 .setParameter(3, ops.get(0)[7]).getResultList();
@@ -718,7 +718,8 @@ public class LivreNonFactureService {
     }
 
     /**
-     * A la meme seconde : l'entree part du stock lu a la facture, et la facture ne part pas du prix qu'elle a laisse.
+     * A la meme seconde : l'entree part du stock lu a la facture. Des UG deja comptees ne changent pas ce stock : elles
+     * suivent la facture, sauf si celle-ci part du prix qu'elles ont laisse.
      */
     private static boolean suit(Object[] entree, Object[] facture) {
         return entier(entree[6]) == entier(facture[1]) && (entree[7] == null

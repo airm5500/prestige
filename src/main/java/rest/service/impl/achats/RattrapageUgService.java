@@ -396,10 +396,10 @@ public class RattrapageUgService {
                 + " FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
                 + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id WHERE d.lg_FAMILLE_ID = ?1"
                 + " AND p.type = 'FACTURE' AND p.annule_le IS NULL AND p.stock IS NOT NULL"
-                + " AND (p.created_at > ?3 OR p.created_at = ?3 AND ABS(p.pmp_avant - ?7) < 0.005)"
+                + " AND (p.created_at > ?3 OR p.created_at = ?3 AND IF(?8 = 1, p.stock >= ?6, ABS(p.pmp_avant - ?7) < 0.005))"
                 + ") z ORDER BY z.t, z.ordre, z.s").setParameter(1, f.getLgFAMILLEID()).setParameter(2, emplacementId)
                 .setParameter(3, r[8]).setParameter(4, r[7]).setParameter(5, r[0]).setParameter(6, r[9])
-                .setParameter(7, r[5]).getResultList()) {
+                .setParameter(7, r[5]).setParameter(8, avecStock ? 1 : 0).getResultList()) {
             String genre = String.valueOf(o[0]);
             int stock = entier(o[1]);
             int q = entier(o[2]);

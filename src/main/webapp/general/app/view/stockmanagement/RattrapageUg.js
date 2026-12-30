@@ -166,6 +166,19 @@ Ext.define('testextjs.view.stockmanagement.RattrapageUg', {
                                         }, 'Péremption du BL, modifiable')
                                     ],
                                     listeners: {
+                                        afterrender: function (g) {
+                                            /* derniere cellule de la grille : Tab n'a pas de suivante, la saisie est validee quand meme */
+                                            g.getEl().on('keydown', function (e) {
+                                                var pl = g.getPlugin('rugSaisie'), actif = pl.getActiveEditor();
+                                                if (e.getKey() === e.TAB && actif) {
+                                                    Ext.defer(function () {
+                                                        if (!g.isDestroyed && pl.getActiveEditor() === actif && actif.editing) {
+                                                            pl.completeEdit();
+                                                        }
+                                                    }, 20);
+                                                }
+                                            }, null, {capture: true});
+                                        },
                                         beforeedit: function (ed, c) {
                                             if (me.envoi) {
                                                 return false;

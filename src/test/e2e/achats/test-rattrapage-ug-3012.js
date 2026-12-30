@@ -212,6 +212,13 @@ const mouvement = (type, prod, avant, apres, qte) => exec(`INSERT INTO hmvtprodu
     const dit = (x) => l.find((y) => y.produitId === x).dejaComptees;
     ok('Déjà comptés signalés : inventaire (P2) et ajustement (P3) seulement', /^Inventaire du .*\(\d+ comptées\)$/.test(dit(P2)) && /^Ajustement de \+2 le /.test(dit(P3)) && !dit(P1) && !dit(P4), [dit(P2), dit(P3)].join(' | '));
 
+    /* derniere cellule de la grille : Tab n'a pas de suivante, la date est validee quand meme */
+    const der = l[l.length - 1], lireDer = async () => (await lignesEcran()).find((y) => y.produitId === der.produitId).peremption;
+    await taper(der.produitId, 'peremption', q("SELECT DATE_FORMAT(CURDATE() + INTERVAL 300 DAY, '%d/%m/%Y')"));
+    const vuDer = await lireDer();
+    ok('Dernière ligne : péremption tapée puis Tab, conservée', vuDer === q('SELECT CURDATE() + INTERVAL 300 DAY'), vuDer);
+    await p.evaluate(([f, v]) => { const st = Ext.ComponentQuery.query('rattrapageug')[0].lignes; st.getAt(st.findExact('produitId', f)).set('peremption', v); }, [der.produitId, der.peremption]);
+
     /* saisie a la souris et au clavier */
     await taper(P1, 'oubliees', '2'); await taper(P2, 'oubliees', '3'); await taper(P3, 'oubliees', '1');
     await cliquer(p, '#rugEnregistrer'); await p.waitForTimeout(400);
