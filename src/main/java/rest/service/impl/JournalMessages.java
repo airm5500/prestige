@@ -42,8 +42,8 @@ public final class JournalMessages {
     /** Origines proposees dans le filtre, dans l'ordre de la liste. */
     public static final List<String> ORIGINES = Collections.unmodifiableList(Arrays.asList(OrigineEnvoi.AVIS,
             OrigineEnvoi.AVOIR, OrigineEnvoi.CAMPAGNE, OrigineEnvoi.RAPPEL, OrigineEnvoi.TICKET_Z, CLOTURE_CAISSE,
-            POINT_ACTIVITE, OrigineEnvoi.FACTURE, OrigineEnvoi.DISCUSSION, OrigineEnvoi.LIEN, OrigineEnvoi.ESSAI,
-            ADMINISTRATION, NOTIFICATION, OrigineEnvoi.NON_PRECISEE));
+            POINT_ACTIVITE, OrigineEnvoi.FACTURE, OrigineEnvoi.TICKET_VENTE, OrigineEnvoi.DISCUSSION, OrigineEnvoi.LIEN,
+            OrigineEnvoi.ESSAI, ADMINISTRATION, NOTIFICATION, OrigineEnvoi.NON_PRECISEE));
 
     public static final List<String> ETATS = Collections.unmodifiableList(Arrays.asList(AvoirMessage.EN_ATTENTE,
             AvoirMessage.ENVOYE, AvoirMessage.DISTRIBUE, AvoirMessage.LU, AvoirMessage.ECHEC));

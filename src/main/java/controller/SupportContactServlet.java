@@ -64,8 +64,8 @@ public class SupportContactServlet extends HttpServlet {
             SupportDemande demande = supportService.createDemande(user, objet, message,
                     request.getParameter("moduleConcerne"), request.getParameter("urgence"), getAttachments(request));
             supportService.sendDemandeEmail(demande.getId());
-            json.put("success", true).put("msg",
-                    "Votre demande a été enregistrée et transmise au support (réf. " + demande.getId() + ")");
+            json.put("success", true).put("id", demande.getId()).put("msg", "Votre demande est enregistrée (réf. "
+                    + demande.getId() + "). L'envoi est en cours : son résultat s'affiche dans la liste.");
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "doPost", e);
             json.put("success", false).put("msg", "Une erreur est survenue lors de l'envoi de la demande");

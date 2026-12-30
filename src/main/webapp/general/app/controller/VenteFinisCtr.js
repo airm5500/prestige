@@ -3,7 +3,7 @@
 Ext.define('testextjs.controller.VenteFinisCtr', {
     extend: 'Ext.app.Controller',
     requires: [
-        'testextjs.model.caisse.Vente',
+        'testextjs.model.caisse.Vente', 'testextjs.view.commun.TelephoneSaisie',
         'testextjs.view.vente.user.UpdateVenteClientTpForm', 'testextjs.view.vente.DetailVente', 'testextjs.view.vente.form.VenteDateForm'
     ],
     views: ['testextjs.view.vente.VentesFinis'],
@@ -438,16 +438,37 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             items: [{xtype: 'component', itemId: 'apercuTicketContenu', autoScroll: true, cls: 'apercu-ticket-vente',
                     style: 'background:#e9e9e9;text-align:center;padding:10px',
                     html: '<div style="padding:30px;color:#555">Chargement du ticket…</div>'}],
+            /* plan du 31/12, point 4 : sous le ticket, l'envoi par WhatsApp et le PDF */
+            dockedItems: [{xtype: 'container', dock: 'bottom', itemId: 'apercuTicketWhatsAppZone', padding: '8 10 4 10',
+                    style: 'background:#f7f9fb;border-top:1px solid #d5dde6', items: [
+                        {xtype: 'container', layout: {type: 'hbox', align: 'middle'}, items: [
+                                {xtype: 'textfield', itemId: 'apercuTicketNumero', fieldLabel: 'WhatsApp', labelWidth: 65, flex: 1,
+                                    emptyText: 'Numéro du client', maxLength: 20, enforceMaxLength: true, enableKeyEvents: true,
+                                    listeners: {specialkey: function (c, ev) {
+                                            if (ev.getKey() === ev.ENTER) {
+                                                me.envoyerTicketWhatsApp(fenetre, type, id);
+                                            }
+                                        }}},
+                                {xtype: 'button', itemId: 'apercuTicketWhatsApp', text: 'Envoyer', iconCls: 'fa fa-whatsapp', margin: '0 0 0 8',
+                                    disabled: true, tooltip: 'Envoyer le ticket en PDF à ce numéro', handler: function () {
+                                        me.envoyerTicketWhatsApp(fenetre, type, id);
+                                    }}]},
+                        {xtype: 'component', itemId: 'apercuTicketRetour', minHeight: 18, style: 'padding:3px 0 0 0;font-size:12px;line-height:15px'}]}],
             buttons: [{text: 'Imprimer', itemId: 'apercuTicketImprimer', iconCls: 'fa fa-print', disabled: true,
                     handler: function () {
                         fenetre.close();
                         me.printTicket(view, rowIndex, colIndex, item, e, rec);
+                    }},
+                {text: 'PDF', itemId: 'apercuTicketPdf', iconCls: 'fa fa-file-pdf-o', disabled: true,
+                    tooltip: 'Ouvrir le ticket en PDF, pour l\'imprimer ou l\'enregistrer', handler: function () {
+                        window.open('../api/v1/ticket-vente/' + type + '/' + encodeURIComponent(id) + '/pdf', '_blank');
                     }},
                 {text: 'Fermer', itemId: 'apercuTicketFermer', handler: function () {
                         fenetre.close();
                     }}]
         });
         fenetre.show();
+        me.proposerNumeroTicket(fenetre, id);
         const contenu = fenetre.down('#apercuTicketContenu');
         Ext.Ajax.request({
             method: 'GET',
@@ -472,12 +493,76 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                             + ' width="' + l + '" height="' + h + '" src="data:image/png;base64,' + t.png + '">';
                 }).join(''));
                 fenetre.down('#apercuTicketImprimer').enable();
+                fenetre.down('#apercuTicketPdf').enable();
+                fenetre.down('#apercuTicketWhatsApp').enable();
             },
             failure: function (response) {
                 if (!fenetre.isDestroyed) {
                     contenu.update('<div class="apercu-ticket-erreur" style="padding:30px;color:#c62828">Aperçu indisponible (erreur '
                             + response.status + ').</div>');
                 }
+            }
+        });
+    },
+    /** Numero propose sous l'apercu : celui de la vente, sinon celui de la fiche du client ; vide, il se saisit. */
+    proposerNumeroTicket: function (fenetre, id) {
+        const me = this;
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/ticket-vente/' + encodeURIComponent(id) + '/numero',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                const champ = fenetre.isDestroyed ? null : fenetre.down('#apercuTicketNumero');
+                if (!champ || r.success !== true || champ.getValue()) {
+                    return;
+                }
+                champ.setValue(r.numero || '');
+                me.direTicket(fenetre, r.source === 'VENTE' ? 'Numéro enregistré sur la vente.'
+                        : r.source === 'CLIENT' ? 'Numéro de la fiche du client.'
+                        : 'Aucun numéro sur cette vente : saisissez-le, il y sera enregistré.', '#5b6b7b');
+            }
+        });
+    },
+    direTicket: function (fenetre, texte, couleur) {
+        const c = fenetre.isDestroyed ? null : fenetre.down('#apercuTicketRetour');
+        if (c) {
+            c.update('<span style="color:' + couleur + '">' + Ext.String.htmlEncode(texte) + '</span>');
+            fenetre.doLayout();
+        }
+    },
+    envoyerTicketWhatsApp: function (fenetre, type, id) {
+        const me = this, champ = fenetre.down('#apercuTicketNumero'), bouton = fenetre.down('#apercuTicketWhatsApp');
+        if (bouton.isDisabled()) {
+            return;
+        }
+        const controle = testextjs.view.commun.TelephoneSaisie.controler(champ.getValue());
+        if (!controle.valide) {
+            me.direTicket(fenetre, 'Numéro invalide : ' + controle.motif + '. ' + testextjs.view.commun.TelephoneSaisie.aide(), '#c62828');
+            champ.focus(true);
+            return;
+        }
+        /* un seul envoi a la fois : le bouton revient avec la reponse */
+        bouton.disable();
+        me.direTicket(fenetre, 'Envoi en cours…', '#5b6b7b');
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/ticket-vente/' + type + '/' + encodeURIComponent(id) + '/whatsapp',
+            jsonData: {numero: champ.getValue()},
+            timeout: 90000,
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!fenetre.isDestroyed) {
+                    bouton.enable();
+                }
+                me.direTicket(fenetre, (r.msg || 'Réponse illisible du serveur.')
+                        + (r.numeroNote ? ' Numéro enregistré sur la vente.' : ''), r.success === true ? '#1b7f3b' : '#c62828');
+            },
+            failure: function (response) {
+                if (!fenetre.isDestroyed) {
+                    bouton.enable();
+                }
+                me.direTicket(fenetre, 'Le serveur n\'a pas répondu (erreur ' + response.status
+                        + ') : vérifiez le journal des messages avant de renvoyer.', '#c62828');
             }
         });
     },

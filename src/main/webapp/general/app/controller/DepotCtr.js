@@ -1150,15 +1150,29 @@ Ext.define('testextjs.controller.DepotCtr', {
             me.updateCombox(null, null);
         }
     },
-    cheickCaisse: function () {
+    /*
+     * Relit l'etat de la caisse : a l'ouverture de l'ecran, puis apres une ouverture de caisse faite depuis la vente
+     * (31/12 : sans cette relecture, l'ecran gardait « caisse fermee » et reposait la question a chaque validation).
+     *
+     * @param suite fonction appelee avec l'etat relu, pour reprendre ce qui avait ete interrompu.
+     */
+    cheickCaisse: function (suite) {
         var me = this;
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/vente/cheick-caisse',
             success: function (response, options) {
-                var result = Ext.JSON.decode(response.responseText, true);
+                var result = Ext.JSON.decode(response.responseText, true) || {};
                 if (result.success) {
                     me.caisse = result.data;
+                }
+                if (Ext.isFunction(suite)) {
+                    suite(me.getCaisse());
+                }
+            },
+            failure: function () {
+                if (Ext.isFunction(suite)) {
+                    suite(me.getCaisse());
                 }
             }
 
@@ -1429,13 +1443,28 @@ Ext.define('testextjs.controller.DepotCtr', {
                 if (btn !== 'yes') {
                     return;
                 }
+                /* la reprise ne vaut que pour cette vente, encore a l'ecran quand la reponse arrive */
+                const vente = me.getCurrent() ? me.getCurrent().lgPREENREGISTREMENTID : null;
                 Ext.create('Ext.window.Window', {
                     title: 'Ouverture de caisse',
                     modal: true,
                     width: 470,
                     autoScroll: true,
                     layout: 'fit',
-                    items: [{xtype: 'ouverturecaissemanger'}]
+                    items: [{xtype: 'ouverturecaissemanger'}],
+                    listeners: {
+                        /* fenetre refermee : la caisse vient peut-etre d'etre ouverte. Ouverte, la validation reprend
+                           la ou elle s'etait arretee ; restee fermee, on revient a la vente sans reposer la question. */
+                        close: function () {
+                            me.cheickCaisse(function (caisseOuverte) {
+                                const courante = me.getCurrent(), ecran = Ext.ComponentQuery.query('addventedepotbis')[0];
+                                if (caisseOuverte && vente && ecran && ecran.isVisible(true) && courante
+                                        && courante.lgPREENREGISTREMENTID === vente) {
+                                    me.doCloture();
+                                }
+                            });
+                        }
+                    }
                 }).show();
             });
         }
