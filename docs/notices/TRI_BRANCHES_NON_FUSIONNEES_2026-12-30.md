@@ -27,7 +27,6 @@ aucun test joué, rien fusionné, rien supprimé.
 
 | Branche | Pourquoi | Effort | Conflits |
 |---|---|---|---|
-| correctif/ticketz-decoupage-2611 | défaut toujours dans le code : ancien ticket Z de plus de 40 lignes, le corps est imprimé presque en entier puis à nouveau par morceaux | faible | aucun |
 | claude/new-session-x0r5ya, une seule partie | « Liste des bons avec produits » (PDF) : absente d'integration. Le reste est livré, refait ou dépassé | moyen, à réécrire | non mesuré ; ne jamais fusionner la branche |
 
 ## Facultatives
@@ -42,6 +41,7 @@ aucun test joué, rien fusionné, rien supprimé.
 | Branche | Pourquoi |
 |---|---|
 | PRES-/presentations-saisies-335d16 | abandonnée par l'utilisateur le 09/11 |
+| correctif/ticketz-decoupage-2611 | archivée le 30/12 sur décision de l'utilisateur (« déjà géré »), étiquette `archive/ticketz-decoupage-2611` |
 | essai/cas4-2311 | code de sécurité identique à cas4-2212 |
 | essai/cas4-9080, PRES-/cas4-lot-4c-archives-e5f376, PRES-/vigilant-pare-ce7bc4, PRES-/determined-khayyam-d98c43 | étapes antérieures du cas 4 |
 | PRES-/beautiful-kare-259612 | autre version des archives chiffrées (clé séparée) ; à garder jusqu'à la validation du cas 4, puis abandonner |
