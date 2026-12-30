@@ -77,6 +77,7 @@ const MODULES = [
       t('caisse/test-paiement-mixte-1911.js', 'ecran', ['rapprochement']),
       t('caisse/test-ticketz.js', 'ecran', ['rapprochement', 'delai']),
       t('plan0512/test-ticketz-balance-especes-0512.js', 'ecran', ['rapprochement']),
+      t('caisse/test-especes-z-balance-ligne-comptant-3012.js', 'ecran', ['rapprochement', 'bilan']),
       t('balance/test-balance-tous-depots-2012.js', 'ecran', ['rapprochement', 'bilan']),
       /* 25/12 : dette de -1 F sur une vente differee arrondie */
       t('caisse/test-dette-arrondi-differe-2012.js', 'ecran', ['rapprochement', 'coherence', 'bilan']),
