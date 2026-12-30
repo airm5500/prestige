@@ -102,11 +102,11 @@ public class EditionsRessource {
         return ouvrir(u -> editions.suggestionReserve(u, id, "compte_rendu".equals(mode)));
     }
 
-    /** Etat de reapprovisionnement apres l'entree en stock : feuille de rangement par emplacement. */
+    /** Etat de reapprovisionnement apres l'entree en stock : par emplacement, ou {@code tri=alphabetique}. */
     @GET
     @Path("entree-stock/{id}")
-    public Response entreeStock(@PathParam("id") String id) {
-        return ouvrir(u -> editions.entreeStock(u, id));
+    public Response entreeStock(@PathParam("id") String id, @QueryParam("tri") String tri) {
+        return ouvrir(u -> editions.entreeStock(u, id, "alphabetique".equals(tri)));
     }
 
     @GET
