@@ -23,6 +23,8 @@ public final class RattrapageUg {
         private final Effet effet;
         /** Rattrapage encore actif : ses prix moyens d'avant et d'apres sont repris. */
         final String rattrapageId;
+        /** Facture d'une livraison non facturee : de meme. */
+        String factureId;
         double avant;
         double apres;
 

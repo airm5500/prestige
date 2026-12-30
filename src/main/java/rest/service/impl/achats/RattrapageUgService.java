@@ -392,21 +392,24 @@ public class RattrapageUgService {
                 + " IF(u.detail_id = ?5, 1, 0), d.int_PAF, u.id, u.ordre FROM t_ug_rattrapage u"
                 + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = u.detail_id WHERE u.famille_id = ?1"
                 + " AND u.emplacement_id = ?2 AND u.annule_le IS NULL AND u.ordre > ?4"
-                + " UNION ALL SELECT 'F', p.created_at, p.stock, p.valorisees, p.prix_prevu, 0, 0, p.prix, NULL, 0"
+                + " UNION ALL SELECT 'F', p.created_at, p.stock, p.valorisees, p.prix_prevu, 0, 0, p.prix, p.id, 0"
                 + " FROM t_bl_non_facture_operation p JOIN t_bl_non_facture n ON n.id = p.ligne_id"
                 + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id WHERE d.lg_FAMILLE_ID = ?1"
                 + " AND p.type = 'FACTURE' AND p.annule_le IS NULL AND p.stock IS NOT NULL"
-                + String.format(suivant, "p.created_at", "p.stock") + ") z ORDER BY z.t, z.ordre, z.s")
-                .setParameter(1, f.getLgFAMILLEID()).setParameter(2, emplacementId).setParameter(3, r[8])
-                .setParameter(4, r[7]).setParameter(5, r[0]).setParameter(6, r[9]).getResultList()) {
+                + " AND (p.created_at > ?3 OR p.created_at = ?3 AND ABS(p.pmp_avant - ?7) < 0.005)"
+                + ") z ORDER BY z.t, z.ordre, z.s").setParameter(1, f.getLgFAMILLEID()).setParameter(2, emplacementId)
+                .setParameter(3, r[8]).setParameter(4, r[7]).setParameter(5, r[0]).setParameter(6, r[9])
+                .setParameter(7, r[5]).getResultList()) {
             String genre = String.valueOf(o[0]);
             int stock = entier(o[1]);
             int q = entier(o[2]);
             int prix = entier(o[6]);
-            suites.add("E".equals(genre) ? RattrapageUg.Suite.entree(stock, q, entier(o[3]), prix)
+            RattrapageUg.Suite suite = "E".equals(genre) ? RattrapageUg.Suite.entree(stock, q, entier(o[3]), prix)
                     : "F".equals(genre) ? RattrapageUg.Suite.facture(stock, q, entier(o[3]), prix)
                             : RattrapageUg.Suite.rattrapage((String) o[7], stock, q, entier(o[3]), entier(o[4]),
-                                    entier(o[4]) - entier(o[5]) * n, prix));
+                                    entier(o[4]) - entier(o[5]) * n, prix);
+            suite.factureId = "F".equals(genre) ? (String) o[7] : null;
+            suites.add(suite);
         }
         double actuel = f.getDblPRIXMOYENPONDERE() == null ? 0 : f.getDblPRIXMOYENPONDERE();
         f.setDblPRIXMOYENPONDERE(RattrapageUg.pmpAnnule(actuel, ((Number) r[4]).doubleValue(),
@@ -427,6 +430,10 @@ public class RattrapageUgService {
                 em.createNativeQuery("UPDATE t_ug_rattrapage SET pmp_avant = ?1, pmp_apres = ?2 WHERE id = ?3")
                         .setParameter(1, s.avant).setParameter(2, s.apres).setParameter(3, s.rattrapageId)
                         .executeUpdate();
+            } else if (s.factureId != null) {
+                em.createNativeQuery(
+                        "UPDATE t_bl_non_facture_operation SET pmp_avant = ?1, pmp_apres = ?2 WHERE id = ?3")
+                        .setParameter(1, s.avant).setParameter(2, s.apres).setParameter(3, s.factureId).executeUpdate();
             }
         }
     }

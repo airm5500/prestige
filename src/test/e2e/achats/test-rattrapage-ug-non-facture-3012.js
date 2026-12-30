@@ -6,6 +6,8 @@
  *   U5. rattrapage, reception a un autre prix, annulation ;  U6. deux rattrapages, le premier annule ;
  *   U7. deux annulations du meme produit au meme instant ;  U8. retour valide pendant l'annulation : il est vu.
  *   U9. UG deja comptees, facture, annulations ;  U10. stock sans UG tombe a zero ;  U11. reception a la meme seconde.
+ *   U12. facture, UG, reception, facture annulee puis UG annulees ;  U13. facture et UG a la meme seconde ;
+ *   U14. UG, facture, UG annulees : le prix garde par la facture suit.
  *   node achats/test-rattrapage-ug-non-facture-3012.js */
 const { chromium } = require('playwright-core');
 const { execFileSync, spawn } = require('child_process');
@@ -22,12 +24,13 @@ const CAND = " FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1";
 const G = q('SELECT f.lg_GROSSISTE_ID' + CAND + ' GROUP BY 1 HAVING COUNT(*) > 30 ORDER BY COUNT(*) DESC LIMIT 1');
 const REGLAGE0 = q(`SELECT bool_FRAIS_EXPEDITION FROM t_grossiste WHERE lg_GROSSISTE_ID = '${G}'`);
-const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 11 OFFSET 44`).split('\n').filter(Boolean).map((l) => l.split('\t'));
+const PR = q(`SELECT DISTINCT f.lg_FAMILLE_ID, f.int_PAF, f.int_PRICE, f.lg_FAMILLEARTICLE_ID${CAND} AND f.lg_GROSSISTE_ID = '${G}' ORDER BY f.lg_FAMILLE_ID LIMIT 14 OFFSET 44`).split('\n').filter(Boolean).map((l) => l.split('\t'));
 const LISTE = PR.map((x) => `'${x[0]}'`).join(',') || "''", P = PR.map((x) => Number(x[1]));
 const [DBL, DFA] = q("SELECT DATE_FORMAT(CURDATE() - INTERVAL 1 DAY, '%Y-%m-%d'), CURDATE()").split('\t');
 /* [cle, produit, boites, ecart de prix du BL] */
 const BL = [['A', 0, 10, 0], ['B', 1, 10, 0], ['C', 2, 10, 0], ['D', 3, 10, 0], ['E', 4, 10, 0], ['F', 4, 10, 1000], ['G', 5, 10, 0],
-  ['H', 6, 10, 0], ['I', 6, 10, 0], ['J', 7, 10, 0], ['K', 8, 10, 0], ['L', 9, 10, 0], ['M', 10, 10, 0], ['N', 10, 10, 1000]];
+  ['H', 6, 10, 0], ['I', 6, 10, 0], ['J', 7, 10, 0], ['K', 8, 10, 0], ['L', 9, 10, 0], ['M', 10, 10, 0], ['N', 10, 10, 1000],
+  ['O', 11, 10, 0], ['P', 11, 10, 1000], ['Q', 12, 10, 0], ['R', 13, 10, 0]];
 const CMDS = BL.map((x) => MARQUE + '-' + x[0]), LC = CMDS.map((c) => `'${c}'`).join(',');
 const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
 const STOCK = () => q(`SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY FIELD(lg_FAMILLE_ID, ${LISTE})) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${LISTE}) AND lg_EMPLACEMENT_ID = '1'`);
@@ -74,8 +77,8 @@ function retirer() {
 }
 
 (async () => {
-  ok('Précondition : 11 produits d\'un grossiste', PR.length === 11, G);
-  if (PR.length !== 11) { process.exit(1); }
+  ok('Précondition : 14 produits d\'un grossiste', PR.length === 14, G);
+  if (PR.length !== 14) { process.exit(1); }
   const STOCK0 = STOCK();
   let b;
   try {
@@ -163,6 +166,23 @@ function retirer() {
       q(`UPDATE hmvtproduit h JOIN t_ug_rattrapage u ON u.id = '${id}' SET h.createdAt = u.created_at WHERE h.pkey = '${det('N')}'`);
       await retirerUg(id);
       ok('U11. Réception à la même seconde que le rattrapage : comptée', pres(pmp(10), x + 500), [x, pmp(10), x + 500].join());
+    });
+    await cas('U12', async () => {
+      const x = P[11]; await entrer('O'); const a = await facturer('O', 10, x + 100), id = await rattraper('O', 5, false); await entrer('P'); await annuler(a);
+      const v = pmp(11); await retirerUg(id);
+      ok('U12. Facture annulée puis UG annulées, après une réception : moyenne des deux BL', pres(v, (x / 2 + x + 1000) / 2) && pres(pmp(11), x + 500), [x, v, pmp(11), x + 500].join());
+    });
+    await cas('U13', async () => {
+      const x = P[12]; await entrer('Q'); const a = await facturer('Q', 10, x + 30), id = await rattraper('Q', 5, false);
+      q(`UPDATE t_bl_non_facture_operation o JOIN t_bl_non_facture n ON n.id = o.ligne_id JOIN t_ug_rattrapage u ON u.id = '${id}' SET o.created_at = u.created_at WHERE n.detail_id = '${det('Q')}'`);
+      await annuler(a); const v = pmp(12); await retirerUg(id);
+      ok('U13. Facture et UG déjà comptées à la même seconde : l\'ordre est retrouvé', pres(v, x / 2) && pres(pmp(12), x), [x, v, pmp(12)].join());
+    });
+    await cas('U14', async () => {
+      const x = P[13]; await entrer('R'); const id = await rattraper('R', 5, true), a = await facturer('R', 10, x + 30); await retirerUg(id);
+      const garde = Number(q(`SELECT o.pmp_avant FROM t_bl_non_facture_operation o JOIN t_bl_non_facture n ON n.id = o.ligne_id WHERE n.detail_id = '${det('R')}' AND o.type = 'FACTURE'`));
+      const id2 = await rattraper('R', 5, false); await annuler(a); const v = pmp(13); await retirerUg(id2);
+      ok('U14. UG annulées puis d\'autres rattrapées, facture annulée : prix du BL', pres(garde, x) && pres(v, x / 2) && pres(pmp(13), x), [x, garde, v, pmp(13)].join());
     });
     await cas('U7', async () => {
       const x = P[6], rates = []; await entrer('H'); await entrer('I');
