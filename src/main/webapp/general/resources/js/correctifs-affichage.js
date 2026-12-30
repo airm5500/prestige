@@ -1054,6 +1054,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'interactionsmedicaments',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
+    // menu « Rattrapage d'unités gratuites » (GESTION DU STOCK, 30/12 ; V9.2.3, droit P_SM_RATTRAPAGE_UG)
+    'rattrapageug',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1135,6 +1137,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'synchroterminaux',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
+    // menu « Rattrapage d'unités gratuites » (GESTION DU STOCK, 30/12 ; V9.2.3, droit P_SM_RATTRAPAGE_UG)
+    'rattrapageug',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse

@@ -640,11 +640,24 @@ public class LivreNonFactureService {
         if (f.getDblPRIXMOYENPONDERE() == null || ops.stream().noneMatch(o -> factureId.equals(o[9]))) {
             return;
         }
-        List<?> entrees = em
-                .createNativeQuery("SELECT h.createdAt, h.qteDebut, h.qteMvt, IFNULL(d.int_QTE_UG, 0), h.prixAchat"
-                        + " FROM HMvtProduit h LEFT JOIN t_bon_livraison_detail d"
-                        + " ON d.lg_BON_LIVRAISON_DETAIL = h.pkey WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?2"
-                        + " AND h.createdAt >= ?3 ORDER BY h.createdAt, h.qteDebut")
+        /*
+         * UG rattrapees (V9.2.3) : la ligne du BL les compte, l'entree d'origine ne les avait pas ; chaque rattrapage
+         * actif est une entree a cout nul (deja comptees : elles etaient dans le stock) ; le stock d'alors est diminue
+         * des UG rattrapees puis annulees depuis
+         */
+        List<?> entrees = em.createNativeQuery("SELECT z.t, z.s - IFNULL((SELECT SUM(a.quantite) FROM t_ug_rattrapage a"
+                + " WHERE a.famille_id = ?1 AND a.avec_stock = 1 AND a.annule_le >= z.t AND a.created_at < z.t), 0),"
+                + " z.q, z.ug, z.prix, z.id, z.depart, z.pmp, z.payees FROM (SELECT h.createdAt t, h.qteDebut s, h.qteMvt q,"
+                + " IFNULL(d.int_QTE_UG, 0) - IFNULL((SELECT SUM(x.quantite) FROM t_ug_rattrapage x"
+                + " WHERE x.detail_id = h.pkey AND x.annule_le IS NULL), 0) ug, h.prixAchat prix,"
+                + " NULL id, h.qteDebut depart, NULL pmp, 0 payees"
+                + " FROM HMvtProduit h LEFT JOIN t_bon_livraison_detail d"
+                + " ON d.lg_BON_LIVRAISON_DETAIL = h.pkey WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = ?2"
+                + " AND h.createdAt >= ?3 UNION ALL SELECT r.created_at, r.stock_avant"
+                + " - IF(r.avec_stock, 0, r.quantite), r.quantite, d.int_QTE_UG - IFNULL((SELECT SUM(y.quantite)"
+                + " FROM t_ug_rattrapage y WHERE y.detail_id = r.detail_id AND y.annule_le IS NULL AND y.ordre > r.ordre),"
+                + " 0), d.int_PAF, r.id, r.stock_avant, IF(r.avec_stock, NULL, r.pmp_apres), d.int_QTE_RECUE - d.int_QTE_UG FROM t_ug_rattrapage r"
+                + " JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_DETAIL = r.detail_id WHERE r.famille_id = ?1 AND r.annule_le IS NULL AND r.created_at >= ?3) z ORDER BY z.t, z.depart")
                 .setParameter(1, f.getLgFAMILLEID()).setParameter(2, Constant.ENTREE_EN_STOCK)
                 .setParameter(3, ops.get(0)[7]).getResultList();
         double depart = ((Number) ops.get(0)[6]).doubleValue();
@@ -659,6 +672,10 @@ public class LivreNonFactureService {
                 em.createNativeQuery("UPDATE t_bl_non_facture_operation SET valorisees = ?1, pmp_avant = ?2,"
                         + " pmp_apres = ?3 WHERE id = ?4").setParameter(1, e.valorisees).setParameter(2, e.avant)
                         .setParameter(3, e.apres).setParameter(4, e.id).executeUpdate();
+            } else if (e.rattrapageId != null) {
+                em.createNativeQuery("UPDATE t_ug_rattrapage SET pmp_avant = ?1, pmp_apres = ?2 WHERE id = ?3")
+                        .setParameter(1, e.avant).setParameter(2, e.apres).setParameter(3, e.rattrapageId)
+                        .executeUpdate();
             }
         }
     }
@@ -677,7 +694,7 @@ public class LivreNonFactureService {
             for (; i < entrees.size(); i++) {
                 Object[] h = (Object[]) entrees.get(i);
                 long quand = ((Date) h[0]).getTime();
-                if (quand > instant || quand == instant && entier(h[1]) == entier(o[1])) {
+                if (quand > instant || quand == instant && suit(h, o)) {
                     break;
                 }
                 if (o != ops.get(0)) {
@@ -700,7 +717,20 @@ public class LivreNonFactureService {
         return out;
     }
 
+    /**
+     * A la meme seconde : l'entree part du stock lu a la facture. Des UG deja comptees ne changent pas ce stock : elles
+     * suivent la facture, sauf si celle-ci part du prix qu'elles ont laisse.
+     */
+    private static boolean suit(Object[] entree, Object[] facture) {
+        return entier(entree[6]) == entier(facture[1]) && (entree[7] == null
+                || Math.abs(((Number) entree[7]).doubleValue() - ((Number) facture[6]).doubleValue()) >= 0.005);
+    }
+
     private static LivreNonFacture.Etape entree(Object[] e) {
+        if (e[5] != null) {
+            return LivreNonFacture.Etape.rattrapage((String) e[5], entier(e[1]), entier(e[2]), entier(e[8]),
+                    entier(e[3]), entier(e[4]));
+        }
         return LivreNonFacture.Etape.entree(entier(e[1]), entier(e[2]), entier(e[3]), entier(e[4]));
     }
 

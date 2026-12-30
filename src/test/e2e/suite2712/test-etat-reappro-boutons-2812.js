@@ -37,20 +37,28 @@ const CLOS = "FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDE
         const nom = 'Bon ' + ref + ' (HT ' + ht + ')';
         const img = await p.evaluate(([e, i]) => { const g = Ext.ComponentQuery.query(e)[0], n = g.getView().getNode(g.getStore().findExact('lgBONLIVRAISONID', i)); n.scrollIntoView();
           const x = n.querySelector('img[data-qtip="Edition des entrees de reapprovisionnement"]'); x.id = Ext.id(); return x.id; }, [E, id]);
+        for (const [choix, tri] of [['Imprimer par emplacement', ''], ['Imprimer par ordre alphabétique', '?tri=alphabetique']]) {
         demandes.length = 0; reponses.length = 0;
+        await p.click('#' + img);
+        const item = p.locator('.x-menu-item-text:visible', { hasText: choix });
+        await item.waitFor({ timeout: 10000 });
+        const boite = await item.boundingBox(), vue = p.viewportSize();
+        ok(nom + ' : « ' + choix + ' » proposé, entier à l\'écran', boite.x >= 0 && boite.x + boite.width <= vue.width && boite.y + boite.height <= vue.height && await p.locator('.x-menu-item-text:visible').count() === 2, JSON.stringify(boite));
         const onglet = p.waitForEvent('popup', { timeout: 20000 });
-        await p.click('#' + img); const o = await onglet;
+        await item.click(); const o = await onglet;
         for (let i = 0; i < 100 && !demandes.length; i++) { await p.waitForTimeout(100); }
         const r = reponses[0];
         await o.close().catch(() => {});
         const f = /\.pdf$/.test(r.u) ? fichierEdition(r.u) : '';
-        ok(nom + ' : l\'imprimante ouvre la feuille de rangement', demandes[0].includes('editions/entree-stock/' + id) && f && fs.existsSync(f), demandes[0].split('/prestige')[1] + ' ' + r.s);
+        ok(nom + ' : ' + choix + ' : la feuille s\'ouvre', demandes[0].endsWith('editions/entree-stock/' + id + tri) && f && fs.existsSync(f), demandes[0].split('/prestige')[1] + ' ' + r.s);
         if (!f || !fs.existsSync(f)) { continue; }
-        const t = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/[\u00a0\u202f]/g, ' ');
         const L = q("SELECT CONCAT_WS('|', f.int_CIP, d.int_QTE_RECUE) FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_BON_LIVRAISON_ID = '" + id + "'").split(/\r?\n/).map((l) => l.split('|'));
-        const boites = [...t.matchAll(/([\d ]+) boîte\(s\)/g)].reduce((s, x) => s + Number(x[1].replace(/\D/g, '')), 0);
-        ok(nom + ' : référence, HT, TTC, ' + L.length + ' code(s) produit et boîtes = base', t.includes(ref) && [ht, ttc].every((v) => new RegExp('(^|\\s)' + nb(v) + '(\\s|$)', 'm').test(t))
+        const t = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/[\u00a0\u202f]/g, ' ').split(/\r?\n/).map((x) => { const m = x.split(' '), c = (v) => L.some((l) => l[0] === v); return c(m[0]) ? 'CIP ' + x : c(m[1]) ? 'CIP ' + m[1] + ' ' + m.slice(2).join(' ') : x; }).join('\n');
+        /* quantites imprimees, lues et additionnees : recu + UG de chaque ligne */
+        const boites = tri ? t.split(/^CIP (?!Produit)/m).slice(1).reduce((s, x) => { const m = x.replace(/\s+/g, ' ').match(/ \d+ \/ (\d+)(?: (\d+))? -?\d+ \/ -?\d+ /); return s + (m ? Number(m[1]) + Number(m[2] || 0) : 0); }, 0) : [...t.matchAll(/([\d ]+) boîte\(s\)/g)].reduce((s, x) => s + Number(x[1].replace(/\D/g, '')), 0);
+        ok(nom + ' : ' + choix + ' : référence, HT, TTC, ' + L.length + ' code(s) produit et boîtes = base', t.includes(ref) && [ht, ttc].every((v) => new RegExp('(^|\\s)' + nb(v) + '(\\s|$)', 'm').test(t))
           && L.every((l) => t.includes('CIP ' + l[0])) && (t.match(/CIP \d/g) || []).length === L.length && boites === L.reduce((s, l) => s + Number(l[1]), 0), boites + ' boîtes');
+        }
       }
     }
     ok('Aucune erreur JavaScript', !erreurs.length, erreurs.slice(0, 3).join(' | '));

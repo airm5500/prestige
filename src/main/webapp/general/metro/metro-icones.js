@@ -153,6 +153,7 @@ window.PrestigeMetroIcones = {
     "inventaire": "clipboard-list", // Travaux d'Inventaire
     "famillestockcomparaisonmanager": "git-compare", // Comparaison stock article
     "ajustementmanager": "sliders-horizontal", // Ajustement du Stock
+    "rattrapageug": "package-plus", // Rattrapage d'unités gratuites (30/12)
     "statproductsell": "chart-bar-big", // Ventes par produit
     "saisieperime": "calendar-plus", // Saisie des périmés
     "perime": "calendar-x", // Gestion des périmés

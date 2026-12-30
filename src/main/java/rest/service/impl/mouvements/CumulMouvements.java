@@ -84,7 +84,8 @@ public final class CumulMouvements {
             sorties += Math.abs((long) qteMvt);
             break;
         default:
-            // inventaire (qteMvt = quantite comptee), creation, retour depot, type inconnu : le stock avant / apres
+            // inventaire (qteMvt = quantite comptee), UG rattrapees (15, negatives a l'annulation), creation, retour
+            // depot, type inconnu : le stock avant / apres
             ecart((long) qteFinale - qteDebut);
         }
         return this;
