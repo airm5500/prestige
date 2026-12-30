@@ -17,8 +17,10 @@ const SORTIE = process.env.PDF_SORTIE || '';
 /* le poste d'essai ecrit les PDF de tous les domaines dans un seul dossier : c'est le fichier qui fait foi */
 const existe = (r) => /\.pdf$/.test(r.u) && fs.existsSync(fichierEdition(r.u)) && fs.statSync(fichierEdition(r.u)).size > 1500;
 const brut = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', f, '-'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).replace(/[\u00a0\u202f]/g, ' ');
-/* repere « CIP » devant le code de chaque ligne (le code ouvre la ligne depuis le 30/12) */
-const marquer = (t, L) => { const c = new Set(L.map((l) => l.cip)); return t.split(/\r?\n/).map((li) => (c.has(li.split(' ')[0]) ? 'CIP ' + li : li)).join('\n'); };
+/* repere « CIP » devant le code de chaque ligne ; en ordre alphabetique le code emplacement ouvre la ligne : note « code » */
+const marquer = (t, L) => { const c = new Set(L.map((l) => l.cip)); return t.split(/\r?\n/).map((li) => { const m = li.split(' '); return c.has(m[0]) ? 'CIP ' + li : c.has(m[1]) ? 'CIP ' + m[1] + ' «' + m[0] + '» ' + m.slice(2).join(' ') : li; }).join('\n'); };
+/* une ligne : nom (sur une ou deux lignes de texte), commande / recu, UG, stock avant / apres, prix et montant */
+const ligne = (l, empl) => new RegExp('CIP ' + l.cip + (empl ? ' «' + (l.empl || 'Sans') + '»' : '') + '\\s[\\s\\S]{0,75}?\\s' + l.v[0] + ' / ' + l.v[1] + (l.v[2] ? '\\s+' + l.v[2] : '') + '\\s+' + l.v[3] + ' / ' + l.v[4] + '\\s+' + l.v.slice(5).map(nb).join('\\s+') + '\\s');
 const n = (s) => Number(String(s).replace(/[^\d-]/g, ''));
 const nb = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '[ .,]?');
 const BON = "SELECT b.lg_BON_LIVRAISON_ID FROM t_bon_livraison b JOIN t_bon_livraison_detail d ON d.lg_BON_LIVRAISON_ID = b.lg_BON_LIVRAISON_ID WHERE b.str_STATUT = 'is_Closed' AND d.str_STATUT = 'is_Closed' AND b.lg_USER_ID IS NOT NULL AND d.dt_CREATED >= NOW() - INTERVAL 24 MONTH GROUP BY b.lg_BON_LIVRAISON_ID HAVING ";
@@ -53,8 +55,7 @@ const lignesBase = (id) => q("SELECT CONCAT_WS('|', f.int_CIP, d.int_QTE_CMDE, d
       const nouv = L.map((l) => [l.cip, ...l.v.slice(0, 3), ...l.v.slice(5)].join('|')).sort();
       ok(nom + ' : mêmes lignes, quantités, prix et montants que l\'ancien état', JSON.stringify(vue) === JSON.stringify(nouv), vue.length + ' / ' + nouv.length);
       const bCip = compter(pdf.B, (l) => new RegExp('CIP ' + l.cip + '\\b'));
-      const bVal = L.filter((l) => new RegExp('CIP ' + l.cip + '\\s[^\\n]*?\\s' + (l.v[1] + l.v[2]) + '\\s+' + l.v[0] + ' / ' + l.v[1] + (l.v[2] ? '\\s+' + l.v[2] : '')
-        + '\\s+(?:(?:manque|en plus) \\d+\\s+)?' + l.v[3] + ' / ' + l.v[4] + '\\s+' + l.v.slice(5).map(nb).join('\\s+') + '\\s').test(pdf.B)).length;
+      const bVal = L.filter((l) => ligne(l, false).test(pdf.B)).length;
       ok(nom + ', feuille de rangement : chaque produit et ses quantités = base', bCip === L.length && bVal === L.length, bCip + ' et ' + bVal + '/' + L.length);
       const empl = new Set(L.map((l) => l.empl)).size, entetes = (pdf.B.match(/produit\(s\)\s+·/g) || []).length;
       ok(nom + ', feuille de rangement : un titre par emplacement', entetes === empl, entetes + ' / ' + empl);
@@ -67,19 +68,34 @@ const lignesBase = (id) => q("SELECT CONCAT_WS('|', f.int_CIP, d.int_QTE_CMDE, d
       const boites = [...pdf.B.matchAll(/([\d ]+) boîte\(s\)/g)].reduce((s, x) => s + n(x[1]), 0), recu = L.reduce((s, l) => s + l.v[1] + l.v[2], 0);
       ok(nom + ', feuille de rangement : somme des boîtes à ranger = reçu + UG', boites === recu, boites + ' / ' + recu);
       const nPages = (t) => Math.max(...[...t.matchAll(/Page (\d+)/g)].map((x) => Number(x[1])));
-      const aVal = L.filter((l) => new RegExp('CIP ' + l.cip + '\\s[^\\n]*?\\s' + (l.empl ? l.empl + '\\s+' : '') + (l.v[1] + l.v[2]) + '\\s+' + l.v[0] + ' / ' + l.v[1] + (l.v[2] ? '\\s+' + l.v[2] : '')
-        + '\\s+(?:(?:manque|en plus) \\d+\\s+)?' + l.v[3] + ' / ' + l.v[4] + '\\s+' + l.v.slice(5).map(nb).join('\\s+') + '\\s').test(pdf.A)).length;
+      const aVal = L.filter((l) => ligne(l, true).test(pdf.A)).length;
       ok(nom + ', ordre alphabétique : chaque produit, son emplacement et ses quantités = base', aVal === L.length, aVal + '/' + L.length);
       const alpha = q("SELECT f.int_CIP FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_BON_LIVRAISON_ID = '" + id + "' ORDER BY f.str_DESCRIPTION, f.int_CIP").split(/\r?\n/);
       const luA = [...pdf.A.matchAll(/^CIP (?!Produit)(\S+)/gm)].map((x) => x[1]);
       ok(nom + ', ordre alphabétique : ordre des noms, aucun titre d\'emplacement', JSON.stringify(alpha) === JSON.stringify(luA) && !/produit\(s\)\s+·/.test(pdf.A), luA.length + '/' + alpha.length);
-      ok(nom + ', ordre alphabétique : au moins 50 produits par page pleine, jamais plus de pages que par emplacement', nPages(pdf.A) <= Math.ceil((L.length + 16) / 50) && nPages(pdf.A) <= nPages(pdf.B), nPages(pdf.A) + ' page(s), par emplacement ' + nPages(pdf.B));
+      ok(nom + ', ordre alphabétique : au moins 50 produits par page pleine, jamais plus de pages que par emplacement', nPages(pdf.A) >= 1 && nPages(pdf.A) <= Math.ceil((L.length + 16) / 50) && nPages(pdf.A) <= nPages(pdf.B), nPages(pdf.A) + ' page(s), par emplacement ' + nPages(pdf.B));
+      /* noms entiers : un nom long passe a la ligne, il n'est jamais coupe */
+      const noms = q("SELECT DISTINCT f.str_DESCRIPTION FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_BON_LIVRAISON_ID = '" + id + "'").split(/\r?\n/);
+      const serre = (t) => t.replace(/\s+/g, '');
+      for (const m of ['B', 'A']) { const x = serre(pdf[m]), coupes = noms.filter((v) => !x.includes(serre(v)));
+        ok(nom + (m === 'A' ? ', ordre alphabétique' : ', feuille de rangement') + ' : aucun nom de produit coupé', !coupes.length, coupes.length + ' coupé(s) : ' + coupes.slice(0, 4).join(' ; ')); }
+      ok(nom + ' : colonnes demandées le 30/12, « Pointage » après le stock, ni « À ranger » ni « Écart »', ['A', 'B'].every((m) => /Stock av\.\/ap\.\s+Pointage\s+Achat/.test(pdf[m]) && !/ranger|Écart/.test(pdf[m])) && /Empl\.\s+CIP\s+Produit/.test(pdf.A));
+      const dateDe = (t) => (t.match(/ENTRÉE EN STOCK LE\s+(\S+ \S+)/) || [])[1];
+      ok(nom + ' : même date d\'entrée dans les deux classements', !!dateDe(pdf.A) && dateDe(pdf.A) === dateDe(pdf.B), dateDe(pdf.A) + ' / ' + dateDe(pdf.B));
       const somme = L.reduce((s, l) => s + l.v[7], 0);
       for (const m of ['B', 'A']) {
         const manque = [['HT', tot[0]], ['TVA', tot[1]], ['TTC', tot[2]], ['lignes', somme]].filter(([k, v]) => !new RegExp('(^|\\s)' + nb(v) + '(\\s|$)', 'm').test(pdf[m])).map((x) => x.join(' '));
         ok(nom + (m === 'A' ? ', ordre alphabétique' : ', feuille de rangement') + ' : HT, TVA, TTC, total des lignes et n° du bon = base', !manque.length && pdf[m].includes(tot[3]), manque.join(', '));
       }
     }
+    /* bon dont les lignes n'ont pas toutes la meme minute d'entree : la date ne depend pas de la premiere ligne imprimee */
+    const deuxDates = q("SELECT lg_BON_LIVRAISON_ID FROM t_bon_livraison_detail WHERE str_STATUT = 'is_Closed' GROUP BY 1 HAVING DATE_FORMAT(MIN(dt_UPDATED), '%Y%m%d%H%i') <> DATE_FORMAT(MAX(dt_UPDATED), '%Y%m%d%H%i') ORDER BY MAX(dt_UPDATED) DESC LIMIT 60").split(/\r?\n/).filter(Boolean);
+    const faux = [];
+    for (const id of deuxDates) { const lue = [];
+      for (const t of ['', '?tri=alphabetique']) { const x = await ouvrir('../api/v1/editions/entree-stock/' + id + t); lue.push((brut(fichierEdition(x.u)).match(/ENTRÉE EN STOCK LE\s+(\S+ \S+)/) || [])[1]); }
+      const attendue = q("SELECT DATE_FORMAT(MAX(dt_UPDATED), '%d/%m/%Y %H:%i') FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID = '" + id + "'");
+      if (lue.some((v) => v !== attendue)) { faux.push(lue.join(' et ') + ', base ' + attendue); } }
+    ok('Date d\'entrée = dernière ligne entrée du bon, dans les deux classements', deuxDates.length > 0 && !faux.length, deuxDates.length + ' bon(s) ; faux : ' + faux.length + ' ' + faux.slice(0, 2).join(' ; '));
     if (!process.env.MESURE) {
       const x = await ouvrir('../api/v1/editions/entree-stock/ZZE2E-INCONNU');
       ok('Bon inconnu : message, pas de PDF', !/\.pdf$/.test(x.u) && x.s === 404, JSON.stringify(x));

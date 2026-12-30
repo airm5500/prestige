@@ -53,8 +53,9 @@ const CLOS = "FROM t_bon_livraison b JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDE
         ok(nom + ' : ' + choix + ' : la feuille s\'ouvre', demandes[0].endsWith('editions/entree-stock/' + id + tri) && f && fs.existsSync(f), demandes[0].split('/prestige')[1] + ' ' + r.s);
         if (!f || !fs.existsSync(f)) { continue; }
         const L = q("SELECT CONCAT_WS('|', f.int_CIP, d.int_QTE_RECUE) FROM t_bon_livraison_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_BON_LIVRAISON_ID = '" + id + "'").split(/\r?\n/).map((l) => l.split('|'));
-        const t = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/[\u00a0\u202f]/g, ' ').split(/\r?\n/).map((x) => (L.some((l) => l[0] === x.split(' ')[0]) ? 'CIP ' + x : x)).join('\n');
-        const boites = tri ? L.filter((l) => new RegExp('^CIP ' + l[0] + ' .*\\s' + l[1] + '\\s+\\d+ / ', 'm').test(t)).reduce((x, l) => x + Number(l[1]), 0) : [...t.matchAll(/([\d ]+) boîte\(s\)/g)].reduce((s, x) => s + Number(x[1].replace(/\D/g, '')), 0);
+        const t = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/[\u00a0\u202f]/g, ' ').split(/\r?\n/).map((x) => { const m = x.split(' '), c = (v) => L.some((l) => l[0] === v); return c(m[0]) ? 'CIP ' + x : c(m[1]) ? 'CIP ' + m[1] + ' ' + m.slice(2).join(' ') : x; }).join('\n');
+        /* quantites imprimees, lues et additionnees : recu + UG de chaque ligne */
+        const boites = tri ? t.split(/^CIP (?!Produit)/m).slice(1).reduce((s, x) => { const m = x.replace(/\s+/g, ' ').match(/ \d+ \/ (\d+)(?: (\d+))? -?\d+ \/ -?\d+ /); return s + (m ? Number(m[1]) + Number(m[2] || 0) : 0); }, 0) : [...t.matchAll(/([\d ]+) boîte\(s\)/g)].reduce((s, x) => s + Number(x[1].replace(/\D/g, '')), 0);
         ok(nom + ' : ' + choix + ' : référence, HT, TTC, ' + L.length + ' code(s) produit et boîtes = base', t.includes(ref) && [ht, ttc].every((v) => new RegExp('(^|\\s)' + nb(v) + '(\\s|$)', 'm').test(t))
           && L.every((l) => t.includes('CIP ' + l[0])) && (t.match(/CIP \d/g) || []).length === L.length && boites === L.reduce((s, l) => s + Number(l[1]), 0), boites + ' boîtes');
         }

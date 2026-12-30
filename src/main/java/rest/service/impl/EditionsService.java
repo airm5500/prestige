@@ -252,8 +252,10 @@ public class EditionsService {
                 : b.getLgORDERID().getLgGROSSISTEID().getStrLIBELLE());
         p.put("P_DATE_BL", b.getDtDATELIVRAISON() == null ? "-"
                 : new SimpleDateFormat("dd/MM/yyyy").format(b.getDtDATELIVRAISON()));
-        p.put("P_DATE_ENTREE", l.isEmpty() || !"is_Closed".equals(b.getStrSTATUT()) ? "Pas encore entré en stock"
-                : dateTexte((Date) l.get(0).get("entree")));
+        p.put("P_DATE_ENTREE",
+                l.isEmpty() || !"is_Closed".equals(b.getStrSTATUT()) ? "Pas encore entré en stock"
+                        : dateTexte(l.stream().map(x -> (Date) x.get("entree")).filter(java.util.Objects::nonNull)
+                                .max(java.util.Comparator.naturalOrder()).orElse(null)));
         p.put("P_OPERATEUR", utilisateur(b.getLgUSERID()));
         p.put("P_HT", montant(b.getIntMHT() == null ? 0 : b.getIntMHT()));
         p.put("P_TVA", montant(b.getIntTVA() == null ? 0 : b.getIntTVA()));
