@@ -139,13 +139,17 @@ async function listeVendeurs(p) {
     ok('Écran « Activité des équipes » > Analyses, période du jour : tableaux « Préventes par vendeur » et « Vitesse des caissières » affichés',
       !!ecran.preventes && !!ecran.caissieres && periode.get('debut') === JOUR && periode.get('fin') === JOUR,
       `période demandée ${periode.get('debut')} → ${periode.get('fin')} ; lignes ${ecran.preventes ? ecran.preventes.length : 'absent'} / ${ecran.caissieres ? ecran.caissieres.length : 'absent'}`);
+    /* le tableau n'affiche que les 15 premiers vendeurs (journee reelle chargee) : au-dela, la reponse recue par l'ecran fait foi */
+    const corps = await rep.json(), recues = (corps.data || corps).preventes || [];
     /* colonnes : # | Vendeur | Encaissees | CA | Lignes | ... ; Caissiere | Preventes encaissees | Mesurees | Temps moyen | Temps median | CA */
     for (let i = 0; i < retenus.length; i++) {
       const u = retenus[i];
       const l = (ecran.preventes || []).find((x) => x.id === u.id);
       const vu = l ? [nombre(l.c[2]), nombre(l.c[3]), nombre(l.c[4])] : null;
+      const rang = recues.findIndex((x) => x.id === u.id), recu = rang < 0 ? null : [recues[rang].encaissees, recues[rang].chiffreAffaires, recues[rang].lignes].map(Number);
       ok(`Rapprochement « Préventes par vendeur » de ${u.nom} : écran (encaissées, CA, lignes) = base recalculée en SQL`,
-        !!vu && vu.join('/') === apresV[i].join('/'), `écran ${vu ? vu.join('/') : 'ligne absente'} ; base ${apresV[i].join('/')}`);
+        !!recu && recu.join('/') === apresV[i].join('/') && (rang < 15 ? !!vu && vu.join('/') === apresV[i].join('/') : !vu && ecran.preventes.length === 15),
+        `écran ${vu ? vu.join('/') : 'au-delà des 15 premiers'} ; reçu ${recu ? recu.join('/') + ' (rang ' + (rang + 1) + ')' : 'absent'} ; base ${apresV[i].join('/')}`);
     }
     const lc = (ecran.caissieres || []).find((x) => x.id === ADMIN);
     const vc = lc ? [nombre(lc.c[1]), nombre(lc.c[5])] : null;

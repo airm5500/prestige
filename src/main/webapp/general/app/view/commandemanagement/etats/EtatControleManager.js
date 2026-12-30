@@ -54,6 +54,9 @@ function criteresControleAchat() {
     };
 }
 
+/* 30/12 : icone d'annulation d'un BL qui a deja un retour fournisseur */
+Ext.util.CSS.createStyleSheet('.x-action-col-icon.annulation-bl-bloquee{opacity:.35;filter:grayscale(1);cursor:help}', 'annulation-bl-bloquee-css');
+
 Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     extend: 'Ext.grid.Panel',
     xtype: 'etatscontrolemanager',
@@ -196,6 +199,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     name: 'returnFullBl',
                     type: 'boolean'
                 },
+                /* 30/12 : boites deja en retour fournisseur, l'annulation complete est refusee (raison a afficher) */
+                {name: 'refusAnnulation', type: 'string'},
                 {
                     name: 'montantAvoir',
                     type: 'number'
@@ -465,11 +470,17 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     menuDisabled: true,
                     items: [{
                             icon: 'resources/images/icons/fam/delete.gif',
-                            tooltip: 'RETOUR COMPLET DU BL',
                             scope: this,
+                            /* 30/12 : icone palie et raison dans l'infobulle quand un retour existe deja sur ce BL */
+                            getTip: function (value, metadata, record) {
+                                return record.get('refusAnnulation') ? Ext.String.htmlEncode(record.get('refusAnnulation')) : 'RETOUR COMPLET DU BL';
+                            },
                             getClass: function (value, metadata, record) {
                                 if (record.get('returnFullBl')) {
                                     return '';
+                                }
+                                if (record.get('refusAnnulation')) {
+                                    return 'annulation-bl-bloquee';
                                 }
 
                                 return 'x-hide-display';
@@ -1373,6 +1384,10 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     },
 
     retourCompletBL: function (view, rowIndex, colIndex, item, e, record, row) {
+        if (record.get('refusAnnulation')) {
+            PrestigeToast.afficher(record.get('refusAnnulation'), {niveau: 'erreur'});
+            return;
+        }
         let storetypemotif = new Ext.data.Store({
             idProperty: 'lgMOTIFRETOUR',
             fields: [

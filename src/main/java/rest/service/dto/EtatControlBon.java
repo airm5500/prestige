@@ -24,6 +24,9 @@ public class EtatControlBon {
 
     private boolean returnFullBl;
 
+    /** 30/12 : pourquoi l'annulation complete est refusee (retour fournisseur engage) ; null si rien ne l'empeche. */
+    private String refusAnnulation;
+
     private String lgBONLIVRAISONID;
 
     private String strREFLIVRAISON;

@@ -185,6 +185,8 @@ const MODULES = [
       t('commande/test-creation-bl-0312.js', 'ecran', ['rapprochement']),
       t('commande/test-coherence-ttc-bl-0312.js', 'unite', ['coherence']),
       t('achats/test-annulation-bl-ressaisie.js', 'ecran', ['bilan', 'rapprochement']),
+      /* demande du 30/12 : un BL qui a un retour fournisseur ne s'annule plus en entier */
+      t('achats/test-annulation-bl-avec-retour-3012.js', 'ecran', ['bilan', 'rapprochement', 'rude', 'ergonomie']),
       t('retours/test-creer-bl-double-clic.js', 'ecran', ['rude']),
       /* plan du 20/12, point 5 : etiquette personnalisee (sans grossiste) respectee apres l'entree en stock */
       t('retours/test-etiquette-disposition-route-2112.js', 'ecran', ['rapprochement', 'non-regression'], false),
