@@ -66,7 +66,8 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
     /* liste : la fenetre de 4 jours, les 4 saisies */
     await p.evaluate(([an, mi, j0, deb, fin]) => { Ext.getCmp('dt_start').setValue(new Date(an, mi, j0)); Ext.getCmp('dt_end').setValue(new Date(an, mi, j0 + 3));
       const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); s.getProxy().extraParams = { dtStart: deb, dtEnd: fin }; s.loadPage(1); }, [AN, MI, J0, DEB, FIN]);
-    await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); return !s.isLoading() && s.getTotalCount() >= 4; }, null, { timeout: 15000 }).catch(() => {});
+    /* 31/12 : l'ecran s'ouvre sur le jour meme ; si 4 lots ou plus perimes ce jour-la, cette premiere liste ne doit pas compter */
+    await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); return !s.isLoading() && s.getTotalCount() === 4; }, null, { timeout: 15000 }).catch(() => {});
     ok('Liste inchangée : les 4 saisies du ' + DEB + ' au ' + FIN, await p.evaluate(() => Ext.ComponentQuery.query('saisieperime')[0].getStore().getTotalCount()) === 4);
 
     const api = await p.evaluate(async ([deb, fin]) => (await fetch('../api/v1/gestionperime/analyse?dtStart=' + deb + '&dtEnd=' + fin)).json(), [DEB, FIN]);
