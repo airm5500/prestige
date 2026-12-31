@@ -220,7 +220,7 @@ Retour de Codex (`codex-fusion-produits-1312/RETOUR_CODEX_2.md`) :
 ## Retour de Codex 5 (lot fusion du 31/12, PRES-/lot-fusion-3112)
 
 Test `stock/test-fusion-codex5-3112.js` (marque ZZE2E-FC5, providence / domain7) : 10/24 sur l'ancien code (56f8b3998),
-24/24 après correction (246f92727).
+24/24 après correction (246f92727) ; avec le cas ajouté après Codex 6 : 24/25 avant, 25/25 après (31e4e671a).
 
 | Point | Avis de Codex 5 | Reconfirmation | Test (avant → après) | Correction |
 |---|---|---|---|---|
@@ -230,3 +230,24 @@ Test `stock/test-fusion-codex5-3112.js` (marque ZZE2E-FC5, providence / domain7)
 | 14 | Confirmé : emplacement non exigé côté serveur | Reproduit avec un compte déplacé dans un dépôt d'essai : aperçu, fusion et annulation acceptés | Cas D : 4 → 0 | Refus explicite « depuis l'officine » sur les trois appels |
 | 12 | Suspecté | Prouvé en base (deux sessions, REPEATABLE-READ, ordre du rattrapage d'UG : lecture ordinaire, attente du verrou de la fiche, recherche de la fusion) : fusion validée pendant l'attente non vue (0), vue en lecture verrouillante (1). Pas de test d'écran (concurrence) | essai en base | `ficheAbsorbee` en LOCK IN SHARE MODE |
 | 7 | Suspecté | Non prouvé : ce poste est en mode de réapprovisionnement « semois » et sa gestion est inactive, le recalcul ne passe pas par `StockReapproServiceImpl`. Même schéma lu dans `SemoisService` (ventes jointes à une fiche active) | — | Aucune |
+
+### Relectures de Codex 6 et 7 (`CONSIGNES_CODEX_6.md`, `CONSIGNES_CODEX_7.md`)
+
+Avis favorable sur les cinq corrections. Points nouveaux :
+
+| Point | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| Ajustement de la réserve (saisi en v1) clôturé par v2 | Confirmé, préexistant | Reproduit : rayon 10 → 5, réserve intacte | v2 refuse la zone RESERVE (code ZONE), rien n'est écrit ; cas B du test |
+| Interblocage annulation de fusion / rattrapage d'UG ou annulation de facture | Suspecté, introduit par la lecture verrouillante | Reproduit en base (deux sessions) : erreur 1213 sur l'annulation | Annulation : fiches verrouillées avant la fusion, identifiants lus dans une transaction à part ; essai en base rejoué sans interblocage ; tests d'annulation au vert |
+| Fusion concurrente pendant l'annulation complète d'un BL | Suspecté | Non prouvé | Aucune |
+| Vente validée pendant l'attente du verrou du stock à l'annulation d'une fusion (lecture ordinaire de la fiche avant le verrou des stocks) | Suspecté (Codex 7) | Ordre déjà présent avant ce lot ; non prouvé | Aucune |
+| Stock introuvable à la clôture v2 (exception, clôture annulée) | Confirmé par lecture, préexistant | Non rejoué | Aucune |
+| Plusieurs fiches absorbées sur un BL, fusion annulée, produit jamais fusionné, double clôture | Écartés | — | — |
+
+Points non traités : 7 (réapprovisionnement, voir plus haut), 11 (entrée en stock suspendue pendant une annulation :
+pas rejouable simplement), 13, 15, 17 et 19 (écartés par la session principale).
+
+Non-régression sur le WAR corrigé (domain7 / providence) : fusion 53/53, 18/18, 23/23, 15/15, 18/18, 28/28 ; rattrapage
+d'UG 67/67 ; livré non facturé, annulation 23/23 ; annulation de BL avec retour 35/35 ; état de contrôle 14/14 ;
+ajustements 9/9 et 12/12 ; droits serveur 26/26. `achats/test-annulation-bl-ressaisie` : 32/33 sur le nouveau WAR comme
+sur l'ancien (attente de l'écran « Suivi mouvement article »), préexistant.
