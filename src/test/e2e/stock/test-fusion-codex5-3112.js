@@ -4,7 +4,8 @@
  *     un retour fournisseur partiel du meme BL sur la fiche absorbee est refuse lui aussi ;
  *  B. (point 9) cloture d'un ajustement v2 (mobile) : le stock final est recalcule sur le stock courant, comme v1 :
  *     sans fusion (vente entre saisie et cloture : +2 sur 10 devenu 7 donne 9 ; -8 sur 10 devenu 5 est refuse) et
- *     avec fusion (+2 saisi sur 10, fusion de 5 boites, cloture : 17) ;
+ *     avec fusion (+2 saisi sur 10, fusion de 5 boites, cloture : 17) ; un ajustement de la reserve (cree en v1) n'est
+ *     pas applique au rayon par v2 (Codex 6) ;
  *  C. (point 18) index unique sur hmvtproduit.pkey (pose le temps du test) : fusion et annulation passent, une
  *     reference differente par mouvement, prefixee par l'identifiant de la fusion ;
  *  D. (point 14) utilisateur d'un autre emplacement : apercu, execution et annulation refuses, rien n'est ecrit ;
@@ -25,7 +26,7 @@ const BLD = q('SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail ORDER 
 const MOTIF = q('SELECT lg_MOTIF_RETOUR FROM t_motif_retour ORDER BY lg_MOTIF_RETOUR LIMIT 1');
 const BASE = Number(q(`SELECT COALESCE(MAX(CAST(int_CIP AS UNSIGNED)), 99875000) FROM t_famille WHERE int_CIP LIKE '99875%'`)) + 10;
 const F = {};
-['SA', 'CA', 'B1', 'B2', 'SB', 'CB', 'SC', 'CC', 'SD', 'CD', 'DX', 'DY'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
+['SA', 'CA', 'B1', 'B2', 'B3', 'SB', 'CB', 'SC', 'CC', 'SD', 'CD', 'DX', 'DY'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
 const FICHES = Object.values(F).map((f) => f.id);
 const DROITS = ['P_VALIDER_RETOUR_FRS', 'ACTION_RETURN_FULL_BL', 'P_SM_RETOUR_FRS', 'P_SM_AJUSTEMENT'];
 const INDEX = 'zze2e_fc5_pkey_unq';
@@ -71,7 +72,7 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   retirer();
   ok('Préparation : modèle, BL, motif, compte', MODELE && BLD && MOTIF && USER, [MODELE, BLD, MOTIF, USER].join(' '));
   fiche('SA', 10); fiche('CA', 5);
-  fiche('B1', 10); fiche('B2', 10); fiche('SB', 5); fiche('CB', 10);
+  fiche('B1', 10); fiche('B2', 10); fiche('B3', 10); fiche('SB', 5); fiche('CB', 10);
   fiche('SC', 3); fiche('CC', 2);
   fiche('SD', 3); fiche('CD', 2);
   fiche('DX', 2); fiche('DY', 1);
@@ -159,11 +160,20 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   ok('B. Mouvement d\'ajustement 7 → 9', q(`SELECT CONCAT(qteDebut, '>', qteFinale, ':', qteMvt) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B1.id}'`) === '7>9:2');
   c = await clore(aj2);
   ok('B. Sans fusion, -8 après une vente (10 → 5) : ligne refusée et nommée, stock 5, aucun mouvement',
-    c.success === true && c.avecRefus === true && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
+    c.success === true && c.avecRefus === true && c.nbRefus === 1 && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
+    && q(`SELECT str_STATUT FROM t_ajustement_detail WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process'
     && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === '0', JSON.stringify(c).slice(0, 250) + ' stock ' + stock('B2'));
   c = await clore(aj3);
   ok('B. Avec fusion, +2 saisi sur 10 puis 5 boîtes reçues : stock 17, aucune boîte perdue', c.success === true && stock('CB') === '17', JSON.stringify(c).slice(0, 200) + ' stock ' + stock('CB'));
-  ok('B. Format de réponse inchangé (success, msg)', typeof c.msg === 'string' && 'success' in c);
+  ok('B. Format de réponse inchangé (success, msg non vide)', typeof c.msg === 'string' && c.msg.length > 0 && 'success' in c);
+  /* Codex 6 : ajustement de la reserve (zone posee comme le fait la saisie v1) cloture par v2 */
+  const aj4 = await ajuster('B3', -5);
+  exec(`UPDATE t_ajustement SET str_ZONE = 'RESERVE' WHERE lg_AJUSTEMENT_ID = '${aj4}'`);
+  c = await clore(aj4);
+  ok('B. Ajustement de la réserve clôturé par v2 : refusé, rayon intact (10), ajustement toujours ouvert',
+    c.success === false && typeof c.msg === 'string' && c.msg.length > 0 && stock('B3') === '10'
+    && q(`SELECT str_STATUT FROM t_ajustement WHERE lg_AJUSTEMENT_ID = '${aj4}'`) === 'is_Process'
+    && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B3.id}'`) === '0', JSON.stringify(c).slice(0, 200) + ' stock ' + stock('B3'));
 
   /* ---------------- D : fusion SD -> CD faite par l'officine, puis le compte passe dans un depot */
   r = await fusionner('SD', 'CD');

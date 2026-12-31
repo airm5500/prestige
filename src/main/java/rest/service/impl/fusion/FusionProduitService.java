@@ -869,12 +869,37 @@ public class FusionProduitService {
                 : null;
     }
 
+    /**
+     * Fiches source et cible d'une fusion (elles ne changent jamais), lues dans une transaction a part : l'annulation
+     * prend ensuite ses verrous (fiches, puis fusion) sans que cette lecture fige la vue de sa transaction avant
+     * l'attente des verrous (le controle « le stock a bouge depuis la fusion » doit voir ce qui a ete valide pendant).
+     */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRES_NEW)
+    public String[] fichesDeLaFusion(String fusionId) {
+        List<Object[]> l = lignes("SELECT source_id, cible_id FROM t_fusion_produit WHERE id = ?1", fusionId);
+        return l.isEmpty() ? null : new String[] { s(l.get(0)[0]), s(l.get(0)[1]) };
+    }
+
     /** Annule une fusion par les mouvements inverses, tant que rien n'a bouge sur la cible. */
     public JSONObject annuler(TUser user, String fusionId) {
         if (user == null) {
             return new JSONObject().put("success", false).put("msg", "Veuillez vous connecter");
         }
         try {
+            /*
+             * Codex 6 : les fiches d'abord, la fusion ensuite, comme la fusion, le rattrapage d'UG et l'annulation
+             * d'une facture (fiche verrouillee, puis fusion en lecture verrouillante). Dans l'ordre inverse, une
+             * annulation de fusion et un rattrapage d'UG simultanes s'interbloquaient (erreur 1213, transaction
+             * interrompue).
+             */
+            String[] deux = ctx.getBusinessObject(FusionProduitService.class).fichesDeLaFusion(fusionId);
+            if (deux == null) {
+                return new JSONObject().put("success", false).put("msg", "Fusion introuvable.");
+            }
+            String sourceId = deux[0], cibleId = deux[1];
+            String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
+            fiche(premier, true);
+            fiche(premier.equals(sourceId) ? cibleId : sourceId, true);
             List<Object[]> l = lignes(
                     "SELECT id, source_id, cible_id, date_fusion, etat, prix_avant, paf_avant, tva_avant,"
                             + " source_statut_avant, source_desc_avant, source_cip_avant, cible_cip2_avant, cible_ean_avant,"
@@ -884,10 +909,6 @@ public class FusionProduitService {
                 return new JSONObject().put("success", false).put("msg", "Fusion introuvable.");
             }
             Object[] f = l.get(0);
-            String sourceId = s(f[1]), cibleId = s(f[2]);
-            String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
-            fiche(premier, true);
-            fiche(premier.equals(sourceId) ? cibleId : sourceId, true);
             etat(sourceId, fiche(sourceId, false), true);
             etat(cibleId, fiche(cibleId, false), true);
             String refus = refusAnnulation(f);

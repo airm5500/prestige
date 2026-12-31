@@ -383,6 +383,11 @@ public class MouvementProduitImpl implements MouvementProduitService {
                 return json.put("success", false).put("code", "ETAT").put("msg",
                         "Ajustement déjà clôturé : le stock n'a pas été corrigé une seconde fois.");
             }
+            /* Codex 6 : v2 ne sait corriger que le rayon ; un ajustement de la reserve (saisi en v1) s'y appliquait */
+            if (dal.TAjustement.ZONE_RESERVE.equalsIgnoreCase(ajustement.getStrZONE())) {
+                return json.put("success", false).put("code", "ZONE").put("msg",
+                        "Ajustement de la réserve : clôturez-le depuis l'écran des ajustements (le rayon n'a pas été modifié).");
+            }
             TUser tUser = ajustement.getLgUSERID();
             TEmplacement emplacement = tUser.getLgEMPLACEMENTID();
 

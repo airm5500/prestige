@@ -216,3 +216,17 @@ Retour de Codex (`codex-fusion-produits-1312/RETOUR_CODEX_2.md`) :
 | 11 tables d'historique | suspecte | non prouve | aucun | aucune |
 | 12 couverture | confirme | cas 7 a 10 ajoutes | - | - |
 | 13 tests non rejoues par Codex | limite | rejoues ici | - | - |
+
+## Retour de Codex 5 (lot fusion du 31/12, PRES-/lot-fusion-3112)
+
+Test `stock/test-fusion-codex5-3112.js` (marque ZZE2E-FC5, providence / domain7) : 10/24 sur l'ancien code (56f8b3998),
+24/24 après correction (246f92727).
+
+| Point | Avis de Codex 5 | Reconfirmation | Test (avant → après) | Correction |
+|---|---|---|---|---|
+| 6 | Confirmé : annulation complète d'un ancien BL d'une fiche absorbée | Reproduit : la fiche absorbée passe à −10, BL supprimé | Cas A : 4 échecs → 0 | Refus avant toute écriture (`blAvecFicheAbsorbee`), bouton grisé dans l'état de contrôle avec le CIP. Le retour partiel était déjà refusé (stock 0) : pas de changement |
+| 9 | Confirmé : clôture v2 qui repose le stock final saisi | Reproduit, sans fusion (+2 sur 10 vendu à 7 : 12 au lieu de 9 ; −8 sur 5 : 2 au lieu d'un refus) et avec fusion (12 au lieu de 17) | Cas B : 4 → 0 | v2 suit la règle de v1 : stock courant + quantité, ligne négative refusée et nommée ; même format de réponse |
+| 18 | Confirmé sous condition : index unique sur `pkey` (capitale) | Reproduit sur providence avec l'index posé le temps du test : « La fusion n'a pas pu être enregistrée » | Cas C : 3 → 0 | `pkey` = fusion-type-emplacement ; l'annulation lit aussi l'ancien format |
+| 14 | Confirmé : emplacement non exigé côté serveur | Reproduit avec un compte déplacé dans un dépôt d'essai : aperçu, fusion et annulation acceptés | Cas D : 4 → 0 | Refus explicite « depuis l'officine » sur les trois appels |
+| 12 | Suspecté | Prouvé en base (deux sessions, REPEATABLE-READ, ordre du rattrapage d'UG : lecture ordinaire, attente du verrou de la fiche, recherche de la fusion) : fusion validée pendant l'attente non vue (0), vue en lecture verrouillante (1). Pas de test d'écran (concurrence) | essai en base | `ficheAbsorbee` en LOCK IN SHARE MODE |
+| 7 | Suspecté | Non prouvé : ce poste est en mode de réapprovisionnement « semois » et sa gestion est inactive, le recalcul ne passe pas par `StockReapproServiceImpl`. Même schéma lu dans `SemoisService` (ventes jointes à une fiche active) | — | Aucune |
