@@ -232,6 +232,7 @@ const MODULES = [
       t('stock/test-fusion-reserve-annulation-1312.js', 'ecran', ['bilan', 'rude']),
       t('stock/test-fusion-tables-3112.js', 'ecran', ['rapprochement', 'non-regression']),
       t('stock/test-fusion-codex5-3112.js', 'ecran', ['bilan', 'rude', 'non-regression']),
+      t('stock/test-fusion-verrous-vente-3112.js', 'api', ['bilan', 'rude', 'non-regression']),
       t('stock/test-fusion-annulation-bl-concurrente-3112.js', 'api', ['bilan', 'rude'])],
     ['FusionPlanCoherenceTest', 'VentesFusionneesCoherenceTest', 'FusionUgReconciliationCoherenceTest']),
   M('plan-3112', 'Ventes', 'Plan du 31/12 : vente depot caisse fermee, ticket PDF et WhatsApp, support, emplacements',

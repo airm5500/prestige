@@ -139,6 +139,11 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   const complet = await appel('PUT', `../api/v1/retourfournisseur/full-bl/${M}-BLA`, { lgMOTIFRETOUR: MOTIF });
   ok('A. Annulation complète par appel direct : refusée, message avec le CIP', complet.success === false && new RegExp(F.SA.cip).test(JSON.stringify(complet)), JSON.stringify(complet).slice(0, 250));
   ok('A. Le refus du serveur est celui affiché avant le clic', complet.msg === ligne.refusAnnulation && complet.msg === lgr.refusAnnulation);
+  /* Codex 3 (lot fusion) : fiche absorbee sans code CIP, la fusion existe quand meme */
+  exec(`UPDATE t_fusion_produit SET source_cip = NULL WHERE source_id = '${F.SA.id}'`);
+  const sansCip = await appel('PUT', `../api/v1/retourfournisseur/full-bl/${M}-BLA`, { lgMOTIFRETOUR: MOTIF });
+  ok('A. Fiche absorbée sans code CIP : annulation complète refusée, produit nommé', sansCip.success === false && /ZZE2E FC5 SA/.test(sansCip.msg || '') && !/null/.test(sansCip.msg || ''), JSON.stringify(sansCip).slice(0, 250));
+  exec(`UPDATE t_fusion_produit SET source_cip = '${F.SA.cip}' WHERE source_id = '${F.SA.id}'`);
   ok('A. Rien n\'est écrit : absorbée 0, gardée 15, BL clos, aucun retour, aucun mouvement de retour',
     stock('SA') === '0' && stock('CA') === '15' && q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${M}-BLA'`) === 'is_Closed'
     && q(`SELECT COUNT(*) FROM t_retour_fournisseur r JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = r.lg_BON_LIVRAISON_ID WHERE b.str_REF_LIVRAISON = '${M}-BLA'`) === '0'

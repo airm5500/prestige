@@ -60,13 +60,30 @@ public class FusionProduitService {
             return null;
         }
         List<?> l = em
-                .createNativeQuery("SELECT f.source_cip FROM t_fusion_produit f WHERE f.source_id IN ?1"
+                .createNativeQuery("SELECT " + NOM_ABSORBEE + " FROM t_fusion_produit f WHERE f.source_id IN ?1"
                         + " AND f.etat = ?2 ORDER BY f.date_fusion LIMIT 1 LOCK IN SHARE MODE")
                 .setParameter(1, familles).setParameter(2, ETAT_FAITE).getResultList();
         return l.isEmpty() ? null : String.valueOf(l.get(0));
     }
 
     static final String EMPLACEMENT_OFFICINE = "1";
+
+    /** Designation de la fiche absorbee, jamais nulle : une fiche sans code CIP est absorbee comme une autre. */
+    private static final String NOM_ABSORBEE = "COALESCE(NULLIF(f.source_cip, ''), NULLIF(f.source_nom, ''), f.source_id)";
+
+    /**
+     * Codex 3 (lot fusion) : meme ordre que la vente (MvtProduitServiceImpl.verrouillerArticles), par produit trie : sa
+     * fiche, puis son stock. Toutes les fiches puis tous les stocks s'interbloquaient avec la vente d'un detail, qui
+     * tient le stock de la boite sans sa fiche et demande ensuite la fiche du produit suivant (erreur 1213).
+     */
+    static void verrouillerProduits(EntityManager em, java.util.Collection<String> familles) {
+        for (String id : new java.util.TreeSet<>(familles)) {
+            em.createNativeQuery("SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.lg_FAMILLE_ID = ?1 FOR UPDATE")
+                    .setParameter(1, id).getResultList();
+            em.createNativeQuery("SELECT s.lg_FAMILLE_STOCK_ID FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = ?1"
+                    + " ORDER BY s.lg_EMPLACEMENT_ID FOR UPDATE").setParameter(1, id).getResultList();
+        }
+    }
 
     /** Refus pour un utilisateur qui n'est pas de l'officine (point 14 de Codex 5), sinon null. */
     public static String refusEmplacement(TUser user) {
@@ -86,7 +103,7 @@ public class FusionProduitService {
         List<String> l = new java.util.ArrayList<>(bls == null ? List.of() : bls);
         for (int i = 0; i < l.size(); i += 500) {
             for (Object o : em
-                    .createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID, MIN(f.source_cip)"
+                    .createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID, MIN(" + NOM_ABSORBEE + ")"
                             + " FROM t_bon_livraison_detail d JOIN t_fusion_produit f ON f.source_id = d.lg_FAMILLE_ID"
                             + " WHERE d.lg_BON_LIVRAISON_ID IN ?1 AND f.etat = ?2 GROUP BY d.lg_BON_LIVRAISON_ID")
                     .setParameter(1, l.subList(i, Math.min(l.size(), i + 500))).setParameter(2, ETAT_FAITE)
@@ -99,17 +116,24 @@ public class FusionProduitService {
     }
 
     /**
-     * Annulation complete d'un BL (lot fusion du 31/12) : les fiches du BL sont verrouillees, triees par identifiant
-     * (meme ordre que la fusion : fiches, puis fusion, puis stocks), puis la fusion est cherchee en lecture
-     * verrouillante. Une fusion en cours sur l'une d'elles est donc attendue, puis vue : avant, la fusion validee
-     * pendant l'annulation n'etait pas vue et les deux operations reussissaient. CIP de la fiche absorbee, sinon null.
+     * Annulation complete d'un BL (lot fusion du 31/12) : les produits du BL sont verrouilles (fiche puis stock, par
+     * produit trie), puis la fusion est cherchee en lecture verrouillante. Une fusion en cours sur l'une d'elles est
+     * donc attendue, puis vue : avant, la fusion validee pendant l'annulation n'etait pas vue et les deux operations
+     * reussissaient. CIP de la fiche absorbee, sinon null.
      */
     public static String ficheAbsorbeeDuBlVerrouille(EntityManager em, String blId) {
-        em.createNativeQuery("SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.lg_FAMILLE_ID IN"
-                + " (SELECT d.lg_FAMILLE_ID FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_ID = ?1)"
-                + " ORDER BY f.lg_FAMILLE_ID FOR UPDATE").setParameter(1, blId).getResultList();
+        List<String> familles = new java.util.ArrayList<>();
+        for (Object o : em
+                .createNativeQuery("SELECT d.lg_FAMILLE_ID FROM t_bon_livraison_detail d"
+                        + " WHERE d.lg_BON_LIVRAISON_ID = ?1 LOCK IN SHARE MODE")
+                .setParameter(1, blId).getResultList()) {
+            if (o != null) {
+                familles.add(String.valueOf(o));
+            }
+        }
+        verrouillerProduits(em, familles);
         List<?> l = em
-                .createNativeQuery("SELECT MIN(f.source_cip) FROM t_bon_livraison_detail d"
+                .createNativeQuery("SELECT MIN(" + NOM_ABSORBEE + ") FROM t_bon_livraison_detail d"
                         + " JOIN t_fusion_produit f ON f.source_id = d.lg_FAMILLE_ID"
                         + " WHERE d.lg_BON_LIVRAISON_ID = ?1 AND f.etat = ?2 LOCK IN SHARE MODE")
                 .setParameter(1, blId).setParameter(2, ETAT_FAITE).getResultList();
@@ -645,6 +669,7 @@ public class FusionProduitService {
             // verrou dans un ordre fixe, pour ne pas s'interbloquer avec une fusion croisee
             String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
             String second = premier.equals(sourceId) ? cibleId : sourceId;
+            verrouillerProduits(em, List.of(sourceId, cibleId));
             Map<String, Object> f1 = fiche(premier, true), f2 = fiche(second, true);
             Map<String, Object> src = premier.equals(sourceId) ? f1 : f2, cib = premier.equals(sourceId) ? f2 : f1;
             if (src == null || cib == null) {
@@ -915,9 +940,7 @@ public class FusionProduitService {
                 return new JSONObject().put("success", false).put("msg", "Fusion introuvable.");
             }
             String sourceId = deux[0], cibleId = deux[1];
-            String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
-            fiche(premier, true);
-            fiche(premier.equals(sourceId) ? cibleId : sourceId, true);
+            verrouillerProduits(em, List.of(sourceId, cibleId));
             List<Object[]> l = lignes(
                     "SELECT id, source_id, cible_id, date_fusion, etat, prix_avant, paf_avant, tva_avant,"
                             + " source_statut_avant, source_desc_avant, source_cip_avant, cible_cip2_avant, cible_ean_avant,"
