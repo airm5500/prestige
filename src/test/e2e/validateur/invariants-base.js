@@ -47,9 +47,10 @@ const res = [];
 const paire = (s) => { const t = q(s).split('	'); return [t[0], t[1] || '']; };
 function ok(n, c, d) { res.push(c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 900) + ']' : '')); }
 
-/* 15 (UG rattrapees) : quantite signee, negative a l'annulation, jugee a part */
-const HAUSSE = ['01', '03', '05', '08', '14'];
-const BAISSE = ['02', '06', '07', '09', '11', '12'];
+/* 15 (UG rattrapees) : quantite signee, negative a l'annulation, jugee a part ; fusion de produits : 17 et 19 entrent,
+   16 et 18 sortent, quantite toujours positive */
+const HAUSSE = ['01', '03', '05', '08', '14', '17', '19'];
+const BAISSE = ['02', '06', '07', '09', '11', '12', '16', '18'];
 const liste = (t) => t.map((x) => "'" + x + "'").join(',');
 const fen = "h.createdAt >= '" + DEBUT + "'" + SUR_ARTICLES;
 
