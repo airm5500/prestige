@@ -455,10 +455,8 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
          * Codex 5, point 6 : une fiche absorbee par une fusion passerait en stock negatif (ses boites sont sur la
          * gardee)
          */
-        String absorbee = StringUtils.isBlank(bonId) ? null
-                : rest.service.impl.fusion.FusionProduitService
-                        .blAvecFicheAbsorbee(this.getEntityManager(), List.of(bonId)).values().stream().findFirst()
-                        .orElse(null);
+        String absorbee = StringUtils.isBlank(bonId) ? null : rest.service.impl.fusion.FusionProduitService
+                .ficheAbsorbeeDuBlVerrouille(this.getEntityManager(), bonId);
         if (absorbee != null) {
             throw new RefusMetier(rest.service.impl.fusion.FusionProduitService.messageBlFicheAbsorbee(absorbee));
         }

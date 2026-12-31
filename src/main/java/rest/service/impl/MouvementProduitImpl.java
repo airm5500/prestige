@@ -444,6 +444,16 @@ public class MouvementProduitImpl implements MouvementProduitService {
                 items.put(jsonItemUg);
 
             });
+            /*
+             * Toutes les lignes refusees : rien n'est applique, l'ajustement reste ouvert (on peut recommencer) et
+             * l'appel echoue avec la liste des refus (le mobile n'annonce plus une reussite).
+             */
+            if (!refus.isEmpty() && refus.size() == ajustementDetails.size()) {
+                StringBuilder msg = new StringBuilder("Aucune ligne appliquee, l'ajustement reste ouvert :");
+                refus.forEach(d -> msg.append("<br>- ").append(d));
+                return json.put("success", false).put("code", "REFUS").put("avecRefus", true)
+                        .put("nbRefus", refus.size()).put("msg", msg.toString());
+            }
             Map<String, Object> donnee = new HashMap<>();
             donnee.put(NotificationUtils.ITEMS.getId(), items);
             donnee.put(NotificationUtils.TYPE_NAME.getId(), TypeLog.AJUSTEMENT_DE_PRODUIT.getValue());

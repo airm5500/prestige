@@ -98,6 +98,24 @@ public class FusionProduitService {
         return out;
     }
 
+    /**
+     * Annulation complete d'un BL (lot fusion du 31/12) : les fiches du BL sont verrouillees, triees par identifiant
+     * (meme ordre que la fusion : fiches, puis fusion, puis stocks), puis la fusion est cherchee en lecture
+     * verrouillante. Une fusion en cours sur l'une d'elles est donc attendue, puis vue : avant, la fusion validee
+     * pendant l'annulation n'etait pas vue et les deux operations reussissaient. CIP de la fiche absorbee, sinon null.
+     */
+    public static String ficheAbsorbeeDuBlVerrouille(EntityManager em, String blId) {
+        em.createNativeQuery("SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.lg_FAMILLE_ID IN"
+                + " (SELECT d.lg_FAMILLE_ID FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_ID = ?1)"
+                + " ORDER BY f.lg_FAMILLE_ID FOR UPDATE").setParameter(1, blId).getResultList();
+        List<?> l = em
+                .createNativeQuery("SELECT MIN(f.source_cip) FROM t_bon_livraison_detail d"
+                        + " JOIN t_fusion_produit f ON f.source_id = d.lg_FAMILLE_ID"
+                        + " WHERE d.lg_BON_LIVRAISON_ID = ?1 AND f.etat = ?2 LOCK IN SHARE MODE")
+                .setParameter(1, blId).setParameter(2, ETAT_FAITE).getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0));
+    }
+
     /** Texte du refus d'annulation complete d'un BL portant une fiche absorbee. */
     public static String messageBlFicheAbsorbee(String cip) {
         return "Ce BL ne peut pas être annulé en entier : le produit " + cip + " a été fusionné dans une autre fiche"

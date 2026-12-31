@@ -251,3 +251,18 @@ Non-régression sur le WAR corrigé (domain7 / providence) : fusion 53/53, 18/18
 d'UG 67/67 ; livré non facturé, annulation 23/23 ; annulation de BL avec retour 35/35 ; état de contrôle 14/14 ;
 ajustements 9/9 et 12/12 ; droits serveur 26/26. `achats/test-annulation-bl-ressaisie` : 32/33 sur le nouveau WAR comme
 sur l'ancien (attente de l'écran « Suivi mouvement article »), préexistant.
+
+## Relecture du lot entier (RETOUR_CODEX_2 du lot fusion, 31/12)
+
+| Point | Reconfirmation | Test (ancien code 0101323cc → corrigé) | Correction |
+|---|---|---|---|
+| 1. État de contrôle par grossiste (`EtatControleAchatService.lister`) | Reproduit : `RETURN_FULL_BL` vrai pour un BL portant une fiche absorbée | `test-fusion-codex5-3112` : 2 échecs → 0 (même motif à l'écran et au serveur) | Même refus que l'état de contrôle ; champ `refusAnnulation` dans la réponse |
+| 2. Fusion validée pendant une annulation complète de BL | Reproduit (session externe qui tient le stock de C) : fusion et annulation réussissent toutes les deux, BL supprimé, stock 19 au lieu de 5 (A 0, B 15, C 4) | `test-fusion-annulation-bl-concurrente-3112` : 4/6 → 7/7 (avec la condition « l'annulation attend un verrou ») | Fiches du BL verrouillées (triées), puis fusion cherchée en lecture verrouillante, avant toute écriture ; ordre BL, lignes, fiches, fusion, stocks |
+| 3. Clôture v2 dont toutes les lignes sont refusées | Reproduit : succès annoncé, ajustement clôturé | `test-fusion-codex5-3112` : 1 échec → 0 ; refus partiel inchangé (cas ajouté) | Échec (code REFUS, liste dans msg), ajustement laissé ouvert, aucune notification ; v1 inchangé |
+
+Relecture Codex 8 (`CONSIGNES_CODEX_8.md`) : trois corrections confirmées. Défauts du test concurrent corrigés (nettoyage
+qui retirait l'index de l'autre test, attente du verrou non prouvée, `code` non vérifié). Suspecté, non prouvé, non
+corrigé : lecture périmée du stock de la fiche gardée quand une fusion lui ajoute des boîtes pendant l'annulation d'un de
+ses BL (Codex attend un conflit de version, donc un échec sans dégât) ; même question pour une vente concurrente.
+Non-régression sur le WAR corrigé : fusion 53/53, 18/18, 15/15, 18/18, 23/23, 28/28 ; annulation de BL avec retour 35/35 ;
+états de contrôle 14/14 et 31/31 ; ajustements 9/9 et 12/12 ; rattrapage d'UG 67/67.
