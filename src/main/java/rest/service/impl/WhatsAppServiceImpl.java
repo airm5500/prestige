@@ -630,10 +630,15 @@ public class WhatsAppServiceImpl implements WhatsAppService {
         if (!tel.isValide() && huit == null) {
             return 0;
         }
-        /* les 8 derniers chiffres, separateurs de saisie ignores ; le controle complet tranche ensuite */
+        /*
+         * le numero est cherche dans l'adresse et dans le telephone de la fiche ; les 8 derniers chiffres, separateurs
+         * de saisie ignores ; le controle complet tranche ensuite
+         */
         List<Object[]> candidats = em
                 .createNativeQuery("SELECT lg_CLIENT_ID, str_ADRESSE FROM t_client"
-                        + " WHERE REPLACE(REPLACE(REPLACE(str_ADRESSE,' ',''),'.',''),'-','') LIKE ?1")
+                        + " WHERE REPLACE(REPLACE(REPLACE(str_ADRESSE,' ',''),'.',''),'-','') LIKE ?1"
+                        + " UNION SELECT lg_CLIENT_ID, str_TELEPHONE FROM t_client"
+                        + " WHERE REPLACE(REPLACE(REPLACE(str_TELEPHONE,' ',''),'.',''),'-','') LIKE ?1")
                 .setParameter(1, "%" + (huit != null ? huit : tel.getLocal().substring(2))).getResultList();
         String local = tel.isValide() ? tel.getLocal() : TelephoneCi.numeroActuel(huit,
                 candidats.stream().map(c -> (String) c[1]).collect(java.util.stream.Collectors.toList()));

@@ -453,7 +453,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                                     disabled: true, tooltip: 'Envoyer le ticket en PDF à ce numéro', handler: function () {
                                         me.envoyerTicketWhatsApp(fenetre, type, id);
                                     }}]},
-                        {xtype: 'component', itemId: 'apercuTicketRetour', minHeight: 18, style: 'padding:3px 0 0 0;font-size:12px;line-height:15px'}]}],
+                        {xtype: 'component', itemId: 'apercuTicketRetour', height: 36, autoScroll: true,
+                            /* hauteur fixe : un message plus court ne deplace pas les boutons entre deux clics */
+                            style: 'padding:3px 0 0 0;font-size:12px;line-height:15px'}]}],
             buttons: [{text: 'Imprimer', itemId: 'apercuTicketImprimer', iconCls: 'fa fa-print', disabled: true,
                     handler: function () {
                         fenetre.close();

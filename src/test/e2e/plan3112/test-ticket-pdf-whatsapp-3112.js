@@ -68,7 +68,7 @@ const journal = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', telephone, or
     const envoyer = async (double) => { const r = p.waitForResponse((x) => /\/whatsapp$/.test(x.url()), { timeout: 60000 }); const id = await p.evaluate((w) => Ext.ComponentQuery.query(w + '#apercuTicketWhatsApp')[0].getId(), W);
       await (double ? p.dblclick('#' + id) : p.click('#' + id)); const j = await (await r).json(); await p.waitForTimeout(700); return j; };
     const fermer = async () => { await p.evaluate((w) => Ext.ComponentQuery.query(w.trim()).forEach((x) => x.close()), W); await p.waitForTimeout(300); };
-    const pdf = async () => { const r = p.context().waitForEvent('request', { predicate: (x) => /ticket-vente\/.*\/pdf/.test(x.url()), timeout: 20000 }); await vues.cliquer(p, W + '#apercuTicketPdf'); const u = (await r).url(); const t = Date.now();
+    const pdf = async () => { const r = p.context().waitForEvent('request', { predicate: (x) => /ticket-vente\/.*\/pdf/.test(x.url()), timeout: 20000 }); r.catch(() => {}); await vues.cliquer(p, W + '#apercuTicketPdf'); const u = (await r).url(); const t = Date.now();
       const o = await p.evaluate(async (x) => { const f = await fetch(x); const a = new Uint8Array(await f.arrayBuffer()); let s = ''; a.forEach((c) => { s += String.fromCharCode(c); }); return { type: f.headers.get('content-type'), nom: f.headers.get('content-disposition'), b: btoa(s) }; }, u);
       for (const g of p.context().pages()) { if (g !== p) { await g.close().catch(() => {}); } } return Object.assign(o, { ms: Date.now() - t, octets: Buffer.from(o.b, 'base64') }); };
 
@@ -120,12 +120,13 @@ const journal = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', telephone, or
     compte(1); const r4 = await envoyer();
     ok('Compte en mode test : « simulé », rien ne part, le numéro de la fiche n\'est pas recopié sur la vente', r4.success && /simul/i.test(await retour()) && RECUS.length === 3 && note(v4) === '', await retour());
     await fermer();
-    ok('Journal des messages : quatre lignes « Ticket de vente », bon utilisateur', journal() === [N.neuf + '/TICKET_VENTE/0/', N.neuf + '/TICKET_VENTE/0/', N.neuf + '/TICKET_VENTE/0/', N.fiche + '/TICKET_VENTE/1/'].map((x) => x + ADMIN).join(), journal());
+    ok('Journal des messages : trois envois, la tentative refusée et la simulation, bon utilisateur', journal() === [N.neuf + '/TICKET_VENTE/0/', N.neuf + '/TICKET_VENTE/0/', N.neuf + '/TICKET_VENTE/0/', N.neuf + '/TICKET_VENTE/0/', N.fiche + '/TICKET_VENTE/1/'].map((x) => x + ADMIN).join(), journal());
     ok('Bilan : ventes (montants, statut, dates, stock, règlements) inchangées', JSON.stringify(toutes.map(vente)) === JSON.stringify(avant));
     const anonyme = await (await b.newContext()).newPage(); const u = (process.env.BASE || '') + '/api/v1/ticket-vente/reedition/' + v1 + '/pdf';
     const an = await anonyme.request.get(u); ok('Sans connexion : refusé', an.status() === 401, an.status());
     droit.retirer();
-    const sd = await p.evaluate(async (id) => { const l = []; for (const [m, x, c] of [['GET', 'reedition/' + id + '/pdf'], ['GET', id + '/numero'], ['POST', 'reedition/' + id + '/whatsapp', '{"numero":"0500003113"}']]) { l.push((await fetch('../api/v1/ticket-vente/' + x, { method: m, headers: { 'Content-Type': 'application/json' }, body: c })).status); } return l.join(); }, v1);
+    const p2 = await (await b.newContext()).newPage(); await vues.connexion(p2, ENV_E2E.LOGIN, 'e2etest'); /* droits lus a la connexion */
+    const sd = await p2.evaluate(async (id) => { const l = []; for (const [m, x, c] of [['GET', 'reedition/' + id + '/pdf'], ['GET', id + '/numero'], ['POST', 'reedition/' + id + '/whatsapp', '{"numero":"0500003113"}']]) { l.push((await fetch('../api/v1/ticket-vente/' + x, { method: m, headers: { 'Content-Type': 'application/json' }, body: c })).status); } return l.join(); }, v1);
     droit.remettre();
     ok('Sans le droit « Ventes terminées » : PDF, numéro et envoi refusés', sd === '403,403,403', sd);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

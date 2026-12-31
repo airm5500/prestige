@@ -55,12 +55,19 @@ Ext.define('testextjs.view.configmanagement.emplacement.EmplacementManager', {
                         {xtype: 'button', itemId: 'empNouveau', text: 'Nouveau dépôt', cls: 'ordo-btn-primaire', handler: function () {
                                 me.ouvrirFiche(null);
                             }}, '-',
-                        {xtype: 'textfield', itemId: 'empRecherche', width: 300, emptyText: 'Nom, localité, responsable ou téléphone', enableKeyEvents: true,
-                            listeners: {keyup: {buffer: 350, fn: function (c, ev) {
-                                        if (!me.isDestroyed && (ev.getKey() === ev.ENTER || !ev.isSpecialKey() || ev.getKey() === ev.BACKSPACE || ev.getKey() === ev.DELETE)) {
+                        {xtype: 'textfield', itemId: 'empRecherche', width: 300, emptyText: 'Nom, localité, responsable ou téléphone',
+                            listeners: {
+                                /* la frappe, une fois finie ; « Entrée » relance la meme recherche */
+                                change: {buffer: 350, fn: function () {
+                                        if (!me.isDestroyed) {
                                             me.charger();
                                         }
-                                    }}}},
+                                    }},
+                                specialkey: function (c, ev) {
+                                    if (ev.getKey() === ev.ENTER) {
+                                        me.charger();
+                                    }
+                                }}},
                         {xtype: 'combobox', itemId: 'empFiltreType', width: 190, store: me.types, valueField: 'id', displayField: 'libelle', queryMode: 'local',
                             editable: false, emptyText: 'Tous les types', listeners: {select: function () {
                                     me.charger();

@@ -165,7 +165,7 @@ public class TicketVenteEnvoiRessource {
                     OrigineEnvoi.TICKET_VENTE, user.getLgUSERID());
             boolean ok = r.optBoolean("success");
             /* note seulement si l'envoi est accepte : une faute de frappe refusee ne reste pas sur la vente */
-            boolean note = ok && numeros.noter(id, saisi);
+            boolean note = ok && noterSansEchec(id, saisi);
             boolean attente = util.whatsapp.DepartWhatsApp.EN_ATTENTE.equals(r.optString("statut"));
             String msg = !ok
                     ? "Ticket non envoyé : " + StringUtils.defaultIfBlank(
@@ -178,6 +178,16 @@ public class TicketVenteEnvoiRessource {
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "ticket par WhatsApp, vente " + id, e);
             return refus("Le ticket n'a pas pu être envoyé.");
+        }
+    }
+
+    /** Le ticket est deja parti : un numero non garde ne doit pas le faire renvoyer. */
+    private boolean noterSansEchec(String id, String saisi) {
+        try {
+            return numeros.noter(id, saisi);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "ticket envoye, numero non garde sur la vente " + id, e);
+            return false;
         }
     }
 }

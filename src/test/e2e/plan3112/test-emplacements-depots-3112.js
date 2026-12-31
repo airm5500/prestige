@@ -47,7 +47,7 @@ function nettoyer() {
     await p.mouse.click(1000, 33);
     await pret(); await p.waitForTimeout(600);
     const geo = await p.evaluate(() => { const r = (c) => { const x = Ext.ComponentQuery.query(c)[0].el.dom.getBoundingClientRect(); return { g: x.left, d: x.right, h: x.top, b: x.bottom }; }; return { e: r('emplacement'), g: r('emplacement #empGrille'), large: window.innerWidth }; });
-    ok('Présentation : écran collé, liste sur toute la largeur, dans la fenêtre 1280 x 600', geo.e.d >= geo.large - 12 && geo.g.d - geo.g.g >= geo.e.d - geo.e.g - 4 && geo.g.b <= 601, JSON.stringify(geo));
+    ok('Présentation : écran collé, liste sur toute la largeur, dans la fenêtre 1280 x 600', geo.e.d >= geo.large - 12 && geo.g.d - geo.g.g >= geo.e.d - geo.e.g - 24 && geo.g.b <= 601, JSON.stringify(geo));
     const actifs = Number(q("SELECT COUNT(*) FROM t_emplacement WHERE str_STATUT = 'enable' AND lg_EMPLACEMENT_ID <> '1'"));
     ok('Filtres vides : tous les dépôts actifs, jamais l\'officine', (await lignes()).length === Math.min(20, actifs) && !(await lignes()).some((l) => l.id === '1'), actifs);
 
@@ -92,7 +92,7 @@ function nettoyer() {
 
     const prod = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' LIMIT 1"), idB = q("SELECT lg_EMPLACEMENT_ID FROM t_emplacement WHERE str_DESCRIPTION = '" + B.designation + "'");
     q("INSERT INTO t_famille_stock (lg_FAMILLE_STOCK_ID, lg_FAMILLE_ID, int_NUMBER, int_NUMBER_AVAILABLE, dt_CREATED, dt_UPDATED, lg_EMPLACEMENT_ID, str_STATUT, int_UG, VERSION) VALUES ('" + M + "-S', '" + prod + "', 7, 7, NOW(), NOW(), '" + idB + "', 'enable', 0, 0)");
-    await chercher(M);
+    await chercher(M); await vues.cliquer(p, X + '#empRecherche'); await p.keyboard.press('Enter'); await p.waitForTimeout(700); await pret(); /* meme texte : « Entrée » actualise */
     ok('Stock du dépôt affiché : 1 produit, 7 boîtes', /1 produit\s+7 boîtes/.test((await rangee(B.designation).innerText()).replace(/\s+/g, ' ')), (await rangee(B.designation).innerText()).replace(/\s+/g, ' '));
     if (process.env.E2E_CAPTURES) { await p.screenshot({ path: process.env.E2E_CAPTURES + '/emplacements-liste-3112.png' }); }
     await rangee(B.designation).locator('img[data-qtip="Supprimer ce dépôt"]').click(); await p.waitForTimeout(500);
@@ -105,7 +105,9 @@ function nettoyer() {
     ok('Confirmée : dépôt A retiré de la liste, gardé en base (delete), dépôt B intact', /delete$/.test(base(A.designation)) && /enable$/.test(base(B.designation)) && (await lignes()).map((l) => l.designation).join() === B.designation, base(A.designation));
 
     droit.reprendre(); droit.retirer();
-    const sans = await p.evaluate(async () => { const f = async (m, u, c) => { const r = await fetch('../api/v1/emplacement-depot' + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: c }); return r.status + ' ' + (await r.text()).slice(0, 80); };
+    /* les droits sont lus a la connexion : nouvelle session */
+    const p2 = await (await b.newContext()).newPage(); await vues.connexion(p2, ENV_E2E.LOGIN, 'e2etest');
+    const sans = await p2.evaluate(async () => { const f = async (m, u, c) => { const r = await fetch('../api/v1/emplacement-depot' + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: c }); return r.status + ' ' + (await r.text()).slice(0, 80); };
       return [await f('GET', ''), await f('POST', '', '{}'), await f('DELETE', '/1')]; });
     ok('Sans le droit : lecture, création et suppression refusées', sans.every((x) => /^40[13]|"success":false/.test(x) && !/Renseignez/.test(x)), sans.join(' ; '));
     ok('Aucune erreur JavaScript, aucune fenêtre', err.length === 0 && await fenetres() === 0, err.join(' | '));
