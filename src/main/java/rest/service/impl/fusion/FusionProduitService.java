@@ -45,6 +45,23 @@ public class FusionProduitService {
     public static final String MVT_ANNUL_FUSION_SORTIE = "19";
     public static final String ETAT_FAITE = "FAITE";
     public static final String ETAT_ANNULEE = "ANNULEE";
+
+    /**
+     * Fiche absorbee par une fusion non annulee, parmi celles donnees : son CIP, sinon null. Les operations qui
+     * corrigeraient encore son stock ou son prix moyen (rattrapage d'UG sur un ancien BL, annulation d'une facture de
+     * livre non facture) sont refusees : ses boites sont passees sur la fiche gardee.
+     */
+    public static String ficheAbsorbee(javax.persistence.EntityManager em, java.util.Collection<String> familles) {
+        if (familles == null || familles.isEmpty()) {
+            return null;
+        }
+        List<?> l = em
+                .createNativeQuery("SELECT f.source_cip FROM t_fusion_produit f WHERE f.source_id IN ?1"
+                        + " AND f.etat = ?2 ORDER BY f.date_fusion LIMIT 1")
+                .setParameter(1, familles).setParameter(2, ETAT_FAITE).getResultList();
+        return l.isEmpty() ? null : String.valueOf(l.get(0));
+    }
+
     static final String EMPLACEMENT_OFFICINE = "1";
     static final String TYPE_STOCK_RESERVE = "2";
 
@@ -306,7 +323,7 @@ public class FusionProduitService {
             r.add("Un rattrapage d'unités gratuites non annulé porte la fiche à absorber : fusionner dans l'autre sens.");
         }
         if (compte("SELECT COUNT(*) FROM t_bl_non_facture n JOIN t_bon_livraison_detail d"
-                + " ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id WHERE d.lg_FAMILLE_ID = ?1 AND n.quantite > IFNULL((SELECT"
+                + " ON d.lg_BON_LIVRAISON_DETAIL = n.detail_id WHERE d.lg_FAMILLE_ID = ?1 AND n.quantite_entree > IFNULL((SELECT"
                 + " SUM(o.quantite) FROM t_bl_non_facture_operation o WHERE o.ligne_id = n.id AND o.annule_le IS NULL), 0)",
                 sid) > 0) {
             r.add("Des boîtes livrées non facturées de la fiche à absorber attendent leur facture ou leur reprise.");
@@ -317,7 +334,8 @@ public class FusionProduitService {
         }
         if (compte("SELECT COUNT(*) FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s"
                 + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID WHERE d.lg_FAMILLE_ID = ?1"
-                + " AND s.str_STATUT IN ('A_TRAITER', 'EN_COURS')", sid) > 0) {
+                + " AND s.str_STATUT IN ('A_TRAITER', 'EN_COURS') AND d.str_ETAT IN ('PROPOSEE', 'MODIFIEE', 'ECHEC')",
+                sid) > 0) {
             r.add("Une suggestion de réserve à traiter porte la fiche à absorber.");
         }
         for (FusionPlan.Fiche e : List.of(es, ec)) {

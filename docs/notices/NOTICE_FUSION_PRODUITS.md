@@ -181,3 +181,38 @@ Retour de Codex (`codex-fusion-produits-1312/RETOUR_CODEX_2.md`) :
 | 3 fusions antérieures au commit | trou d'historique | écarté : la fonction n'a jamais été livrée, aucune fusion n'existe avant ce commit | — | aucune |
 | 4 point 9 | valeurs et alignement cohérents | confirmé | `test-fusion-suivi-complet-1312` | — |
 | 5 point 10 | aucun chemin indu | confirmé | idem | — |
+
+## Remise a jour sur la version du 30/12 (rattrapage d'UG), branche PRES-/fusion-article-3112
+
+- Types de mouvement de la fusion : 16 FUSION SORTIE, 17 FUSION ENTREE, 18 ANNULATION FUSION ENTREE, 19 ANNULATION
+  FUSION SORTIE (le 15 est « UG RATTRAPEE »). Migration V9.2.4 (ex-V8.6.1), avec reprise des bases d'essai de la
+  premiere version (mouvements decales, 15 rendu a UG RATTRAPEE).
+- Tables liees au produit depuis le 13/12 :
+
+| Table | Decision |
+|---|---|
+| t_ug_rattrapage | refus si un rattrapage non annule porte la fiche a absorber ; apres fusion, rattrapage sur un ancien BL de la fiche absorbee refuse ; cote fiche gardee : rien (la fusion ne change pas le prix moyen) |
+| t_bl_non_facture, t_bl_non_facture_operation | refus si des boites entrees (quantite_entree) attendent facture ou reprise ; apres fusion, annulation d'une facture de la fiche absorbee refusee |
+| maj_rapide_reserve_ligne | refus si une ligne a valider porte la fiche (produit ou fiche source) |
+| t_suggestion_reserve(_detail) | refus si une ligne PROPOSEE, MODIFIEE ou ECHEC d'une suggestion a traiter ou en cours porte la fiche |
+| t_retour_fournisseur_detail (reserve) | deja couvert : retour en cours refuse |
+| t_tache_interne, t_prix_vente_non_reporte, t_desactivation_invendus_produit, t_constat_livraison_ligne, t_reception_reservation, t_reception_explication, t_bl_tva_controle, t_historique_externe, ligne_import_grossiste, t_suggestion_reserve_tentative | historique : reste a la fiche absorbee |
+
+- Test : `test-fusion-tables-3112` (13/20 sur l'ancien code ; avec les cas du retour de Codex 4 : 22/28 avant
+  correction, 28/28 apres). Non-regression : fusion 53/53, 18/18, 23/23, 15/15, ferke 18/18 ; rattrapage d'UG 67/67 et
+  20/20 ; livre non facture (annulation) 23/23 ; reserve 26/26 et 27/27 ; unitaires 25/25.
+
+### Retour de Codex 4 et reconfirmation
+
+| Point | Avis de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|---|
+| 1 rattrapage sur fiche absorbee | confirme | introduit par la fusion : `rattraperLigne` ne regarde pas la fiche ; 2 boites recreees sur la fiche absorbee | cas 9 (echoue avant) | refus si fiche absorbee (`FusionProduitService.ficheAbsorbee`) |
+| 2 faux refus livre non facture | confirme | le reste se compte sur `quantite_entree` (`LivreNonFactureService.attente`) | cas 7 | condition sur `quantite_entree` |
+| 3 faux refus suggestion | confirme | lignes terminees comptees | cas 8 | etat de la ligne PROPOSEE, MODIFIEE, ECHEC |
+| 4 facture annulee apres absorption | confirme | annulation acceptee, quantites rouvertes sur la fiche absorbee | cas 10 | annulation refusee |
+| 5 meme seconde dans le rejeu | suspecte | non prouve | aucun | aucune |
+| 6, 8, 9, 10 | ecartes | d'accord | - | - |
+| 7 migration interrompue | confirme par Codex | ecarte : les UPDATE suivent la derniere instruction DDL et Flyway les joue dans une transaction ; une interruption les annule ensemble | aucun | aucune |
+| 11 tables d'historique | suspecte | non prouve | aucun | aucune |
+| 12 couverture | confirme | cas 7 a 10 ajoutes | - | - |
+| 13 tests non rejoues par Codex | limite | rejoues ici | - | - |

@@ -6,7 +6,12 @@
  *  4. fiche a absorber dans une mise a jour rapide de la reserve a valider : refusee ; validee : acceptee ;
  *  5. fiche a absorber dans une suggestion de reserve a traiter : refusee ; traitee : acceptee ;
  *  6. rattrapage d'UG sur la fiche gardee : fusion acceptee, le rattrapage reste sur elle, intact, et le prix moyen de la
- *     fiche gardee ne bouge pas (le rejeu du prix moyen a l'annulation du rattrapage reste juste).
+ *     fiche gardee ne bouge pas (le rejeu du prix moyen a l'annulation du rattrapage reste juste) ;
+ * Retour de Codex 4 :
+ *  7. (point 2) livre non facture : seules les boites entrees comptent ; toutes regularisees : fusion acceptee ;
+ *  8. (point 3) ligne de suggestion deja traitee dans une suggestion encore ouverte : fusion acceptee ;
+ *  9. (point 1) rattrapage d'UG sur un ancien BL d'une fiche absorbee : refuse, aucun stock recree sur elle ;
+ * 10. (point 4) annulation d'une facture de regularisation d'une fiche absorbee : refusee, rien n'est rouvert.
  * Marque ZZE2E-FTB, base d'essai seulement.
  */
 const A = require('../audits/commun');
@@ -25,17 +30,20 @@ const BLD = q('SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail ORDER 
 /* codes libres : 8 chiffres commencant par 99874 */
 const BASE = Number(q(`SELECT COALESCE(MAX(CAST(int_CIP AS UNSIGNED)), 99874000) FROM t_famille WHERE int_CIP LIKE '99874%'`)) + 10;
 const F = {};
-['C1', 'S1', 'X', 'U', 'L', 'J', 'G'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
+['C1', 'S1', 'X', 'U', 'L', 'J', 'G', 'L2', 'G2', 'O'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
 const FICHES = Object.values(F).map((f) => f.id);
+const DROITS = ['P_SM_RATTRAPAGE_UG', 'P_SM_LIVRE_NON_FACTURE'];
 
 function retirer() {
   exec(`DELETE l FROM t_fusion_produit_ligne l JOIN t_fusion_produit f ON f.id = l.fusion_id WHERE f.source_id IN (${ids(FICHES)}) OR f.cible_id IN (${ids(FICHES)});`
     + `DELETE FROM t_fusion_produit WHERE source_id IN (${ids(FICHES)}) OR cible_id IN (${ids(FICHES)});`
     + `DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${ids(FICHES)}); DELETE FROM t_event_log WHERE str_TYPE_LOG IN (${ids(FICHES)});`
     + `DELETE FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${ids(FICHES)});`
-    + `DELETE FROM t_ug_rattrapage WHERE id LIKE '${M}%';`
+    + `DELETE FROM t_ug_rattrapage WHERE id LIKE '${M}%' OR famille_id IN (${ids(FICHES)});`
     + `DELETE FROM t_bl_non_facture_operation WHERE id LIKE '${M}%'; DELETE FROM t_bl_non_facture WHERE id LIKE '${M}%';`
-    + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL LIKE '${M}%';`
+    + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL LIKE '${M}%'; DELETE FROM t_lot WHERE str_REF_LIVRAISON LIKE '${M}%';`
+    + `DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID LIKE '${M}%'; DELETE FROM t_order WHERE lg_ORDER_ID LIKE '${M}%';`
+    + `DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE '${M}-%';`
     + `DELETE FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID IN (${ids(FICHES)});`
     + `DELETE m FROM maj_rapide_reserve m WHERE m.dt_CREATED = '${MARQUE_DATE}' AND m.lg_USER_ID = '${USER}'`
     + ` AND NOT EXISTS (SELECT 1 FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id);`
@@ -74,6 +82,9 @@ const rattrapage = (id, k, n) => exec(`INSERT INTO t_ug_rattrapage (id, bl_id, d
   fiche('L', 'ZZE2E FTB LIVRE NON FACTURE', 6, 700, '2026-04-02 10:00:00');
   fiche('J', 'ZZE2E FTB MAJ RESERVE', 7, 700, '2026-04-03 10:00:00');
   fiche('G', 'ZZE2E FTB SUGGESTION', 8, 700, '2026-04-04 10:00:00');
+  fiche('L2', 'ZZE2E FTB LNF REGULARISE', 2, 700, '2026-04-05 10:00:00');
+  fiche('G2', 'ZZE2E FTB SUGGESTION TRAITEE', 2, 700, '2026-04-06 10:00:00');
+  fiche('O', 'ZZE2E FTB SUGGESTION PROPOSEE', 2, 700, '2026-04-07 10:00:00');
   /* jeux d'essai des tables nouvelles, sur les fiches a absorber */
   rattrapage('UGU', 'U', 2);
   exec(`CREATE TEMPORARY TABLE zb AS SELECT * FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL = '${BLD}';`
@@ -89,8 +100,38 @@ const rattrapage = (id, k, n) => exec(`INSERT INTO t_ug_rattrapage (id, bl_id, d
   exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, lg_EMPLACEMENT_ID, dt_CREATED, dt_UPDATED)`
     + ` VALUES ('${M}-SR', '${M}', 'ZZE2E', 'ZZE2E', 'A_TRAITER', '1', NOW(), NOW());`
     + `INSERT INTO t_suggestion_reserve_detail (lg_SUGGESTION_RESERVE_DETAIL_ID, lg_SUGGESTION_RESERVE_ID, lg_FAMILLE_ID, int_QTE_PROPOSEE, str_ETAT, dt_CREATED, dt_UPDATED)`
-    + ` VALUES ('${M}-SRD', '${M}-SR', '${F.G.id}', 3, 'A_TRAITER', NOW(), NOW());`);
+    + ` VALUES ('${M}-SRD', '${M}-SR', '${F.G.id}', 3, 'PROPOSEE', NOW(), NOW());`);
 
+  /* 7 : 10 boites declarees, 6 entrees, les 6 regularisees */
+  exec(`CREATE TEMPORARY TABLE zb AS SELECT * FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL = '${BLD}';`
+    + `UPDATE zb SET lg_BON_LIVRAISON_DETAIL = '${M}-BLDL2', lg_FAMILLE_ID = '${F.L2.id}';`
+    + `INSERT INTO t_bon_livraison_detail SELECT * FROM zb; DROP TEMPORARY TABLE zb;`
+    + `INSERT INTO t_bl_non_facture (id, detail_id, bl_id, quantite, quantite_entree, prix_prevu, user_id, created_at, updated_at)`
+    + ` VALUES ('${M}-NF2', '${M}-BLDL2', '${M}-BL', 10, 6, 700, '${USER}', NOW(), NOW());`
+    + `INSERT INTO t_bl_non_facture_operation (id, ligne_id, type, quantite, prix_prevu, prix, user_id, created_at)`
+    + ` VALUES ('${M}-OP3', '${M}-NF2', 'FACTURE', 6, 700, 650, '${USER}', NOW());`);
+  /* 8 : suggestion ouverte, ligne de G2 traitee, ligne de O encore proposee */
+  exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, lg_EMPLACEMENT_ID, dt_CREATED, dt_UPDATED)`
+    + ` VALUES ('${M}-SR2', '${M}2', 'ZZE2E', 'ZZE2E', 'EN_COURS', '1', NOW(), NOW());`
+    + `INSERT INTO t_suggestion_reserve_detail (lg_SUGGESTION_RESERVE_DETAIL_ID, lg_SUGGESTION_RESERVE_ID, lg_FAMILLE_ID, int_QTE_PROPOSEE, str_ETAT, dt_CREATED, dt_UPDATED)`
+    + ` VALUES ('${M}-SRD2', '${M}-SR2', '${F.G2.id}', 3, 'TRAITEE', NOW(), NOW()), ('${M}-SRD3', '${M}-SR2', '${F.O.id}', 2, 'PROPOSEE', NOW(), NOW());`);
+  /* 9 : BL clos de U, entre en stock hier, sans UG ; 10 : facture de regularisation de la ligne de L */
+  const bon = (id) => `INSERT INTO t_order (lg_ORDER_ID, str_REF_ORDER, int_LINE, lg_GROSSISTE_ID, lg_USER_ID, str_STATUT, dt_CREATED, dt_UPDATED, int_PRICE, recu, direct_import)`
+    + ` SELECT '${id}-O', '${id}', 1, lg_GROSSISTE_ID, '${USER}', 'is_Closed', NOW(), NOW(), 0, 1, 0 FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}';`
+    + `INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)`
+    + ` VALUES ('${id}', '${id}', CURDATE() - INTERVAL 1 DAY, 2100, 0, 2100, '${id}-O', 'is_Closed', NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY, '${USER}');`;
+  exec(bon(`${M}-BLU`)
+    + `CREATE TEMPORARY TABLE zb AS SELECT * FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_DETAIL = '${BLD}';`
+    + `UPDATE zb SET lg_BON_LIVRAISON_DETAIL = '${M}-BLDU', lg_BON_LIVRAISON_ID = '${M}-BLU', lg_FAMILLE_ID = '${F.U.id}', int_QTE_CMDE = 3, int_QTE_RECUE = 3, int_QTE_UG = 0, int_PAF = 700, int_PRIX_VENTE = 1000;`
+    + `INSERT INTO t_bon_livraison_detail SELECT * FROM zb; DROP TEMPORARY TABLE zb;`
+    + `INSERT INTO hmvtproduit (uuid, checked, createdAt, mvtdate, pkey, prixAchat, prixUn, qteDebut, qteFinale, qteMvt, valeurTva, lg_EMPLACEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, typeMvt, ug)`
+    + ` VALUES (UUID(), 1, NOW() - INTERVAL 1 DAY, CURDATE() - INTERVAL 1 DAY, '${M}-BLDU', 700, 1000, 2, 5, 3, 0, '1', '${F.U.id}', '${USER}', '01', 0);`
+    + bon(`${M}-BLF`) + `UPDATE t_bl_non_facture_operation SET bl_facture_id = '${M}-BLF' WHERE id = '${M}-OP1';`);
+  exec(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, str_CREATED_BY)
+     SELECT CONCAT('${M}-', LEFT(MD5(CONCAT(ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID)), 20)), ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW(), 'e2e'
+     FROM (SELECT DISTINCT x.lg_ROLE_ID FROM t_role_user x WHERE x.lg_USER_ID = '${USER}') ru
+     JOIN t_privilege p ON p.str_NAME IN (${ids(DROITS)})
+     WHERE NOT EXISTS (SELECT 1 FROM t_role_privelege d WHERE d.lg_ROLE_ID = ru.lg_ROLE_ID AND d.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID)`);
   const s = await A.connecter();
   const { p, erreurs } = s;
   const texte = (sel) => p.evaluate((x) => { const c = Ext.ComponentQuery.query('fusionproduits ' + x)[0]; return c && c.getEl() ? c.getEl().dom.innerText : ''; }, sel);
@@ -179,6 +220,30 @@ const rattrapage = (id, k, n) => exec(`INSERT INTO t_ug_rattrapage (id, bl_id, d
   const pmp = q(`SELECT ROUND(dbl_PRIX_MOYEN_PONDERE, 3) FROM t_famille WHERE lg_FAMILLE_ID = '${F.X.id}'`);
   const stock = q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${F.X.id}' AND lg_EMPLACEMENT_ID = '1'`);
   ok('6. Prix moyen de la fiche gardée inchangé (712,5), stock 4 + 5 = 9', pmp === '712.500' && stock === '9', pmp + ' / ' + stock);
+
+  /* 7 et 8 : plus de faux refus */
+  let t = await apercu('X', 'L2');
+  ok('7. Livré non facturé : 6 boîtes entrées sur 10 déclarées, les 6 régularisées : fusion acceptée', !/livr[ée]es non factur/i.test(t) && (await actif('#fpFusionner')), t.replace(/\s+/g, ' ').slice(0, 300));
+  t = await apercu('X', 'G2');
+  ok('8. Ligne de suggestion déjà traitée (suggestion encore en cours) : fusion acceptée', !/suggestion de r[ée]serve/i.test(t) && (await actif('#fpFusionner')), t.replace(/\s+/g, ' ').slice(0, 300));
+  t = await apercu('X', 'O');
+  ok('8. Ligne encore proposée de la même suggestion : toujours refusée', /suggestion de r[ée]serve/i.test(t) && !(await actif('#fpFusionner')), t.replace(/\s+/g, ' ').slice(0, 300));
+
+  /* 9 : U est absorbee par X (cas 6) ; rattrapage sur son ancien BL */
+  const api = (url, corps) => p.evaluate(async ([u, c]) => { const r = await fetch(u, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: c });
+    return r.json().catch(() => ({ http: r.status })); }, [url, corps]);
+  const stockU = () => q(`SELECT CONCAT(int_NUMBER_AVAILABLE, '/', IFNULL(int_UG, 0)) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${F.U.id}' AND lg_EMPLACEMENT_ID = '1'`);
+  const avantU = stockU();
+  const rr = await api('../api/v1/rattrapage-ug', JSON.stringify({ blId: `${M}-BLU`, lignes: [{ detailId: `${M}-BLDU`, ugVues: 0, quantite: 2, comptages: 0, avecStock: true, lot: '' }] }));
+  ok('9. Rattrapage d\'UG sur un BL de la fiche absorbée : refusé, motif « fusionnée »', rr.success === false && /fusionn/i.test(JSON.stringify(rr)), JSON.stringify(rr));
+  ok('9. Aucun stock recréé sur la fiche absorbée, aucun rattrapage écrit', stockU() === avantU && q(`SELECT COUNT(*) FROM t_ug_rattrapage WHERE detail_id = '${M}-BLDU'`) === '0', avantU + ' -> ' + stockU());
+
+  /* 10 : L (livre non facture regularise) absorbee par X, puis annulation de sa facture */
+  r = await fusionner('X', 'L');
+  ok('10. Fiche au livré non facturé régularisé : fusion acceptée', r.success === true, JSON.stringify(r));
+  const ra = await api(`../api/v1/livre-non-facture/factures/${M}-BLF/annuler`, '{}');
+  ok('10. Annulation de la facture de la fiche absorbée : refusée, motif « fusionnée »', ra.success === false && /fusionn/i.test(JSON.stringify(ra)), JSON.stringify(ra));
+  ok('10. Rien n\'est rouvert : opération de facture toujours active', q(`SELECT IFNULL(annule_le, '-') FROM t_bl_non_facture_operation WHERE id = '${M}-OP1'`) === '-');
 
   ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   await s.b.close();
