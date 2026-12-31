@@ -57,6 +57,7 @@ public final class DateConverter {
     public static final String DEPOT_EXTENSION = "5";
     public static final String DEPOT_AGREE = "4";
     public static final String ENTREE_EN_STOCK = "01";
+    public static final String UG_RATTRAPEE = Constant.UG_RATTRAPEE;
     public static final String VENTE = "02";
     public static final String ANNULATION_DE_VENTE = "03";
     public static final String INVENTAIRE = "04";

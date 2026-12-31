@@ -1096,10 +1096,25 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                         window.location = '../DownloadFileServlet?lg_ORDER_ID=' + rec.get('lgBONLIVRAISONID') + '&str_TYPE_ACTION=ETATCONTROLE';
                     });
     },
-    onPdfDetailClick: function (grid, rowIndex) {
+    /* 30/12 : le classement se choisit au clic, dans un petit menu pose sous l'icone */
+    onPdfDetailClick: function (grid, rowIndex, colIndex, item, e) {
         const rec = grid.getStore().getAt(rowIndex);
         /* par l'identifiant du bon : deux grossistes peuvent avoir le meme numero de bon */
-        window.open('../api/v1/editions/entree-stock/' + encodeURIComponent(rec.get('lgBONLIVRAISONID')));
+        const url = '../api/v1/editions/entree-stock/' + encodeURIComponent(rec.get('lgBONLIVRAISONID'));
+        Ext.create('Ext.menu.Menu', {
+            itemId: 'classementReappro',
+            items: [
+                {text: 'Imprimer par emplacement', handler: function () {
+                        window.open(url);
+                    }},
+                {text: 'Imprimer par ordre alphabétique', handler: function () {
+                        window.open(url + '?tri=alphabetique');
+                    }}
+            ],
+            listeners: {hide: function (m) {
+                    Ext.defer(m.destroy, 100, m);
+                }}
+        }).showAt(e.getXY());
 
     },
     onPdfEtiquetteClick: function (grid, rowIndex) {

@@ -801,7 +801,9 @@ public class ProduitServiceImpl implements ProduitService {
                 map.forEach((e, val) -> {
                     switch (e) {
                     case DateConverter.ENTREE_EN_STOCK:
-                        mvt.setQtyEntree(val.parallelStream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
+                    case DateConverter.UG_RATTRAPEE:
+                        mvt.setQtyEntree(mvt.getQtyEntree()
+                                + val.parallelStream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
                         break;
                     case DateConverter.VENTE:
                         venteStock.add(val.parallelStream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
@@ -930,8 +932,9 @@ public class ProduitServiceImpl implements ProduitService {
         mouvements.parType.forEach((k, total) -> {
             switch (k) {
             case DateConverter.ENTREE_EN_STOCK:
+            case DateConverter.UG_RATTRAPEE:
                 // case DateConverter.TMVTP_RETOUR_DEPOT:
-                mvtProduit.setQtyEntree(total);
+                mvtProduit.setQtyEntree(mvtProduit.getQtyEntree() + total);
                 break;
             case DateConverter.VENTE:
             case DateConverter.TMVTP_VENTE_DEPOT_EXTENSION:

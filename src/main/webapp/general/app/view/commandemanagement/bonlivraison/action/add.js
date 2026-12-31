@@ -1026,13 +1026,19 @@ function doEntreeStock(lg_BON_LIVRAISON_ID) {
                             testextjs.view.commandemanagement.AvoirsBonFenetre.afficherPuis(lg_BON_LIVRAISON_ID, function () {
                             Ext.Msg.show({
                                 title: 'Message',
-                                msg: "Confirmation de l'impression des entrées réapprovisionnements",
+                                /* 30/12 : le classement se choisit dans la meme question ; « Oui » / « Non » inchanges */
+                                msg: "Confirmation de l'impression des entrées réapprovisionnements"
+                                        + '<div class="classement-reappro" style="margin-top:10px">'
+                                        + '<label style="display:block;padding:3px 0;cursor:pointer"><input type="radio" name="classementReappro" value="" checked> Par emplacement</label>'
+                                        + '<label style="display:block;padding:3px 0;cursor:pointer"><input type="radio" name="classementReappro" value="alphabetique"> Par ordre alphabétique</label></div>',
                                 buttons: Ext.Msg.YESNO,
                                 icon: Ext.Msg.QUESTION,
                                 cls: 'custom-messagebox',
                                 fn: function (btn) {
                                     if (btn === 'yes') {
-                                        onPdfBLClick('../api/v1/editions/entree-stock/' + encodeURIComponent(lg_BON_LIVRAISON_ID));
+                                        var classement = document.querySelector('.classement-reappro input:checked');
+                                        onPdfBLClick('../api/v1/editions/entree-stock/' + encodeURIComponent(lg_BON_LIVRAISON_ID)
+                                                + (classement && classement.value ? '?tri=' + classement.value : ''));
                                         proposerEtiquettes(function () {
                                             testextjs.app.getController('App').onLoadNewComponentWithDataSource("bonlivraisonmanager", "", "", "");
                                         });

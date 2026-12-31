@@ -130,6 +130,9 @@ const fiche = (f) => q(`SELECT CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMB
     /* la reponse recue par l'onglet ouvert, jamais une seconde demande */
     p.context().on('response', (r) => { if (/ws_generate_pdf|editions\/entree-stock/.test(r.url())) { demandes.push(r.url()); reponses.push({ s: r.status(), u: r.headers().location || r.url() }); } });
     const onglet = p.waitForEvent('popup', { timeout: 20000 });
+    /* 30/12 : classement choisi dans la question */
+    ok('Question d\'impression : « Par emplacement » coché par défaut', await p.evaluate(() => { const c = document.querySelectorAll('.classement-reappro input'); return c.length === 2 && c[0].checked && c[0].value === ''; }));
+    await p.locator('.classement-reappro label', { hasText: 'Par ordre alphabétique' }).click();
     await repondre(p, 'yes');
     const o = await onglet;
     for (let i = 0; i < 100 && !demandes.length; i++) { await p.waitForTimeout(100); }
@@ -141,9 +144,9 @@ const fiche = (f) => q(`SELECT CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMB
     const fichier = /\.pdf$/.test(rep.u) ? require('../support/editions').fichierEdition(rep.u) : '';
     const feuille = fichier && require('fs').existsSync(fichier) ? execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', fichier, '-'], { encoding: 'utf8' }).replace(/[\u00a0\u202f]/g, ' ') : '';
     const mvts = q(`SELECT CONCAT_WS('|', f.int_CIP, m.qteDebut, m.qteFinale) FROM HMvtProduit m JOIN t_famille f ON f.lg_FAMILLE_ID = m.lg_FAMILLE_ID WHERE m.pkey LIKE '${BL}-D%'`).split('\n').map((l) => l.split('|'));
-    ok('« Oui » à l\'impression : feuille de rangement du bon', demandes[0].includes('editions/entree-stock/' + BL) && feuille.includes(REF), demandes[0].split('/prestige')[1] + ' ' + rep.s);
+    ok('« Oui » à l\'impression : feuille de rangement du bon', demandes[0].endsWith('editions/entree-stock/' + BL + '?tri=alphabetique') && feuille.includes(REF), demandes[0].split('/prestige')[1] + ' ' + rep.s);
     ok('Feuille : chaque ligne avec le stock avant / après de son mouvement', mvts.length === LIGNES.length
-      && mvts.every(([c, d, f]) => feuille.split(/(?=CIP \d)/).some((x) => x.startsWith('CIP ' + c) && new RegExp('\\s' + d + ' / ' + f + '\\s').test(x))), mvts.map((m) => m.join(':')).join(' '));
+      && mvts.every(([c, d, f]) => new RegExp('(^|\\s)' + c + '\\s[\\s\\S]{0,80}?\\s' + d + ' / ' + f + '\\s').test(feuille)), mvts.map((m) => m.join(':')).join(' '));
 
     /* ---- bilan ---- */
     ok('Bon clôturé', q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${BL}'`) === 'is_Closed');

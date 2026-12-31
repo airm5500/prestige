@@ -112,11 +112,14 @@ public final class LivreNonFacture {
         int valorisees;
         double avant;
         double apres;
+        /** UG rattrapees : leurs prix moyens d'avant et d'apres sont a reprendre dans leur historique. */
+        String rattrapageId;
         private boolean entree;
         private int stock;
         private int presentes;
         private int quantite;
         private int ug;
+        private int payees;
         private int prixPrevu;
         private int prix;
 
@@ -127,6 +130,19 @@ public final class LivreNonFacture {
             e.quantite = quantite;
             e.ug = ug;
             e.prix = prixAchat;
+            return e;
+        }
+
+        /**
+         * @param payees
+         *            boites payees de la ligne du BL
+         * @param ugLigne
+         *            ses UG une fois ce rattrapage fait
+         */
+        static Etape rattrapage(String id, int stockHorsUg, int quantite, int payees, int ugLigne, int prixAchat) {
+            Etape e = entree(stockHorsUg, quantite, ugLigne, prixAchat);
+            e.rattrapageId = id;
+            e.payees = payees;
             return e;
         }
 
@@ -149,7 +165,9 @@ public final class LivreNonFacture {
         /** Factures passees avant celle-ci : une seule boite ne sert pas a deux factures. */
         double appliquer(double prixMoyen, java.util.List<Etape> precedentes) {
             avant = prixMoyen;
-            if (entree) {
+            if (rattrapageId != null) {
+                apres = RattrapageUg.pmp(stock, prixMoyen, quantite, payees, ug, prix);
+            } else if (entree) {
                 Double p = rest.service.impl.PmpReception.calculer(stock, prixMoyen, quantite, ug, prix);
                 apres = p == null ? prixMoyen : p;
             } else {

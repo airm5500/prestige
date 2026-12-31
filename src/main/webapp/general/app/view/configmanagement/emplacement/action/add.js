@@ -313,7 +313,7 @@ Ext.define('testextjs.view.configmanagement.emplacement.action.add', {
                     return;
                 } else {
                     // 
-                    if (Ext.getCmp('emplacementID') !== null) {
+                    if (Ext.getCmp('emplacementID')) {
                         Ext.getCmp('emplacementID').getStore().load();
                     }
 

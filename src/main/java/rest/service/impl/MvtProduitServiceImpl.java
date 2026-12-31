@@ -2239,6 +2239,10 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     * bonLivraisonDetail.getIntPAF());
             stock.setIntNUMBERAVAILABLE(finalQty);
             stock.setIntNUMBER(stock.getIntNUMBERAVAILABLE());
+            /* 30/12 : les UG du BL ressortent aussi (celles deja vendues ne comptent plus dans le stock UG) */
+            if (stock.getIntUG() != null && bonLivraisonDetail.getIntQTEUG() != null) {
+                stock.setIntUG(Math.max(0, stock.getIntUG() - Math.max(0, bonLivraisonDetail.getIntQTEUG())));
+            }
             stock.setDtUPDATED(new Date());
             TRetourFournisseurDetail retourFournisseurDetail = createRetourDetail(bonLivraisonDetail, sockInit,
                     motifRetour, retourFournisseur);

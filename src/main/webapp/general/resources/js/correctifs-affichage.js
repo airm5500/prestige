@@ -961,6 +961,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'prixnonreportes',
     // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)
     'livrenonfacture',
+    // menu « Emplacements/Depot » (GESTION DES TIERS-PAYANTS, plan du 31/12, point 1 ; droit P_SM_EMPLACEMENT)
+    'emplacement',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1052,6 +1054,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'interactionsmedicaments',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
+    // menu « Rattrapage d'unités gratuites » (GESTION DU STOCK, 30/12 ; V9.2.3, droit P_SM_RATTRAPAGE_UG)
+    'rattrapageug',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1133,6 +1137,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'synchroterminaux',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
+    // menu « Rattrapage d'unités gratuites » (GESTION DU STOCK, 30/12 ; V9.2.3, droit P_SM_RATTRAPAGE_UG)
+    'rattrapageug',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse
@@ -1169,6 +1175,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'prixnonreportes',
     // menu « Livré non facturé » (GESTION DES COMMANDES, 25/12 ; V9.0.8, droit P_SM_LIVRE_NON_FACTURE)
     'livrenonfacture',
+    // menu « Emplacements/Depot » (GESTION DES TIERS-PAYANTS, plan du 31/12, point 1 ; droit P_SM_EMPLACEMENT)
+    'emplacement',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)

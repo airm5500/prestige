@@ -103,7 +103,9 @@ public class SupportServiceImpl implements SupportService {
         }
         if (envoiCoupe(parametre)) {
             demande.setStatutEnvoi(SupportDemande.STATUT_ENVOI_ECHOUEE);
-            demande.setErreurEnvoi("Envoi au support coupé (paramètre SUPPORT_EMAIL = " + ENVOI_COUPE + ")");
+            demande.setErreurEnvoi("Envoi au support coupé (paramètre SUPPORT_EMAIL = " + ENVOI_COUPE
+                    + "). Videz ce paramètre pour utiliser l'adresse du fichier dicisms.properties, ou saisissez-y"
+                    + " l'adresse du support.");
             return;
         }
         if (!AppParameters.getInstance().expediteurConfigure()) {

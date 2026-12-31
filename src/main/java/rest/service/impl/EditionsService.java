@@ -223,8 +223,8 @@ public class EditionsService {
         return editer(p, "rp_suggestion_reappro_2", l, "suggestion");
     }
 
-    /** Etat de reapprovisionnement d'un bon entre en stock : feuille de rangement, emplacement par emplacement. */
-    public String entreeStock(TUser user, String id) {
+    /** Etat de reapprovisionnement d'un bon entre en stock, emplacement par emplacement ou par ordre alphabetique. */
+    public String entreeStock(TUser user, String id, boolean alphabetique) {
         dal.TBonLivraison b = StringUtils.isBlank(id) ? null : em.find(dal.TBonLivraison.class, id);
         if (b == null) {
             return null;
@@ -240,8 +240,8 @@ public class EditionsService {
                  */
                 + " LEFT JOIN hmvtproduit m ON m.pkey = d.lg_BON_LIVRAISON_DETAIL AND m.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
                 + " AND m.typeMvt = '01'" + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
-                + " WHERE d.lg_BON_LIVRAISON_ID = ?1 ORDER BY IFNULL(z.str_CODE, '') = '', z.str_CODE,"
-                + " f.str_DESCRIPTION, f.int_CIP",
+                + " WHERE d.lg_BON_LIVRAISON_ID = ?1 ORDER BY "
+                + (alphabetique ? "" : "IFNULL(z.str_CODE, '') = '', z.str_CODE, ") + "f.str_DESCRIPTION, f.int_CIP",
                 "emplacement emplacementNom cip designation commande:n recue:n ug:n avant:n apres:n prixAchat:n"
                         + " prixVente:n montant:n entree:n",
                 id);
@@ -252,12 +252,15 @@ public class EditionsService {
                 : b.getLgORDERID().getLgGROSSISTEID().getStrLIBELLE());
         p.put("P_DATE_BL", b.getDtDATELIVRAISON() == null ? "-"
                 : new SimpleDateFormat("dd/MM/yyyy").format(b.getDtDATELIVRAISON()));
-        p.put("P_DATE_ENTREE", l.isEmpty() || !"is_Closed".equals(b.getStrSTATUT()) ? "Pas encore entré en stock"
-                : dateTexte((Date) l.get(0).get("entree")));
+        p.put("P_DATE_ENTREE",
+                l.isEmpty() || !"is_Closed".equals(b.getStrSTATUT()) ? "Pas encore entré en stock"
+                        : dateTexte(l.stream().map(x -> (Date) x.get("entree")).filter(java.util.Objects::nonNull)
+                                .max(java.util.Comparator.naturalOrder()).orElse(null)));
         p.put("P_OPERATEUR", utilisateur(b.getLgUSERID()));
         p.put("P_HT", montant(b.getIntMHT() == null ? 0 : b.getIntMHT()));
         p.put("P_TVA", montant(b.getIntTVA() == null ? 0 : b.getIntTVA()));
         p.put("P_TTC", montant(b.getIntHTTC() == null ? 0 : b.getIntHTTC()));
+        p.put("P_ALPHABETIQUE", alphabetique);
         return editer(p, "rp_entree_stock_2", l, "bon_livraison");
     }
 
