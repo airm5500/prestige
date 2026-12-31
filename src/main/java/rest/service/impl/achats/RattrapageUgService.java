@@ -232,8 +232,12 @@ public class RattrapageUgService {
             String emplacementId) {
         TFamille f = em.find(TFamille.class, d.getLgFAMILLEID().getLgFAMILLEID(), LockModeType.PESSIMISTIC_WRITE);
         em.refresh(f);
-        TFamilleStock stock = stock(f, user);
         String nom = f.getStrNAME() + " : ";
+        if (rest.service.impl.fusion.FusionProduitService.ficheAbsorbee(em, Set.of(f.getLgFAMILLEID())) != null) {
+            throw new RefusMetier(nom + "cette fiche a été fusionnée dans une autre : ses boîtes sont sur la fiche"
+                    + " gardée, rattrapage impossible ici.");
+        }
+        TFamilleStock stock = stock(f, user);
         int ugLigne = zero(d.getIntQTEUG());
         if (s.optInt("ugVues", -1) != ugLigne) {
             throw new RefusMetier(nom + "les unités gratuites de cette ligne ont changé entre-temps (" + ugLigne

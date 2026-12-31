@@ -107,6 +107,12 @@ Ext.define('testextjs.view.produits.mvtproduit.MonitoringArticleComplet', {
                             name: 'qtyRetourDepot',
                             type: 'number'
                         }, {
+                            name: 'qtyFusionEntree',
+                            type: 'number'
+                        }, {
+                            name: 'qtyFusionSortie',
+                            type: 'number'
+                        }, {
                             name: 'qtyInv',
                             type: 'number'
                         }, {
@@ -370,6 +376,29 @@ Ext.define('testextjs.view.produits.mvtproduit.MonitoringArticleComplet', {
                                             xtype: 'numbercolumn',
                                             dataIndex: 'qtyRetourDepot',
                                             width: 0,
+                                            align: 'right',
+                                            format: '0,000.'
+                                        }
+                                    ]
+                        },
+                        {
+                            // Fusion de produits (13/12) : stock recu d'une fiche absorbee (+) ou passe sur la fiche gardee (-)
+                            text: 'Fusion',
+                            columns:
+                                    [
+                                        {
+                                            text: 'Fusion +',
+                                            xtype: 'numbercolumn',
+                                            dataIndex: 'qtyFusionEntree',
+                                            width: 80,
+                                            align: 'right',
+                                            format: '0,000.'
+                                        },
+                                        {
+                                            text: 'Fusion −',
+                                            xtype: 'numbercolumn',
+                                            dataIndex: 'qtyFusionSortie',
+                                            width: 80,
                                             align: 'right',
                                             format: '0,000.'
                                         }

@@ -842,6 +842,11 @@ public class LivreNonFactureService {
             familles.add((String) l[1]);
         }
         verrouillerFiches(familles);
+        String absorbee = rest.service.impl.fusion.FusionProduitService.ficheAbsorbee(em, familles);
+        if (absorbee != null) {
+            return refus("Le produit " + absorbee + " de cette facture a été fusionné dans une autre fiche :"
+                    + " annulation impossible (ses boîtes sont sur la fiche gardée).");
+        }
         TBonLivraison piece = StringUtils.isBlank(factureId) ? null
                 : em.find(TBonLivraison.class, factureId, LockModeType.PESSIMISTIC_WRITE);
         if (piece == null || !estRegularisation(em, factureId)) {
