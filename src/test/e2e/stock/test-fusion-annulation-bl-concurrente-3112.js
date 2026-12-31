@@ -22,7 +22,6 @@ const F = {};
 ['A', 'B', 'C'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
 const FICHES = Object.values(F).map((f) => f.id);
 const DROITS = ['P_VALIDER_RETOUR_FRS', 'ACTION_RETURN_FULL_BL', 'P_SM_RETOUR_FRS', 'P_SM_AJUSTEMENT'];
-const INDEX = 'zze2e_fc5_pkey_unq';
 
 function retirer() {
   exec(`UPDATE t_user SET lg_EMPLACEMENT_ID = '${EMP_USER}' WHERE lg_USER_ID = '${USER}';`
@@ -43,9 +42,6 @@ function retirer() {
     + `DELETE FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN (${ids(FICHES)});`
     + `DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN (${ids(FICHES)}); DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${ids(FICHES)});`
     + `DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${ids(FICHES)}); DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${M}-EMP';`);
-  if (q(`SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hmvtproduit' AND INDEX_NAME = '${INDEX}'`) !== '0') {
-    exec(`DROP INDEX ${INDEX} ON hmvtproduit`);
-  }
 }
 
 function fiche(k, stock) {
@@ -100,6 +96,9 @@ const tenir = (s) => spawn('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-e',
   await p.waitForTimeout(1500);
   const annul = appel('PUT', `../api/v1/retourfournisseur/full-bl/${M}-BLA`, { lgMOTIFRETOUR: MOTIF });
   await p.waitForTimeout(2000);
+  /* condition de l'essai : l'annulation est bien en attente d'un verrou (la ligne de stock de C) */
+  const attente = q("SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'");
+  ok('Condition : l\'annulation attend un verrou pendant la fusion', Number(attente) >= 1, 'transactions en attente : ' + attente);
   const t0 = Date.now();
   const ap = await appel('POST', '../api/v1/fusion-produit/apercu', { sourceId: F.A.id, cibleId: F.B.id });
   const fu = ap.success ? await appel('POST', '../api/v1/fusion-produit/executer', { sourceId: F.A.id, cibleId: F.B.id }) : { success: false, apercu: ap };

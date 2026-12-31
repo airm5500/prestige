@@ -166,7 +166,7 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   ok('B. Mouvement d\'ajustement 7 → 9', q(`SELECT CONCAT(qteDebut, '>', qteFinale, ':', qteMvt) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B1.id}'`) === '7>9:2');
   c = await clore(aj2);
   ok('B. Sans fusion, -8 après une vente (10 → 5), seule ligne : échec nommé, stock 5, aucun mouvement, ajustement resté ouvert',
-    c.success === false && c.avecRefus === true && q(`SELECT a.str_STATUT FROM t_ajustement a JOIN t_ajustement_detail d ON d.lg_AJUSTEMENT_ID = a.lg_AJUSTEMENT_ID WHERE d.lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process' && c.nbRefus === 1 && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
+    c.success === false && c.code === 'REFUS' && c.avecRefus === true && q(`SELECT a.str_STATUT FROM t_ajustement a JOIN t_ajustement_detail d ON d.lg_AJUSTEMENT_ID = a.lg_AJUSTEMENT_ID WHERE d.lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process' && c.nbRefus === 1 && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
     && q(`SELECT str_STATUT FROM t_ajustement_detail WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process'
     && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === '0', JSON.stringify(c).slice(0, 250) + ' stock ' + stock('B2'));
   c = await clore(aj3);
