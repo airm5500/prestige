@@ -150,7 +150,7 @@ const toutesEcritures = () => Number(q(`SELECT (SELECT COUNT(*) FROM hmvtproduit
   await p.keyboard.press('Enter');
   const ligneCible = p.locator('.x-grid-row').filter({ visible: true, hasText: 'ZZE2E FUSION GARDEE' }).first();
   await ligneCible.waitFor({ timeout: 30000 });
-  await ligneCible.locator('.fa-action-plus').first().click({ timeout: 10000 });
+  await ligneCible.locator('[data-qtip="Autres actions"]').first().click({ timeout: 10000 });
   const menuFusion = p.locator('.x-menu-item').filter({ visible: true, hasText: 'Fusionner avec' }).first();
   ok('1. Fiche article : action « Fusionner avec… » proposée sur la ligne', await menuFusion.count() > 0);
   await menuFusion.click({ timeout: 10000 });
