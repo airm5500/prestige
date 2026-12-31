@@ -50,6 +50,10 @@ public class FusionProduitService {
      * Fiche absorbee par une fusion non annulee, parmi celles donnees : son CIP, sinon null. Les operations qui
      * corrigeraient encore son stock ou son prix moyen (rattrapage d'UG sur un ancien BL, annulation d'une facture de
      * livre non facture) sont refusees : ses boites sont passees sur la fiche gardee.
+     * <p>
+     * Codex 5, point 12 : lecture verrouillante. Appelee apres l'attente du verrou de la fiche, une lecture ordinaire
+     * (REPEATABLE-READ) lit la vue prise a la premiere lecture de la transaction et ne voit pas une fusion validee
+     * pendant l'attente.
      */
     public static String ficheAbsorbee(javax.persistence.EntityManager em, java.util.Collection<String> familles) {
         if (familles == null || familles.isEmpty()) {
@@ -57,12 +61,50 @@ public class FusionProduitService {
         }
         List<?> l = em
                 .createNativeQuery("SELECT f.source_cip FROM t_fusion_produit f WHERE f.source_id IN ?1"
-                        + " AND f.etat = ?2 ORDER BY f.date_fusion LIMIT 1")
+                        + " AND f.etat = ?2 ORDER BY f.date_fusion LIMIT 1 LOCK IN SHARE MODE")
                 .setParameter(1, familles).setParameter(2, ETAT_FAITE).getResultList();
         return l.isEmpty() ? null : String.valueOf(l.get(0));
     }
 
     static final String EMPLACEMENT_OFFICINE = "1";
+
+    /** Refus pour un utilisateur qui n'est pas de l'officine (point 14 de Codex 5), sinon null. */
+    public static String refusEmplacement(TUser user) {
+        String emp = user == null || user.getLgEMPLACEMENTID() == null ? null
+                : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        return EMPLACEMENT_OFFICINE.equals(emp) ? null
+                : "La fusion de produits se fait depuis l'officine : elle touche le stock de tous les emplacements.";
+    }
+
+    /**
+     * BL dont une ligne porte une fiche absorbee par une fusion non annulee (point 6 de Codex 5) : BL -> CIP de la
+     * fiche. L'annulation complete du BL ressortirait les boites de la fiche absorbee, passees sur la fiche gardee.
+     */
+    @SuppressWarnings("unchecked")
+    public static Map<String, String> blAvecFicheAbsorbee(EntityManager em, java.util.Collection<String> bls) {
+        Map<String, String> out = new java.util.HashMap<>();
+        List<String> l = new java.util.ArrayList<>(bls == null ? List.of() : bls);
+        for (int i = 0; i < l.size(); i += 500) {
+            for (Object o : em
+                    .createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID, MIN(f.source_cip)"
+                            + " FROM t_bon_livraison_detail d JOIN t_fusion_produit f ON f.source_id = d.lg_FAMILLE_ID"
+                            + " WHERE d.lg_BON_LIVRAISON_ID IN ?1 AND f.etat = ?2 GROUP BY d.lg_BON_LIVRAISON_ID")
+                    .setParameter(1, l.subList(i, Math.min(l.size(), i + 500))).setParameter(2, ETAT_FAITE)
+                    .getResultList()) {
+                Object[] r = (Object[]) o;
+                out.put(String.valueOf(r[0]), String.valueOf(r[1]));
+            }
+        }
+        return out;
+    }
+
+    /** Texte du refus d'annulation complete d'un BL portant une fiche absorbee. */
+    public static String messageBlFicheAbsorbee(String cip) {
+        return "Ce BL ne peut pas être annulé en entier : le produit " + cip + " a été fusionné dans une autre fiche"
+                + " (ses boîtes sont sur la fiche gardée). Pour rendre des boîtes, utilisez « Retour fournisseur »"
+                + " depuis la fiche gardée.";
+    }
+
     static final String TYPE_STOCK_RESERVE = "2";
 
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -459,14 +501,23 @@ public class FusionProduitService {
 
     // ------------------------------------------------------------------ execution
 
+    /**
+     * Point 18 de Codex 5 : une reference par mouvement (fusion, type, emplacement), une base qui a garde l'index
+     * unique sur hmvtproduit.pkey refusait le deuxieme mouvement d'une meme fusion. Les fusions d'avant ce changement
+     * ont pkey = identifiant de la fusion : les lectures acceptent les deux.
+     */
+    static String pkey(String fusionId, String type, String emplacement) {
+        return fusionId + "-" + type + "-" + emplacement;
+    }
+
     private void mouvement(String fusionId, String type, String familleId, String emplacement, String userId, int qte,
             int debut, int fin, int prixUn, int paf, Timestamp quand) {
         executer(
                 "INSERT INTO hmvtproduit (uuid, checked, createdAt, mvtdate, pkey, prixAchat, prixUn, qteDebut, qteFinale,"
                         + " qteMvt, valeurTva, lg_EMPLACEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, typeMvt, ug)"
                         + " VALUES (?1, 1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11, ?12, ?13, 0)",
-                UUID.randomUUID().toString(), quand, new java.sql.Date(quand.getTime()), fusionId, paf, prixUn, debut,
-                fin, qte, emplacement, familleId, userId, type);
+                UUID.randomUUID().toString(), quand, new java.sql.Date(quand.getTime()),
+                pkey(fusionId, type, emplacement), paf, prixUn, debut, fin, qte, emplacement, familleId, userId, type);
     }
 
     private void ligne(String fusionId, String nature, String ref, String refCible, String libelle, Integer qte,
@@ -744,8 +795,8 @@ public class FusionProduitService {
             return "Cette fusion est déjà annulée.";
         }
         if (compte("SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (?1, ?2) AND createdAt >= ?3"
-                + " AND NOT (pkey = ?4 AND typeMvt IN ('" + MVT_FUSION_SORTIE + "','" + MVT_FUSION_ENTREE + "'))",
-                cibleId, sourceId, quand, id) > 0) {
+                + " AND NOT ((pkey = ?4 OR pkey LIKE CONCAT(?4, '-%')) AND typeMvt IN ('" + MVT_FUSION_SORTIE + "','"
+                + MVT_FUSION_ENTREE + "'))", cibleId, sourceId, quand, id) > 0) {
             return "Le stock de la fiche gardée a bougé depuis la fusion : annulation impossible.";
         }
         if (compte(
@@ -818,12 +869,37 @@ public class FusionProduitService {
                 : null;
     }
 
+    /**
+     * Fiches source et cible d'une fusion (elles ne changent jamais), lues dans une transaction a part : l'annulation
+     * prend ensuite ses verrous (fiches, puis fusion) sans que cette lecture fige la vue de sa transaction avant
+     * l'attente des verrous (le controle « le stock a bouge depuis la fusion » doit voir ce qui a ete valide pendant).
+     */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.REQUIRES_NEW)
+    public String[] fichesDeLaFusion(String fusionId) {
+        List<Object[]> l = lignes("SELECT source_id, cible_id FROM t_fusion_produit WHERE id = ?1", fusionId);
+        return l.isEmpty() ? null : new String[] { s(l.get(0)[0]), s(l.get(0)[1]) };
+    }
+
     /** Annule une fusion par les mouvements inverses, tant que rien n'a bouge sur la cible. */
     public JSONObject annuler(TUser user, String fusionId) {
         if (user == null) {
             return new JSONObject().put("success", false).put("msg", "Veuillez vous connecter");
         }
         try {
+            /*
+             * Codex 6 : les fiches d'abord, la fusion ensuite, comme la fusion, le rattrapage d'UG et l'annulation
+             * d'une facture (fiche verrouillee, puis fusion en lecture verrouillante). Dans l'ordre inverse, une
+             * annulation de fusion et un rattrapage d'UG simultanes s'interbloquaient (erreur 1213, transaction
+             * interrompue).
+             */
+            String[] deux = ctx.getBusinessObject(FusionProduitService.class).fichesDeLaFusion(fusionId);
+            if (deux == null) {
+                return new JSONObject().put("success", false).put("msg", "Fusion introuvable.");
+            }
+            String sourceId = deux[0], cibleId = deux[1];
+            String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
+            fiche(premier, true);
+            fiche(premier.equals(sourceId) ? cibleId : sourceId, true);
             List<Object[]> l = lignes(
                     "SELECT id, source_id, cible_id, date_fusion, etat, prix_avant, paf_avant, tva_avant,"
                             + " source_statut_avant, source_desc_avant, source_cip_avant, cible_cip2_avant, cible_ean_avant,"
@@ -833,10 +909,6 @@ public class FusionProduitService {
                 return new JSONObject().put("success", false).put("msg", "Fusion introuvable.");
             }
             Object[] f = l.get(0);
-            String sourceId = s(f[1]), cibleId = s(f[2]);
-            String premier = sourceId.compareTo(cibleId) <= 0 ? sourceId : cibleId;
-            fiche(premier, true);
-            fiche(premier.equals(sourceId) ? cibleId : sourceId, true);
             etat(sourceId, fiche(sourceId, false), true);
             etat(cibleId, fiche(cibleId, false), true);
             String refus = refusAnnulation(f);

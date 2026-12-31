@@ -451,6 +451,17 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
         if (refusRetours != null) {
             throw new RefusMetier(refusRetours);
         }
+        /*
+         * Codex 5, point 6 : une fiche absorbee par une fusion passerait en stock negatif (ses boites sont sur la
+         * gardee)
+         */
+        String absorbee = StringUtils.isBlank(bonId) ? null
+                : rest.service.impl.fusion.FusionProduitService
+                        .blAvecFicheAbsorbee(this.getEntityManager(), List.of(bonId)).values().stream().findFirst()
+                        .orElse(null);
+        if (absorbee != null) {
+            throw new RefusMetier(rest.service.impl.fusion.FusionProduitService.messageBlFicheAbsorbee(absorbee));
+        }
         // journal du support du 03/11 : un BL introuvable (supprime entre-temps) donnait une erreur technique
         TBonLivraison bonLivraison = StringUtils.isBlank(bonId) ? null
                 : this.getEntityManager().find(TBonLivraison.class, bonId);

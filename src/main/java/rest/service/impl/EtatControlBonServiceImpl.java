@@ -205,6 +205,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<String> annulables = bons.stream().filter(EtatControlBon::isReturnFullBl)
                 .map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList());
         Map<String, String> refus = rest.service.impl.retour.RetoursDuBl.refus(em, annulables);
+        /* Codex 5, point 6 : BL portant une fiche absorbee par une fusion, refuse avant le clic */
+        rest.service.impl.fusion.FusionProduitService.blAvecFicheAbsorbee(em, annulables).forEach((bl, cip) -> refus
+                .putIfAbsent(bl, rest.service.impl.fusion.FusionProduitService.messageBlFicheAbsorbee(cip)));
         for (EtatControlBon b : bons) {
             String r = refus.get(b.getLgBONLIVRAISONID());
             if (r != null) {
