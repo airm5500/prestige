@@ -86,7 +86,7 @@ const liste = (ids) => ids.map((x) => "'" + x + "'").join(',');
       Number(q("SELECT COUNT(*) FROM t_facture_detail WHERE str_REF = '" + orphelin.ref + "'")) === 1 && avant.parts[orphelin.bon][0] === 'charged');
 
     /* ecran : FACTURATION > Factures Compagnies Ass, recherche du numero, icone de suppression de la ligne */
-    await V.ouvrirMenu(p, 'FACTURATION', 'Factures Compagnies Ass');
+    await V.ouvrirMenu(p, 'FACTURATION', await V.libelleMenu(p, 'groupeInvoices', 'Factures Compagnies Ass'));
     await p.waitForFunction(() => { const g = Ext.getCmp('invoiceGRID'); return g && g.isVisible(true); }, null, { timeout: 60000 });
     await V.saisirPeriode(p, '#dt_end', jour.split('-').reverse().join('/'), jour.split('-').reverse().join('/'));
     await p.click('#groupeSearch-inputEl'); await p.fill('#groupeSearch-inputEl', code); await p.keyboard.press('Enter');
