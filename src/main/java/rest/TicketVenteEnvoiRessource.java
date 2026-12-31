@@ -46,8 +46,11 @@ public class TicketVenteEnvoiRessource {
 
     private static final Logger LOG = Logger.getLogger(TicketVenteEnvoiRessource.class.getName());
     private static final List<String> TYPES = Arrays.asList("reedition", "depot");
-    /** lisible agrandi sur un telephone, et net a l'impression */
-    private static final int DPI = 300;
+    /**
+     * la resolution de l'apercu et de l'imprimante : a une autre, une ligne qui tient juste (le nom de l'officine)
+     * passerait a la ligne et le PDF ne serait plus le ticket affiche
+     */
+    private static final int DPI = 203;
     /** menu « Ventes terminees » : le ticket porte les achats et le numero du client */
     private static final String DROIT = "P_SM_VENTE";
     private static final String LIBELLE = "Ventes terminées";

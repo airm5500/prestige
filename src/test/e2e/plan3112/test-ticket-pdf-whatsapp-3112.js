@@ -27,7 +27,8 @@ const lirePdf = (o) => { const f = path.join(os.tmpdir(), 'e2e-3112-' + crypto.r
   try { const i = execFileSync('pdfinfo', [f + '.pdf'], { encoding: 'utf8' }); execFileSync('pdftoppm', ['-r', '60', '-gray', f + '.pdf', f]);
     const im = fs.readdirSync(os.tmpdir()).filter((x) => x.startsWith(path.basename(f) + '-')).sort().map((x) => path.join(os.tmpdir(), x));
     const e = im.map((x) => { const b = fs.readFileSync(x); fs.unlinkSync(x); return crypto.createHash('md5').update(b).digest('hex') + ':' + (b.reduce((s, v) => s + (v < 128 ? 1 : 0), 0) > 300); });
-    const t = i.match(/Page size:\s+([\d.]+) x ([\d.]+)/); return { pages: Number(i.match(/Pages:\s+(\d+)/)[1]), l: Number(t[1]), h: Number(t[2]), empreinte: e.join(',') }; } finally { fs.unlinkSync(f + '.pdf'); } };
+    const t = i.match(/Page size:\s+([\d.]+) x ([\d.]+)/); return { pages: Number(i.match(/Pages:\s+(\d+)/)[1]), l: Number(t[1]), h: Number(t[2]), empreinte: e.join(','),
+      images: execFileSync('pdfimages', ['-list', f + '.pdf'], { encoding: 'utf8' }).split(/\r?\n/).slice(2).filter((x) => x.trim() && !/smask/.test(x)).map((x) => x.trim().split(/\s+/).slice(3, 5).join('x')).join(',') }; } finally { fs.unlinkSync(f + '.pdf'); } };
 const vente = (id) => q("SELECT CONCAT_WS('|', str_STATUT, int_PRICE, int_CUST_PART, b_IS_CANCEL, dt_CREATED, dt_UPDATED, (SELECT COUNT(*) FROM hmvtproduit h JOIN t_preenregistrement_detail d USING(lg_PREENREGISTREMENT_DETAIL_ID) WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID), (SELECT COUNT(*) FROM mvttransaction m WHERE m.vente_id = p.lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
 const note = (id) => q("SELECT IFNULL(str_PHONE_CUSTOME, '') FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
 const journal = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', telephone, origine, simule, utilisateur_id) ORDER BY created_at, id), '') FROM whatsapp_message WHERE created_at >= '" + DEBUT + "' AND telephone IN ('" + Object.values(N).join("','") + "')");
@@ -92,7 +93,8 @@ const journal = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', telephone, or
     if (recu.length && process.env.E2E_CAPTURES) { fs.writeFileSync(process.env.E2E_CAPTURES + '/ticket-3112.pdf', recu); }
     const a = lirePdf(recu), c = lirePdf(f1.octets);
     ok('Rapprochement : PDF reçu = PDF du bouton = tickets de l\'aperçu (pages, papier, encre)', JSON.stringify(a) === JSON.stringify(c) && a.pages === i1.tickets.length && /true/.test(a.empreinte)
-      && Math.abs(a.h / a.l - i1.tickets[0].hauteurPoints / i1.tickets[0].largeurPoints) < 0.03, JSON.stringify([a, c, i1.tickets[0].largeurPoints, i1.tickets[0].hauteurPoints]));
+      && Math.abs(a.h / a.l - i1.tickets[0].hauteurPoints / i1.tickets[0].largeurPoints) < 0.03
+      && a.images === i1.tickets.map((t) => t.largeurPoints + 'x' + t.hauteurPoints).join(','), JSON.stringify([a, c, i1.tickets[0].largeurPoints, i1.tickets[0].hauteurPoints]));
     const leg = String(RECUS[0].text || RECUS[0].caption || '');
     ok('Légende : référence et date, ni produit ni montant', /^Votre ticket n° /.test(leg) && ![P[0], P[1]].some((x) => leg.includes(String(x.nom || '§').trim().slice(0, 12))) && !/ F\b/.test(leg), leg);
     await fermer();
