@@ -75,12 +75,22 @@ public class EtatControleAchatService {
             Map<String, String> refus = !retourComplet ? new LinkedHashMap<>()
                     : rest.service.impl.retour.RetoursDuBl.refus(em,
                             l.stream().map(o -> String.valueOf(o[10])).collect(java.util.stream.Collectors.toList()));
+            /* Codex (lot fusion) : meme refus que l'etat de controle et le serveur pour une fiche absorbee */
+            if (retourComplet) {
+                rest.service.impl.fusion.FusionProduitService
+                        .blAvecFicheAbsorbee(em,
+                                l.stream().map(o -> String.valueOf(o[10]))
+                                        .collect(java.util.stream.Collectors.toList()))
+                        .forEach((bl, cip) -> refus.putIfAbsent(bl,
+                                rest.service.impl.fusion.FusionProduitService.messageBlFicheAbsorbee(cip)));
+            }
             SimpleDateFormat court = new SimpleDateFormat("dd/MM/yyyy");
             for (Object[] o : l) {
                 int ttc = entier(o[4]);
                 JSONObject j = new JSONObject();
                 j.put("RETURN_FULL_BL", retourComplet && !STATUT_SUPPRIME.equals(String.valueOf(o[13])) && ttc >= 0
                         && !refus.containsKey(String.valueOf(o[10])));
+                j.put("refusAnnulation", refus.getOrDefault(String.valueOf(o[10]), ""));
                 j.put("str_ORDER_REF", o[5]);
                 j.put("str_BL_REF", o[0]);
                 j.put("int_ORDER_PRICE", entier(o[2]));

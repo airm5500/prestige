@@ -26,7 +26,7 @@ const BLD = q('SELECT lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail ORDER 
 const MOTIF = q('SELECT lg_MOTIF_RETOUR FROM t_motif_retour ORDER BY lg_MOTIF_RETOUR LIMIT 1');
 const BASE = Number(q(`SELECT COALESCE(MAX(CAST(int_CIP AS UNSIGNED)), 99875000) FROM t_famille WHERE int_CIP LIKE '99875%'`)) + 10;
 const F = {};
-['SA', 'CA', 'B1', 'B2', 'B3', 'SB', 'CB', 'SC', 'CC', 'SD', 'CD', 'DX', 'DY'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
+['SA', 'CA', 'B1', 'B2', 'B3', 'B4', 'B5', 'SB', 'CB', 'SC', 'CC', 'SD', 'CD', 'DX', 'DY'].forEach((k, i) => { F[k] = { id: `${M}-${k}`, cip: String(BASE + i) }; });
 const FICHES = Object.values(F).map((f) => f.id);
 const DROITS = ['P_VALIDER_RETOUR_FRS', 'ACTION_RETURN_FULL_BL', 'P_SM_RETOUR_FRS', 'P_SM_AJUSTEMENT'];
 const INDEX = 'zze2e_fc5_pkey_unq';
@@ -72,7 +72,7 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   retirer();
   ok('Préparation : modèle, BL, motif, compte', MODELE && BLD && MOTIF && USER, [MODELE, BLD, MOTIF, USER].join(' '));
   fiche('SA', 10); fiche('CA', 5);
-  fiche('B1', 10); fiche('B2', 10); fiche('B3', 10); fiche('SB', 5); fiche('CB', 10);
+  fiche('B1', 10); fiche('B2', 10); fiche('B3', 10); fiche('B4', 10); fiche('B5', 1); fiche('SB', 5); fiche('CB', 10);
   fiche('SC', 3); fiche('CC', 2);
   fiche('SD', 3); fiche('CD', 2);
   fiche('DX', 2); fiche('DY', 1);
@@ -128,11 +128,17 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   const ligne = ((etat && etat.data) || (Array.isArray(etat) ? etat : [])).find((b) => b.lgBONLIVRAISONID === `${M}-BLA`) || {};
   ok('A. État de contrôle : annulation complète refusée avant le clic, motif avec le CIP', ligne.returnFullBl === false && new RegExp(F.SA.cip).test(ligne.refusAnnulation || ''),
     JSON.stringify({ returnFullBl: ligne.returnFullBl, refus: ligne.refusAnnulation, trouve: !!ligne.lgBONLIVRAISONID }));
+  const gros = q(`SELECT lg_GROSSISTE_ID FROM t_order WHERE lg_ORDER_ID = '${M}-O'`);
+  const eca = await appel('GET', `../api/v1/grossistes/${gros}/etat-controle-achat?datedebut=2000-01-01&datefin=2099-12-31&search_value=${M}-BLA&start=0&limit=20`);
+  const lgr = ((eca && (eca.data || eca.results)) || []).find((b) => b.lg_BON_LIVRAISON_ID === `${M}-BLA`) || {};
+  ok('A. État de contrôle par grossiste : retour complet refusé, même motif que l\'état de contrôle', lgr.RETURN_FULL_BL === false && lgr.refusAnnulation === ligne.refusAnnulation,
+    JSON.stringify({ RETURN_FULL_BL: lgr.RETURN_FULL_BL, refus: lgr.refusAnnulation, trouve: !!lgr.lg_BON_LIVRAISON_ID }).slice(0, 250));
   const partiel = await appel('POST', '../api/v1/retourfournisseur/new', { blId: `${M}-BLA`, strCOMMENTAIRE: M, items: [{ produitId: F.SA.id, intNUMBERRETURN: 2, lgMOTIFRETOUR: MOTIF }] });
   ok('A. Retour partiel de 2 boîtes de la fiche absorbée sur ce BL : refusé', partiel.success === false, JSON.stringify(partiel).slice(0, 250));
   ok('A. Retour partiel : aucune ligne de retour écrite, stock absorbée 0', q(`SELECT COUNT(*) FROM t_retour_fournisseur_detail WHERE lg_FAMILLE_ID = '${F.SA.id}'`) === '0' && stock('SA') === '0');
   const complet = await appel('PUT', `../api/v1/retourfournisseur/full-bl/${M}-BLA`, { lgMOTIFRETOUR: MOTIF });
   ok('A. Annulation complète par appel direct : refusée, message avec le CIP', complet.success === false && new RegExp(F.SA.cip).test(JSON.stringify(complet)), JSON.stringify(complet).slice(0, 250));
+  ok('A. Le refus du serveur est celui affiché avant le clic', complet.msg === ligne.refusAnnulation && complet.msg === lgr.refusAnnulation);
   ok('A. Rien n\'est écrit : absorbée 0, gardée 15, BL clos, aucun retour, aucun mouvement de retour',
     stock('SA') === '0' && stock('CA') === '15' && q(`SELECT str_STATUT FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID = '${M}-BLA'`) === 'is_Closed'
     && q(`SELECT COUNT(*) FROM t_retour_fournisseur r JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = r.lg_BON_LIVRAISON_ID WHERE b.str_REF_LIVRAISON = '${M}-BLA'`) === '0'
@@ -159,13 +165,20 @@ const stock = (k) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE l
   ok('B. Sans fusion, +2 après une vente (10 → 7) : stock 9, recalculé sur le stock courant', c.success === true && stock('B1') === '9', JSON.stringify(c).slice(0, 200) + ' stock ' + stock('B1'));
   ok('B. Mouvement d\'ajustement 7 → 9', q(`SELECT CONCAT(qteDebut, '>', qteFinale, ':', qteMvt) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B1.id}'`) === '7>9:2');
   c = await clore(aj2);
-  ok('B. Sans fusion, -8 après une vente (10 → 5) : ligne refusée et nommée, stock 5, aucun mouvement',
-    c.success === true && c.avecRefus === true && c.nbRefus === 1 && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
+  ok('B. Sans fusion, -8 après une vente (10 → 5), seule ligne : échec nommé, stock 5, aucun mouvement, ajustement resté ouvert',
+    c.success === false && c.avecRefus === true && q(`SELECT a.str_STATUT FROM t_ajustement a JOIN t_ajustement_detail d ON d.lg_AJUSTEMENT_ID = a.lg_AJUSTEMENT_ID WHERE d.lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process' && c.nbRefus === 1 && new RegExp(F.B2.cip).test(c.msg || '') && stock('B2') === '5'
     && q(`SELECT str_STATUT FROM t_ajustement_detail WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === 'is_Process'
     && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${F.B2.id}'`) === '0', JSON.stringify(c).slice(0, 250) + ' stock ' + stock('B2'));
   c = await clore(aj3);
   ok('B. Avec fusion, +2 saisi sur 10 puis 5 boîtes reçues : stock 17, aucune boîte perdue', c.success === true && stock('CB') === '17', JSON.stringify(c).slice(0, 200) + ' stock ' + stock('CB'));
   ok('B. Format de réponse inchangé (success, msg non vide)', typeof c.msg === 'string' && c.msg.length > 0 && 'success' in c);
+  /* lot fusion : refus partiel, une ligne appliquee (+1 sur B4), une refusee (-3 sur B5 a 1) */
+  const aj5 = await ajuster('B4', 1);
+  await appel('POST', '../api/v2/ajustement/add/item', { refParent: aj5, refTwo: F.B5.id, value: -3 });
+  c = await clore(aj5);
+  ok('B. Refus partiel : succès annoncé avec la ligne refusée, ligne acceptée appliquée (11), refusée intacte (1), ajustement clôturé',
+    c.success === true && c.avecRefus === true && c.nbRefus === 1 && stock('B4') === '11' && stock('B5') === '1'
+    && q(`SELECT str_STATUT FROM t_ajustement WHERE lg_AJUSTEMENT_ID = '${aj5}'`) === 'enable', JSON.stringify(c).slice(0, 250));
   /* Codex 6 : ajustement de la reserve (zone posee comme le fait la saisie v1) cloture par v2 */
   const aj4 = await ajuster('B3', -5);
   exec(`UPDATE t_ajustement SET str_ZONE = 'RESERVE' WHERE lg_AJUSTEMENT_ID = '${aj4}'`);
