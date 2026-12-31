@@ -955,6 +955,7 @@ public class GroupeTierspayantController implements Serializable {
             OTFacture.setDblMONTANTREMISE(new BigDecimal(0));
             OTFacture.setIntNBDOSSIER(NB_DOSSIER);
             OTFacture.setDtCREATED(new Date());
+            OTFacture.noterAuteur(u);
             OTFacture.setTiersPayant(tiersPayant);
             OTFacture.setStrSTATUT(commonparameter.statut_enable);
             em.persist(OTFacture);

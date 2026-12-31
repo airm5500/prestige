@@ -131,6 +131,23 @@ public class TFacture implements Serializable {
     private String fneAvoirReference;
     @Column(name = "fne_avoir_url", length = 500)
     private String fneAvoirUrl;
+    /** Demande du 31/12 : utilisateur (lg_USER_ID) qui a genere la facture ; vide pour les anciennes sans trace. */
+    @Column(name = "genere_par", length = 40)
+    private String generePar;
+
+    public String getGenerePar() {
+        return generePar;
+    }
+
+    public void setGenerePar(String generePar) {
+        this.generePar = generePar;
+    }
+
+    /** Note l'auteur de la facture au moment de sa creation. */
+    public void noterAuteur(TUser utilisateur) {
+        this.generePar = utilisateur == null ? null : utilisateur.getLgUSERID();
+    }
+
     @JoinColumn(name = "groupeTp_id", referencedColumnName = "lg_GROUPE_ID")
     @ManyToOne
     private TGroupeTierspayant groupeTierspayant;

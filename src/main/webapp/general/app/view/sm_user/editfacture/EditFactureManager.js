@@ -119,7 +119,9 @@ function renduAvecInfobulle(libelle, formateur) {
         // htmlEncode : la valeur part dans un attribut HTML entre guillemets (organismes avec
         // apostrophe, guillemets ou esperluette dans leur raison sociale).
         meta.tdAttr = 'data-qtip="'
-                + Ext.String.htmlEncode(libelle + ' : ' + decoderEntitesHtml(Ext.util.Format.stripTags(texte)))
+                + Ext.String.htmlEncode(libelle + ' : ' + decoderEntitesHtml(Ext.util.Format.stripTags(texte))
+                        /* demande du 31/12 : qui a genere la facture, et quand (le nom est encode deux fois) */
+                        + (rec && rec.get('generation') ? '<br/>' + Ext.String.htmlEncode(rec.get('generation')) : ''))
                 + '"';
         return affiche;
     };
@@ -128,7 +130,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
     extend: 'Ext.grid.Panel',
     xtype: 'facturemanager',
     id: 'facturemanagerID',
-    requires: ['testextjs.view.commun.ChampPeriode', 
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.commun.DroitGenerationFacture',
         'Ext.selection.CellModel',
         'Ext.selection.CheckboxModel',
         'Ext.grid.*',
@@ -423,6 +425,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
             }
         });
         this.callParent();
+        testextjs.view.commun.DroitGenerationFacture.afficher(this, ['#btnCreerFacture', '#separateurCreerFacture']);
         PrestigeModeFne.suivre(this);
 
     },
@@ -622,10 +625,12 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 items: [
                     {
                         text: 'Cr&eacute;er',
+                        itemId: 'btnCreerFacture',
+                        hidden: true, // demande du 31/12 : affiche avec le droit « Autorisation génération de facture »
                         scope: this,
                         iconCls: 'addicon',
                         handler: this.onAddCreate
-                    }, '-', {
+                    }, {xtype: 'tbseparator', itemId: 'separateurCreerFacture', hidden: true}, {
                         text: 'Supprimer la s&eacute;lection',
                         id: 'btnSupprimerSelectionFacture',
                         hidden: true, // affiche au chargement si l'utilisateur a le privilege de suppression
@@ -754,7 +759,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 dataIndex: 'int_NB_DOSSIER',
                 flex: 0.5,
                 align: 'right',
-                renderer: renduAvecInfobulle('Bons')
+                renderer: renduAvecInfobulle('Bons', enGras()) /* demande du 31/12 */
             }
             , {
                 header: 'Montant Brut',
@@ -782,7 +787,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 header: 'Montant.Net',
                 dataIndex: 'dbl_MONTANT_CMDE',
                 flex: 1,
-                renderer: renduAvecInfobulle('Montant net', amountformat),
+                renderer: renduAvecInfobulle('Montant net', enGras('', amountformat)) /* demande du 31/12 */,
                 align: 'right'
             }
 

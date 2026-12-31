@@ -48,6 +48,7 @@ import toolkits.utils.date;
 import toolkits.utils.jdom;
 import util.DateConverter;
 import util.SelectionFacture;
+import rest.service.facture.AuteurFacture;
 
 /**
  * Migration REST des webservices JSP de facturation tiers payant (webservices/sm_user/facturation/ws_data.jsp,
@@ -213,6 +214,9 @@ public class FactureTiersPayantRessource {
             // Plan du 14/11, point 4 : dernier envoi par email de chaque facture de la page, en une requete
             Map<String, Object[]> derniersEnvois = derniersEnvois(odm.getEm(), idsFacture);
 
+            // Demande du 31/12 : auteurs des factures de la page, en une requete
+            Map<String, String> auteurs = AuteurFacture.noms(odm.getEm(), lstTFacture);
+
             JSONArray arrayObj = new JSONArray();
             for (TFacture of : lstTFacture) {
                 TTiersPayant otp = (TTiersPayant) ofm.getgetOrganisme(of.getLgTYPEFACTUREID().getLgTYPEFACTUREID(),
@@ -232,6 +236,7 @@ public class FactureTiersPayantRessource {
                 json.put("str_CODE_FACTURE", of.getStrCODEFACTURE());
                 json.put("int_NB_DOSSIER", of.getIntNBDOSSIER());
                 json.put("dt_CREATED", key.DateToString(of.getDtDATEFACTURE(), key.formatterShort));
+                json.put("generation", AuteurFacture.phrase(auteurs.get(of.getGenerePar()), of.getDtCREATED()));
                 String statut = of.getStrSTATUT();
                 String codeGroupe = "";
                 if ("enable".equals(statut)) {
@@ -710,6 +715,12 @@ public class FactureTiersPayantRessource {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
+        }
+        if ("create facture tiers".equals(mode)) {
+            Response refus = Droits.refus(servletRequest, AuteurFacture.LIBELLE_DROIT, AuteurFacture.PRIVILEGE);
+            if (refus != null) {
+                return refus;
+            }
         }
         dataManager odm = new dataManager();
         bllBase obllBase = new bllBase();

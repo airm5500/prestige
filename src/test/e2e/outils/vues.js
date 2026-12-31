@@ -53,6 +53,8 @@ async function ouvrirEcran(p, parent, entree, xtype) {
 
 /* vrai clic de souris sur le composant visible designe (requete de composants ExtJS) */
 async function cliquer(p, requete, options) {
+  /* un bouton soumis a un droit apparait a la reponse du serveur (31/12) : il est attendu, comme le ferait l'utilisateur */
+  await p.waitForFunction((r) => Ext.ComponentQuery.query(r).some((x) => x.isVisible(true)), requete, { timeout: 5000 }).catch(() => {});
   const id = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; return c ? c.getId() : null; }, requete);
   if (!id) { throw new Error('Composant absent ou masqué : ' + requete); }
   await p.click('#' + id, options);

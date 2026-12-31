@@ -24,6 +24,11 @@
 
 
 <%
+    /* demande du 31/12 : ancienne page gardee, meme droit que la route REST (Autorisation generation de facture) */
+    if (!rest.Droits.a(request, rest.service.facture.AuteurFacture.PRIVILEGE)) {
+        response.sendError(403, "Droit manquant : generation de facture");
+        return;
+    }
     dataManager OdataManager = new dataManager();
     TUser OTUser = (TUser) session.getAttribute(commonparameter.AIRTIME_USER);
     OdataManager.initEntityManager();

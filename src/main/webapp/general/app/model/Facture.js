@@ -239,6 +239,8 @@ Ext.define('testextjs.model.Facture', {
             type: 'boolean'
         },
         /* Plan du 14/11, point 4 : mode d'envoi du tiers payant, adresses valides de sa fiche, dernier envoi */
+        /* demande du 31/12 : « Générée par X le ... à ... », ajoute aux info-bulles */
+        {name: 'generation', type: 'string'},
         {name: 'modeEnvoi', type: 'string'},
         {name: 'mailTp', type: 'string'},
         {name: 'envoiDate', type: 'string'},

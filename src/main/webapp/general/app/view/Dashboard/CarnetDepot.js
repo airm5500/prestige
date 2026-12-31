@@ -6,6 +6,7 @@
 Ext.define('testextjs.view.Dashboard.CarnetDepot', {
     extend: 'Ext.tab.Panel',
     xtype: 'reglementdepot',
+    requires: ['testextjs.view.commun.DroitGenerationFacture'],
     frame: false,
     width: '97%',
     height: 670,
@@ -981,6 +982,7 @@ Ext.define('testextjs.view.Dashboard.CarnetDepot', {
                                     items: [{
                                             text: 'Créer une facture',
                                             itemId: 'btnCreerFactureDepot',
+                                            hidden: true, // demande du 31/12 : droit « Autorisation génération de facture »
                                             iconCls: 'addicon',
                                             tooltip: 'Créer une facture pour un carnet dépôt'
                                         }, {
@@ -1088,6 +1090,7 @@ Ext.define('testextjs.view.Dashboard.CarnetDepot', {
             ]
         });
         me.callParent(arguments);
+        testextjs.view.commun.DroitGenerationFacture.afficher(me, ['#btnCreerFactureDepot']);
         if (me.ongletDemande) {
             var onglet = me.down('#' + me.ongletDemande);
             if (onglet) {

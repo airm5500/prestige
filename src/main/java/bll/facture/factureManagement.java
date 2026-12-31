@@ -137,6 +137,7 @@ public class factureManagement extends bll.bllBase {
             OTFacture.setDblMONTANTPAYE(0.0);
             OTFacture.setIntNBDOSSIER(NB_DOSSIER);
             OTFacture.setDtCREATED(new Date());
+            OTFacture.noterAuteur(this.getOTUser());
             OTFacture.setStrSTATUT(commonparameter.statut_enable);
             if (this.persiste(OTFacture)) {
                 // UpdateSquencier(str_CUSTOMER);
@@ -192,6 +193,7 @@ public class factureManagement extends bll.bllBase {
             OTFacture.setDblMONTANTPAYE(0.0);
             OTFacture.setIntNBDOSSIER(NB_DOSSIER);
             OTFacture.setDtCREATED(new Date());
+            OTFacture.noterAuteur(this.getOTUser());
             OTFacture.setStrSTATUT(commonparameter.statut_enable);
             if (this.persiste(OTFacture)) {
                 // UpdateSquencier(str_CUSTOMER);
@@ -1661,6 +1663,7 @@ public class factureManagement extends bll.bllBase {
             OTFacture.setDblMONTANTREMISE(new BigDecimal(0));
             OTFacture.setIntNBDOSSIER(NB_DOSSIER);
             OTFacture.setDtCREATED(new Date());
+            OTFacture.noterAuteur(this.getOTUser());
             OTFacture.setStrSTATUT(commonparameter.statut_enable);
             this.getOdataManager().getEm().persist(OTFacture);
             OParameters.setStrVALUE((Integer.parseInt(CODEFACTURE) + 1) + "");
