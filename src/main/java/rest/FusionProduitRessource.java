@@ -74,6 +74,10 @@ public class FusionProduitRessource {
         if (refus != null) {
             return refus;
         }
+        refus = refusEmplacement();
+        if (refus != null) {
+            return refus;
+        }
         JSONObject p = corps(corps);
         return json(fusionProduitService.apercu(p.optString("sourceId", null), p.optString("cibleId", null), p));
     }
@@ -82,6 +86,10 @@ public class FusionProduitRessource {
     @Path("executer")
     public Response executer(String corps) {
         Response refus = Droits.refus(servletRequest, LIBELLE, P_FUSION_PRODUIT);
+        if (refus != null) {
+            return refus;
+        }
+        refus = refusEmplacement();
         if (refus != null) {
             return refus;
         }
@@ -97,7 +105,21 @@ public class FusionProduitRessource {
         if (refus != null) {
             return refus;
         }
+        refus = refusEmplacement();
+        if (refus != null) {
+            return refus;
+        }
         return json(fusionProduitService.annuler(Droits.utilisateur(servletRequest), id));
+    }
+
+    /**
+     * Codex 5, point 14 : comme l'ecran (raccourci de la fiche article reserve a l'officine), la fusion touche le stock
+     * de tous les emplacements ; un utilisateur d'un depot ne la lance ni ne l'annule, meme par un appel direct.
+     */
+    private Response refusEmplacement() {
+        String msg = FusionProduitService.refusEmplacement(Droits.utilisateur(servletRequest));
+        return msg == null ? null : json(
+                new JSONObject().put("success", false).put("msg", msg).put("refus", new org.json.JSONArray().put(msg)));
     }
 
     @GET

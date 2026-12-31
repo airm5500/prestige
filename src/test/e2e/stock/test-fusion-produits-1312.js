@@ -220,7 +220,9 @@ const toutesEcritures = () => Number(q(`SELECT (SELECT COUNT(*) FROM hmvtproduit
   const attendus = [`${SOURCE}|1|16|3|3|0`, `${SOURCE}|${DEPOT}|16|4|4|0`, `${CIBLE}|1|17|3|2|5`, `${CIBLE}|${DEPOT}|17|4|1|5`];
   ok('4. Bilan : exactement 4 mouvements (16 sur la source, 17 sur la cible), quantités et stocks justes',
     mv.length === 4 && attendus.every((a) => mv.some((m) => m.startsWith(a.replace(`${SOURCE}|1|15`, `${SOURCE}|1|15`)) && m.split('|').slice(0, 6).join('|') === a)), mv.join(' ; '));
-  ok('4. Bilan : même utilisateur, même date, même heure, référence de la fusion', new Set(mv.map((m) => m.split('|').slice(6, 10).join('|'))).size === 1 && mv[0].split('|')[6] === USER && mv[0].split('|')[9] === FID);
+  /* Codex 5, point 18 : une reference par mouvement, prefixee par l'identifiant de la fusion */
+  ok('4. Bilan : même utilisateur, même date, même heure ; références distinctes, préfixées par la fusion', new Set(mv.map((m) => m.split('|').slice(6, 9).join('|'))).size === 1 && mv[0].split('|')[6] === USER
+    && new Set(mv.map((m) => m.split('|')[9])).size === mv.length && mv.every((m) => m.split('|')[9].startsWith(FID + '-')), mv.map((m) => m.split('|')[9]).join(' '));
   const ph = photo();
   ok('4. Stocks : source à 0, cible 5 et 5', ph.stocks === `${CIBLE}|1|5|5#${CIBLE}|${DEPOT}|5|5#${SOURCE}|1|0|0#${SOURCE}|${DEPOT}|0|0`, ph.stocks);
   ok('4. Réserve transférée', ph.reserve === `${CIBLE}|1#${SOURCE}|0`, ph.reserve);
