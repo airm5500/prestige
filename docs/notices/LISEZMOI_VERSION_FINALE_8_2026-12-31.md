@@ -4,7 +4,8 @@
 - sha256 : `3e7bfceeaca610595055ea86c75d7e0cb1daf3aa76712a7f7632ae51ad00141e`
 - Code : `integration/recette-2026-10-29`, commit `2c7a03ad5`.
 - Remplace la version finale 7. C'est la version installée sur domain1 depuis le 31/12.
-- **Attendre le résultat de la campagne 64 avant de l'installer en pharmacie** (voir « Tests »).
+- **Installable en pharmacie** : la campagne complète 64, faite sur ce fichier exact, n'a montré aucun nouveau défaut (voir
+  « Tests »).
 
 ## Nouveautés
 
@@ -59,7 +60,11 @@ finale 7. Les rattrapages déjà faits gardent leur effet sur le stock.
   - 10 échecs étaient déjà dans la campagne précédente.
   - Un ralentissement passager (articles semblables) : rejoué seul, 20/20.
   - Un vrai défaut : le nom de l'officine sur deux lignes dans le ticket en PDF. Corrigé, puis 25/25 sur deux bases.
-- **Campagne 64**, sur ce fichier exact : lancée le 31/12 à 9 h 29, **en cours**. Cette notice sera complétée à la fin.
+- **Campagne 64 (31/12)**, sur ce fichier exact : 179 tests, 167 réussis et 12 en échec ; 120 classes de tests unitaires au
+  vert.
+  - 10 échecs étaient déjà dans la campagne 63.
+  - 2 échecs nouveaux, réussis une fois rejoués seuls sur la même version : changement de compte pendant une vente (13/13)
+    et fichiers d'exportation du grossiste (34/34).
 - Relecture par Codex : aucun défaut dans les dernières corrections, avis « fusionnable ».
 
 ## À savoir
@@ -67,5 +72,6 @@ finale 7. Les rattrapages déjà faits gardent leur effet sur le stock.
   `outils/officine/rectifier-especes-wave-ticket-z.sql` les rattrape ; mode d'emploi dans
   `docs/notices/RATTRAPAGE_ESPECES_WAVE_TICKET_Z.md`.
 - Les BL déjà annulés après un retour fournisseur ne sont pas corrigés : seules les nouvelles annulations sont bloquées.
+- La fusion d'articles n'est pas dans cette version : elle est prévue pour une version suivante.
 - L'écran « Évaluation des Offres de Prix » renvoie une erreur (défaut ancien, non corrigé).
 - Les autres points « À savoir » des finales 6 et 7 restent valables.
