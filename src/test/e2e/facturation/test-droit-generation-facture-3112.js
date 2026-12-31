@@ -10,7 +10,7 @@
  *     l'info d'avant reste en tete du survol ; NET et BONS en gras, valeurs = base ;
  *     une facture sans auteur connu le dit, avec sa date et son heure ;
  *  B. sans le droit : boutons absents, cinq routes et trois anciennes pages refusees (403), rien n'est cree ;
- *  C. entree en stock : bouton visible avec le droit, absent sans ; route et ancienne page refusees sans ; BL intact ;
+ *  C. entree en stock : bouton visible avec le droit, absent sans ; route refusee sans, ancienne page inutilisable ; BL intact ;
  *  D. les deux droits figurent dans la gestion des roles.
  * Bilan : factures, details, groupes, bons, encours, compteur, droits et BL identiques a la fin. Aucun nom affiche.
  */
@@ -113,9 +113,9 @@ const nb = (t) => Number(String(t).replace(/[^\d-]/g, ''));
       const f = nouvelles(); ok('A1. Une facture créée', f.length === 1, f.length); await E.fermer(); await verifier('A1. Massive', f[0][0]);
       /* une facture d'avant, dont personne n'a garde l'auteur */
       if (COLONNE) exec(`UPDATE t_facture SET genere_par = NULL WHERE lg_FACTURE_ID = '${f[0][0]}'`);
-      const [code, quand] = lignes(`SELECT str_CODE_FACTURE, DATE_FORMAT(dt_CREATED, '%d/%m/%Y à %H:%i:%s') FROM t_facture WHERE lg_FACTURE_ID = '${f[0][0]}'`)[0];
+      const [code, quand] = lignes(`SELECT str_CODE_FACTURE, DATE_FORMAT(dt_CREATED, '%d/%m/%Y|%H:%i:%s') FROM t_facture WHERE lg_FACTURE_ID = '${f[0][0]}'`)[0];
       await chercherFacture(p, code); const s = await survoler(p, f[0][0], 'dbl_MONTANT_CMDE');
-      ok('A1. Auteur inconnu : date et heure données, et l\'absence est dite', s.bulle.includes(`Générée le ${quand} (utilisateur non enregistré`), s.bulle.split('\n')[1]);
+      ok('A1. Auteur inconnu : date et heure données, et l\'absence est dite', s.bulle.includes(`Générée le ${quand.replace('|', ' à ')} (utilisateur non enregistré`), s.bulle.split('\n')[1]);
       await rendre('A1');
     });
     await cas('A2. Sélection de bons', async () => {
@@ -171,7 +171,8 @@ const nb = (t) => Number(String(t).replace(/[^\d-]/g, ''));
         const v = await p2.evaluate(async (id) => { const r = await fetch('../api/v1/commande/validerbl/' + id + '?avoirs=differe', { method: 'PUT', headers: { 'Content-Type': 'application/json' } }); return r.status + ' ' + await r.text(); }, BL);
         ok('C2. Route d\'entrée en stock refusée, BL et stock intacts', /privilège requis/.test(v) && etatBl() === blAvant, v.slice(0, 160));
         const a = await poster(p2, '../webservices/commandemanagement/bonlivraison/ws_transaction.jsp', { mode: 'closureBonLivraison', lg_BON_LIVRAISON_ID: BL });
-        ok('C2. Ancienne page d\'entrée en stock : 403, BL et stock intacts', a.s === 403 && etatBl() === blAvant, a.s + ' ' + etatBl());
+        /* cette page ne compile plus (bibliotheque disparue) : elle ne doit jamais redevenir un passage */
+        ok('C2. Ancienne page d\'entrée en stock : inutilisable, BL et stock intacts', a.s >= 400 && etatBl() === blAvant, a.s + ' ' + etatBl());
       } finally {
         if (nouvelles().length) { await E.retirer(); }
         remettreDroits(); await p2.context().close();

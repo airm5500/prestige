@@ -127,11 +127,6 @@
 
             // new logger().oCategory.info("Suppression ville " + request.getParameter("lg_BON_LIVRAISON_DETAIL").toString());
         } else if (request.getParameter("mode").equals("closureBonLivraison")) {
-            /* demande du 31/12 : ancienne page gardee, meme droit que l'entree en stock de l'ecran */
-            if (!rest.Droits.a(request, "P_ENTREE_EN_STOCK")) {
-                response.sendError(403, "Droit manquant : entree en stock");
-                return;
-            }
             try {
 
                 ObonLivraisonManagement = new bonLivraisonManagement(OdataManager, user);

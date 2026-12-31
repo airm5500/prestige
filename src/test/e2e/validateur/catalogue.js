@@ -213,7 +213,7 @@ const MODULES = [
       t('filtres/test-filtres-perimes-tp-bons-2412.js', 'ecran', ['non-regression', 'rapprochement'], false),
       t('filtres/test-filtres-ventes-depot-devis-2412.js', 'ecran', ['non-regression', 'rapprochement', 'bilan', 'ergonomie'], false)],
     ['PeriodeSaisieCoherenceTest', 'FactureParNomTest', 'FiltresJspRestCoherenceTest', 'SelectionFactureCoherenceTest']),
-  M('droit-facture', 'Facturation', 'Droit de generer une facture, auteur au survol, droit d\'entree en stock',
+  M('droit-facture', 'Transverse', 'Droit de generer une facture, auteur au survol, droit d\'entree en stock',
     'Facture creee sans autorisation, auteur ou date faux au survol, bouton absent pour qui a le droit.',
     [t('facturation/test-droit-generation-facture-3112.js', 'ecran', ['non-regression', 'rapprochement', 'bilan', 'rude']),
       t('facturation/test-creer-facture-boutons-1911.js', 'ecran', ['non-regression', 'ergonomie']),
