@@ -116,6 +116,10 @@ const journal = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', telephone, or
     q("UPDATE t_client SET bool_CONSENT_WHATSAPP = 0 WHERE lg_CLIENT_ID = '" + client + "'");
     const envois = RECUS.length, rs = await envoyer();
     ok('Client ayant demandé l\'arrêt (STOP), numéro dans le champ téléphone : rien ne part', rs.success === false && /STOP/.test(await retour()) && RECUS.length === envois, await retour());
+    q("UPDATE t_client SET str_TELEPHONE = '01 (00) 00-31 14' WHERE lg_CLIENT_ID = '" + client + "'");
+    const rp = await envoyer();
+    ok('Même client, numéro saisi avec parenthèses : rien ne part', rp.success === false && /STOP/.test(await retour()) && RECUS.length === envois, await retour());
+    q("UPDATE t_client SET str_TELEPHONE = '" + N.fiche + "' WHERE lg_CLIENT_ID = '" + client + "'");
     q("UPDATE t_client SET bool_CONSENT_WHATSAPP = 1 WHERE lg_CLIENT_ID = '" + client + "'");
     compte(1); const r4 = await envoyer();
     ok('Compte en mode test : « simulé », rien ne part, le numéro de la fiche n\'est pas recopié sur la vente', r4.success && /simul/i.test(await retour()) && RECUS.length === 3 && note(v4) === '', await retour());

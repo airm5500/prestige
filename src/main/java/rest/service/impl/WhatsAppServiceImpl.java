@@ -636,9 +636,9 @@ public class WhatsAppServiceImpl implements WhatsAppService {
          */
         List<Object[]> candidats = em
                 .createNativeQuery("SELECT lg_CLIENT_ID, str_ADRESSE FROM t_client"
-                        + " WHERE REPLACE(REPLACE(REPLACE(str_ADRESSE,' ',''),'.',''),'-','') LIKE ?1"
+                        + " WHERE REGEXP_REPLACE(str_ADRESSE,'[^0-9]','') LIKE ?1"
                         + " UNION SELECT lg_CLIENT_ID, str_TELEPHONE FROM t_client"
-                        + " WHERE REPLACE(REPLACE(REPLACE(str_TELEPHONE,' ',''),'.',''),'-','') LIKE ?1")
+                        + " WHERE REGEXP_REPLACE(str_TELEPHONE,'[^0-9]','') LIKE ?1")
                 .setParameter(1, "%" + (huit != null ? huit : tel.getLocal().substring(2))).getResultList();
         String local = tel.isValide() ? tel.getLocal() : TelephoneCi.numeroActuel(huit,
                 candidats.stream().map(c -> (String) c[1]).collect(java.util.stream.Collectors.toList()));

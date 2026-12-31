@@ -81,7 +81,7 @@ public class NumeroTicketVenteService {
     public boolean arretDemande(String numeroLocal) {
         List<String> l = em
                 .createNativeQuery("SELECT str_TELEPHONE FROM t_client WHERE bool_CONSENT_WHATSAPP = 0"
-                        + " AND REPLACE(REPLACE(REPLACE(str_TELEPHONE,' ',''),'.',''),'-','') LIKE ?1")
+                        + " AND REGEXP_REPLACE(str_TELEPHONE,'[^0-9]','') LIKE ?1")
                 .setParameter(1, "%" + numeroLocal.substring(2)).getResultList();
         return l.stream().anyMatch(t -> numeroLocal.equals(local(t)));
     }
