@@ -2,6 +2,7 @@
 
 Ext.define('testextjs.controller.FactureCtr', {
     extend: 'Ext.app.Controller',
+    requires: ['testextjs.view.commun.DroitGenerationFacture'],
     views: ['testextjs.view.facturation.EditerFactureProvisoire'],
     config: {
         tout: null
@@ -534,9 +535,9 @@ Ext.define('testextjs.controller.FactureCtr', {
                         testextjs.app.getController('GestionCarnetDepotCtr').revenirAuxFacturesDepot();
                     }
                 },
-                failure: function () {
+                failure: function (response) {
                     progress.hide();
-                    Ext.MessageBox.alert('Message', 'Erreur de serveur');
+                    Ext.MessageBox.alert('Message', testextjs.view.commun.DroitGenerationFacture.motif(response));
                 }
             });
             return;
@@ -571,7 +572,7 @@ Ext.define('testextjs.controller.FactureCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'Erreur de génération de la facture : [code erreur : ' + response.status + ' ]');
+                Ext.Msg.alert("Message", testextjs.view.commun.DroitGenerationFacture.motif(response));
             }
         });
     }

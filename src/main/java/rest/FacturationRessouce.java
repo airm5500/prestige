@@ -24,6 +24,7 @@ import rest.qualifier.Facturation;
 import rest.service.FacturationService;
 import rest.service.GenerateTicketService;
 import rest.service.GenererFactureService;
+import rest.service.facture.AuteurFacture;
 import toolkits.parameters.commonparameter;
 import util.Constant;
 
@@ -331,6 +332,15 @@ public class FacturationRessouce {
                 .build();
     }
 
+    /** Demande du 31/12 : les boutons « Créer une facture » ne s'affichent qu'avec ce droit. */
+    @GET
+    @Path("generation/autorisation")
+    public Response generationAutorisation() {
+        return Response.ok()
+                .entity(new JSONObject().put("authorize", Droits.a(servletRequest, AuteurFacture.PRIVILEGE)).toString())
+                .build();
+    }
+
     /**
      * Generation des factures de carnet depot (retour du 08/09) : definitives et numerotees d'un coup, sans passer par
      * une provisoire ni par le choix d'un modele. Seuls les bons des carnets depot sont retenus.
@@ -344,6 +354,10 @@ public class FacturationRessouce {
             return Response.ok().entity(
                     new JSONObject().put("success", false).put("message", Constant.DECONNECTED_MESSAGE).toString())
                     .build();
+        }
+        Response refus = Droits.refus(servletRequest, AuteurFacture.LIBELLE_DROIT, AuteurFacture.PRIVILEGE);
+        if (refus != null) {
+            return refus;
         }
         java.util.LinkedHashSet<CodeFactureDTO> factures = genererFactureService
                 .genererFactureCarnetDepot(datas.setOperateur(tu));
@@ -379,6 +393,10 @@ public class FacturationRessouce {
     @Path("summary/generer")
     public Response genererFactureTemporaire(GenererFactureDTO datas) throws JSONException {
         HttpSession hs = servletRequest.getSession();
+        Response refus = Droits.refus(servletRequest, AuteurFacture.LIBELLE_DROIT, AuteurFacture.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
         List<CodeFactureDTO> os = genererFactureService.genererFactureTemporaire(datas);
         hs.setAttribute("codefacturedto", os);
         JSONObject jsono = new JSONObject();

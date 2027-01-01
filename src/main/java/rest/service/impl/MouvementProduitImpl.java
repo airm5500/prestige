@@ -383,17 +383,36 @@ public class MouvementProduitImpl implements MouvementProduitService {
                 return json.put("success", false).put("code", "ETAT").put("msg",
                         "Ajustement déjà clôturé : le stock n'a pas été corrigé une seconde fois.");
             }
+            /* Codex 6 : v2 ne sait corriger que le rayon ; un ajustement de la reserve (saisi en v1) s'y appliquait */
+            if (dal.TAjustement.ZONE_RESERVE.equalsIgnoreCase(ajustement.getStrZONE())) {
+                return json.put("success", false).put("code", "ZONE").put("msg",
+                        "Ajustement de la réserve : clôturez-le depuis l'écran des ajustements (le rayon n'a pas été modifié).");
+            }
             TUser tUser = ajustement.getLgUSERID();
             TEmplacement emplacement = tUser.getLgEMPLACEMENTID();
 
             List<TAjustementDetail> ajustementDetails = findAjustementDetailsByParenId(ajustement.getLgAJUSTEMENTID(),
                     emg);
             JSONArray items = new JSONArray();
+            List<String> refus = new ArrayList<>();
             ajustementDetails.forEach(it -> {
                 TFamille famille = it.getLgFAMILLEID();
                 TFamilleStock familleStock = findByProduitId(famille.getLgFAMILLEID(),
                         emplacement.getLgEMPLACEMENTID());
                 Integer initStock = familleStock.getIntNUMBERAVAILABLE();
+                /*
+                 * Codex 5, point 9 : meme regle que v1 (MvtProduitServiceImpl.cloreAjustement). Le stock final est
+                 * recalcule sur le stock courant (stock courant + quantite), pas repris de la saisie : une vente ou une
+                 * fusion entre la saisie et la cloture etait effacee. Un resultat negatif refuse la ligne, qui reste
+                 * non validee et est nommee dans le message ; les autres lignes s'appliquent.
+                 */
+                if (it.getIntNUMBER() == null || initStock == null || initStock + it.getIntNUMBER() < 0) {
+                    refus.add(famille.getIntCIP() + " " + famille.getStrNAME() + " : stock insuffisant (" + initStock
+                            + " en stock, ajustement de " + it.getIntNUMBER() + ")");
+                    return;
+                }
+                it.setIntNUMBERCURRENTSTOCK(initStock);
+                it.setIntNUMBERAFTERSTOCK(initStock + it.getIntNUMBER());
                 familleStock.setIntNUMBERAVAILABLE(it.getIntNUMBERAFTERSTOCK());
                 familleStock.setIntNUMBER(familleStock.getIntNUMBERAVAILABLE());
                 familleStock.setDtUPDATED(new Date());
@@ -425,6 +444,16 @@ public class MouvementProduitImpl implements MouvementProduitService {
                 items.put(jsonItemUg);
 
             });
+            /*
+             * Toutes les lignes refusees : rien n'est applique, l'ajustement reste ouvert (on peut recommencer) et
+             * l'appel echoue avec la liste des refus (le mobile n'annonce plus une reussite).
+             */
+            if (!refus.isEmpty() && refus.size() == ajustementDetails.size()) {
+                StringBuilder msg = new StringBuilder("Aucune ligne appliquee, l'ajustement reste ouvert :");
+                refus.forEach(d -> msg.append("<br>- ").append(d));
+                return json.put("success", false).put("code", "REFUS").put("avecRefus", true)
+                        .put("nbRefus", refus.size()).put("msg", msg.toString());
+            }
             Map<String, Object> donnee = new HashMap<>();
             donnee.put(NotificationUtils.ITEMS.getId(), items);
             donnee.put(NotificationUtils.TYPE_NAME.getId(), TypeLog.AJUSTEMENT_DE_PRODUIT.getValue());
@@ -438,6 +467,13 @@ public class MouvementProduitImpl implements MouvementProduitService {
             ajustement.setStrSTATUT(Constant.STATUT_ENABLE);
             emg.merge(ajustement);
             // emg.getTransaction().commit();
+            if (!refus.isEmpty()) {
+                StringBuilder msg = new StringBuilder("Cloture effectuee, mais ");
+                msg.append(refus.size()).append(" ligne(s) N'ONT PAS ete appliquees :");
+                refus.forEach(d -> msg.append("<br>- ").append(d));
+                return json.put("success", true).put("avecRefus", true).put("nbRefus", refus.size()).put("msg",
+                        msg.toString());
+            }
             json.put("success", true).put("msg", "L'opération effectuée avec success");
             return json;
 

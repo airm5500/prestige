@@ -42,6 +42,11 @@ async function menuParent(p, xtype) {
   return p.evaluate((x) => { let t = ''; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (!t && n.get('id') === x) { t = n.parentNode.get('text'); } }); return t; }, xtype);
 }
 
+/* libelle affiche d'une entree (« Factures Compagnies Ass » ou « Factures groupees » selon la base) */
+async function libelleMenu(p, xtype, defaut) {
+  return p.evaluate(([x, d]) => { let t = d; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.get('id') === x) { t = n.get('text'); } }); return t; }, [xtype, defaut]);
+}
+
 /* ecran dont le menu peut etre masque au profit d'un menu qui le remplace (correctifs-affichage.js, MENUS_REMPLACES ;
    plan du 14/11 : « Ouverture de Caisse » et « Cloture de Caisse » remplaces par « Ouverture/clôture caisse ») :
    par son menu s'il est affiche, sinon par son composant, comme l'application ouvre un ecran */
@@ -53,6 +58,8 @@ async function ouvrirEcran(p, parent, entree, xtype) {
 
 /* vrai clic de souris sur le composant visible designe (requete de composants ExtJS) */
 async function cliquer(p, requete, options) {
+  /* un bouton soumis a un droit apparait a la reponse du serveur (31/12) : il est attendu, comme le ferait l'utilisateur */
+  await p.waitForFunction((r) => Ext.ComponentQuery.query(r).some((x) => x.isVisible(true)), requete, { timeout: 5000 }).catch(() => {});
   const id = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; return c ? c.getId() : null; }, requete);
   if (!id) { throw new Error('Composant absent ou masqué : ' + requete); }
   await p.click('#' + id, options);
@@ -141,4 +148,4 @@ async function choisirMotif(p, motif) {
   if (await item.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) { await item.click(); }
 }
 
-module.exports = { BASE, connexion, ouvrirMenu, menuParent, ouvrirEcran, cliquer, choisir, saisir, saisirPeriode, texteMessage, attendreMessage, repondre, confirmerAnnulation, choisirMotif };
+module.exports = { BASE, connexion, ouvrirMenu, menuParent, libelleMenu, ouvrirEcran, cliquer, choisir, saisir, saisirPeriode, texteMessage, attendreMessage, repondre, confirmerAnnulation, choisirMotif };

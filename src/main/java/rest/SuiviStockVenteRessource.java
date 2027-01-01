@@ -41,6 +41,8 @@ public class SuiviStockVenteRessource {
 
     @Inject
     private HttpServletRequest servletRequest;
+    @javax.ejb.EJB
+    private rest.service.impl.fusion.FusionProduitService fusionProduitService;
 
     /**
      * Date et heure d'une ligne de consommation.
@@ -221,7 +223,8 @@ public class SuiviStockVenteRessource {
 
     @GET
     @Path("stat-vente-famille")
-    public Response statVenteFamille(@QueryParam("lg_FAMILLE_ID") String familleId) {
+    public Response statVenteFamille(@QueryParam("lg_FAMILLE_ID") String familleId,
+            @QueryParam("inclureFusionnees") boolean inclureFusionnees) {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -232,6 +235,15 @@ public class SuiviStockVenteRessource {
             // MEME methode metier que la JSP historique ws_data_statVente_famille.jsp
             GroupeTierspayantController controller = new GroupeTierspayantController(odm.getEmf());
             JSONArray results = controller.getListeTSnapshotFamillesell(familleId);
+            if (inclureFusionnees) {
+                // 13/12/2026 : ventes des fiches absorbees par fusion, additionnees mois par mois
+                java.util.List<JSONArray> tableaux = new java.util.ArrayList<>();
+                tableaux.add(results);
+                for (String source : fusionProduitService.fichesFusionnees(familleId)) {
+                    tableaux.add(controller.getListeTSnapshotFamillesell(source));
+                }
+                results = rest.service.impl.fusion.VentesFusionnees.additionner(tableaux);
+            }
             return Response.ok()
                     .entity(new JSONObject().put("total", results.length()).put("results", results).toString()).build();
         } catch (Exception e) {

@@ -6,7 +6,7 @@ Ext.define('testextjs.view.facturation.FactureProvisoire', {
     xtype: 'factureprovisoire',
     frame: true,
     title: 'Factures provisoires',
-    requires: ['testextjs.controller.App'],
+    requires: ['testextjs.controller.App', 'testextjs.view.commun.DroitGenerationFacture'],
     scrollable: true,
     width: '98%',
     minHeight: 500,
@@ -171,6 +171,7 @@ Ext.define('testextjs.view.facturation.FactureProvisoire', {
                             scope: this,
                             iconCls: 'addicon',
                             itemId: 'newBtn',
+                            hidden: true, // demande du 31/12 : droit « Autorisation génération de facture »
                             handler: function () {
                                 var xtype = "oneditfacture";
                                 testextjs.app.getController('App').onRedirectTo(xtype, {});
@@ -487,6 +488,7 @@ Ext.define('testextjs.view.facturation.FactureProvisoire', {
 
         });
         me.callParent(arguments);
+        testextjs.view.commun.DroitGenerationFacture.afficher(me, ['#newBtn']);
     },
 
     /**

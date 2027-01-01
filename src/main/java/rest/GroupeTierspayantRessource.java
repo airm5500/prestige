@@ -643,6 +643,11 @@ public class GroupeTierspayantRessource {
         if (sessionUser == null) {
             return reponseDeconnecte();
         }
+        Response refus = Droits.refus(servletRequest, rest.service.facture.AuteurFacture.LIBELLE_DROIT,
+                rest.service.facture.AuteurFacture.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
         dataManager odm = new dataManager();
         try {
             String dtStart = StringUtils.isNotEmpty(dtStartParam) ? dtStartParam
@@ -761,6 +766,11 @@ public class GroupeTierspayantRessource {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
             return reponseDeconnecte();
+        }
+        Response refus = Droits.refus(servletRequest, rest.service.facture.AuteurFacture.LIBELLE_DROIT,
+                rest.service.facture.AuteurFacture.PRIVILEGE);
+        if (refus != null) {
+            return refus;
         }
         dataManager odm = new dataManager();
         try {

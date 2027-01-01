@@ -121,6 +121,7 @@ function verifierSelectionDossiersAvantGeneration(grille, caseToutSelectionner) 
 Ext.define('testextjs.view.sm_user.editfacture.action.add', {
     extend: 'Ext.form.Panel',
     requires: [
+        'testextjs.view.commun.DroitGenerationFacture',
         'Ext.selection.CellModel',
         'Ext.grid.*',
         'Ext.form.*',
@@ -1447,9 +1448,8 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
 
 
             }, failure: function (response, options) {
-                LaborexWorkFlow.StopWaitingProcess();
-
-//                    store.rejectChanges();
+                testextjs.app.getController('App').StopWaitingProcess();
+                Ext.MessageBox.alert('Avertissement', testextjs.view.commun.DroitGenerationFacture.motif(response));
 
             }
         });
@@ -1528,9 +1528,8 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
 
 
             }, failure: function (response, options) {
-                LaborexWorkFlow.StopWaitingProcess();
-
-//                    store.rejectChanges();
+                testextjs.app.getController('App').StopWaitingProcess();
+                Ext.MessageBox.alert('Avertissement', testextjs.view.commun.DroitGenerationFacture.motif(response));
 
             }
         });
@@ -1683,8 +1682,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                     store.load();
                 }, failure: function (response, options) {
                     myAppController.StopWaitingProcess();
-
-//                    store.rejectChanges();
+                    Ext.MessageBox.alert('Avertissement', testextjs.view.commun.DroitGenerationFacture.motif(response));
 
                 }
             });
@@ -1742,7 +1740,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                     store.load();
                 }, failure: function (response, options) {
                     myAppController.StopWaitingProcess();
-                    Ext.MessageBox.alert('Error Message', response.responseText);
+                    Ext.MessageBox.alert('Avertissement', testextjs.view.commun.DroitGenerationFacture.motif(response));
 
                 }
             });

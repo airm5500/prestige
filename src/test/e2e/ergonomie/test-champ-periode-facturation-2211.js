@@ -48,7 +48,7 @@ const ECRANS = [
     for (const E of ECRANS) {
       const nom = E.menu + ' (' + E.fin.split('#')[1] + ')';
       if (ouvert !== E.menu) {
-        await V.ouvrirMenu(p, 'FACTURATION', E.menu);
+        await V.ouvrirMenu(p, 'FACTURATION', await V.libelleMenu(p, E.xtype, E.menu));
         await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), E.xtype, { timeout: 60000 });
         await p.waitForTimeout(2500);
         ouvert = E.menu;

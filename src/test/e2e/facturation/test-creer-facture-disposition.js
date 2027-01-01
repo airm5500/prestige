@@ -20,7 +20,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
       p.on('pageerror', (e) => erreurs.push(e.message));
       await connexion(p, ENV_E2E.LOGIN, 'e2etest');
       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('facturemanager', 'Factures', ''));
-      await p.waitForFunction(() => Ext.ComponentQuery.query('facturemanager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
+      await p.waitForFunction(() => Ext.ComponentQuery.query('facturemanager').some((x) => x.isVisible(true) && x.query('button[iconCls=addicon]').some((y) => y.isVisible(true))), null, { timeout: 30000 });
       /* bouton « Créer », comme l'utilisateur */
       await p.evaluate(() => { const bt = Ext.ComponentQuery.query('facturemanager button').find((x) => /^Cr(&eacute;|é)er$/.test(x.text || '') && x.isVisible(true));
         bt.getEl().dom.setAttribute('data-e2e', 'creer'); });

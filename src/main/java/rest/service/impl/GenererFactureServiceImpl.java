@@ -710,6 +710,7 @@ public class GenererFactureServiceImpl implements GenererFactureService {
                 TFacture facture = genererFactureTiersPayants(groupeFactureId, k, v, dtdebut, dtfin, OTTypeFacture,
                         OTTypeMvtCaisse, lastCodeFacture);
                 if (facture != null) {
+                    facture.noterAuteur(user);
                     l.add(new CodeFactureDTO(facture.getStrCODEFACTURE(), facture.getLgFACTUREID()));
                     if (groupeFacture != null) {
                         dblMONTANTRESTANT += facture.getDblMONTANTRESTANT();

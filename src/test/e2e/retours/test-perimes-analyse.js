@@ -96,7 +96,11 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
     await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('saisieperimeonglets #spFinRaccourcis')[0].getId()));
     await p.waitForSelector('.periode-menu .x-menu-item', { timeout: 5000 });
     await p.locator('.periode-menu .x-menu-item-text', { hasText: 'Année N-1' }).click();
-    const recalcul = await p.waitForFunction((lib) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; return o.donnees && !o.analyse.down('#spContenu').getEl().dom.innerText.includes(lib); }, LIB, { timeout: 30000 }).then(() => true).catch(() => false);
+    /* en janvier, le mois d'essai est dans l'annee N-1 : il reste affiche, et c'est le contenu qui doit changer */
+    const recalcul = await p.waitForFunction(([lib, dansN1, avant, an1]) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; if (!o.donnees) { return false; }
+      const t = o.analyse.down('#spContenu').getEl().dom.innerText;
+      return o.analyse.down('#spDebut').getRawValue() === '01/01/' + an1 && o.analyse.down('#spFin').getRawValue() === '31/12/' + an1 && t !== avant && t.includes(lib) === dansN1; },
+      [LIB, AN === new Date().getFullYear() - 1, html, new Date().getFullYear() - 1], { timeout: 30000 }).then(() => true).catch(() => false);
     const apres = await p.evaluate(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0];
       return [o.analyse.down('#spDebut').getRawValue(), o.analyse.down('#spFin').getRawValue(), (o.analyse.down('#spContenu').getEl().dom.innerText || '').replace(/\s+/g, ' ').slice(0, 260)].join(' | '); });
     ok('Raccourci « Année N-1 » : analyse recalculée sur la nouvelle période', recalcul, apres);

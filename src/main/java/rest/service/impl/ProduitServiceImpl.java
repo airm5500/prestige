@@ -5,6 +5,8 @@
  */
 package rest.service.impl;
 
+import rest.service.impl.fusion.FusionProduitService;
+
 import commonTasks.dto.AjustementDetailDTO;
 import commonTasks.dto.ComboDTO;
 import commonTasks.dto.LotItemDTO;
@@ -701,8 +703,8 @@ public class ProduitServiceImpl implements ProduitService {
 
     }
 
-    private Integer findInitialQty(LocalDate dtStart, String produitId) {
-        return stockOuvertureJournee(lignesBorneJournee(dtStart, produitId, false));
+    private Integer findInitialQty(LocalDate dtStart, String produitId, String empl) {
+        return stockOuvertureJournee(lignesBorneJournee(dtStart, produitId, empl, false));
     }
 
     /**
@@ -729,19 +731,28 @@ public class ProduitServiceImpl implements ProduitService {
         return ligne.getQteDebut();
     }
 
-    private Integer findFinalQty(LocalDate dtStart, String produitId) {
-        HMvtProduit ligne = ligneBorneJournee(lignesBorneJournee(dtStart, produitId, true));
+    private Integer findFinalQty(LocalDate dtStart, String produitId, String empl) {
+        HMvtProduit ligne = ligneBorneJournee(lignesBorneJournee(dtStart, produitId, empl, true));
         return ligne == null ? null : ligne.getQteFinale();
     }
 
-    private List<HMvtProduit> lignesBorneJournee(LocalDate jour, String produitId, boolean fin) {
+    /**
+     * Lignes bornes de la journee pour l'emplacement affiche (13/12/2026, fusion de produits) : sans ce filtre, le
+     * stock initial et le stock final du jour pouvaient venir d'un mouvement d'un autre emplacement (depot) du meme
+     * produit, alors que les quantites du jour, elles, sont celles de l'emplacement : stock initial + entrees - sorties
+     * ne tombait plus sur le stock final.
+     */
+    private List<HMvtProduit> lignesBorneJournee(LocalDate jour, String produitId, String empl, boolean fin) {
         try {
-            TypedQuery<HMvtProduit> q = getEntityManager().createQuery(
-                    "SELECT o FROM HMvtProduit o WHERE o.mvtDate=?1 AND o.famille.lgFAMILLEID=?2 ORDER BY o.createdAt "
-                            + (fin ? "DESC" : "ASC"),
-                    HMvtProduit.class);
+            TypedQuery<HMvtProduit> q = getEntityManager()
+                    .createQuery("SELECT o FROM HMvtProduit o WHERE o.mvtDate=?1 AND o.famille.lgFAMILLEID=?2"
+                            + (empl != null ? " AND o.emplacement.lgEMPLACEMENTID=?3" : "") + " ORDER BY o.createdAt "
+                            + (fin ? "DESC" : "ASC"), HMvtProduit.class);
             q.setParameter(1, jour);
             q.setParameter(2, produitId);
+            if (empl != null) {
+                q.setParameter(3, empl);
+            }
             q.setMaxResults(10);
             return q.getResultList();
         } catch (Exception e) {
@@ -783,6 +794,7 @@ public class ProduitServiceImpl implements ProduitService {
                     qtyAjust = new LongAdder();
             LongAdder qtyAjustSortie = new LongAdder(), qtyDeconEntrant = new LongAdder(),
                     qtyDecondSortant = new LongAdder(), qtyEntree = new LongAdder();
+            LongAdder qtyFusionEntree = new LongAdder(), qtyFusionSortie = new LongAdder();
             Map<LocalDate, List<HMvtProduit>> hmps = suivitMvtArcticle(dtStart, dtEnd, produitId, empl).stream()
                     .collect(Collectors.groupingBy(HMvtProduit::getMvtDate));
             hmps.forEach((k, values) -> {
@@ -791,10 +803,10 @@ public class ProduitServiceImpl implements ProduitService {
                 mvt.setDateOperation(k);
                 values.sort(comparatorByDateTime);
 
-                Integer init = findInitialQty(k, values.get(0).getFamille().getLgFAMILLEID());
+                Integer init = findInitialQty(k, values.get(0).getFamille().getLgFAMILLEID(), empl);
                 mvt.setStockInit(init != null ? init : values.get(0).getQteDebut());
 
-                Integer stockFinal = findFinalQty(k, values.get(0).getFamille().getLgFAMILLEID());
+                Integer stockFinal = findFinalQty(k, values.get(0).getFamille().getLgFAMILLEID(), empl);
                 mvt.setStockFinal(stockFinal != null ? stockFinal : values.get(values.size() - 1).getQteFinale());
                 Map<String, List<HMvtProduit>> map = values.stream()
                         .collect(Collectors.groupingBy(p -> p.getTypemvtproduit().getId()));
@@ -841,6 +853,16 @@ public class ProduitServiceImpl implements ProduitService {
                     case DateConverter.TMVTP_RETOUR_DEPOT:
                         mvt.setQtyRetourDepot(val.parallelStream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
                         break;
+                    case FusionProduitService.MVT_FUSION_ENTREE:
+                    case FusionProduitService.MVT_ANNUL_FUSION_SORTIE:
+                        mvt.setQtyFusionEntree(mvt.getQtyFusionEntree()
+                                + val.stream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
+                        break;
+                    case FusionProduitService.MVT_FUSION_SORTIE:
+                    case FusionProduitService.MVT_ANNUL_FUSION_ENTREE:
+                        mvt.setQtyFusionSortie(mvt.getQtyFusionSortie()
+                                + val.stream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
+                        break;
                     default:
                         break;
                     }
@@ -853,6 +875,8 @@ public class ProduitServiceImpl implements ProduitService {
                 qtyAjustSortie.add(mvt.getQtyAjustSortie());
                 qtyPerime.add(mvt.getQtyPerime());
                 qtyRetourDepot.add(mvt.getQtyRetourDepot());
+                qtyFusionEntree.add(mvt.getQtyFusionEntree());
+                qtyFusionSortie.add(mvt.getQtyFusionSortie());
                 qtyInv.add(mvt.getQtyInv());
                 qtyVente.add(venteStock.intValue());
                 qtyAnnulation.add(mvt.getQtyAnnulation());
@@ -866,6 +890,8 @@ public class ProduitServiceImpl implements ProduitService {
             mvtProduit.setQtyAjustSortie(qtyAjustSortie.intValue());
             mvtProduit.setQtyPerime(qtyPerime.intValue());
             mvtProduit.setQtyRetourDepot(qtyRetourDepot.intValue());
+            mvtProduit.setQtyFusionEntree(qtyFusionEntree.intValue());
+            mvtProduit.setQtyFusionSortie(qtyFusionSortie.intValue());
             mvtProduit.setQtyInv(qtyInv.intValue());
             mvtProduit.setQtyVente(qtyVente.intValue());
             mvtProduit.setQtyAnnulation(qtyAnnulation.intValue());
@@ -972,6 +998,14 @@ public class ProduitServiceImpl implements ProduitService {
             case DateConverter.TMVTP_RETOUR_DEPOT:
                 mvtProduit.setQtyRetourDepot(total);
                 break;
+            case FusionProduitService.MVT_FUSION_ENTREE:
+            case FusionProduitService.MVT_ANNUL_FUSION_SORTIE:
+                mvtProduit.setQtyFusionEntree(mvtProduit.getQtyFusionEntree() + total);
+                break;
+            case FusionProduitService.MVT_FUSION_SORTIE:
+            case FusionProduitService.MVT_ANNUL_FUSION_ENTREE:
+                mvtProduit.setQtyFusionSortie(mvtProduit.getQtyFusionSortie() + total);
+                break;
             default:
                 break;
             }
@@ -1045,9 +1079,9 @@ public class ProduitServiceImpl implements ProduitService {
         String periode = "du " + params.getDtStart().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                 + " au " + params.getDtEnd().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         String[] entetes = { "CIP", "Designation", "Vente", "Ret.four", "Qte perimee", "Ajust. sortie", "Decon. sortie",
-                "Qte entree", "Ajust. entree", "Decon. entree", "Qte annulee", "Ret. depot", "Qte inventaire",
-                "Ecart inventaire", "Vers reserve", "Vers rayon", "Ajust. reserve", "Stock rayon", "Stock reserve",
-                "Stock total" };
+                "Qte entree", "Ajust. entree", "Decon. entree", "Qte annulee", "Ret. depot", "Fusion +", "Fusion -",
+                "Qte inventaire", "Ecart inventaire", "Vers reserve", "Vers rayon", "Ajust. reserve", "Stock rayon",
+                "Stock reserve", "Stock total" };
         return reportExcelExportService.createExcelReport("Suivi mouvement article complet " + periode, entetes, lignes,
                 (row, o) -> {
                     int col = 0;
@@ -1063,6 +1097,8 @@ public class ProduitServiceImpl implements ProduitService {
                     row.createCell(col++).setCellValue(o.getQtyDeconEntrant());
                     row.createCell(col++).setCellValue(o.getQtyAnnulation());
                     row.createCell(col++).setCellValue(o.getQtyRetourDepot());
+                    row.createCell(col++).setCellValue(o.getQtyFusionEntree());
+                    row.createCell(col++).setCellValue(o.getQtyFusionSortie());
                     row.createCell(col++).setCellValue(o.getQtyInv());
                     row.createCell(col++).setCellValue(o.getEcartInventaire());
                     row.createCell(col++).setCellValue(o.getQtyVersReserve());
