@@ -2,7 +2,7 @@
 
 - Fichier : `prestige-officine-2027-01-01-finale9.war`, dans `D:\projet\p3\wars-session-principale\`.
 - sha256 : `8b6d8d0f93d41c707dcc5f2d116442e7f64f7db4969153a783ba560cadbc4c2d`
-- Code : branche `PRES-/lot-fusion-droits-3112`, commit `5dfe6f0df`.
+- Code : commit `5dfe6f0df`, fusionné le 01/01/2027 dans `integration/recette-2026-10-29` (`8e5ad8b6a`).
 - Remplace la version finale 8, dont elle garde tout le contenu.
 - Campagne complète 66 sur la base capitale : 190 lancements de tests, 179 verts, 11 en échec, aucun défaut nouveau.
 
