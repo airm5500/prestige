@@ -446,7 +446,7 @@ public class LivreNonFactureService {
             return refus("TVA de la facture obligatoire (0 si aucune).");
         }
         List<Ligne> lignes = new ArrayList<>();
-        String motif = lire(corps.optJSONArray("lignes"), true, lignes);
+        String motif = lire(corps.optJSONArray("lignes"), true, lignes, null);
         if (motif != null) {
             return refus(motif);
         }
@@ -809,11 +809,20 @@ public class LivreNonFactureService {
         }
     }
 
-    /** Fiches verrouillees dans un ordre commun : deux factures ne s'attendent pas l'une l'autre. */
-    private void verrouillerFiches(java.util.Collection<String> familles) {
+    /**
+     * Fiches verrouillees dans un ordre commun : deux factures ne s'attendent pas l'une l'autre. Quand le stock va
+     * sortir (reprise), il est pris juste apres sa fiche, produit par produit, comme la vente : toutes les fiches puis
+     * les stocks interrompait la vente d'un detail, qui tient le stock de la boite et demande la fiche suivante.
+     */
+    private void verrouillerFiches(java.util.Collection<String> familles, String emplacementStock) {
         for (String id : new java.util.TreeSet<>(familles)) {
             em.createNativeQuery("SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID = ?1 FOR UPDATE")
                     .setParameter(1, id).getResultList();
+            if (emplacementStock != null) {
+                em.createNativeQuery("SELECT lg_FAMILLE_STOCK_ID FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1"
+                        + " AND lg_EMPLACEMENT_ID = ?2 FOR UPDATE").setParameter(1, id)
+                        .setParameter(2, emplacementStock).getResultList();
+            }
         }
     }
 
@@ -841,7 +850,7 @@ public class LivreNonFactureService {
                     .getResultList();
             familles.add((String) l[1]);
         }
-        verrouillerFiches(familles);
+        verrouillerFiches(familles, null);
         String absorbee = rest.service.impl.fusion.FusionProduitService.ficheAbsorbee(em, familles);
         if (absorbee != null) {
             return refus("Le produit " + absorbee + " de cette facture a été fusionné dans une autre fiche :"
@@ -906,11 +915,11 @@ public class LivreNonFactureService {
     /** Corps : {lignes : [{id, reste, quantite}]}. Un retour fournisseur par BL ; tout ou rien. */
     public JSONObject reprendre(JSONObject corps, TUser user) {
         List<Ligne> lignes = new ArrayList<>();
-        String motif = lire(corps.optJSONArray("lignes"), false, lignes);
+        String emplacement = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        String motif = lire(corps.optJSONArray("lignes"), false, lignes, emplacement);
         if (motif != null) {
             return refus(motif);
         }
-        String emplacement = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         Map<String, Integer> stocks = new HashMap<>();
         Map<String, List<Ligne>> parBl = new LinkedHashMap<>();
         for (Ligne l : lignes) {
@@ -987,8 +996,11 @@ public class LivreNonFactureService {
     /**
      * Lit et verrouille les lignes demandees, leurs BL et leurs grossistes, dans l'ordre des identifiants. Ces verrous
      * passent AVANT toute lecture ordinaire : sous REPEATABLE READ, la premiere fige ce que la transaction voit.
+     *
+     * @param emplacementStock
+     *            emplacement dont le stock sera sorti (reprise), ou null
      */
-    private String lire(JSONArray demandees, boolean avecPrix, List<Ligne> lignes) {
+    private String lire(JSONArray demandees, boolean avecPrix, List<Ligne> lignes, String emplacementStock) {
         if (demandees == null || demandees.length() == 0) {
             return "Cochez au moins une ligne.";
         }
@@ -1015,7 +1027,8 @@ public class LivreNonFactureService {
                     .setParameter(1, g).getResultList();
         }
         verrouillerFiches(
-                verrouillees.values().stream().map(v -> (String) v[6]).collect(java.util.stream.Collectors.toList()));
+                verrouillees.values().stream().map(v -> (String) v[6]).collect(java.util.stream.Collectors.toList()),
+                emplacementStock);
         for (Map.Entry<String, JSONObject> e : parId.entrySet()) {
             Object[] n = verrouillees.get(e.getKey());
             if (n == null || n[2] == null || !Constant.STATUT_IS_CLOSED.equals(n[4])) {
