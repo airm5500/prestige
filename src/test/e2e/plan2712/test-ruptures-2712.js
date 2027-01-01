@@ -26,14 +26,15 @@ const base = (du, au) => lignes(`SELECT x.f, x.vendu, DATE(x.d), s.int_NUMBER_AV
   JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND DATE(p.dt_UPDATED) BETWEEN ${du} AND ${au} GROUP BY d.lg_FAMILLE_ID) x
   JOIN t_famille f ON f.lg_FAMILLE_ID = x.f AND f.str_STATUT = 'enable' AND IFNULL(f.bool_DECONDITIONNE, 0) = 0
   JOIN t_famille_stock s ON s.lg_FAMILLE_ID = x.f AND s.lg_EMPLACEMENT_ID = '1' AND s.int_NUMBER_AVAILABLE <= 0`);
-let choisis = [], sauves = [];
+let choisis = [], sauves = [], sansSeuil = null;
 const suggestions = () => choisis.length ? lignes(`SELECT DISTINCT s.lg_SUGGESTION_ORDER_ID FROM t_suggestion_order s JOIN t_suggestion_order_details d ON d.lg_SUGGESTION_ORDER_ID = s.lg_SUGGESTION_ORDER_ID
   WHERE d.lg_FAMILLE_ID IN ('${choisis.join("','")}') AND s.dt_CREATED >= '${T0}' AND s.str_REF <> '${M}'`).map((x) => x[0]) : [];
 function nettoyer() {
   const s = ["'" + M + "'"].concat(suggestions().map((x) => "'" + x + "'")).join(',');
   exec(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN (${s}); DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN (${s}); DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN (${s});
     DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${M}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${M}';`
-    + sauves.map((x) => `UPDATE t_famille SET int_ORERSTATUS = ${x[1]} WHERE lg_FAMILLE_ID = '${x[0]}';`).join(''));
+    + sauves.map((x) => `UPDATE t_famille SET int_ORERSTATUS = ${x[1]} WHERE lg_FAMILLE_ID = '${x[0]}';`).join('')
+    + (sansSeuil ? `UPDATE t_famille SET int_SEUIL_MIN = ${sansSeuil[5]} WHERE lg_FAMILLE_ID = '${sansSeuil[0]}' AND int_SEUIL_MIN = 0;` : ''));
   if (q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'rupture_detail' AND COLUMN_NAME = 'saisiPar'") === '1') {
     exec(`CREATE TEMPORARY TABLE r27 AS SELECT id, ruptureId FROM rupture_detail WHERE saisiPar = '${ADMIN}' AND dtSaisie >= '${T0}';
       DELETE FROM rupture_detail WHERE id IN (SELECT id FROM r27);
@@ -52,7 +53,7 @@ const FEN = 'rupturesasuggerer';
   try {
     /* ---------------- point 7 ---------------- */
     const b90 = base('CURDATE() - INTERVAL 90 DAY', 'CURDATE()');
-    const libres = lignes(`SELECT f.lg_FAMILLE_ID, IFNULL(f.int_ORERSTATUS, 'NULL'), f.lg_GROSSISTE_ID, f.str_NAME, f.int_CIP FROM t_famille f JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_STATUT = 'enable'
+    const libres = lignes(`SELECT f.lg_FAMILLE_ID, IFNULL(f.int_ORERSTATUS, 'NULL'), f.lg_GROSSISTE_ID, f.str_NAME, f.int_CIP, IFNULL(f.int_SEUIL_MIN, 'NULL') FROM t_famille f JOIN t_famille_grossiste g ON g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_STATUT = 'enable'
       WHERE f.lg_FAMILLE_ID IN ('${b90.map((x) => x[0]).join("','")}') AND NOT EXISTS (SELECT 1 FROM t_order_detail o WHERE o.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND o.dt_CREATED >= NOW() - INTERVAL 400 DAY AND EXISTS (SELECT 1 FROM t_order t WHERE t.lg_ORDER_ID = o.lg_ORDER_ID AND t.str_STATUT IN ('is_Process', 'pharma')))
       AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AND NOT EXISTS (SELECT 1 FROM t_bon_livraison_detail l JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = l.lg_BON_LIVRAISON_ID WHERE l.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND b.str_STATUT = 'enable')
       GROUP BY f.lg_FAMILLE_ID ORDER BY MD5(f.lg_FAMILLE_ID) LIMIT 5`);
@@ -103,6 +104,8 @@ const FEN = 'rupturesasuggerer';
     const duree = () => p.evaluate((w) => Ext.ComponentQuery.query(w + ' #rasDuree')[0].getValue(), FEN);
     const n1u = await relu(() => choisirUnite('mois'));
     ok('7. « mois » choisi : 30 jours deviennent 1 mois, une relecture', n1u === 1 && await duree() === 1 && /mois=1(&|$)/.test(lectures[lectures.length - 1]) && !/jours=/.test(lectures[lectures.length - 1]), n1u + ' ' + lectures[lectures.length - 1]);
+    /* au 1er du mois, le calcul des seuils (SEMOIS) en donne un a tout produit vendu : un produit est mis sans seuil */
+    sansSeuil = libres[4]; exec(`UPDATE t_famille SET int_SEUIL_MIN = 0 WHERE lg_FAMILLE_ID = '${sansSeuil[0]}';`);
     await relu(() => V.saisir(p, FEN + ' #rasDuree', '3'));
     const tout = await egal('7. 3 derniers mois', 'CURDATE() - INTERVAL 3 MONTH');
     const seuil = FEN + ' #rasSeuil';
@@ -111,14 +114,19 @@ const FEN = 'rupturesasuggerer';
     await relu(() => p.click(inter));
     const avecSeuil = await egal('7. « Tenir compte du seuil » activé, 3 mois', 'CURDATE() - INTERVAL 3 MONTH', true);
     ok('7. Seuil activé : produits avec seuil seulement, moins nombreux ; interrupteur vert', await p.getAttribute(inter, 'aria-checked') === 'true' && avecSeuil.l.every((r) => r.seuil > 0) && avecSeuil.l.length < tout.l.length && avecSeuil.l.length === tout.l.filter((r) => r.seuil > 0).length, avecSeuil.l.length + ' sur ' + tout.l.length);
+    const porte = (v) => v.l.some((r) => r.id === sansSeuil[0]);
+    ok('7. Seuil activé : le produit sans seuil, présent avant, disparaît', porte(tout) && !porte(avecSeuil), sansSeuil[4]);
+    exec(`UPDATE t_famille SET int_SEUIL_MIN = ${sansSeuil[5]} WHERE lg_FAMILLE_ID = '${sansSeuil[0]}';`);
     await p.screenshot({ path: (process.env.TEMP || '.') + '/ruptures-seuil-2712.png' });
     await relu(() => p.keyboard.press('Space'));
     ok('7. Barre d\'espace : désactivé, tout revient', await p.getAttribute(inter, 'aria-checked') === 'false' && (await lire()).l.length === tout.l.length);
     await V.cliquer(p, FEN + ' #rasTout'); await p.waitForTimeout(400);
-    await V.saisir(p, FEN + ' #rasDuree', '0'); await p.waitForTimeout(1500);
+    /* ExtJS selectionne le contenu juste apres le clic : attendre, sinon « 0 » s'ajoute au « 3 » (« 03 » = 3, vu les 29/12 et 01/01) */
+    const taper = async (t) => { await p.click('#' + await p.evaluate((w) => Ext.ComponentQuery.query(w + ' #rasDuree')[0].inputEl.dom.id, FEN)); await p.waitForTimeout(300); await p.keyboard.press('Control+A'); await p.keyboard.type(t, { delay: 25 }); const lu = await p.evaluate((w) => Ext.ComponentQuery.query(w + ' #rasDuree')[0].inputEl.dom.value, FEN); await p.keyboard.press('Tab'); await p.waitForTimeout(1500); return lu; };
+    const tape = await taper('0');
     const vh = await lire();
-    ok('7. Durée refusée : plus rien de coché ni à suggérer, message en clair', vh.l.length === 0 && vh.sel.length === 0 && vh.inactif && /de 1 à 24 mois/.test(vh.note), JSON.stringify([vh.l.length, vh.sel.length, vh.inactif, vh.note]));
-    const horsBornes = lectures.length; await V.saisir(p, FEN + ' #rasDuree', '25'); await p.waitForTimeout(1500);
+    ok('7. Durée refusée : plus rien de coché ni à suggérer, message en clair', vh.l.length === 0 && vh.sel.length === 0 && vh.inactif && /de 1 à 24 mois/.test(vh.note), JSON.stringify([tape, vh.l.length, vh.sel.length, vh.inactif, vh.note]));
+    const horsBornes = lectures.length; await taper('25');
     ok('7. 0 et 25 mois refusés : champ en erreur, aucune lecture', lectures.length === horsBornes && await p.evaluate((w) => !Ext.ComponentQuery.query(w + ' #rasDuree')[0].isValid(), FEN));
     await relu(() => V.saisir(p, FEN + ' #rasDuree', '3'));
     await relu(() => choisirUnite('jours'));

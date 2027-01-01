@@ -98,6 +98,8 @@ const empreinte = () => q("SELECT CONCAT_WS('/', (SELECT COUNT(*) FROM t_suggest
       await vues.ouvrirMenu(p, m, nomE);
       await p.waitForFunction(() => Ext.ComponentQuery.query('pilotage #onglet-achats')[0], null, { timeout: 60000 });
       await p.waitForLoadState('networkidle').catch(() => {});
+      /* au debut d'un mois, « Mois en cours » n'a encore aucun achat : douze mois complets */
+      await vues.choisir(p, 'pilotage #barrePeriode #axe', 'Glissant 12 mois'); await p.waitForTimeout(500); await p.waitForLoadState('networkidle').catch(() => {});
       const R = /pilotage\/onglet\/achats/;
       const charge = async (action) => { const rep = p.waitForResponse((r) => R.test(r.url()), { timeout: 120000 }); await action(); const r = await rep, j = await r.json(); await p.waitForTimeout(1200); return { url: new URL(r.url()).searchParams, t: JSON.stringify((j.data || j).tuiles || j).length, somme: await p.evaluate(() => { const s = Ext.ComponentQuery.query('pilotage')[0].storeRepartition; return Math.round(s.getRange().reduce((a, x) => a + x.get('montant'), 0)); }) }; };
       const sans = await charge(() => p.evaluate(() => Ext.ComponentQuery.query('pilotage #onglet-achats')[0].tab.getEl().dom.scrollIntoView()).then(async () => p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('pilotage #onglet-achats')[0].tab.getEl().id))));

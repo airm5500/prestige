@@ -12,7 +12,7 @@
  *  D. recap TVA : « Bons à vérifier » = base = Excel, charge apres le recap ; aucun montant change ; PDF aux chiffres de
  *     l'ecran sans recalcul, sous un delai plafonne ; parametre a 0 : pas de liste.
  *  Bilan : une creation n'ecrit ni stock ni mouvement ; une seule trace par TVA gardee, aucune sinon.
- * Donnees marquees ZZE2E (commandes, bons, mouvement), datees de 2017, retirees a la fin ; parametre et case remis.
+ * Donnees marquees ZZE2E (commandes, bons, mouvement), datees de l'annee N-9 (sans autre donnee), retirees a la fin ; parametre et case remis.
  */
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process');
@@ -25,7 +25,7 @@ const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 700) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r\n/g, '\n').trim();
 const SUF = String(Date.now()).slice(-5), MARQUE = 'ZZE2E' + SUF, DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
-const ANNEE = 2017, PLAFOND_PDF = Number(process.env.PLAFOND_PDF || 25000), PLAFOND_LISTE = 15000;
+const ANNEE = new Date().getFullYear() - 9, PLAFOND_PDF = Number(process.env.PLAFOND_PDF || 25000), PLAFOND_LISTE = 15000;
 const LOGIN = ENV_E2E.LOGIN_SUPPORT, USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${LOGIN}'`), EMPL = q(`SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '${USER}'`);
 const CAND = (taux) => ` FROM t_famille f JOIN t_code_tva t ON t.lg_CODE_TVA_ID = f.lg_CODE_TVA_ID JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'`
   + ` WHERE f.str_STATUT = 'enable' AND t.int_VALUE = ${taux} AND f.int_PAF BETWEEN 1500 AND 9000 AND f.int_PRICE > f.int_PAF`;
@@ -195,7 +195,7 @@ function retirer() {
     });
     ok('Bilan : les créations n\'écrivent ni stock ni mouvement', BILAN() === BILAN0, BILAN());
 
-    /* bons entres en stock en 2017 (annee sans autre donnee) ; mouvement d'achat de K, comme a l'entree en stock */
+    /* bons entres en stock en N-9 (annee sans autre donnee) ; mouvement d'achat de K, comme a l'entree en stock */
     q(`UPDATE t_bon_livraison SET str_STATUT = 'is_Closed', dt_DATE_LIVRAISON = '${ANNEE}-06-15' WHERE lg_ORDER_ID IN (${CMDS})`);
     q(`UPDATE t_bon_livraison SET str_STATUT = 'enable' WHERE lg_ORDER_ID = '${CMD('S')}'`);
     const K = bl('K');
@@ -247,7 +247,7 @@ function retirer() {
       const cour = Date.now();
       const listeCourante = await p.waitForFunction(() => { const x = Ext.ComponentQuery.query('recaptva #recapBons')[0]; return x && /\(\d+\)/.test(x.getText()); }, null, { timeout: 60000 }).then(() => Date.now() - cour).catch(() => -1);
       ok('D. année en cours : liste chargée après le récap, écran non masqué, sous ' + PLAFOND_LISTE + ' ms', listeCourante >= 0 && listeCourante <= PLAFOND_LISTE, listeCourante + ' ms');
-      /* 2017 n'est dans la liste des annees que jusqu'en 2026 : l'annee est choisie dans la liste deroulante */
+      /* la liste propose dix annees : N-9 est la derniere ; l'annee est choisie dans la liste deroulante */
       const choisir = async (a) => { const id = await p.evaluate(() => Ext.ComponentQuery.query('recaptva #recapAnnee').filter((x) => x.isVisible(true))[0].getId()); await p.click('#' + id + ' .x-form-trigger'); await p.locator('.x-boundlist-item:visible').getByText(String(a), { exact: true }).click(); await p.waitForTimeout(500);
         await p.waitForFunction(() => !Ext.ComponentQuery.query('recaptva').filter((x) => x.isVisible(true))[0].getEl().isMasked(), null, { timeout: 60000 }); await p.waitForTimeout(2500); };
       await choisir(ANNEE);
