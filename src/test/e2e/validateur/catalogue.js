@@ -309,6 +309,7 @@ const MODULES = [
   M('plan-2712', 'Transverse', 'Plan du 27/12 : inventaire, export CSV, codes CIP et EAN, avoirs, ruptures',
     'Produit perdu dans un fichier de commande, EAN perdu a la creation, avoir negatif, reserve ecrasee, rupture doublee.',
     [t('plan2712/test-inventaire-2712.js', 'ecran', ['rapprochement', 'bilan', 'rude', 'ergonomie']),
+      t('retours/test-inventaire-cloture-verrous-0101.js', 'api', ['bilan', 'rude', 'non-regression']),
       t('plan2712/test-csv-2712.js', 'ecran', ['rapprochement', 'bilan']),
       t('plan2712/test-codes-ubipharm-2712.js', 'ecran', ['rapprochement', 'bilan']),
       t('plan2712/test-avoir-2712.js', 'ecran', ['rapprochement', 'bilan', 'rude']),

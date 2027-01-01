@@ -1282,6 +1282,12 @@ public class CommandeServiceImpl implements CommandeService {
             String emplacementId = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
             String userId = user.getLgUSERID();
             suivi = ClotureInventaireSuivi.demarrer(inventaireId, isReserve);
+            if (!isReserve) {
+                emg.createNativeQuery(ClotureInventaireSql.VERROU_RESERVE_MAJ).setParameter("inventaire", inventaireId)
+                        .setParameter("emplacement", emplacementId).getSingleResult();
+                emg.createNativeQuery(ClotureInventaireSql.VERROU_PRODUITS).setParameter("inventaire", inventaireId)
+                        .getSingleResult();
+            }
             // Chiffres du recapitulatif, lus AVANT la cloture (les lignes gardent leurs quantites apres).
             Object[] chiffres = (Object[]) emg.createNativeQuery(ClotureInventaireSql.CHIFFRES)
                     .setParameter("inventaire", inventaireId).getSingleResult();

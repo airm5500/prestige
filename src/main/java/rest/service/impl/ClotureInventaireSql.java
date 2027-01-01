@@ -25,6 +25,35 @@ public final class ClotureInventaireSql {
     private static final String LIGNES_AVEC_ECART = " i.lg_INVENTAIRE_ID = :inventaire AND i.bool_INVENTAIRE = 1"
             + " AND i.int_NUMBER <> i.int_NUMBER_INIT";
 
+    /**
+     * Verrou des reserves des lignes avec MAJ rapide, pris avant {@link #VERROU_PRODUITS} (01/01) : la reserve passe
+     * toujours avant le rayon, comme dans les mouvements de reserve et la cloture d'un inventaire de reserve (qui tient
+     * ses reserves, puis lit les stocks du rayon).
+     */
+    public static final String VERROU_RESERVE_MAJ = "SELECT STRAIGHT_JOIN COUNT(t.int_NUMBER)"
+            + " FROM (SELECT i.lg_FAMILLE_ID FROM t_inventaire_famille i WHERE i.lg_INVENTAIRE_ID = :inventaire"
+            + " AND i.bool_INVENTAIRE = 1 AND i.int_MAJ_QTE IS NOT NULL"
+            + " ORDER BY BINARY i.lg_FAMILLE_ID LIMIT 1000000000) x"
+            + " JOIN t_type_stock_famille t ON t.lg_FAMILLE_ID = x.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2'"
+            + " AND t.lg_EMPLACEMENT_ID = :emplacement AND t.str_STATUT = 'enable' FOR UPDATE";
+
+    /**
+     * Verrou des produits d'un inventaire du rayon, pris avant toute ecriture (01/01) : produit par produit, dans
+     * l'ordre de leur identifiant, la fiche, puis le stock, comme la vente, la reprise « livre non facture » et la
+     * fusion. La cloture ecrivait tous les stocks puis toutes les fiches : une vente passee au meme moment etait
+     * interrompue (erreur 1213). Toutes les lignes retenues y sont : {@link #HISTORIQUE} lit leur fiche ; mais le stock
+     * d'une ligne sans ecart ni MAJ, que la cloture n'ecrit pas, reste libre. LIMIT garde le tri de la sous-requete ;
+     * BINARY donne l'ordre de Java (TreeSet) ; STRAIGHT_JOIN et les colonnes lues empechent MariaDB de changer l'ordre
+     * ou de retirer une table jugee inutile.
+     */
+    public static final String VERROU_PRODUITS = "SELECT STRAIGHT_JOIN COUNT(f.int_CIP) + COUNT(s.int_NUMBER)"
+            + " FROM (SELECT i.lg_FAMILLE_ID, IF(i.int_NUMBER <> i.int_NUMBER_INIT OR i.int_MAJ_QTE IS NOT NULL,"
+            + " i.lg_FAMILLE_STOCK_ID, NULL) AS stock_ecrit FROM t_inventaire_famille i"
+            + " WHERE i.lg_INVENTAIRE_ID = :inventaire AND i.bool_INVENTAIRE = 1"
+            + " ORDER BY BINARY i.lg_FAMILLE_ID, i.lg_FAMILLE_STOCK_ID LIMIT 1000000000) x"
+            + " JOIN t_famille f ON f.lg_FAMILLE_ID = x.lg_FAMILLE_ID"
+            + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = x.stock_ecrit FOR UPDATE";
+
     /** Stock rayon des lignes avec ecart : quantite comptee. */
     public static final String STOCK_RAYON = "UPDATE t_famille_stock s JOIN t_inventaire_famille i"
             + " ON i.lg_FAMILLE_STOCK_ID = s.lg_FAMILLE_STOCK_ID"
