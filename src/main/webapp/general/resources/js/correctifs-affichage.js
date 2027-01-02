@@ -965,6 +965,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'livrenonfacture',
     // menu « Emplacements/Depot » (GESTION DES TIERS-PAYANTS, plan du 31/12, point 1 ; droit P_SM_EMPLACEMENT)
     'emplacement',
+    // menu « Chiffre d'affaire famille » (MENU PHARMACIEN, demande du 02/01 ; droit P_SM_STATISTIQUE_FAMILLE_DEUX)
+    'statfamilleartveto',
     // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
@@ -1179,6 +1181,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'livrenonfacture',
     // menu « Emplacements/Depot » (GESTION DES TIERS-PAYANTS, plan du 31/12, point 1 ; droit P_SM_EMPLACEMENT)
     'emplacement',
+    // menu « Chiffre d'affaire famille » (MENU PHARMACIEN, demande du 02/01 ; droit P_SM_STATISTIQUE_FAMILLE_DEUX)
+    'statfamilleartveto',
     // menu « Journal des messages » (plan du 21/11, point 8.1)
     'journalmessages',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)

@@ -9,6 +9,8 @@
  *     periode en cours ajoutee sur demande, hors de l'evolution ; montant achat ; filtres emplacement et recherche ;
  *     dernier mois de la comparaison = onglet « Statistique famille » ligne par ligne ;
  *  D. ergonomie a 1280 x 600 : boutons dans l'ecran, sur une ligne, libelles entiers ; aucune erreur JavaScript.
+ *  F. declare dans correctifs-affichage.js (ecrans colles et style de Prestige) : l'ecran occupe toute la zone de contenu,
+ *     les totaux du bas et la derniere ligne restent accessibles a 1280 x 600, dans les deux onglets.
  * Le droit du menu est donne le temps du test (marque E2E-ACCORD) puis retire. Aucune autre ecriture.
  */
 const { chromium } = require('playwright-core');
@@ -86,6 +88,16 @@ const somme = (o, m) => Object.values(o).reduce((s, x) => s + x[m], 0);
     const cf = complet.data.filter((l) => l.montantCumulTTC !== cumul[l.code].ttc || l.montantCumulHT !== cumul[l.code].ht || l.montantCumulAchat !== cumul[l.code].achat);
     ok('A. Cumul de l\'année de chaque famille = base', !cf.length, JSON.stringify(cf[0]));
 
+    /* F. presentation */
+    const cadre = (grille) => p.evaluate(([x, g]) => { const e = Ext.ComponentQuery.query(x)[0], b = (c) => c.el.dom.getBoundingClientRect(), z = e.ownerCt.body ? e.ownerCt.body.dom.getBoundingClientRect() : b(e.ownerCt), r = b(e), q = Ext.ComponentQuery.query(g)[0], v = q.getView().el.dom;
+      v.scrollTop = v.scrollHeight; const n = q.getView().getNodes(), d = n[n.length - 1].getBoundingClientRect(), vr = v.getBoundingClientRect();
+      const o = { vide: [r.left - z.left, r.top - z.top, z.right - r.right, z.bottom - r.bottom].map(Math.round), bas: Math.round(r.bottom), derniere: d.bottom <= vr.bottom + 1 && vr.bottom <= innerHeight, totaux: Array.from(q.el.dom.querySelectorAll('.x-toolbar, .x-docked-summary')).filter((t) => t.offsetHeight).every((t) => t.getBoundingClientRect().bottom <= innerHeight) };
+      v.scrollTop = 0; return o; }, [X, grille]);
+    const colle = (c) => c.vide.every((v) => v >= -1 && v <= 12) && c.bas <= 600 && c.derniere && c.totaux;
+    ok('F. Écran déclaré dans correctifs-affichage.js (collé et style de Prestige)', await p.evaluate((x) => PrestigeAffichage.ECRANS_COLLES.includes(x) && PrestigeAffichage.ECRANS_STYLE_VENTE.includes(x), X));
+    let c = await cadre(G); ok('F. « Statistique famille » : toute la zone occupée, totaux et dernière ligne accessibles', colle(c), JSON.stringify(c));
+    await p.screenshot({ path: (process.env.E2E_CAPTURES || '.') + '/stat-famille-veto-' + ENV_E2E.BASE + '.png' });
+
     /* B. impression : adresse captee au clic, lue avec la session (le navigateur sans fenetre telecharge les PDF) */
     const onglet = ctx.waitForEvent('request', { predicate: (r) => /STAT_FAMILLE_ARTICLE_VETO/.test(r.url()), timeout: 60000 });
     await cliquer(p, X + ' #imprimer'); const url = (await onglet).url();
@@ -129,6 +141,7 @@ const somme = (o, m) => Object.values(o).reduce((s, x) => s + x[m], 0);
       ok('C. ' + cle + ' : moins de 15 s', ms < 15000, ms + ' ms'); verifier('C. ' + cle, e, suite(f, n), false, 'ttc');
       if (cle === 'ANS_3') { ok('C. Les années sont nommées, la note dit ce qui est comparé', e.cols.slice(2, 5).join() === [AN - 3, AN - 2, AN - 1].join() && e.note.includes(AN - 1) && e.note.includes(AN - 2), e.note); }
       if (cle === 'MOIS_6') {
+        c = await cadre(C); ok('F. « Comparaison » : toute la zone occupée, TOTAL et dernière ligne accessibles', colle(c), JSON.stringify(c));
         const d = await p.evaluate((c) => { const g = Ext.ComponentQuery.query(c)[0]; return { b: g.query('button').concat(g.query('combobox')).filter((x) => x.el && x.isVisible(true)).map((x) => { const r = x.el.dom.getBoundingClientRect(), i = x.btnInnerEl ? x.btnInnerEl.dom : null; return { t: x.text || x.itemId, d: r.right, y: r.top, coupe: i ? i.scrollWidth > i.clientWidth + 1 : false }; }),
           bas: g.getView().el.dom.getBoundingClientRect().bottom, titres: g.headerCt.getGridColumns().filter((x) => x.textEl.dom.scrollWidth > x.textEl.dom.clientWidth + 1).map((x) => x.text) }; }, C);
         ok('D. 1280 x 600 : boutons et listes dans l\'écran, libellés et titres entiers', d.b.every((x) => x.d <= 1280 && !x.coupe) && !d.titres.length, JSON.stringify(d).slice(0, 280));
