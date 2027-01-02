@@ -463,8 +463,9 @@ public class FamilleArticleStatDTO implements Serializable {
         this.montantHT = (montantTTC - montantTva);
         this.montantAchat = montantAchat;
         this.montantMarge = (this.montantHT - montantAchat);
-        Double p = new BigDecimal(Double.valueOf(this.montantMarge) / this.montantHT).setScale(2, RoundingMode.HALF_UP)
-                .doubleValue() * 100;
+        /* montant HT nul : 0 %, et non une exception qui vidait tout l'ecran (02/01/2027) */
+        Double p = this.montantHT == 0 ? 0d : new BigDecimal(Double.valueOf(this.montantMarge) / this.montantHT)
+                .setScale(2, RoundingMode.HALF_UP).doubleValue() * 100;
         this.pourcentageMage = p.intValue();
         this.montantTva = montantTva;
         this.montantRemise = montantRemise;

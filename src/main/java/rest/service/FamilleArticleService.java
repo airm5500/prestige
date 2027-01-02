@@ -53,8 +53,20 @@ public interface FamilleArticleService {
     JSONObject statistiqueParGrossistesView(String dtStart, String dtEnd, String codeFamile, String query, TUser u,
             String codeRayon, String codeGrossiste) throws JSONException;
 
+    /**
+     * Comparaison par famille de periodes completes : 3 ou 6 derniers mois, 2 ou 3 dernieres annees (02/01/2027).
+     *
+     * @param choix
+     *            MOIS_3, MOIS_6, ANS_2 ou ANS_3
+     * @param enCours
+     *            ajoute le mois ou l'annee en cours en derniere colonne
+     */
+    JSONObject comparaisonFamillesVeto(String choix, boolean enCours, String query, TUser u, String codeRayon,
+            String codeGrossiste) throws JSONException;
+
+    /** {@code cumul} : cumul de l'annee de chaque famille ; l'ecran ne l'affiche pas et s'en passe (02/01/2027). */
     JSONObject statistiqueParFamilleArticleViewVeto(String dtStart, String dtEnd, String codeFamile, String query,
-            TUser u, String codeRayon, String codeGrossiste) throws JSONException;
+            TUser u, String codeRayon, String codeGrossiste, boolean cumul) throws JSONException;
 
     Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> statistiqueParFamilleArticleVeto(String dtStart,
             String dtEnd, String codeFamile, String query, TUser u, String codeRayon, String codeGrossiste);

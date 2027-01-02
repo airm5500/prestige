@@ -138,7 +138,8 @@ public class FamilleArticleRessource {
     public Response statistiqueFamilleArticlesVeto(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "codeFamillle") String codeFamillle,
             @QueryParam(value = "query") String query, @QueryParam(value = "codeRayon") String codeRayon,
-            @QueryParam(value = "codeGrossiste") String codeGrossiste) throws JSONException {
+            @QueryParam(value = "codeGrossiste") String codeGrossiste,
+            @QueryParam("cumul") @DefaultValue("true") boolean cumul) throws JSONException {
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
@@ -146,8 +147,25 @@ public class FamilleArticleRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
         JSONObject jsono = familleArticleService.statistiqueParFamilleArticleViewVeto(dtStart, dtEnd, codeFamillle,
-                query, tu, codeRayon, codeGrossiste);
+                query, tu, codeRayon, codeGrossiste, cumul);
         return Response.ok().entity(jsono.toString()).build();
+    }
+
+    /** Comparaison par famille : periode = MOIS_3, MOIS_6, ANS_2 ou ANS_3 (02/01/2027). */
+    @GET
+    @Path("veto/comparaison")
+    public Response comparaisonFamillesVeto(@QueryParam(value = "periode") String periode,
+            @QueryParam(value = "enCours") boolean enCours, @QueryParam(value = "query") String query,
+            @QueryParam(value = "codeRayon") String codeRayon,
+            @QueryParam(value = "codeGrossiste") String codeGrossiste) throws JSONException {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok()
+                .entity(familleArticleService
+                        .comparaisonFamillesVeto(periode, enCours, query, tu, codeRayon, codeGrossiste).toString())
+                .build();
     }
 
     @GET

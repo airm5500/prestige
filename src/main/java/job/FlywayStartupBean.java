@@ -97,7 +97,39 @@ public class FlywayStartupBean {
         // flyway.repair() reste desactive : il rejouerait aussi une migration versionnee en echec, qui a pu
         // laisser la base a moitie modifiee. Seule la trace d'une repetable est retiree (voir plus bas).
         retirerRepetablesEnEchec(flyway, ds);
+        retirerVersionsRejouablesEnEchec(flyway, ds);
         flyway.migrate();
+    }
+
+    /**
+     * Versions dont le script a ete corrige apres avoir echoue chez une officine ET dont l'echec ne laisse rien a
+     * moitie fait : leur trace d'echec est retiree pour que le script corrige soit joue. Toute autre versionnee en
+     * echec reste bloquante.
+     * <ul>
+     * <li>7.6.41.2203 (02/01/2027) : « Row size too large » des la premiere instruction, un seul ALTER TABLE, refuse en
+     * entier ; le script est rejouable.</li>
+     * </ul>
+     */
+    private static final List<String> VERSIONS_REJOUABLES = List.of("7.6.41.2203");
+
+    static int retirerVersionsRejouablesEnEchec(Flyway flyway, DataSource ds) {
+        int retirees = 0;
+        for (MigrationInfo m : flyway.info().all()) {
+            if (m.getVersion() == null || m.getState() != MigrationState.FAILED
+                    || !VERSIONS_REJOUABLES.contains(m.getVersion().getVersion())) {
+                continue;
+            }
+            try (Connection c = ds.getConnection(); PreparedStatement ps = c.prepareStatement("DELETE FROM `"
+                    + flyway.getConfiguration().getTable().replace("`", "") + "` WHERE version = ? AND success = 0")) {
+                ps.setString(1, m.getVersion().getVersion());
+                retirees += ps.executeUpdate();
+                LOG.log(Level.WARNING, "Flyway : trace d''echec de {0} retiree ; le script corrige va etre joue",
+                        m.getScript());
+            } catch (SQLException e) {
+                LOG.log(Level.WARNING, "Flyway : trace d'echec de " + m.getScript() + " non retiree", e);
+            }
+        }
+        return retirees;
     }
 
     /**

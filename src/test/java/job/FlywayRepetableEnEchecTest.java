@@ -114,6 +114,45 @@ class FlywayRepetableEnEchecTest {
         assertEquals(1, entier("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0 AND version = '2'"));
     }
 
+    /**
+     * Officine du 02/01/2027 : telephone de la vente en 255 caracteres, V7.6.41.2203 refusee (« Row size too large »),
+     * toutes les versions suivantes bloquees. Le script corrige doit passer au demarrage suivant, avec ses donnees.
+     */
+    @Test
+    void ventesEnSaisieRepriseApresEchecDeLaLigneTropLarge() throws Exception {
+        StringBuilder t = new StringBuilder(
+                "CREATE TABLE t_preenregistrement (id INT PRIMARY KEY, dt_UPDATED DATETIME");
+        for (int i = 0; i < 10; i++) {
+            t.append(", c").append(i).append(" VARCHAR(255)");
+        }
+        ecrire("V1__tables.sql", t + ") ENGINE=InnoDB DEFAULT CHARSET=utf8 ROW_FORMAT=COMPACT;\n"
+                + "INSERT INTO t_preenregistrement (id, c0) VALUES (1, REPEAT('a', 255)), (2, NULL);\n");
+        String corrige = new String(
+                Files.readAllBytes(
+                        Paths.get("src/main/resources/db/migration/V7.6.41.2203__ventes_saisie_attente.sql")),
+                StandardCharsets.UTF_8);
+        corrige = corrige.substring(0, corrige.indexOf("CREATE TABLE IF NOT EXISTS vente_journal_saisie"));
+        String nom = "V7.6.41.2203__ventes_saisie_attente.sql";
+        ecrire(nom, corrige.replaceAll(",\\s*ROW_FORMAT=DYNAMIC'", "'"));
+        ecrire("V8__suite.sql", "CREATE TABLE suite (id INT);\n");
+        FlywayException e = assertThrows(FlywayException.class, () -> FlywayStartupBean.migrer(ds, emplacement()));
+        assertTrue(e.getMessage().contains("Row size too large"), e.getMessage());
+
+        ecrire(nom, corrige);
+        FlywayStartupBean.migrer(ds, emplacement());
+        assertEquals(0, entier("SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0"));
+        assertEquals(6,
+                entier("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = '" + base
+                        + "' AND table_name = 't_preenregistrement' AND column_name IN ('etat_saisie', 'saisie_poste',"
+                        + " 'saisie_session', 'saisie_signal', 'saisie_interruption', 'saisie_avant_maj')"));
+        assertEquals(1, entier("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '" + base
+                + "' AND table_name = 't_preenregistrement' AND row_format = 'Dynamic'"));
+        assertEquals(1, entier("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '" + base
+                + "' AND table_name = 'suite'"), "les versions suivantes passent");
+        assertEquals(1, entier("SELECT COUNT(*) FROM t_preenregistrement WHERE c0 = REPEAT('a', 255)"));
+        assertEquals(2, entier("SELECT COUNT(*) FROM t_preenregistrement"));
+    }
+
     private String emplacement() {
         return "filesystem:" + dossier.toAbsolutePath();
     }

@@ -13,11 +13,11 @@ Ext.define('testextjs.controller.FamilleArticleStatVetoCtr', {
         },
         {
             ref: 'familleStatVetoGrid',
-            selector: 'statfamilleartveto gridpanel'
+            selector: 'statfamilleartveto #familleStatVetoGrid'
         },
         {
             ref: 'pagingtoolbar',
-            selector: 'statfamilleartveto gridpanel pagingtoolbar'
+            selector: 'statfamilleartveto #familleStatVetoGrid pagingtoolbar'
         }
 
         , {
@@ -66,7 +66,7 @@ Ext.define('testextjs.controller.FamilleArticleStatVetoCtr', {
     ],
     init: function (application) {
         this.control({
-            'statfamilleartveto gridpanel pagingtoolbar': {
+            'statfamilleartveto #familleStatVetoGrid pagingtoolbar': {
                 beforechange: this.doBeforechange
             },
             'statfamilleartveto #rechercher': {
@@ -85,7 +85,7 @@ Ext.define('testextjs.controller.FamilleArticleStatVetoCtr', {
                 specialkey: this.onQuery
             },
 
-            'statfamilleartveto gridpanel': {
+            'statfamilleartveto #familleStatVetoGrid': {
                 viewready: this.doInitStore
             }
 

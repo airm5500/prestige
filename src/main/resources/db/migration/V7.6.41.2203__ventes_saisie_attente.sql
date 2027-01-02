@@ -23,6 +23,9 @@
 -- base d'officine réelle ; avec l'index dans la même instruction, la table est reconstruite et l'ajout passe. Essai du
 -- 24/11 sur la copie d'officine appaul (2,1 millions de ventes) : 81 à 108 s au démarrage du serveur
 -- (src/test/e2e/securite/test-migration-saisie-officine-2411.js).
+-- ROW_FORMAT=DYNAMIC (02/01/2027) : sur la base d'une officine dont str_PHONE_CUSTOME fait 255 caracteres (40 ailleurs),
+-- cet ajout etait refuse meme avec l'index et toutes les mises a jour suivantes etaient bloquees. Le format DYNAMIC (celui
+-- par defaut de MariaDB) lève cette limite ; la table est reconstruite une seule fois, comme avant.
 SET @a := (SELECT COUNT(*) FROM information_schema.COLUMNS
             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND COLUMN_NAME = 'etat_saisie');
 SET @s := IF(@a = 0, 'ALTER TABLE t_preenregistrement
@@ -32,7 +35,8 @@ SET @s := IF(@a = 0, 'ALTER TABLE t_preenregistrement
     ADD COLUMN saisie_signal DATETIME(3) NULL,
     ADD COLUMN saisie_interruption VARCHAR(40) NULL,
     ADD COLUMN saisie_avant_maj TINYINT NOT NULL DEFAULT 0,
-    ADD KEY idx_preenregistrement_etat_saisie (etat_saisie, dt_UPDATED)', 'SELECT 1');
+    ADD KEY idx_preenregistrement_etat_saisie (etat_saisie, dt_UPDATED),
+    ROW_FORMAT=DYNAMIC', 'SELECT 1');
 PREPARE q FROM @s;
 EXECUTE q;
 DEALLOCATE PREPARE q;

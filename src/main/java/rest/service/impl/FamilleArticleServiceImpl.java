@@ -55,6 +55,7 @@ import org.json.JSONObject;
 import rest.service.FamilleArticleService;
 import util.DateConverter;
 import rest.service.InventaireService;
+import rest.service.impl.statfamille.ComparaisonPeriodes;
 import rest.service.utils.CsvExportService;
 import rest.service.utils.ReportExcelExportService;
 import java.io.IOException;
@@ -104,7 +105,8 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
     @EJB
     private InventaireService inventaireService;
 
-    Comparator<FamilleArticleStatDTO> comparator = Comparator.comparing(FamilleArticleStatDTO::getCode);
+    Comparator<FamilleArticleStatDTO> comparator = Comparator.comparing(FamilleArticleStatDTO::getCode,
+            Comparator.nullsFirst(Comparator.naturalOrder()));
 
     @Override
     public Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> statistiqueParFamilleArticle(String dtStart,
@@ -178,44 +180,6 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
         json.put("data", new JSONArray(l));
         json.put("metaData", new JSONObject(pair.getLeft()));
         return json;
-    }
-
-    private List<Predicate> famillePredicats(CriteriaBuilder cb, Root<TPreenregistrementDetail> root,
-            Join<TPreenregistrementDetail, TPreenregistrement> join, LocalDate dtStart, LocalDate dtEnd, String query,
-            String codeFamillle, TUser u, String codeRayon, String codeGrossiste) {
-        List<Predicate> predicates = new ArrayList<>();
-        TEmplacement emp = u.getLgEMPLACEMENTID();
-        // Bornes sur la colonne brute (et non DATE(colonne)) pour que l'index sur dt_UPDATED serve
-        predicates.add(cb.greaterThanOrEqualTo(join.get(TPreenregistrement_.dtUPDATED),
-                (Date) java.sql.Timestamp.valueOf(dtStart.atStartOfDay())));
-        predicates.add(cb.lessThan(join.get(TPreenregistrement_.dtUPDATED),
-                (Date) java.sql.Timestamp.valueOf(dtEnd.plusDays(1).atStartOfDay())));
-        predicates.add(cb.equal(join.get(TPreenregistrement_.lgUSERID).get(TUser_.lgEMPLACEMENTID), emp));
-        predicates.add(cb.equal(join.get(TPreenregistrement_.strSTATUT), DateConverter.STATUT_IS_CLOSED));
-        predicates.add(cb.isFalse(join.get(TPreenregistrement_.bISCANCEL)));
-        predicates.add(cb.greaterThan(join.get(TPreenregistrement_.intPRICE), 0));
-        predicates.add(cb.notLike(join.get(TPreenregistrement_.lgTYPEVENTEID).get(TTypeVente_.lgTYPEVENTEID),
-                DateConverter.DEPOT_EXTENSION));
-        if (!StringUtils.isEmpty(query)) {
-            predicates.add(cb.or(
-                    cb.like(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                            .get(TFamillearticle_.strCODEFAMILLE), query + "%"),
-                    cb.like(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                            .get(TFamillearticle_.strLIBELLE), query + "%")));
-        }
-        if (!StringUtils.isEmpty(codeFamillle) && !codeFamillle.equals("ALL")) {
-            predicates.add(cb.equal(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                    .get(TFamillearticle_.lgFAMILLEARTICLEID), codeFamillle));
-        }
-        if (!StringUtils.isEmpty(codeRayon) && !codeRayon.equals("ALL")) {
-            predicates.add(cb.equal(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgZONEGEOID)
-                    .get(TZoneGeographique_.lgZONEGEOID), codeRayon));
-        }
-        if (!StringUtils.isEmpty(codeGrossiste) && !codeGrossiste.equals("ALL")) {
-            predicates.add(cb.equal(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgGROSSISTEID)
-                    .get(TGrossiste_.lgGROSSISTEID), codeGrossiste));
-        }
-        return predicates;
     }
 
     /*
@@ -953,36 +917,32 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
         }
     }
 
+    /*
+     * Lenteur du menu « statfamilleartveto » (02/01/2027) : comme la statistique famille le 19/10, ces sommes ecrites
+     * en criteres JPA laissaient MariaDB partir des articles, et le cumul de l'annee etait relu famille par famille.
+     * Ventes de la periode lues d'abord, memes filtres, memes sommes, par famille et par type de vente. Les articles
+     * sans famille reviennent dans une ligne a part (famille vide) : ils ne sont pas affiches, mais comptent dans le
+     * montant HT total dont chaque famille est une part, comme avant.
+     */
     List<FamilleArticleStatDTO> findPreenregistrementDetailsVeto(LocalDate dtStart, LocalDate dtEnd, String query,
             String codeFamillle, TUser u, String codeRayon, String codeGrossiste) {
         try {
-
-            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<FamilleArticleStatDTO> cq = cb.createQuery(FamilleArticleStatDTO.class);
-            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
-            Join<TPreenregistrementDetail, TPreenregistrement> join = root
-                    .join(TPreenregistrementDetail_.lgPREENREGISTREMENTID, JoinType.INNER);
-            cq.select(
-                    cb.construct(FamilleArticleStatDTO.class,
-                            root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                                    .get(TFamillearticle_.strCODEFAMILLE),
-                            root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                                    .get(TFamillearticle_.strLIBELLE),
-                            cb.sum(root.get(TPreenregistrementDetail_.intPRICE)),
-                            cb.sum(cb.prod(root.get(TPreenregistrementDetail_.prixAchat),
-                                    root.get(TPreenregistrementDetail_.intQUANTITY))),
-                            cb.sum(root.get(TPreenregistrementDetail_.montantTva)),
-                            cb.sum(root.get(TPreenregistrementDetail_.intPRICEREMISE)),
-                            root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID).get(
-                                    TFamillearticle_.lgFAMILLEARTICLEID),
-                            join.get(TPreenregistrement_.strTYPEVENTE)))
-                    .groupBy(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID),
-                            join.get(TPreenregistrement_.strTYPEVENTE));
-            List<Predicate> predicates = famillePredicats(cb, root, join, dtStart, dtEnd, query, codeFamillle, u,
-                    codeRayon, codeGrossiste);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            TypedQuery<FamilleArticleStatDTO> q = getEntityManager().createQuery(cq);
-            List<FamilleArticleStatDTO> results = q.getResultList();
+            int from = SQL_SOMMES_FAMILLE.indexOf(SQL_FROM_VENTES);
+            StringBuilder sql = new StringBuilder(SQL_SOMMES_FAMILLE.substring(0, from))
+                    .append(", p.str_TYPE_VENTE AS typeVente").append(SQL_SOMMES_FAMILLE.substring(from)
+                            .replace(" JOIN t_famillearticle fa ", " LEFT JOIN t_famillearticle fa "));
+            List<Object> params = filtresFamille(sql, query, codeFamillle, codeRayon, codeGrossiste);
+            sql.append(" GROUP BY fa.lg_FAMILLEARTICLE_ID, p.str_TYPE_VENTE");
+            Query q = sommes(sql.toString(), dtStart.atStartOfDay(), dtEnd.plusDays(1).atStartOfDay(), u);
+            for (int i = 0; i < params.size(); i++) {
+                q.setParameter(6 + i, params.get(i));
+            }
+            List<FamilleArticleStatDTO> results = new ArrayList<>();
+            for (Object o : q.getResultList()) {
+                Object[] l = (Object[]) o;
+                results.add(new FamilleArticleStatDTO((String) l[0], (String) l[1], nombre(l[2]), nombre(l[3]),
+                        nombre(l[4]), nombre(l[5]), (String) l[6], (String) l[7]));
+            }
             results.addAll(buildArticleStatDTOs(dtStart, dtEnd, query, codeFamillle, u, codeRayon, codeGrossiste));
             return results;
         } catch (Exception e) {
@@ -991,58 +951,54 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
         }
     }
 
-    FamilleArticleStatDTO cumulFamilleArticlesVeto(LocalDate periode, FamilleArticleStatDTO familleArticleStatDTO,
-            TUser u) {
+    /** Cumuls bruts (sans deduire la remise) de l'annee de la periode, toutes familles en une requete. */
+    private Map<String, FamilleArticleStatDTO> cumulsAnnuelsVeto(LocalDate periode, TUser u) {
+        Map<String, FamilleArticleStatDTO> out = new HashMap<>();
         try {
-            List<Predicate> predicates = new ArrayList<>();
-            TEmplacement emp = u.getLgEMPLACEMENTID();
-            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<FamilleArticleStatDTO> cq = cb.createQuery(FamilleArticleStatDTO.class);
-            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
-            Join<TPreenregistrementDetail, TPreenregistrement> join = root
-                    .join(TPreenregistrementDetail_.lgPREENREGISTREMENTID, JoinType.INNER);
-            cq.select(cb.construct(FamilleArticleStatDTO.class, cb.sum(root.get(TPreenregistrementDetail_.intPRICE)),
-                    cb.sum(cb.prod(root.get(TPreenregistrementDetail_.prixAchat),
-                            root.get(TPreenregistrementDetail_.intQUANTITY))),
-                    cb.sum(root.get(TPreenregistrementDetail_.montantTva)),
-                    cb.sum(root.get(TPreenregistrementDetail_.intPRICEREMISE)),
-                    cb.sumAsLong(root.get(TPreenregistrementDetail_.intQUANTITY))));
-            predicates.add(cb.equal(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.lgFAMILLEARTICLEID)
-                    .get(TFamillearticle_.lgFAMILLEARTICLEID), familleArticleStatDTO.getFamilleId()));
-            // Annee de la periode en intervalle sur la colonne brute (et non YEAR(colonne)) pour l'index
-            predicates.add(cb.greaterThanOrEqualTo(join.get(TPreenregistrement_.dtUPDATED),
-                    (Date) java.sql.Timestamp.valueOf(periode.withDayOfYear(1).atStartOfDay())));
-            predicates.add(cb.lessThan(join.get(TPreenregistrement_.dtUPDATED),
-                    (Date) java.sql.Timestamp.valueOf(periode.withDayOfYear(1).plusYears(1).atStartOfDay())));
-            predicates.add(cb.equal(join.get(TPreenregistrement_.lgUSERID).get(TUser_.lgEMPLACEMENTID), emp));
-            predicates.add(cb.equal(join.get(TPreenregistrement_.strSTATUT), DateConverter.STATUT_IS_CLOSED));
-            predicates.add(cb.isFalse(join.get(TPreenregistrement_.bISCANCEL)));
-            predicates.add(cb.greaterThan(join.get(TPreenregistrement_.intPRICE), 0));
-            predicates.add(cb.notLike(join.get(TPreenregistrement_.lgTYPEVENTEID).get(TTypeVente_.lgTYPEVENTEID),
-                    DateConverter.DEPOT_EXTENSION));
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            TypedQuery<FamilleArticleStatDTO> q = getEntityManager().createQuery(cq);
-            q.setMaxResults(1);
-            FamilleArticleStatDTO t = q.getSingleResult();
-            familleArticleStatDTO.setMontantCumulAchat(t.getMontantCumulAchat());
-            familleArticleStatDTO.setMontantCumulTTC(t.getMontantCumulTTC());
-            familleArticleStatDTO.setMontantCumulTva(t.getMontantCumulTva());
-            familleArticleStatDTO.setMontantCumulHT(t.getMontantCumulHT());
-            Double p = pourcent(familleArticleStatDTO.getMontantHT(), familleArticleStatDTO.getMontantCumulHT());
-            familleArticleStatDTO.setValeurPeriode(p.intValue());
-            return familleArticleStatDTO;
+            for (Object o : sommes(SQL_SOMMES_FAMILLE + " GROUP BY fa.lg_FAMILLEARTICLE_ID",
+                    periode.withDayOfYear(1).atStartOfDay(), periode.withDayOfYear(1).plusYears(1).atStartOfDay(), u)
+                            .getResultList()) {
+                Object[] l = (Object[]) o;
+                out.put((String) l[6],
+                        new FamilleArticleStatDTO(nombre(l[2]), nombre(l[3]), nombre(l[4]), nombre(l[5]), 0L));
+            }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return familleArticleStatDTO;
         }
+        return out;
+    }
+
+    @Override
+    public JSONObject comparaisonFamillesVeto(String choix, boolean enCours, String query, TUser u, String codeRayon,
+            String codeGrossiste) throws JSONException {
+        List<ComparaisonPeriodes.Periode> periodes = ComparaisonPeriodes.periodes(ComparaisonPeriodes.Choix.de(choix),
+                LocalDate.now(), enCours);
+        String mois = "YEAR(p.dt_UPDATED) * 100 + MONTH(p.dt_UPDATED)";
+        int from = SQL_SOMMES_FAMILLE.indexOf(SQL_FROM_VENTES);
+        StringBuilder sql = new StringBuilder(SQL_SOMMES_FAMILLE.substring(0, from)).append(", ").append(mois)
+                .append(" AS mois").append(SQL_SOMMES_FAMILLE.substring(from));
+        List<Object> params = filtresFamille(sql, query, null, codeRayon, codeGrossiste);
+        sql.append(" GROUP BY fa.lg_FAMILLEARTICLE_ID, ").append(mois);
+        Query q = sommes(sql.toString(), periodes.get(0).debut().atStartOfDay(),
+                periodes.get(periodes.size() - 1).finExclue().atStartOfDay(), u);
+        for (int i = 0; i < params.size(); i++) {
+            q.setParameter(6 + i, params.get(i));
+        }
+        List<ComparaisonPeriodes.Ligne> lignes = new ArrayList<>();
+        for (Object o : q.getResultList()) {
+            Object[] l = (Object[]) o;
+            lignes.add(new ComparaisonPeriodes.Ligne((String) l[6], (String) l[0], (String) l[1], (int) nombre(l[7]),
+                    nombre(l[2]), nombre(l[4]), nombre(l[3])));
+        }
+        return ComparaisonPeriodes.construire(periodes, lignes);
     }
 
     @Override
     public JSONObject statistiqueParFamilleArticleViewVeto(String dtStart, String dtEnd, String codeFamile,
-            String query, TUser u, String codeRayon, String codeGrossiste) throws JSONException {
+            String query, TUser u, String codeRayon, String codeGrossiste, boolean cumul) throws JSONException {
         JSONObject json = new JSONObject();
-        Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> pair = statistiqueParFamilleArticleVeto(dtStart, dtEnd,
-                codeFamile, query, u, codeRayon, codeGrossiste);
+        Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> pair = statistiqueVeto(dtStart, dtEnd, codeFamile,
+                query, u, codeRayon, codeGrossiste, cumul);
         List<FamilleArticleStatDTO> l = pair.getRight();
         json.put("success", true);
         json.put("total", l.size());
@@ -1054,6 +1010,11 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
     @Override
     public Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> statistiqueParFamilleArticleVeto(String dtStart,
             String dtEnd, String codeFamile, String query, TUser u, String codeRayon, String codeGrossiste) {
+        return statistiqueVeto(dtStart, dtEnd, codeFamile, query, u, codeRayon, codeGrossiste, true);
+    }
+
+    private Pair<FamilleArticleStatDTO, List<FamilleArticleStatDTO>> statistiqueVeto(String dtStart, String dtEnd,
+            String codeFamile, String query, TUser u, String codeRayon, String codeGrossiste, boolean cumul) {
         List<FamilleArticleStatDTO> list = new ArrayList<>();
         FamilleArticleStatDTO summary = new FamilleArticleStatDTO();
         try {
@@ -1074,126 +1035,123 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
             LongAdder totalCaVeto = new LongAdder();
             final LocalDate periode = LocalDate.parse(dtStart);
             long period = ChronoUnit.MONTHS.between(LocalDate.parse(dtStart), LocalDate.parse(dtEnd));
-            final long montanttotalHt = totalMontantBrutHT(LocalDate.parse(dtStart), LocalDate.parse(dtEnd), query,
-                    codeFamile, u, codeRayon, codeGrossiste)
-                    - montantHtAnnulation(LocalDate.parse(dtStart), LocalDate.parse(dtEnd), query, codeFamile, u,
-                            codeRayon, codeGrossiste);
+            final List<FamilleArticleStatDTO> toutes = findPreenregistrementDetailsVeto(LocalDate.parse(dtStart),
+                    LocalDate.parse(dtEnd), query, codeFamile, u, codeRayon, codeGrossiste);
+            final long montanttotalHt = toutes.stream().mapToLong(FamilleArticleStatDTO::getMontantHT).sum();
+            final List<FamilleArticleStatDTO> lignes = toutes.stream().filter(x -> x.getFamilleId() != null)
+                    .collect(Collectors.toList());
 
             if (period > 0) {
-                findPreenregistrementDetailsVeto(LocalDate.parse(dtStart), LocalDate.parse(dtEnd), query, codeFamile, u,
-                        codeRayon, codeGrossiste).stream()
-                                .collect(Collectors.groupingBy(FamilleArticleStatDTO::getFamilleId))
-                                .forEach((key, v) -> {
-                                    FamilleArticleStatDTO familleArticleStat = new FamilleArticleStatDTO();
-                                    familleArticleStat.setCode(v.get(0).getCode());
-                                    familleArticleStat.setFamilleId(key);
-                                    familleArticleStat.setLibelle(v.get(0).getLibelle());
-                                    LongAdder montantHT_ = new LongAdder();
-                                    v.forEach(x -> {
-                                        montantMarge.add(x.getMontantMarge());
-                                        montantTTC.add(x.getMontantTTC());
-                                        montantAchat.add(x.getMontantAchat());
-                                        montantHT.add(x.getMontantHT());
-                                        montantHT_.add(x.getMontantHT());
-                                        montantCumulRemise.add(x.getMontantRemise());
-                                        familleArticleStat
-                                                .setMontantTTC(familleArticleStat.getMontantTTC() + x.getMontantTTC());
-                                        familleArticleStat.setMontantAchat(
-                                                familleArticleStat.getMontantAchat() + x.getMontantAchat());
-                                        familleArticleStat
-                                                .setMontantTva(familleArticleStat.getMontantTva() + x.getMontantTva());
-                                        familleArticleStat.setMontantRemise(
-                                                familleArticleStat.getMontantRemise() + x.getMontantRemise());
-                                        familleArticleStat
-                                                .setMontantHT(familleArticleStat.getMontantHT() + x.getMontantHT());
-                                        if (x.getTypeVente().equals(DateConverter.VENTE_ASSURANCE)) {
-                                            if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
-                                                totalRemiseVetoVO.add(x.getMontantRemise());
-                                                totalRemiseVeto.add(x.getMontantRemise());
-                                                totalCaVeto.add(x.getMontantTTC());
-                                                totalCaVetoVO.add(x.getMontantTTC());
-                                            }
-                                            totalCaVO.add(x.getMontantTTC());
-                                            totalRemiseVO.add(x.getMontantRemise());
-                                        } else {
-                                            if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
-                                                totalRemiseVetoVNO.add(x.getMontantRemise());
-                                                totalRemiseVeto.add(x.getMontantRemise());
-                                                totalCaVeto.add(x.getMontantTTC());
-                                                totalCaVetoVNO.add(x.getMontantTTC());
-                                            }
-                                            totalCaVNO.add(x.getMontantTTC());
-                                            totalRemiseVNO.add(x.getMontantRemise());
-                                        }
-                                    });
-                                    Double p = pourcent(montantHT_.longValue(), montanttotalHt);
-                                    familleArticleStat.setPourcentageTH(p.longValue());
-                                    Double ma = pourcent(
-                                            familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat(),
-                                            familleArticleStat.getMontantHT());
-                                    familleArticleStat.setMontantMarge(
-                                            familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat());
-                                    familleArticleStat.setPourcentageMage(ma.intValue());
-                                    list.add(familleArticleStat);
-                                });
+                lignes.stream().collect(Collectors.groupingBy(FamilleArticleStatDTO::getFamilleId))
+                        .forEach((key, v) -> {
+                            FamilleArticleStatDTO familleArticleStat = new FamilleArticleStatDTO();
+                            familleArticleStat.setCode(v.get(0).getCode());
+                            familleArticleStat.setFamilleId(key);
+                            familleArticleStat.setLibelle(v.get(0).getLibelle());
+                            LongAdder montantHT_ = new LongAdder();
+                            v.forEach(x -> {
+                                montantMarge.add(x.getMontantMarge());
+                                montantTTC.add(x.getMontantTTC());
+                                montantAchat.add(x.getMontantAchat());
+                                montantHT.add(x.getMontantHT());
+                                montantHT_.add(x.getMontantHT());
+                                montantCumulRemise.add(x.getMontantRemise());
+                                familleArticleStat
+                                        .setMontantTTC(familleArticleStat.getMontantTTC() + x.getMontantTTC());
+                                familleArticleStat
+                                        .setMontantAchat(familleArticleStat.getMontantAchat() + x.getMontantAchat());
+                                familleArticleStat
+                                        .setMontantTva(familleArticleStat.getMontantTva() + x.getMontantTva());
+                                familleArticleStat
+                                        .setMontantRemise(familleArticleStat.getMontantRemise() + x.getMontantRemise());
+                                familleArticleStat.setMontantHT(familleArticleStat.getMontantHT() + x.getMontantHT());
+                                if (x.getTypeVente().equals(DateConverter.VENTE_ASSURANCE)) {
+                                    if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
+                                        totalRemiseVetoVO.add(x.getMontantRemise());
+                                        totalRemiseVeto.add(x.getMontantRemise());
+                                        totalCaVeto.add(x.getMontantTTC());
+                                        totalCaVetoVO.add(x.getMontantTTC());
+                                    }
+                                    totalCaVO.add(x.getMontantTTC());
+                                    totalRemiseVO.add(x.getMontantRemise());
+                                } else {
+                                    if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
+                                        totalRemiseVetoVNO.add(x.getMontantRemise());
+                                        totalRemiseVeto.add(x.getMontantRemise());
+                                        totalCaVeto.add(x.getMontantTTC());
+                                        totalCaVetoVNO.add(x.getMontantTTC());
+                                    }
+                                    totalCaVNO.add(x.getMontantTTC());
+                                    totalRemiseVNO.add(x.getMontantRemise());
+                                }
+                            });
+                            Double p = pourcent(montantHT_.longValue(), montanttotalHt);
+                            familleArticleStat.setPourcentageTH(p.longValue());
+                            Double ma = pourcent(
+                                    familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat(),
+                                    familleArticleStat.getMontantHT());
+                            familleArticleStat.setMontantMarge(
+                                    familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat());
+                            familleArticleStat.setPourcentageMage(ma.intValue());
+                            list.add(familleArticleStat);
+                        });
             } else {
-                findPreenregistrementDetailsVeto(LocalDate.parse(dtStart), LocalDate.parse(dtEnd), query, codeFamile, u,
-                        codeRayon, codeGrossiste).stream()
-                                .collect(Collectors.groupingBy(FamilleArticleStatDTO::getFamilleId))
-                                .forEach((key, v) -> {
-                                    FamilleArticleStatDTO familleArticleStat = new FamilleArticleStatDTO();
-                                    familleArticleStat.setCode(v.get(0).getCode());
-                                    familleArticleStat.setFamilleId(key);
-                                    familleArticleStat.setLibelle(v.get(0).getLibelle());
-                                    LongAdder montantHT_ = new LongAdder();
-                                    v.forEach(x -> {
-                                        montantMarge.add(x.getMontantMarge());
-                                        montantTTC.add(x.getMontantTTC());
-                                        montantAchat.add(x.getMontantAchat());
-                                        montantHT.add(x.getMontantHT());
-                                        montantCumulRemise.add(x.getMontantRemise());
-                                        montantHT_.add(x.getMontantHT());
-                                        familleArticleStat
-                                                .setMontantTTC(familleArticleStat.getMontantTTC() + x.getMontantTTC());
-                                        familleArticleStat.setMontantAchat(
-                                                familleArticleStat.getMontantAchat() + x.getMontantAchat());
-                                        familleArticleStat
-                                                .setMontantTva(familleArticleStat.getMontantTva() + x.getMontantTva());
-                                        familleArticleStat.setMontantRemise(
-                                                familleArticleStat.getMontantRemise() + x.getMontantRemise());
-                                        familleArticleStat
-                                                .setMontantHT(familleArticleStat.getMontantHT() + x.getMontantHT());
-                                        if (x.getTypeVente().equals(DateConverter.VENTE_ASSURANCE)) {
-                                            if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
-                                                totalRemiseVetoVO.add(x.getMontantRemise());
-                                                totalRemiseVeto.add(x.getMontantRemise());
-                                                totalCaVeto.add(x.getMontantTTC());
-                                                totalCaVetoVO.add(x.getMontantTTC());
-                                            }
-                                            totalCaVO.add(x.getMontantTTC());
-                                            totalRemiseVO.add(x.getMontantRemise());
-                                        } else {
-                                            if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
-                                                totalRemiseVetoVNO.add(x.getMontantRemise());
-                                                totalRemiseVeto.add(x.getMontantRemise());
-                                                totalCaVeto.add(x.getMontantTTC());
-                                                totalCaVetoVNO.add(x.getMontantTTC());
-                                            }
-                                            totalCaVNO.add(x.getMontantTTC());
-                                            totalRemiseVNO.add(x.getMontantRemise());
-                                        }
-                                    });
-                                    Double p = pourcent(montantHT_.longValue(), montanttotalHt);
-                                    familleArticleStat.setPourcentageTH(p.longValue());
-                                    Double ma = pourcent(
-                                            familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat(),
-                                            familleArticleStat.getMontantHT());
-                                    familleArticleStat.setMontantMarge(
-                                            familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat());
-                                    familleArticleStat.setPourcentageMage(ma.intValue());
-                                    list.add(familleArticleStat);
-                                    cumulFamilleArticlesVeto(periode, familleArticleStat, u);
-                                });
+                Map<String, FamilleArticleStatDTO> cumuls = cumul ? cumulsAnnuelsVeto(periode, u)
+                        : Collections.emptyMap();
+                lignes.stream().collect(Collectors.groupingBy(FamilleArticleStatDTO::getFamilleId))
+                        .forEach((key, v) -> {
+                            FamilleArticleStatDTO familleArticleStat = new FamilleArticleStatDTO();
+                            familleArticleStat.setCode(v.get(0).getCode());
+                            familleArticleStat.setFamilleId(key);
+                            familleArticleStat.setLibelle(v.get(0).getLibelle());
+                            LongAdder montantHT_ = new LongAdder();
+                            v.forEach(x -> {
+                                montantMarge.add(x.getMontantMarge());
+                                montantTTC.add(x.getMontantTTC());
+                                montantAchat.add(x.getMontantAchat());
+                                montantHT.add(x.getMontantHT());
+                                montantCumulRemise.add(x.getMontantRemise());
+                                montantHT_.add(x.getMontantHT());
+                                familleArticleStat
+                                        .setMontantTTC(familleArticleStat.getMontantTTC() + x.getMontantTTC());
+                                familleArticleStat
+                                        .setMontantAchat(familleArticleStat.getMontantAchat() + x.getMontantAchat());
+                                familleArticleStat
+                                        .setMontantTva(familleArticleStat.getMontantTva() + x.getMontantTva());
+                                familleArticleStat
+                                        .setMontantRemise(familleArticleStat.getMontantRemise() + x.getMontantRemise());
+                                familleArticleStat.setMontantHT(familleArticleStat.getMontantHT() + x.getMontantHT());
+                                if (x.getTypeVente().equals(DateConverter.VENTE_ASSURANCE)) {
+                                    if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
+                                        totalRemiseVetoVO.add(x.getMontantRemise());
+                                        totalRemiseVeto.add(x.getMontantRemise());
+                                        totalCaVeto.add(x.getMontantTTC());
+                                        totalCaVetoVO.add(x.getMontantTTC());
+                                    }
+                                    totalCaVO.add(x.getMontantTTC());
+                                    totalRemiseVO.add(x.getMontantRemise());
+                                } else {
+                                    if (x.getFamilleId().equals(DateConverter.VETERINAIRE)) {
+                                        totalRemiseVetoVNO.add(x.getMontantRemise());
+                                        totalRemiseVeto.add(x.getMontantRemise());
+                                        totalCaVeto.add(x.getMontantTTC());
+                                        totalCaVetoVNO.add(x.getMontantTTC());
+                                    }
+                                    totalCaVNO.add(x.getMontantTTC());
+                                    totalRemiseVNO.add(x.getMontantRemise());
+                                }
+                            });
+                            Double p = pourcent(montantHT_.longValue(), montanttotalHt);
+                            familleArticleStat.setPourcentageTH(p.longValue());
+                            Double ma = pourcent(
+                                    familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat(),
+                                    familleArticleStat.getMontantHT());
+                            familleArticleStat.setMontantMarge(
+                                    familleArticleStat.getMontantHT() - familleArticleStat.getMontantAchat());
+                            familleArticleStat.setPourcentageMage(ma.intValue());
+                            list.add(familleArticleStat);
+                            appliquerCumul(familleArticleStat, cumuls.get(key));
+                        });
             }
 
             summary.setMontantCumulAchat(montantAchat.longValue());
@@ -1227,31 +1185,6 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
         list.sort(comparator);
         return Pair.of(summary, list);
 
-    }
-
-    long totalMontantBrutHT(LocalDate dtStart, LocalDate dtEnd, String query, String codeFamillle, TUser u,
-            String codeRayon, String codeGrossiste) {
-        try {
-            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<Number> cq = cb.createQuery(Number.class);
-            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
-            Join<TPreenregistrementDetail, TPreenregistrement> join = root
-                    .join(TPreenregistrementDetail_.lgPREENREGISTREMENTID, JoinType.INNER);
-            cq.select(cb.diff(cb.sum(root.get(TPreenregistrementDetail_.intPRICE)),
-                    cb.sum(root.get(TPreenregistrementDetail_.montantTva))));
-
-            List<Predicate> predicates = famillePredicats(cb, root, join, dtStart, dtEnd, query, codeFamillle, u,
-                    codeRayon, codeGrossiste);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            Query q = getEntityManager().createQuery(cq);
-            q.setMaxResults(1);
-            /* periode sans vente : la somme revient vide (NullPointerException journalisee le 13/10) */
-            Number total = (Number) q.getSingleResult();
-            return total == null ? 0 : total.longValue();
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
-        }
     }
 
     private List<TPreenregistrementDetail> itemsFromAnnulationAnterieurs(LocalDate dtStart, LocalDate dtEnd) {
@@ -1315,20 +1248,6 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
                     .filter(e2 -> codeGrossistePredicat.test(e2, codeGrossiste)).collect(Collectors.toList());
         }
         return details;
-    }
-
-    private long montantHtAnnulation(LocalDate dtStart, LocalDate dtEnd, String query, String codeFamillle, TUser u,
-            String codeRayon, String codeGrossiste) {
-        long montantttc = 0;
-        long montantTva = 0;
-        List<TPreenregistrementDetail> details = itemsFromAnnulationAnterieurs(dtStart, dtEnd, query, codeFamillle, u,
-                codeRayon, codeGrossiste);
-        for (TPreenregistrementDetail detail : details) {
-            montantttc += detail.getIntPRICE();
-            montantTva += detail.getMontantTva();
-        }
-
-        return 0;
     }
 
     private List<FamilleArticleStatDTO> buildArticleStatDTOs(LocalDate dtStart, LocalDate dtEnd, String query,
