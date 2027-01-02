@@ -14,7 +14,7 @@
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
-const { connexion, ouvrirMenu, cliquer, saisir, choisir } = require('../outils/vues');
+const { connexion, ouvrirMenu, menuParent, cliquer, saisir, choisir } = require('../outils/vues');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -64,7 +64,7 @@ const retirerDroit = () => q(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILE
   };
   try {
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Statistique famille');
+    await ouvrirMenu(p, await menuParent(p, 'statfamilleartcl') || 'ANALYSE DE GESTION', 'Statistique famille');
     const ouverture = p.waitForResponse((r) => /statfamillearticle\?/.test(r.url()), { timeout: 120000 });
     await p.waitForFunction(() => Ext.ComponentQuery.query('statfamilleartcl').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await ouverture;

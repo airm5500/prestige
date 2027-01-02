@@ -15,7 +15,7 @@ const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const { fichierEdition } = require('../support/editions');
-const { connexion, ouvrirMenu, menuParent, libelleMenu, cliquer, saisir, choisir } = require('../outils/vues');
+const { connexion, ouvrirEcran, menuParent, libelleMenu, cliquer, saisir, choisir } = require('../outils/vues');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const sql = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
@@ -56,12 +56,15 @@ const somme = (o, m) => Object.values(o).reduce((s, x) => s + x[m], 0);
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(e.message));
   const demandes = []; p.on('request', (r) => { if (/veto\/comparaison/.test(r.url())) { demandes.push(r.url()); } });
   try {
-    droit.accorder();
+    if (sql("SELECT COUNT(*) FROM t_privilege WHERE str_NAME = 'P_SM_STATISTIQUE_FAMILLE_DEUX'") !== '0') { droit.accorder(); }
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await p.waitForFunction((x) => { let t = false; const n = Ext.ComponentQuery.query('navigation')[0]; if (n) { n.getStore().getRootNode().cascadeBy((c) => { if (c.get('id') === x) { t = true; } }); } return t; }, X, { timeout: 30000 });
+    /* menu present seulement chez les officines qui l'ont demande : ailleurs, l'ecran est ouvert par son composant */
+    await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0; }, null, { timeout: 30000 });
+    const AU_MENU = sql("SELECT COUNT(*) FROM t_sous_menu WHERE str_COMPOSANT = '" + X + "' AND str_Status = 'enable'") !== '0';
+    ok('A. Entrée de menu ' + (AU_MENU ? 'visible avec le droit' : 'absente de cette base'), !!(await menuParent(p, X)) === AU_MENU);
     const ouverture = p.waitForResponse((r) => /statfamillearticle\/veto\?/.test(r.url()), { timeout: 600000 });
     const t0 = Date.now();
-    await ouvrirMenu(p, await menuParent(p, X), await libelleMenu(p, X, ''));
+    await ouvrirEcran(p, await menuParent(p, X), await libelleMenu(p, X, 'Chiffre d\'affaire famille'), X);
     await ouverture;
     ok('A. L\'écran s\'ouvre et se remplit en moins de 8 s (jour courant)', Date.now() - t0 < 8000, (Date.now() - t0) + ' ms');
     const MOIS = moisDe(1), dernier = iso(new Date(AN, M, 0));
@@ -90,8 +93,11 @@ const somme = (o, m) => Object.values(o).reduce((s, x) => s + x[m], 0);
     const fichier = fichierEdition(pdf.headers().location || ''); let texte = '';
     try { texte = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', fichier, '-'], { encoding: 'utf8' }).replace(/[\u00a0\u202f]/g, ' '); } catch (x) { texte = ''; }
     ok('B. Impression du mois : PDF écrit en moins de 12 s', texte.length > 100 && ms < 12000, ms + ' ms, ' + fichier);
-    const chiffres = texte.replace(/[ .,\n\r]/g, ''), absents = complet.data.filter((l) => [l[TTC], l[HT], l['VALEUR ACHAT'], l[MARGE], l.montantCumulTTC, l.montantCumulHT, l.montantCumulAchat].some((v) => !chiffres.includes(String(v))));
-    ok('B. PDF : TTC, HT, achat, marge et cumul annuel de chaque famille = base', texte && !absents.length, absents.length + ' ' + JSON.stringify(absents[0] || ''));
+    /* le bloc d'une famille va de « code libelle » jusqu'a la famille suivante : ses montants y sont, et pas ailleurs */
+    const plat = texte.replace(/\s+/g, ' '), debuts = complet.data.map((l) => plat.indexOf(' ' + l.code + ' ' + l.libelle.replace(/\s+/g, ' ').trim() + ' '));
+    const absents = complet.data.filter((l, i) => { const fin = debuts.filter((d) => d > debuts[i]).sort((x, y) => x - y)[0] || plat.length, bloc = plat.slice(debuts[i], fin).replace(/[ .,]/g, '');
+      return debuts[i] < 0 || [l[TTC], l[HT], l['VALEUR ACHAT'], l[MARGE], l.montantCumulTTC, l.montantCumulHT, l.montantCumulAchat].some((v) => !bloc.includes(String(v))); });
+    ok('B. PDF : TTC, HT, achat, marge et cumul annuel sur la ligne de chaque famille = base', !absents.length, absents.length + ' ' + JSON.stringify(absents[0] || ''));
     for (const o of ctx.pages()) { if (o !== p) { await o.close(); } }
 
     /* C. comparaison */
@@ -169,7 +175,7 @@ const somme = (o, m) => Object.values(o).reduce((s, x) => s + x[m], 0);
     ok('E. Deux familles sans code : l\'écran se remplit quand même', nul.total === complet.total, nul.erreur || nul.total);
     ok('D. Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) { ok('Parcours sans exception', false, x.stack); await p.screenshot({ path: (process.env.E2E_CAPTURES || '.') + '/stat-famille-veto-erreur.png' }).catch(() => {}); } finally {
-    await b.close(); droit.reprendre(); remettreRares();
+    droit.reprendre(); remettreRares(); await b.close();
     ok('Droit temporaire retiré', sql("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE 'E2E-ACCORD-P_SM_STATISTIQUE%'") === '0');
   }
   const ko = res.filter((x) => !x.c).length; console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK')); process.exit(ko ? 1 : 0);
